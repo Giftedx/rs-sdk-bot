@@ -1,0 +1,25 @@
+// The bow of the Underground Pass bridge shot. The guide rope takes a lit arrow from any worn weapon of category
+// weapon_bow (upass_bridge.rs2 oldbridge_guiderope), and the hit roll uses only the Ranged level, so an owned bow does the
+// job of the bought shortbow (841).
+export const SHOP_BOW = 841;
+// Shortbows and longbows with their Ranged level, best first.
+export const BRIDGE_BOWS: readonly (readonly [id: number, ranged: number])[] = [
+    [861, 50], [859, 50], [857, 40], [855, 40], [853, 30], [851, 30], [849, 20], [847, 20], [843, 5], [845, 5], [841, 1], [839, 1],
+];
+
+// The best bow of BRIDGE_BOWS that `has` reports and the Ranged level allows.
+export function bridgeBow(has: (id: number) => boolean, ranged: number): number | undefined {
+    return BRIDGE_BOWS.find(([id, level]) => ranged >= level && has(id))?.[0];
+}
+
+// The sweep need with the shop bow replaced by the best owned bow, when the account owns no shop bow.
+export function withOwnedBridgeBow(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[], ranged: number): Map<number, number> {
+    const out = new Map(base);
+    const holds = (id: number) => owned.some(i => i.id === id && i.count > 0);
+    if (!out.has(SHOP_BOW) || holds(SHOP_BOW)) return out;
+    const bow = bridgeBow(holds, ranged);
+    if (bow === undefined) return out;
+    out.delete(SHOP_BOW);
+    out.set(bow, Math.max(1, out.get(bow) ?? 0));
+    return out;
+}

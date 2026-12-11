@@ -12,6 +12,7 @@ import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/sr
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
+import { bridgeBow } from '../../packages/workers/src/quest/upass-bow';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -243,7 +244,9 @@ try {
         await q.talk('koftik 2', /^koftik$/i, [/probably just litter/i], () => q.has(ITEM.cloth), KOFTIK2, 60);
         await q.step('cloth arrow', () => q.useOnItem(ITEM.arrow, ITEM.cloth), () => q.has(ITEM.unlit), 4, 3);
         await q.step('light arrow', () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
-        await wield('bow', ITEM.bow);
+        // The best held bow the Ranged level allows (the sweep stages an owned bow in place of the shop shortbow).
+        const bow = bridgeBow(id => q.has(id), q.s.sdk.getSkill('Ranged')?.baseLevel ?? 1) ?? ITEM.bow;
+        await wield('bow', bow);
         await wield('lit arrow', ITEM.lit);
         await q.walk('to shot', [{ x: 2447, z: 9722, tol: 0 }]);
         await q.step('shoot rope', () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, 20, 3);
@@ -258,9 +261,10 @@ try {
         } else {
             if (q.has(ITEM.scimitar)) {
                 await wield('scimitar', ITEM.scimitar);
-            } else if (q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === ITEM.bow)) {
-                await q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === ITEM.bow), 4, 3);
+            } else if (q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === bow)) {
+                await q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === bow), 4, 3);
             }
+            // Only the shop shortbow is dropped; an owned better bow stays in the pack.
             await drop('bow', [ITEM.bow, ITEM.arrow]);
         }
         q.milestone(2);

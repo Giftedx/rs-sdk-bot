@@ -15,6 +15,8 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
+import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
+import { questFlags } from '../../packages/core/src/quest-status';
 
 export const CREST_PREP_ITEMS = {
     coins: 995,
@@ -51,6 +53,20 @@ const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
 const SHILO_GEM_JUNK = new Set([1625, 1627, 1629, 1623, 1621, 1617]);
+
+// The Shilo gems the ruby search drops: every SHILO_GEM_JUNK gem but, while Legends Quest is not complete, one of each
+// gem that Legends cuts (legends-helpers.ts LEGENDS_GEM_PAIRS) and that the bank holds neither cut nor uncut. The final
+// bank pass banks the kept gems, and Legends' Shilo bank pass cuts them before it mines more (legends-prep.ts).
+export function shiloGemDrops<T extends { id: number }>(pack: readonly T[], banked: (id: number) => number, legendsDone: boolean): T[] {
+    const kept = new Set<number>();
+    return pack.filter(it => {
+        if (!SHILO_GEM_JUNK.has(it.id)) return false;
+        const pair = LEGENDS_GEM_PAIRS.find(([, uncut]) => uncut === it.id);
+        if (legendsDone || !pair || kept.has(it.id) || banked(pair[0]) + banked(pair[1]) > 0) return true;
+        kept.add(it.id);
+        return false;
+    });
+}
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
@@ -452,7 +468,7 @@ async function talkChoiceUntil(
     if (!done()) await q.fail(`crest-prep ${label} failed`);
 }
 
-async function acquireShiloRuby(q: QuestPrepHandle): Promise<void> {
+async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     if (q.cnt(CREST_PREP_ITEMS.ruby) >= 1) return;
     const inShilo = () => {
         const p = q.pos();
@@ -465,15 +481,14 @@ async function acquireShiloRuby(q: QuestPrepHandle): Promise<void> {
     }
     await q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]);
     const deadline = q.s.tick() + 3600;
+    const legendsDone = questFlags(q.s.client)?.find(f => f.name === 'Legends Quest')?.state === 'complete';
     let miss = 0;
     while (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1 && q.s.tick() < deadline) {
         await q.guard('mine shilo gem rock');
         await closeAnyDialog(q);
-        for (const it of q.inv()) {
-            if (SHILO_GEM_JUNK.has(it.id)) {
-                await q.s.bot.dropItem(it as any).catch(() => undefined);
-                await q.waitTicks(1);
-            }
+        for (const it of shiloGemDrops(q.inv(), id => bank[id] ?? 0, legendsDone)) {
+            await q.s.bot.dropItem(it as any).catch(() => undefined);
+            await q.waitTicks(1);
         }
         const rocks = (q.st()?.nearbyLocs ?? [])
             .filter((l: any) => l.id === 2111 && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
@@ -726,7 +741,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     }
 
     if (needMineRuby && q.cnt(CREST_PREP_ITEMS.ruby) < 1) {
-        await acquireShiloRuby(q);
+        await acquireShiloRuby(q, bank);
     }
 
     if (needGuildRunes) {

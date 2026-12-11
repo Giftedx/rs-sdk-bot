@@ -33,6 +33,8 @@ const LATHAS = { x: 2578, z: 3293 };                        // level 1
 const CASTLE_STAIRS = { id: 1722, x: 2571, z: 3295 };
 const ENTRANCE = { id: 3213, x: 2433, z: 3313 };            // upass_caveentrance2
 const ROPE = { id: 3340, x: 2443, z: 9718 };
+const KOFTIK = { x: 2450, z: 9722 };                        // caveguide2 by the bridge, 3 tiles from the shot tile
+const DAMP_CLOTH = 1485;
 const SWING = { id: 2276, x: 2460, z: 9699 };
 const LEVER = { id: 3337, x: 2466, z: 9672 };
 const HOLDS = { id: 3365, x: 2395, z: 9559 };
@@ -281,6 +283,13 @@ try {
         await slide(`slide 1.${n}`, 2478, 9721);
         await slide(`slide 2.${n}`, 2467, 9723);
         await slide(`slide 3.${n}`, 2460, 9720);
+        // With no carried unlit arrow: Koftik by the bridge gives a damp cloth after Underground Pass (koftik.rs2
+        // caveguide2, the default case) and the cloth on an iron arrow makes it (upass_bridge.rs2 make_clotharrow).
+        if (!q.has(ITEM.unlit)) {
+            if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
+            if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
+            await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
+        }
         await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
         await wield(`bow ${n}`, ITEM.bow);
         await wield(`lit arrow ${n}`, ITEM.lit);

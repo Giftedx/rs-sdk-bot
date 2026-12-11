@@ -23,7 +23,9 @@ export const QUEST_ITEMS_AMONG_FOOD: Record<string, number[]> = {
     hauntedmine: [556],
 };
 export const OPTIONAL = new Set([2446]);
-export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952] };
+// Family Crest buys its ring and necklace moulds from Dommik on its own Al Kharid visit (quest-crest.ts), so the sweep
+// stages no trip for them.
+export const QUEST_OPTIONAL: Record<string, number[]> = { druidspirit: [2952], crest: [1592, 1597] };
 // Items of OPTIONAL that a quest's script cannot do without: Family Crest uses an antipoison on Johnathon
 // (crest_johnathon.rs2:21; hosted bench extra:sweep-crest-resume-s2 failed "step antipoison" with none staged).
 export const QUEST_REQUIRED: Record<string, number[]> = { crest: [2446] };

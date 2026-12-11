@@ -50,3 +50,11 @@ test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank 
     expect(REGICIDE_PREP_ITEMS.pestle).toBe(233);
     expect(REGICIDE_PREP_ITEMS.spade).toBe(952);
 });
+
+test('buildRegicidePrepPlan makes no Koftik trip: the quest takes the damp cloth at the bridge itself', async () => {
+    expect(buildRegicidePrepPlan({}, 0).needUnlit).toBe(0);
+    const { LONG_PRESETS } = await import('../../packages/practice/src/presets-long');
+    const inv = LONG_PRESETS.quest_regicide!.inventory ?? [];
+    expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.unlitArrow)).toBe(false);
+    expect(inv.filter(i => i.id === 884).reduce((n, i) => n + i.count, 0)).toBe(2);
+});

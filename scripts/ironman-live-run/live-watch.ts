@@ -315,7 +315,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
 
     // 6. HP_EMERGENCY (never at full HP; scales for low-HP accounts, keeping <=12 critical at high HP;
     // fires only when HP is dropping, in combat, or hurt increased so steady/regenerating overland walks are not aborted)
-    const criticalHp = hpMax !== undefined ? Math.min(12, Math.max(2, Math.floor(hpMax * 0.25))) : 12;
+    const criticalHp = hpEmergencyLine(hpMax);
     const hpBelowMax = hpMax === undefined || hpNow === undefined || hpNow < hpMax;
     const hpDropping = Boolean(prev && !sameTickProgressReset && prev.hpNow !== undefined && hpNow !== undefined && hpNow < prev.hpNow);
     const inCombatNow = cur?.player?.combat?.inCombat === true;
@@ -353,6 +353,13 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         snapshot,
         summaryLine,
     };
+}
+
+// The HP at or under which a falling HP is an emergency: a quarter of the max, 2 to 12. Every quest eater eats above
+// it (quest-lib defaultEatAt, quest-mm MM_EAT_AT; live-watch.test.ts pins the order), so the watch aborts only a bot
+// whose own eater did not act.
+export function hpEmergencyLine(hpMax: number | undefined): number {
+    return hpMax !== undefined ? Math.min(12, Math.max(2, Math.floor(hpMax * 0.25))) : 12;
 }
 
 /**

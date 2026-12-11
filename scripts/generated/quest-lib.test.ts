@@ -365,6 +365,13 @@ test('retreat walk tiles go straight away first, then every other direction and 
  expect(tiles.at(-1)).toEqual({x:2558,z:3327});
  expect(retreatTiles({x:10,z:10},undefined,30)[0]).toEqual({x:40,z:10});
 });
+test('a retreat with no foe seen inside the Wilderness walks south first, to a lower Wilderness level', () => {
+ // Merlin's Crystal: hit to hp 25 at 3213,3604 (Wilderness level 11) by an attacker the bot did not see.
+ const tiles=retreatTiles({x:3213,z:3604},undefined,30);
+ expect(tiles[0]).toEqual({x:3213,z:3574});
+ expect(tiles.slice(0,3).every(t=>t.z<3604)).toBe(true);
+ expect(tiles).toHaveLength(24);
+});
 test('a retreat that ends in a death says died, with the hitpoints the retreat started at', () => {
  expect(retreatFailure('wait condition',true,7,31,'no walk tile accepted, fought back')).toBe('died during wait condition (retreat from hp 7 of 31, no walk tile accepted, fought back)');
  expect(retreatFailure('wait condition',false,7,31,'walked to 2520,3327')).toBe('retreat during wait condition: hp 7 of 31, no food, walked to 2520,3327');

@@ -337,7 +337,9 @@ export interface RegicidePrepPlan {
 
 export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: number): RegicidePrepPlan {
     const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;
-    const needUnlit = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0));
+    // The quest makes its fire arrows from Koftik's cloth on its own pass visits (quest-regicide.ts pass), so the prep
+    // makes no trip for them.
+    const needUnlit = 0;
     const needLimestone = (bank[REGICIDE_PREP_ITEMS.limestone] ?? 0) === 0;
     const needCoal = Math.max(0, 8 - (bank[REGICIDE_PREP_ITEMS.coal] ?? 0));
     const needRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0));

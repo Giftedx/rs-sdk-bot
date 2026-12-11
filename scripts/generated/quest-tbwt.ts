@@ -23,6 +23,7 @@
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
+import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-karambwan';
 
 /** Picks the nearest reachable, uncontested NPC matching `pred` (keeping our active combat target). */
 export function selectUncontestedTbwtNpc<T extends { index: number; distance?: number; reachable?: boolean; inCombat?: boolean }>(
@@ -558,10 +559,11 @@ try {
         if (q.cnt(ITEM.vessel) < 2 && !q.has(ITEM.loaded)) await q.fail(`vessel count ${q.cnt(ITEM.vessel)}`);
 
         if (!q.has(ITEM.rawK) && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !heldKpSpear()) {
-            for (let round = 0; round < 3 && q.cnt(ITEM.rawK) < 4; round++) {
+            const wantK = tbwtRawKarambwanWant(q.s.sdk.getSkill('Cooking')?.level ?? 1);
+            for (let round = 0; round < 3 && q.cnt(ITEM.rawK) < wantK; round++) {
                 if (!q.has(ITEM.kji) && !q.has(ITEM.loaded)) await fishKji(10);
                 await q.walk('to lubufu karambwan spot', [{ x: 2768, z: 3168, tol: 3 }]);
-                for (let f = 0; f < 30 && (q.has(ITEM.kji) || q.has(ITEM.loaded)) && q.cnt(ITEM.rawK) < 4; f++) {
+                for (let f = 0; f < 30 && (q.has(ITEM.kji) || q.has(ITEM.loaded)) && q.cnt(ITEM.rawK) < wantK; f++) {
                     await q.guard('fish karambwan');
                     if (!q.has(ITEM.loaded) && q.has(ITEM.kji)) {
                         await q.step('reload vessel', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
@@ -574,7 +576,7 @@ try {
                     } else await q.waitTicks(1);
                 }
             }
-            if (q.cnt(ITEM.rawK) < 2) await q.fail(`raw karambwan ${q.cnt(ITEM.rawK)}`);
+            if (q.cnt(ITEM.rawK) < Math.min(2, wantK)) await q.fail(`raw karambwan ${q.cnt(ITEM.rawK)}`);
         }
         if (!q.has(ITEM.loaded)) {
             if (!q.has(ITEM.kji)) await fishKji(2);

@@ -20,7 +20,7 @@ import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { questEntry, resumeStart } from './resume';
+import { questEntry, resumeStart, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -166,6 +166,7 @@ import {
     walkFar,
 } from './sweep-travel';
 import type { SweepApiOptions } from './types';
+import { withOwnedBridgeBow } from './upass-bow';
 
 export * from './sweep-plan';
 export * from './sweep-travel';
@@ -733,6 +734,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     let handed = false;
     // Quest items of a resumed stage that the script needs (packages/workers/src/quest/resume.ts QuestResume.held).
     let held: readonly number[] = [];
+    let resumed: { resume: QuestResume; stage: number } | undefined;
     try {
         const st = () => s.sdk.getState();
         if (!(await waitUntil(s, () => !!st()?.player, { timeoutTicks: 20 }))) return fail('entry state unavailable');
@@ -772,6 +774,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 for (const i of start.extra) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
                 held = start.held;
+                resumed = { resume: r, stage };
                 (s as { questFrom?: number }).questFrom = start.from;
             }
         }
@@ -1197,6 +1200,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
+            if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
@@ -1644,7 +1648,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
         if (retained()) return await returnSkull();
-        const start = preset.position;
+        const holds = [...pack(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
+        const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id));
+        if (resumeTile) console.log(`QUEST_SWEEP_RESUME_START ${JSON.stringify({ quest, stage: resumed!.stage, at: resumeTile })}`);
+        const start = resumeTile ?? preset.position;
         const exit = await leaveStronghold(s);
         if (!exit.ok) return fail(exit.detail!);
         const unprayed = await prayBefore(s, world, quest, need);

@@ -29,6 +29,9 @@ export type QuestResume = {
     // Items that the sweep stages beyond the preset pack at a stage: the price of a lost quest item that the script
     // gets again.
     readonly extra?: (stage: number) => readonly { readonly id: number; readonly count: number }[];
+    // The tile that the sweep stages a resume at in place of the preset start, from the items the account holds after
+    // the bank pass (pack and worn). Undefined: the preset start.
+    readonly start?: (stage: number, held: (id: number) => number) => { readonly x: number; readonly z: number; readonly level: number } | undefined;
 };
 
 // The script's FROM value for a journal stage, or undefined for a stage with no resume from the start tile.
@@ -746,6 +749,16 @@ export function tbwtSpent(stage: number): readonly number[] {
     return stage >= 4 ? TBWT_STAGE4_SPENT : [];
 }
 
+// At stage 3 the script gets the jogre bones on Karamja, then a non-bronze spear from the Crafting Guild peninsula
+// hobgoblins when it holds 60 coins (quest-tbwt.ts), then sails back. Held jogre bones, no spear and the coins: the
+// resume starts at the hobgoblins, not at Timfraku and back across the sea.
+export const TBWT_HOBGOBLINS = { x: 2908, z: 3290, level: 0 } as const;
+const TBWT_SPEARS = [1239, 1241, 1243, 1245, 1247, 3171, 3172, 3173, 3174, 3175, 3176];
+export function tbwtStart(stage: number, held: (id: number) => number): typeof TBWT_HOBGOBLINS | undefined {
+    if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < 60) return undefined;
+    return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
+}
+
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
 export function horrorJournalStage(body: string): number | undefined {
     const text = journalText(body);
@@ -987,6 +1000,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         complete: 6,
         from: tbwtFrom,
         spent: tbwtSpent,
+        start: tbwtStart,
     },
     viking: {
         key: 'viking',
