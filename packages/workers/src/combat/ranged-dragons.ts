@@ -477,23 +477,26 @@ async function collectCampArrows(
     const piles = () => selectCampArrowPiles(s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i)), safe, arrowId);
     const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const freeSlot = () => s.sdk.getInventory().length < 28 || s.sdk.getInventory().some(i => i.id === arrowId);
-    if (hp() < 50 || !freeSlot() || piles().length === 0 || ready()) return 0;
+    if (hp() < 50 || !freeSlot() || piles().length === 0 || ready()) {
+        console.log('RANGED_DRAGONS_ARROW_PICK skip ' + JSON.stringify({ hp: hp(), free: freeSlot(), piles: piles().length, ready: ready() }));
+        return 0;
+    }
     const before = heldCount(s, arrowId);
     const danger = () => stop() || hp() < 40 || !!s.sdk.getState()?.player?.isDead;
     const shieldWorn = () => s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ANTIDRAGON_SHIELD_ID);
     if (!shieldWorn() && heldCount(s, ANTIDRAGON_SHIELD_ID) > 0) {
         const swap = await equipBatchFastOrBot(s, [ANTIDRAGON_SHIELD_ID], { timeoutTicks: 4, stop: danger }).catch(() => ({ ok: false }));
-        if (!swap.ok) return 0;
+        if (!swap.ok) { console.log("RANGED_DRAGONS_ARROW_PICK swap-failed"); return 0; }
     }
-    if (!shieldWorn()) return 0;
+    if (!shieldWorn()) { console.log("RANGED_DRAGONS_ARROW_PICK no-shield"); return 0; }
     try {
         for (let n = 0; n < 12 && !danger() && !ready() && freeSlot(); n++) {
             const pile = piles()[0];
             if (!pile) break;
             const held0 = heldCount(s, arrowId);
-            if (!(await s.sdk.sendPickup(pile.x, pile.z, pile.id)).success) break;
+            if (!(await s.sdk.sendPickup(pile.x, pile.z, pile.id)).success) { console.log("RANGED_DRAGONS_ARROW_PICK pickup-refused " + JSON.stringify(pile)); break; }
             await waitUntil(s, () => danger() || ready() || heldCount(s, arrowId) > held0 || !s.sdk.getGroundItems().some(i => i.id === arrowId && i.x === pile.x && i.z === pile.z), { timeoutTicks: 12 });
-            if (heldCount(s, arrowId) <= held0 && !ready()) break;
+            if (heldCount(s, arrowId) <= held0 && !ready()) { console.log("RANGED_DRAGONS_ARROW_PICK no-gain " + JSON.stringify({ pile, danger: danger(), inv: s.sdk.getInventory().length })); break; }
         }
     } finally {
         const onSafe = () => {
