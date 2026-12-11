@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
     CONTEST_SAMPLE_SITE_TICKS,
+    CONTESTED_MEMORY_ALL_TICKS,
     CONTESTED_MEMORY_TRIPS,
+    SITE_SWITCH_MARGIN,
+    SITE_SWITCH_TRAVEL_TICKS,
+    SITE_TRIP_TICKS,
     UNCONTESTED_TICKS_PER_HERB,
     chooseContestAwareSite,
     createDruidContestCounter,
@@ -12,6 +16,7 @@ import {
     parseDruidSiteList,
     rememberSiteTrip,
     shouldLeaveContestedSite,
+    withSwitchTravel,
     type ContestSite,
     type DruidContestSummary,
     type DruidContestTick,
@@ -128,6 +133,52 @@ describe('druid site contention', () => {
     test('the list order is the preference: an empty first site is taken even with a faster later one', () => {
         expect(chooseContestAwareSite({ order: ['taverley', 'yanille'], eligible: () => true, memory: {}, trip: 0 })).toBe('taverley');
         expect(chooseContestAwareSite({ order: ['yanille', 'taverley'], eligible: s => s !== 'yanille', memory: {}, trip: 0 })).toBe('taverley');
+    });
+
+    // The IronHaggis live sequence with every site crowded: Yanille 162.5 ticks a herb (early exit at tick 532),
+    // Taverley 501 (early exit at 1061), Ardougne 254.5 (trip end at 1727).
+    const live = (site: ContestSite, ticksPerHerb: number, siteTicks = CONTEST_SAMPLE_SITE_TICKS): DruidContestSummary => ({
+        site, tripTicks: siteTicks + 25, siteTicks, refusals: Math.round(siteTicks / 5), noFreeTicks: 0, herbs: 2,
+        refusalsPer100: 20, noFreeShare: 0, ticksPerHerb,
+    });
+
+    test('every site crowded: the run stays at the best measured site and does not cycle', () => {
+        const order: ContestSite[] = ['yanille', 'taverley', 'ardougne'];
+        const eligible = () => true;
+        let memory: Parameters<typeof rememberSiteTrip>[0] = {};
+        expect(shouldLeaveContestedSite({ sum: live('yanille', 162.5), order, eligible, memory, trip: 0, tick: 532 })).toMatchObject({ leave: true, to: 'taverley' });
+        memory = rememberSiteTrip(memory, live('yanille', 162.5), 0, undefined, 532);
+        expect(shouldLeaveContestedSite({ sum: live('taverley', 501), order, eligible, memory, trip: 1, tick: 1061 })).toMatchObject({ leave: true, to: 'ardougne' });
+        memory = rememberSiteTrip(memory, live('taverley', 501), 1, undefined, 1061);
+        memory = rememberSiteTrip(memory, live('ardougne', 254.5, 215), 2, undefined, 1727);
+        const scope = { sites: order, tick: 1733 };
+        // Trip 3: Yanille's 3-trip memory has run out, but every site is crowded, so it keeps its measured 162.5.
+        expect(chooseContestAwareSite({ order, eligible, memory, trip: 3, tick: 1733, from: 'ardougne' })).toBe('yanille');
+        expect(expectedTicksPerHerb('yanille', memory, 3, scope)).toBe(162.5);
+        // At Yanille again at about the same rate: Ardougne 254.5 and Taverley 501 do not beat it, so the trip stays.
+        let tick = 1733;
+        for (let trip = 3; trip < 12; trip++) {
+            tick += 500;
+            expect(shouldLeaveContestedSite({ sum: live('yanille', 165), order, eligible, memory, trip, tick })).toEqual({ leave: false });
+            memory = rememberSiteTrip(memory, live('yanille', 165), trip, undefined, tick);
+            expect(chooseContestAwareSite({ order, eligible, memory, trip: trip + 1, tick, from: 'yanille' })).toBe('yanille');
+        }
+        // After CONTESTED_MEMORY_ALL_TICKS from the Taverley sample, Taverley counts as empty again: one re-probe.
+        expect(chooseContestAwareSite({ order, eligible, memory, trip: 12, tick: 1061 + CONTESTED_MEMORY_ALL_TICKS, from: 'yanille' })).toBe('taverley');
+    });
+
+    test('a switch pays its walk: a small gain over one trip does not move the run', () => {
+        expect(withSwitchTravel(58, 'yanille', 'taverley')).toBeCloseTo(58 * (1 + SITE_SWITCH_TRAVEL_TICKS / SITE_TRIP_TICKS.taverley), 6);
+        expect(withSwitchTravel(58, 'taverley', 'taverley')).toBe(58);
+        expect(withSwitchTravel(58, undefined, 'taverley')).toBe(58);
+        const order: ContestSite[] = ['yanille', 'taverley'];
+        // 70 beats Taverley's 58 by more than SITE_SWITCH_MARGIN alone (66.7), but not with the walk (72.8).
+        expect(70 > 58 * SITE_SWITCH_MARGIN).toBe(true);
+        expect(shouldLeaveContestedSite({ sum: live('yanille', 70), order, eligible: () => true, memory: {}, trip: 1, tick: 400 }).leave).toBe(false);
+        expect(shouldLeaveContestedSite({ sum: live('yanille', 80), order, eligible: () => true, memory: {}, trip: 1, tick: 400 }).leave).toBe(true);
+        // At trip end: crowded Yanille at 60 against empty Taverley at 58 plus the walk stays at Yanille.
+        const memory = rememberSiteTrip({}, live('yanille', 60), 1, undefined, 400);
+        expect(chooseContestAwareSite({ order, eligible: () => true, memory, trip: 2, tick: 410, from: 'yanille' })).toBe('yanille');
     });
 
     test('a forced contest makes an empty practice site crowded and slow', () => {
