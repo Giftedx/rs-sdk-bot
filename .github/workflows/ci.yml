@@ -1120,8 +1120,12 @@ jobs:
             .practice/fleet-trade-capacity-*/auth-*.err
   # The one stable merge check: fails when a gate job failed or was cancelled, or when a gate job that the event needs
   # did not succeed. A docs-only pull request needs only changes and doc-checks; the code gates are skipped there.
-  # Keep the job name: branch protection requires `ci-ok` by name.
+  # Keep the job name: branch protection requires `ci-ok` by name. A dispatch run skips the gates, so its check has
+  # another name: a green `ci-ok` from a dispatch must not stand beside the pull request's `ci-ok` on the same commit.
+  # The job still runs on dispatch, because a skipped job publishes its check as skipped and a required check reads
+  # skipped as passed.
   ci-ok:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (dispatch)' || 'ci-ok' }}
     needs: [changes, doc-checks, linux, windows, route-key-parity]
     if: always()
     runs-on: ubuntu-latest

@@ -103,4 +103,7 @@ test('ci.yml gives each master push run its own concurrency group and has the ci
   const gate = /\n  ci-ok:\n([\s\S]*?)\n  [a-z][a-z0-9-]*:\n/.exec(yml)?.[1] ?? '';
   expect(gate).toContain('needs: [changes, doc-checks, linux, windows, route-key-parity]');
   expect(gate).toContain('if: always()');
+  // A dispatch run skips every gate: its check must not publish as `ci-ok` on the commit, and it must not be skipped.
+  expect(gate).toContain("name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (dispatch)' || 'ci-ok' }}");
+  expect(gate).not.toMatch(/^    if: (?!always\(\)$)/m);
 });
