@@ -30,17 +30,17 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 6. **Loot guard credits the bot's own kill drops on every tile of the NPC's footprint.** A same-tick conflict or combat stagnation does not abort a stage that made progress in the last 60 ticks (`scripts/ironman-live-run/live-watch.ts` `shouldAbortForAnomalies`). A conflict count that jumps by 3 or more between checks still aborts at once.
 7. **Respawn and restock waits happen logged out**, as shop buys and two quest preparations already do (rune-axe idled 1,252 ticks online).
 8. **The ledger runs from login to logout**, so no logged-in tick goes unmeasured.
-9. **Smaller levers** (estimates, each to be measured):
-   - steel bars instead of iron (about -20k board-ticks)
-   - a stun relog while pickpocketing knights (-8,190)
-   - a reprice of the rune pickaxe row (-5,322)
-   - a faster Monkey Madness jail exit (-2,000 to -3,900)
-   - a bullroarer timer reset on each essence trip (-700 to -1,100)
-   - nails in one Make-X click (about -900)
-   - both talismans from the dark wizards (about -500)
+9. **Smaller levers:**
+   - The rune-pickaxe row farms only the coin shortfall of its 32,000-coin cost (`plan-row-live.ts` `coinFarmStep`), not a fixed 35,000 knight coins. From the herb-druids end at Yanille with the planner's coins banked, the row takes 991/984/995 ticks against 2,670/2,851/3,005 with the farm (hosted run 48838424072, seeds 7/8/9): about 1,850 ticks at 2 open boards, -3,700 board-ticks. The planner row still prices the farm (2,961 ticks, strict proof run 48184926601) until a route-chain run of the segment reprices it.
+   - Open: a stun relog while pickpocketing knights (estimate -8,190). Evidence is practice-only (+17% XP, `research/thieving-ladder.md`); the knight worker in `packages/workers/src/gather/thieving.ts` has no session swap, and `scripts/thieving-specialist.ts` `runArdougneStunRelogThieving` has one.
 
 ## Checked, no gain
 
+- Steel bars in place of iron for smith-iron-furnace: Smithing 96 to 99 took 6,607/6,735/6,536 ticks with steel against 5,807/6,058/5,890 with iron (hosted run 48836970146, `extra:smith-furnace-ab-*`, seeds 7/8/9, Mining 99 so the Mining Guild coal is open). The extra Mining XP of coal is worth about 400 zoo-iron ticks, less than the 750 ticks steel loses.
+- Monkey Madness jail and aunt timing: the outbound-guard pick (`packages/workers/src/quest/mm-helpers.ts` `jailPickBranch`) and the aunt prediction are in the route. IronHaggis jail waits were 16, 96 and 100 ticks (plan-15 log, `branch=outbound`, 0 lock fails); the rest is the guard patrol cycle.
+- Bullroarer before each essence trip: it lets the first swing roll at once (`bullroarer.rs2:2-7`, `mining.rs2:76-86`), at most the rune pickaxe's 2 ticks a trip, but it takes a pack slot: 1 essence a trip, about 4.6 ticks.
+- Nails in one Make-X click: in the route (`scripts/route/steel-nails.ts` `smithBatchClickOption`); IronHaggis plan-19 smithed 12 nails with one Make 5 and one Make 1 click.
+- Both talismans from the dark wizards: a bearded dark wizard drops each at 2/128 (`dark_wizard.rs2:66-70`), so both take about 96 kills at the water-talisman row (5 open boards) against 43 wizard kills there (water 3/128, `wizard.rs2:55-56`) and 64 dark wizard kills at fire-talisman (2 open boards). It pays only below 2.4 open boards.
 - The Legends' Quest picks: 3 Prayer + 1 Herblore stays (`radimus_erkle.rs2` offers no Runecraft).
 - The Tourist Trap picks: Agility + Smithing stays.
 - Camelot Teleport on the druids' law runes.
