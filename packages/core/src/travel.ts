@@ -103,6 +103,16 @@ export const WATERFALL_ISLAND_TRAVEL: readonly Travel[] = [
     waterfallExit('barrel_waterfall_quest', 2022, ground(2511, 3463), ground(2512, 3463), 0),
 ];
 
+// Watch Tower: Toban's plateau. tobancave (2811 at 2499,2989; maps/m39_46.jm2:4162) teleports the player to
+// 0_40_47_16_21 = 2576,3029 (quest_itwatchtower.rs2:233-236). The only way back is tobanladderdown (2812 at 2575,3029;
+// maps/m40_47.jm2:4590), which teleports to 0_39_46_4_44 = 2500,2988 beside the cave (:238-240) with no varp or item
+// check. No walkable tile leaves the plateau, and knowledge/shortcuts.json has no row for either loc.
+export const TOBAN_PLATEAU_TRAVEL: readonly Travel[] = [{
+    id: 'loc:tobanladderdown@2575,3029,0>2500,2988', kind: 'passage', name: 'tobanladderdown op1',
+    from: ground(2576, 3029), to: ground(2500, 2988), coins: 0, needs: [], runes: [],
+    run: { how: 'loc', loc: 'tobanladderdown', op: 1, option: null, id: 2812, at: ground(2575, 3029), unlisted: true }, cost: 4,
+}];
+
 // Unconditional push-wall passages (`secretdoor2`, id 1586, quests/quest_ikov/scripts/ikov_dungeon.rs2:1:
 // `[oploc1,secretdoor2] ~open_and_close_door2(inactivesecretdoor2, ~check_axis_locactive(coord), coffin_open)`).
 // Named "Wall" with op1 "Push", so the door mask leaves them as solid walls; the Temple of Ikov placement at

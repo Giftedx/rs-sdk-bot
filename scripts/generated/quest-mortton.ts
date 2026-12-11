@@ -10,6 +10,7 @@
 // flamtaer_temple.rs2:138-153), so the script logs the wall levels it finds at the temple (TEMPLE line).
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 
 const ITEM = {
     book: 3395, remains: 3396, serum: [3414, 3412, 3410, 3408], tarromin: 253, vial: 227, ashes: 592, unf: 95,
@@ -17,6 +18,9 @@ const ITEM = {
     sacred: [3432, 3430, 3434, 3436], pyreLogs: 3438, coins: 995,
 };
 const SHELF = { id: 4062, x: 3481, z: 3279 };
+const VIAL_EMPTY = 229;
+const VIAL_SPAWN = { x: 3481, z: 3278 };
+const SINK = { id: 4063, x: 3495, z: 3288 };
 const RAZMIRE = { x: 3489, z: 3296 };
 const ULSQUIRE = { x: 3496, z: 3289 };
 const ALTAR = { x: 3506, z: 3316 };
@@ -154,6 +158,38 @@ try {
         await q.s.sdk.sendCloseModal();
         await q.waitTicks(1);
         q.milestone(5);
+        // 2a. The vials of water the pack lacks: the sweep withdraws banked ones and buys none (sweep-plan.ts QUEST_FINDS),
+        // because live vial shelves read 0 on most visits. Two empty vials spawn in this house (maps/m54_51.jm2 OBJ
+        // "0 25 14" and "0 25 15": 229) and the Mort'ton sink fills them (loc mortton_sink 4063 at 3495,3288,
+        // water_sources.loc category watersource; water_sources.rs2 fill_container_water).
+        const vialsShort = () => Math.max(0, Math.min(2 - q.cnt(3410), q.cnt(ITEM.tarromin), q.cnt(ITEM.ashes)) - q.cnt(ITEM.vial));
+        if (vialsShort() > 0) {
+            const blocked = new Set<string>();
+            for (let i = 0; i < 40 && q.cnt(VIAL_EMPTY) < vialsShort(); i++) {
+                await q.guard('vial spawn');
+                const g = (q.st()?.groundItems ?? [])
+                    .filter((it: any) => it.id === VIAL_EMPTY && it.distance <= 12 && !blocked.has(`${it.x},${it.z}`) && canSessionLootGroundItem(q.s, it))
+                    .sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (!g) {
+                    if (q.cheb(VIAL_SPAWN.x, VIAL_SPAWN.z) > 3) await q.walk('vial spawn', [{ x: VIAL_SPAWN.x, z: VIAL_SPAWN.z, tol: 2 }]);
+                    await q.waitTicks(1);
+                    continue;
+                }
+                const e0 = q.cnt(VIAL_EMPTY);
+                await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+                if (!(await q.waitUntil(() => q.cnt(VIAL_EMPTY) > e0, 6))) blocked.add(`${g.x},${g.z}`);
+            }
+            // The sink stands in Ulsquire's house: walk to the tile open() uses for his talk.
+            if (q.has(VIAL_EMPTY)) await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
+            for (let i = 0; i < 6 && q.has(VIAL_EMPTY) && vialsShort() > 0; i++) {
+                const sink = q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id);
+                if (!sink) { await q.waitTicks(1); continue; }
+                const w0 = q.cnt(ITEM.vial);
+                await q.useOnLoc(VIAL_EMPTY, sink);
+                await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8);
+            }
+            console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
+        }
         // 2. Serum 207: tarromin into the water, then the ashes (10, brew_potion.struct:286-300, herblore.rs2:16-17).
         while (q.has(ITEM.tarromin) && q.has(ITEM.vial) && q.has(ITEM.ashes) && q.cnt(3410) < 2) {
             const u0 = q.cnt(ITEM.unf);
