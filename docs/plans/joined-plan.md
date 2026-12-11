@@ -52,11 +52,20 @@ Main run, coverage and live work run at once, so no lane starves the others. Eve
 
 ## Owner decisions
 
-This section is the one record of owner decisions. GitHub shows owner text and agent text under one account, so a PR, review or memory note does not prove an owner decision; a row here does. Each row states the owner's answer in the owner's words, written as current truth. An agent that acts on a decision cites its row. An open row names the question and the plan text that waits for it.
+This section is the one record of owner decisions. GitHub shows owner text and agent text under one account, so a PR, review or memory note does not prove an owner decision; a row here does. Each row states the owner's answer as current truth, without rewording its meaning. An agent that acts on a decision cites its row. An open row names the question and the plan text that waits for it.
 
 | ID | Question | Owner answer | Consumer |
 |---|---|---|---|
 | MP-1 | Which waves of maintenance plan rev 2 may agents deliver? | Waves 1-3 are approved, including Wave 3b (M-42, M-43). Waves 4-6 are not approved. | Maintenance PRs cite their plan item ID. An approved item that needs an open decision below waits for that answer. |
+| OD-5 | Do vendor runtime rewrites fail closed on live? | Vendor runtime rewrites fail closed on live logins. | M-05: `headless-slim`, `collision-lazy` and `bunzip-cache` rewrites |
+| OD-7 | How is `master` protected, and which GitHub security settings are on? | `master` is protected: no force-push, no deletion, and a required `ci-ok` check. Secret scanning, push protection and Dependabot alerts are on. Actions must be pinned to a commit SHA, and every outside contributor needs approval to run workflows. | M-12, M-13, M-14 |
+| OD-8 | Which licence covers the repository code? | The licence is decided later. | M-15 waits |
+| OD-9 | What may the public fleet dashboard publish? | `public.json` drops position, inventory and goals. | M-16: `publish-relay.ts` public bot fields |
+| OD-11 | Are vendor instruction files excluded from Claude loading? | Vendor instruction files are excluded from Claude loading. | M-24: `claudeMdExcludes` in `.claude/settings.json` |
+| OD-12 | Are agent memory notes and user hooks cleaned up? | Agent memory notes are cleaned after each note is verified again. The Claude and Codex `git add` guards are aligned. | M-25, M-26 |
+| OD-20 | Are the root `db.sqlite` files untracked? | The root `db.sqlite` files are untracked. | M-08 (copy the files aside before the main checkout pulls the change) |
 | OD-1 | Which run is the Overall attempt (Haggis with helper supply, or IronHaggis strict solo), and what is its target (Overall rank 1, or best rank on each board)? | Open | Lanes Main Overall row; the board count in [GLOSSARY.md](../../GLOSSARY.md) |
 | OD-3 | Do the Attack and Ranged specialists get new accounts that have never logged in? | Open | Lanes Specialist hiscores row; `packages/core/src/specialist-boards.ts` |
+| OD-10 | Do the `fleet-data`, `fleet-lease/*` and `fleet-trade-claim/*` refs move off the public origin? | Open | M-17 |
+| OD-21 | Do the gc settings or the publish method of the fleet dashboard publish clone change? | Open | M-18 |
 | OD-22 | Which use gets the one Rune 2h sword: the Attack specialist or the Strength staging? | Open | Lanes Specialist hiscores row; Blockers specialist line |
