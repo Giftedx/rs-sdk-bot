@@ -1044,12 +1044,14 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         // An underground start (z >= 6400) to a surface target also asks the router: it knows the ladders out of a
         // dungeon, which the straight corridor walk cannot climb (the Ice Queen's lair to Draynor routes over 5 ladders).
         const underground = !!pNow && pNow.worldZ >= 6400;
-        if (!restartStart && single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
+        // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
+        // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget.
+        if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
             const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
             if (straight >= 55) {
                 try {
                     const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
-                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground ? 15000 : 1500);
+                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500);
                     const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
                     if (plan && (underground || (hasFastEdge && plan.cost + 25 < straight))) {
                         const t1 = T(), ac = new AbortController();
