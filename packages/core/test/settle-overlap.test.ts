@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { settle } from '../src/bot';
+import { closeWithin, setSessionLog, settle } from '../src/bot';
+import { ledgers } from '../src/bot/monitors';
+import { startLedger } from '../src/ledger';
 import type { Session } from '../src/inprocess';
 import { tickWaits } from '../src/tick-stream';
 
@@ -124,4 +126,47 @@ test('settle uses client.selfSlot so NPCs targeting out-of-view players do not t
     } as unknown as Session;
     expect(await settle([s], true, 'done', { log: l => lines.push(l) })).toBe(true);
     expect(lines.some(l => l.startsWith('SETTLE_LEAVE'))).toBe(false);
+});
+
+test('settle prints the LEDGER line after LOGOUT, with the logout ticks in its post segment', async () => {
+    let tick = 1;
+    const listeners = new Set<() => void>();
+    const state: any = { tick: 1, player: { worldX: 3222, worldZ: 3218, level: 0, animId: -1, combat: { inCombat: false, lastDamageTick: -100 } }, skills: [], inventory: [], nearbyNpcs: [], nearbyPlayers: [] };
+    const step = () => { tick++; state.tick = tick; for (const cb of [...listeners]) cb(); };
+    const s = {
+        name: 'ledgerSettleBot',
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: { getState: () => state },
+        ended: Promise.resolve({ reason: 'logged-out' }),
+        close: async () => {},
+    } as unknown as Session;
+    const led = startLedger(s as any, () => null, 50, { fromLogin: true });
+    ledgers.set(s, led);
+    step(); step();
+    const lines: string[] = [];
+    // The logout takes two ticks: the click tick and the tick the server ends the session.
+    expect(await settle([s], true, 'done', { log: l => lines.push(l), logout: async () => { step(); step(); return 'logged-out'; } })).toBe(true);
+    const logoutAt = lines.indexOf('LOGOUT logged-out');
+    const ledgerAt = lines.findIndex(l => l.startsWith('LEDGER '));
+    expect(logoutAt).toBeGreaterThanOrEqual(0);
+    expect(ledgerAt).toBeGreaterThan(logoutAt);
+    expect(ledgerAt).toBeLessThan(lines.findIndex(l => l.startsWith('RESULT ')));
+    expect(lines[ledgerAt]).toMatch(/^LEDGER ticks=5 .* pre=1 post=2 at=\d+ bot=ledgerSettleBot$/);
+    expect(ledgers.has(s)).toBe(false);
+});
+
+test('a session closed outside the settlement prints its ledger to the session log', async () => {
+    let tick = 3;
+    const cbs = new Set<() => void>();
+    const state: any = { tick: 3, player: { worldX: 1, worldZ: 1, level: 0, animId: -1 }, skills: [] };
+    const s = { name: 'closedBot', tick: () => tick, onTick: (cb: () => void) => { cbs.add(cb); return () => cbs.delete(cb); }, sdk: { getState: () => state }, close: async () => {} } as unknown as Session;
+    ledgers.set(s, startLedger(s as any, () => null, 50, { fromLogin: true }));
+    const lines: string[] = [];
+    setSessionLog(s, l => lines.push(l));
+    tick++; for (const cb of [...cbs]) cb();
+    await closeWithin([s], 1000);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^LEDGER ticks=4 .* pre=3 post=0 at=\d+ bot=closedBot$/);
+    expect(ledgers.has(s)).toBe(false);
 });

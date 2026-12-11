@@ -2,7 +2,7 @@
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { startEatGuard } from '../eat-guard';
 import type { Session } from '../inprocess';
-import type { startLedger } from '../ledger';
+import { formatLedger, type startLedger } from '../ledger';
 import { logout } from '../logout';
 import type { startPrayerGuard } from '../prayer-guard';
 import type { RandomEventWatch } from '../randomevents';
@@ -23,6 +23,10 @@ export const prayerGuards = new Map<Session, ReturnType<typeof startPrayerGuard>
 export const eatGuards = new Map<Session, ReturnType<typeof startEatGuard>>();
 export const records = new Map<Session, NonNullable<ReturnType<typeof createTickRecorder>>>();
 export const sessionLogs = new WeakMap<Session, (line: string) => void>();
+// Points the settlement lines of a session (EVENTS, LOGOUT, LEDGER, RESULT) at a new log. A runner that carries one
+// session from stage to stage (scripts/ironman-live-run/live-runner.ts) calls it with each stage's log: the log of the
+// step that opened the session ends with that stage, so the LEDGER line of the whole session reached no stage log.
+export function setSessionLog(s: Session, log: (line: string) => void): void { sessionLogs.set(s, log); }
 export const settling = new WeakSet<Session>();
 export const settlements = new WeakMap<Session, Promise<boolean>>();
 
@@ -64,7 +68,9 @@ function cleanupClosedSession(s: Session): void {
     if (settling.has(s)) return;
     statuses.get(s)?.stop();
     statuses.delete(s);
-    ledgers.get(s)?.stop();
+    // A session closed outside the settlement still prints its ledger, so its logged-in ticks are not lost.
+    const led = ledgers.get(s);
+    if (led) sessionLogs.get(s)?.(`${formatLedger(led.stop())} at=${Date.now()} bot=${s.name}`);
     ledgers.delete(s);
     randomEvents.get(s)?.stop();
     randomEvents.delete(s);

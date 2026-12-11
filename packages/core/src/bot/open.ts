@@ -249,7 +249,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
         Math.max(stallLimit, 300),
-        { script: scriptId, phase: () => activeStatusPhase(name) },
+        { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true },
     );
     ledgers.set(s, led);
     // Random events (dryad, genie, lost axe...) and valuable ground items share one watcher (packages/core/src/randomevents.ts,

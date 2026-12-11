@@ -24,6 +24,7 @@ export {
     openHooks,
     randomEventsOf,
     releasePrayerGuard,
+    setSessionLog,
 } from './bot/monitors';
 export { finish, settle } from './bot/settle';
 export { bindHostedScope, currentHostedScope } from './bot/host-scope';
