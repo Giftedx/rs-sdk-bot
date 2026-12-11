@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { ensurePrayerPots, inYanilleAgilityDungeon, pickYanilleBars, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { ensurePrayerPots, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -391,5 +391,17 @@ describe('inYanilleAgilityDungeon', () => {
         expect(inYanilleAgilityDungeon({ worldX: 2598, worldZ: 9489, level: 0 })).toBe(true);
         expect(inYanilleAgilityDungeon({ worldX: 2606, worldZ: 3093, level: 0 })).toBe(false);
         expect(inYanilleAgilityDungeon({ worldX: 2534, worldZ: 4714, level: 0 })).toBe(false);
+    });
+});
+
+describe('pickYanilleLedge', () => {
+    // maps/m40_148.jm2: loc 2303 at local 20,41 (2580,9513) and 20,47 (2580,9519).
+    const locs = [{ id: 2303, x: 2580, z: 9519, name: 'Balancing ledge' }, { id: 2303, x: 2580, z: 9513, name: 'Balancing ledge' }];
+    test('from the south the bot stands on 2580,9512 and operates the south end at z 9513', () => {
+        expect(YANILLE_LEDGE_SOUTH_STAND).toEqual({ x: 2580, z: 9512 });
+        expect(pickYanilleLedge(locs, true)?.z).toBe(9513);
+    });
+    test('from the north the bot operates the north end at z 9519', () => {
+        expect(pickYanilleLedge(locs, false)?.z).toBe(9519);
     });
 });
