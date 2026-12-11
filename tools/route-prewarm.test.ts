@@ -7,7 +7,7 @@ import {
     IRONMAN_SEED_BOT,
     IRONMAN_SEED_HUBS,
     collectPrewarmWalks,
-    logAccount,
+    logRuns,
     defaultIronmanSeedAccount,
     ironmanSeedWalks,
     resolvePrewarmAccount,
@@ -156,7 +156,19 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
             `WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: 15164, budgetMs: 15000, cost: 380, bank: false })}`,
         ].join('\n'));
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000 })).toEqual([{ bot: 'IronHaggis', from, to, ms: 15164 }]);
-        expect(logAccount('no header', 'Abracadickra.log')).toBe('Abracadickra');
+        expect(logRuns('no header', 'Abracadickra.log')).toEqual([{ account: 'Abracadickra', text: 'no header' }]);
+        // A later run of the same stage by another account: each walk takes the account of its own run.
+        const other = { x: 3029, z: 3217, level: 0 };
+        writeFileSync(join(stages, 'plan-53-regicide.log'), [
+            '=== [2026-12-10T10:00:00.000Z] START plan-53-regicide account=IrnBru release=aaaaaaaaaaaa freeGB=14 ===',
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: other, to, ms: 9000 })}`,
+            '=== [2026-12-11T13:52:52.117Z] START plan-53-regicide account=IronHaggis release=759872dc5aaa freeGB=14.33 ===',
+            `WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: 15164 })}`,
+        ].join('\n'));
+        expect(collectPrewarmWalks({ logsDir: [stages], hours: 24, minMs: 5000 })).toEqual([
+            { bot: 'IronHaggis', from, to, ms: 15164 },
+            { bot: 'IrnBru', from: other, to, ms: 9000 },
+        ]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

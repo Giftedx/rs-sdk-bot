@@ -170,11 +170,18 @@ export function ironmanSeedWalks(bot = IRONMAN_SEED_BOT): SlowWalk[] {
     return out;
 }
 
-// An Ironman stage log (.practice/ironman-live-run/logs/plan-*.log) is named for its stage; its START line names the
-// account, whose status gives the walk its skills, quests and bank.
+// An Ironman stage log (.practice/ironman-live-run/logs/plan-*.log) is named for its stage, and each run of the stage
+// appends a START line that names its account, whose status gives the walk its skills, quests and bank. The walks of a
+// run belong to the account on the START line above them; a log with no START line (a fleet bot log) is named for its bot.
 const STAGE_ACCOUNT = /\bSTART \S+ account=([A-Za-z0-9_]+)/;
-export function logAccount(text: string, file: string): string {
-    return text.match(STAGE_ACCOUNT)?.[1] ?? basename(file, '.log');
+export function logRuns(text: string, file: string): { account: string; text: string }[] {
+    const runs: { account: string; lines: string[] }[] = [{ account: basename(file, '.log'), lines: [] }];
+    for (const line of text.split(/\r?\n/)) {
+        const account = line.match(STAGE_ACCOUNT)?.[1];
+        if (account) runs.push({ account, lines: [] });
+        else runs[runs.length - 1]!.lines.push(line);
+    }
+    return runs.filter(r => r.lines.length > 0).map(r => ({ account: r.account, text: r.lines.join('\n') }));
 }
 
 // The fleet bot logs and the Ironman stage logs: the Ironman run walks only in the second.
@@ -196,8 +203,7 @@ export function collectPrewarmWalks(opts: {
             if (!f.endsWith('.log') || f.startsWith('host-')) continue;
             const p = join(dir, f);
             if (statSync(p).mtimeMs < since) continue;
-            const text = readFileSync(p, 'utf8');
-            for (const w of slowWalks(text, logAccount(text, f), opts.minMs)) {
+            for (const w of logRuns(readFileSync(p, 'utf8'), f).flatMap(r => slowWalks(r.text, r.account, opts.minMs))) {
                 const key = walkKey(w.from, w.to);
                 const old = best.get(key);
                 if (!old || old.ms < w.ms) best.set(key, w);
