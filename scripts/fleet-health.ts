@@ -5,6 +5,7 @@
 // Usage: bun scripts/fleet-health.ts [--check] [--fix] [--json] [--clear-resolved] [--pause-only]
 // --pause-only: with --fix, pause looping runs (fast-fail loops, status errors, walk loops) and clear resolved holds,
 // but start no extraction run. The watchdog runs it this way each pass.
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { freemem } from 'node:os';
@@ -446,7 +447,7 @@ export function auditFleetHealth(opts: {
     for (const [lower, row] of rowByAccount) {
         const o = owners.get(lower);
         if ((!o || o.side === side) && !sideAccounts.has(lower)) {
-            sideAccounts.set(lower, { account: row.name, server: o?.server ?? row.server ?? 'rs-sdk-demo.fly.dev' });
+            sideAccounts.set(lower, { account: row.name, server: o?.server ?? row.server ?? LIVE_SERVER });
         }
     }
 

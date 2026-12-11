@@ -31,6 +31,7 @@
 // localhost quirk: in this Windows sandbox `localhost` resolves to ::1 first
 // while the practice engine listens on IPv4 only, so fetch('http://localhost:8888/crc')
 // resets. Bench bots are therefore pinned to 127.0.0.1 after createBot.
+import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import {readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, watch} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname, join, resolve} from 'node:path';
@@ -302,7 +303,7 @@ function benchPlanners() {
   time('assessQuestReadiness:cook', () => assessQuestReadiness('cook', { 1944: 1, 1927: 1, 1933: 1 }));
   time('prioritizeQuestsForAccount:73quests', () => prioritizeQuestsForAccount({ 1944: 1, 1927: 1, 1933: 1 }, new Set()));
   time('planGeRestockOrders', () => planGeRestockOrders({
-    actor: 'OreElse', server: 'rs-sdk-demo.fly.dev', goalPrefix: 'pvp-restock',
+    actor: 'OreElse', server: LIVE_SERVER, goalPrefix: 'pvp-restock',
     shortfalls: { 385: { quantity: 20, limitPrice: 1200 }, 1333: { quantity: 1, limitPrice: 30000 } },
     coinsAvailable: 30000, coinReserve: 1000,
   }));

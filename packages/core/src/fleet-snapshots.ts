@@ -3,6 +3,7 @@
 // published, which a side that has stopped never removes, and its new side's. Every reader takes one canonical row
 // for each account: the row in the file of the side that owns the account now (fleet/owners.json), else the freshest
 // row. So the planner, the supply bill, the scoreboard and the dashboard count each account once, wherever it last ran.
+import { LIVE_SERVER } from './websocket-proxy';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadOwners } from './fleet';
@@ -39,7 +40,7 @@ export function canonicalRows(files: readonly SnapshotFile[], ownerOf: OwnerOf):
 
 // Local observations and published observations use the same ownership rule. Filter before choosing a row so a
 // practice file cannot hide live stock; include this side's published rows when a fresh container has no status yet.
-export function fleetStatusRows(local: readonly any[], files: readonly SnapshotFile[], ownerOf: OwnerOf, side: string, server = 'rs-sdk-demo.fly.dev'): any[] {
+export function fleetStatusRows(local: readonly any[], files: readonly SnapshotFile[], ownerOf: OwnerOf, side: string, server = LIVE_SERVER): any[] {
     const valid = (row: any) => typeof row?.name === 'string' && /^[A-Za-z0-9]{1,12}$/.test(row.name)
         && typeof row.server === 'string' && row.server.toLowerCase() === server.toLowerCase() && !row.practice;
     return [...canonicalRows([

@@ -1,4 +1,5 @@
 // Zero-brain worker outcome inbox & extraction helpers so fleet-agent never pulls in brain-runtime or Brain catalog/planner.
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicJson } from '../../core/src/plan-lock';
@@ -9,7 +10,6 @@ import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
 import { isClaimHeldResult, isStopResult, shopStockWaitText } from '../../brain/src/outcome-text';
 import { isWorkerTile, type WorkerTile } from '../../workers/src/contracts';
 
-const DEFAULT_LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 
 const OUTCOME_UNIT_COUNTER_KEYS = [
     'output',
@@ -48,7 +48,7 @@ function readJsonSafe(file: string): unknown {
     }
 }
 
-function readAccountStatusFile(root: string, account: string, server = DEFAULT_LIVE_SERVER): Record<string, any> | null {
+function readAccountStatusFile(root: string, account: string, server = LIVE_SERVER): Record<string, any> | null {
     const lower = account.toLowerCase();
     const serverLower = server.toLowerCase();
     for (const dir of statusReadDirs(root)) {
@@ -123,7 +123,7 @@ export function statusDeathLevels(raw: unknown): { hitpoints: number; defence: n
 export function captureRunBaseline(
     root: string,
     account: string,
-    server = DEFAULT_LIVE_SERVER,
+    server = LIVE_SERVER,
 ): RunTelemetryBaseline | null {
     const status = readAccountStatusFile(root, account, server);
     if (!status) return null;
@@ -164,7 +164,7 @@ export function extractWorkerOutcomeInput(params: {
     readonly marketVenue?: string;
     readonly skipRateSample?: boolean;
 }): RawWorkerExitInput {
-    const server = params.server ?? DEFAULT_LIVE_SERVER;
+    const server = params.server ?? LIVE_SERVER;
     const status = readAccountStatusFile(params.root, params.account, server);
     const statusAt = status && typeof status.at === 'number' && Number.isFinite(status.at) ? status.at : 0;
     const statusStarted = status && typeof status.started === 'number' && Number.isFinite(status.started) ? status.started : undefined;
@@ -305,7 +305,7 @@ export function tradeNoRouteOutcome(params: {
         root: params.root,
         account: params.account,
         activityId: 'logistics:trade',
-        server: params.server ?? DEFAULT_LIVE_SERVER,
+        server: params.server ?? LIVE_SERVER,
         startedAt: params.startedAt,
         finishedAt: params.finishedAt,
         endReason: 'fail',

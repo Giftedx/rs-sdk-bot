@@ -7,6 +7,7 @@ if (import.meta.main && process.argv.slice(2).some(a => a === '--help' || a === 
     console.log('Usage: bun tools/learn.ts   (env: LEARN_SCRATCH)');
     process.exit(0);
 }
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
@@ -16,7 +17,6 @@ const ROOT = join(import.meta.dir, '..');
 const P = (...a: string[]) => join(ROOT, ...a);
 const SCRATCH = process.env.LEARN_SCRATCH
     ?? 'E:/moved/temp/claude/F--dev-on-f-osrs-rs-research-rs-sdk-bot/72e3d252-d3cd-4626-9f3d-241dd42da82c/scratchpad';
-const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const LIVE_HOUR = 9000;                    // 3600 s / 0.4 s
 const KINDS = ['xp', 'inventory', 'move', 'anim', 'dialog', 'stun', 'idle'] as const;
 type Kind = typeof KINDS[number];

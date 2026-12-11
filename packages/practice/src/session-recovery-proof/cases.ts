@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import {Database} from 'bun:sqlite';
 import {copyFileSync,cpSync,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
@@ -155,7 +156,7 @@ export async function runOwnershipAndCooldownSuite(ctx:ProofCaseContext){
   const ownerAttempts=listAttempts(B.name,B.server,{root:lifeRoot}).map(a=>a.attemptId).sort();
   await recoveryMemory(B.name);
   const {runId,owner:t}=await task(B,'ownership'),r=requestFor(B,runId,'one-ownership'),sub=submit(d8890,r,t.pid),result=await awaitResult(sub.raw,sub.from,5000);
-  const remote='rs-sdk-demo.fly.dev',plain={schema:'session-recovery/1' as const,account:B.name,server:remote,runId,nonce:'direct-api',endedAt:B.endedAt,source};
+  const remote=LIVE_SERVER,plain={schema:'session-recovery/1' as const,account:B.name,server:remote,runId,nonce:'direct-api',endedAt:B.endedAt,source};
   let connects=0,directError='';
   try{const {recoverSession}=await import('../../../core/src/session-recovery');await recoverSession(plain,{root:lifeRoot,guard:()=>{},connect:async()=>{connects++;throw Error('must not connect');},ready:async()=>false,closeModal:async()=>false,logout:async()=>'unconfirmed',close:async()=>{}});}catch(e){directError=String(e);}
   const cliCodes:number[]=[];

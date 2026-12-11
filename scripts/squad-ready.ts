@@ -26,6 +26,7 @@
 //               repair (scripts/swarm.ts applyKitRestored) clears the hold of a PvP death on a passing receipt.
 //   --orders    writes one fleet order file for each transfer of the plan into <dir>, for review. The tool refuses the
 //               fleet's own orders folder; `bun scripts/fleet-order.ts`, which the plan prints, places an order.
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -967,7 +968,7 @@ if (import.meta.main) {
     const shops = read(join(here, 'knowledge', 'shops.json')) as Shop[];
     const ownersFile = [join(root, '.practice', 'fleet-data', 'fleet', 'owners.json'), join(root, 'fleet', 'owners.json')].find(existsSync);
     const owners = new Map(Object.entries((ownersFile ? read(ownersFile).accounts : {}) as Record<string, { side: string; server: string; reservation?: string }>).map(([n, o]) => [n.toLowerCase(), o]));
-    const side = process.env.FLEET_SIDE || 'local', server = 'rs-sdk-demo.fly.dev';
+    const side = process.env.FLEET_SIDE || 'local', server = LIVE_SERVER;
     const statusDirs = statusReadDirs(root), statusDir = statusDirs.join(' + ');
     const statusFileOf = statusFiles(statusDirs);
     const fleet = [...statusFileOf.values()].flatMap(file => {
