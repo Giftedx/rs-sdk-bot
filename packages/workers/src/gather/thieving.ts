@@ -3182,7 +3182,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             await waitTicks(s, 1);
             return;
         }
-        const freeCandidate = typeof s.direct === 'function' ? pickFoodForLoss(inv().filter(isFood), maxHp() - hp()) : undefined;
+        // A free bite only when the Hitpoints above the floor do not cover the rest of the target: food eaten while
+        // they do is food that the end of the run leaves unused, and a stall trip to replace it.
+        const freeCandidate =
+            typeof s.direct === 'function' && foodNeed(0) > 0 ? pickFoodForLoss(inv().filter(isFood), maxHp() - hp()) : undefined;
         let freeEatId = -1;
         let freeEatBefore = 0;
         let freeEatGen = 0;
@@ -3290,14 +3293,14 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
 
     // Thieving XP of the stall steals: the XP of a knight success leaves it out.
     let stallXp = 0;
-    const foodNeed = () => {
+    const foodNeed = (held = heldHeal()) => {
         const successes = picks - fails;
         const perSuccess = (gain: number, left: number) => (successes > 0 && gain > 0 ? left / (gain / successes) : Infinity);
         const xpLeft = TARGET_LEVEL !== undefined ? perSuccess(xpOf() - xp0 - stallXp, xpForLevel(TARGET_LEVEL) - xpOf()) : Infinity;
         const coinsLeft = TARGET_COINS > 0 ? perSuccess(pickedCoins, TARGET_COINS - pickedCoins) : Infinity;
         return knightFoodNeed({
             hp: hp(),
-            heldHeal: heldHeal(),
+            heldHeal: held,
             attempts: picks,
             fails,
             activeTicks: now() - stallTicks - bankTicks - walkTicks - shopTicks - tradeTicks,

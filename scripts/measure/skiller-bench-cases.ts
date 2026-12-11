@@ -802,6 +802,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TICKS=600'], { output: /stolen=(\d+)/ }), key: 'extra:goldfarm-stall',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 99, Hitpoints: 40 } } },
+    // The knight-coins plan row as IronHaggis starts it: Thieving 55, 48 Hitpoints, no food, a 1,500-coin target.
+    // ticks= is the board time of the row, stall trips included.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=1500', 'TICKS=2000'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-nofood',
+      presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 55, Hitpoints: 48 } } },
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),
     skiller('foraging', 'grapes', 'grapes_cooksguild'),
     { key: 'fighter:chicken', script: 'scripts/aio-fighter.ts', preset: 'bank_draynor', presetConfig: CHICKEN_FIXTURE, scriptArgs: ['chicken', 'TARGET_LEVEL=25', 'CAP=1500'], pass: s => ok(s) && s.includes('chicken-qualification'), timeoutMs: 300_000 },
