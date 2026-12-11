@@ -55,8 +55,11 @@ export default {
 // routes through route-service.ts. Pure enum exports (CollisionFlag, CollisionType, ...) stay eager.
 const RSMOD_EAGER_RE = /const path = require\('path'\)\.join\(__dirname, 'rsmod_bg\.wasm'\);\r?\nconst bytes = require\('fs'\)\.readFileSync\(path\);\r?\n\r?\nconst wasmModule = new WebAssembly\.Module\(bytes\);\r?\nconst wasmInstance = new WebAssembly\.Instance\(wasmModule, imports\);\r?\nwasm = wasmInstance\.exports;\r?\nmodule\.exports\.__wasm = wasm;\r?\n\r?\nwasm\.__wbindgen_start\(\);/;
 
+// The patterns the last rewrite did not find, for the miss record of lazyLoad.
+let lastLazyMiss: string | undefined;
+
 export function lazyRsmodSource(source: string, filePath: string): string {
-    if (!RSMOD_EAGER_RE.test(source)) return source;
+    if (!RSMOD_EAGER_RE.test(source)) { lastLazyMiss = 'RSMOD_EAGER_RE'; return source; }
     const wasmFile = join(dirname(filePath), 'rsmod_bg.wasm');
     const exportsList: string[] = [];
     for (const m of source.matchAll(/^module\.exports\.([A-Za-z0-9_$]+)\s*=/gm)) {
@@ -95,7 +98,9 @@ const FIND_DOORS_RE = /export function findDoorsAlongPath\(\r?\n    waypoints: A
 const GET_DOOR_RE = /export function getDoorAt\(level: number, x: number, z: number\): DoorInfo \| undefined \{\r?\n    if \(!initialized\) initPathfinding\(\);\r?\n    return doorIndex\.get\(doorKey\(level, x, z\)\);\r?\n\}/;
 
 export function lazyPathfindingDoorsSource(source: string): string {
-    if (!DOOR_KEY_RE.test(source) || !FIND_DOORS_RE.test(source) || !GET_DOOR_RE.test(source)) return source;
+    // All three patterns or none: a partial rewrite would call ensureDoorIndex where it is not defined.
+    const missing = ([['DOOR_KEY_RE', DOOR_KEY_RE], ['FIND_DOORS_RE', FIND_DOORS_RE], ['GET_DOOR_RE', GET_DOOR_RE]] as const).filter(([, re]) => !re.test(source)).map(([name]) => name);
+    if (missing.length) { lastLazyMiss = missing.join(', '); return source; }
     const helper = `$&\n\nlet doorsIndexed = false;\nfunction ensureDoorIndex(): void {\n    if (doorsIndexed) return;\n    doorsIndexed = true;\n    const data = collisionData as CollisionData;\n    if (!data.doors) return;\n    for (const [level, x, z, shape, angle, blockrange] of data.doors) {\n        const key = doorKey(level, x, z);\n        if (ONE_WAY_DOORS.has(key)) continue;\n        doorIndex.set(key, { level, x, z, shape, angle, blockrange: !!blockrange });\n    }\n}`;
     return source
         .replace(DOOR_KEY_RE, helper)
@@ -106,8 +111,9 @@ export function lazyPathfindingDoorsSource(source: string): string {
 // One onLoad of a rewrite of vendor JavaScript or TypeScript. A file the rewrite leaves unchanged is served as it is
 // and recorded as a rewrite miss, which refuses a later live login (vendor-rewrite.ts).
 export function lazyLoad(file: string, rewrite: (source: string) => string): string {
+    lastLazyMiss = undefined;
     const source = readFileSync(file, 'utf8'), out = rewrite(source);
-    if (out === source) recordVendorRewriteMiss({ file, rewrite: 'collision-lazy', detail: 'pattern not found' });
+    if (out === source) recordVendorRewriteMiss({ file, rewrite: 'collision-lazy', detail: `pattern not found: ${lastLazyMiss ?? 'unknown'}` });
     return out;
 }
 
