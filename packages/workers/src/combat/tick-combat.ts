@@ -5,6 +5,7 @@ import {
     withdrawBatchFast,
     type FastBankSession,
 } from '../../../core/src/bank-trip';
+import { isGameText } from '../../../core/src/game-messages';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
@@ -205,7 +206,7 @@ export async function attackNpcNonBlocking(
         const st = s.sdk.getState();
         for (const m of st?.gameMessages ?? []) {
             const cursor = m.observationId ?? m.tick ?? -1;
-            if (cursor > msgBaseline && REFUSAL_RE.test(m.text ?? '')) {
+            if (cursor > msgBaseline && isGameText(m) && REFUSAL_RE.test(m.text ?? '')) {
                 return { done: true, success: false, engaged: false, reason: 'refused', message: m.text };
             }
         }

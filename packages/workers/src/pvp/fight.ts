@@ -9,6 +9,7 @@
 import { loadGear } from '../../../knowledge/src/gear-query';
 import { gearByDebugname, itemsById } from '../../../knowledge/src/runtime-catalog';
 import { objPack } from '../../../core/src/obj-pack';
+import { isGameText } from '../../../core/src/game-messages';
 import { readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
@@ -1259,6 +1260,8 @@ async function fightLoop(s: Session, targetName: string, o: FightOptions, guardF
                     o.onOtherKill(otherVictim, { text: m.text, tick: now });
                 }
             }
+            // Freeze, stun, poison, torso and Charge come from game text only: a player can type the same words.
+            if (!isGameText(m)) continue;
             if (/magical force stops you from moving|you're stunned/i.test(m.text) && now >= selfFrozenUntil) selfFrozenUntil = now + 8;
             if (/already held by a magical force|currently immune to that spell/i.test(m.text)) {
                 freezeReady = Math.max(freezeReady, now + 4);

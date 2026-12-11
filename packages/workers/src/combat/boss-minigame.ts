@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import type { BotWorldState, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { finish, openBot, sessionDied } from '../../../core/src/bot';
+import { isGameText } from '../../../core/src/game-messages';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -1450,7 +1451,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
             throw Error('stage trawler at Port Khazard with Fishing15, 100 paste, 10 ropes and bailing bucket');
         }
         const initialMessages = new Set(first.gameMessages.map(m => m.observationId ?? `${m.tick}:${m.text}`));
-        const won = () => st().gameMessages.some(m => !initialMessages.has(m.observationId ?? `${m.tick}:${m.text}`) && /Murphy turns the boat towards shore\./.test(m.text));
+        const won = () => st().gameMessages.some(m => !initialMessages.has(m.observationId ?? `${m.tick}:${m.text}`) && isGameText(m) && /Murphy turns the boat towards shore\./.test(m.text));
         let ended = false;
         let securing = false;
         let secureStart = 0;
@@ -1561,7 +1562,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
                     lastReport = s.tick();
                 }
                 for (const m of st().gameMessages) {
-                    if ((m.observationId ?? m.tick) > lastMessage && /The net has ripped!/.test(m.text)) ripped = true;
+                    if ((m.observationId ?? m.tick) > lastMessage && isGameText(m) && /The net has ripped!/.test(m.text)) ripped = true;
                     lastMessage = Math.max(lastMessage, m.observationId ?? m.tick);
                 }
                 await s.bot.dismissBlockingUI();
@@ -1586,7 +1587,7 @@ export async function runTrawlerTrip(s: CombatSession, o: { cap: number; stop?: 
                         let effect = false;
                         await wait(() => {
                             effect = trawlerEffect(before, st(), 'net');
-                            return won() || effect || st().gameMessages.some(m => m.tick > before.tick && /fail to repair the net/.test(m.text));
+                            return won() || effect || st().gameMessages.some(m => m.tick > before.tick && isGameText(m) && /fail to repair the net/.test(m.text));
                         }, 10);
                         if (won()) break;
                         if (effect) {

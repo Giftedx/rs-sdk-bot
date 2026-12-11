@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
+import { isGameText } from '../../../core/src/game-messages';
 import { lootCapacity } from '../../../core/src/loot-policy';
 import type { NearbyPlayer } from '../../../../vendor/rs-sdk/sdk/types';
 import { assessZeroRiskKit, createNeverSkullGuard, ENEMY_WEAPON_LIST, escapeCastable, fightPlayer, FOOD_ORDER, getObjNames, HIGH_VALUE_ARMOUR_AND_GEAR_LIST, itemCostOf, ITEMS, localPlayerSlot, neverSkullOf, nextTick, observePlayer, observeProvocations, postLootBankDue, recordKillLoot, SPELLS, summarizeWeaponLoot, wildernessLevel, type FightOptions, type FightResult, type Kit } from './fight';
@@ -344,7 +345,7 @@ export async function gang(a: Session, others: readonly Session[], optionsA: Fig
             });
         }
         for (const msg of stTick?.gameMessages ?? []) { const id = msg.observationId ?? msg.tick; if (id <= seenMessage) continue; seenMessage = id;
-            if (msg.tick >= start && /already under attack/i.test(msg.text)) { refusals++; refusedAt = a.tick(); } }
+            if (msg.tick >= start && isGameText(msg) && /already under attack/i.test(msg.text)) { refusals++; refusedAt = a.tick(); } }
     });
     // Each account of the gang attacks our account until one of the two is dead. One that lost sight of it while both
     // live goes on as soon as it sees it again.

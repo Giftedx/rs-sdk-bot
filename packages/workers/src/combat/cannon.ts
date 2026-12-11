@@ -1,5 +1,6 @@
 import { PRAYER_NAMES, type PrayerName } from '../../../../vendor/rs-sdk/sdk/types';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
+import { isGameText } from '../../../core/src/game-messages';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { isComboFood } from '../../../core/src/sustain';
@@ -171,7 +172,7 @@ function messageFeed(s: CombatSession) {
             const k = `${m.observationId ?? ''}:${m.tick}:${m.text}`;
             if (!seen.has(k)) {
                 seen.add(k);
-                all.push(m.text);
+                if (isGameText(m)) all.push(m.text);
             }
         }
     });
