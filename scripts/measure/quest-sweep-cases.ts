@@ -314,6 +314,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-elena-draynor-partial', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
         bank: [...(PRESETS.quest_elena!.inventory ?? []).filter(i => ![2126, 1975, 231].includes(i.id)), { id: 563, count: 1 }, { id: 556, count: 5 }, { id: 995, count: 5000 }] } },
+    // The Tourist Trap from Lumbridge with the Shantay buys and two gathers (a hammer spawn, feathers by kill under
+    // QUEST_SWEEP_STRICT_SOURCES=1): the Shantay buys come after the gathers, at the start.
+    { key: 'extra:sweep-desertrescue-lumbridge', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3222, z: 3218, level: 0 }, inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }],
+        bank: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => ![2347, 314, 1823].includes(i.id)), { id: 995, count: 2000 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_GATHER_WALK [\s\S]*^QUEST_SWEEP_BUY \{"item":1823,/m.test(s) },
     { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
         bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },
@@ -525,12 +531,6 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:herogloves-owned-sweep', script: 'scripts/aio-quester.ts', preset: 'quest_herogloves-owned', scriptArgs: ['sweep', 'herogloves-owned'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS['quest_herogloves-owned']!, position: { x: 2726, z: 3492, level: 0 }, inventory: [], bank: PRESETS['quest_herogloves-owned']!.inventory,
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }] } },
-    // The Tourist Trap from Lumbridge with the Shantay buys and two gathers (a hammer spawn, feathers by kill under
-    // QUEST_SWEEP_STRICT_SOURCES=1): the Shantay buys come after the gathers, at the start.
-    { key: 'extra:sweep-desertrescue-lumbridge', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', scriptArgs: ['sweep', 'desertrescue'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3222, z: 3218, level: 0 }, inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }],
-        bank: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => ![2347, 314, 1823].includes(i.id)), { id: 995, count: 2000 }] },
-      pass: s => ok(s) && /^QUEST_SWEEP_GATHER_WALK [\s\S]*^QUEST_SWEEP_BUY \{"item":1823,/m.test(s) },
   ];
 }
 
