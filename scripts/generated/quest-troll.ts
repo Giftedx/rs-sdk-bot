@@ -33,11 +33,19 @@ const CELL_GODRIC = { id: 3767, x: 2832, z: 10078 };
 const CELL_EADGAR = { id: 3765, x: 2832, z: 10082 };
 const BACK_EXIT = { id: 3761, x: 2823, z: 10048 };          // troll_stronghold_exit -> 2827,3646
 
-const FROM = process.env.TS_FROM ?? 'start';
-const STAGES = ['start', 'arena', 'inside', 'back'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// TS_FROM names a debug stage; the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
+// TROLL_STAGES) is jN, beside Denulth with %troll_quest N. A jN run climbs to the arena again and skips each step
+// that the journal stage shows done: Dad at 20 (the arena doors open, quest_troll.rs2:76-100), the general's key at 30
+// (the prison door opens without it, :221-230), Godric at 40 (Twig gives no key then, troll_stronghold_camp_guard.rs2:69),
+// everything but Dunstan at 41.
+const STAGES = ['start', 'arena', 'inside', 'back', 'j10', 'j20', 'j30', 'j40', 'j41'];
 
 const q = await openQuest({ cap: 4000, eatAt: 50, food: [385], burst: true });
+const FROM = q.stageName('TS_FROM', STAGES);
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// The journal stage of a jN start, else 0.
+const R = FROM.startsWith('j') ? Number(FROM.slice(1)) : 0;
+const resumed = (lo: number, hi: number) => R >= lo && R <= hi;
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -102,6 +110,8 @@ try {
         // back!" sets 10 (death_ig_commander.rs2:62-86).
         await q.talk('denulth', /^denulth$/i, [/how goes your fight with the trolls/i, /anything i can do to help/i, /i'll get godric back/i], () => q.sawText(/god speed friend/i), DENULTH, 80);
         q.milestone(10);
+    }
+    if (from('start') || resumed(10, 40)) {
         // 2. North: the Death Plateau rocks (boots worn), west to the troll rocks, then the two climbs east to the
         // arena's west side.
         await q.walk('to death rocks', [{ x: DEATH_ROCKS_BOTTOM.x, z: DEATH_ROCKS_BOTTOM.z - 1, tol: 0 }]);
@@ -114,16 +124,26 @@ try {
         await op('rocks bottom', ROCKS_BOTTOM, () => x() >= 2880);
         q.milestone('climbs');
     }
-    if (from('arena')) {
+    if (from('arena') || resumed(10, 40)) {
         // 3. The arena door, then Dad (level 101): below 20 hp he gives up and "I'll be going now." (20).
         await q.walk('to arena door', [{ x: ARENA_IN.x - 1, z: ARENA_IN.z, tol: 0 }]);
         await op('arena door', ARENA_IN, () => x() >= ARENA_IN.x);
         await closeDlg();
-        await pfm(true);
-        await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400);
-        await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
-        await pfm(false);
-        q.milestone(20);
+        if (from('arena') || R === 10) {
+            // The entrance adds Dad only on the first entry (%troll_told, quest_troll.rs2:76-84); the exit adds him while
+            // %troll_quest < 20 (:89-99). A resumed run that sees no Dad opens the exit.
+            if (R === 10 && !(await q.waitUntil(() => !!q.npc(/^dad$/i), 4))) {
+                await q.walk('to arena exit for dad', [{ x: ARENA_OUT.x, z: ARENA_OUT.z - 1, tol: 0 }]);
+                await q.opLoc(loc(ARENA_OUT), 1);
+                await q.waitUntil(() => !!q.npc(/^dad$/i), 6);
+                await closeDlg();
+            }
+            await pfm(true);
+            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400);
+            await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
+            await pfm(false);
+            q.milestone(20);
+        }
         // 4. The arena's north door, the troll pass under the mountain, the stronghold door.
         await q.walk('to arena exit', [{ x: ARENA_OUT.x, z: ARENA_OUT.z - 1, tol: 0 }]);
         await op('arena exit', ARENA_OUT, () => z() >= ARENA_OUT.z);
@@ -135,13 +155,17 @@ try {
         await op('stronghold door', SH_DOOR, () => z() > 10000 && q.lvl() === 2);
         q.milestone('inside');
     }
-    if (from('inside')) {
+    if (from('inside') || resumed(10, 40)) {
         // 5. A Troll General (level 113) drops the prison key while %troll_quest < 30 (drop tables/scripts/
         // troll_commander.rs2:1-7); Protect from Melee for the fight.
-        await q.walk('to general hall', [{ ...GENERAL_HALL, tol: 4 }]);
-        await pfm(true);
-        await fight('general', /^troll general$/i, () => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.keyPrison) || q.has(ITEM.keyPrison), 500, GENERAL_HALL);
-        await pickup('prison key', ITEM.keyPrison);
+        if (from('inside') || resumed(10, 20)) {
+            await q.walk('to general hall', [{ ...GENERAL_HALL, tol: 4 }]);
+            await pfm(true);
+            await fight('general', /^troll general$/i, () => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.keyPrison) || q.has(ITEM.keyPrison), 500, GENERAL_HALL);
+            await pickup('prison key', ITEM.keyPrison);
+        } else {
+            await pfm(true);
+        }
         await q.walk('to stairs l2', [{ x: STAIRS_L2.x, z: STAIRS_L2.z - 1, tol: 1 }]);
         await op('stairs l2', STAIRS_L2, () => q.lvl() === 1);
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
@@ -151,14 +175,18 @@ try {
         await op('stairs l1', STAIRS_L1, () => q.lvl() === 0);
         // 6. Twig and Berry hold the cell keys (troll_stronghold_camp_guard.rs2:41-75); Godric's cell (40), Eadgar's.
         await q.walk('to cells', [{ x: 2833, z: 10080, tol: 2 }]);
-        await pickpocket('twig', /^twig$/i, ITEM.keyGodric);
+        const godric = from('inside') || resumed(10, 30);
+        if (godric) await pickpocket('twig', /^twig$/i, ITEM.keyGodric);
         await pickpocket('berry', /^berry$/i, ITEM.keyEadgar);
         await pfm(false);
         let t0 = q.s.tick();
-        await q.walk('to godric cell', [{ x: CELL_GODRIC.x + 1, z: CELL_GODRIC.z, tol: 0 }]);
-        await op('godric cell', CELL_GODRIC, () => !q.has(ITEM.keyGodric) || msgSince(/you unlock the cell door/i, t0));
-        q.milestone(40);
-        await closeDlg();
+        if (godric) {
+            await q.walk('to godric cell', [{ x: CELL_GODRIC.x + 1, z: CELL_GODRIC.z, tol: 0 }]);
+            await op('godric cell', CELL_GODRIC, () => !q.has(ITEM.keyGodric) || msgSince(/you unlock the cell door/i, t0));
+            q.milestone(40);
+            await closeDlg();
+        }
+        // A freed Eadgar leaves (troll_eadgar ai_queue5 npc_del), so the cell takes the key again (quest_troll.rs2:272-276).
         t0 = q.s.tick();
         await q.walk('to eadgar cell', [{ x: CELL_EADGAR.x + 1, z: CELL_EADGAR.z, tol: 0 }]);
         await op('eadgar cell', CELL_EADGAR, () => !q.has(ITEM.keyEadgar) || msgSince(/you unlock the cell door/i, t0));
@@ -168,15 +196,17 @@ try {
         await q.walk('to back exit', [{ x: BACK_EXIT.x + 1, z: BACK_EXIT.z + 1, tol: 1 }]);
         await op('back exit', BACK_EXIT, () => z() < 4000);
     }
-    if (from('back')) {
+    if (from('back') || resumed(10, 41)) {
         // 8. Down the troll rocks to the Death Plateau rocks and Burthorpe; Dunstan completes the quest.
-        await q.walk('to back rocks', [{ x: ROCKS_BACK.x, z: ROCKS_BACK.z + 1, tol: 0 }]);
-        await op('back rocks', ROCKS_BACK, () => z() <= 3627);
-        await q.walk('to troll rocks top', [{ x: ROCKS_S.x, z: ROCKS_S.z + 1, tol: 0 }]);
-        await op('troll rocks down', ROCKS_S, () => z() <= 3611);
-        await q.walk('to death rocks top', [{ x: DEATH_ROCKS_TOP.x, z: DEATH_ROCKS_TOP.z + 1, tol: 0 }]);
-        await op('death rocks down', DEATH_ROCKS_TOP, () => z() <= 3593);
-        q.milestone('down');
+        if (from('back') || resumed(10, 40)) {
+            await q.walk('to back rocks', [{ x: ROCKS_BACK.x, z: ROCKS_BACK.z + 1, tol: 0 }]);
+            await op('back rocks', ROCKS_BACK, () => z() <= 3627);
+            await q.walk('to troll rocks top', [{ x: ROCKS_S.x, z: ROCKS_S.z + 1, tol: 0 }]);
+            await op('troll rocks down', ROCKS_S, () => z() <= 3611);
+            await q.walk('to death rocks top', [{ x: DEATH_ROCKS_TOP.x, z: DEATH_ROCKS_TOP.z + 1, tol: 0 }]);
+            await op('death rocks down', DEATH_ROCKS_TOP, () => z() <= 3593);
+            q.milestone('down');
+        }
         // Dunstan's smithy door (loc 1530, north wall of 2921,3571), as in quest-death.ts.
         await q.walk('to smithy door', [{ x: 2921, z: 3570, tol: 0 }]);
         await q.openDoor('smithy door', 2921, 3571);

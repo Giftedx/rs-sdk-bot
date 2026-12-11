@@ -15,10 +15,15 @@ export async function runSheepShearer(q: Awaited<ReturnType<typeof openQuest>>) 
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const fred = /^fred the farmer$/i;
     const startWool = q.cnt(WOOL);
+    // SHEEP_FROM=1, or the quest sweep's start for a started journal (packages/workers/src/quest/resume.ts): Fred is
+    // past the quest offer and takes the balls on the first talk (fred_the_farmer.rs2:4-6, 57-66).
+    const FROM = q.stageFrom('SHEEP_FROM');
 
     // 1. "I'm looking for a quest.", "Yes okay. I can do that." sets 1 (fred_yes_okay).
-    await q.talk('fred 1', fred, [/looking for a quest/i, /yes okay/i], () => q.sawText(/see you when you have some wool/i), FRED);
-    q.milestone(1);
+    if (FROM < 1) {
+        await q.talk('fred 1', fred, [/looking for a quest/i, /yes okay/i], () => q.sawText(/see you when you have some wool/i), FRED);
+        q.milestone(1);
+    }
 
     // 2. The second talk gives the balls one a tick; the dialog closes between them, so the script only clicks pages
     // until the completion message (a new talk inside the loop could break the chain).

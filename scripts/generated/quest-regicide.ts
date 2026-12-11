@@ -105,11 +105,20 @@ export function buildSpikeGridReplayTiles(path: readonly number[]): Array<[numbe
 }
 
 export async function runQuestRegicide(): Promise<void> {
-const FROM = process.env.RG_FROM ?? 'start';
-const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
+// REGICIDE_STAGES) is jN, in King Lathas's room with %regicide_quest N: the run goes through the debug blocks from
+// RESUME_BLOCK(N) and skips each step that stage N shows done.
+const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
+    'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'];
+const RESUME_BLOCK = (r: number): string => (r <= 10 ? 'start' : r === 11 ? 'falador' : 'home');
 
 const q = await openQuest({ cap: 12000, eatAt: 45, food: [385, 379, 373, 365, 361, 329, 333, 2309, 2003], burst: true });
+const START = q.stageName('RG_FROM', STAGES);
+// The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
+const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
+const done = (n: number) => R >= n;
+const FROM = R ? RESUME_BLOCK(R) : START;
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|you have completed the/i) > 0) questDone = true; });
@@ -386,8 +395,10 @@ try {
 
     if (from('start')) {
         // 1. King Lathas (2, king_lathas.rs2:30-37).
-        await q.talk('lathas', /^king lathas$/i, [], () => q.sawText(/kill my brother tyras/i), LATHAS, 80);
-        q.milestone(2);
+        if (!done(2)) {
+            await q.talk('lathas', /^king lathas$/i, [], () => q.sawText(/kill my brother tyras/i), LATHAS, 80);
+            q.milestone(2);
+        }
         await drop('summons', [ITEM.summons]);
         await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
         await q.openDoor('lathas door', 2575, 3293);
@@ -400,37 +411,60 @@ try {
         // finds no square and he never comes (proof run 1). So the bot waits in the open ground at 2266,3198, just
         // inside map 35_49 (the timer starts again on that entry).
         await tw('to idris', LEG.E_IDRIS);
-        for (let i = 0; i < 40 && !q.sawText(/north west of the forest/i); i++) { await dialogs(); await q.waitTicks(1); }
-        await dialogs();
+        if (!done(3)) {
+            for (let i = 0; i < 40 && !q.sawText(/north west of the forest/i); i++) { await dialogs(); await q.waitTicks(1); }
+            await dialogs();
+        }
         await tw('to iorwerth', LEG.IDRIS_I);
-        if (!q.sawText(/north west of the forest/i)) await q.fail('no idris');
-        q.milestone(3);
-        await q.talk('iorwerth 1', /^lord iorwerth$/i, [], () => q.sawText(/find one of our trackers/i), IORWERTH, 60);
-        q.milestone(4);
+        if (!done(3)) {
+            if (!q.sawText(/north west of the forest/i)) await q.fail('no idris');
+            q.milestone(3);
+        }
+        if (!done(4)) {
+            await q.talk('iorwerth 1', /^lord iorwerth$/i, [], () => q.sawText(/find one of our trackers/i), IORWERTH, 60);
+            q.milestone(4);
+        }
         // The 2 empty barrels lie by his camp (maps/m34_50.jm2: 2205,3257 and 2208,3259); the 4 balls of wool on the
-        // loom make the cloth (quest_regicide.rs2:672-691).
-        await goTo('to barrel 1', 2205, 3257);
-        await pickup('barrel 1', ITEM.barrel, 2205, 3257);
-        await goTo('to barrel 2', 2208, 3259);
-        await pickup('barrel 2', ITEM.barrel, 2208, 3259);
-        await goTo('to loom', 2205, 3251);
-        await q.step('loom', () => q.useOnLoc(ITEM.wool, q.findLoc((l: any) => l.id === LOOM.id) ?? LOOM), () => q.has(ITEM.cloth), 15, 3);
-        await tw('to tracker 1', LEG.I_T);
-        await q.talk('tracker 1', /^elf tracker$/i, [], () => q.sawText(/have no time for brigands or outlaws/i), TRACKER, 60);
-        q.milestone(5);
-        await tw('back to iorwerth', LEG.T_I);
-        await q.talk('iorwerth 2', /^lord iorwerth$/i, [], () => q.has(ITEM.pendant), IORWERTH, 60);
-        await tw('to tracker 2', LEG.I_T);
-        await q.talk('tracker 2', /^elf tracker$/i, [], () => q.sawText(/come and tell me if you find anything/i), TRACKER, 60);
-        q.milestone(6);
-        await drop('pendant', [ITEM.pendant]);
-        await tw('to footprints', LEG.T_FP);
-        const t0 = q.s.tick();
-        await q.step('footprints', () => q.opLoc(q.findLoc((l: any) => l.id === FOOTPRINTS.id) ?? FOOTPRINTS, 1), () => msgSince(/impassable woodland/i, t0), 10, 3);
-        q.milestone(7);
-        await tw('to tracker 3', LEG.FP_T);
-        await q.talk('tracker 3', /^elf tracker$/i, [], () => q.sawText(/know what you're looking for/i), TRACKER, 60);
-        q.milestone(8);
+        // loom make the cloth (quest_regicide.rs2:672-691). A resumed run picks up only what its pack lacks.
+        const barrels = () => q.cnt(ITEM.barrel) + q.cnt(ITEM.tar);
+        if (barrels() < 2) {
+            await goTo('to barrel 1', 2205, 3257);
+            await pickup('barrel 1', ITEM.barrel, 2205, 3257);
+        }
+        if (barrels() < 2) {
+            await goTo('to barrel 2', 2208, 3259);
+            await pickup('barrel 2', ITEM.barrel, 2208, 3259);
+        }
+        if (!q.has(ITEM.cloth)) {
+            await goTo('to loom', 2205, 3251);
+            await q.step('loom', () => q.useOnLoc(ITEM.wool, q.findLoc((l: any) => l.id === LOOM.id) ?? LOOM), () => q.has(ITEM.cloth), 15, 3);
+        }
+        if (!done(5)) {
+            await tw('to tracker 1', LEG.I_T);
+            await q.talk('tracker 1', /^elf tracker$/i, [], () => q.sawText(/have no time for brigands or outlaws/i), TRACKER, 60);
+            q.milestone(5);
+            await tw('back to iorwerth', LEG.T_I);
+        }
+        if (!done(6)) {
+            await q.talk('iorwerth 2', /^lord iorwerth$/i, [], () => q.has(ITEM.pendant), IORWERTH, 60);
+            await tw('to tracker 2', LEG.I_T);
+            await q.talk('tracker 2', /^elf tracker$/i, [], () => q.sawText(/come and tell me if you find anything/i), TRACKER, 60);
+            q.milestone(6);
+            await drop('pendant', [ITEM.pendant]);
+        } else {
+            await tw('to tracker', LEG.I_T);
+        }
+        if (!done(7)) {
+            await tw('to footprints', LEG.T_FP);
+            const t0 = q.s.tick();
+            await q.step('footprints', () => q.opLoc(q.findLoc((l: any) => l.id === FOOTPRINTS.id) ?? FOOTPRINTS, 1), () => msgSince(/impassable woodland/i, t0), 10, 3);
+            q.milestone(7);
+            await tw('to tracker 3', LEG.FP_T);
+        }
+        if (!done(8)) {
+            await q.talk('tracker 3', /^elf tracker$/i, [], () => q.sawText(/know what you're looking for/i), TRACKER, 60);
+            q.milestone(8);
+        }
     }
     if (from('t8')) {
         // 3. The tar pit fills both barrels (quest_regicide.rs2:636-647); a piece of the sulphur formation, ground.
@@ -440,23 +474,32 @@ try {
             await q.step(`tar ${i}`, () => q.useOnLoc(ITEM.barrel, q.locAt(TAR.x, TAR.z) ?? TAR), () => q.cnt(ITEM.tar) > c, 10, 3);
         }
         // Of the tar tiles only 2263,3127 is in reach (from 2263,3128); the formation at 2261,3130 from 2262,3130.
-        await q.step('sulphur', () => q.opLoc(q.locAt(2261, 3130) ?? { id: 3963, x: 2261, z: 3130 }, 1), () => q.has(ITEM.sulphur), 12, 3);
-        await q.step('grind sulphur', () => q.useOnItem(ITEM.pestle, ITEM.sulphur), () => q.has(ITEM.sulphurDust), 6, 3);
+        if (!q.has(ITEM.sulphurDust)) {
+            await q.step('sulphur', () => q.opLoc(q.locAt(2261, 3130) ?? { id: 3963, x: 2261, z: 3130 }, 1), () => q.has(ITEM.sulphur), 12, 3);
+            await q.step('grind sulphur', () => q.useOnItem(ITEM.pestle, ITEM.sulphur), () => q.has(ITEM.sulphurDust), 6, 3);
+        }
         q.milestone('tar');
         // 4. West over the 3 crossings: the last one spawns a Tyras guard at stage 8 (quest_regicide.rs2:464-466,602-610);
         // its death sets 9 (tyras_guard.rs2:36-42).
         await tw('to old camp crossing', LEG.TAR_G);
-        await q.waitUntil(() => !!q.npc(/^tyras guard$/i), 6);
-        await kill('old camp guard', () => q.npc(/^tyras guard$/i), true);
-        q.milestone(9);
-        await q.waitTicks(2);
-        // 5. Through the tripwire and 3 crossings north to the Tyras camp; its crossing sets 10 (:467-471); back out.
-        await tw('to tyras camp', LEG.G_CAMP);
-        await q.step('camp crossing', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3168), 14, 4);
-        q.milestone(10);
-        await q.waitTicks(1);
-        await q.step('camp crossing back', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3171), 14, 4);
-        await tw('camp to iorwerth', LEG.CAMP_I);
+        if (!done(9)) {
+            await q.waitUntil(() => !!q.npc(/^tyras guard$/i), 6);
+            await kill('old camp guard', () => q.npc(/^tyras guard$/i), true);
+            q.milestone(9);
+            await q.waitTicks(2);
+        }
+        if (!done(10)) {
+            // 5. Through the tripwire and 3 crossings north to the Tyras camp; its crossing sets 10 (:467-471); back out.
+            await tw('to tyras camp', LEG.G_CAMP);
+            await q.step('camp crossing', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3168), 14, 4);
+            q.milestone(10);
+            await q.waitTicks(1);
+            await q.step('camp crossing back', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3171), 14, 4);
+            await tw('camp to iorwerth', LEG.CAMP_I);
+        } else {
+            // CAMP_I from the old camp crossing, where TAR_G ends.
+            await tw('old camp to iorwerth', LEG.CAMP_I.slice(LEG.CAMP_I.indexOf('2231,3149')));
+        }
         await q.talk('iorwerth 3', /^lord iorwerth$/i, [], () => q.has(ITEM.book), IORWERTH, 60);
         q.milestone(11);
         await drop('book', [ITEM.book]);
@@ -488,7 +531,7 @@ try {
     if (from('falador')) {
         // 6. Falador: the furnace makes the quicklime at stage 11 (quest_regicide.rs2:649-670; 8 damage without gloves),
         // ground into the empty pot (:696-712); the bank.
-        if (z() < 3300 && x() < 2400) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        if (R === 11 || (z() < 3300 && x() < 2400)) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
         await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
         await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
         await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
@@ -594,31 +637,47 @@ try {
     }
     if (from('home')) {
         // 10. Iorwerth's message (13); the Ardougne teleport; Arianwyn in zone 2584-2591,3296-3303 (14); King Lathas.
-        await tw('catapult to iorwerth', LEG.CAT_I);
-        await q.talk('iorwerth 4', /^lord iorwerth$/i, [], () => q.has(ITEM.message), IORWERTH, 60);
-        q.milestone(13);
-        await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301);
-        // The zone fires on entry only; in proof trial 3 she never came (her spawn needs a free square in line of
-        // sight, quest_regicide.rs2:798-800), so the bot steps out of the zone and in again.
-        for (let k = 0; k < 4 && !q.sawText(/deliver your message, act normal/i); k++) {
-            if (k > 0 && !q.npc(/^arianwyn$/i)) await goTo('out of arianwyn zone', 2595, 3297);
-            await q.walk('to arianwyn zone', [{ x: 2589 - k, z: 3297, tol: 0 }]);
-            for (let i = 0; i < 50 && !q.sawText(/deliver your message, act normal/i); i++) {
-                if (q.dialogOpen()) {
-                    await q.converse([], () => !q.dialogOpen() || q.sawText(/deliver your message, act normal/i), 40);
-                    continue;
-                }
-                if (i > 12 && !q.npc(/^arianwyn$/i)) break;
-                await q.waitTicks(1);
-            }
+        // A resumed 12 crosses the pass again and walks to Iorwerth from the temple exit; a resumed 13 walks down from
+        // King Lathas's room; a resumed 14 talks to him there.
+        if (R === 12) {
+            await pass(2);
+            await tw('to idris', LEG.E_IDRIS);
+            await tw('to iorwerth', LEG.IDRIS_I);
+        } else if (!done(12)) {
+            await tw('catapult to iorwerth', LEG.CAT_I);
         }
-        if (!q.sawText(/deliver your message, act normal/i)) await q.fail('no arianwyn');
-        await q.converse([], () => !q.dialogOpen(), 10);
-        q.milestone(14);
-        await q.walk('to castle stairs', [{ x: CASTLE_STAIRS.x + 1, z: CASTLE_STAIRS.z, tol: 1 }]);
-        await q.climb('castle stairs up', () => q.locAt(CASTLE_STAIRS.x, CASTLE_STAIRS.z) ?? CASTLE_STAIRS, /climb-up|^climb$|walk-up/i, () => q.lvl() === 1);
-        await q.walk('to lathas door 2', [{ x: 2574, z: 3293, tol: 0 }]);
-        await q.openDoor('lathas door 2', 2575, 3293);
+        if (!done(13)) {
+            await q.talk('iorwerth 4', /^lord iorwerth$/i, [], () => q.has(ITEM.message), IORWERTH, 60);
+            q.milestone(13);
+            await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301);
+        } else if (!done(14)) {
+            await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
+            await q.openDoor('lathas door', 2575, 3293);
+            await q.climb('castle stairs', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
+        }
+        if (!done(14)) {
+            // The zone fires on entry only; in proof trial 3 she never came (her spawn needs a free square in line of
+            // sight, quest_regicide.rs2:798-800), so the bot steps out of the zone and in again.
+            for (let k = 0; k < 4 && !q.sawText(/deliver your message, act normal/i); k++) {
+                if (k > 0 && !q.npc(/^arianwyn$/i)) await goTo('out of arianwyn zone', 2595, 3297);
+                await q.walk('to arianwyn zone', [{ x: 2589 - k, z: 3297, tol: 0 }]);
+                for (let i = 0; i < 50 && !q.sawText(/deliver your message, act normal/i); i++) {
+                    if (q.dialogOpen()) {
+                        await q.converse([], () => !q.dialogOpen() || q.sawText(/deliver your message, act normal/i), 40);
+                        continue;
+                    }
+                    if (i > 12 && !q.npc(/^arianwyn$/i)) break;
+                    await q.waitTicks(1);
+                }
+            }
+            if (!q.sawText(/deliver your message, act normal/i)) await q.fail('no arianwyn');
+            await q.converse([], () => !q.dialogOpen(), 10);
+            q.milestone(14);
+            await q.walk('to castle stairs', [{ x: CASTLE_STAIRS.x + 1, z: CASTLE_STAIRS.z, tol: 1 }]);
+            await q.climb('castle stairs up', () => q.locAt(CASTLE_STAIRS.x, CASTLE_STAIRS.z) ?? CASTLE_STAIRS, /climb-up|^climb$|walk-up/i, () => q.lvl() === 1);
+            await q.walk('to lathas door 2', [{ x: 2574, z: 3293, tol: 0 }]);
+            await q.openDoor('lathas door 2', 2575, 3293);
+        }
         await q.talk('lathas 2', /^king lathas$/i, [], () => questDone, LATHAS, 120, true);
         await q.converse([], () => !q.dialogOpen(), 10);
         if (q.lvl() === 1) {
