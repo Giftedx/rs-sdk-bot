@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {fireCast,fireMelee,fireSpell,fireRune,fireRunesFor,withoutFireRunes} from './fire-spells';
+import {fireCast,fireMelee,fireSpell,fireRune,fireRunesFor,withoutFireRunes} from '../packages/workers/src/quest/fire-spells';
 
 test('the strongest fire spell the level and the pack allow',()=>{
  const has=(ids:number[])=>(id:number)=>ids.includes(id);

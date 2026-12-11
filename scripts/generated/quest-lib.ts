@@ -5,18 +5,18 @@ import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bo
 import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
-import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../quest-sustain';
+import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { walkQuestCorridorRecovering } from '../quest-walk';
+import { walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import { sessionWalker, walkPath, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { castable } from '../teleport-runes';
-import { fireCast } from '../fire-spells';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { fireCast } from '../../packages/workers/src/quest/fire-spells';
 import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-needs';
 import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
 import { loadOwners } from '../../packages/core/src/fleet';
@@ -351,7 +351,7 @@ export const retreatFailure = (label: string, died: boolean, hpAtStart: number, 
 // then has hitpoints left for a teleport cast or a walk.
 export const fightRefusal = (hp: number, maxHp: number, food: boolean): string | undefined =>
     !food && hp < Math.ceil(maxHp / 2) ? `hp ${hp} of ${maxHp}, no food` : undefined;
-export { fireCast, fireSpell } from '../fire-spells';
+export { fireCast, fireSpell } from '../../packages/workers/src/quest/fire-spells';
 export let bursts = 0;
 // A planned conversation token: 'R' continue, 'F' fence to the next tick, or a choice component id.
 export type PlanToken = 'R' | 'F' | number;
@@ -1214,7 +1214,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             return opLoc(k, opIndex(k, re));
         }, arrived, 15, tries);
     };
-    // Every rune the spell costs, or a worn staff for it, and the spell's Magic level (scripts/teleport-runes.ts); short
+    // Every rune the spell costs, or a worn staff for it, and the spell's Magic level (packages/workers/src/quest/teleport-runes.ts); short
     // of any, the bot walks to the same spot instead. Monk's Friend leaves 8 law runes beside 1 air: Lumbridge still
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;

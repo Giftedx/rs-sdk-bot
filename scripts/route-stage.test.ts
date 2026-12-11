@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { swarmBusy } from '../packages/workers/src/logistics';
-import { sideCard } from './fleet-sync';
+import { sideCard } from '../packages/fleet/src/fleet-sync';
 
 test('remote route staging honors published owner holds without discarding the main receiver stock', () => {
     const base = mkdtempSync(join(tmpdir(), 'route-stage-side-holds-')), fleetDir = join(base, 'fleet'), side = 'cloud';

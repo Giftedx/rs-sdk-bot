@@ -1,6 +1,6 @@
-// Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, and slow-banking regressions.
+// Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, slow-banking regressions and imports of scripts/*.ts shims.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 export const GUARD_DISABLE_ALLOWLIST: ReadonlySet<string> = new Set([
     'scripts/combat-quest-specialists.ts',
@@ -47,32 +47,68 @@ export const ROUTE_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
     'scripts/route/zoo-iron.ts': 1,
 };
 
+// scripts/*.ts files that only re-export a package module. Code imports the package module. The files stay because
+// process command lines (swarm, fleet-agent, cloud-side, fleet-sync, pk, pk-squad), OUTSIDE_CATALOG and practice
+// proof bindings name them.
+export const SCRIPT_SHIMS: ReadonlyArray<string> = [
+    'scripts/cloud-recovery.ts', 'scripts/cloud-side.ts', 'scripts/fleet-agent.ts', 'scripts/fleet-owner-claim.ts',
+    'scripts/fleet-sync.ts', 'scripts/fleet-trade-settlement.ts', 'scripts/microbot-c-lifetime.ts', 'scripts/pk-squad.ts',
+    'scripts/pk.ts', 'scripts/quest-sustain.ts', 'scripts/swarm.ts',
+];
+
+// Files that still import a shim, each with its cause. Remove an entry when its import moves to the package path.
+export const SHIM_IMPORT_ALLOWLIST: ReadonlySet<string> = new Set([
+    'packages/dashboard/alerts.test.ts', // dashboard owner; imports scripts/fleet-sync
+    // packages/core/test/package-dag.test.ts refuses practice -> fleet edges; these reach swarm through scripts/swarm.ts.
+    'packages/practice/src/session-recovery-proof.ts',
+    'packages/practice/src/session-recovery-proof/boundary.ts',
+    'packages/practice/src/session-recovery-proof/cases.ts',
+    'packages/practice/src/swarm-recovery-chain.ts',
+]);
+
 const GUARD_DISABLE_RE = /\bprocess\.env\.(PRAYER_GUARD|EAT_GUARD|FLEE_GUARD|SESSION_HP_FLOOR)\s*(?:\?\?=|=)\s*['"]0['"]/;
 const HAND_ROLLED_WINDOW_RE = /bank\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.shop\?\.isOpen|st(?:ate)?\??\.shop\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.trade\?\.isOpen/;
 const SLOW_BANK_CALL_RE = /\bs\.bot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
 
-function walkTsFiles(dir: string, out: string[] = []): string[] {
+function walkTsFiles(dir: string, out: string[] = [], tests: string[] = []): string[] {
     if (!existsSync(dir)) return out;
     for (const entry of readdirSync(dir)) {
         const full = join(dir, entry);
         const st = statSync(full);
         if (st.isDirectory()) {
             if (entry === 'node_modules' || entry.startsWith('.')) continue;
-            walkTsFiles(full, out);
-        } else if (entry.endsWith('.ts') && !entry.endsWith('.test.ts')) {
+            walkTsFiles(full, out, tests);
+        } else if (entry.endsWith('.test.ts')) {
+            tests.push(full);
+        } else if (entry.endsWith('.ts')) {
             out.push(full);
         }
     }
     return out;
 }
 
+const RELATIVE_IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|mock\.module\s*\(\s*|import\s+)['"`](\.{1,2}\/[^'"`]+)['"`]/g;
+
+// The relative import specifiers of `text` that resolve to a shim of SCRIPT_SHIMS.
+function shimImports(rootDir: string, abs: string, text: string, shims: ReadonlySet<string>): string[] {
+    const found: string[] = [];
+    for (const m of text.matchAll(RELATIVE_IMPORT_RE)) {
+        const spec = m[1]!;
+        const target = relPosix(rootDir, resolve(dirname(abs), spec)).replace(/\.ts$/, '');
+        if (shims.has(target)) found.push(spec);
+    }
+    return found;
+}
+
 const relPosix = (root: string, abs: string) => relative(root, abs).replace(/\\/g, '/');
 
 export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): string[] {
     const errors: string[] = [];
-    const scriptFiles = walkTsFiles(join(rootDir, 'scripts'));
+    const testFiles: string[] = [];
+    const scriptFiles = walkTsFiles(join(rootDir, 'scripts'), [], testFiles);
     const workerFiles = walkTsFiles(join(rootDir, 'packages', 'workers', 'src'));
-    const pkgFiles = walkTsFiles(join(rootDir, 'packages'));
+    const pkgFiles = walkTsFiles(join(rootDir, 'packages'), [], testFiles);
+    const toolFiles = walkTsFiles(join(rootDir, 'tools'), [], testFiles);
 
     // 1. No new guard bypasses outside scripts/measure and grandfathered specialists.
     for (const abs of [...scriptFiles, ...workerFiles]) {
@@ -137,6 +173,17 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
         const cap = ROUTE_SLOW_BANK_RATCHET[rel] ?? 0;
         if (count > cap) {
             errors.push(`${rel}: slow s.bot bank/eat count ${count} exceeds ratchet cap ${cap}; use withdrawBatchFast/depositBatchFast/ensureBankOpen`);
+        }
+    }
+
+    // 5. No file imports a scripts/*.ts shim: import the package module it re-exports.
+    const shims = new Set(SCRIPT_SHIMS.map(s => s.replace(/\.ts$/, '')));
+    for (const abs of [...scriptFiles, ...pkgFiles, ...toolFiles, ...testFiles]) {
+        const rel = relPosix(rootDir, abs);
+        if (SHIM_IMPORT_ALLOWLIST.has(rel) || SCRIPT_SHIMS.includes(rel)) continue;
+        const text = allNonTestText.get(rel) ?? readFileSync(abs, 'utf8');
+        for (const spec of shimImports(rootDir, abs, text, shims)) {
+            errors.push(`${rel}: imports shim '${spec}'; import the package module it re-exports`);
         }
     }
 

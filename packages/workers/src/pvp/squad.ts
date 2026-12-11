@@ -2663,7 +2663,7 @@ export async function runPkSquadCli(
     const gangRuns = gang.map(async (g, gi) => {
         const preyAt = preyList.length ? preyList[gi % preyList.length]! % squad.length : gi % squad.length;
         const mine = squad[preyAt]!.name.toLowerCase();
-        // SQUAD_GANG_KIT=<kit>+<kit>+...: the kit (scripts/pk-kits.ts) of gang account i is list[i mod its length], and
+        // SQUAD_GANG_KIT=<kit>+<kit>+...: the kit (packages/planner/src/pk-kits.ts) of gang account i is list[i mod its length], and
         // SQUAD_GANG_PROFILE the fight profile of the gang (default ganker-live, the dagger gang). Both turn the gang accounts into
         // the attacker of a bench threat: a mage, a ranger, a pure or a team (research/gang-clones.md, "The attackers").
         const gangKit = (env.SQUAD_GANG_KIT ?? '').split('+').filter(Boolean), kitName = gangKit.length ? gangKit[gi % gangKit.length]! : undefined;

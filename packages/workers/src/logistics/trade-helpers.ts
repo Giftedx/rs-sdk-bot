@@ -1,4 +1,5 @@
 // Pure logistics helpers for couriers, allocation, routing, funding, payout preparation, and fleet orders.
+import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { randomUUID } from 'node:crypto';
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -398,12 +399,12 @@ export const LUMBRIDGE_TO_DRAYNOR: RoutePoint[] = [
     [3089, 3266, 2], [3092, 3250, 1], [DRAYNOR_BANK.x, DRAYNOR_BANK.z, 2],
 ];
 
-export function selectFoodSource(names: readonly string[], statuses: readonly any[], owned: ReadonlySet<string>, now: number, minimum = 1, server = 'rs-sdk-demo.fly.dev'): string | undefined {
+export function selectFoodSource(names: readonly string[], statuses: readonly any[], owned: ReadonlySet<string>, now: number, minimum = 1, server = LIVE_SERVER): string | undefined {
     if (names.some(n => typeof n !== 'string')) return undefined;
     return selectCookedFoodSource(names, statuses, owned, now, minimum, server);
 }
 
-export function featherPurchaseAmount(cap: number, name: string, status: any, now: number, server = 'rs-sdk-demo.fly.dev'): number {
+export function featherPurchaseAmount(cap: number, name: string, status: any, now: number, server = LIVE_SERVER): number {
     if (typeof status?.name !== 'string' || status.name.toLowerCase() !== name.toLowerCase() || status.server !== server
         || status.result || !Number.isFinite(status.at) || now - status.at < 0 || now - status.at >= 30000
         || !Array.isArray(status.inventory) || !status.inventory.every((i: any) => Number.isSafeInteger(i?.id) && i.id >= 0 && Number.isSafeInteger(i.count) && i.count > 0)) {
@@ -413,7 +414,7 @@ export function featherPurchaseAmount(cap: number, name: string, status: any, no
     return Number.isSafeInteger(stock) ? Math.min(cap, Math.max(0, 1000 - stock)) : cap;
 }
 
-export function foodDeficit(name: string, status: any, now: number, buffer = 80, server = 'rs-sdk-demo.fly.dev'): number | undefined {
+export function foodDeficit(name: string, status: any, now: number, buffer = 80, server = LIVE_SERVER): number | undefined {
     const rows = (v: any) => Array.isArray(v) && v.every(i => Number.isSafeInteger(i?.id) && i.id >= 0 && Number.isSafeInteger(i.count) && i.count > 0);
     if (!Number.isSafeInteger(buffer) || buffer < 1 || typeof status?.name !== 'string' || status.name.toLowerCase() !== name.toLowerCase()
         || status.server !== server || status.result || !Number.isFinite(status.at) || now - status.at < 0 || now - status.at >= 30000
@@ -424,7 +425,7 @@ export function foodDeficit(name: string, status: any, now: number, buffer = 80,
     return Number.isSafeInteger(food) ? Math.max(0, buffer - food) : undefined;
 }
 
-export function foodRestockAmount(name: string, status: any, now: number, server = 'rs-sdk-demo.fly.dev'): number | undefined {
+export function foodRestockAmount(name: string, status: any, now: number, server = LIVE_SERVER): number | undefined {
     const deficit = foodDeficit(name, status, now, 80, server);
     return deficit === undefined ? undefined : deficit > 0 ? deficit + 80 : 0;
 }
@@ -556,7 +557,7 @@ export async function preparePayout(s: Session, raw: unknown, notes = false, kee
     }
 }
 
-export function ourAccounts(server = 'rs-sdk-demo.fly.dev', lookup: (server: string) => ReadonlySet<string> = ownedAccounts): string[] {
+export function ourAccounts(server = LIVE_SERVER, lookup: (server: string) => ReadonlySet<string> = ownedAccounts): string[] {
     return [...lookup(server)];
 }
 
@@ -879,7 +880,7 @@ export function assertTradeAdmission(order: Order, account: string, server: stri
         }
     }
     if (existsSync(join(receipts, `${order.id}.${role}.json`))) throw Error('fleet trade: order receipt already exists');
-    if (server === 'rs-sdk-demo.fly.dev') liveLogoutRef(account, base, false, now);
+    if (server === LIVE_SERVER) liveLogoutRef(account, base, false, now);
     else {
         const proof = readLogoutProof(account, server, { root: join(practice, 'session-lifecycle') });
         if (proof.state !== 'none' && proof.state !== 'confirmed') throw Error('fleet trade: account logout is not confirmed');

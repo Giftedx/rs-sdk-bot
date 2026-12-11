@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { fightPlayer, PRAYER, type FightOptions } from './pk';
+import { fightPlayer, PRAYER, type FightOptions } from '../packages/workers/src/pvp/fight';
 
 type Packet = { kind: 'food' | 'equip' | 'walk' | 'attack' | 'npcAttack' | 'style' | 'prayer'; prayer?: number };
 type Frame = { tick: number; packets: Packet[]; prayersBefore: boolean[] };

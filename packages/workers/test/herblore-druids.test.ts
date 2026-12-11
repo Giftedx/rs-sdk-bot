@@ -16,8 +16,13 @@ import {
     chooseTeleportSpellForLeg,
     cleanDropJunkItems,
     cleanableDirtyIds,
+    druidLowHpStep,
     faladorChainedSecondary,
+    herbloreDruidsCliArgs,
     parseHerbloreDruidsOptions,
+    planEmptyVialWithdraw,
+    secondaryGatherProducedNothing,
+    yanilleTripFoodWithdraw,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
     readyStockBrewXp,
@@ -279,5 +284,40 @@ describe('faladorChainedSecondary', () => {
         expect(shouldLeaveContestedSpawnPatch({ collected: 2, ticksSincePickup: 45, spawnsVisited: 4, spawnCount: 4 })).toBe(true);
         expect(shouldLeaveContestedSpawnPatch({ collected: 0, ticksSincePickup: 80, spawnsVisited: 4, spawnCount: 4 })).toBe(false);
         expect(shouldLeaveContestedSpawnPatch({ collected: 0, ticksSincePickup: 90, spawnsVisited: 4, spawnCount: 4 })).toBe(true);
+    });
+});
+
+describe('herblore-druids review regressions', () => {
+    test('herbloreDruidsCliArgs keeps an explicit TARGET_LEVEL from args or env', () => {
+        expect(parseHerbloreDruidsOptions(herbloreDruidsCliArgs(99, ['TARGET_LEVEL=56'], {}), {}).targetLevel).toBe(56);
+        expect(parseHerbloreDruidsOptions(herbloreDruidsCliArgs(99, [], { TARGET_LEVEL: '56' }), { TARGET_LEVEL: '56' }).targetLevel).toBe(56);
+        expect(parseHerbloreDruidsOptions(herbloreDruidsCliArgs(99, ['60'], { TARGET_LEVEL: '56' }), { TARGET_LEVEL: '56' }).targetLevel).toBe(60);
+        expect(parseHerbloreDruidsOptions(herbloreDruidsCliArgs(34, ['CAP=5000'], {}), {}).targetLevel).toBe(34);
+    });
+
+    test('planEmptyVialWithdraw counts carried empty vials toward the turnaround', () => {
+        expect(planEmptyVialWithdraw(1, 27)).toBe(28);
+        expect(planEmptyVialWithdraw(0, 27)).toBe(27);
+        expect(planEmptyVialWithdraw(40, 0)).toBe(28);
+        expect(planEmptyVialWithdraw(0, 0)).toBe(0);
+    });
+
+    test('secondaryGatherProducedNothing accepts a capped partial gather-only collection', () => {
+        expect(secondaryGatherProducedNothing({ ok: false, kills: 0, itemsLooted: 9 })).toBe(false);
+        expect(secondaryGatherProducedNothing({ ok: false, kills: 0, itemsLooted: 0 })).toBe(true);
+        expect(secondaryGatherProducedNothing({ ok: false, kills: 3, itemsLooted: 0 })).toBe(false);
+        expect(secondaryGatherProducedNothing({ ok: true, kills: 0, itemsLooted: 27 })).toBe(false);
+    });
+
+    test('Yanille druid trip takes banked food at low Hitpoints and eats it before leaving', () => {
+        const bank = [{ id: 1523, count: 1 }, { id: 379, count: 10 }];
+        expect(yanilleTripFoodWithdraw(15, 0, bank)).toEqual({ row: bank[1], amount: 2 });
+        expect(yanilleTripFoodWithdraw(15, 1, bank)).toEqual({ row: bank[1], amount: 1 });
+        expect(yanilleTripFoodWithdraw(15, 2, bank)).toBeUndefined();
+        expect(yanilleTripFoodWithdraw(60, 0, bank)).toBeUndefined();
+        expect(yanilleTripFoodWithdraw(15, 0, [{ id: 1523, count: 1 }])).toBeUndefined();
+        expect(druidLowHpStep(15, [{ id: 1523, slot: 0 }, { id: 379, slot: 4 }])).toEqual({ eatSlot: 4 });
+        expect(druidLowHpStep(15, [{ id: 1523, slot: 0 }])).toBe('leave');
+        expect(druidLowHpStep(30, [{ id: 379, slot: 4 }])).toBe('fight');
     });
 });

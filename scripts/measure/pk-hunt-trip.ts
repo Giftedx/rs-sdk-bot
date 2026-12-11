@@ -5,7 +5,7 @@
 // Usage: bun scripts/measure/pk-hunt-trip.ts <hunter> <target> [CAP ticks] [snare|staff|auto]   (auto: the hunter picks the trip from its bank)
 import { openBot, finish } from '../../packages/core/src/bot';
 import { tickWaits } from '../../packages/core/src/tick-stream';
-import { nextTick } from '../pk';
+import { nextTick } from '../../packages/workers/src/pvp/fight';
 import { HUNT_SPOTS, SNARE_KIT, SNARE_TRIP, TRIBRID_KIT, TRIP, hunt } from '../../packages/workers/src/pvp/hunt';
 
 const [hunterName, targetName, capArg, kitArg] = process.argv.slice(2);

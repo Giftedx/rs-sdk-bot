@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {buildItemPrices,expectedLootPrices,projectItemPrices} from './item-prices';
-import {MAIN_ACCOUNT,publicView} from './publish-relay';
+import {publicView} from './publish-relay';
 
 const shell=readFileSync(new URL('./client-shell.js',import.meta.url),'utf8');
 const server=readFileSync(new URL('./server/state/build.ts',import.meta.url),'utf8');
@@ -45,7 +45,7 @@ test('the actual state price projection includes expected drops that no account 
   npcLootPrices,itemPrices,projectItemPrices);
  expect(projected.byId[199]?.value).toBe(10);expect(projected.byId[201]?.value).toBe(100);
  expect(projected.byId[999]).toBeUndefined();expect(projected.byName.herb).toBeUndefined();
- const shared=publicView({bots:[],economy:{itemPricesById:itemPrices.byId,itemPricesByName:itemPrices.byName}},MAIN_ACCOUNT,npcLootPrices());
+ const shared=publicView({bots:[],economy:{itemPricesById:itemPrices.byId,itemPricesByName:itemPrices.byName}},npcLootPrices());
  expect(shared.economy.itemPricesById[5555]).toBeUndefined();
  expect(shared.economy.itemPricesByName['private bank stock']).toBeUndefined();
  const p=loot(rows['Test NPC'],shared.economy);

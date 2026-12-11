@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { makeOrder, orderMeet, orderWarnings, parseWith, withdrawFleetOrder, withdrawFleetOrders } from './fleet-order';
-import { validOrder } from './fleet-trade-settlement';
+import { validOrder } from '../packages/core/src/fleet-trade-settlement';
 
 const server = 'rs-sdk-demo.fly.dev';
 const owners = new Map([['mmthv2350', { side: 'local', server }], ['pocketpython', { side: 'local', server }], ['thefullmonty', { side: 'claude-cloud', server }]]) as any;

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SWARM_STOP } from './swarm';
+import { SWARM_STOP } from '../packages/fleet/src/swarm';
 import { archiveDir, archiveStaleLease, budgetRefusal, clearSwarmStops, cloudSide, deadTasks, eligibility, END_SETTLE_MS, endSettled, LIVE_SERVER, lifecycleRoot, NEVER_RECOVERED, MAX_ATTEMPTS, MAX_TARGETS, MAX_WAITS, waitedAttempts, waitRefusedRuns, recoveriesInFlight, recoveryBatch, recoveryLeaseState, recoveryLineage, recoveryProposal, recoveryRequestWaiting, releasableAccounts, releaseBlockers, releasePlan, spentAttempts, submitRejected, type ClaimView } from './cloud-recover';
 import { accountDir, DEFAULT_LIFECYCLE_ROOT } from '../packages/core/src/session-lifecycle';
 import { RECOVERY_SCRIPT } from '../packages/core/src/session-recovery-permit';

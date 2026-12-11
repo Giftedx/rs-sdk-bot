@@ -17,7 +17,7 @@ import { componentId } from '../packages/core/src/logout';
 import { resolveBotEnvPath } from '../packages/core/src/practice-paths';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { applyKnownDoorBlocks, sessionWalker, walkPath, type PathDeps } from '../packages/core/src/walk';
-import { fireSpell } from './fire-spells';
+import { fireSpell } from '../packages/workers/src/quest/fire-spells';
 import { fastTradeExternalReceive } from './fast-skills-lib';
 import { openQuest } from './generated/quest-lib';
 import { leaveRuneStarter } from './rune-starter';

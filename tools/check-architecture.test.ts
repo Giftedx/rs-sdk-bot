@@ -41,10 +41,19 @@ test('check-architecture blocks new guard disables, duplicate window checks, orp
             'const c = countById(inv, 3);',
         ].join('\n'));
         writeFileSync(join(dir, 'packages/brain/src/sums.test.ts'), 'const t = inv.reduce((n, i) => n + i.count, 0);\n');
+        writeFileSync(join(dir, 'scripts/swarm.ts'), "export * from '../packages/fleet/src/swarm';\n");
+        writeFileSync(join(dir, 'scripts/uses-shim.ts'), "import { a } from './swarm';\nexport const b = await import('./pk.ts');\n");
+        writeFileSync(join(dir, 'scripts/uses-shim.test.ts'), "import { a } from './quest-sustain';\n");
+        writeFileSync(join(dir, 'scripts/uses-package.ts'), "import { a } from '../packages/fleet/src/swarm';\n");
 
         const errs = checkArchitecture(dir);
         expect(errs.filter(e => e.includes('inline item-count sums'))).toEqual([
             'packages/brain: 2 inline item-count sums exceed ratchet cap 0; use countById/countWhere/sumCounts of packages/core/src/inventory-count.ts',
+        ]);
+        expect(errs.filter(e => e.includes('imports shim')).sort()).toEqual([
+            "scripts/uses-shim.test.ts: imports shim './quest-sustain'; import the package module it re-exports",
+            "scripts/uses-shim.ts: imports shim './pk.ts'; import the package module it re-exports",
+            "scripts/uses-shim.ts: imports shim './swarm'; import the package module it re-exports",
         ]);
         expect(errs.some(e => e.includes('scripts/bad-guard.ts') && e.includes('PRAYER_GUARD'))).toBe(true);
         expect(errs.some(e => e.includes('scripts/route/orphan.ts') && e.includes('orphan'))).toBe(true);

@@ -115,19 +115,19 @@ test('rev 289 EHP rates and session/remaining calculations exclude post-2004 ski
  expect(sess.ehpPerHour).toBeCloseTo(1.5, 4);
 });
 
-test('supplyBillProgress tracks fleet stock fulfillment against route bills while hiding secret and unverified accounts', () => {
+test('supplyBillProgress tracks fleet stock fulfillment against route bills while skipping reserved (the main account) and unverified accounts', () => {
  const supplies = [
   { item: 'Dragon bones', itemId: 536, count: 100 },
   { item: 'Shark', itemId: 385, count: 50 },
  ];
  const bots = [
-  { name: 'Haggis', bank: [{ id: 536, name: 'Dragon bones', count: 500 }], inventory: [] },
+  { name: 'Haggis', reserved: true, bank: [{ id: 536, name: 'Dragon bones', count: 500 }], inventory: [] },
   { name: 'HelperA', bank: [{ id: 537, baseId: 536, name: 'Dragon bones', count: 40 }, { id: 385, name: 'Shark', count: 50 }], inventory: [{ id: 536, name: 'Dragon bones', count: 10 }, { id: 385, name: 'Shark', count: 0 }] },
   { name: 'HelperB', equipmentObserved: false, equipment: [{ id: 536, name: 'Dragon bones', count: 5 }], inventory: [{ id: 536, name: 'Dragon bones', count: 0 }, { id: 536, name: 'Dragon bones', count: -3 }], bank: [] },
   { name: 'HelperC', bank: [], inventory: [], equipment: [{ id: 385, name: 'Shark' }] },
   { name: 'TestLab', practice: true, bank: [{ id: 536, name: 'Dragon bones', count: 999 }], inventory: [] },
  ];
- const b1 = xp.supplyBillProgress(supplies, bots, { batches: 1, secretName: 'Haggis' });
+ const b1 = xp.supplyBillProgress(supplies, bots, { batches: 1 });
  expect(b1.batches).toBe(1);
  expect(b1.fulfilledCount).toBe(1);
  expect(b1.shortageCount).toBe(1);
@@ -135,7 +135,7 @@ test('supplyBillProgress tracks fleet stock fulfillment against route bills whil
   ['Dragon bones', 100, 50, 50],
   ['Shark', 50, 51, 0],
  ]);
- const bill = xp.supplyBillProgress(supplies, bots, { batches: 2, secretName: 'Haggis' });
+ const bill = xp.supplyBillProgress(supplies, bots, { batches: 2 });
  expect(bill.batches).toBe(2);
  expect(bill.fulfilledCount).toBe(0);
  expect(bill.shortageCount).toBe(2);

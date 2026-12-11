@@ -328,7 +328,7 @@ export function defaultSpec(kit: Kit, names = getObjNames()): SpecConfig | undef
     // A kit that carries rune throwing axes uses their special: it chains from the target to up to 4 more players within 3
     // tiles when our account and each target stand in multi-way combat (pvp_rune_thrownaxe.rs2 pvp_rune_thrownaxe_hunt),
     // each hit a ranged roll with +10 Ranged levels, and costs 10% (sa_energy 100). It replaces the melee special: a fight
-    // has one special config. The kit option is a thrown axe stack among `ranged` (scripts/pk-kits.ts).
+    // has one special config. The kit option is a thrown axe stack among `ranged` (packages/planner/src/pk-kits.ts).
     const axe = (kit.ranged ?? []).find(id => names.get(id) === 'rune_thrownaxe');
     if (axe !== undefined) return { kit: [axe], bar: 'combat_thrown:specbar', cost: 100, below: 1, style: 'ranged' };
     for (const id of kit.melee ?? []) {
@@ -776,7 +776,7 @@ export const freezeDuration = (spell: number, protectFromMagic: boolean) => {
     return protectFromMagic ? Math.floor(base / 2) : base;
 };
 // Whether the escape teleport (a spell component id, sdk/spells.ts) can be cast from the pack, the worn staff and the
-// Magic level (scripts/teleport-runes.ts). Live, a squad account with no law runes clicked Camelot Teleport four times
+// Magic level (packages/workers/src/quest/teleport-runes.ts). Live, a squad account with no law runes clicked Camelot Teleport four times
 // at 17 to 8 HP and died beside its attacker; with this false the escape runs south instead.
 export function escapeCastable(spell: number, carried: readonly { id: number; count: number }[], wornIds: readonly number[], magic: number): boolean {
     const key = SPELL_KEY_BY_ID.get(spell);

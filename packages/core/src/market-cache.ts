@@ -10,13 +10,12 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { gameDialAddress } from './websocket-proxy';
+import { gameDialAddress, LIVE_BASE } from './websocket-proxy';
 import { renameRetry } from './status';
 
 export const MARKET_FILE = '.practice/market-all.json';
 export const MARKET_CACHE_MS = 30 * 60_000;
 export const MIN_TRADES = 3;
-const DEMO = 'https://rs-sdk-demo.fly.dev';
 
 // `base`: the item's base (shop) price; `want`: the units the open bids want; `sell`: the units offered for sale.
 export type MarketItem = { name: string; price: number | null; bid: number | null; ask: number | null; trades: number; base?: number; want?: number; sell?: number };
@@ -106,7 +105,7 @@ export async function fetchMarket(get: (url: string) => Promise<any> = async url
 }, pause: (ms: number) => Promise<void> = ms => Bun.sleep(ms)): Promise<Record<number, MarketItem>> {
     const all: Record<number, MarketItem> = {};
     for (let offset = 0, total = 1; offset < total; offset += 100) {
-        const j = await get(gameDialAddress(`${DEMO}/api/market/items?limit=100&offset=${offset}`));
+        const j = await get(gameDialAddress(`${LIVE_BASE}/api/market/items?limit=100&offset=${offset}`));
         if (!Number.isSafeInteger(j?.total) || j.total < 0 || !Array.isArray(j.items)) throw Error('invalid market page');
         total = Math.min(j.total, 5000);
         Object.assign(all, marketRows(j.items));

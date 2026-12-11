@@ -635,6 +635,48 @@ export function parseHerbloreDruidsOptions(
     };
 }
 
+/** CLI args for `runHerbloreDruidsCli`: prepend the script default target only when no explicit target exists. */
+export function herbloreDruidsCliArgs(
+    defaultTarget: number,
+    rest: readonly string[],
+    env: Record<string, string | undefined>,
+): string[] {
+    const explicit = rest.some(a => /^\d+$/.test(a) || a.startsWith('TARGET_LEVEL=')) || env.TARGET_LEVEL !== undefined;
+    return explicit ? [...rest] : [String(defaultTarget), ...rest];
+}
+
+/** Empty vials to hold after the Yanille vial turnaround; 0 sends the run to the Wizards' Guild spawns. */
+export function planEmptyVialWithdraw(bankEmpty: number, heldEmpty: number): number {
+    return Math.min(28, Math.max(0, bankEmpty) + Math.max(0, heldEmpty));
+}
+
+/** True when a secondary gather produced nothing usable, so the Herblore run must stop. */
+export function secondaryGatherProducedNothing(r: { ok: boolean; kills: number; itemsLooted: number }): boolean {
+    return !r.ok && r.kills === 0 && r.itemsLooted === 0;
+}
+
+const DRUID_TRIP_FOOD = 2;
+const DRUID_TRIP_FOOD_BELOW_HP = 40;
+const DRUID_EAT_BELOW_HP = 20;
+
+/** Banked food to take on a Yanille druid trip, or undefined when the account needs none. */
+export function yanilleTripFoodWithdraw<T extends { id: number; count: number }>(
+    hp: number,
+    heldFood: number,
+    bankItems: readonly T[],
+): { row: T; amount: number } | undefined {
+    if (hp >= DRUID_TRIP_FOOD_BELOW_HP || heldFood >= DRUID_TRIP_FOOD) return undefined;
+    const row = FOODS.map(id => bankItems.find(i => i.id === id && i.count > 0)).find(Boolean);
+    return row ? { row, amount: Math.min(DRUID_TRIP_FOOD - heldFood, row.count) } : undefined;
+}
+
+/** Druid-room step at the current Hitpoints: keep fighting, eat the held food in `eatSlot`, or leave. */
+export function druidLowHpStep(hp: number, inv: readonly { id: number; slot: number }[]): 'fight' | 'leave' | { eatSlot: number } {
+    if (hp >= DRUID_EAT_BELOW_HP) return 'fight';
+    const food = inv.find(i => FOODS.includes(i.id));
+    return food ? { eatSlot: food.slot } : 'leave';
+}
+
 const held = (s: Session, id: number) =>
     countById(s.sdk.getInventory(), id);
 
@@ -1214,8 +1256,8 @@ export async function gatherWizardsGuildVials(
     try {
         await openBankAt(s, YANILLE_BANK, 'Yanille bank vials start', stop);
         const emptyRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_EMPTY_ID && i.count > 0);
-        if (emptyRow) {
-            const wantEmpty = Math.min(28, Math.max(targetVials, Math.min(28, emptyRow.count)), emptyRow.count);
+        const wantEmpty = planEmptyVialWithdraw(emptyRow?.count ?? 0, held(s, VIAL_EMPTY_ID));
+        if (wantEmpty > 0) {
             const depIds = [...new Set(s.sdk.getInventory().map(i => i.id))];
             const turnOk = hasDirectChannel(s)
                 ? await trySingleTickBankTurnaround(s, {
@@ -1227,12 +1269,15 @@ export async function gatherWizardsGuildVials(
                   })
                 : 'fallback';
             if (turnOk !== 'ok') {
-                await depositPackFastOrBot(s, stop);
-                if (hasDirectChannel(s)) {
-                    await withdrawItemsBatchFast(s, [{ id: VIAL_EMPTY_ID, amount: wantEmpty, name: emptyRow.name, fillAllIfFreeSlotsMatch: wantEmpty === 28 }], { stop, timeoutTicks: 8 });
-                } else {
-                    await s.bot.withdrawItem(emptyRow, wantEmpty);
-                    await waitUntil(s, () => held(s, VIAL_EMPTY_ID) >= wantEmpty || stop(), { timeoutTicks: 8 });
+                await depositPackFastOrBot(s, stop, new Set([995, VIAL_EMPTY_ID]));
+                const needEmpty = wantEmpty - held(s, VIAL_EMPTY_ID);
+                if (needEmpty > 0 && emptyRow) {
+                    if (hasDirectChannel(s)) {
+                        await withdrawItemsBatchFast(s, [{ id: VIAL_EMPTY_ID, amount: needEmpty, name: emptyRow.name, fillAllIfFreeSlotsMatch: wantEmpty === 28 }], { stop, timeoutTicks: 8 });
+                    } else {
+                        await s.bot.withdrawItem(emptyRow, needEmpty);
+                        await waitUntil(s, () => held(s, VIAL_EMPTY_ID) >= wantEmpty || stop(), { timeoutTicks: 8 });
+                    }
                 }
                 await closeBankForWalk(s);
             }
@@ -1866,7 +1911,12 @@ async function runFastDruidRoomLoop(
 
     try {
         while (!localStop() && s.sdk.getInventory().length < 27) {
-            if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) break;
+            const hpStep = druidLowHpStep(s.sdk.getSkill('Hitpoints')?.level ?? 99, s.sdk.getInventory());
+            if (hpStep === 'leave') break;
+            if (hpStep !== 'fight') {
+                await s.direct({ type: 'useInventoryItem', slot: hpStep.eatSlot, optionIndex: 1, reason: 'SDK' });
+                await waitTicks(s, 1);
+            }
             const curUi = s.sdk.getState();
             if (curUi?.dialog?.isOpen || curUi?.modalOpen) {
                 await s.bot.dismissBlockingUI?.().catch(() => undefined);
@@ -2515,24 +2565,36 @@ async function gatherYanilleDruidsFast(
     const hasLockpick = held(s, LOCKPICK_ID) > 0;
     const lockRow = s.sdk.getState()?.bank.items.find(i => i.id === LOCKPICK_ID && i.count > 0);
     if (!hasLockpick && !lockRow) throw Error('missing lockpick (1523) for Yanille druids');
-    const lockDepIds = [...new Set(s.sdk.getInventory().filter(i => !hasLockpick || i.id !== LOCKPICK_ID).map(i => i.id))];
+    const heldFood = FOODS.reduce((n, id) => n + held(s, id), 0);
+    const food = yanilleTripFoodWithdraw(s.sdk.getSkill('Hitpoints')?.level ?? 99, heldFood, s.sdk.getState()?.bank.items ?? []);
+    const lockDepIds = [...new Set(s.sdk.getInventory().filter(i => (!hasLockpick || i.id !== LOCKPICK_ID) && !FOODS.includes(i.id)).map(i => i.id))];
     const lockTurnOk = hasDirectChannel(s)
         ? await trySingleTickBankTurnaround(s, {
               depositIds: lockDepIds,
-              withdraws: hasLockpick ? [] : [{ id: LOCKPICK_ID, amount: 1 }],
+              withdraws: [
+                  ...(hasLockpick ? [] : [{ id: LOCKPICK_ID, amount: 1 }]),
+                  ...(food ? [{ id: food.row.id, amount: food.amount }] : []),
+              ],
               closeBank: true,
               stop: localStop,
               timeoutTicks: 8,
           })
         : 'fallback';
     if (lockTurnOk !== 'ok') {
-        await depositPackFastOrBot(s, localStop, hasLockpick ? new Set([LOCKPICK_ID]) : new Set([995]));
-        if (!hasLockpick && lockRow) {
+        await depositPackFastOrBot(s, localStop, new Set([hasLockpick ? LOCKPICK_ID : 995, ...FOODS]));
+        const pulls = [
+            ...(!hasLockpick && lockRow ? [{ row: lockRow, amount: 1 }] : []),
+            ...(food ? [food] : []),
+        ];
+        if (pulls.length > 0) {
             if (hasDirectChannel(s)) {
-                await withdrawItemsBatchFast(s, [{ id: LOCKPICK_ID, amount: 1, name: lockRow.name }], { stop: localStop, timeoutTicks: 8 });
+                await withdrawItemsBatchFast(s, pulls.map(p => ({ id: p.row.id, amount: p.amount, name: p.row.name })), { stop: localStop, timeoutTicks: 8 });
             } else {
-                await s.bot.withdrawItem(lockRow, 1);
-                await waitUntil(s, () => held(s, LOCKPICK_ID) > 0 || localStop(), { timeoutTicks: 8 });
+                for (const p of pulls) {
+                    const before = held(s, p.row.id);
+                    await s.bot.withdrawItem(p.row, p.amount);
+                    await waitUntil(s, () => held(s, p.row.id) > before || localStop(), { timeoutTicks: 8 });
+                }
             }
         }
         await closeBankForWalk(s);
@@ -2675,7 +2737,7 @@ export async function runHerbloreDruids(
                 } finally {
                     s.bot.attack = prevBotAttack;
                 }
-                if (!gRes.ok && gRes.kills === 0) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
+                if (secondaryGatherProducedNothing(gRes)) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
                 await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
                 secondariesGathered += Math.max(1, want);
             }
@@ -2803,8 +2865,7 @@ export async function runHerbloreDruidsCli(
 ): Promise<void> {
     const [account, ...rest] = argv;
     if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
-    const hasPositionalTarget = rest.some(a => /^\d+$/.test(a));
-    const opts = parseHerbloreDruidsOptions(hasPositionalTarget ? rest : [String(defaultTarget), ...rest], env);
+    const opts = parseHerbloreDruidsOptions(herbloreDruidsCliArgs(defaultTarget, rest, env), env);
     let stopped = false;
     const onSig = () => { stopped = true; };
     process.once('SIGINT', onSig);

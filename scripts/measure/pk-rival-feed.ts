@@ -10,7 +10,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { RosterFeed } from '../../packages/core/src/roster-feed';
-import { gameDialAddress } from '../../packages/core/src/websocket-proxy';
+import { gameDialAddress, LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 
 import { decodeAppearance, digest, model, SEQ, type Digest, type Fight } from '../../packages/core/src/rival-feed';
 export { decodeAppearance, digest, model, SEQ, type Digest, type Fight };
@@ -28,7 +28,7 @@ if (import.meta.main) {
         const sockets: (WebSocket | undefined)[] = [];
         let done = false, ticks = 0;
         const connect = (r: number) => {
-            const ws = new WebSocket(process.env.FEED_URL ?? gameDialAddress('wss://rs-sdk-demo.fly.dev/worldfeed')), feed = new RosterFeed();
+            const ws = new WebSocket(process.env.FEED_URL ?? gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`)), feed = new RosterFeed();
             sockets[r] = ws;
             ws.onopen = () => { ws.send(JSON.stringify({ t: 'sub', ...rects[r] })); if (r === 0) ws.send(JSON.stringify({ t: 'roster', on: true })); };
             ws.onmessage = e => {

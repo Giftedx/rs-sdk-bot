@@ -8,6 +8,7 @@
 // It changes nothing.
 // Usage: bun tools/now.ts
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
 import {uptime} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -464,7 +465,7 @@ if(import.meta.main){
     const dead=readDeadSummary(fleetStateFile(main));
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
-    try{logins=loginBlockers('rs-sdk-demo.fly.dev',main,Date.now());}catch{/* unreadable rows print as not known */}
+    try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
     const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);
     for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead},Date.now()))console.log(line);
 }

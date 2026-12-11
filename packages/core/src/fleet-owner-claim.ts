@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from './websocket-proxy';
 import {existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -189,7 +190,7 @@ export async function reserveFleetOwner(
     worktree = FLEET_WORKTREE, fleetDir = FLEET_DIR(),
 ): Promise<boolean> {
     const {account, side, server, reservation} = claim;
-    if (!/^[A-Za-z0-9]{1,12}$/.test(account) || !SIDE_NAME.test(side) || server !== 'rs-sdk-demo.fly.dev'
+    if (!/^[A-Za-z0-9]{1,12}$/.test(account) || !SIDE_NAME.test(side) || server !== LIVE_SERVER
         || !/^task-[a-f0-9-]{36}$/.test(reservation)) throw Error('invalid fleet owner claim');
     if (resolve(fleetDir) !== resolve(worktree, 'fleet') || !existsSync(join(worktree, '.git')))
         throw Error('provisioning requires the synced fleet-data worktree');

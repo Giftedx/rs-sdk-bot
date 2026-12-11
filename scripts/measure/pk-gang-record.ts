@@ -8,6 +8,7 @@
 //   bun scripts/measure/pk-gang-record.ts hiscores [--data <checkout root>]   saves the public hiscore page of each name
 // With no trace named it reads <data>/.practice/rival-dds/trace-3.jsonl, trace-long-1.jsonl and every
 // <data>/.practice/gang-record/feed-*.jsonl (scripts/measure/pk-gang-collect.ts). Read-only on the traces.
+import { LIVE_BASE } from '../../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { constants, gunzipSync } from 'node:zlib';
@@ -391,7 +392,7 @@ if (import.meta.main) {
     if (mode === 'hiscores') {
         // The public hiscore page of each name, one request each 3 seconds, saved by date.
         const dir = join(resolve(flag('--data') ?? root), '.practice', 'gang-record'); mkdirSync(dir, { recursive: true });
-        for (const n of GANG) { const r = await fetch(`https://rs-sdk-demo.fly.dev/hiscores/player/${n}?profile=main`, { signal: AbortSignal.timeout(15_000) }); if (r.ok) writeFileSync(join(dir, `hs-${n}-${new Date().toISOString().slice(0, 10)}.html`), await r.text()); console.log(`${n} http=${r.status}`); await new Promise(done => setTimeout(done, 3_000)); }
+        for (const n of GANG) { const r = await fetch(`${LIVE_BASE}/hiscores/player/${n}?profile=main`, { signal: AbortSignal.timeout(15_000) }); if (r.ok) writeFileSync(join(dir, `hs-${n}-${new Date().toISOString().slice(0, 10)}.html`), await r.text()); console.log(`${n} http=${r.status}`); await new Promise(done => setTimeout(done, 3_000)); }
         process.exit(0);
     }
     if (mode !== 'build' && mode !== 'scan') { console.log('usage: bun scripts/measure/pk-gang-record.ts build [--data <checkout root>] [--out <dir>] [trace.jsonl ...]'); process.exit(2); }

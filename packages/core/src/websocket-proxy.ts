@@ -1,7 +1,14 @@
+// The live game server's identity. Owner claims, status rows and saved evidence store this exact name, so it never
+// changes for a network move: gameDialAddress maps it to the address that is dialled.
+export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
+export const LIVE_BASE = `https://${LIVE_SERVER}`;
+const GAME_DIAL_HOST = 'rs-sdk.maxbittker.com';
+const LIVE_URL = new RegExp(`^(https:|wss:)//${LIVE_SERVER.replace(/\./g, '\\.')}(?=[/?#]|$)`);
+
 // Network addresses only: callers retain their configured server/base in ownership and saved evidence.
 export function gameDialAddress(address:string):string {
-    if(address==='rs-sdk-demo.fly.dev')return 'rs-sdk.maxbittker.com';
-    return address.replace(/^(https:|wss:)\/\/rs-sdk-demo\.fly\.dev(?=[/?#]|$)/,'$1//rs-sdk.maxbittker.com');
+    if(address===LIVE_SERVER)return GAME_DIAL_HOST;
+    return address.replace(LIVE_URL,`$1//${GAME_DIAL_HOST}`);
 }
 
 // Bun WebSockets require an explicit proxy option; fetch already uses the
@@ -9,7 +16,7 @@ export function gameDialAddress(address:string):string {
 export function gameSocketOptions(url:string|URL,protocols:string|string[]|Bun.WebSocketOptions|undefined,proxy:string):Bun.WebSocketOptions{
     const options:Bun.WebSocketOptions=typeof protocols==='string'?{protocols:[protocols]}:Array.isArray(protocols)?{protocols}:{...protocols};
     const target=new URL(url);
-    if(target.protocol==='wss:'&&(target.hostname==='rs-sdk-demo.fly.dev'||target.hostname==='rs-sdk.maxbittker.com'))options.proxy??=proxy;
+    if(target.protocol==='wss:'&&(target.hostname===LIVE_SERVER||target.hostname===GAME_DIAL_HOST))options.proxy??=proxy;
     return options;
 }
 // Every cloud side (cloud, claude-cloud, any other non-local FLEET_SIDE) reaches the game host through its environment

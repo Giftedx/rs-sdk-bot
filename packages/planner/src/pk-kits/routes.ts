@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { levelForXp, xpForLevel } from '../curve';
-import { kitOf, kitSkills } from './kits';
-import { MAXED, pkKitsRoot } from './model';
+import { kitOf, kitSkills } from '../../../core/src/pk-kits/kits';
+import { MAXED, pkKitsRoot } from '../../../core/src/pk-kits/model';
 
 // Each quest's varp and the value that completes it (pack/varp.pack; the quests' ^<quest>_complete constants), the
 // value the wear checks of levelrequire.rs2 compare: a kit worn at the start skips them, but a weapon or shield put

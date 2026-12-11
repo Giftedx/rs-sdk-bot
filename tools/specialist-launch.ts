@@ -1,5 +1,6 @@
 // Deterministic specialist launch CLI: refreshes hiscores, validates a hosted rehearsal receipt against WORKER_RELEASE and 2% margin, builds exact staging JSON from live holder bank/inventory, and writes .practice/specialist-launch/<acct>.json and .go.json.
 // Usage: bun tools/specialist-launch.ts <account> --holder <holder> [--tanks <tank1,tank2,...>] [--dry-run] [--launch] [--receipt <path>] [--bank <path>] [--delivery <path>] [--run-id <id>] [--skip-hiscores]
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -24,7 +25,6 @@ import {
 import { capabilityRevision, releaseFiles, workerEntries } from '../packages/core/src/worker-release';
 import { FLEET } from '../scripts/fleet';
 
-const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
 const HOUR_MS = 3_600_000;
 const REHEARSAL_MAX_AGE_MS = 7 * 86_400_000;
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9_ -]{1,12}$/;

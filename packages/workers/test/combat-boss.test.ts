@@ -52,7 +52,7 @@ import {
 } from '../src/combat';
 import { type Session } from '../../../packages/core/src/inprocess';
 import { loadPathfinding } from '../../../packages/core/src/pathcache';
-import { ITEMS, wildernessLevel } from '../../../scripts/pk';
+import { ITEMS, wildernessLevel } from '../src/pvp/fight';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { type BotWorldState } from '../../../vendor/rs-sdk/sdk/types';
 import * as rsmod from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';

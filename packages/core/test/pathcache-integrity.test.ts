@@ -203,7 +203,7 @@ test('streamed snapshot restore (>2 MiB) restores non-zero pages, rejects corrup
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test('Format 3 sparse snapshots shrink file size, clear stale prior zero pages, stay compatible with legacy Format 2, and reject malformed headers',()=>{
+test('Format 4 sparse snapshots shrink file size, clear stale prior zero pages, stay compatible with legacy Format 2, and reject malformed headers',()=>{
  const dir=mkdtempSync(join(tmpdir(),'pathcache-fmt3-'));
  const P=65536;
  try{
@@ -249,13 +249,13 @@ test('Format 3 sparse snapshots shrink file size, clear stale prior zero pages, 
   expect(restorePathfindingSnapshotFile(f2File,'f2-k',memF2)).toBe(true);
   expect(Buffer.compare(Buffer.from(new Uint8Array(memF2.buffer)),payload)).toBe(0);
 
-  // Adversarial malformed Format 3 headers: unsorted/duplicate pages, out-of-range page, and stored payload length mismatch.
+  // Adversarial malformed Format 4 headers: unsorted/duplicate pages, out-of-range page, and stored payload length mismatch.
   const badSha=createHash('sha256').update(payload.subarray(2*P,4*P)).digest('hex');
   for(const bad of [
-   {format:3,key:'bad-k',bytes:10*P,pages:[3,2],sha256:badSha},
-   {format:3,key:'bad-k',bytes:10*P,pages:[2,2],sha256:badSha},
-   {format:3,key:'bad-k',bytes:10*P,pages:[2,10],sha256:badSha},
-   {format:3,key:'bad-k',bytes:10*P,pages:[2],sha256:badSha},
+   {format:4,key:'bad-k',bytes:10*P,pages:[3,2],sha256:badSha},
+   {format:4,key:'bad-k',bytes:10*P,pages:[2,2],sha256:badSha},
+   {format:4,key:'bad-k',bytes:10*P,pages:[2,10],sha256:badSha},
+   {format:4,key:'bad-k',bytes:10*P,pages:[2],sha256:badSha},
   ]){
    const bh=Buffer.from(JSON.stringify(bad)),bl=Buffer.alloc(4);bl.writeUInt32LE(bh.length);
    const raw=Buffer.concat([bl,bh,payload.subarray(2*P,4*P)]);
@@ -264,5 +264,47 @@ test('Format 3 sparse snapshots shrink file size, clear stale prior zero pages, 
    expect(api.verifyPathfindingSnapshotFile(bf,'bad-k')).toBe(false);
    expect(restorePathfindingSnapshotFile(bf,'bad-k',new WebAssembly.Memory({initial:1}))).toBe(false);
   }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a sparse snapshot whose page map or memory size changed fails every reader, and a Format 3 snapshot is a cache miss',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'pathcache-map-'));
+ const P=65536;
+ const edit=(file:string,from:string,to:string)=>{
+  const raw=readFileSync(file),text=raw.toString('latin1');
+  expect(text.includes(from)).toBe(true);
+  const out=Buffer.from(text.replace(from,to),'latin1');
+  writeFileSync(file,out);
+  return out;
+ };
+ const rejected=(file:string,raw:Buffer,key:string)=>{
+  expect(api.verifyPathfindingSnapshotFile(file,key)).toBe(false);
+  expect(api.decodePathfindingSnapshot(raw,key)).toBeNull();
+  expect(restorePathfindingSnapshotFile(file,key,new WebAssembly.Memory({initial:1}))).toBe(false);
+ };
+ try{
+  // In-memory restore: one data page, its index changed from 1 to 0.
+  const small=Buffer.alloc(4*P);small.fill(9,P,2*P);
+  const smallFile=join(dir,'small.snap');
+  api.writePathfindingSnapshot(smallFile,'map-k',small);
+  expect(api.verifyPathfindingSnapshotFile(smallFile,'map-k')).toBe(true);
+  rejected(smallFile,edit(smallFile,'"pages":[1]','"pages":[0]'),'map-k');
+  // Memory size changed with the same pages.
+  api.writePathfindingSnapshot(smallFile,'map-k',small);
+  rejected(smallFile,edit(smallFile,`"bytes":${4*P},`,`"bytes":${5*P},`),'map-k');
+  // Streamed restore (stored payload above 2 MiB): the first page index changed from 1 to 0.
+  const big=Buffer.alloc(40*P);big.fill(5,P,36*P);
+  const bigFile=join(dir,'big.snap');
+  api.writePathfindingSnapshot(bigFile,'map-k',big);
+  expect(statSync(bigFile).size).toBeGreaterThan(2*1024*1024);
+  expect(api.verifyPathfindingSnapshotFile(bigFile,'map-k')).toBe(true);
+  rejected(bigFile,edit(bigFile,'"pages":[1,','"pages":[0,'),'map-k');
+  // A Format 3 file with a correct digest of its stored pages does not restore: the loader builds and saves again.
+  const stored=small.subarray(P,2*P);
+  const f3Head=Buffer.from(JSON.stringify({format:3,key:'map-k',bytes:small.length,pages:[1],sha256:digest(stored)}));
+  const f3Len=Buffer.alloc(4);f3Len.writeUInt32LE(f3Head.length);
+  const f3Raw=Buffer.concat([f3Len,f3Head,stored]);
+  const f3File=join(dir,'legacy-f3.snap');writeFileSync(f3File,f3Raw);
+  rejected(f3File,f3Raw,'map-k');
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

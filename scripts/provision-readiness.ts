@@ -8,7 +8,7 @@ import {fleetStateFile,statusRowFile} from '../packages/core/src/practice-paths'
 import {liveLogoutRef} from '../packages/core/src/session-admission';
 import {readLogoutProof} from '../packages/core/src/session-lifecycle';
 import {SPECIALIST_BOARDS} from '../packages/core/src/specialist-launch';
-import {LIVE_SERVER,loadEnded,loadHolds,openHold,persistentEnd} from './swarm';
+import {LIVE_SERVER,loadEnded,loadHolds,openHold,persistentEnd} from '../packages/fleet/src/swarm';
 
 const root=resolve(import.meta.dir,'..');
 export type ProvisionCrew={accounts:string[];slots:number;script:string};

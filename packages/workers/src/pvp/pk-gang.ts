@@ -7,7 +7,7 @@
 // Usage: bun scripts/pk-gang.ts <bot> <gang bot> <gang bot> <gang bot> [CAP ticks, default 900] [<bot> <gang bot> ...];
 // SPAR_GANG is the size of a gang (default 3), and more groups fight at the same time. Environment as for the spar:
 // SPAR_A and SPAR_B name the profiles (default base), SPAR_A_OPTS and SPAR_B_OPTS add fight options as JSON, and
-// SPAR_KITS=<kit of our account>:<kit of the gang> names the kits (scripts/pk-kits.ts).
+// SPAR_KITS=<kit of our account>:<kit of the gang> names the kits (packages/planner/src/pk-kits.ts).
 // Prints one `GANG <json>` line for each group. RESULT ok means that in each group our account and one of the gang
 // attacked and the meeting ended: the gang dead, our account dead or away, or the cap.
 import { readFileSync } from 'node:fs';

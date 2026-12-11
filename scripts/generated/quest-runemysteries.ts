@@ -3,7 +3,7 @@
 // Server truth: areas/area_lumbridge/scripts/duke_horacio.rs2, areas/area_wizard_tower/scripts/sedridor.rs2,
 // areas/area_varrock/scripts/aubury.rs2.
 import { openQuest, type PlanToken } from './quest-lib';
-import { castable } from '../teleport-runes';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import type {Session} from '../../packages/core/src/inprocess';
 import {walkRuneMysteries,runeMysteriesStartProblem,exitRuneTower,runeMysteriesDecision,sedridorOutcome,nearestBankTile,RUNE_MYSTERIES_ITEMS} from '../../packages/workers/src/runecraft';
 import travel from '../../packages/planner/src/haggis-travel.json';

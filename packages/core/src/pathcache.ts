@@ -97,9 +97,17 @@ function hashedSourceKey(wasmFile:string,collisionFile:string,doorsFile:string,i
     return JSON.stringify({v:version,wasm:sha256File(wasmFile,useMemo),data:sha256File(collisionFile,useMemo),initializer:sha256File(initializerFile,useMemo),diagonal:sha256(Buffer.from(JSON.stringify(diagonalDoors(doorsFile))))});
 }
 
+// Format 4 is sparse: only non-zero pages are stored, and `pages` gives the index of each. Its digest covers the memory
+// size and the page map before the stored pages, so a changed index cannot put a page in the wrong place. A Format 3
+// file (the same layout, with a digest of the stored pages only) is a cache miss, and the loader saves a new snapshot.
 type SnapshotHeader =
     | {format:2;key:string;bytes:number;sha256:string}
-    | {format:3;key:string;bytes:number;pages:number[];sha256:string};
+    | {format:4;key:string;bytes:number;pages:number[];sha256:string};
+const payloadDigest=(header:{format:number;bytes:number;pages?:number[]})=>{
+    const digest=createHash('sha256');
+    if(header.format===4)digest.update(JSON.stringify({bytes:header.bytes,pages:header.pages}));
+    return digest;
+};
 function snapshotHeader(bytes:Buffer,total:number,key:string):{header:SnapshotHeader;offset:number}|null {
     if(bytes.length<4)return null;
     const length=bytes.readUInt32LE(0),offset=4+length;
@@ -111,7 +119,7 @@ function snapshotHeader(bytes:Buffer,total:number,key:string):{header:SnapshotHe
         if(header.format===2){
             return header.bytes===total-offset?{header,offset}:null;
         }
-        if(header.format===3){
+        if(header.format===4){
             const pages=header.pages;
             if(!Array.isArray(pages)||pages.length*PAGE!==total-offset)return null;
             const pageCount=header.bytes/PAGE;
@@ -133,7 +141,7 @@ export function decodePathfindingSnapshot(bytes:Buffer,key:string):Uint8Array|nu
     const parsed=snapshotHeader(bytes,bytes.length,key);
     if(!parsed)return null;
     const stored=bytes.subarray(parsed.offset);
-    if(sha256(stored)!==parsed.header.sha256)return null;
+    if(payloadDigest(parsed.header).update(stored).digest('hex')!==parsed.header.sha256)return null;
     if(parsed.header.format===2)return stored;
     const out=new Uint8Array(parsed.header.bytes);
     const pages=parsed.header.pages;
@@ -165,7 +173,7 @@ export function verifyPathfindingSnapshotFile(file:string,key:string):boolean {
         if(!readFully(fd,bytes,0))return false;
         const parsed=snapshotHeader(bytes,total,key);
         if(!parsed)return false;
-        const digest=createHash('sha256'),chunk=Buffer.alloc(PAGE);
+        const digest=payloadDigest(parsed.header),chunk=Buffer.alloc(PAGE);
         for(let pos=parsed.offset;pos<total;pos+=PAGE){
             const size=Math.min(PAGE,total-pos),part=chunk.subarray(0,size);
             if(!readFully(fd,part,pos))return false;
@@ -206,7 +214,7 @@ export function restorePathfindingSnapshotFile(file:string,key:string,memory:Web
         const storedBytes=total-offset;
         if(storedBytes<=STREAM_THRESHOLD){
             const stored=Buffer.allocUnsafe(storedBytes);
-            if((storedBytes>0&&!readFully(fd,stored,offset))||sha256(stored)!==header.sha256)return false;
+            if((storedBytes>0&&!readFully(fd,stored,offset))||payloadDigest(header).update(stored).digest('hex')!==header.sha256)return false;
             const had=memory.buffer.byteLength,need=bytes/PAGE-had/PAGE;
             if(need>0)try{memory.grow(need);}catch{return false;}
             const target=new Uint8Array(memory.buffer,0,bytes);
@@ -232,7 +240,7 @@ export function restorePathfindingSnapshotFile(file:string,key:string,memory:Web
             return true;
         }
         const chunk=Buffer.allocUnsafe(STREAM_CHUNK);
-        const digest=createHash('sha256');
+        const digest=payloadDigest(header);
         for(let at=0;at<storedBytes;at+=STREAM_CHUNK){
             const size=Math.min(STREAM_CHUNK,storedBytes-at),part=chunk.subarray(0,size);
             if(!readFully(fd,part,offset+at))return false;
@@ -291,17 +299,12 @@ function writeAll(fd:number,data:Uint8Array):void {
 export function writePathfindingSnapshot(file:string,key:string,payload:Uint8Array):void {
     if(payload.length<=0||payload.length%PAGE!==0)throw Error('Invalid pathfinding snapshot memory length');
     const pages:number[]=[];
-    const digest=createHash('sha256');
-    for(let p=0,at=0;at<payload.length;p++,at+=PAGE){
-        const page=payload.subarray(at,at+PAGE);
-        if(Buffer.compare(page,ZERO_PAGE)!==0){
-            pages.push(p);
-            digest.update(page);
-        }
-    }
-    let head=Buffer.from(JSON.stringify({format:3,key,bytes:payload.length,pages,sha256:digest.digest('hex')}));
-    const useFormat3=head.length<=MAX_HEADER;
-    if(!useFormat3){
+    for(let p=0,at=0;at<payload.length;p++,at+=PAGE)if(Buffer.compare(payload.subarray(at,at+PAGE),ZERO_PAGE)!==0)pages.push(p);
+    const digest=payloadDigest({format:4,bytes:payload.length,pages});
+    for(const p of pages)digest.update(payload.subarray(p*PAGE,(p+1)*PAGE));
+    let head=Buffer.from(JSON.stringify({format:4,key,bytes:payload.length,pages,sha256:digest.digest('hex')}));
+    const sparse=head.length<=MAX_HEADER;
+    if(!sparse){
         head=Buffer.from(JSON.stringify({format:2,key,bytes:payload.length,sha256:sha256(payload)}));
         if(head.length>MAX_HEADER)throw Error('Pathfinding snapshot header too large');
     }
@@ -310,12 +313,12 @@ export function writePathfindingSnapshot(file:string,key:string,payload:Uint8Arr
     const temporary=`${file}.${process.pid}.${randomUUID()}.tmp`;
     try{
         // Keep the previous completed file until persisted bytes have passed a
-        // streamed check. Sparse format 3 writes contiguous non-zero runs without copying payload.
+        // streamed check. Sparse format 4 writes contiguous non-zero runs without copying payload.
         const fd=openSync(temporary,'w');
         try{
             writeAll(fd,len);
             writeAll(fd,head);
-            if(useFormat3){
+            if(sparse){
                 let runStart=-1,runEnd=-1;
                 for(let i=0;i<pages.length;i++){
                     const p=pages[i]!;

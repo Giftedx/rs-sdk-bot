@@ -437,3 +437,30 @@ test('remediateFleetHealth restores an existing healthStop when a release hold f
     expect(actions.some(a => a.account === 'HeldBot' && a.action === 'skipped')).toBe(true);
     expect(readFileSync(join(prac, 'stop-HeldBot'), 'utf8')).toContain(HEALTH_STOP_PREFIX);
 });
+
+test('remediateFleetHealth with clearResolved keeps a health stop whose fail loop is still open', async () => {
+    const root = tempWorkspace();
+    const prac = join(root, '.practice');
+    const now = 7_000_000;
+    const owners = new Map([
+        ['looper', { side: 'local', server: 'rs-sdk-demo.fly.dev' }],
+        ['healed', { side: 'local', server: 'rs-sdk-demo.fly.dev' }],
+    ]);
+    writeFileSync(join(prac, 'stop-Looper'), `${HEALTH_STOP_PREFIX} walk rejected\n`);
+    writeFileSync(join(prac, 'stop-Healed'), `${HEALTH_STOP_PREFIX} old error\n`);
+    writeLogoutProof(root, 'Looper', 'rs-sdk-demo.fly.dev', true);
+    writeLogoutProof(root, 'Healed', 'rs-sdk-demo.fly.dev', true);
+    const statusRows = [
+        { name: 'Looper', server: 'rs-sdk-demo.fly.dev', pos: { x: 3185, z: 3436, level: 0 }, at: now - 1000 },
+        { name: 'Healed', server: 'rs-sdk-demo.fly.dev', pos: { x: 3185, z: 3436, level: 0 }, at: now - 1000, result: 'RESULT ok' },
+    ];
+    const results = [1, 2, 3].map(i => ({ started: now - i * 10_000, at: now - i * 10_000 + 5_000, name: 'Looper', goal: 'taverley_druid', ok: false, text: 'fail walk rejected' }));
+    const audit = auditFleetHealth({ root, side: 'local', now, owners, statusRows, results, swarmPlan: { jobs: [] }, deaths: {} });
+    expect(audit.accounts.find(a => a.account === 'Looper')?.fixAction).toBe('manual_hold');
+    // The watchdog pass: --fix --pause-only --clear-resolved.
+    const actions = await remediateFleetHealth(audit, { now, clearResolved: true, pauseOnly: true, freeMemGB: () => 12.0 });
+    expect(actions.some(a => a.account === 'Looper' && a.action === 'cleared_health_stop')).toBe(false);
+    expect(readFileSync(join(prac, 'stop-Looper'), 'utf8')).toContain(HEALTH_STOP_PREFIX);
+    expect(actions.some(a => a.account === 'Healed' && a.action === 'cleared_health_stop')).toBe(true);
+    expect(existsSync(join(prac, 'stop-Healed'))).toBe(false);
+});

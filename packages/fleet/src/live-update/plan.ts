@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { loadOwners, mySide, sideOf } from '../../../core/src/fleet';
@@ -128,7 +129,8 @@ function tradePartnerBlocked(root: string, server: string, account: string, acti
 }
 
 export const TRADE_ENTRY = 'scripts/aio-logistics.ts', TRADE_HOLD_MS = 45 * 60_000;
-export const LIVE_ROW_MS = 200_000, LIVE_SERVER = 'rs-sdk-demo.fly.dev';
+export const LIVE_ROW_MS = 200_000;
+export { LIVE_SERVER };
 
 export function liveRuns(root: string, server: string, closure: (entries: string[]) => string[], now = Date.now(), options?: LiveRunsOptions): LiveRun[] {
     const owners = standingAccounts(root), runs: LiveRun[] = [];
