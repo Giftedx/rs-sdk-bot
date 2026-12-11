@@ -40,6 +40,9 @@ export type PathLength = ((from: Tile, to: Tile, blocked: DoorBlock[], tol: numb
     // query with those tiles open again for a walk from `at`.
     escapeAt?(acct: Account, at: Tile): Int32Array;
     withOpened?<T>(open: Int32Array, at: Tile, query: () => T): T;
+    // The account fields that withDanger and escapeAt read, as one key (danger/guard.ts routeDangerAccountKey). A measure
+    // with withDanger or escapeAt and no accountKey turns off the route cache (world/route-cache.ts).
+    accountKey?(acct: Account): string;
     walkable?(t: Tile): boolean;
     areaOf?(t: Tile): number;
     // The area labels of the active scope (shut doors and closed danger ground), or null while that scope has none.
@@ -77,6 +80,8 @@ export type WorldOptions = {
     travel?: Travel[];
     pathLength: PathLength;
     goalTolerance?: 0 | 1;
+    // false: every route() call searches (world/route-cache.ts keeps results otherwise).
+    routeCache?: boolean;
 };
 
 export const PORTAL_TOL = 2; // stairs can be 2x2 or larger

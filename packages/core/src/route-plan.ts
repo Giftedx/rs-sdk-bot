@@ -29,12 +29,15 @@ export const pendingRouteWork = (youngerThanMs = Infinity): number =>
     pendingLocalRouteWork(youngerThanMs) + pendingRemoteRouteWork(youngerThanMs);
 
 export type PlanTripStatus = 'ok' | 'no_route' | 'budget' | 'unavailable' | 'timeout';
+// Where the plan's time went (route-service.ts PlanTiming): the pool queue, the worker's world build, the search, or
+// the service's plan cache.
+export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean };
 export type PlanTripOutcome =
-    | { status: 'ok'; plan: TripPlan }
-    | { status: Exclude<PlanTripStatus, 'ok'>; plan: null };
+    | { status: 'ok'; plan: TripPlan; timing?: PlanTiming }
+    | { status: Exclude<PlanTripStatus, 'ok'>; plan: null; timing?: PlanTiming };
 
 type ServicePlanOutcome =
-    | { kind: 'ok'; plan: TripPlan | null; reason?: 'no_route' | 'budget' }
+    | { kind: 'ok'; plan: TripPlan | null; reason?: 'no_route' | 'budget'; timing?: PlanTiming }
     | { kind: 'timeout' }
     | { kind: 'unavailable' };
 
@@ -48,7 +51,7 @@ async function planByService(
 ): Promise<ServicePlanOutcome> {
     const timeout = AbortSignal.timeout(timeoutMs);
     const fetchSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    let out: { plan?: TripPlan | null; reason?: 'no_route' | 'budget'; error?: string };
+    let out: { plan?: TripPlan | null; reason?: 'no_route' | 'budget'; error?: string; timing?: PlanTiming };
     let httpStatus: number | undefined;
     try {
         const res = await fetch(`http://127.0.0.1:${info.port}/plan`, {
@@ -71,7 +74,7 @@ async function planByService(
         return { kind: 'unavailable' };
     }
     if (out.error) throw Error(`route worker: ${out.error}`);
-    return { kind: 'ok', plan: out.plan ?? null, ...(out.reason ? { reason: out.reason } : {}) };
+    return { kind: 'ok', plan: out.plan ?? null, ...(out.reason ? { reason: out.reason } : {}), ...(out.timing ? { timing: out.timing } : {}) };
 }
 
 export async function planTripOffThreadOutcome(
@@ -102,9 +105,10 @@ export async function planTripOffThreadOutcome(
             return info ? await planByService(info, body, signal, timeoutMs) : { kind: 'unavailable' };
         });
         if (outcome.kind === 'ok') {
+            const timing = outcome.timing ? { timing: outcome.timing } : {};
             return outcome.plan
-                ? { status: 'ok', plan: outcome.plan }
-                : { status: outcome.reason === 'budget' ? 'budget' : 'no_route', plan: null };
+                ? { status: 'ok', plan: outcome.plan, ...timing }
+                : { status: outcome.reason === 'budget' ? 'budget' : 'no_route', plan: null, ...timing };
         }
         if (outcome.kind === 'timeout') return { status: 'timeout', plan: null };
         if (isHostedPool()) {
@@ -136,13 +140,14 @@ async function planLocallyOutcome(
     budgetMs: number | undefined,
     signal: AbortSignal | undefined,
 ): Promise<PlanTripOutcome> {
-    const res = await postToRouteWorker<{ plan: TripPlan | null; reason?: 'no_route' | 'budget' } | TripPlan | null>((id, sharedAreas) => ({
+    const res = await postToRouteWorker<{ plan: TripPlan | null; reason?: 'no_route' | 'budget'; timing?: PlanTiming } | TripPlan | null>((id, sharedAreas) => ({
         id, from, to, acct: JSON.parse(JSON.stringify(acct)), stock, budgetMs, ...(sharedAreas ? { sharedAreas } : {}),
     }), signal, true, true);
     if (res && typeof res === 'object' && 'plan' in res) {
+        const timing = res.timing ? { timing: res.timing } : {};
         return res.plan
-            ? { status: 'ok', plan: res.plan }
-            : { status: res.reason === 'budget' ? 'budget' : 'no_route', plan: null };
+            ? { status: 'ok', plan: res.plan, ...timing }
+            : { status: res.reason === 'budget' ? 'budget' : 'no_route', plan: null, ...timing };
     }
     return res ? { status: 'ok', plan: res } : { status: 'no_route', plan: null };
 }
