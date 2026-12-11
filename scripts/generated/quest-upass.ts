@@ -8,6 +8,7 @@
 // Server truth: quests/quest_upass/scripts/*.rs2, areas/area_ardougne_east/scripts/king_lathas.rs2:74-110.
 // UP_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -25,12 +26,14 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest: the first stack of
 // FIGHT_ARROWS that large, shot from the magic shortbow when the pack holds one, else from the shortbow of the rope.
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
-const FROM = process.env.UP_FROM ?? 'start';
-const STAGES = ['start', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+// The quest sweep starts a started quest at an index of STAGES (packages/workers/src/quest/resume.ts upassFrom): 'koftik'
+// once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in Lathas's room.
+const STAGES = ['start', 'koftik', 'cave', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
 
 const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
 const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true });
+const FROM = q.stageName('UP_FROM', STAGES);
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -172,6 +175,8 @@ try {
         // 1. King Lathas sets the started bit and the grid path (king_lathas.rs2:90-110). Ranged 25 needed (:94).
         await q.talk('lathas', /^king lathas$/i, [], () => q.sawText(/go meet my main tracker, koftik/i), LATHAS, 80);
         q.milestone('lathas');
+    }
+    if (from('cave')) {
         // His door (loc_1536 at 2575,3293, west edge, level 1), the stairs (stairstop at 2571,3295).
         await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
         await q.openDoor('lathas door', 2575, 3293);
@@ -201,9 +206,12 @@ try {
         await q.walk('to city doors', [{ x: 2559, z: 3300, tol: 1 }]);
         await q.step('city doors', () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
         await q.walk('to koftik', [{ x: KOFTIK1.x + 1, z: KOFTIK1.z, tol: 3 }]);
-        // 2. Koftik: "I'll take my chances." sets 1 (koftik.rs2:34-57).
-        await q.talk('koftik', /^koftik$/i, [/i'll take my chances/i], () => q.sawText(/catch up with you by the bridge/i), KOFTIK1, 60);
-        q.milestone(1);
+        // 2. Koftik: "I'll take my chances." sets 1 (koftik.rs2:34-57). At 1 he says only "you'll have to go in alone"
+        // (koftik.rs2:27-29), so a resume from 1 goes straight into the cave.
+        if (from('koftik')) {
+            await q.talk('koftik', /^koftik$/i, [/i'll take my chances/i], () => q.sawText(/catch up with you by the bridge/i), KOFTIK1, 60);
+            q.milestone(1);
+        }
         await q.step('cave', () => q.opLoc(q.locAt(ENTRANCE.x, ENTRANCE.z) ?? ENTRANCE, 1), () => z() > 9000, 15, 4);
         // 3. Three rockslides west to the bridge (the swamp south of the entrance drops the bot into the lower cave).
         await slide('slide 1', 2478, 9721);
@@ -355,12 +363,20 @@ try {
         // 2374,9638 (upass_obstacles.rs2:234-280); the two Thieving 50 cage doors (cave_railings5 2380,9619 and
         // 2404,9620, quest_upass.rs2:247-266); the pipe (upass_pipe6 2417,9605, west) to the unicorn's side
         // (upass_obstacles.rs2:316-350).
-        await q.walk('to cell', [{ x: 2393, z: 9656, tol: 0 }]);
-        await cross('cell lock', 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
-        await q.step('mud', () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
+        // A failed Agility roll on the ledge drops the bot into the rat pit at x 2373 (upass_obstacles.rs2:272-280). The
+        // pit has no walk back to the ledge: it joins the corridor outside the cell, so the bot picks the lock and digs
+        // the mud again. The spade stays in the pack until the bot is across the ledge.
+        for (let attempt = 1; ; attempt++) {
+            await q.walk('to cell', [{ x: 2393, z: 9656, tol: 0 }]);
+            await cross('cell lock', 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+            await q.step('mud', () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
+            await q.walk('to ledge', [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);
+            await cross('ledge', 2374, 9644, 3238, /.*/, () => z() <= 9639 || inRatPit(x(), z()), 20);
+            if (!inRatPit(x(), z())) break;
+            console.log(`LEDGE fell attempt ${attempt}`);
+            if (attempt >= LEDGE_ATTEMPTS) await q.fail('ledge rat pit');
+        }
         await drop('spade', [ITEM.spade]);
-        await q.walk('to ledge', [{ x: 2375, z: 9644, tol: 0 }]);
-        await cross('ledge', 2374, 9644, 3238, /.*/, () => z() <= 9639, 20);
         await q.walk('to cage door 1', [{ x: 2379, z: 9619, tol: 0 }]);
         await cross('cage door 1', 2380, 9619, 3268, /pick|open/i, () => x() >= 2381);
         await q.walk('to cage door 2', [{ x: 2403, z: 9620, tol: 0 }]); // west edge of 2404: through is x 2404

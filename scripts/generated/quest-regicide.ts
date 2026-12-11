@@ -19,6 +19,7 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
+import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 
@@ -362,11 +363,18 @@ try {
         // The well takes the bot down while all 4 orb bits are set (quest_upass.rs2:119-131).
         await q.walk(`to well ${n}`, [{ x: 2416, z: 9676, tol: 2 }]);
         await q.step(`well ${n}`, () => q.opLoc(q.findLoc((l: any) => l.id === 3264) ?? { id: 3264, x: 2416, z: 9674 }, 1), () => z() < 9665, 12, 3);
-        await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
-        await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
-        await q.step(`mud ${n}`, () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
-        await q.walk(`to ledge ${n}`, [{ x: 2375, z: 9644, tol: 0 }]);
-        await cross(`ledge ${n}`, 2374, 9644, 3238, /.*/, () => z() <= 9639, 20);
+        // A failed Agility roll on the ledge drops the bot into the rat pit (upass_obstacles.rs2:272-280), which joins the
+        // corridor outside the cell: the bot picks the lock and digs the mud again (packages/workers/src/quest/upass-ledge.ts).
+        for (let attempt = 1; ; attempt++) {
+            await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
+            await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+            await q.step(`mud ${n}`, () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
+            await q.walk(`to ledge ${n}`, [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);
+            await cross(`ledge ${n}`, 2374, 9644, 3238, /.*/, () => z() <= 9639 || inRatPit(x(), z()), 20);
+            if (!inRatPit(x(), z())) break;
+            console.log(`LEDGE fell attempt ${attempt}`);
+            if (attempt >= LEDGE_ATTEMPTS) await q.fail(`ledge rat pit ${n}`);
+        }
         await q.walk(`to cage door 1.${n}`, [{ x: 2379, z: 9619, tol: 0 }]);
         await cross(`cage door 1.${n}`, 2380, 9619, 3268, /pick|open/i, () => x() >= 2381);
         await q.walk(`to cage door 2.${n}`, [{ x: 2403, z: 9620, tol: 0 }]);

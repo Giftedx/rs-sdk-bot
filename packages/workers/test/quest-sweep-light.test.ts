@@ -250,7 +250,7 @@ test('buyFromShops skips restock waits for slow-restock runes and stops after on
     };
 
     const lawRes = await runEmptyCase({ id: 563, name: 'Law rune', count: 3, npc: 'Magic Store owner', npcId: 461 });
-    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers');
+    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers wait_offline=300');
     expect(lawRes.tick).toBeLessThan(20);
 
     const vialRes = await runEmptyCase({ id: 229, name: 'Vial', count: 3, npc: 'Jatix', npcId: 587 });
