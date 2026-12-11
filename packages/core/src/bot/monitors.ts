@@ -27,6 +27,8 @@ export const sessionLogs = new WeakMap<Session, (line: string) => void>();
 // session from stage to stage (scripts/ironman-live-run/live-runner.ts) calls it with each stage's log: the log of the
 // step that opened the session ends with that stage, so the LEDGER line of the whole session reached no stage log.
 export function setSessionLog(s: Session, log: (line: string) => void): void { sessionLogs.set(s, log); }
+// Makes `led` the ledger of `s`: settle() and closeWithin() then print it (openBot attaches each session's ledger here).
+export function attachLedger(s: Session, led: ReturnType<typeof startLedger>): void { ledgers.set(s, led); }
 export const settling = new WeakSet<Session>();
 export const settlements = new WeakMap<Session, Promise<boolean>>();
 

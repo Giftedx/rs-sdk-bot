@@ -14,6 +14,7 @@ export {
     type SettlementOptions,
 } from './bot/rules';
 export {
+    attachLedger,
     attachTickStallWatch,
     awaitBotReady,
     closeWithin,
