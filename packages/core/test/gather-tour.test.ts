@@ -1,7 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems } from '../src/gather';
-import { gatherTourTiles, rankSourcesForTour, ranksByTour, tourCostToGo } from '../src/gather/execute';
-import type { Gather, Tile } from '../src/gather/sources';
+import { gatherItems, gatherTourTiles, rankSourcesForTour, ranksByTour, tourCostToGo, type Gather, type GatherTile as Tile } from '../src/gather';
 import type { Session } from '../src/inprocess';
 
 const t = (x: number, z: number, level = 0): Tile => ({ x, z, level });
