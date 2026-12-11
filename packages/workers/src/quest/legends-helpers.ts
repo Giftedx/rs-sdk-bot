@@ -351,7 +351,7 @@ function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>
 
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
-    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'C' | 'E',
+    seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'E',
     bank: Readonly<Record<number, number>>,
 ): ItemAmount[] {
     const out: ItemAmount[] = [];
@@ -423,6 +423,19 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         addPrayerPot(out, bank, 2);
         addFood(out, bank, 8);
+        return out;
+    }
+    // Seg B fight (LEG_B2=1): the summon of the first Nezikchened again, after a stop past the book. The summon takes 90% of
+    // the prayer points (ungadulu.rs2 opnpcu book_of_binding), so food and every prayer potion fill the pack.
+    if (seg === 'B_FIGHT') {
+        addIfAvail(out, bank, LEGENDS_ITEMS.book, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.bowlPure, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+        addPrayerPot(out, bank, 4);
+        addFood(out, bank, 27 - out.reduce((sum, it) => sum + it.amount, 0));
         return out;
     }
     // Seg E (Final Nezikchened + Camelot turn-in)

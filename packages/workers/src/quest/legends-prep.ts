@@ -1292,6 +1292,19 @@ export async function soloRefillBowlBars(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
+export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
+    await enterShiloVillage(q);
+    let bank = await openBankChecked(q, 'shilo bank seg B fight', SHILO_BANK);
+    await depositAllExcept(q, new Set([]));
+    bank = bankCounts(q.s);
+    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1 || (bank[LEGENDS_ITEMS.bowlPure] ?? 0) < 1) {
+        await q.fail('LEG_B2 needs the Book of binding and the pure-water golden bowl in the bank');
+    }
+    await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank));
+    await closeBankChecked(q);
+    await exitShiloVillage(q);
+}
+
 export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg C', SHILO_BANK);

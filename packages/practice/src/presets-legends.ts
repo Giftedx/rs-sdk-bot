@@ -40,6 +40,10 @@ export const LEGENDS_PRESETS: Record<string, SaveConfig> = {
     // Debug: the state before a segment (LEG_FROM=<segment>).
     // B: stage 5, in the jungle after Gujuo.
     quest_legends_b: legends({ x: 2815, z: 2933 }, [...TOOLS, 716, 2434, [563, 1], [556, 5], ...SHARKS(5)], 5, BITS_MAPPED),
+    // B2: stage 11 (Nezikchened summoned), outside the Legends' Guild gate with the segment A pack; the Book of binding and
+    // the pure-water golden bowl are banked (LEG_B2=1).
+    quest_legends_b2: { ...legends({ x: 2728, z: 3346 }, [[995, 250], [563, 5], [556, 20], [555, 5], 329, 329, 329, 329, 329], 11, BITS_B),
+        bank: [730, 726, 715, 716, 975, 143].map(id => ({ id, count: 1 })).concat([{ id: 329, count: 131 }, { id: 333, count: 251 }]) },
     // C: stage 12, in the octagram beside Ungadulu.
     quest_legends_c: legends({ x: 2791, z: 9328 }, [...TOOLS, 716, 726, 730, 1523, 1275, 2434, [563, 3], [556, 5], ...SHARKS(4)], 12, BITS_B),
     // C2: stage 14, the pool dried, at the Gujuo spot (LEG_C2=1).

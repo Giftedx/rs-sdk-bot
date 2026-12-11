@@ -152,6 +152,17 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         expect(slotsUsed(shiloSwapLoadout('C', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('E', fullBank))).toBeLessThanOrEqual(26);
     });
+
+    test('B_FIGHT takes the book, the pure-water bowl, the tools, every prayer potion and fills 27 slots with food', () => {
+        const bank = { 730: 1, 726: 1, 715: 1, 716: 1, 975: 1, 143: 1, 2434: 2, 329: 131, 333: 251 };
+        const out = shiloSwapLoadout('B_FIGHT', bank);
+        const got = Object.fromEntries(out.map(it => [it.id, it.amount]));
+        expect(got[730]).toBe(1);
+        expect(got[726]).toBe(1);
+        expect((got[2434] ?? 0) + (got[143] ?? 0)).toBe(3);
+        expect(out.reduce((n, it) => n + it.amount, 0)).toBe(27);
+        expect(got[329]).toBe(27 - 8);
+    });
 });
 
 describe('ensurePrayerPots', () => {
