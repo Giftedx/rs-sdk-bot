@@ -3464,9 +3464,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         clock() >= shopRetryAt &&
         coins() >= 12;
 
-    const shopTrip = async () => {
+    // fillTo: the Hitpoints of held food at which the buying ends; without it the trip buys what the coins and pack allow.
+    const shopTrip = async (fillTo?: number) => {
         shopTrips++;
         const before = food();
+        let healLeft = fillTo === undefined ? Infinity : fillTo - heldHeal();
         await walk(STALL_SPOT, 3);
         const q0 = clock();
         try {
@@ -3482,9 +3484,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             for (const item of st()?.shop?.shopItems ?? []) {
                 if (!SHOP_FOOD.test(item.name) || item.count <= 0) continue;
                 const price = Math.max(1, item.buyPrice || 12);
-                let n = Math.min(item.count, free, Math.floor(money / price));
+                const heal = Math.max(1, foodTotalHeal(item.id) ?? 1);
+                let n = Math.min(item.count, free, Math.floor(money / price), Math.max(0, Math.ceil(healLeft / heal)));
                 free -= n;
                 money -= n * price;
+                healLeft -= n * heal;
                 for (const chunk of [10, 5, 1]) {
                     while (n >= chunk) {
                         await s.direct({ type: 'shopBuy', slot: item.slot, amount: chunk, reason: 'SDK' } as any);
@@ -3492,7 +3496,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                         if (++sent % 5 === 0) await waitTicks(s, 1);
                     }
                 }
-                if (free <= 0) break;
+                if (free <= 0 || healLeft <= 0) break;
             }
             await waitTicks(s, 1);
             await s.direct({ type: 'closeShop', reason: 'SDK' } as any);
@@ -3561,7 +3565,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             const tripLow = frail() ? low : knightStallDue({ hp: hp(), heldHeal: heldHeal(), maxHp: maxHp(), need: foodNeed() });
             if (foodTripDue({ low: tripLow, bankEmpty, tradeOnly: FOOD_ONLY_TRADE, rested: clock() >= stallRestUntil, shopOk: shopOk(), emptyTrips: stallEmptyTrips })) {
                 pickpocketActive = false;
-                if (shopOk()) await shopTrip();
+                if (shopOk()) await shopTrip(frail() ? undefined : heldHeal() + foodNeed());
                 if (stallEmptyTrips < 3) {
                     if (frail()) {
                         if (food() < reserve()) await stallTrip();
