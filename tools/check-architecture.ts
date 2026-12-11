@@ -139,6 +139,12 @@ export const SHIM_IMPORT_ALLOWLIST: ReadonlySet<string> = new Set([
     'packages/practice/src/swarm-recovery-chain.ts',
 ]);
 
+// Files that hand-roll a service window check from before rule 2 covered every file. Do not add to this list.
+// loot-watch.ts reads `st?.ge` (any GE state), which windows.ts isServiceWindowOpen does not.
+export const HAND_ROLLED_WINDOW_ALLOWLIST: ReadonlySet<string> = new Set([
+    'packages/core/src/randomevents/loot-watch.ts',
+]);
+
 const GUARD_DISABLE_RE = /\bprocess\.env\.(PRAYER_GUARD|EAT_GUARD|FLEE_GUARD|SESSION_HP_FLOOR)\s*(?:\?\?=|=)\s*['"]0['"]/;
 const HAND_ROLLED_WINDOW_RE = /bank\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.shop\?\.isOpen|st(?:ate)?\??\.shop\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.trade\?\.isOpen/;
 const SLOW_BANK_CALL_RE = /\bs\.bot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
@@ -193,7 +199,8 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
         if (m) errors.push(`${rel}: forbidden safety guard disable (${m[0]})`);
     }
 
-    // 2. Canonical shared window predicates in packages/core/src.
+    // 2. Canonical shared window predicates in packages/core/src: the consumers import windows.ts, and no file in
+    // scripts/ or packages/ hand-rolls the service window check.
     for (const rel of WINDOW_CANONICAL_FILES) {
         const abs = join(rootDir, rel);
         if (!existsSync(abs)) {
@@ -209,10 +216,13 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
         }
     }
 
-    // 3. Every script in scripts/route/*.ts must be wired (referenced by stem in another non-test file).
     const allNonTestText = new Map<string, string>();
     for (const abs of [...scriptFiles, ...pkgFiles]) {
         allNonTestText.set(relPosix(rootDir, abs), readFileSync(abs, 'utf8'));
+    }
+    for (const [rel, text] of allNonTestText) {
+        if (rel === 'packages/core/src/windows.ts' || WINDOW_CANONICAL_FILES.includes(rel) || HAND_ROLLED_WINDOW_ALLOWLIST.has(rel)) continue;
+        if (HAND_ROLLED_WINDOW_RE.test(text)) errors.push(`${rel}: hand-rolled service window check duplicates windows.ts`);
     }
 
     // Ratchet on inline item-count sums in each area: count with packages/core/src/inventory-count.ts.
@@ -227,6 +237,12 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
         if (n > cap) errors.push(`${area}: ${n} inline item-count sums exceed ratchet cap ${cap}; use countById/countWhere/sumCounts of packages/core/src/inventory-count.ts`);
     }
 
+    // 3. Every script in scripts/route/*.ts must be wired: another non-test file names its path (route/<stem>.ts, or
+    // route/<stem> before a quote) outside a comment line.
+    const codeText = new Map<string, string>();
+    for (const [rel, text] of allNonTestText) {
+        if (text.includes('route/')) codeText.set(rel, text.split('\n').filter(line => !/^\s*(?:\/\/|\/?\*)/.test(line)).join('\n'));
+    }
     const routeDir = join(rootDir, 'scripts', 'route');
     const routeFiles = existsSync(routeDir)
         ? readdirSync(routeDir).filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort()
@@ -234,10 +250,11 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
     for (const file of routeFiles) {
         const rel = `scripts/route/${file}`;
         const stem = basename(file, '.ts');
+        const ref = new RegExp(`route/${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\.ts\\b|['"\`])`);
         let referenced = false;
-        for (const [otherRel, text] of allNonTestText) {
+        for (const [otherRel, text] of codeText) {
             if (otherRel === rel) continue;
-            if (text.includes(stem)) { referenced = true; break; }
+            if (ref.test(text)) { referenced = true; break; }
         }
         if (!referenced) errors.push(`${rel}: orphan scripts/route module not referenced by any caller`);
 
