@@ -34,7 +34,9 @@ export function prayerOptions(argv: string[] = process.argv, env: Record<string,
         target: Number(argv[3] ?? env.TARGET_LEVEL ?? 43),
         cap: Number(env.CAP ?? 1500),
         maximum: Number(env.MAX_BURY ?? (held ? 1000000 : 175)),
-        reserve: Number(env.BONE_RESERVE ?? 6),
+        // BURY_HELD runs (the Ironman Prayer 99 steps) bury every owned bone: a kept 6 leaves Prayer short of 99, and the
+        // Prayer 99 bone target (core/src/prayer-bones.ts) counts no reserve.
+        reserve: Number(env.BONE_RESERVE ?? (held ? 0 : 6)),
         ...(bone === BONE ? {} : { bone }),
         ...(held ? { held } : {}),
     };
@@ -90,7 +92,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         || o.maximum < 1
         || o.maximum > 1000000
         || !Number.isSafeInteger(o.reserve)
-        || o.reserve < 6
+        || o.reserve < (o.held ? 0 : 6)
     ) {
         throw new Error('no prayer progress: invalid bounded limits');
     }
