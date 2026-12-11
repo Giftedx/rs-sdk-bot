@@ -11,6 +11,7 @@ import { xpForLevel } from './catalog';
 import { walkCloseBank } from './magic';
 import { combatDescend } from '../combat/melee-gather';
 import { countById } from '../../../core/src/inventory-count';
+import { readStatusRow } from '../../../core/src/practice-paths';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -26,6 +27,8 @@ export interface PrayerOptions {
     reserve: number;
     bone?: number;
     held?: boolean;
+    /** The bone count of the last observed bank (the status row); undefined when unknown. */
+    bankBones?: number;
     stop?: () => boolean;
 }
 
@@ -59,7 +62,14 @@ export function prayerBank(p: { worldX: number; worldZ: number; level: number })
     throw Error('no prayer progress: unsupported ordinary bank entry');
 }
 
-const PRAYER_BANKS = [{ x: 2655, z: 3283 }, { x: 2619, z: 3332 }, { x: 2725, z: 3493 }, { x: 3185, z: 3436 }, { x: 3253, z: 3420 }, { x: 3092, z: 3243 }];
+const PRAYER_BANKS = [{ x: 2655, z: 3283 }, { x: 2619, z: 3332 }, { x: 2725, z: 3493 }, { x: 3185, z: 3436 }, { x: 3253, z: 3420 }, { x: 3092, z: 3243 }, { x: 3094, z: 3491 }];
+
+/** The bone count in a status row's last observed bank; undefined when the row holds no bank list. */
+export function statusBankBones(row: unknown, boneId: number): number | undefined {
+    const bank = (row as { bank?: unknown } | null | undefined)?.bank;
+    if (!Array.isArray(bank)) return undefined;
+    return bank.reduce((n: number, i: { id?: unknown; count?: unknown }) => n + (i?.id === boneId && typeof i.count === 'number' ? i.count : 0), 0);
+}
 
 // The bank for a run that starts anywhere: the prayerBank entry, else the nearest known bank. A start underground
 // (z >= 6400, such as after a disconnect in a dungeon) counts at its surface tile; the router walks out.
@@ -137,6 +147,9 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     const initialLevel = level();
     if (!p0) throw new Error('no prayer progress: unknown entry');
     const bank = prayerTravelBank(p0);
+    // A held run whose last observed bank holds none of this bone buries the pack where it stands: the bank trip would
+    // only walk out of a dungeon and back for bones that are already in the pack.
+    const inPlace = !!o.held && o.bankBones === 0 && count(inv(), boneId) > 0;
     const nearBank = () => {
         const p = state()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - bank.x), Math.abs(p.worldZ - bank.z)) <= 2;
@@ -146,7 +159,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     const entryCarried = JSON.stringify(carried());
     const entryEquipment = JSON.stringify(worn());
     console.log('PRAYER_ENTRY ' + JSON.stringify({ position: { x: p0.worldX, z: p0.worldZ, level: p0.level }, xp: initialXp, hp: initialHp, target: goal, cap: o.cap, maximum: o.maximum, reserve: o.reserve }));
-    let travelling = !nearBank();
+    let travelling = !inPlace && !nearBank();
     let ended = false;
     let died = false;
     let unsafe = false;
@@ -173,7 +186,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         hpMin = Math.min(hpMin, hp());
         if (sessionDied(p0, p)) died = true;
         // Bank travel may cross floors (an upstairs start); bank work runs on the ground floor beside the bank.
-        if (hp() < initialHp || !p || (!travelling && (p.level !== 0 || !nearBank()))) unsafe = true;
+        if (hp() < initialHp || !p || (!travelling && !inPlace && (p.level !== 0 || !nearBank()))) unsafe = true;
     });
     void s.ended?.then(() => { ended = true; });
     const over = () => ended || died || unsafe || stopped() || s.tick() - start >= o.cap;
@@ -232,7 +245,66 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         return m;
     };
     const prayerOn = () => state()?.prayers?.activePrayers?.[PRAYER];
+    const buryHeld = async (planned: number) => {
+        while (held() > 0 && buried < planned && !goalReached() && !over()) {
+            if (state()?.interface?.isOpen && !state()?.bank?.isOpen) await s.bot.dismissBlockingUI();
+            if (goalReached() || over()) break;
+            const bone = inv().find(i => i.id === boneId);
+            const option = bone?.optionsWithIndex.find(op => /^bury$/i.test(op.text));
+            if (!bone || option?.opIndex !== 1) throw new Error('no prayer progress: observed Bury1 option missing');
+            const before = held();
+            const beforeXp = xp();
+            let sent: { success: boolean };
+            if (hasDirectChannel(s)) {
+                const bankOpenNow = Boolean(state()?.bank?.isOpen);
+                if (bankOpenNow) {
+                    // MoveClickHandler.ts:30-32 closes bank_main synchronously ahead of burying bone 0 on the same tick.
+                    await reserveUserEvents(s, 2);
+                    const closedSent = await walkCloseBank(s, { reserve: false });
+                    if (!closedSent) await close();
+                    await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                } else {
+                    await reserveUserEvents(s, 1);
+                    await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                }
+                sent = { success: true };
+            } else {
+                sent = await s.sdk.sendUseItem(bone.slot, option.opIndex);
+            }
+            attempts++;
+            await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
+            if (hasDirectChannel(s) && held() === before && xp() === beforeXp && state()?.bank?.isOpen && !ended && !died && !over()) {
+                // Fallback to an observed bank close if the fast close did not clear bank_main before the bury arrived.
+                await close();
+                await reserveUserEvents(s, 1);
+                await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                attempts++;
+                await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
+            }
+            const debit = before - held();
+            const gain = xp() - beforeXp;
+            buried += Math.max(0, debit);
+            if (!sent.success || debit !== 1 || gain <= 0) throw new Error('no prayer progress: Bury debit/XP unobserved');
+            if (firstBoneXp === undefined) {
+                firstBoneXp = gain;
+                const low = Math.floor(XP);
+                const high = Math.ceil(XP);
+                if ((gain !== low && gain !== high) || (initialXp === 0 && gain !== low)) {
+                    throw new Error(`no prayer progress: unexpected first bone XP ${gain}`);
+                }
+                phase = gain === high && high !== low ? XP - low : 0;
+            }
+            if (xp() !== initialXp + Math.floor(XP * buried + phase)) throw new Error('no prayer progress: unexpected bone XP rate');
+        }
+    };
     try {
+        if (inPlace) {
+            if (over()) throw Error('no prayer progress: stopped before burial');
+            await s.bot.dismissBlockingUI();
+            initial = totals();
+            console.log('PRAYER_IN_PLACE ' + JSON.stringify({ held: held(), bankBones: o.bankBones }));
+            await buryHeld(planPrayer(held(), initialXp, o.maximum, 0, goal, XP));
+        }
         if (travelling) {
             if (over()) throw Error('no prayer progress: stopped before bank travel');
             await s.bot.dismissBlockingUI();
@@ -244,85 +316,38 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
             }
             travelling = false;
         }
-        if (over()) throw Error('no prayer progress: stopped before bank work');
-        if (JSON.stringify(carried()) !== entryCarried) throw Error('no prayer progress: entry assets changed during travel');
-        await open();
-        initial = totals();
-        await deposit();
-        const demand = Math.max(0, Math.ceil((targetXp - initialXp) / XP));
-        if (!o.held && bankCount() - o.reserve < demand) {
-            throw Error(`no prayer progress: insufficient owned bones: need ${demand}, available ${Math.max(0, bankCount() - o.reserve)}`);
-        }
-        if (!o.held && o.maximum < demand) throw Error(`no prayer progress: MAX_BURY ${o.maximum} below demand ${demand}`);
-        const planned = planPrayer(bankCount(), initialXp, o.maximum, o.reserve, goal, XP);
-        while (buried < planned && !goalReached() && !over()) {
-            const batch = Math.min(planned - buried, 28 - inv().length);
-            if (batch < 1) throw new Error('no prayer progress: protected kit leaves no slots');
-            const item = state()?.bank.items.find(i => i.id === boneId);
-            if (hasDirectChannel(s)) {
-                const free = Math.max(0, 28 - inv().length);
-                if (!item || !(await withdrawItemsBatchFast(s, [{ id: boneId, amount: batch, name: item.name, fillAllIfFreeSlotsMatch: batch >= free }], { timeoutTicks: 8 })).ok || held() !== batch) {
-                    throw new Error('no prayer progress: bone withdrawal mismatch');
-                }
-            } else {
-                if (!item || !(await s.bot.withdrawItem(item, batch, { asNote: false })).success || !await waitUntil(s, () => held() === batch, { timeoutTicks: 8 })) {
-                    throw new Error('no prayer progress: bone withdrawal mismatch');
-                }
+        if (!inPlace) {
+            if (over()) throw Error('no prayer progress: stopped before bank work');
+            if (JSON.stringify(carried()) !== entryCarried) throw Error('no prayer progress: entry assets changed during travel');
+            await open();
+            initial = totals();
+            await deposit();
+            const demand = Math.max(0, Math.ceil((targetXp - initialXp) / XP));
+            if (!o.held && bankCount() - o.reserve < demand) {
+                throw Error(`no prayer progress: insufficient owned bones: need ${demand}, available ${Math.max(0, bankCount() - o.reserve)}`);
             }
-            if (!hasDirectChannel(s)) await close();
-            while (held() > 0 && buried < planned && !goalReached() && !over()) {
-                if (state()?.interface?.isOpen && !state()?.bank?.isOpen) await s.bot.dismissBlockingUI();
-                if (goalReached() || over()) break;
-                const bone = inv().find(i => i.id === boneId);
-                const option = bone?.optionsWithIndex.find(op => /^bury$/i.test(op.text));
-                if (!bone || option?.opIndex !== 1) throw new Error('no prayer progress: observed Bury1 option missing');
-                const before = held();
-                const beforeXp = xp();
-                let sent: { success: boolean };
+            if (!o.held && o.maximum < demand) throw Error(`no prayer progress: MAX_BURY ${o.maximum} below demand ${demand}`);
+            const planned = planPrayer(bankCount(), initialXp, o.maximum, o.reserve, goal, XP);
+            while (buried < planned && !goalReached() && !over()) {
+                const batch = Math.min(planned - buried, 28 - inv().length);
+                if (batch < 1) throw new Error('no prayer progress: protected kit leaves no slots');
+                const item = state()?.bank.items.find(i => i.id === boneId);
                 if (hasDirectChannel(s)) {
-                    const bankOpenNow = Boolean(state()?.bank?.isOpen);
-                    if (bankOpenNow) {
-                        // MoveClickHandler.ts:30-32 closes bank_main synchronously ahead of burying bone 0 on the same tick.
-                        await reserveUserEvents(s, 2);
-                        const closedSent = await walkCloseBank(s, { reserve: false });
-                        if (!closedSent) await close();
-                        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
-                    } else {
-                        await reserveUserEvents(s, 1);
-                        await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
+                    const free = Math.max(0, 28 - inv().length);
+                    if (!item || !(await withdrawItemsBatchFast(s, [{ id: boneId, amount: batch, name: item.name, fillAllIfFreeSlotsMatch: batch >= free }], { timeoutTicks: 8 })).ok || held() !== batch) {
+                        throw new Error('no prayer progress: bone withdrawal mismatch');
                     }
-                    sent = { success: true };
                 } else {
-                    sent = await s.sdk.sendUseItem(bone.slot, option.opIndex);
-                }
-                attempts++;
-                await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
-                if (hasDirectChannel(s) && held() === before && xp() === beforeXp && state()?.bank?.isOpen && !ended && !died && !over()) {
-                    // Fallback to an observed bank close if the fast close did not clear bank_main before the bury arrived.
-                    await close();
-                    await reserveUserEvents(s, 1);
-                    await s.direct({ type: 'useInventoryItem', slot: bone.slot, optionIndex: option.opIndex, reason: 'SDK' });
-                    attempts++;
-                    await waitUntil(s, () => (held() < before && xp() > beforeXp) || ended || died, { timeoutTicks: 8 });
-                }
-                const debit = before - held();
-                const gain = xp() - beforeXp;
-                buried += Math.max(0, debit);
-                if (!sent.success || debit !== 1 || gain <= 0) throw new Error('no prayer progress: Bury debit/XP unobserved');
-                if (firstBoneXp === undefined) {
-                    firstBoneXp = gain;
-                    const low = Math.floor(XP);
-                    const high = Math.ceil(XP);
-                    if ((gain !== low && gain !== high) || (initialXp === 0 && gain !== low)) {
-                        throw new Error(`no prayer progress: unexpected first bone XP ${gain}`);
+                    if (!item || !(await s.bot.withdrawItem(item, batch, { asNote: false })).success || !await waitUntil(s, () => held() === batch, { timeoutTicks: 8 })) {
+                        throw new Error('no prayer progress: bone withdrawal mismatch');
                     }
-                    phase = gain === high && high !== low ? XP - low : 0;
                 }
-                if (xp() !== initialXp + Math.floor(XP * buried + phase)) throw new Error('no prayer progress: unexpected bone XP rate');
-            }
-            if (held() > 0 || (buried < planned && !goalReached() && !over())) {
-                await open();
-                await deposit();
+                if (!hasDirectChannel(s)) await close();
+                await buryHeld(planned);
+                if (held() > 0 || (buried < planned && !goalReached() && !over())) {
+                    await open();
+                    await deposit();
+                }
             }
         }
         stop = stopped() ? 'stop-file' : goalReached() ? 'target-level' : over() ? (unsafe ? 'unsafe' : 'cap') : buried === o.maximum ? 'max-bury' : 'input-insufficient';
@@ -352,7 +377,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
                 failure ||= `no prayer progress: ${String(e)}`;
             }
             try {
-                if (initial && nearBank()) {
+                if (initial && !inPlace && nearBank()) {
                     await open();
                     await deposit();
                 }
@@ -370,10 +395,11 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     if (!preserved || !equipmentPreserved || held() > 0 || bankCount() < o.reserve) {
         failure ||= 'no prayer progress: final bank/reserve/asset proof failed';
     }
-    const targetMet = !failure && !ended && !died && !unsafe && !stopped() && level() >= goal && xp() >= targetXp && nearBank() && toggledOn && toggledOff && preserved;
+    const placed = inPlace || nearBank();
+    const targetMet = !failure && !ended && !died && !unsafe && !stopped() && level() >= goal && xp() >= targetXp && placed && toggledOn && toggledOff && preserved;
     const gained = level() - initialLevel;
     const bonesOut = !!o.held && stop === 'input-insufficient' && buried > 0 && held() === 0;
-    const heldOk = bonesOut && !failure && !ended && !died && !unsafe && !stopped() && nearBank() && preserved;
+    const heldOk = bonesOut && !failure && !ended && !died && !unsafe && !stopped() && placed && preserved;
     return {
         ok: targetMet || heldOk,
         gained,
@@ -419,7 +445,8 @@ export async function runPrayerCli(
     const synthArgv = ['bun', 'aio-skiller', account, ...args];
     try {
         const opts = prayerOptions(synthArgv, env);
-        const r = await runPrayer(s, { ...opts, stop: () => stopped || !!stopFlag?.() });
+        const bankBones = opts.held ? statusBankBones(readStatusRow(account), opts.bone ?? BONE) : undefined;
+        const r = await runPrayer(s, { ...opts, ...(bankBones === undefined ? {} : { bankBones }), stop: () => stopped || !!stopFlag?.() });
         console.log(`PRAYER_BANK ${JSON.stringify(r)}`);
         await finish([s], r.ok, `mode=prayer ${Object.entries(r).map(([k, v]) => `${k}=${v}`).join(' ')}`);
         return r.ok ? 0 : 1;
