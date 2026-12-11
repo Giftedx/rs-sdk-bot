@@ -18,7 +18,7 @@ import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packa
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
-import { RETRY_REPEAT_FLAG, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
+import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
@@ -825,8 +825,13 @@ async function main(): Promise<void> {
                     error: `${why}; see ${logPath}`,
                 };
                 const transient = isTransientStageFailure(code, text);
-                // A transient launch failure never reached play, so it does not count toward a repeat.
-                const streak = transient ? state.failures?.[stage.id] : nextFailureStreak(state.failures?.[stage.id], stageFailureText(text, why), release, finishedAt);
+                // A transient launch failure never reached play, so it does not count toward a repeat; neither does an
+                // attempt that made progress (repeat-failure.ts attemptProgress).
+                const prevStreak = state.failures?.[stage.id];
+                const streak = transient ? prevStreak : nextFailureStreak(
+                    prevStreak, stageFailureText(text, why), release, finishedAt,
+                    attemptProgress(text, receipt.state, prevStreak?.state), receipt.state,
+                );
                 if (streak) (state.failures ??= {})[stage.id] = streak;
                 saveState(state);
                 if (!transient && isRepeatFailure(streak)) {

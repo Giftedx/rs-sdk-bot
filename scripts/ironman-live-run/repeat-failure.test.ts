@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, isRepeatFailure, nextFailureStreak, normalizeFailure, repeatFailureBlock, stageFailureText,
+    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, normalizeFailure, repeatFailureBlock, stageFailureText,
 } from './repeat-failure';
 
 const STAGE = 'plan-54-qp-troll-chain';
@@ -14,6 +14,12 @@ const log = (required: number) => [
     `[run-module] Stage failed: PLAN_ROW_STEP_FAILED ${STAGE}: scripts/aio-quester.ts sweep eadgar: RESULT fail quest-sweep eadgar input capacity short: free 17, required ${required}`,
 ].join('\n');
 
+// An anomaly abort line as the IrnBru logs print it; the snapshot after " :: " differs on each abort.
+const anomaly = (tick: number, combos: string) =>
+    `[run-module] Stage failed: LIVE_ANOMALY_ABORT: [LIVE_ANOMALY] STALL_HIGH_IDLE(idle=60/60t xp=0) :: tick=${tick} pos=2938,9884,0 hp=99/99 combos=[none:464 ${combos}]`;
+const ledger = (xpGain: number) => `LEDGER ticks=31 xp=0 idle=5 idlePct=16.1 xpGain=${xpGain} script=loop bot=IronHaggis`;
+const stepOk = (step: string) => `PLAN_ROW_STEP {"stage":"${STAGE}","step":"${step}","result":"RESULT ok qp=1 ticks=852"}`;
+
 describe('repeat failures', () => {
     test('the failure text is the failed step, else the anomaly reason, else the last RESULT fail, else the fallback', () => {
         expect(stageFailureText(log(22), 'exited with code 1')).toBe(
@@ -21,6 +27,7 @@ describe('repeat failures', () => {
         );
         expect(stageFailureText('x\n[run-module] Stage failed: LIVE_ANOMALY_ABORT: STALL_HIGH_IDLE(idle 412 ticks)', 'f'))
             .toBe('STALL_HIGH_IDLE(idle 412 ticks)');
+        expect(stageFailureText(anomaly(661, 'walkTo:101 interactLoc:18'), 'f')).toBe('[LIVE_ANOMALY] STALL_HIGH_IDLE(idle=60/60t xp=0)');
         expect(stageFailureText('RESULT fail first\nRESULT fail Failed to loot Dragon bones', 'f')).toBe('Failed to loot Dragon bones');
         expect(stageFailureText('nothing here', 'outputs not met: qp')).toBe('outputs not met: qp');
     });
@@ -43,7 +50,7 @@ describe('repeat failures', () => {
         expect(isRepeatFailure(second)).toBe(true);
 
         const block = repeatFailureBlock(STAGE, second, ['--resume']);
-        expect(block).toStartWith(`RESULT fail REPEAT_FAILURE ${STAGE}: the same failure 2 times in a row: `);
+        expect(block).toStartWith(`RESULT fail REPEAT_FAILURE ${STAGE}: the same failure 2 times in a row with no progress: `);
         expect(block).toContain('input capacity short: free 17, required 20');
         expect(block).toContain(`${RETRY_REPEAT_FLAG} ${STAGE}`);
 
@@ -58,5 +65,44 @@ describe('repeat failures', () => {
         expect(repeatFailureBlock(STAGE, b, [RETRY_REPEAT_FLAG, STAGE])).toBeNull();
         expect(repeatFailureBlock(STAGE, b, [RETRY_REPEAT_FLAG, 'plan-55-other'])).not.toBeNull();
         expect(repeatFailureBlock(STAGE, b, [RETRY_REPEAT_FLAG])).not.toBeNull();
+    });
+
+    test('two identical anomaly aborts with progress in each attempt do not stop the stage', () => {
+        const a1 = [ledger(0), stepOk('scripts/aio-quester.ts sweep death'), anomaly(661, 'walkTo:101')].join('\n');
+        const a2 = [ledger(41_250), anomaly(3757, 'walkTo:572 interactNpc:9')].join('\n');
+        const p1 = attemptProgress(a1, null, undefined);
+        expect(p1).toEqual({ progressed: true, evidence: ['1 row step(s) finished'] });
+        const s1 = nextFailureStreak(undefined, stageFailureText(a1, ''), 'r1', 't1', p1);
+        const p2 = attemptProgress(a2, null, s1.state);
+        expect(p2).toEqual({ progressed: true, evidence: ['xpGain=41250'] });
+        const s2 = nextFailureStreak(s1, stageFailureText(a2, ''), 'r1', 't2', p2);
+        expect(s2.signature).toBe(s1.signature);
+        expect(s2.count).toBe(1);
+        expect(s2.progress).toEqual(['xpGain=41250']);
+        expect(repeatFailureBlock(STAGE, s2, [])).toBeNull();
+    });
+
+    test('two identical PLAN_ROW_STEP_FAILED attempts with no progress stop the stage', () => {
+        // The wait-offline settle line is a RESULT ok but not a finished step.
+        const attempt = (required: number) => [ledger(0), 'RESULT ok wait-offline logout (plan-54-qp-troll-chain)', log(required)].join('\n');
+        const p1 = attemptProgress(attempt(22), null, undefined);
+        expect(p1.progressed).toBe(false);
+        const s1 = nextFailureStreak(undefined, stageFailureText(attempt(22), ''), 'r1', 't1', p1);
+        const s2 = nextFailureStreak(s1, stageFailureText(attempt(20), ''), 'r2', 't2', attemptProgress(attempt(20), null, s1.state));
+        expect(s2.count).toBe(2);
+        expect(repeatFailureBlock(STAGE, s2, [])).toContain('2 times in a row with no progress');
+    });
+
+    test('a recorded account state counts as progress only when it grew since the attempt before', () => {
+        const before = { qp: 100, completedQuests: 40, skills: { Attack: 1000 }, source: 'STAGE_STATE' as const, items: { 'Law rune': 0 } };
+        const same = { ...before, items: { ...before.items } };
+        expect(attemptProgress('', same, before).progressed).toBe(false);
+        expect(attemptProgress('', { ...before, qp: 101 }, before).evidence).toEqual(['qp 100->101']);
+        expect(attemptProgress('', { ...before, skills: { Attack: 1500 } }, before).evidence).toEqual(['state xp +500']);
+        expect(attemptProgress('', { ...before, items: { 'Law rune': 3 } }, before).evidence).toEqual(['items gained: Law rune']);
+        expect(attemptProgress('', { ...before, qp: 101 }, undefined).progressed).toBe(false);
+        const s = nextFailureStreak(undefined, 'x', 'r', 't', { progressed: false, evidence: [] }, before);
+        expect(s.state).toEqual(before);
+        expect(nextFailureStreak(s, 'x', 'r', 't2').state).toEqual(before);
     });
 });
