@@ -7,19 +7,19 @@
 // It also writes .practice/market-bids.json: the shop-to-bid lots (scripts/shop-to-bid.ts) that the open bids make
 // worth a walk now, by shop, the largest first. A bid far above a shop price is filled by other players within hours,
 // so this file is where a session looks first.
-// Fetches the live market pages and writes .practice/market-all.json and .practice/market-bids.json.
+// Writes .practice/market-bids.json from the market, and .practice/market-all.json when it crawled the pages. A cache
+// younger than MARKET_REUSE_MS (the dashboard keeps it so) is reused with no request.
 // Usage: bun scripts/market-cache.ts
 import { renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { BIDS_FILE, fetchMarket, shopLots, writeMarketCache } from '../packages/core/src/market-cache';
+import { BIDS_FILE, refreshMarket, shopLots } from '../packages/core/src/market-cache';
 
 export * from '../packages/core/src/market-cache';
 
 if (import.meta.main) {
     const root = resolve(import.meta.dir, '..');
     try {
-        const items = await fetchMarket();
-        writeMarketCache(root, items);
+        const { items, crawled } = await refreshMarket(root);
         const priced = Object.values(items).filter(i => i.price !== null).length;
         // The shop-to-bid lots: optional, so a failure here never loses the price cache.
         let best = 'none';
@@ -30,7 +30,7 @@ if (import.meta.main) {
             renameSync(bids + '.tmp', bids);
             if (lots.length) best = `${lots[0]!.profile}:${lots[0]!.value}`;
         } catch (e) { best = `error ${String(e).slice(0, 80)}`; }
-        console.log(`RESULT ok market-cache items=${Object.keys(items).length} priced=${priced} bestLot=${best}`);
+        console.log(`RESULT ok market-cache items=${Object.keys(items).length} priced=${priced} source=${crawled ? 'crawl' : 'cache'} bestLot=${best}`);
     } catch (e) {
         console.log(`RESULT fail market-cache ${String(e).slice(0, 200)}`);
         process.exit(1);

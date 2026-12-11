@@ -1,13 +1,13 @@
 // The live market of every item, saved for the bots: .practice/market-all.json. The loot job and the value guard read
 // it (packages/core/src/loot.ts) to value an item at its market price, not only its alchemy floor. The fleet agent
-// starts scripts/market-cache.ts when the file is older than MARKET_CACHE_MS (scripts/fleet-agent.ts).
-// It reads the same pages as the dashboard (packages/dashboard/server.ts refreshPrices): 100 items a page, at most 2
-// requests a second. The market is thin (one trade set Bread's lastPrice to 1,000,000), so an item's price is its
+// starts scripts/market-cache.ts when this file or the bids file is older than MARKET_CACHE_MS (fleet-agent.ts
+// marketStale). The dashboard (packages/dashboard/server/market.ts refreshPrices) writes this file too; both read the
+// pages through marketPages. The market is thin (one trade set Bread's lastPrice to 1,000,000), so an item's price is its
 // 7-day VWAP when it traded at least MIN_TRADES times, else none.
 // It also writes .practice/market-bids.json: the shop-to-bid lots (scripts/shop-to-bid.ts) that the open bids make
 // worth a walk now, by shop, the largest first. A bid far above a shop price is filled by other players within hours,
 // so this file is where a session looks first.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { gameDialAddress } from './websocket-proxy';
@@ -99,18 +99,53 @@ export function shopLots(items: Record<number, MarketItem>, profiles: Profiles,
     return lots.sort((a, b) => b.value - a.value);
 }
 
-export async function fetchMarket(get: (url: string) => Promise<any> = async url => {
+// The one market API client. Every reader of /api/market/items (this cache, the dashboard, the GE workers) uses it.
+export type MarketGet = (url: string) => Promise<any>;
+export const marketGet: MarketGet = async url => {
     const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
     if (!r.ok) throw Error(`market HTTP ${r.status}`);
     return r.json();
-}, pause: (ms: number) => Promise<void> = ms => Bun.sleep(ms)): Promise<Record<number, MarketItem>> {
-    const all: Record<number, MarketItem> = {};
+};
+
+// Every listed item as the API sends it: pages of 100 (the API refuses more), at most 5,000 items, a 500 ms pause
+// between pages (2 requests a second at most). A bad page throws, so a caller never publishes a partial market.
+export async function marketPages(get: MarketGet = marketGet, pause: (ms: number) => Promise<void> = ms => Bun.sleep(ms)): Promise<any[]> {
+    const rows: any[] = [];
     for (let offset = 0, total = 1; offset < total; offset += 100) {
         const j = await get(gameDialAddress(`${DEMO}/api/market/items?limit=100&offset=${offset}`));
         if (!Number.isSafeInteger(j?.total) || j.total < 0 || !Array.isArray(j.items)) throw Error('invalid market page');
         total = Math.min(j.total, 5000);
-        Object.assign(all, marketRows(j.items));
+        rows.push(...j.items);
         if (offset + 100 < total) await pause(500);
     }
-    return all;
+    return rows;
+}
+
+// One item's market row.
+export const marketItem = (id: number, get: MarketGet = marketGet): Promise<any> => get(gameDialAddress(`${DEMO}/api/market/items/${id}`));
+
+export async function fetchMarket(get: MarketGet = marketGet, pause: (ms: number) => Promise<void> = ms => Bun.sleep(ms)): Promise<Record<number, MarketItem>> {
+    return marketRows(await marketPages(get, pause));
+}
+
+// The dashboard rewrites the cache every 10 minutes. A cache younger than this is reused, so a bids refresh does not
+// crawl all pages again.
+export const MARKET_REUSE_MS = 10 * 60_000;
+// The cache items when the file is complete and younger than maxAgeMs, else null.
+export function freshMarketItems(base: string, now = Date.now(), maxAgeMs = MARKET_REUSE_MS): Record<number, MarketItem> | null {
+    let cache: any;
+    try { cache = JSON.parse(readFileSync(join(base, MARKET_FILE), 'utf8')); } catch { return null; }
+    if (!Number.isSafeInteger(cache?.at) || cache.at <= 0 || now < cache.at || now - cache.at >= maxAgeMs
+        || !cache.items || typeof cache.items !== 'object' || Array.isArray(cache.items)) return null;
+    return cache.items as Record<number, MarketItem>;
+}
+
+// The market for a cache refresh: the fresh cache when there is one (no request), else one crawl written to the cache.
+export async function refreshMarket(base: string, opts: { now?: number; get?: MarketGet; pause?: (ms: number) => Promise<void> } = {}):
+    Promise<{ items: Record<number, MarketItem>; crawled: boolean }> {
+    const now = opts.now ?? Date.now(), cached = freshMarketItems(base, now);
+    if (cached) return { items: cached, crawled: false };
+    const items = await fetchMarket(opts.get, opts.pause);
+    writeMarketCache(base, items, now);
+    return { items, crawled: true };
 }

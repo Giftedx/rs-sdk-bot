@@ -5,9 +5,8 @@ import { buildItemExamine, catalogueIconAliases } from '../item-examine';
 import { buildItemPrices, expectedLootPrices, itemPrice, priceItemKey, type ItemPrices, type PriceCatalogItem, type PriceIdentity } from '../item-prices';
 import { createVaultItems, type VaultItem } from '../vault-items';
 import { isLocalServer } from '../../core/src/localserver';
-import { marketRows, writeMarketCache, type MarketItem } from '../../core/src/market-cache';
-import { gameDialAddress } from '../../core/src/websocket-proxy';
-import { BANKER, cached, compactItemsCatalog, dashboardDir, DEMO, FILES, liveAccounts, NL, OBJS, root, sourceRoot, type Item } from './config';
+import { marketPages, marketRows, writeMarketCache, type MarketItem } from '../../core/src/market-cache';
+import { BANKER, cached, compactItemsCatalog, dashboardDir, FILES, liveAccounts, NL, OBJS, root, sourceRoot, type Item } from './config';
 
 // ---------- Grand Exchange prices and item icons ----------
 // Icons: export-item-icons.ts renders items.png from the installed game config and models.
@@ -35,23 +34,17 @@ let pricesAt = 0;
 async function refreshPrices() {
     try {
         const nextIds = new Map<string, number>(), nextMarket = new Map<number, typeof marketById extends Map<number, infer T> ? T : never>();
-        const rows: any[] = [];
-        const shared: Record<number, MarketItem> = {};
-        // 100 items per page (the API refuses more); about 15 pages.
-        for (let offset = 0, total = 1; offset < total; offset += 100) {
-            const response = await fetch(gameDialAddress(`${DEMO}/api/market/items?limit=100&offset=${offset}`), { signal: AbortSignal.timeout(15_000) });
+        // Every page through the shared market client (core/src/market-cache.ts marketPages).
+        const rows = await marketPages(async url => {
+            const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) throw Error(`Market HTTP ${response.status}`);
-            const j = await response.json() as { items: any[]; total: number };
-            if (!Number.isSafeInteger(j.total) || j.total < 0 || !Array.isArray(j.items)) throw Error('Invalid market page');
-            total = Math.min(j.total ?? 0, 5000);
-            Object.assign(shared, marketRows(j.items));
-            rows.push(...j.items);
-            // The market is thin: one trade set Bread's lastPrice to 1,000,000. Use the 7-day VWAP when the item
-            // traded at least 3 times, else the shop base price.
-            for (const i of j.items ?? []) {
-                if (i.id != null) { nextIds.set(String(i.name).toLowerCase(), Number(i.id)); nextMarket.set(Number(i.id), { name: i.name, ask: i.ask ?? null, bid: i.bid ?? null, stock: i.sellQuantity ?? 0, vwap: i.vwap ?? null, base: i.basePrice ?? null }); }
-            }
-            await Bun.sleep(500); // 2 requests a second at most
+            return response.json();
+        }, ms => Bun.sleep(ms));
+        const shared: Record<number, MarketItem> = marketRows(rows);
+        // The market is thin: one trade set Bread's lastPrice to 1,000,000. Use the 7-day VWAP when the item
+        // traded at least 3 times, else the shop base price.
+        for (const i of rows) {
+            if (i.id != null) { nextIds.set(String(i.name).toLowerCase(), Number(i.id)); nextMarket.set(Number(i.id), { name: i.name, ask: i.ask ?? null, bid: i.bid ?? null, stock: i.sellQuantity ?? 0, vwap: i.vwap ?? null, base: i.basePrice ?? null }); }
         }
         const nextPrices = buildItemPrices(rows, priceCatalogue);
         marketIds.clear();for (const [key,value] of nextIds) marketIds.set(key,value);
