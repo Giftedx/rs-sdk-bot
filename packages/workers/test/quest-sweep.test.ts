@@ -273,7 +273,7 @@ test('Heckel stages the southern gate, observes the north side, and names a fail
  expect(await fetchHeckelDust(io)).toMatchObject({ok:false,detail:expect.stringContaining('north arrival unobserved')});
 });
 
-// IronHaggis plan-48: the sweep bought from Heckel Funch at 2493,3488,1, then walked to the south gate and back up.
+// An account already upstairs at Heckel Funch's counter (2493,3488,1) buys there with no gate, ground or ladder leg.
 test('Heckel dust from his own counter upstairs takes no gate, ground or ladder leg',async()=>{
  let pos={x:2492,z:3488,level:1},held=0,coins=106;
  const calls:string[]=[];
