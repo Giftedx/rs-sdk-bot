@@ -162,13 +162,14 @@ export function controlView(state:any,controlMeta:any,main=MAIN_ACCOUNT){
  return {...s,...(bots!==undefined?{bots}:{}),...(vault!==undefined?{vault}:{}),...(scoreboard!==undefined?{scoreboard}:{}),...(fleetSides!==undefined?{fleetSides}:{}),...(icons!==undefined?{icons}:{}),control,revealName:main,hosted:{at:Date.now(),kind:'control'}};
 }
 // The public page is open to anyone with its link, rival players included. It carries a whitelist, so a new state
-// field stays private until it is added here: what any player could learn in the game or on the public hiscores
-// (where each bot stands, its levels, quests, worn items and ranks, other players), plus each bot's pack and goal,
-// which the spectator view shows. Banks, coins and income, the plan and its strategy, scripts, jobs, pull requests of
-// the private repository and this PC's resources stay with the owner (control.json).
-const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','pos','live','hp','hpAt','combat','questPoints',
- 'skills','quests','questsDone','questsStarted','questsUnknown','questsAt','equipment','equipmentObserved','inventory','ranks','ranksAt','role','goal','currentGoal','goalSkill','goalLevel',
- 'goalNow','goalXp','xpPerTick','xpPerHour','xpLeft','eta','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','ground','roleInferred'] as const;
+// field stays private until it is added here: each bot's levels, quests, worn items and ranks, and other players.
+// A bot's position (pos, live, and the tiles of the floor items near it), its pack and its goal (the goal texts, the
+// goal skill and level, and the XP and time left to that level) stay with the owner, as do banks, coins and income,
+// the plan and its strategy, scripts, jobs, pull requests of the private repository and this PC's resources
+// (control.json).
+export const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','hp','hpAt','combat','questPoints',
+ 'skills','quests','questsDone','questsStarted','questsUnknown','questsAt','equipment','equipmentObserved','ranks','ranksAt','role',
+ 'xpPerTick','xpPerHour','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','roleInferred'] as const;
 // The state's own snapshotAt is the date of the fixed hiscores file that board tops fall back to (world.ts), not the
 // age of anything the page shows, so it stays out.
 const PUBLIC_KEYS=['now','questList','world','worldPlayers','boards','roster','rivals','contention','lookups','farms','icons','map','pageVersion','liveTopsAt','liveTops'] as const;
@@ -296,7 +297,6 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
   delete copy.reserved;
   if(Object.hasOwn(b,'hpAt')){const at=observedAt(copy.hpAt,s.now),accountAt=observedAt(copy.at,s.now);copy.hpAt=at!==null&&accountAt!==null&&at<=accountAt?at:null;}else delete copy.hpAt;
   if(Object.hasOwn(b,'questPoints'))copy.questPoints=publicQuestPoints(copy.questPoints,s.now);else delete copy.questPoints;
-  for(const k of ['goal','currentGoal'])if(k in copy)copy[k]=publicGoal(copy[k],itemName);
   if(copy.death)copy.death={at:copy.death.at,text:'died'};
   return copy;
  });
@@ -308,29 +308,17 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  out.results=(s.results??[]).filter((r:any)=>!isMain(r?.name)&&!r?.practice).map((r:any)=>({at:r.at,name:r.name,ok:r.ok,text:publicGoal(r.goal,itemName)??''}));
  out.events=[];out.alerts=[];
  // Market prices are public; the fleet's income and its farmers are the owner's.
- // Item values only for what a public bot carries or wears: the bank's item list is the owner's.
+ // Item values only for what a public bot wears: packs and the bank's item list are the owner's.
  const carried=new Set<string>();
  const visiblePriceItems:(PriceIdentity|string)[]=[];
  const visibleExamineItems:(PriceIdentity|string)[]=[];
  for(let bi=0;bi<bots.length;bi++){
   const b=bots[bi];
-  if(Array.isArray(b.inventory))for(let ii=0;ii<b.inventory.length;ii++){
-   const it=b.inventory[ii];
-   if(it?.name)carried.add(it.name);
-   visiblePriceItems.push(it);
-   visibleExamineItems.push(it);
-  }
   if(Array.isArray(b.equipment))for(let ii=0;ii<b.equipment.length;ii++){
    const it=b.equipment[ii];
    if(it?.name)carried.add(it.name);
    visiblePriceItems.push(it);
    visibleExamineItems.push(it);
-  }
-  if(Array.isArray(b.ground))for(let gi=0;gi<b.ground.length;gi++){
-   const row=b.ground[gi];
-   if(Array.isArray(row)){
-    if(row.length===5&&row.every(Number.isSafeInteger)&&row[3]>=0&&row[4]>=1)visiblePriceItems.push({id:row[3]});
-   }else if(row&&typeof row==='object')visiblePriceItems.push(row);
   }
  }
  if(Array.isArray(s.economy?.supplies))for(let i=0;i<s.economy.supplies.length;i++)visiblePriceItems.push(s.economy.supplies[i]);
@@ -369,8 +357,8 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
   out.lookups=cleanLookups;
  }
  if(Array.isArray(out.farms))out.farms=out.farms.map((g:any)=>({...g,names:(g.names??[]).filter((n:any)=>!isMain(n))}));
- // An icon entry names an item. The public keeps the icons of items it can see: packs, worn items and lookups.
- if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>[b.inventory,b.equipment]),out.lookups]);
+ // An icon entry names an item. The public keeps the icons of items it can see: worn items and lookups.
+ if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>b.equipment),out.lookups]);
  out.hosted={at:Date.now(),kind:'public'};
  const esc=(v:string)=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
  let secretRe=secretReCache.get(main);

@@ -53,7 +53,7 @@ describe('hosted views',()=>{
   const p=publicView(state());
   expect(p.bots.map((b:any)=>b.name)).toEqual(['CoinCock']);
   for(const f of ['env','sessionAttemptId','workRevision','inputs','coordinatorRunId','bank','bankAt'])expect(f in p.bots[0]).toBe(false);
-  expect(p.bots[0].pos).toEqual({x:1,z:2});
+  expect('pos' in p.bots[0]).toBe(false);
   expect(p.economy).toEqual({supplies:[{name:'Lobster',ask:100}],pricesAt:7,itemValues:{},itemExamine:{},goldPerTick:0,farmers:[],trend:[]});
   // Everything outside the whitelist is absent: banks, the plan, host resources, scripts, pull requests.
   for(const k of ['vault','collection','sys','viewerTimings','mainPlan','race','gates','requests','objectives','gapHistory','scripts','prs','capacity','swarm','scoreboard','overtake','chain'])expect(k in p).toBe(false);
@@ -68,7 +68,8 @@ describe('hosted views',()=>{
   expect(p.hosted.kind).toBe('public');
  });
  test('a state that still names the main account is refused',()=>{
-  expect(()=>publicView({bots:[{name:'CoinCock',goal:'give to Haggis'}]})).toThrow('nothing published');
+  expect(()=>publicView({bots:[{name:'CoinCock'}],results:[{at:1,name:'CoinCock',ok:true,goal:'give to Haggis'}]})).toThrow('nothing published');
+  expect(()=>publicView({bots:[{name:'CoinCock',equipment:[{name:'Haggis cape'}]}]})).toThrow('nothing published');
   expect(()=>publicView({bots:[],roster:[['x',1,2,0,3]],farms:[{names:['n'],label:'haggis ##'}]})).toThrow('nothing published');
   // A field outside the whitelist cannot trip the check: it never reaches the public file.
   expect('mainPlan' in publicView({bots:[],mainPlan:{note:'haggis route'},objectives:{lanes:[{next:'haggis route'}]}})).toBe(false);
@@ -96,17 +97,17 @@ describe('hosted views',()=>{
   const b={name:'CoinCock',pos:{x:1,z:2},skills:[{name:'Attack',level:5,xp:400}],inventory:[{name:'Coins',count:9}],equipment:[],ranks:[],goal:'coins [task-1a2b] buy (607 short): 1630 bronze in the bank',currentGoal:'run-ranged-coincock-owned-band50',
    phase:'banked=15000 packCoins=5100',phaseShort:'banked 15.0K',result:'ok banked=15000',lastRes:{text:'ok banked=15000'},ledger:{coins:1},counters:{banked:15000},job:{script:'x'},planJob:{next:'y'},nativeProof:{ok:true},timeline:'xxi',role4:{coinsPerTick:3},bank:[{name:'Coins',count:1}],bankAt:1,env:{a:1}};
   const p=publicView({bots:[b],results:[{at:1,name:'CoinCock',ok:true,goal:'coins [task-9]',text:'ok banked=15000 packCoins=5100',counters:{banked:15000}}],events:[{at:1,name:'CoinCock',text:'banked 15.0K',full:'banked=15000'}]});
-  expect(Object.keys(p.bots[0]).sort()).toEqual(['currentGoal','equipment','goal','inventory','name','pos','ranks','skills']);
-  expect(p.bots[0].goal).toBe('coins buy');expect(p.bots[0].currentGoal).toBe('Ranged training');
+  expect(Object.keys(p.bots[0]).sort()).toEqual(['equipment','name','ranks','skills']);
   expect(p.results).toEqual([{at:1,name:'CoinCock',ok:true,text:'coins'}]);expect(p.events).toEqual([]);
   expect(JSON.stringify(p)).not.toMatch(/banked|packCoins|15000/);
  });
  test('a Brain goal id names its kind and its quest or item, never the account',()=>{
   const p=publicView({economy:{itemPricesById:{257:{name:'Ranarr weed',value:1}},supplies:[{id:1975,name:'Chocolate dust'}]},
-   bots:[{name:'A',currentGoal:'goal:pk_army:Spitroaster'},{name:'B',currentGoal:'goal:supply_chain:257'},{name:'C',currentGoal:'goal:quest_board:barcrawl'},{name:'D',currentGoal:'campaign:⟦MAIN⟧:item:1975'},{name:'E',currentGoal:'goal:supply_chain:99999'},{name:'F',goal:'campaign:grindmyherb:item:42'},{name:'G',goal:'goal:new_kind:x'}],
-   results:[{at:1,name:'A',ok:true,goal:'goal:pk_army:Spitroaster'},{at:2,name:'D',ok:false,goal:'campaign:⟦MAIN⟧:item:1975'}]});
-  expect(p.bots.map((b:any)=>b.currentGoal??b.goal)).toEqual(['PK army','supply: Ranarr weed','quest: barcrawl','campaign: Chocolate dust','supply chain','item campaign','new kind']);
-  expect(p.results.map((r:any)=>r.text)).toEqual(['PK army','campaign: Chocolate dust']);
+   bots:[{name:'A',currentGoal:'goal:pk_army:Spitroaster'},{name:'D',goal:'campaign:⟦MAIN⟧:item:1975'}],
+   results:['goal:pk_army:Spitroaster','goal:supply_chain:257','goal:quest_board:barcrawl','campaign:⟦MAIN⟧:item:1975','goal:supply_chain:99999','campaign:grindmyherb:item:42','goal:new_kind:x']
+    .map((goal,i)=>({at:i+1,name:'A',ok:true,goal}))});
+  expect(p.bots.map((b:any)=>[b.goal,b.currentGoal])).toEqual([[undefined,undefined],[undefined,undefined]]);
+  expect(p.results.map((r:any)=>r.text)).toEqual(['PK army','supply: Ranarr weed','quest: barcrawl','campaign: Chocolate dust','supply chain','item campaign','new kind']);
   expect(JSON.stringify([p.bots,p.results])).not.toMatch(/Spitroaster|grindmyherb|⟦MAIN⟧/);
  });
  test('a claimed spot with no tile stays out of the public file: nothing there can draw it',()=>{
@@ -118,8 +119,8 @@ describe('hosted views',()=>{
   expect(p.coordination).toEqual({available:true,fresh:true,paused:false,counts:{running:2},agents:[{name:'brain',planning:true,fresh:true,paused:false,running:2}],tasks:[]});
  });
  test('a specialist run id reads as the skill specialist, not as the account name',()=>{
-  const p=publicView({bots:[{name:'NockAndLoad',goal:'run-nockandload-fletching-specialist-1795166115412 [task-1a2b]'},{name:'Mineshafted',currentGoal:'run-mineshafted-mining-specialist-1795166115999'}]});
-  expect(p.bots[0].goal).toBe('Fletching specialist');expect(p.bots[1].currentGoal).toBe('Mining specialist');
+  const p=publicView({bots:[{name:'NockAndLoad'},{name:'Mineshafted'}],results:[{at:1,name:'NockAndLoad',ok:true,goal:'run-nockandload-fletching-specialist-1795166115412 [task-1a2b]'},{at:2,name:'Mineshafted',ok:true,goal:'run-mineshafted-mining-specialist-1795166115999'}]});
+  expect(p.results.map((r:any)=>r.text)).toEqual(['Fletching specialist','Mining specialist']);
  });
 });
 
@@ -136,24 +137,42 @@ describe('withSides',()=>{
  });
 });
 
-test('public item values cover only what public bots carry or wear',()=>{
+test('public item values cover only what public bots wear: packs and banks stay with the owner',()=>{
  const p=publicView({bots:[{name:'CoinCock',inventory:[{name:'Lobster',count:2}],equipment:[{name:'Bronze axe'}],bank:[{name:'Rune bar',count:9}]}],
-  economy:{supplies:[],pricesAt:1,itemValues:{Lobster:150,'Bronze axe':16,'Rune bar':5000},itemExamine:{Lobster:'This looks tasty.','Rune bar':'A bar of rune.'}}});
- expect(p.economy.itemValues).toEqual({Lobster:150,'Bronze axe':16});expect(p.economy.itemExamine).toEqual({Lobster:'This looks tasty.'});
+  economy:{supplies:[],pricesAt:1,itemValues:{Lobster:150,'Bronze axe':16,'Rune bar':5000},itemExamine:{Lobster:'This looks tasty.','Bronze axe':'A woodcutter\'s axe.','Rune bar':'A bar of rune.'}}});
+ expect(p.economy.itemValues).toEqual({'Bronze axe':16});expect(p.economy.itemExamine).toEqual({'Bronze axe':'A woodcutter\'s axe.'});
+});
+
+test('public bots carry no position, pack or goal fields',()=>{
+ const stripped=['pos','live','ground','inventory','goal','currentGoal','goalSkill','goalLevel','goalNow','goalXp','xpLeft','eta'];
+ const bot:any={name:'Worker',at:5,skills:[{name:'Mining',level:40,xp:37_224}],equipment:[{id:1275,name:'Rune pickaxe'}],
+  pos:{x:3200,z:3201,level:0},live:{x:3200,z:3201,level:0,combat:3,seen:4},ground:[[3200,3201,0,436,1]],inventory:[{id:436,name:'Copper ore',count:27}],
+  goal:'mine copper',currentGoal:'goal:supply_chain:436',goalSkill:'Mining',goalLevel:60,goalNow:40,goalXp:37_224,xpLeft:1000,eta:'1h',
+  xpPerHour:20_000,rateSkill:'Mining',training:true,action:'xp'};
+ const p=publicView({now:10,bots:[bot,{...bot,name:'Remote',remote:true,side:'cloud'}],icons:{'Copper ore':436,'Rune pickaxe':1275}});
+ expect(p.bots).toHaveLength(2);
+ for(const row of p.bots){
+  for(const k of stripped)expect(Object.hasOwn(row,k)).toBe(false);
+  expect(row.skills).toEqual(bot.skills);expect(row.equipment).toEqual(bot.equipment);
+ }
+ expect(Object.keys(p.icons)).toEqual(['Rune pickaxe']);
+ expect(JSON.stringify(p.bots)).not.toMatch(/3201|Copper ore|mine copper|supply_chain/);
 });
 
 test('public examine facts retain exact carried IDs without selecting hidden same-name bank or main descriptions',()=>{
  const catalogue=new Map([[2399,{name:'Key',desc:'Wizard key.'}],[2400,{name:'Key',desc:'Captain key.'}],
   [2401,{name:'Key',desc:'Drain key.'}],[1,{name:'Safe',desc:'Shared description.'}],[2,{name:'Safe',desc:'Shared description.'}]]);
  const examines=projectItemExamine(buildItemExamine(catalogue),[2399,2400,2401,1,2].map(id=>({id,name:catalogue.get(id)!.name})));
- const p=publicView({bots:[{name:'Worker',inventory:[{id:2399,name:'Key'}],equipment:[{id:1,name:'Safe'}],bank:[{id:2400,name:'Key'},{id:2,name:'Safe'}]},
-  {name:MAIN_MARK,inventory:[{id:2401,name:'Key'}]}],economy:{...examines}});
+ const p=publicView({bots:[{name:'Worker',equipment:[{id:2399,name:'Key'},{id:1,name:'Safe'}],bank:[{id:2400,name:'Key'},{id:2,name:'Safe'}]},
+  {name:MAIN_MARK,equipment:[{id:2401,name:'Key'}]}],economy:{...examines}});
  expect(p.economy.itemExamineById).toEqual({2399:'Wizard key.',1:'Shared description.'});
  expect(p.economy.itemExamineByName).toEqual({safe:'Shared description.'});
  expect(JSON.stringify(p.economy)).not.toContain('Captain key.');expect(JSON.stringify(p.economy)).not.toContain('Drain key.');
- const unknown=publicView({bots:[{name:'Worker',inventory:[{id:999,baseId:2399,name:'Key (noted)'}]}],economy:examines});
+ const unknown=publicView({bots:[{name:'Worker',equipment:[{id:999,baseId:2399,name:'Key (noted)'}]}],economy:examines});
  expect(unknown.economy.itemExamineById).toEqual({});expect(unknown.economy.itemExamineByName).toEqual({});
- const invalid=publicView({bots:[{name:'Worker',inventory:[{id:2399,name:'Key'}]}],economy:{itemExamineById:null,itemExamineByName:[]}});
+ const pack=publicView({bots:[{name:'Worker',inventory:[{id:2399,name:'Key'}]}],economy:examines});
+ expect(pack.economy.itemExamineById).toEqual({});expect(pack.economy.itemExamineByName).toEqual({});
+ const invalid=publicView({bots:[{name:'Worker',equipment:[{id:2399,name:'Key'}]}],economy:{itemExamineById:null,itemExamineByName:[]}});
  expect(invalid.economy.itemExamineById).toBeNull();expect(invalid.economy.itemExamineByName).toBeNull();
 });
 
@@ -167,18 +186,18 @@ test('public exact prices follow visible base IDs and route supplies while alias
  ];
  const prices=buildItemPrices(rows,rows);
  const p=publicView({bots:[
-  {name:'Worker',inventory:[{id:1136,baseId:1135,name:'Dragonhide body (noted)'},{id:6,name:'Ring'}],equipment:[{id:1277,name:'Bronze sword'}],ground:[[3200,3201,0,526,2]],bank:[{id:2503,name:'Dragonhide body'},{id:7,name:'Ring'},{id:10,name:'Bank only'}]},
-  {name:MAIN_MARK,ground:[[3200,3201,0,11,1]]},
-  {name:'Testworker',practice:true,ground:[[3200,3201,0,12,1]]},
-  {name:'Heldworker',reserved:true,ground:[{id:13,name:'Reserved only'}]},
+  {name:'Worker',equipment:[{id:1136,baseId:1135,name:'Dragonhide body (noted)'},{id:6,name:'Ring'},{id:1277,name:'Bronze sword'}],inventory:[{id:526,name:'Bones'}],ground:[[3200,3201,0,526,2]],bank:[{id:2503,name:'Dragonhide body'},{id:7,name:'Ring'},{id:10,name:'Bank only'}]},
+  {name:MAIN_MARK,equipment:[{id:11,name:'Main only'}]},
+  {name:'Testworker',practice:true,equipment:[{id:12,name:'Practice only'}]},
+  {name:'Heldworker',reserved:true,equipment:[{id:13,name:'Reserved only'}]},
  ],economy:{supplies:[{id:561,name:'Nature rune'}],itemPricesById:prices.byId,itemPricesByName:prices.byName}});
- expect(Object.keys(p.economy.itemPricesById).sort()).toEqual(['1135','1277','13','526','561','6']);
+ expect(Object.keys(p.economy.itemPricesById).sort()).toEqual(['1135','1277','13','561','6']);
  expect(p.economy.itemPricesById[1135]).toEqual({name:'Dragonhide body',value:7800,ask:null,bid:null});
  expect(p.economy.itemPricesById[1136]).toBeUndefined();
- expect(Object.keys(p.economy.itemPricesByName).sort()).toEqual(['bones','bronze sword','nature rune','reserved only','ring']);
+ expect(Object.keys(p.economy.itemPricesByName).sort()).toEqual(['bronze sword','nature rune','reserved only','ring']);
  expect(p.economy.itemPricesByName.ring).toEqual({name:'Ring',value:1000,ask:null,bid:90});
  expect(p.economy.itemPricesByName['dragonhide body']).toBeUndefined();
- for(const word of ['Bank only','Main only','Practice only'])expect(JSON.stringify(p)).not.toContain(word);
+ for(const word of ['Bank only','Main only','Practice only','Bones'])expect(JSON.stringify(p)).not.toContain(word);
  expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Heldworker']);expect('bank'in p.bots[0]).toBe(false);
 });
 
@@ -188,18 +207,18 @@ test('a reserved account that is not the main account stays public without the r
  expect('reserved' in p.bots[1]).toBe(false);expect(p.bots[1].skills).toEqual([{name:'Ranged',level:99}]);
 });
 
-test('public ground tuples require valid observations and never infer note base IDs',()=>{
- const rows=[{id:954,name:'Rope',basePrice:18},{id:10,name:'Bank only',basePrice:10},{id:1135,name:'Dragonhide body',basePrice:7800}];
+test('public floor items near a bot carry its tile, so they add no rows and no prices',()=>{
+ const rows=[{id:954,name:'Rope',basePrice:18},{id:1135,name:'Dragonhide body',basePrice:7800}];
  const prices=buildItemPrices(rows,rows);
- const ground=[[3200,3201,0,955,1],[3200,3201,0,10,0],[3200,3201,0,10],[3200,3201,0,'10',1],[NaN,3201,0,10,1],{id:1136,baseId:1135,name:'Dragonhide body (noted)'}];
- const p=publicView({bots:[{name:'Worker',ground,bank:[{id:10,name:'Bank only'},{id:954,name:'Rope'}]}],economy:{itemPricesById:prices.byId,itemPricesByName:prices.byName}});
- expect(p.economy.itemPricesById).toEqual({1135:{name:'Dragonhide body',value:7800,ask:null,bid:null}});
- expect(p.economy.itemPricesByName).toEqual({'dragonhide body':{name:'Dragonhide body',value:7800,ask:null,bid:null}});
+ const ground=[[3200,3201,0,954,1],{id:1136,baseId:1135,name:'Dragonhide body (noted)'}];
+ const p=publicView({bots:[{name:'Worker',ground}],economy:{itemPricesById:prices.byId,itemPricesByName:prices.byName}});
+ expect(Object.hasOwn(p.bots[0],'ground')).toBe(false);
+ expect(p.economy.itemPricesById).toEqual({});expect(p.economy.itemPricesByName).toEqual({});
 });
 
 test('public price tables whitelist valid values and exact keys without deriving aliases',()=>{
  const row={name:'Visible',value:0,ask:25,bid:20,bankCount:9000,account:'private owner',futureField:{stock:12}};
- const p=publicView({bots:[{name:'Worker',inventory:[{id:1,name:'Visible'},{id:2,name:'Bad value'},{id:3,name:'Bad name'},{id:4,name:'Quotes'},{id:5,name:'Alias absent'},{id:6,name:'Miskeyed'}]}],economy:{
+ const p=publicView({bots:[{name:'Worker',equipment:[{id:1,name:'Visible'},{id:2,name:'Bad value'},{id:3,name:'Bad name'},{id:4,name:'Quotes'},{id:5,name:'Alias absent'},{id:6,name:'Miskeyed'}]}],economy:{
   itemPricesById:{1:row,2:{...row,value:Infinity},3:{...row,name:''},4:{...row,name:'Quotes',ask:'25',bid:-1},5:{...row,name:'Alias absent'},'06':{...row,name:'Miskeyed'}},
   itemPricesByName:{visible:row,'Bad value':{...row,name:'Bad value'},'bad name':{...row,name:'Bad name',value:-1},miskeyed:{...row,name:'Bank only'},quotes:{...row,name:'Quotes',value:2,ask:NaN,bid:1.5}},
  }});
@@ -209,7 +228,7 @@ test('public price tables whitelist valid values and exact keys without deriving
 });
 
 test('public omitted price maps stay omitted while explicit unknown and empty maps remain authoritative',()=>{
- const bots=[{name:'Worker',inventory:[{id:995,name:'Coins'},{id:1,name:'Visible'}]}],economy={itemValues:{Coins:1,Visible:2}};
+ const bots=[{name:'Worker',equipment:[{id:995,name:'Coins'},{id:1,name:'Visible'}]}],economy={itemValues:{Coins:1,Visible:2}};
  const old=publicView({bots,economy}).economy;
  expect(Object.hasOwn(old,'itemPricesById')).toBe(false);expect(Object.hasOwn(old,'itemPricesByName')).toBe(false);
  expect(old.itemValues).toEqual({Coins:1,Visible:2});
@@ -263,7 +282,7 @@ test('a state is warm once the server has read the market and the board tops',()
 test('practice bots and their runs stay with the owner; script file goals read as words',()=>{
  const p=publicView({bots:[{name:'CoinCock',goal:'magic-order.ts'},{name:'flmagexzky12',practice:true,goal:'magic-order.ts'}],
   results:[{at:1,name:'CoinCock',ok:true,goal:'smelt-bars.ts'},{at:2,name:'flmagexzky12',ok:false,practice:true,goal:'magic-order.ts'}]});
- expect(p.bots.map((b:any)=>b.name)).toEqual(['CoinCock']);expect(p.bots[0].goal).toBe('magic order');
+ expect(p.bots.map((b:any)=>b.name)).toEqual(['CoinCock']);expect(Object.hasOwn(p.bots[0],'goal')).toBe(false);
  expect(p.results).toEqual([{at:1,name:'CoinCock',ok:true,text:'smelt bars'}]);
 });
 
@@ -273,7 +292,7 @@ test('the public view keeps only the icons of items it shows, and a death withou
  s.lookups.zezima.worn=[{name:'Dragon longsword'}];
  s.icons={Lobster:1,'Rune scimitar':2,'Dragon longsword':3,'Banked thing':4};
  const p=publicView(s);
- expect(Object.keys(p.icons).sort()).toEqual(['Dragon longsword','Lobster','Rune scimitar']);
+ expect(Object.keys(p.icons).sort()).toEqual(['Dragon longsword','Rune scimitar']);
  expect(p.bots[0].death).toEqual({at:5,text:'died'});
 });
 
@@ -302,11 +321,11 @@ test('relay Views strip redundant defaults, raw collector blobs, unused vault ta
  const ctlMeta={goals:['wealth'],capabilities:[{id:'cap',goal:'wealth',entry:'scripts/cap.ts',consumer:'c',files:['a.ts'],checks:[{id:'unit',phase:'regression',command:['bun','test'],timeoutMs:5000}]}]};
 
  const pub=publicView(raw);
- expect(pub.bots[0].inventory).toEqual([{id:379,baseId:379,name:'Lobster',count:2},{id:380,baseId:379,name:'Lobster',count:5}]);
+ expect(pub.bots[0].equipment).toEqual([{id:1333,baseId:1333,name:'Rune scimitar',slot:3}]);
  expect(pub.bots[0].ranks).toEqual([{board:'Overall',rank:4}]);
  expect(pub.boards[0].best.hist).toEqual([10,4]);
  expect(pub.bots[0].skills[0].currentLevel).toBe(43);
- for(const omitted of ['equipmentObserved','practice','reserved','ground','spark','action','eta','flow'])expect(omitted in pub.bots[0]).toBe(false);
+ for(const omitted of ['equipmentObserved','practice','reserved','ground','spark','action','eta','flow','inventory','pos'])expect(omitted in pub.bots[0]).toBe(false);
 
  const ctl=controlView(raw,ctlMeta);
  expect(ctl.bots[0].bank).toEqual([{id:995,name:'Coins',count:5000}]);
@@ -341,8 +360,8 @@ test('Haggis or MAIN_MARK at #1 on boards or inside goals never leaks into publi
  expect(p.boards[0]).toMatchObject({board:'Overall',top:null,gap:null});
  expect(p.boards[1]).toMatchObject({board:'Attack',top:null,gap:null});
  expect(p.boards[2].top).toMatchObject({name:'Rival1',level:99});
- expect(p.bots[0].goal).toBe('help smithing');
- expect(p.bots[0].currentGoal).toBe('supply');
+ expect(Object.hasOwn(p.bots[0],'goal')).toBe(false);
+ expect(Object.hasOwn(p.bots[0],'currentGoal')).toBe(false);
  expect(p.results[0].text).toBe('deliver to');
  const serialized=JSON.stringify(p);
  expect(serialized).not.toContain(MAIN_MARK);
