@@ -69,10 +69,6 @@ test('missing client assets return 404 instead of 304 and oversized viewer timin
     }), server);
     expect(badType.status).toBe(415);
 
-    const hidden = await fetch(new Request('http://127.0.0.1:3100/api/hidden-names'), server);
-    expect(hidden.status).toBe(200);
-    expect(hidden.headers.get('access-control-allow-origin')).toBeNull();
-
     const versioned = await fetch(new Request('http://127.0.0.1:3100/client-assets/resources.json?v=1'), server);
     expect(versioned.status).toBe(200);
     expect(versioned.headers.get('cache-control')).toBe('public,max-age=86400');

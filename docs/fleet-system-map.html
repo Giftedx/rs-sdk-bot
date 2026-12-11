@@ -374,9 +374,9 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--rule);padd
  <ol class="ladder">
  <li class="step"><span class="who">Local dashboard</span><h3>Show live state and Brain chains</h3>
   <p>Default address is <code>127.0.0.1:3100</code>. <code>packages/dashboard/server.ts</code> joins live status files, canonical fleet snapshots, world feed, hiscores, host metrics and <code>.practice/live/fleet-state.json</code> every 2 s over SSE.</p>
-  <p>Responses mask the main account name. <code>/api/control</code> enforces loopback origin, session nonce and <code>DASH_READ_ONLY=1</code>.</p></li>
+  <p>Responses name every account, the main account included. <code>/api/control</code> enforces loopback origin, session nonce and <code>DASH_READ_ONLY=1</code>.</p></li>
  <li class="step"><span class="who">Publisher → hosted views</span><h3>Publish private control and public spectator projections</h3>
-  <p><code>packages/dashboard/publish.ts</code> pushes owner-only <code>control.json</code> to the <code>data</code> branch and whitelisted <code>public.json</code> (excluding main/practice accounts, banks and private task text) to GitHub Pages <code>site</code>.</p></li>
+  <p><code>packages/dashboard/publish.ts</code> pushes owner-only <code>control.json</code> to the <code>data</code> branch and whitelisted <code>public.json</code> (excluding practice accounts, banks, fleet positions and private task text) to GitHub Pages <code>site</code>.</p></li>
  <li class="step"><span class="who">OperatorCommand flow</span><h3>Apply validated commands once</h3>
   <p><code>packages/dashboard/operator-control.ts</code> and <code>packages/dashboard/publish-commands.ts</code> write validated <code>OperatorCommand</code> JSON files to <code>.practice/live/operator-commands/</code>, which <code>brain-runtime.ts</code> drains into <code>applied/</code> or <code>rejected/</code>.</p></li>
  </ol>

@@ -1,5 +1,6 @@
-// Reserves the local fleet owner claim for IrnBru on rs-sdk-demo.fly.dev before the strict Ironman live run.
+// Reserves the local fleet owner claim for IrnBru on LIVE_SERVER before the strict Ironman live run.
 
+import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { resolve } from 'node:path';
 import { reserveFleetOwner } from '../../packages/core/src/fleet-owner-claim';
 
@@ -8,7 +9,7 @@ const reservation = `task-${crypto.randomUUID()}`;
 const ok = await reserveFleetOwner(ROOT, {
     account: 'IrnBru',
     side: 'local',
-    server: 'rs-sdk-demo.fly.dev',
+    server: LIVE_SERVER,
     reservation,
 });
 console.log('reserveFleetOwner IrnBru:', ok, 'reservation:', reservation);

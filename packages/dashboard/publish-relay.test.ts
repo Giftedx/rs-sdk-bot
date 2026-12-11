@@ -1,18 +1,20 @@
 import {describe,expect,test} from 'bun:test';
-import {controlView,publicView,trimState,withSides,MAIN_MARK,WHY_LIMIT,FINISHED_KEEP,stateWarm} from './publish-relay';
+import {controlView,publicView,trimState,withSides,WHY_LIMIT,FINISHED_KEEP,stateWarm} from './publish-relay';
 import {buildItemPrices} from './item-prices';
 import {buildItemExamine,projectItemExamine} from './item-examine';
 import {questPointObservation} from './goals';
 
+const MAIN='Haggis';
+
 const state=()=>({now:1,bots:[
   {name:'CoinCock',env:{target:null},sessionAttemptId:'1-2',workRevision:'abc',inputs:{},coordinatorRunId:null,bank:[{name:'Coins',count:5}],pos:{x:1,z:2},reserved:false},
-  {name:MAIN_MARK,reserved:true,bank:[],env:{}},
+  {name:MAIN,reserved:true,bank:[],env:{}},
  ],coordination:{available:true,tasks:[{id:'t1',why:'w'.repeat(1000),detail:'d'.repeat(1000),status:'pending'}]},
- sys:{freeGB:5,procs:[{pid:1,script:'swarm.ts'}]},viewerTimings:[{ms:1}],vault:{coins:9},collection:{items:[]},economy:{supplies:[{name:'Lobster',ask:100}],pricesAt:7,goldPerTick:3,farmers:[{name:'CoinCock'}],trend:[1]},mainPlan:{rows:[{board:'Overall',note:`${MAIN_MARK} first`}]},requests:{open:[{id:'1',request:'owner words'}]},race:{rows:[]},gates:{go:false},
- fleetSides:{at:1,sides:[{side:'cloud',at:1,late:false,accounts:[{name:'TossTheCaber',at:1,total:40,coins:900},{name:MAIN_MARK,at:1,total:1,coins:1}]}],orders:[{from:'BowBeforeMe',to:'Shaftsinker',item:'Air talisman',count:1}]},
- roster:[['Zezima',1,2,0,99],[MAIN_MARK,3,4,0,3]],rivals:[{board:'Attack',at:1,ours:{rank:2,name:MAIN_MARK},rows:[{rank:1,name:'Zezima'},{rank:2,name:MAIN_MARK}]}],
- contention:[{side:'local',resource:'knight:1,2',others:['Zezima',MAIN_MARK],ours:[MAIN_MARK]}],lookups:{zezima:{name:'Zezima'},[MAIN_MARK]:{name:MAIN_MARK}},
- farms:[{label:'Money ##',names:['Money 01',MAIN_MARK]}],overtake:[{board:'Attack',account:'CoinCock'},{board:'Magic',account:MAIN_MARK}]});
+ sys:{freeGB:5,procs:[{pid:1,script:'swarm.ts'}]},viewerTimings:[{ms:1}],vault:{coins:9},collection:{items:[]},economy:{supplies:[{name:'Lobster',ask:100}],pricesAt:7,goldPerTick:3,farmers:[{name:'CoinCock'}],trend:[1]},mainPlan:{rows:[{board:'Overall',note:`${MAIN} first`}]},requests:{open:[{id:'1',request:'owner words'}]},race:{rows:[]},gates:{go:false},
+ fleetSides:{at:1,sides:[{side:'cloud',at:1,late:false,accounts:[{name:'TossTheCaber',at:1,total:40,coins:900},{name:MAIN,at:1,total:1,coins:1}]}],orders:[{from:'BowBeforeMe',to:'Shaftsinker',item:'Air talisman',count:1}]},
+ roster:[['Zezima',1,2,0,99],[MAIN,3,4,0,3]],rivals:[{board:'Attack',at:1,ours:{rank:2,name:MAIN},rows:[{rank:1,name:'Zezima'},{rank:2,name:MAIN}]}],
+ contention:[{side:'local',resource:'knight:1,2',others:['Zezima',MAIN],ours:[MAIN]}],lookups:{zezima:{name:'Zezima'},[MAIN]:{name:MAIN}},
+ farms:[{label:'Money ##',names:['Money 01',MAIN]}],overtake:[{board:'Attack',account:'CoinCock'},{board:'Magic',account:MAIN}]});
 const meta={nonce:'secret-nonce',goals:['wealth'],roles:['supply'],paused:false,fleetPaused:false,capabilities:[],accountHolds:[{name:'AFKnight',owner:'other'}],requests:[{id:'r1',action:'plan',at:1,status:'plan-requested'}]};
 
 describe('hosted views',()=>{
@@ -39,19 +41,19 @@ describe('hosted views',()=>{
   expect(separate.brain.tasks).toHaveLength(FINISHED_KEEP+1);
   expect(separate.brain.tasks[0].why).toHaveLength(WHY_LIMIT);
  });
- test('control keeps every bot and holding, carries the operator metadata without its nonce, and the reveal name',()=>{
+ test('control keeps every bot and holding, names the main account verbatim and carries the operator metadata without its nonce',()=>{
   const c=controlView(state(),meta);
-  expect(c.mainPlan.rows[0].note).toBe(`${MAIN_MARK} first`);expect(c.requests.open[0].request).toBe('owner words');
-  expect(c.bots).toHaveLength(2);
+  expect(c.mainPlan.rows[0].note).toBe('Haggis first');expect(c.requests.open[0].request).toBe('owner words');
+  expect(c.bots).toHaveLength(2);expect(c.bots[1].name).toBe('Haggis');
+  expect('revealName' in c).toBe(false);
   expect(c.bots[0].bank[0].count).toBe(5);
   expect(c.control).toEqual({goals:['wealth'],roles:['supply'],paused:false,fleetPaused:false,capabilities:[],accountHolds:[{name:'AFKnight',owner:'other'}],requests:meta.requests});
   expect(JSON.stringify(c)).not.toContain('secret-nonce');
-  expect(c.revealName).toBe('Haggis');
   expect(controlView(state(),null).control).toBeNull();
  });
- test('public drops the main account row, private bot fields, the process list and viewer timings; keeps the map data',()=>{
+ test('public keeps the main account row like any other, drops private bot fields, the process list and viewer timings; keeps the map data',()=>{
   const p=publicView(state());
-  expect(p.bots.map((b:any)=>b.name)).toEqual(['CoinCock']);
+  expect(p.bots.map((b:any)=>b.name)).toEqual(['CoinCock','Haggis']);expect('reserved' in p.bots[1]).toBe(false);
   for(const f of ['env','sessionAttemptId','workRevision','inputs','coordinatorRunId','bank','bankAt'])expect(f in p.bots[0]).toBe(false);
   expect('pos' in p.bots[0]).toBe(false);
   expect(p.economy).toEqual({supplies:[{name:'Lobster',ask:100}],pricesAt:7,itemValues:{},itemExamine:{},goldPerTick:0,farmers:[],trend:[]});
@@ -59,19 +61,33 @@ describe('hosted views',()=>{
   for(const k of ['vault','collection','sys','viewerTimings','mainPlan','race','gates','requests','objectives','gapHistory','scripts','prs','capacity','swarm','scoreboard','overtake','chain'])expect(k in p).toBe(false);
   expect(p.coordination.tasks).toEqual([]);expect(p.coordination.available).toBe(true);expect(JSON.stringify(p)).not.toContain('w'.repeat(50));
   expect(JSON.stringify(p)).not.toContain('owner words');
-  expect(p.fleetSides.sides[0].accounts).toEqual([{name:'TossTheCaber',at:1,total:40}]);
+  expect(p.fleetSides.sides[0].accounts).toEqual([{name:'TossTheCaber',at:1,total:40},{name:'Haggis',at:1,total:1}]);
   // Orders between our own accounts are the owner's logistics.
   expect('orders' in p.fleetSides).toBe(false);
-  expect(p.roster).toEqual([['Zezima',1,2,0,99]]);expect(p.rivals[0].ours).toBeNull();expect(p.rivals[0].rows).toEqual([{rank:1,name:'Zezima'}]);
-  expect(p.contention[0].others).toEqual(['Zezima']);expect(p.contention[0].ours).toEqual([]);expect(Object.keys(p.lookups)).toEqual(['zezima']);
-  expect(p.farms[0].names).toEqual(['Money 01']);
+  // The main account is a fleet account: its positions go as every fleet account's do.
+  expect(p.roster).toEqual([['Zezima',1,2,0,99]]);expect(p.rivals[0].ours).toEqual({rank:2,name:'Haggis'});
+  expect(p.rivals[0].rows).toEqual([{rank:1,name:'Zezima'},{rank:2,name:'Haggis',x:null,z:null}]);
+  expect(p.contention[0].others).toEqual(['Zezima']);expect(p.contention[0].ours).toEqual([]);
+  expect(p.lookups).toEqual({zezima:{name:'Zezima'},Haggis:{name:'Haggis',x:null,z:null,plane:null}});
+  expect(p.farms[0].names).toEqual(['Money 01','Haggis']);
   expect(p.hosted.kind).toBe('public');
  });
- test('a state that still names the main account is refused',()=>{
-  expect(()=>publicView({bots:[{name:'CoinCock'}],results:[{at:1,name:'CoinCock',ok:true,goal:'give to Haggis'}]})).toThrow('nothing published');
-  expect(()=>publicView({bots:[{name:'CoinCock',equipment:[{name:'Haggis cape'}]}]})).toThrow('nothing published');
-  expect(()=>publicView({bots:[],roster:[['x',1,2,0,3]],farms:[{names:['n'],label:'haggis ##'}]})).toThrow('nothing published');
-  // A field outside the whitelist cannot trip the check: it never reaches the public file.
+ test('the main account and IronHaggis keep their names verbatim in the public and control files',()=>{
+  const s={now:10,bots:[{name:'Haggis',at:5,reserved:true,skills:[{name:'Attack',level:50}]},{name:'IronHaggis',at:6,skills:[{name:'Mining',level:60}]},{name:'CoinCock',at:7,skills:[]}],
+   results:[{at:1,name:'IronHaggis',ok:true,goal:'give to Haggis'}],
+   boards:[{board:'Overall',top:{name:'Haggis',level:1881},best:{name:'IronHaggis',rank:2,level:1200},gap:{kind:'level',text:'-681 lvl'},kind:'skill'}],
+   fleetSides:{at:1,sides:[{side:'cloud',accounts:[{name:'IronHaggis',at:1,total:9,coins:5}]}]}};
+  let p:any;
+  expect(()=>{p=publicView(s);}).not.toThrow();
+  expect(p.bots.map((b:any)=>b.name)).toEqual(['Haggis','IronHaggis','CoinCock']);
+  expect(p.results).toEqual([{at:1,name:'IronHaggis',ok:true,text:'give to Haggis'}]);
+  expect(p.boards[0]).toMatchObject({top:{name:'Haggis'},best:{name:'IronHaggis'},gap:{text:'-681 lvl'}});
+  expect(p.fleetSides.sides[0].accounts).toEqual([{name:'IronHaggis',at:1,total:9}]);
+  const json=JSON.stringify(p);
+  expect(json).not.toContain('⟦');expect(json).toContain('"IronHaggis"');expect(json).toContain('"Haggis"');
+  const c=controlView(s,null);
+  expect(c.bots.map((b:any)=>b.name)).toEqual(['Haggis','IronHaggis','CoinCock']);expect(JSON.stringify(c)).not.toContain('⟦');
+  // A field outside the whitelist still never reaches the public file.
   expect('mainPlan' in publicView({bots:[],mainPlan:{note:'haggis route'},objectives:{lanes:[{next:'haggis route'}]}})).toBe(false);
  });
  test('public collector failures retain dated data with a generic warning, without the private exception',()=>{
@@ -103,19 +119,19 @@ describe('hosted views',()=>{
  });
  test('a Brain goal id names its kind and its quest or item, never the account',()=>{
   const p=publicView({economy:{itemPricesById:{257:{name:'Ranarr weed',value:1}},supplies:[{id:1975,name:'Chocolate dust'}]},
-   bots:[{name:'A',currentGoal:'goal:pk_army:Spitroaster'},{name:'D',goal:'campaign:⟦MAIN⟧:item:1975'}],
-   results:['goal:pk_army:Spitroaster','goal:supply_chain:257','goal:quest_board:barcrawl','campaign:⟦MAIN⟧:item:1975','goal:supply_chain:99999','campaign:grindmyherb:item:42','goal:new_kind:x']
+   bots:[{name:'A',currentGoal:'goal:pk_army:Spitroaster'},{name:'D',goal:'campaign:Haggis:item:1975'}],
+   results:['goal:pk_army:Spitroaster','goal:supply_chain:257','goal:quest_board:barcrawl','campaign:Haggis:item:1975','goal:supply_chain:99999','campaign:grindmyherb:item:42','goal:new_kind:x']
     .map((goal,i)=>({at:i+1,name:'A',ok:true,goal}))});
   expect(p.bots.map((b:any)=>[b.goal,b.currentGoal])).toEqual([[undefined,undefined],[undefined,undefined]]);
   expect(p.results.map((r:any)=>r.text)).toEqual(['PK army','supply: Ranarr weed','quest: barcrawl','campaign: Chocolate dust','supply chain','item campaign','new kind']);
-  expect(JSON.stringify([p.bots,p.results])).not.toMatch(/Spitroaster|grindmyherb|⟦MAIN⟧/);
+  expect(JSON.stringify([p.bots,p.results])).not.toMatch(/Spitroaster|grindmyherb|Haggis/);
  });
  test('a claimed spot with no tile stays out of the public file: nothing there can draw it',()=>{
   const p=publicView({contention:[{side:'local',resource:'mystery-spot',kind:'mystery-spot',x:null,z:null,others:[],ours:[]},{side:'local',resource:'draynor-willows',kind:'draynor-willows',x:3086,z:3232,others:['Zed'],ours:[]}]});
   expect(p.contention.map((c:any)=>c.resource)).toEqual(['draynor-willows']);
  });
  test('the public queue keeps each agent and its state, not its task ids',()=>{
-  const p=publicView({coordination:{available:true,fresh:true,paused:false,counts:{running:2},agents:[{name:'brain',tasks:['chain:A:campaign:⟦MAIN⟧:item:1519','chain:B:goal:pk_army:B'],planning:true,fresh:true,paused:false}],tasks:[{id:'t'}]}});
+  const p=publicView({coordination:{available:true,fresh:true,paused:false,counts:{running:2},agents:[{name:'brain',tasks:['chain:A:campaign:Haggis:item:1519','chain:B:goal:pk_army:B'],planning:true,fresh:true,paused:false}],tasks:[{id:'t'}]}});
   expect(p.coordination).toEqual({available:true,fresh:true,paused:false,counts:{running:2},agents:[{name:'brain',planning:true,fresh:true,paused:false,running:2}],tasks:[]});
  });
  test('a specialist run id reads as the skill specialist, not as the account name',()=>{
@@ -179,12 +195,12 @@ test('public bots carry no position, pack or goal fields',()=>{
  expect(JSON.stringify(p.bots)).not.toMatch(/3201|Copper ore|mine copper|supply_chain/);
 });
 
-test('public examine facts retain exact carried IDs without selecting hidden same-name bank or main descriptions',()=>{
+test('public examine facts retain exact carried IDs without selecting hidden same-name bank or practice descriptions',()=>{
  const catalogue=new Map([[2399,{name:'Key',desc:'Wizard key.'}],[2400,{name:'Key',desc:'Captain key.'}],
   [2401,{name:'Key',desc:'Drain key.'}],[1,{name:'Safe',desc:'Shared description.'}],[2,{name:'Safe',desc:'Shared description.'}]]);
  const examines=projectItemExamine(buildItemExamine(catalogue),[2399,2400,2401,1,2].map(id=>({id,name:catalogue.get(id)!.name})));
  const p=publicView({bots:[{name:'Worker',equipment:[{id:2399,name:'Key'},{id:1,name:'Safe'}],bank:[{id:2400,name:'Key'},{id:2,name:'Safe'}]},
-  {name:MAIN_MARK,equipment:[{id:2401,name:'Key'}]}],economy:{...examines}});
+  {name:'Testworker',practice:true,equipment:[{id:2401,name:'Key'}]}],economy:{...examines}});
  expect(p.economy.itemExamineById).toEqual({2399:'Wizard key.',1:'Shared description.'});
  expect(p.economy.itemExamineByName).toEqual({safe:'Shared description.'});
  expect(JSON.stringify(p.economy)).not.toContain('Captain key.');expect(JSON.stringify(p.economy)).not.toContain('Drain key.');
@@ -201,30 +217,30 @@ test('public exact prices follow visible base IDs and route supplies while alias
   {id:1135,name:'Dragonhide body',basePrice:7800},{id:2503,name:'Dragonhide body',basePrice:13480},
   {id:1277,name:'Bronze sword',basePrice:26},{id:526,name:'Bones',basePrice:1},{id:561,name:'Nature rune',basePrice:180},
   {id:6,name:'Ring',basePrice:1000,ask:100,bid:90},{id:7,name:'Ring',basePrice:1000,ask:500,bid:90},
-  {id:10,name:'Bank only',basePrice:10},{id:11,name:'Main only',basePrice:11},
+  {id:10,name:'Bank only',basePrice:10},{id:11,name:'Main worn',basePrice:11},
   {id:12,name:'Practice only',basePrice:12},{id:13,name:'Reserved only',basePrice:13},
  ];
  const prices=buildItemPrices(rows,rows);
  const p=publicView({bots:[
   {name:'Worker',equipment:[{id:1136,baseId:1135,name:'Dragonhide body (noted)'},{id:6,name:'Ring'},{id:1277,name:'Bronze sword'}],inventory:[{id:526,name:'Bones'}],ground:[[3200,3201,0,526,2]],bank:[{id:2503,name:'Dragonhide body'},{id:7,name:'Ring'},{id:10,name:'Bank only'}]},
-  {name:MAIN_MARK,equipment:[{id:11,name:'Main only'}]},
+  {name:MAIN,equipment:[{id:11,name:'Main worn'}]},
   {name:'Testworker',practice:true,equipment:[{id:12,name:'Practice only'}]},
   {name:'Heldworker',reserved:true,equipment:[{id:13,name:'Reserved only'}]},
  ],economy:{supplies:[{id:561,name:'Nature rune'}],itemPricesById:prices.byId,itemPricesByName:prices.byName}});
- expect(Object.keys(p.economy.itemPricesById).sort()).toEqual(['1135','1277','13','561','6']);
+ expect(Object.keys(p.economy.itemPricesById).sort()).toEqual(['11','1135','1277','13','561','6']);
  expect(p.economy.itemPricesById[1135]).toEqual({name:'Dragonhide body',value:7800,ask:null,bid:null});
  expect(p.economy.itemPricesById[1136]).toBeUndefined();
- expect(Object.keys(p.economy.itemPricesByName).sort()).toEqual(['bronze sword','nature rune','reserved only','ring']);
+ expect(Object.keys(p.economy.itemPricesByName).sort()).toEqual(['bronze sword','main worn','nature rune','reserved only','ring']);
  expect(p.economy.itemPricesByName.ring).toEqual({name:'Ring',value:1000,ask:null,bid:90});
  expect(p.economy.itemPricesByName['dragonhide body']).toBeUndefined();
- for(const word of ['Bank only','Main only','Practice only','Bones'])expect(JSON.stringify(p)).not.toContain(word);
- expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Heldworker']);expect('bank'in p.bots[0]).toBe(false);
+ for(const word of ['Bank only','Practice only','Bones'])expect(JSON.stringify(p)).not.toContain(word);
+ expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Haggis','Heldworker']);expect('bank'in p.bots[0]).toBe(false);
 });
 
-test('a reserved account that is not the main account stays public without the reserved flag',()=>{
- const p=publicView({bots:[{name:'Worker'},{name:'Specialist',reserved:true,skills:[{name:'Ranged',level:99}]},{name:MAIN_MARK,reserved:true}]});
- expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Specialist']);
- expect('reserved' in p.bots[1]).toBe(false);expect(p.bots[1].skills).toEqual([{name:'Ranged',level:99}]);
+test('a reserved account, the main account included, stays public without the reserved flag',()=>{
+ const p=publicView({bots:[{name:'Worker'},{name:'Specialist',reserved:true,skills:[{name:'Ranged',level:99}]},{name:MAIN,reserved:true}]});
+ expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Specialist','Haggis']);
+ expect('reserved' in p.bots[1]).toBe(false);expect('reserved' in p.bots[2]).toBe(false);expect(p.bots[1].skills).toEqual([{name:'Ranged',level:99}]);
 });
 
 test('public floor items near a bot carry its tile, so they add no rows and no prices',()=>{
@@ -364,28 +380,25 @@ test('an account with no status time and no skills (credentials only, never logg
  expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Seen']);
 });
 
-test('Haggis or MAIN_MARK at #1 on boards or inside goals never leaks into publicView',()=>{
+test('the main account at #1 on a board stays on the public board; goal texts keep only their headline',()=>{
  const p=publicView({
   bots:[
-   {name:'Worker',goal:`help ${MAIN_MARK} smithing`,currentGoal:`supply ${MAIN_MARK} (10)`},
-   {name:MAIN_MARK,skills:[{name:'Overall',level:1881,xp:99_999}]},
+   {name:'Worker',goal:`help ${MAIN} smithing`,currentGoal:`supply ${MAIN} (10)`},
+   {name:MAIN,skills:[{name:'Overall',level:1881,xp:99_999}]},
   ],
-  results:[{at:1,name:'Worker',ok:true,goal:`deliver to ${MAIN_MARK}: 50 sharks`}],
+  results:[{at:1,name:'Worker',ok:true,goal:`deliver to ${MAIN}: 50 sharks`}],
   boards:[
-   {board:'Overall',top:{name:MAIN_MARK,level:1881,time:'10h',ticks:90_000},best:{name:'Worker',rank:2,level:1200,time:'12h'},gap:{kind:'level',ahead:false,text:'-681 lvl',close:0.5},kind:'skill'},
+   {board:'Overall',top:{name:MAIN,level:1881,time:'10h',ticks:90_000},best:{name:'Worker',rank:2,level:1200,time:'12h'},gap:{kind:'level',ahead:false,text:'-681 lvl',close:0.5},kind:'skill'},
    {board:'Attack',top:{name:'Haggis',level:99,time:'5h',ticks:45_000},best:{name:'Worker',rank:2,level:90,time:'6h'},gap:{kind:'level',ahead:false,text:'-9 lvl',close:0.7},kind:'skill'},
    {board:'Mining',top:{name:'Rival1',level:99,time:'4h',ticks:36_000},best:{name:'Worker',rank:2,level:95,time:'5h'},gap:{kind:'level',ahead:false,text:'-4 lvl',close:0.7},kind:'skill'},
   ],
  });
- expect(p.boards[0]).toMatchObject({board:'Overall',top:null,gap:null});
- expect(p.boards[1]).toMatchObject({board:'Attack',top:null,gap:null});
+ expect(p.boards[0]).toMatchObject({board:'Overall',top:{name:'Haggis',level:1881},gap:{text:'-681 lvl'}});
+ expect(p.boards[1]).toMatchObject({board:'Attack',top:{name:'Haggis',level:99},gap:{text:'-9 lvl'}});
  expect(p.boards[2].top).toMatchObject({name:'Rival1',level:99});
  expect(Object.hasOwn(p.bots[0],'goal')).toBe(false);
  expect(Object.hasOwn(p.bots[0],'currentGoal')).toBe(false);
- expect(p.results[0].text).toBe('deliver to');
- const serialized=JSON.stringify(p);
- expect(serialized).not.toContain(MAIN_MARK);
- expect(serialized).not.toMatch(/\bHaggis\b/i);
- // A residual MAIN_MARK in an unfiltered whitelisted field still fails closed.
- expect(()=>publicView({bots:[],farms:[{label:MAIN_MARK,names:['Worker']}]})).toThrow('nothing published');
+ expect(p.results[0].text).toBe('deliver to Haggis');
+ expect(p.bots.map((b:any)=>b.name)).toEqual(['Worker','Haggis']);
+ expect(publicView({bots:[],farms:[{label:MAIN,names:['Worker']}]}).farms).toEqual([{label:'Haggis',names:['Worker']}]);
 });

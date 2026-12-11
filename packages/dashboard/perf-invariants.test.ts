@@ -47,28 +47,6 @@ describe('dashboard perf invariants', () => {
         expect(pushDue(JSON.stringify(objChanged), last, now + 2000, withoutClocksValue(objChanged))).toBe(true);
     });
 
-    test('publicView recursive secret check catches nested leaks while ignoring undefined properties', () => {
-        expect(() =>
-            publicView({
-                bots: [{ name: 'Worker1', goal: 'normal', equipment: [{ name: 'Helm of Haggis' }] }],
-            }),
-        ).toThrow('nothing published');
-
-        expect(() =>
-            publicView({
-                bots: [],
-                lookups: { HaggisKey: { name: 'Other' } },
-            }),
-        ).toThrow('nothing published');
-
-        // Undefined property keys are omitted by JSON.stringify and must not trigger false positives.
-        const clean = publicView({
-            bots: [{ name: 'Worker1', goal: 'mining' }],
-            roster: [['Worker1', 3200, 3200, 0, 10]],
-        });
-        expect(clean.bots).toHaveLength(1);
-    });
-
     test('remoteBots selects latest fresh plan per side and fleetSidesView indexes receipts by order', () => {
         const now = 1_700_000_000_000;
         const snapshots = [

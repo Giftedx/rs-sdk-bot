@@ -33,3 +33,8 @@ test('loopback and unrelated sockets retain their routing; explicit socket optio
  expect(gameSocketOptions('wss://rs-sdk-demo.fly.dev',{protocols:['binary'],proxy:'http://configured:8080'},'http://proxy:8080').proxy).toBe('http://configured:8080');
  expect(gameSocketOptions('wss://rs-sdk.maxbittker.com',{protocols:['binary'],proxy:'http://configured:8080'},'http://proxy:8080').proxy).toBe('http://configured:8080');
 });
+test('the live server identity is one exact value that saved records already carry',()=>{
+ expect(routing.LIVE_SERVER).toBe('rs-sdk-demo.fly.dev');
+ expect(routing.LIVE_BASE).toBe('https://rs-sdk-demo.fly.dev');
+ expect(routing.gameDialAddress('https://rs-sdk-demoxfly.dev/crc')).toBe('https://rs-sdk-demoxfly.dev/crc');
+});

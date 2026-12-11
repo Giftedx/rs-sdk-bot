@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { AXE_ALLY_RANGE, defaultSpec, shootingKit, thrownAxeHitsAlly } from './pk';
-import { itemId, kitItems, kitSwitches } from './pk-kits';
+import { AXE_ALLY_RANGE, defaultSpec, shootingKit, thrownAxeHitsAlly } from '../packages/workers/src/pvp/fight';
+import { itemId, kitItems, kitSwitches } from '../packages/planner/src/pk-kits';
 import { kitFrom } from '../packages/workers/src/pvp/wild-rules';
 
 // The rune throwing axe special (scripts/pk.ts defaultSpec, pvp_rune_thrownaxe.rs2): 10% energy, the thrown weapon bar.

@@ -7,7 +7,6 @@ declare const put: (sel: string, html: string) => void;
 declare const S: any;
 declare const PLACES: [string, number, number][];
 declare const sel: string | null;
-declare const MARK: string;
 declare const mode: string;
 declare const VIEWER: any;
 declare const goalMetrics: () => any[];
@@ -146,7 +145,7 @@ if (typeof globalThis !== 'undefined') {
   document.addEventListener('keydown',(e:any)=>{vm.handleMapShellKey(e,{document,app,$,focusMap});});
   function goTo(pos:{x:number;z:number;level?:number}){if(!Number.isFinite(pos.x)||!Number.isFinite(pos.z))return;(window as any).atlasFreeCamera=true;(window as any).atlasFollowOther=null;(window as any).atlasDestination=pos;if(typeof mode!=='undefined'&&mode==='3d'&&typeof VIEWER!=='undefined'&&VIEWER.state==='ready'&&$('#rsw')?.contentWindow){const target:{x:number;z:number;level?:number}={x:pos.x,z:pos.z};if(Number.isInteger(pos.level)&&pos.level!>=0&&pos.level!<=3)target.level=pos.level;$('#rsw').contentWindow.postMessage({panTo:target},VIEWER.origin||location.origin);(window as any).atlasSyncRoofs?.();}else{rswFor=null;request3D();}$('#follow').textContent='Camera · '+pos.x+', '+pos.z+' · no game input';}
   $('#atlas-go').onclick=()=>{const [x,z]=$('#atlas-place').value.split(',').map(Number);goTo({x,z});};
-  window.addEventListener('message',event=>{if(event.source!==$('#rsw').contentWindow||event.origin!==location.origin)return;const name=event.data?.atlasFollow;if(typeof name!=='string'||!S?.bots||(window as any).atlasWallOn?.())return;const b=S.bots.find((b:any)=>b.name.toLowerCase()===name.toLowerCase()&&!b.practice);if(b){if(sel!==b.name||(window as any).atlasFreeCamera||(window as any).atlasFollowOther)(window as any).atlasClient.follow(b.name);}else if(name!==MARK&&(window as any).atlasFollowOther!==name){(window as any).atlasFreeCamera=false;(window as any).atlasDestination=null;(window as any).atlasFollowOther=name;render();}});
+  window.addEventListener('message',event=>{if(event.source!==$('#rsw').contentWindow||event.origin!==location.origin)return;const name=event.data?.atlasFollow;if(typeof name!=='string'||!S?.bots||(window as any).atlasWallOn?.())return;const b=S.bots.find((b:any)=>b.name.toLowerCase()===name.toLowerCase()&&!b.practice);if(b){if(sel!==b.name||(window as any).atlasFreeCamera||(window as any).atlasFollowOther)(window as any).atlasClient.follow(b.name);}else if((window as any).atlasFollowOther!==name){(window as any).atlasFreeCamera=false;(window as any).atlasDestination=null;(window as any).atlasFollowOther=name;render();}});
   document.addEventListener('visibilitychange',()=>$('#rsw').contentWindow?.postMessage({fps:document.hidden?1:20},location.origin));
   if(S?.bots&&!S.bots.some((b:any)=>!b.practice&&b.inWorld))(window as any).atlasFreeCamera=true;if(S)render();markPlugins();request3D();
 })();

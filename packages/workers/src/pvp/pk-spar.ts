@@ -6,7 +6,7 @@
 // Usage: bun scripts/pk-spar.ts <bot a> <bot b> [CAP ticks, default 900] [<bot a> <bot b> ...]; more pairs fight at
 // the same time and the RESULT line counts them. Environment: SPAR_A and SPAR_B name a
 // profile (default base); SPAR_A_OPTS and SPAR_B_OPTS add fight options as JSON, e.g. {"eatAt":60}; SPAR_KITS names
-// the kit of each side of each pair (scripts/pk-kits.ts), e.g. tribrid:melee,tribrid:ranger; SPAR_B_PROFILES names the
+// the kit of each side of each pair (packages/planner/src/pk-kits.ts), e.g. tribrid:melee,tribrid:ranger; SPAR_B_PROFILES names the
 // profile of side B of each pair; SPAR_SCENARIO
 // names a scenario (default open). The start state of a scenario is its bench case (scripts/measure/aio-bench-cases.ts).
 // Prints one `SPAR <json>` line. RESULT ok means that both sides attacked and the fight reached a kill, an escape or

@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InfraCircuitBreaker, classifyInfraFault } from '../src/infra-circuit-breaker';
-import { observeSwarmInfraFault } from '../../../scripts/swarm';
-import { recordAgentInfraResult } from '../../../scripts/fleet-agent';
+import { observeSwarmInfraFault } from '../src/swarm';
+import { recordAgentInfraResult } from '../src/fleet-agent';
 
 const dirs: string[] = [];
 const scratch = () => {

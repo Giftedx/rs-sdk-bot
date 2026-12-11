@@ -7,7 +7,7 @@
 import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import {waitUntil} from '../../packages/core/src/ticks';
-import {leaveGhostBasement,retainedGhostSkull} from '../ghost-basement-exit';
+import {leaveGhostBasement,retainedGhostSkull} from '../../packages/workers/src/quest/helpers';
 import {questFlags} from '../../packages/core/src/quest-status';
 import {readSkullResume,validateSkullResume,SKULL_WAIT_TICKS} from '../ghost-skull-entry';
 

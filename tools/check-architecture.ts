@@ -1,6 +1,6 @@
-// Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, and slow-banking regressions.
+// Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, slow-banking regressions in route scripts and workers, and imports of scripts/*.ts shims.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 export const GUARD_DISABLE_ALLOWLIST: ReadonlySet<string> = new Set([
     'scripts/combat-quest-specialists.ts',
@@ -31,32 +31,142 @@ export const ROUTE_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
     'scripts/route/zoo-iron.ts': 1,
 };
 
+// Per-file cap on slow single-item s.bot bank / eat calls in packages/workers/src. A file not listed has cap 0.
+// Lower a cap when a file moves to the fast calls in packages/core/src/bank-fast.ts; never raise one.
+export const WORKER_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
+    'packages/workers/src/bank-artisan/burst.ts': 7,
+    'packages/workers/src/bank-artisan/cooking.ts': 20,
+    'packages/workers/src/bank-artisan/crafting-production.ts': 11,
+    'packages/workers/src/bank-artisan/crafting.ts': 19,
+    'packages/workers/src/bank-artisan/firemaking.ts': 4,
+    'packages/workers/src/bank-artisan/herblore-druids.ts': 18,
+    'packages/workers/src/bank-artisan/herblore.ts': 4,
+    'packages/workers/src/bank-artisan/magic.ts': 12,
+    'packages/workers/src/bank-artisan/prayer.ts': 3,
+    'packages/workers/src/bank-artisan/runtime.ts': 3,
+    'packages/workers/src/bank-artisan/smithing.ts': 18,
+    'packages/workers/src/combat/boss-minigame.ts': 7,
+    'packages/workers/src/combat/chickens.ts': 5,
+    'packages/workers/src/combat/gear.ts': 3,
+    'packages/workers/src/combat/magic-own-curse.ts': 2,
+    'packages/workers/src/combat/magic.ts': 7,
+    'packages/workers/src/combat/melee-gather.ts': 12,
+    'packages/workers/src/combat/ranged-dragons.ts': 3,
+    'packages/workers/src/combat/ranged.ts': 11,
+    'packages/workers/src/combat/special-mobs.ts': 15,
+    'packages/workers/src/combat/survivability.ts': 3,
+    'packages/workers/src/combat/tick-combat.ts': 5,
+    'packages/workers/src/combat/trip-kit.ts': 1,
+    'packages/workers/src/gather/fishing.ts': 2,
+    'packages/workers/src/gather/foraging.ts': 11,
+    'packages/workers/src/gather/mining.ts': 4,
+    'packages/workers/src/gather/thieving.ts': 17,
+    'packages/workers/src/gather/tools.ts': 2,
+    'packages/workers/src/gather/woodcutting.ts': 15,
+    'packages/workers/src/logistics/bank-all.ts': 1,
+    'packages/workers/src/logistics/hub-bank.ts': 16,
+    'packages/workers/src/logistics/inspect.ts': 1,
+    'packages/workers/src/logistics/module.ts': 2,
+    'packages/workers/src/logistics/recover.ts': 4,
+    'packages/workers/src/logistics/specialist-supply.ts': 6,
+    'packages/workers/src/logistics/stage-kit.ts': 3,
+    'packages/workers/src/logistics/stage.ts': 6,
+    'packages/workers/src/logistics/trade-helpers.ts': 12,
+    'packages/workers/src/logistics/trade.ts': 19,
+    'packages/workers/src/logistics/walk.ts': 9,
+    'packages/workers/src/market/bank-runner.ts': 2,
+    'packages/workers/src/market/ge-bulk.ts': 5,
+    'packages/workers/src/market/ge-buy.ts': 7,
+    'packages/workers/src/market/ge-sell.ts': 3,
+    'packages/workers/src/market/shop-buy.ts': 15,
+    'packages/workers/src/market/walk.ts': 3,
+    'packages/workers/src/pvp/hunt-kits.ts': 3,
+    'packages/workers/src/pvp/hunt.ts': 1,
+    'packages/workers/src/pvp/pk-army.ts': 2,
+    'packages/workers/src/pvp/pk-gang.ts': 2,
+    'packages/workers/src/pvp/roam.ts': 3,
+    'packages/workers/src/pvp/stage-kit.ts': 2,
+    'packages/workers/src/pvp/standby.ts': 2,
+    'packages/workers/src/pvp/wild-rules.ts': 3,
+    'packages/workers/src/quest/cook-job.ts': 3,
+    'packages/workers/src/quest/items-order.ts': 2,
+    'packages/workers/src/quest/order.ts': 1,
+    'packages/workers/src/quest/sweep-travel.ts': 4,
+    'packages/workers/src/quest/sweep.ts': 4,
+    'packages/workers/src/runecraft/bank-craft.ts': 2,
+    'packages/workers/src/runecraft/carrier-bank.ts': 5,
+    'packages/workers/src/runecraft/carrier-stage.ts': 2,
+    'packages/workers/src/runecraft/carrier-start.ts': 2,
+    'packages/workers/src/runecraft/shilo.ts': 1,
+    'packages/workers/src/runecraft/strict-fire.ts': 7,
+    'packages/workers/src/runecraft/supply.ts': 2,
+    'packages/workers/src/shared/bank-staging.ts': 4,
+    'packages/workers/src/shared/specialist-common.ts': 2,
+};
+
+// scripts/*.ts files that only re-export a package module. Code imports the package module. The files stay because
+// process command lines (swarm, fleet-agent, cloud-side, fleet-sync, pk, pk-squad), OUTSIDE_CATALOG and practice
+// proof bindings name them.
+export const SCRIPT_SHIMS: ReadonlyArray<string> = [
+    'scripts/cloud-recovery.ts', 'scripts/cloud-side.ts', 'scripts/fleet-agent.ts', 'scripts/fleet-owner-claim.ts',
+    'scripts/fleet-sync.ts', 'scripts/fleet-trade-settlement.ts', 'scripts/microbot-c-lifetime.ts', 'scripts/pk-squad.ts',
+    'scripts/pk.ts', 'scripts/quest-sustain.ts', 'scripts/swarm.ts',
+];
+
+// Files that still import a shim, each with its cause. Remove an entry when its import moves to the package path.
+export const SHIM_IMPORT_ALLOWLIST: ReadonlySet<string> = new Set([
+    'packages/dashboard/alerts.test.ts', // dashboard owner; imports scripts/fleet-sync
+    // packages/core/test/package-dag.test.ts refuses practice -> fleet edges; these reach swarm through scripts/swarm.ts.
+    'packages/practice/src/session-recovery-proof.ts',
+    'packages/practice/src/session-recovery-proof/boundary.ts',
+    'packages/practice/src/session-recovery-proof/cases.ts',
+    'packages/practice/src/swarm-recovery-chain.ts',
+]);
+
 const GUARD_DISABLE_RE = /\bprocess\.env\.(PRAYER_GUARD|EAT_GUARD|FLEE_GUARD|SESSION_HP_FLOOR)\s*(?:\?\?=|=)\s*['"]0['"]/;
 const HAND_ROLLED_WINDOW_RE = /bank\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.shop\?\.isOpen|st(?:ate)?\??\.shop\?\.isOpen\s*\|\|\s*st(?:ate)?\??\.trade\?\.isOpen/;
 const SLOW_BANK_CALL_RE = /\bs\.bot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
+const WORKER_SLOW_BANK_CALL_RE = /\bbot\.(withdrawItem|depositItem|openBank|eatFood)\b/g;
 
-function walkTsFiles(dir: string, out: string[] = []): string[] {
+function walkTsFiles(dir: string, out: string[] = [], tests: string[] = []): string[] {
     if (!existsSync(dir)) return out;
     for (const entry of readdirSync(dir)) {
         const full = join(dir, entry);
         const st = statSync(full);
         if (st.isDirectory()) {
             if (entry === 'node_modules' || entry.startsWith('.')) continue;
-            walkTsFiles(full, out);
-        } else if (entry.endsWith('.ts') && !entry.endsWith('.test.ts')) {
+            walkTsFiles(full, out, tests);
+        } else if (entry.endsWith('.test.ts')) {
+            tests.push(full);
+        } else if (entry.endsWith('.ts')) {
             out.push(full);
         }
     }
     return out;
 }
 
+const RELATIVE_IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|mock\.module\s*\(\s*|import\s+)['"`](\.{1,2}\/[^'"`]+)['"`]/g;
+
+// The relative import specifiers of `text` that resolve to a shim of SCRIPT_SHIMS.
+function shimImports(rootDir: string, abs: string, text: string, shims: ReadonlySet<string>): string[] {
+    const found: string[] = [];
+    for (const m of text.matchAll(RELATIVE_IMPORT_RE)) {
+        const spec = m[1]!;
+        const target = relPosix(rootDir, resolve(dirname(abs), spec)).replace(/\.ts$/, '');
+        if (shims.has(target)) found.push(spec);
+    }
+    return found;
+}
+
 const relPosix = (root: string, abs: string) => relative(root, abs).replace(/\\/g, '/');
 
 export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): string[] {
     const errors: string[] = [];
-    const scriptFiles = walkTsFiles(join(rootDir, 'scripts'));
+    const testFiles: string[] = [];
+    const scriptFiles = walkTsFiles(join(rootDir, 'scripts'), [], testFiles);
     const workerFiles = walkTsFiles(join(rootDir, 'packages', 'workers', 'src'));
-    const pkgFiles = walkTsFiles(join(rootDir, 'packages'));
+    const pkgFiles = walkTsFiles(join(rootDir, 'packages'), [], testFiles);
+    const toolFiles = walkTsFiles(join(rootDir, 'tools'), [], testFiles);
 
     // 1. No new guard bypasses outside scripts/measure and grandfathered specialists.
     for (const abs of [...scriptFiles, ...workerFiles]) {
@@ -108,6 +218,28 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
         const cap = ROUTE_SLOW_BANK_RATCHET[rel] ?? 0;
         if (count > cap) {
             errors.push(`${rel}: slow s.bot bank/eat count ${count} exceeds ratchet cap ${cap}; use withdrawBatchFast/depositBatchFast/ensureBankOpen`);
+        }
+    }
+
+    // 5. No file imports a scripts/*.ts shim: import the package module it re-exports.
+    const shims = new Set(SCRIPT_SHIMS.map(s => s.replace(/\.ts$/, '')));
+    for (const abs of [...scriptFiles, ...pkgFiles, ...toolFiles, ...testFiles]) {
+        const rel = relPosix(rootDir, abs);
+        if (SHIM_IMPORT_ALLOWLIST.has(rel) || SCRIPT_SHIMS.includes(rel)) continue;
+        const text = allNonTestText.get(rel) ?? readFileSync(abs, 'utf8');
+        for (const spec of shimImports(rootDir, abs, text, shims)) {
+            errors.push(`${rel}: imports shim '${spec}'; import the package module it re-exports`);
+        }
+    }
+
+    // 6. Ratchet cap on slow single-item bank / eat calls in packages/workers/src.
+    for (const abs of workerFiles) {
+        const rel = relPosix(rootDir, abs);
+        const text = allNonTestText.get(rel) ?? readFileSync(abs, 'utf8');
+        const count = text.match(WORKER_SLOW_BANK_CALL_RE)?.length ?? 0;
+        const cap = WORKER_SLOW_BANK_RATCHET[rel] ?? 0;
+        if (count > cap) {
+            errors.push(`${rel}: slow bot bank/eat count ${count} exceeds ratchet cap ${cap}; use openBankFast/depositFast/withdrawFast from packages/core/src/bank-fast.ts`);
         }
     }
 

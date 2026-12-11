@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_WATCH_MINUTES, MAX_RESTARTS_PER_HOUR, daemonCommand, endStopWrites, mayRestart, newPlan, ownerStop, parseOptions, sessionPrompt } from './cloud-side';
-import { SWARM_STOP, clearSwarmStop } from './swarm';
-import * as cloudSide from './cloud-side';
+import { DEFAULT_WATCH_MINUTES, MAX_RESTARTS_PER_HOUR, daemonCommand, endStopWrites, mayRestart, newPlan, ownerStop, parseOptions, sessionPrompt } from '../packages/fleet/src/cloud-side';
+import { SWARM_STOP, clearSwarmStop } from '../packages/fleet/src/swarm';
+import * as cloudSide from '../packages/fleet/src/cloud-side';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { tmpdir } from 'node:os';

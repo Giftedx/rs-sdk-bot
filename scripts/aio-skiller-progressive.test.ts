@@ -3,7 +3,7 @@ import {planProgressiveSkiller,planStunSuperheatSmithing,readBankJobArgument,ban
 import {magicOptions} from './magic-order';
 import {parseStep} from '../packages/core/src/chain-step';
 import {resolvePvpStep} from './aio-pvp';
-import {resolveRouteStep} from './aio-route-step';
+import {resolveRouteStep} from '../packages/core/src/route-step';
 
 test('environment overrides retain route identity and explicit positionals replace defaults',()=>{
  const harpoon=resolveSkillerStep('fishing','harpoon',['CAP=500']);

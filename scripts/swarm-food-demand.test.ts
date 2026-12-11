@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {foodSupplyDemand,foodSupplyServer,type Job} from './swarm';
+import {foodSupplyDemand,foodSupplyServer,type Job} from '../packages/fleet/src/swarm';
 import {formatStep} from '../packages/core/src/chain-step';
 
 const now=100000,server='127.0.0.1:21000',owned=new Set(['farm','cook','courier','other']);

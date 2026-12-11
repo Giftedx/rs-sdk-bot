@@ -5,6 +5,7 @@
 // Usage: bun scripts/fleet-health.ts [--check] [--fix] [--json] [--clear-resolved] [--pause-only]
 // --pause-only: with --fix, pause looping runs (fast-fail loops, status errors, walk loops) and clear resolved holds,
 // but start no extraction run. The watchdog runs it this way each pass.
+import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { freemem } from 'node:os';
@@ -23,7 +24,7 @@ import { walkLoopsFromRoot, type WalkLoop } from '../packages/fleet/src/walk-loo
 import { overrideMismatchesFromRoot, type OverrideMismatch } from '../packages/fleet/src/override-watch';
 
 const require = createRequire(import.meta.url);
-const getSwarm = () => require('./swarm') as typeof import('./swarm');
+const getSwarm = () => require('../packages/fleet/src/swarm') as typeof import('../packages/fleet/src/swarm');
 const getTradePlan = () => require('../packages/fleet/src/trade-plan') as typeof import('../packages/fleet/src/trade-plan');
 const getFleetSync = () => require('../packages/fleet/src/fleet-sync') as typeof import('../packages/fleet/src/fleet-sync');
 const getWorkerRelease = () => require('../packages/core/src/worker-release') as typeof import('../packages/core/src/worker-release');
@@ -446,7 +447,7 @@ export function auditFleetHealth(opts: {
     for (const [lower, row] of rowByAccount) {
         const o = owners.get(lower);
         if ((!o || o.side === side) && !sideAccounts.has(lower)) {
-            sideAccounts.set(lower, { account: row.name, server: o?.server ?? row.server ?? 'rs-sdk-demo.fly.dev' });
+            sideAccounts.set(lower, { account: row.name, server: o?.server ?? row.server ?? LIVE_SERVER });
         }
     }
 
@@ -685,7 +686,11 @@ export async function remediateFleetHealth(
         const stopFile = join(prac, `stop-${item.account}`);
         const key = item.account.toLowerCase();
 
-        if (item.fixAction === 'clear_stale_health_stop' || (opts.clearResolved && item.healthStop && !item.location.stranded)) {
+        // --clear-resolved (each watchdog pass) clears a hold only when the fault that set it is gone and the account
+        // is confirmed offline: an open loop, error status, walk loop or ignored override keeps the hold.
+        const resolved = item.healthStop && item.confirmedOffline && !item.location.stranded
+            && !item.failLoop && !item.statusError && !item.walkLoop && !item.overrideMismatch;
+        if (item.fixAction === 'clear_stale_health_stop' || (opts.clearResolved && resolved)) {
             if (!opts.dry && clearOwnStop(stopFile, false, audit.root, item.account)) {
                 actions.push({ account: item.account, action: 'cleared_health_stop', detail: 'account healthy and confirmed offline' });
             }

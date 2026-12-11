@@ -61,3 +61,19 @@ test('walkLoopsFromRoot flags a live run on its second sight with no XP change, 
         expect(packKey({ inventory: [{ id: 2, count: 1 }, { id: 1, count: 3 }] })).toBe('[[1,3],[2,1]]');
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('walkLoopsFromRoot reads a hosted run from its per-account host log', () => {
+    const root = mkdtempSync(join(tmpdir(), 'walk-loop-host-'));
+    try {
+        // A swarm host job writes one prefixed log under its first account; each bot writes .practice/logs/host-<name>.log.
+        mkdirSync(join(root, '.practice', 'swarm-logs'), { recursive: true });
+        mkdirSync(join(root, '.practice', 'logs'), { recursive: true });
+        mkdirSync(join(root, '.practice', 'fleet'), { recursive: true });
+        writeFileSync(join(root, '.practice', 'swarm-logs', 'host-OtherBot.log'), REARENTRY.map(l => `[RearEntry] ${l}`).join('\n'));
+        writeFileSync(join(root, '.practice', 'logs', 'host-RearEntry.log'), REARENTRY.join('\n'));
+        const now = Date.now();
+        const row = { name: 'RearEntry', at: now, started: 1, skills: [{ name: 'Attack', xp: 50 }], inventory: [] };
+        expect(walkLoopsFromRoot(root, [row], now).size).toBe(0);
+        expect(walkLoopsFromRoot(root, [row], now).get('rearentry')?.returns).toBe(4);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});

@@ -12,30 +12,33 @@ const fullList = (newestTick: number, extra: Msg[] = []): Msg[] => {
     return [...filler, ...extra];
 };
 
-function sustainHarness(initialMsgs: Msg[]) {
+const potion = (id: number) => ({ id, slot: 4, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] });
+
+function sustainHarness(initialMsgs: Msg[], reply = { success: true }) {
     let tick = 100;
     let msgs = initialMsgs;
     const listeners = new Set<() => void>();
     const sent: any[] = [];
+    const h = { inventory: [potion(2446)] };
     const state = () => ({
         player: { worldX: 3200, worldZ: 3200, level: 0, isDead: false, combat: { inCombat: true } },
         skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }],
-        inventory: [{ id: 2446, slot: 4, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] }],
+        inventory: h.inventory,
         gameMessages: msgs,
     });
     const s: any = {
         tick: () => tick,
         sdk: { getState: state },
         onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
-        direct: async (action: any) => { sent.push(action); return { success: true }; },
+        direct: async (action: any) => { sent.push(action); return reply; },
     };
     const eater = startQuestSustain(s, { food: [385], eatAt: 10 });
-    return {
+    return Object.assign(h, {
         sent,
         eater,
         step(next: Msg[]) { msgs = next; tick++; for (const cb of [...listeners]) cb(); },
         get tick() { return tick; },
-    };
+    });
 }
 
 test('quest sustain sees a poison message rotated into a full 50-entry list', () => {
@@ -52,6 +55,29 @@ test('quest sustain ignores player public chat that says "cured"', () => {
     h.step([game(101, 'You have been poisoned!'), chat(101, 'lol cured')]);
     expect(h.sent.map(a => a.slot)).toEqual([4]);
     h.eater.stop();
+});
+
+test('quest sustain drinks again each 10 ticks until a dose debit or a cure message shows the cure', () => {
+    const poisoned = [game(101, 'You have been poisoned!')];
+    // A refused drink: no dose debit, no message.
+    const refused = sustainHarness([], { success: false });
+    for (let k = 0; k < 25; k++) refused.step(poisoned);
+    expect(refused.sent.map(a => a.slot)).toEqual([4, 4, 4]);
+    refused.eater.stop();
+    // An accepted drink that the game dropped, then one that took effect: Antipoison(4) becomes Antipoison(3).
+    const debit = sustainHarness([]);
+    for (let k = 0; k < 11; k++) debit.step(poisoned);
+    expect(debit.sent).toHaveLength(2);
+    debit.inventory = [potion(175)];
+    for (let k = 0; k < 25; k++) debit.step(poisoned);
+    expect(debit.sent).toHaveLength(2);
+    debit.eater.stop();
+    const message = sustainHarness([]);
+    message.step(poisoned);
+    message.step([...poisoned, game(102, 'You drink some of your antipoison potion.')]);
+    for (let k = 0; k < 25; k++) message.step([...poisoned, game(102, 'You drink some of your antipoison potion.')]);
+    expect(message.sent).toHaveLength(1);
+    message.eater.stop();
 });
 
 test('quest sustain does not drink for a player who types the poison message', () => {

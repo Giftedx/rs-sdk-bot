@@ -1,5 +1,5 @@
 // Shared fixture caches and assertion predicates for modular AIO bench case manifests.
-import { kitItems as rawKitItems, kitSkills as rawKitSkills, kitVarps as rawKitVarps, levelsBeforeRoute as rawLevelsBeforeRoute } from '../pk-kits';
+import { kitItems as rawKitItems, kitSkills as rawKitSkills, kitVarps as rawKitVarps, levelsBeforeRoute as rawLevelsBeforeRoute } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 
 export const ok = (s: string) => /^RESULT ok\b/m.test(s);

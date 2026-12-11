@@ -16,5 +16,5 @@
 
 .inspector .data-list{flex:1;min-height:80px;overflow:hidden}
 /* Keep rendering scheduled while checking readiness; pixels stay transparent
-   until both the geometry and private-name checks pass. */
+   until the geometry check passes. */
 .mapwrap.loading3d iframe{visibility:visible!important;opacity:0;pointer-events:none}

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import vm from 'node:vm';
 import { VIEWER_FEATURES, VIEWER_MANIFEST_SHA256, checkViewerBundle, viewerEntry } from '../viewer';
-import { dropSourceMaps, earlyCacheScript, hostedIndex, hostedScript, hostedStyle, nameHash, saltedNameHash } from './export-viewer';
+import { dropSourceMaps, earlyCacheScript, hostedIndex, hostedScript, hostedStyle } from './export-viewer';
 
 test('the hosted viewer keeps no source map beside a script or a style', () => {
     const viewer = mkdtempSync(join(tmpdir(), 'viewer-maps-'));
@@ -144,12 +144,4 @@ test('script public paths follow where the page and the worker are served; fonts
     expect(() => hostedScript(true, BUNDLE + ';n.p="/"')).toThrow('main public path');
     expect(hostedScript(false, '},i.p="/",')).toBe('},i.p=new URL("../../",self.location.href).pathname,');
     expect(hostedStyle('src:url(/static/media/RuneScape-Bold-12.ttf)')).toBe('src:url(../media/RuneScape-Bold-12.ttf)');
-});
-test('the name hash matches the bridge and ignores case', () => {
-    expect(nameHash('HiddenActor')).toBe('afac05c6');expect(nameHash('hiddenactor')).toBe('afac05c6');
-    const s1 = saltedNameHash('HiddenActor', '0123456789abcdef0123456789abcdef');
-    const s2 = saltedNameHash('hiddenactor', 'fedcba9876543210fedcba9876543210');
-    expect(s1).toMatch(/^s:[0-9a-f]{32}:[0-9a-f]{32}$/);
-    expect(s1).not.toBe(s2);
-    expect(s1).toBe(saltedNameHash('hiddenactor', '0123456789abcdef0123456789abcdef'));
 });

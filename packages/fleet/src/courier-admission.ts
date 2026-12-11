@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { COOKED_FOOD_BASE_IDS, foodStock, hasDelivery, selectCookedFoodSource, type DemandNear } from '../../core/src/bank-demand';
@@ -190,13 +191,13 @@ export function selectFoodSource(
     owned: ReadonlySet<string>,
     now: number,
     minimum = 1,
-    server = 'rs-sdk-demo.fly.dev',
+    server = LIVE_SERVER,
 ): string | undefined {
     if (names.some(n => typeof n !== 'string')) return undefined;
     return selectCookedFoodSource(names, statuses, owned, now, minimum, server);
 }
 
-export function featherPurchaseAmount(cap: number, name: string, status: any, now: number, server = 'rs-sdk-demo.fly.dev'): number {
+export function featherPurchaseAmount(cap: number, name: string, status: any, now: number, server = LIVE_SERVER): number {
     if (
         typeof status?.name !== 'string' || status.name.toLowerCase() !== name.toLowerCase() || status.server !== server
         || status.result || !Number.isFinite(status.at) || now - status.at < 0 || now - status.at >= 30000
@@ -206,7 +207,7 @@ export function featherPurchaseAmount(cap: number, name: string, status: any, no
     return Number.isSafeInteger(stock) ? Math.min(cap, Math.max(0, 1000 - stock)) : cap;
 }
 
-export function foodDeficit(name: string, status: any, now: number, buffer = 80, server = 'rs-sdk-demo.fly.dev'): number | undefined {
+export function foodDeficit(name: string, status: any, now: number, buffer = 80, server = LIVE_SERVER): number | undefined {
     const rows = (v: any) => Array.isArray(v) && v.every(i => Number.isSafeInteger(i?.id) && i.id >= 0 && Number.isSafeInteger(i.count) && i.count > 0);
     if (
         !Number.isSafeInteger(buffer) || buffer < 1 || typeof status?.name !== 'string' || status.name.toLowerCase() !== name.toLowerCase()
@@ -217,7 +218,7 @@ export function foodDeficit(name: string, status: any, now: number, buffer = 80,
     return Number.isSafeInteger(food) ? Math.max(0, buffer - food) : undefined;
 }
 
-export function foodRestockAmount(name: string, status: any, now: number, server = 'rs-sdk-demo.fly.dev'): number | undefined {
+export function foodRestockAmount(name: string, status: any, now: number, server = LIVE_SERVER): number | undefined {
     const deficit = foodDeficit(name, status, now, 80, server);
     return deficit === undefined ? undefined : deficit > 0 ? deficit + 80 : 0;
 }

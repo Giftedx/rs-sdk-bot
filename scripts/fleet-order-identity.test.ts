@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { makeOrder, writeFleetOrder } from './fleet-order';
-import { validOrder } from './fleet-trade-settlement';
+import { validOrder } from '../packages/core/src/fleet-trade-settlement';
 
 const server = 'rs-sdk-demo.fly.dev';
 const owners = new Map([['abcdefghijkl', { side: 'local', server }], ['mnopqrstuvwx', { side: 'cloud', server }]]);

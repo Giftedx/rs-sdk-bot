@@ -5,18 +5,18 @@ import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bo
 import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
-import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../quest-sustain';
+import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { walkQuestCorridorRecovering } from '../quest-walk';
+import { walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import { sessionWalker, walkPath, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { castable } from '../teleport-runes';
-import { fireCast } from '../fire-spells';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { fireCast } from '../../packages/workers/src/quest/fire-spells';
 import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-needs';
 import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
 import { loadOwners } from '../../packages/core/src/fleet';
@@ -351,7 +351,7 @@ export const retreatFailure = (label: string, died: boolean, hpAtStart: number, 
 // then has hitpoints left for a teleport cast or a walk.
 export const fightRefusal = (hp: number, maxHp: number, food: boolean): string | undefined =>
     !food && hp < Math.ceil(maxHp / 2) ? `hp ${hp} of ${maxHp}, no food` : undefined;
-export { fireCast, fireSpell } from '../fire-spells';
+export { fireCast, fireSpell } from '../../packages/workers/src/quest/fire-spells';
 export let bursts = 0;
 // A planned conversation token: 'R' continue, 'F' fence to the next tick, or a choice component id.
 export type PlanToken = 'R' | 'F' | number;
@@ -1044,14 +1044,19 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         // An underground start (z >= 6400) to a surface target also asks the router: it knows the ladders out of a
         // dungeon, which the straight corridor walk cannot climb (the Ice Queen's lair to Draynor routes over 5 ladders).
         const underground = !!pNow && pNow.worldZ >= 6400;
-        if (!restartStart && single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
+        // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
+        // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget. The planner
+        // compares its travel routes with the walk-only route, so a plan with a travel leg is the faster one: the straight
+        // line to an island (395 tiles to Shilo Village, plan cost 385 ticks) is not a walk.
+        if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
             const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
             if (straight >= 55) {
                 try {
                     const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
-                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground ? 15000 : 1500);
+                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500);
                     const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
-                    if (plan && (underground || (hasFastEdge && plan.cost + 25 < straight))) {
+                    if (!(plan && (underground || hasFastEdge))) console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, to: { x: single.x, z: single.z }, planned: !!plan, fast: !!hasFastEdge, cost: plan?.cost ?? null, straight })}`);
+                    if (plan && (underground || hasFastEdge)) {
                         const t1 = T(), ac = new AbortController();
                         routing = true;
                         const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
@@ -1066,7 +1071,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                             return;
                         }
                     }
-                } catch { /* fall through to corridor walker */ }
+                } catch (e) { console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, error: String(e).slice(0, 160) })}`); }
             }
         }
         const result=await walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure(),
@@ -1214,7 +1219,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
             return opLoc(k, opIndex(k, re));
         }, arrived, 15, tries);
     };
-    // Every rune the spell costs, or a worn staff for it, and the spell's Magic level (scripts/teleport-runes.ts); short
+    // Every rune the spell costs, or a worn staff for it, and the spell's Magic level (packages/workers/src/quest/teleport-runes.ts); short
     // of any, the bot walks to the same spot instead. Monk's Friend leaves 8 law runes beside 1 air: Lumbridge still
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;

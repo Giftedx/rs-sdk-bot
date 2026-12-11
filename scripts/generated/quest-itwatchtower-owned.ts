@@ -5,7 +5,7 @@ import {openBot,finish,releasePrayerGuard} from '../../packages/core/src/bot';
 import type {Session} from '../../packages/core/src/inprocess';
 import {questFlags,questDefinitions} from '../../packages/core/src/quest-status';
 import {BotActions} from '../../vendor/rs-sdk/sdk/actions';
-import {productionStopRequested} from '../microbot-c-lifetime';
+import {productionStopRequested} from '../../packages/core/src/production-life';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {sessionWalker,walkPath} from '../../packages/core/src/walk';

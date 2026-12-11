@@ -795,7 +795,7 @@ two dragonhide loadouts last.
 ## The attackers
 
 Other teams run bots on this server. The attacker library puts attackers of a given kind on the post in place of the
-clones (`extra:attack-*`). `SQUAD_GANG_KIT=<kit>+<kit>` gives gang account i the kit `list[i]` of `scripts/pk-kits.ts`,
+clones (`extra:attack-*`). `SQUAD_GANG_KIT=<kit>+<kit>` gives gang account i the kit `list[i]` of `packages/planner/src/pk-kits.ts`,
 `SQUAD_GANG_PROFILE` its fight profile (here `champion`, the profile of the hill climb) and `SPAR_B_OPTS` its options.
 `SQUAD_GANG_PREY=<member index>` sends each attacker to one member. The squad is the four members of live run 1 in their
 own loadouts, with full prayer points unless the case says no prayer. A cell is what the squad run prints: attackers

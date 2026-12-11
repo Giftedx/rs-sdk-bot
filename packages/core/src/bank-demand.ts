@@ -1,3 +1,4 @@
+import { LIVE_SERVER } from './websocket-proxy';
 import { readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repoRoot, statusReadDirs } from './practice-paths';
@@ -17,7 +18,7 @@ export const COOKED_FOOD = /^(trout|salmon|lobster|shark)$/i;
 export function foodStock(rows:readonly {id:number;count:number}[]) {
     return rows.reduce((n,i)=>n+(COOKED_FOOD_IDS.has(i.id)?i.count:0),0);
 }
-export function selectCookedFoodSource(names:readonly string[],statuses:readonly any[],owned:ReadonlySet<string>,now:number,minimum=1,server='rs-sdk-demo.fly.dev'):string|undefined {
+export function selectCookedFoodSource(names:readonly string[],statuses:readonly any[],owned:ReadonlySet<string>,now:number,minimum=1,server=LIVE_SERVER):string|undefined {
     if(!Number.isSafeInteger(minimum)||minimum<1||names.some(n=>!owned.has(n.toLowerCase())||!/^[A-Za-z0-9_ -]{1,12}$/.test(n)))return;
     return names.flatMap(name=>{
         const s=statuses.find(s=>typeof s?.name==='string'&&s.name.toLowerCase()===name.toLowerCase()&&s.server===server);
@@ -26,7 +27,7 @@ export function selectCookedFoodSource(names:readonly string[],statuses:readonly
         const stock=foodStock(s.bank.filter((i:{id:number})=>COOKED_FOOD_BASE_IDS.has(i.id)));return Number.isSafeInteger(stock)&&stock>=minimum?[{name,stock}]:[];
     }).sort((a,b)=>b.stock-a.stock)[0]?.name;
 }
-export function cookedFoodRestock(name:string,s:any,now:number,server='rs-sdk-demo.fly.dev'):number|undefined {
+export function cookedFoodRestock(name:string,s:any,now:number,server=LIVE_SERVER):number|undefined {
     const rows=(v:any)=>Array.isArray(v)&&v.every(i=>Number.isSafeInteger(i?.id)&&i.id>=0&&Number.isSafeInteger(i.count)&&i.count>0);
     if(typeof s?.name!=='string'||s.name.toLowerCase()!==name.toLowerCase()||s.server!==server||s.result||!Number.isFinite(s.at)||now-s.at<0||now-s.at>=30000
         ||!Number.isFinite(s.bankAt)||s.bankAt<=0||s.bankAt>now||!rows(s.bank)||!rows(s.inventory))return;
@@ -47,7 +48,7 @@ export function deliveryWaiting(names: string[], near?: DemandNear, base = repoR
 
 // A payout recipient may carry only coins, so it has no incoming delivery.
 // Its request is demand only while that exact live account is active at the bank.
-export function hasPayout(name: string, status: any, request: any, requestAt: number, now=Date.now(), near?: DemandNear, server='rs-sdk-demo.fly.dev'): boolean {
+export function hasPayout(name: string, status: any, request: any, requestAt: number, now=Date.now(), near?: DemandNear, server=LIVE_SERVER): boolean {
     return /^[A-Za-z0-9_ -]{1,12}$/.test(name) && typeof status?.name === 'string' && status.name.toLowerCase() === name.toLowerCase()
         && status.server === server && !status.result && Number.isFinite(status.at)
         && now-status.at>=0 && now-status.at<30_000

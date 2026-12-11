@@ -2,6 +2,7 @@
 // Evaluates held live sessions, honors owner pauses and global infra circuit-breaker backoff, archives stale recovery
 // leases, and runs direct session cleanup retries with bounded per-end attempt tracking.
 // Usage: bun packages/fleet/src/session-recovery.ts [--dry] [--json] [--root=<dir>] | --refund=<account> --reason=<text>
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -53,7 +54,7 @@ export {
     type RecoveryRequest,
 };
 
-export const LIVE_SERVER = 'rs-sdk-demo.fly.dev';
+export { LIVE_SERVER };
 export const MAX_RECOVERY_ATTEMPTS = 2;
 export const RECOVERY_BUDGET_COOLDOWN_MS = 30 * 60_000;
 export const MAX_CONCURRENT_RECOVERIES = 3;

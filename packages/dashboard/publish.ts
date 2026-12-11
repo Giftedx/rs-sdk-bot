@@ -16,7 +16,7 @@ import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {expandQuests} from './quest-pack';
-import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,MAIN_MARK,pushDue,withoutClocksHashValue} from './publish-relay';
+import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,pushDue,withoutClocksHashValue} from './publish-relay';
 import {expectedLootPrices} from './item-prices';
 import {FLEET_WORKTREE,loadOwners} from '../core/src/fleet';
 import {leanBunEnv} from '../core/src/lean-bun-env';
@@ -280,19 +280,16 @@ async function pollCommands(now:number,_nonce:string|null):Promise<number>{
 
 let lastSitePush=0,lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0;
 let pagesWatch:PagesWatch|null=null;
-export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[];leaks:string[]};
+export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[]};
 const STATIC_TEXT_EXT=/\.(html|css|js)$/i;
 const ASSET_PREFIX_PLACEHOLDERS=new Set(['rl-','skill-','spell-','prayer-']);
 const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','items.json','RUNELITE-LICENSE.txt'];
 
 export function verifyStaticBundle(
  dir:string,
- secretAccount=MAIN_ACCOUNT,
  options:{allowDevFiles?:boolean;verifyImportContract?:boolean;allowWebpImages?:boolean}={}
 ):BundleAudit{
- const missing:string[]=[],leaks:string[]=[],assets=new Set<string>();
- const secretRe=secretAccount?new RegExp(`\\b${secretAccount.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}\\b`,'i'):null;
- const markRe=new RegExp(MAIN_MARK.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+ const missing:string[]=[],assets=new Set<string>();
  const existCache=new Map<string,boolean>();
  const hasFile=(rel:string)=>{
   let ok=existCache.get(rel);
@@ -320,16 +317,9 @@ export function verifyStaticBundle(
   for(const ent of readdirSync(full,{withFileTypes:true})){
    const rel=sub?`${sub}/${ent.name}`:ent.name;
    if(ent.isDirectory()){if(ent.name!=='.git'&&ent.name!=='map-squares'&&ent.name!=='tools')walk(rel);continue;}
-   const skipDevJson=options.allowDevFiles===true&&rel==='haggis-plan.json';
-   const isDataFile=rel==='public.json'||rel==='api/our-names'||rel==='api/hidden-names'||rel.endsWith('.json');
-   if(isDataFile&&rel!=='client-assets/npcs.json'&&!skipDevJson){
-    const raw=readFileSync(join(dir,rel),'utf8');
-    if((secretRe&&secretRe.test(raw))||markRe.test(raw))leaks.push(rel);
-   }
    if(!STATIC_TEXT_EXT.test(ent.name))continue;
    checkedFiles++;
    const text=readFileSync(join(dir,rel),'utf8');
-   if(secretRe&&secretRe.test(text))leaks.push(rel);
    let base=sub;
    if(/\.js$/i.test(ent.name))while(base&&!hasFile(`${base}/index.html`))base=posix.dirname(base)==='.'?'':posix.dirname(base);
    for(const m of text.matchAll(/['"(](\/?)client-assets\/([a-zA-Z0-9_.-]+)/g)){
@@ -388,7 +378,7 @@ export function verifyStaticBundle(
    }
   }
  }
- return {ok:missing.length===0&&leaks.length===0,checkedFiles,checkedAssets:assets.size,missing:[...new Set(missing)],leaks:[...new Set(leaks)]};
+ return {ok:missing.length===0,checkedFiles,checkedAssets:assets.size,missing:[...new Set(missing)]};
 }
 
 // The hash of the page files in a site folder (null when it holds none): it changes when, and only when, the page does.
@@ -404,19 +394,19 @@ export function pageHash(dir:string):string|null{
 // file at a viewer import only, so each site push writes it again from the local server's /api/our-names (every live
 // account on this PC and every account another side publishes): an account made after the import still gets its
 // nameplate. Null keeps the imported file: no list, an empty one, or a list that is not names.
-export function ourNamesFile(names:unknown,main:string):string|null{
+export function ourNamesFile(names:unknown):string|null{
  if(!Array.isArray(names))return null;
- const keep=[...new Set(names.filter((n):n is string=>typeof n==='string'&&/^[A-Za-z0-9 _-]{1,12}$/.test(n)&&n.toLowerCase()!==main.toLowerCase()))].sort();
+ const keep=[...new Set(names.filter((n):n is string=>typeof n==='string'&&/^[A-Za-z0-9 _-]{1,12}$/.test(n)))].sort();
  return keep.length?JSON.stringify(keep):null;
 }
 
-// The site folder goes out only when its page links resolve, the import contract holds and no file names the main
-// account. A refused folder stays unpushed: the live page keeps the last good push.
+// The site folder goes out only when its page links resolve and the import contract holds. A refused folder stays
+// unpushed: the live page keeps the last good push.
 export async function pushAuditedSite(site:string,push:(dir:string)=>Promise<string>=pushPublicCommit):Promise<{result:string;audit:BundleAudit}>{
  let audit:BundleAudit;
- try{audit=verifyStaticBundle(site,MAIN_ACCOUNT,{verifyImportContract:true,allowWebpImages:true});}
- catch(e){audit={ok:false,checkedFiles:0,checkedAssets:0,missing:[`audit error: ${String(e instanceof Error?e.message:e).slice(0,120)}`],leaks:[]};}
- if(!audit.ok)return {result:`audit-failed (${[...audit.missing,...audit.leaks.map(f=>`leak ${f}`)].slice(0,3).join(', ')})`,audit};
+ try{audit=verifyStaticBundle(site,{verifyImportContract:true,allowWebpImages:true});}
+ catch(e){audit={ok:false,checkedFiles:0,checkedAssets:0,missing:[`audit error: ${String(e instanceof Error?e.message:e).slice(0,120)}`]};}
+ if(!audit.ok)return {result:`audit-failed (${audit.missing.slice(0,3).join(', ')})`,audit};
  return {result:await push(site),audit};
 }
 
@@ -491,7 +481,7 @@ async function cycle(){
  controlObj=null;control=null;
  Bun.gc(true);
  let pubObj:any=null,pub:string|null=null,pubError:unknown=null;
- try{pubObj=publicView(state,MAIN_ACCOUNT,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
+ try{pubObj=publicView(state,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
  const pubLen=pub?.length??0;
  if(pub!==null)writeAtomic(join(DIR,'out','public.json'),pub);
  if(REPO){
@@ -509,7 +499,7 @@ async function cycle(){
    const page=pageHash(site);if(page!==pubObj.pageVersion){pubObj.pageVersion=page;pub=JSON.stringify(pubObj);}
    writeFileSync(join(site,'public.json'),pub);writeFileSync(join(site,'.nojekyll'),'');
    if(existsSync(join(DIR,'out','map.bin')))cpSync(join(DIR,'out','map.bin'),join(site,'map.bin'));
-   const names=ourNamesFile(await dash('/api/our-names',undefined,10_000).then(r=>r.ok?r.json():null).catch(()=>null),MAIN_ACCOUNT);
+   const names=ourNamesFile(await dash('/api/our-names',undefined,10_000).then(r=>r.ok?r.json():null).catch(()=>null));
    if(names){mkdirSync(join(site,'api'),{recursive:true});writeFileSync(join(site,'api','our-names'),names);}
    // A refused folder waits a whole push period too: the next try copies main's site/ again.
    const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;
