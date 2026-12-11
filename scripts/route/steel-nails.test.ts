@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { OVERWORLD_BANKS, findNearestBank } from '../../packages/core/src/bank-trip';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
-import { pickInitialBank, steelBarsFor } from './steel-nails';
+import { MITHRIL_AXE, nailsSpent, pickInitialBank, steelBarsFor, wantsMithrilAxe } from './steel-nails';
+import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
 
 test('pickInitialBank prefers nearest bank when far from Falador and Falador near Falador', () => {
@@ -23,4 +24,24 @@ test('pickInitialBank prefers nearest bank when far from Falador and Falador nea
 test('steelBarsFor accounts for nails already held', () => {
     expect(steelBarsFor(8, 8)).toBe(0);
     expect(steelBarsFor(8, 3)).toBe(3);
+});
+
+test('a started Horror from the Deep or Dragon Slayer whose journal stage spent the nails needs no nail trip', () => {
+    // plan-45: QUEST_SWEEP_RESUME {"quest":"horror","stage":5,"spent":[960,1539,...]} after a steel-nails rerun.
+    expect(nailsSpent(QUEST_RESUME.horror!.spent!(5))).toBe(true);
+    expect(nailsSpent(QUEST_RESUME.horror!.spent!(2))).toBe(true);
+    expect(nailsSpent(QUEST_RESUME.horror!.spent!(1))).toBe(false);
+    expect(nailsSpent(QUEST_RESUME.dragon!.spent!(80))).toBe(true);
+    expect(nailsSpent(QUEST_RESUME.dragon!.spent!(90))).toBe(false);
+    expect(nailsSpent(undefined)).toBe(false);
+});
+
+test('the nail trip makes a mithril axe only when asked, none of mithril or better is owned, and the levels allow', () => {
+    const steelAxe = 1353;
+    expect(wantsMithrilAxe(true, [steelAxe], 56, 82)).toBe(true);
+    expect(wantsMithrilAxe(false, [steelAxe], 56, 82)).toBe(false);
+    expect(wantsMithrilAxe(true, [MITHRIL_AXE], 56, 82)).toBe(false);
+    expect(wantsMithrilAxe(true, [1359], 99, 99)).toBe(false);
+    expect(wantsMithrilAxe(true, [], 54, 82)).toBe(false);
+    expect(wantsMithrilAxe(true, [], 56, 50)).toBe(false);
 });

@@ -374,3 +374,16 @@ test("the bench cases run the Waterfall row's cheese step and the strict sweep e
     const { STRICT_SWEEP_CASE_ENV } = await import('../measure/quest-sweep-cases');
     expect(STRICT_SWEEP_CASE_ENV).toEqual(STRICT_SWEEP_ENV);
 });
+
+test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, the dragon nail trip makes the willow axe, a started quest skips its nails', () => {
+    const order = rows();
+    const stepsOf = (row: string) => (PLAN_ROWS[row] as Extract<(typeof PLAN_ROWS)[string], { steps: RowStep[] }>).steps;
+    // Demon Slayer (qp-free-early) needs 25 bones; the chicken row before it banks them.
+    expect(order.indexOf('ranged-30-unlock')).toBeLessThan(order.indexOf('qp-free-early'));
+    expect(stepsOf('ranged-30-unlock')[0]!.text).toContain(' RANGED_LOOT=0 RANGED_KEEP_BONES=25 ');
+    // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
+    expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
+    const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
+    expect(dragonNails.text).toBe('scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1');
+    expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
+});

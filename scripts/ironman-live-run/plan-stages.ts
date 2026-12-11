@@ -196,7 +196,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The ship's 12 steel nails and the Elvarg fight's meals have no strict source: the account smiths and steals them.
     'dragon-slayer': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 12', quest: 'Dragon Slayer' },
+            { text: 'scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
             { text: 'scripts/route/stall-cakes.ts 9', quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
@@ -236,7 +236,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'ranged-30-unlock': {
         steps: [{
-            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_SITE=chickens RANGED_LOOT=0 MIN_ARROWS=15 BUY_ARROWS=60 MAX_SPEND=200 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
+            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_SITE=chickens RANGED_LOOT=0 RANGED_KEEP_BONES=25 MIN_ARROWS=15 BUY_ARROWS=60 MAX_SPEND=200 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
             trains: { skill: 'Ranged', level: 30 },
         }],
         evidence: 'extra:ranged-30-strict',
@@ -338,7 +338,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-frem-ikov-misc': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 8', quest: 'Horror from the Deep' },
+            { text: 'scripts/route/steel-nails.ts 8 QUEST=horror', quest: 'Horror from the Deep' },
             sweep('horror', 'Horror from the Deep'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts sharks', quest: 'The Fremennik Trials' },
             sweep('viking', 'The Fremennik Trials'),

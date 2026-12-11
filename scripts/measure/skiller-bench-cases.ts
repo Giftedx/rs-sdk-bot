@@ -1050,6 +1050,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:ranged-30-strict', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged', '30', '3000', 'RANGED_COMPARE_METHOD=chickens', 'RANGED_LOOT=0', 'MIN_ARROWS=30', 'BUY_ARROWS=0', 'AMMO=100', 'FOOD=2', 'FOOD_ID=333', 'KILLS_PER_TRIP=100', 'MAX_TRIPS=5'],
       pass: s => ok(s) && s.includes('mode=ranged-train') && /"targetMet":true/.test(s), output: /"xpGain":(\d+)/, timeoutMs: 900_000,
       presetConfig: { position: { x: 3253, z: 3421, level: 0 }, skills: { Ranged: 1, Hitpoints: 40, Attack: 60, Defence: 30 }, bank: [{ id: 841, count: 1 }, { id: 882, count: 100 }, { id: 333, count: 10 }] } },
+    // The same row keeping the 25 chicken bones Demon Slayer takes (the next row's sweep kills 25 chickens otherwise).
+    { key: 'extra:ranged-30-strict-bones', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged', '30', '3000', 'RANGED_COMPARE_METHOD=chickens', 'RANGED_LOOT=0', 'RANGED_KEEP_BONES=25', 'MIN_ARROWS=30', 'BUY_ARROWS=0', 'AMMO=100', 'FOOD=2', 'FOOD_ID=333', 'KILLS_PER_TRIP=100', 'MAX_TRIPS=5'],
+      pass: s => ok(s) && s.includes('mode=ranged-train') && /"targetMet":true/.test(s) && /"bonesPicked":(?:1\d|2\d)/.test(s), output: /"ticks":(\d+)/, timeoutMs: 900_000,
+      presetConfig: { position: { x: 3253, z: 3421, level: 0 }, skills: { Ranged: 1, Hitpoints: 40, Attack: 60, Defence: 30 }, bank: [{ id: 841, count: 1 }, { id: 882, count: 100 }, { id: 333, count: 10 }] } },
     { key: 'fighter:trooper', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['trooper', 'TARGET_LEVEL=61'], pass: s => ok(s) && /stop=target-level/.test(s),
       presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60, Prayer: 43, Thieving: 5 }, bank: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }, { id: 333, count: 30 }] } },
     { key: 'extra:trooper-gear', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['trooper', 'TRAIN_SKILL=Attack', 'TARGET_LEVEL=43'],
