@@ -22,6 +22,12 @@
       "windows": 5,
       "floor_sec": 0.02
     },
+    "check-architecture": {
+      "command_match": "tools/check-architecture.ts",
+      "linux": 3,
+      "windows": 5,
+      "floor_sec": 0.02
+    },
     "check-rev289-parity": {
       "command_match": "tools/check-rev289-parity.ts",
       "linux": 10,

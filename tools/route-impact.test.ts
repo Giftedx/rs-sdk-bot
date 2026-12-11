@@ -8,9 +8,9 @@ import { DEP_CACHE_VERSION, ROUTE_QUERY_MODULE } from '../scripts/measure/dep-ca
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import {
   analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, DIRTY_TREE_STATUS_ARGS, dirtyTreeRefusal,
-  dispatchBatch, findModuleRunsAsync, formatCompare, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
+  dispatchBatch, findModuleRunsAsync, formatCompare, formatImpact, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
   orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickBaseRun, pickContentAddressedRun, planClosureReuse,
-  prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, type ClosureCacheSnapshot,
+  prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, staticFullChainRefusal, type ClosureCacheSnapshot,
 } from './route-impact';
 import type { SeedRun } from './route-runs';
 
@@ -648,4 +648,40 @@ test('planClosureReuse and classifyGitStatus hit cleanly and fail closed on ever
   ]) {
     expect(planClosureReuse(snapshot, { ...clean, modified: [structuralMod] }).mode).toBe('miss');
   }
+});
+
+test('staticFullChainRefusal blocks accidental 71-stage static runs without --full-chain while allowing explicit override', () => {
+  const staticBroadImpact = {
+    changed: ['packages/core/src/sustain.ts'],
+    harness: [],
+    routes: [{
+      name: 'ironman-plan-stages',
+      first: 0,
+      segments: [
+        { i: 0, id: 'start', key: 'r:00', files: ['packages/core/src/sustain.ts'], definition: false, downstream: false, source: 'static' as const },
+        { i: 1, id: 'cook', key: 'r:01', files: [], definition: false, downstream: true, source: 'static' as const },
+      ],
+    }],
+    cases: [],
+    uncovered: [],
+  };
+  const refused = staticFullChainRefusal(staticBroadImpact, false);
+  expect(refused).toContain('--full-chain');
+  expect(refused).toContain('hosted-bench.ts');
+  expect(staticFullChainRefusal(staticBroadImpact, true)).toBeNull();
+  expect(formatImpact(staticBroadImpact)).toContain('skipping slow full-chain run');
+
+  const runtimeMidImpact = {
+    ...staticBroadImpact,
+    routes: [{
+      name: 'ironman-plan-stages',
+      first: 1,
+      segments: [
+        { i: 0, id: 'start', key: 'r:00', files: [], definition: false, downstream: false, source: 'runtime' as const },
+        { i: 1, id: 'cook', key: 'r:01', files: ['scripts/cook.ts'], definition: false, downstream: false, source: 'runtime' as const },
+      ],
+    }],
+  };
+  expect(staticFullChainRefusal(runtimeMidImpact, false)).toBeNull();
+  expect(formatImpact(runtimeMidImpact)).toContain('next: push the branch, then `bun tools/route-impact.ts --run`');
 });

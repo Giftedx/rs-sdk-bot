@@ -131,7 +131,9 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const questSig = questSignature(cur);
 
     const sameTickProgressReset = !prev || tick < prev.tick;
-    const hpHealed = Boolean(prev && !sameTickProgressReset && hpNow !== undefined && prev.hpNow !== undefined && hpNow > prev.hpNow);
+    const hpDelta = prev && !sameTickProgressReset && hpNow !== undefined && prev.hpNow !== undefined ? hpNow - prev.hpNow : 0;
+    // Ignore passive +1 natural HP regeneration so a stalled injured account still triggers idle/zero-progress detection.
+    const hpHealed = hpDelta >= 2 || (hpDelta > 0 && invSig !== prev?.invSig);
     const progressed =
         sameTickProgressReset ||
         xpSig !== prev.xpSig ||

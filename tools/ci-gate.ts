@@ -47,7 +47,7 @@ export function gateSteps(yml:string):Step[]{
         if(k==='name')step.name=v!.trim();
         if(k==='run')step.run=v!.trim();
     }
-    return raw.filter(s=>/^bun (?:run \S|test \S|tools\/(?:test-shards|check-no-diary|check-doc-links|check-rev289-parity)\.ts(?:\s|$))/.test(s.run??'')).map(s=>({name:s.name??s.run!,cmd:testCmd(s.run!.split(/\s+/)),env:s.env}));
+    return raw.filter(s=>/^bun (?:run \S|test \S|tools\/(?:test-shards|check-no-diary|check-doc-links|check-architecture|check-rev289-parity)\.ts(?:\s|$))/.test(s.run??'')).map(s=>({name:s.name??s.run!,cmd:testCmd(s.run!.split(/\s+/)),env:s.env}));
 }
 // A CI step `bun tools/test-shards.ts [--part <i/n>] [--shards n] <folder>...` is the `bun test <folder>...` that it splits: the
 // gate runs every file of it, and `--part` of the gate (partSteps) splits it again.

@@ -777,6 +777,8 @@ jobs:
         if: matrix.role == 'checks'
       - run: bun tools/check-doc-links.ts
         if: matrix.role == 'checks'
+      - run: bun tools/check-architecture.ts
+        if: matrix.role == 'checks'
       - name: Verify feedback-loop budget declarations and ratchet
         if: matrix.role == 'checks'
         env:

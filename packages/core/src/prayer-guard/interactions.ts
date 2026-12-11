@@ -1,5 +1,6 @@
 import { npcDead } from './threats';
 import type { Action } from './types';
+import { isServiceWindowOpen } from '../windows';
 
 // Script inputs that start no action the guard could cancel. Every other input is an interaction.
 export const NEUTRAL = new Set(['say', 'privateMessage', 'wait', 'none', 'scanGroundItems', 'scanNearbyLocs', 'setTab', 'setCombatStyle',
@@ -65,7 +66,7 @@ export function levelUpDialog(st: any, openedAt = -Infinity, client?: unknown): 
 }
 
 export function windowOpen(st: any, dialogOpenedAt = -Infinity, client?: unknown): boolean {
-    const other = !!(st.interface?.isOpen || st.bank?.isOpen || st.shop?.isOpen || st.modalOpen);
+    const other = Boolean(st.interface?.isOpen || st.modalOpen || isServiceWindowOpen(st));
     return other || (!!st.dialog?.isOpen && !levelUpDialog(st, dialogOpenedAt, client));
 }
 

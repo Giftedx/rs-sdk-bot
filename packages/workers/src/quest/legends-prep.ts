@@ -15,6 +15,7 @@ import {
 import {
     bankCounts,
     buyFromNpcShop,
+    buyVialsOfWaterWithFallback,
     closeBankChecked,
     depositAllExcept,
     equipFirstOwned,
@@ -675,12 +676,17 @@ const SNAPE_SPAWNS = [
     { x: 2917, z: 3274 },
 ] as const;
 
-async function acquireArdyDruidRanarrs(
+async function acquireArdyDruidDrops(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
-    needRanarr: number,
+    dropIds: readonly number[],
+    wantCount: number,
+    label: string,
+    deadlineTicks = 1800,
 ): Promise<Readonly<Record<number, number>>> {
-    if (needRanarr <= 0) return bank0;
+    if (wantCount <= 0) return bank0;
+    const dropSet = new Set(dropIds);
+    const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
     const foodWithdraw: Array<{ id: number; amount: number }> = [];
     let remFood = 4;
     for (const fid of LEGENDS_FOOD_PRIORITY) {
@@ -710,19 +716,19 @@ async function acquireArdyDruidRanarrs(
             await q.waitUntil(() => x(q) <= 2564, 6);
         }
     }
-    if (x(q) > 2564) await q.fail('failed entering Ardy chaos druid tower for ranarrs');
+    if (x(q) > 2564) await q.fail(`failed entering Ardy chaos druid tower for ${label}`);
 
-    const deadline = q.s.tick() + 1800;
+    const deadline = q.s.tick() + deadlineTicks;
     const failedLootUntil = new Map<string, number>();
     const unreachable = new Map<number, number>();
-    while (q.cnt(207) + q.cnt(257) < needRanarr && q.s.tick() < deadline) {
-        await q.guard('ranarr druid');
+    while (heldDrops() < wantCount && q.s.tick() < deadline) {
+        await q.guard(`${label} druid`);
         if (q.dialogOpen()) await shutDialog(q);
-        const before = q.cnt(207) + q.cnt(257);
+        const before = heldDrops();
         const curTick = q.s.tick();
         const drop = (q.st()?.groundItems ?? [])
             .filter((g: any) =>
-                (g.id === 207 || g.id === 257)
+                dropSet.has(g.id)
                 && g.x >= 2559 && g.x <= 2565 && g.z >= 3353 && g.z <= 3360
                 && canSessionLootGroundItem(q.s, g)
                 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
@@ -734,13 +740,13 @@ async function acquireArdyDruidRanarrs(
                 if (fid !== undefined) {
                     const slot = q.slot(fid);
                     if (slot !== undefined) {
-                        await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'eat for ranarr space' });
+                        await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: `eat for ${label} space` });
                         await q.waitTicks(2);
                     }
                 }
             }
             const r: any = await q.s.bot.pickupItem(drop);
-            if (!r?.success || !(await q.waitUntil(() => q.cnt(207) + q.cnt(257) > before, 8))) {
+            if (!r?.success || !(await q.waitUntil(() => heldDrops() > before, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
             }
             continue;
@@ -776,9 +782,25 @@ async function acquireArdyDruidRanarrs(
     }
 
     await unequipAll(q);
-    await openBankChecked(q, 'post druid ranarr bank', { x: 2616, z: 3333 });
+    await openBankChecked(q, `post druid ${label} bank`, { x: 2616, z: 3333 });
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);
+}
+
+async function acquireArdyDruidRanarrs(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    needRanarr: number,
+): Promise<Readonly<Record<number, number>>> {
+    return acquireArdyDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
+}
+
+export async function acquireArdyDruidLaws(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    needLaws: number,
+): Promise<Readonly<Record<number, number>>> {
+    return acquireArdyDruidDrops(q, bank0, [LEGENDS_ITEMS.law], needLaws, 'law');
 }
 
 export async function ensurePrayerPots(
@@ -828,8 +850,7 @@ export async function ensurePrayerPots(
     if ((bank[227] ?? 0) < wantNew) {
         await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(200, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
         await closeBankChecked(q);
-        await q.travel('to aemad vials', { x: 2613, z: 3294, tol: 1 });
-        await buyFromNpcShop(q, /^aemad$/i, [{ id: 227, pattern: /^vial of water$/i, wantTotal: wantNew }]);
+        await buyVialsOfWaterWithFallback(q, wantNew);
         bank = await openBankChecked(q, 'post vial water bank', { x: 2616, z: 3333 });
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -1022,6 +1043,12 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
         if (miss.needSoul > 0 && (bank[LEGENDS_ITEMS.soul] ?? 0) < 1) {
             await q.fail('legends-prep missing Soul rune after Magic Guild');
+        }
+    }
+    if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
+        bank = await acquireArdyDruidLaws(q, bank, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
+        if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
+            await q.fail(`legends-prep short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < 2`);
         }
     }
     if (miss.needCosmic > 0) {

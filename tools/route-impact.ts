@@ -726,8 +726,31 @@ export function formatImpact(x: Impact): string {
     out.push('', `closures not resolved (not checked): ${x.unreadable.length}`);
     for (const u of x.unreadable.slice(0, 10)) out.push(`  ${u}`);
   }
-  if (affected.length) out.push('', 'next: push the branch, then `bun tools/route-impact.ts --run` (both sides on GitHub, paired seeds)');
+  if (affected.length) {
+    const refusal = staticFullChainRefusal(x, false);
+    out.push('', refusal ?? 'next: push the branch, then `bun tools/route-impact.ts --run` (both sides on GitHub, paired seeds)');
+  }
   return out.join('\n');
+}
+
+/**
+ * Blocks accidental cold 2x3-seed full-chain runs when static fallback hits segment 00 or >=15 segments.
+ * Fast verification uses local lockstep, targeted hosted-bench patterns, `--args '--from <seg>'`, or explicit `--full-chain`.
+ */
+export function staticFullChainRefusal(impact: Impact, fullChain: boolean): string | null {
+  if (fullChain) return null;
+  const broad = impact.routes.filter(r =>
+    r.first !== null && (
+      (r.first === 0 && r.segments.some(s => s.files.length > 0 && s.source === 'static'))
+      || r.segments.filter(s => s.source === 'static').length >= 15
+    ));
+  if (!broad.length) return null;
+  const names = broad.map(r => r.name).join(', ');
+  return `route-impact: static import closure spans ${names} from segment 00; skipping slow full-chain run (pass --full-chain if you intentionally want a full 71-stage A/B replay).\n`
+    + `fast checks instead:\n`
+    + `  - bun test <changed test files> && bun tools/typecheck-narrow.ts\n`
+    + `  - bun run bench <case> --parallel 1   (or bun tools/hosted-bench.ts '<pattern>' --seeds 7,8,9 --ref <branch>)\n`
+    + `  - bun tools/hosted-route.ts ${broad[0]!.name} --seeds 7 --ref <branch> --args '--from <segment>'`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1191,7 +1214,7 @@ if (import.meta.main) {
     process.exit(0);
   }
   const compare = has('--compare'), run = has('--run'), json = has('--json'), allow = has('--allow-outcome');
-  const allowUnreadable = has('--allow-unreadable');
+  const allowUnreadable = has('--allow-unreadable'), fullChain = has('--full-chain');
   const route = value('--route'), seedsArg = value('--seeds'), seeds = seedsArg ?? '7,8,9';
   const baseArg = value('--base'), head = value('--head');
   if (compare) {
@@ -1231,6 +1254,11 @@ if (import.meta.main) {
     process.exit(1);
   }
   if (!run) process.exit(0);
+  const fullChainRefusal = staticFullChainRefusal(impact, fullChain);
+  if (fullChainRefusal) {
+    console.error(fullChainRefusal);
+    process.exit(2);
+  }
   const dirty = dirtyTreeRefusal(git([...DIRTY_TREE_STATUS_ARGS]));
   if (dirty) throw new Error(dirty);
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();

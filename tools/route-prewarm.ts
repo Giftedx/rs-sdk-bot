@@ -85,6 +85,10 @@ export const IRONMAN_SEED_BOT = 'ironman-seed';
 export const IRONMAN_EXTRA_HUBS: Readonly<Record<string, Tile>> = {
     'wizards-tower': { x: 3109, z: 3167, level: 0 },
     'gnome-stronghold': { x: 2461, z: 3382, level: 0 },
+    'seers': { x: 2727, z: 3492, level: 0 },
+    'lighthouse-bridge': { x: 2599, z: 3608, level: 0 },
+    'port-sarim': { x: 3012, z: 3259, level: 0 },
+    'taverley': { x: 2925, z: 3487, level: 0 },
 };
 export const IRONMAN_SEED_HUBS: Readonly<Record<string, Tile>> = {
     ...PLACE_HUBS,
@@ -129,6 +133,22 @@ export const IRONMAN_SEED_LEGS: ReadonlyArray<readonly [string, string]> = [
     ['karamja', 'ardougne'],
     ['karamja', 'shilo'],
     ['shilo', 'karamja'],
+    ['lighthouse-bridge', 'seers'],
+    ['seers', 'lighthouse-bridge'],
+    ['fremennik', 'seers'],
+    ['seers', 'fremennik'],
+    ['seers', 'catherby'],
+    ['catherby', 'seers'],
+    ['seers', 'ardougne'],
+    ['ardougne', 'seers'],
+    ['port-sarim', 'falador'],
+    ['falador', 'port-sarim'],
+    ['port-sarim', 'yanille'],
+    ['yanille', 'port-sarim'],
+    ['taverley', 'falador'],
+    ['falador', 'taverley'],
+    ['taverley', 'catherby'],
+    ['catherby', 'taverley'],
 ];
 
 const walkKey = (from: Tile, to: Tile): string => `${from.level},${from.x},${from.z}>${to.level},${to.x},${to.z}`;
