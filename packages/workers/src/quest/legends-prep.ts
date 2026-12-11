@@ -892,8 +892,7 @@ async function acquireArdyDruidDrops(
     return bankCounts(q.s);
 }
 
-// The law-rune trip keeps every law rune from the router: live, the walk back from the dungeon cast Falador Teleport
-// (jump 3092,3243 -> 2965,3380) with the farmed rune and banked 1 of 2, then 0 of 2 on the next trip.
+// The law-rune trip reserves every law rune for the quest: the travel router may not cast a law-rune teleport with them.
 export const LAW_TRAVEL_RESERVE: ReadonlyMap<number, number> = new Map([[LEGENDS_ITEMS.law, 1_000_000]]);
 
 export async function acquireIceDungeonLaws(
