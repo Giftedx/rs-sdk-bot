@@ -58,6 +58,9 @@ export type RowSpec =
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536;
+// The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
+// Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
+export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
@@ -397,6 +400,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     watchtower: {
         steps: [
             // Toban takes 1 dragon bone. A blue dragon gives one when the bank holds none.
+            { text: WATCHTOWER_ARROW_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
             { text: WATCHTOWER_DRAGON_BONE_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
             { text: 'scripts/aio-quester.ts watchtower-prep CAP=4000', quest: 'Watch Tower' },
             { text: 'scripts/aio-quester.ts itwatchtower', quest: 'Watch Tower' },
