@@ -162,13 +162,14 @@ export function controlView(state:any,controlMeta:any,main=MAIN_ACCOUNT){
  return {...s,...(bots!==undefined?{bots}:{}),...(vault!==undefined?{vault}:{}),...(scoreboard!==undefined?{scoreboard}:{}),...(fleetSides!==undefined?{fleetSides}:{}),...(icons!==undefined?{icons}:{}),control,revealName:main,hosted:{at:Date.now(),kind:'control'}};
 }
 // The public page is open to anyone with its link, rival players included. It carries a whitelist, so a new state
-// field stays private until it is added here: what any player could learn in the game or on the public hiscores
-// (where each bot stands, its levels, quests, worn items and ranks, other players), plus each bot's pack and goal,
-// which the spectator view shows. Banks, coins and income, the plan and its strategy, scripts, jobs, pull requests of
-// the private repository and this PC's resources stay with the owner (control.json).
-const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','pos','live','hp','hpAt','combat','questPoints',
- 'skills','quests','questsDone','questsStarted','questsUnknown','questsAt','equipment','equipmentObserved','inventory','ranks','ranksAt','role','goal','currentGoal','goalSkill','goalLevel',
- 'goalNow','goalXp','xpPerTick','xpPerHour','xpLeft','eta','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','ground','roleInferred'] as const;
+// field stays private until it is added here: each bot's levels, quests, worn items and ranks, and other players.
+// A bot's position (pos, live, and the tiles of the floor items near it), its pack and its goal (the goal texts, the
+// goal skill and level, and the XP and time left to that level) stay with the owner, as do banks, coins and income,
+// the plan and its strategy, scripts, jobs, pull requests of the private repository and this PC's resources
+// (control.json).
+export const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','hp','hpAt','combat','questPoints',
+ 'skills','quests','questsDone','questsStarted','questsUnknown','questsAt','equipment','equipmentObserved','ranks','ranksAt','role',
+ 'xpPerTick','xpPerHour','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','roleInferred'] as const;
 // The state's own snapshotAt is the date of the fixed hiscores file that board tops fall back to (world.ts), not the
 // age of anything the page shows, so it stays out.
 const PUBLIC_KEYS=['now','questList','world','worldPlayers','boards','roster','rivals','contention','lookups','farms','icons','map','pageVersion','liveTopsAt','liveTops'] as const;
@@ -296,7 +297,6 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
   delete copy.reserved;
   if(Object.hasOwn(b,'hpAt')){const at=observedAt(copy.hpAt,s.now),accountAt=observedAt(copy.at,s.now);copy.hpAt=at!==null&&accountAt!==null&&at<=accountAt?at:null;}else delete copy.hpAt;
   if(Object.hasOwn(b,'questPoints'))copy.questPoints=publicQuestPoints(copy.questPoints,s.now);else delete copy.questPoints;
-  for(const k of ['goal','currentGoal'])if(k in copy)copy[k]=publicGoal(copy[k],itemName);
   if(copy.death)copy.death={at:copy.death.at,text:'died'};
   return copy;
  });
@@ -308,29 +308,17 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
  out.results=(s.results??[]).filter((r:any)=>!isMain(r?.name)&&!r?.practice).map((r:any)=>({at:r.at,name:r.name,ok:r.ok,text:publicGoal(r.goal,itemName)??''}));
  out.events=[];out.alerts=[];
  // Market prices are public; the fleet's income and its farmers are the owner's.
- // Item values only for what a public bot carries or wears: the bank's item list is the owner's.
+ // Item values only for what a public bot wears: packs and the bank's item list are the owner's.
  const carried=new Set<string>();
  const visiblePriceItems:(PriceIdentity|string)[]=[];
  const visibleExamineItems:(PriceIdentity|string)[]=[];
  for(let bi=0;bi<bots.length;bi++){
   const b=bots[bi];
-  if(Array.isArray(b.inventory))for(let ii=0;ii<b.inventory.length;ii++){
-   const it=b.inventory[ii];
-   if(it?.name)carried.add(it.name);
-   visiblePriceItems.push(it);
-   visibleExamineItems.push(it);
-  }
   if(Array.isArray(b.equipment))for(let ii=0;ii<b.equipment.length;ii++){
    const it=b.equipment[ii];
    if(it?.name)carried.add(it.name);
    visiblePriceItems.push(it);
    visibleExamineItems.push(it);
-  }
-  if(Array.isArray(b.ground))for(let gi=0;gi<b.ground.length;gi++){
-   const row=b.ground[gi];
-   if(Array.isArray(row)){
-    if(row.length===5&&row.every(Number.isSafeInteger)&&row[3]>=0&&row[4]>=1)visiblePriceItems.push({id:row[3]});
-   }else if(row&&typeof row==='object')visiblePriceItems.push(row);
   }
  }
  if(Array.isArray(s.economy?.supplies))for(let i=0;i<s.economy.supplies.length;i++)visiblePriceItems.push(s.economy.supplies[i]);
@@ -354,23 +342,35 @@ export function publicView(state:any,main=MAIN_ACCOUNT,expectedDrops:readonly (P
   const hideTop=isMain(b?.top?.name),hideBest=isMain(b?.best?.name);
   return hideTop||hideBest?{...b,top:hideTop?null:b.top??null,best:hideBest?null:b.best??null,gap:null}:b;
  });
- if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isMain(r?.[0]));
- if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:isMain(b?.ours?.name)?null:b?.ours??null,rows:(b.rows??[]).filter((r:any)=>!isMain(r?.name))}));
+ // Our accounts' positions stay with the owner in every list, not only in the bot rows: the world-feed roster, the
+ // board rows, the claimed spots and the lookups also place them. Fleet names: every bot row of the state (practice
+ // and empty rows too) and every account of the other sides.
+ const fleetNames=new Set<string>();
+ for(const b of s.bots??[])if(typeof b?.name==='string')fleetNames.add(b.name.toLowerCase());
+ if(Array.isArray(s.fleetSides?.sides))for(const side of s.fleetSides.sides)for(const a of side?.accounts??[])if(typeof a?.name==='string')fleetNames.add(a.name.toLowerCase());
+ const isFleet=(n:any)=>typeof n==='string'&&fleetNames.has(n.toLowerCase());
+ if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isMain(r?.[0])&&!isFleet(r?.[0]));
+ if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:isMain(b?.ours?.name)?null:b?.ours??null,
+  rows:(b.rows??[]).filter((r:any)=>!isMain(r?.name)).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));
  // A claim with no tile has no place on the public map or the World panel's spot list (the owner's view names it).
- if(Array.isArray(out.contention))out.contention=out.contention.filter((c:any)=>c&&c.x!==null&&c.z!==null).map((c:any)=>({...c,others:(c.others??[]).filter((n:any)=>!isMain(n)),ours:(c.ours??[]).filter((n:any)=>!isMain(n))}));
+ // The names of our accounts at a spot place them, so the public list keeps none (the page reads `ours` as a list).
+ if(Array.isArray(out.contention))out.contention=out.contention.filter((c:any)=>c&&c.x!==null&&c.z!==null).map((c:any)=>({...c,others:(c.others??[]).filter((n:any)=>!isMain(n)&&!isFleet(n)),ours:[]}));
  if(out.lookups&&typeof out.lookups==='object'){
   const cleanLookups:Record<string,unknown>={};
   const lookups=out.lookups as Record<string,any>;
   for(const k in lookups){
    if(!Object.hasOwn(lookups,k))continue;
    const v=lookups[k];
-   if(!isMain(k)&&!isMain(v?.name))cleanLookups[k]=v;
+   if(isMain(k)||isMain(v?.name))continue;
+   // lookupView adds `wild` (the Wilderness level of the tile) only when it is above 0, so the fleet row drops it.
+   if(isFleet(k)||isFleet(v?.name)){const {wild:_wild,...rest}=v??{};cleanLookups[k]={...rest,x:null,z:null,plane:null};}
+   else cleanLookups[k]=v;
   }
   out.lookups=cleanLookups;
  }
  if(Array.isArray(out.farms))out.farms=out.farms.map((g:any)=>({...g,names:(g.names??[]).filter((n:any)=>!isMain(n))}));
- // An icon entry names an item. The public keeps the icons of items it can see: packs, worn items and lookups.
- if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>[b.inventory,b.equipment]),out.lookups]);
+ // An icon entry names an item. The public keeps the icons of items it can see: worn items and lookups.
+ if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>b.equipment),out.lookups]);
  out.hosted={at:Date.now(),kind:'public'};
  const esc=(v:string)=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
  let secretRe=secretReCache.get(main);

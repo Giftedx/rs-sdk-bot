@@ -223,7 +223,7 @@ test('optional slots survive canonical fleet rows, remote dashboard observations
         const retained = snapshot([], 'cloud', owners, 3_000, [canonical]).accounts[0];
         const remote = remoteBots([{ ...file, accounts: [canonical] }], new Set(), new Map(), new Map(), 2_000);
         const published = publicView({ now: 2_000, bots: remote });
-        expect(canonical.inventory).toEqual(inventory);expect(retained.inventory).toEqual(inventory);expect(remote[0].inventory).toEqual(inventory);expect(published.bots[0].inventory).toEqual(inventory);
+        expect(canonical.inventory).toEqual(inventory);expect(retained.inventory).toEqual(inventory);expect(remote[0].inventory).toEqual(inventory);expect(Object.hasOwn(published.bots[0], 'inventory')).toBe(false);
     }
 });
 
