@@ -632,8 +632,8 @@ export async function runWool(
         }
     };
     // The stile on the north fence of Fred's pen (loc 993, knowledge/shortcuts.json). A ground walk to the pen
-    // from the north takes the gate on the south-east corner instead (seed 8: 20 ticks from 3202,3281 to the first
-    // sheep). The stile takes the bot in at 3197,3275.
+    // from the north takes the longer path through the gate on the south-east corner instead. The stile takes the
+    // bot in at 3197,3275.
     const enterPenOverStile = async () => {
         const p = s.sdk.getState()?.player;
         if (!p || p.level !== 0 || p.worldZ < 3277 || p.worldX < 3150 || p.worldX > 3215) return;
