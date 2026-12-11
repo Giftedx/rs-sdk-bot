@@ -9,6 +9,7 @@ import { ferryWalk } from '../logistics/walk';
 import { depositItemsBatchFast, hasDirectChannel, reserveUserEvents, withdrawItemsBatchFast } from './burst';
 import { xpForLevel } from './catalog';
 import { walkCloseBank } from './magic';
+import { combatDescend } from '../combat/melee-gather';
 
 const BONE = 526;
 const PRAYER = 14;
@@ -75,6 +76,14 @@ type Approach = (s: Session, points: PathPoint[], cap: number, stop: () => boole
 
 const approach: Approach = async (s, points, cap, stop) => {
     const last = points.at(-1)!;
+    // An upstairs start walks down first by the stair walk the combat travel uses (the router alone stalls at the
+    // Camelot Castle chapel door, 2750,3495).
+    try {
+        await combatDescend(s, stop);
+    } catch (e) {
+        console.log(`PRAYER_DESCEND_FAILED ${(e as Error).message}`);
+        return false;
+    }
     const p = s.sdk.getState()?.player;
     if (
         points.length === 1
