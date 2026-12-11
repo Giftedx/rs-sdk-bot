@@ -410,7 +410,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
     'curse-kit': {
-        steps: [{ text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 NO_BUY_TICKS=40 -- shop-buy zaff 1500' }],
+        steps: [{ text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' }],
         items: ['Staff of earth'], evidence: 'extra:zaff-staff-earth',
     },
     'body-talisman': {
