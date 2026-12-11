@@ -2,7 +2,9 @@
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { clearShopItemDrained, isShopItemDrained } from '../../../core/src/shop-memory';
+import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+
+const LEGENDS_LAW_WAIT_KEY = 'legends-law-offline-wait';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
@@ -748,17 +750,33 @@ const SNAPE_SPAWNS = [
     { x: 2917, z: 3274 },
 ] as const;
 
-async function acquireArdyDruidDrops(
-    q: QuestPrepHandle,
-    bank0: Readonly<Record<number, number>>,
-    dropIds: readonly number[],
-    wantCount: number,
-    label: string,
-    deadlineTicks = 1800,
-): Promise<Readonly<Record<number, number>>> {
-    if (wantCount <= 0) return bank0;
-    const dropSet = new Set(dropIds);
-    const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
+export interface CampBox { x0: number; x1: number; z0: number; z1: number }
+export function inCampBox(b: CampBox, p: { x: number; z: number }): boolean {
+    return p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1;
+}
+
+export interface DropCamp { label: string; npc: RegExp; npcBox: CampBox; lootBox: CampBox; home: { x: number; z: number } }
+
+const ardyDruidCamp = (label: string): DropCamp => ({
+    label: `${label} druid`,
+    npc: /^chaos druid$/i,
+    npcBox: { x0: 2560, x1: 2564, z0: 3354, z1: 3359 },
+    lootBox: { x0: 2559, x1: 2565, z0: 3353, z1: 3360 },
+    home: { x: 2562, z: 3356 },
+});
+
+// Asgarnian Ice Dungeon: 11 ice warrior spawns (2 Law runes on 7 of 128 kills, drop tables/ice_warrior.rs2) and 3 ice
+// giants (3 Law runes on 3 of 128, ice_giant.rs2). Chaos druids give 2 Law runes on 1 of 128 (druid.rs2).
+export const ICE_DUNGEON_CAMP: DropCamp = {
+    label: 'ice dungeon law',
+    npc: /^ice (warrior|giant)$/i,
+    npcBox: { x0: 3040, x1: 3068, z0: 9560, z1: 9595 },
+    lootBox: { x0: 3040, x1: 3068, z0: 9560, z1: 9595 },
+    home: { x: 3053, z: 9576 },
+};
+
+// Up to 4 food and the best combat gear for a drop camp; the lockpick comes along for the Yanille trip.
+async function campKit(q: QuestPrepHandle, bank0: Readonly<Record<number, number>>): Promise<void> {
     const foodWithdraw: Array<{ id: number; amount: number }> = [];
     let remFood = 4;
     for (const fid of LEGENDS_FOOD_PRIORITY) {
@@ -776,32 +794,30 @@ async function acquireArdyDruidDrops(
         ...(needLockpick ? [{ id: LEGENDS_ITEMS.lockpick, amount: 1 }] : []),
     ]);
     await equipBestCombatGear(q, bank0);
-    await q.travel('to ardy druid tower', { x: 2566, z: 3356, tol: 1 });
-    for (let i = 0; i < 20 && x(q) > 2564; i++) {
-        await q.guard('enter ardy druid tower');
-        const door = q.findLoc((l: any) => (l.id === 2554 || /door/i.test(l.name ?? '')) && l.x === 2565 && l.z === 3356);
-        if (door) {
-            await q.opLoc(door, q.opIndex(door, /pick/i) || 2);
-            await q.waitUntil(() => x(q) <= 2564, 8);
-        } else {
-            await q.s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
-            await q.waitUntil(() => x(q) <= 2564, 6);
-        }
-    }
-    if (x(q) > 2564) await q.fail(`failed entering Ardy chaos druid tower for ${label}`);
+}
 
+// Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes.
+async function farmCampDrops(
+    q: QuestPrepHandle,
+    camp: DropCamp,
+    dropIds: readonly number[],
+    wantCount: number,
+    deadlineTicks: number,
+): Promise<void> {
+    const dropSet = new Set(dropIds);
+    const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
     const deadline = q.s.tick() + deadlineTicks;
     const failedLootUntil = new Map<string, number>();
     const unreachable = new Map<number, number>();
     while (heldDrops() < wantCount && q.s.tick() < deadline) {
-        await q.guard(`${label} druid`);
+        await q.guard(`${camp.label} camp`);
         if (q.dialogOpen()) await shutDialog(q);
         const before = heldDrops();
         const curTick = q.s.tick();
         const drop = (q.st()?.groundItems ?? [])
             .filter((g: any) =>
                 dropSet.has(g.id)
-                && g.x >= 2559 && g.x <= 2565 && g.z >= 3353 && g.z <= 3360
+                && inCampBox(camp.lootBox, g)
                 && canSessionLootGroundItem(q.s, g)
                 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
             )
@@ -812,7 +828,7 @@ async function acquireArdyDruidDrops(
                 if (fid !== undefined) {
                     const slot = q.slot(fid);
                     if (slot !== undefined) {
-                        await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: `eat for ${label} space` });
+                        await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: `eat for ${camp.label} space` });
                         await q.waitTicks(2);
                     }
                 }
@@ -829,22 +845,64 @@ async function acquireArdyDruidDrops(
             continue;
         }
         const druid = (q.st()?.nearbyNpcs ?? [])
-            .filter((n: any) => /^chaos druid$/i.test(n.name ?? '') && !n.inCombat && n.reachable !== false && (unreachable.get(n.index) ?? 0) <= now && n.x >= 2560 && n.x <= 2564 && n.z >= 3354 && n.z <= 3359)
+            .filter((n: any) => camp.npc.test(n.name ?? '') && !n.inCombat && n.reachable !== false && (unreachable.get(n.index) ?? 0) <= now && inCampBox(camp.npcBox, n))
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (druid) {
             const r: any = await q.attackNpc(druid);
             if (r && r.success === false) unreachable.set(druid.index, now + 15);
             await q.waitTicks(2);
         } else {
-            if (!q.near(2562, 3356, 2)) await q.s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+            if (!q.near(camp.home.x, camp.home.z, 2)) await q.s.direct({ type: 'walkTo', x: camp.home.x, z: camp.home.z, running: true, reason: 'SDK' });
             await q.waitTicks(2);
         }
     }
 
+}
+
+async function acquireArdyDruidDrops(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    dropIds: readonly number[],
+    wantCount: number,
+    label: string,
+    deadlineTicks = 1800,
+): Promise<Readonly<Record<number, number>>> {
+    if (wantCount <= 0) return bank0;
+    await campKit(q, bank0);
+    await q.travel('to ardy druid tower', { x: 2566, z: 3356, tol: 1 });
+    for (let i = 0; i < 20 && x(q) > 2564; i++) {
+        await q.guard('enter ardy druid tower');
+        const door = q.findLoc((l: any) => (l.id === 2554 || /door/i.test(l.name ?? '')) && l.x === 2565 && l.z === 3356);
+        if (door) {
+            await q.opLoc(door, q.opIndex(door, /pick/i) || 2);
+            await q.waitUntil(() => x(q) <= 2564, 8);
+        } else {
+            await q.s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+            await q.waitUntil(() => x(q) <= 2564, 6);
+        }
+    }
+    if (x(q) > 2564) await q.fail(`failed entering Ardy chaos druid tower for ${label}`);
+
+    await farmCampDrops(q, ardyDruidCamp(label), dropIds, wantCount, deadlineTicks);
     if (x(q) <= 2564) await exitArdyDruidTower(q);
 
     await unequipAll(q);
     await openBankChecked(q, `post druid ${label} bank`, { x: 2616, z: 3333 });
+    await depositAllExcept(q, new Set());
+    return bankCounts(q.s);
+}
+
+export async function acquireIceDungeonLaws(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    needLaws: number,
+): Promise<Readonly<Record<number, number>>> {
+    if (needLaws <= 0) return bank0;
+    await campKit(q, bank0);
+    await q.travel('to asgarnian ice dungeon warriors', { x: ICE_DUNGEON_CAMP.home.x, z: ICE_DUNGEON_CAMP.home.z, tol: 3 });
+    await farmCampDrops(q, ICE_DUNGEON_CAMP, [LEGENDS_ITEMS.law], needLaws, 1500);
+    await unequipAll(q);
+    await openBankChecked(q, 'post ice dungeon law bank', FALADOR_WEST_BANK);
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);
 }
@@ -881,14 +939,6 @@ async function acquireArdyDruidRanarrs(
 // share the tower (live: a 199-tick stall with no XP in the Ardougne druid tower).
 export function magicGuildLawWait(short: number, guildDrained: boolean): number {
     return guildDrained && short > 0 ? 300 * short : 0;
-}
-
-export async function acquireArdyDruidLaws(
-    q: QuestPrepHandle,
-    bank0: Readonly<Record<number, number>>,
-    needLaws: number,
-): Promise<Readonly<Record<number, number>>> {
-    return acquireArdyDruidDrops(q, bank0, [LEGENDS_ITEMS.law], needLaws, 'law');
 }
 
 export async function ensurePrayerPots(
@@ -1136,13 +1186,17 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
         }
     }
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
-        const lawWait = magicGuildLawWait(2 - (bank[LEGENDS_ITEMS.law] ?? 0), isShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law));
+        // One logged-out wait for a restock; bots on a busy world buy each restocked rune, so a second empty shelf goes
+        // to the ice dungeon camp (the wait mark outlives the 600-tick wait and its rerun).
+        const waitedBefore = isShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law, Date.now(), 30 * 60_000);
+        const lawWait = magicGuildLawWait(2 - (bank[LEGENDS_ITEMS.law] ?? 0), isShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law) && !waitedBefore);
         if (lawWait > 0) {
+            markShopItemDrained(LEGENDS_LAW_WAIT_KEY, LEGENDS_ITEMS.law);
             // The rerun after the wait must visit the Magic Guild again, so the drained mark goes now.
             clearShopItemDrained(/magic store owner/i, LEGENDS_ITEMS.law);
             await q.fail(`legends-prep Magic Guild Law runes drained, short ${2 - (bank[LEGENDS_ITEMS.law] ?? 0)} (${waitOfflineText(lawWait)})`);
         }
-        bank = await acquireArdyDruidLaws(q, bank, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
+        bank = await acquireIceDungeonLaws(q, bank, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
         if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
             await q.fail(`legends-prep short on Law runes: bank=${bank[LEGENDS_ITEMS.law] ?? 0} < 2`);
         }

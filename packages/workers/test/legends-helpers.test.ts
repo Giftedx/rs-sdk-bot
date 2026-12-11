@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { behindYanilleWeb, ensurePrayerPots, inArdyDruidTower, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, ICE_DUNGEON_CAMP, inArdyDruidTower, inCampBox, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -431,5 +431,16 @@ describe('inArdyDruidTower', () => {
         expect(inArdyDruidTower({ worldX: 2565, worldZ: 3356, level: 0 })).toBe(false);
         expect(inArdyDruidTower({ worldX: 2566, worldZ: 3356, level: 0 })).toBe(false);
         expect(inArdyDruidTower({ worldX: 2562, worldZ: 3356, level: 1 })).toBe(false);
+    });
+});
+
+describe('ICE_DUNGEON_CAMP', () => {
+    test('covers the ice warrior and ice giant spawns south of Port Sarim', () => {
+        for (const s of [[3044, 9581], [3062, 9576], [3057, 9566], [3054, 9564], [3065, 9571], [3049, 9590]]) {
+            expect(inCampBox(ICE_DUNGEON_CAMP.npcBox, { x: s[0]!, z: s[1]! })).toBe(true);
+        }
+        expect(ICE_DUNGEON_CAMP.npc.test('Ice warrior')).toBe(true);
+        expect(ICE_DUNGEON_CAMP.npc.test('Ice giant')).toBe(true);
+        expect(ICE_DUNGEON_CAMP.npc.test('Ice spider')).toBe(false);
     });
 });
