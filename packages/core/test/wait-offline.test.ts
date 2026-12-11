@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
 import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, offlineRespawnAsk, parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
@@ -41,4 +41,15 @@ test('offlineRespawnAsk emits wait_offline only when incomplete and wait exceeds
     expect(offlineRespawnAsk({ waitTicks: 20, rerunCostTicks: 25, targetMet: false })).toBeNull();
     expect(offlineRespawnAsk({ waitTicks: 8, targetMet: false })).toBeNull();
     expect(offlineRespawnAsk({ waitTicks: 99999, targetMet: false })).toBe(`wait_offline=${OFFLINE_WAIT_MAX_TICKS}`);
+});
+
+describe('parseWaitOffline in brackets', () => {
+    test('reads the token when a worker wraps it in brackets', () => {
+        expect(parseWaitOffline('RESULT fail legends-prep Magic Guild Law runes drained, short 2 (wait_offline=600)')).toBe(600);
+        expect(parseWaitOffline('RESULT fail x [wait_offline=300] y')).toBe(300);
+    });
+    test('still refuses the token glued to other text', () => {
+        expect(parseWaitOffline('RESULT fail xwait_offline=300')).toBeNull();
+        expect(parseWaitOffline('RESULT fail wait_offline=300x')).toBeNull();
+    });
 });

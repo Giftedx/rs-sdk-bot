@@ -14,7 +14,8 @@ export const waitOfflineText = (ticks: number): string => `wait_offline=${Math.r
 
 /** The logged-out wait a RESULT line asks for, in ticks, or null for none. */
 export function parseWaitOffline(result: string): number | null {
-    const m = result.match(/(?:^|\s)wait_offline=(\d+)(?:\s|$)/);
+    // Workers also write the token in brackets, as in "shelf drained (wait_offline=300)".
+    const m = result.match(/(?:^|[\s(\[])wait_offline=(\d+)(?=$|[\s)\],;.])/);
     if (!m) return null;
     const ticks = Number(m[1]);
     return ticks > 0 ? Math.min(ticks, OFFLINE_WAIT_MAX_TICKS) : null;
