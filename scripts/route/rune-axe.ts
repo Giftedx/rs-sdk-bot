@@ -36,11 +36,14 @@ export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 export const RUNE_AXE_ORES_SLOTS = 9;
 export const RUNITE_NO_ROCK_WAIT_TICKS = 30;
 export const RUNITE_OFFLINE_WAIT_TICKS = 500;
+// The rerun logs in beside the rock with the mined coal still held, so it repeats only the short walk to the rock,
+// not the ticks this run spent.
+export const RUNITE_RERUN_COST_TICKS = 15;
 
-export function runiteDepletedError(waitedTicks: number, elapsedTicks: number): string {
+export function runiteDepletedError(waitedTicks: number): string {
     const ask = offlineRespawnAsk({
         waitTicks: RUNITE_OFFLINE_WAIT_TICKS,
-        rerunCostTicks: Math.max(15, elapsedTicks),
+        rerunCostTicks: RUNITE_RERUN_COST_TICKS,
         targetMet: false,
     });
     return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask}` : ''}`;
@@ -275,7 +278,7 @@ export async function makeRuneAxe(
             const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
             if (!rock) {
                 if (emptyTicks >= maxNoRockWait) {
-                    throw Error(runiteDepletedError(emptyTicks, s.tick() - start));
+                    throw Error(runiteDepletedError(emptyTicks));
                 }
                 const tBefore = s.tick();
                 await waitTicks(s, 1);
@@ -296,7 +299,7 @@ export async function makeRuneAxe(
             if (m.reason === 'rock-gone') { unreachable = undefined; continue; }
             if (m.reason !== 'mined' && m.reason !== 'timeout') throw Error(`runite: ${m.reason}`);
         }
-        if (held(RUNITE_ORE) < 1) throw Error(runiteDepletedError(emptyTicks, s.tick() - start));
+        if (held(RUNITE_ORE) < 1) throw Error(runiteDepletedError(emptyTicks));
         leg('mineRunite');
     }
     if (held(RUNE_BAR) < 1) {

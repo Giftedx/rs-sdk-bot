@@ -41,6 +41,17 @@ export function selectUncontestedTbwtNpc<T extends { index: number; distance?: n
         .sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999))[0];
 }
 
+/**
+ * The Holy Lake karambwanji the pack must hold after the jogre bones are pasted, and how many of them it has no slot
+ * for. With no empty vessel the pack keeps the 20 that Lubufu takes; the one for the paste is caught on top of them.
+ * With the vessel only the paste needs one.
+ */
+export function trioLakeKji(o: { hasVessel: boolean; pasted: boolean; kji: number; invLength: number }): { need: number; noRoom: number } {
+    const need = o.hasVessel ? (o.pasted ? 0 : 1) : 20;
+    const noRoom = o.pasted ? Math.max(0, need - o.kji - (28 - o.invLength)) : 0;
+    return { need, noRoom };
+}
+
 const ITEM = {
     rawK: 3142, poorK: 3146, burntK: 3148, pPaste: 3153, pestle: 233, spear: 1239, kpSpear: 3171, agility: 3032, net: 303,
     jogre: 3125, burntJogre: 3127, jogrePaste: 3128, marinade: 3130, kji: 3150, kjiPaste: 3155, shrimp: 317,
@@ -691,12 +702,15 @@ try {
     }
     {
         const pasted = () => q.has(ITEM.jogrePaste);
-        const needKji = pasted() ? 0 : q.has(ITEM.vessel) ? 1 : 21;
+        const lake = () => trioLakeKji({ hasVessel: q.has(ITEM.vessel), pasted: pasted(), kji: q.cnt(ITEM.kji), invLength: q.inv().length });
+        const needKji = lake().need;
         let lastSend = -100, lastCount = 0, lastGain = q.T();
-        while (q.cnt(ITEM.kji) + (pasted() ? 0 : 0) < needKji || !pasted()) {
+        while (q.cnt(ITEM.kji) < needKji || !pasted()) {
             await q.guard('karambwanji');
             if (q.T() > 6500) await q.fail(`karambwanji ${q.cnt(ITEM.kji)}`);
             if (q.has(ITEM.shrimp)) await dropIds('shrimp', [ITEM.shrimp]);
+            const noRoom = lake().noRoom;
+            if (noRoom > 0) await q.fail(`karambwanji: no slot for ${noRoom} of ${needKji}`);
             if (q.has(ITEM.kji) && !pasted()) {
                 if (!q.has(ITEM.kjiPaste)) await q.step('kji paste', () => q.useOnItem(ITEM.kji, ITEM.pestle), () => q.has(ITEM.kjiPaste), 6, 3);
                 await q.step('paste on bones', () => q.useOnItem(ITEM.kjiPaste, ITEM.burntJogre), () => q.has(ITEM.jogrePaste), 6, 3);

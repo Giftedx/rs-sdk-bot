@@ -25,8 +25,8 @@ test('runeAxeKitMissing skips bank trip only when pickaxe, hammer, and 9 ore slo
     expect(hasBar).toEqual({ needPick: false, needHammer: false, needBank: false });
 });
 
-test('runiteDepletedError emits bounded wait_offline=500 for plan-row-live', () => {
-    const msg = runiteDepletedError(30, 120);
+test('runiteDepletedError emits wait_offline=500 however long the run took: held coal carries into the rerun', () => {
+    const msg = runiteDepletedError(30);
     expect(msg).toContain('runite: depleted after 30t');
     expect(parseWaitOffline(msg)).toBe(500);
 });

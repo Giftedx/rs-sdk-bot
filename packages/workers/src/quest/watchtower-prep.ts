@@ -93,6 +93,12 @@ export function missingWatchtowerSupplies(owned: Readonly<Record<number, number>
     };
 }
 
+/** Whether the bank alone completes the pack: the fast path fetches no item and buys no pestle. */
+export function watchtowerFastLocalOnly(miss: WatchtowerMissingSupplies): boolean {
+    return !miss.needVialWater && !miss.needGroundBatBones && !miss.needGoldBar && !miss.needGuam && !miss.needCandle
+        && !miss.needDeathRune && !(miss.hasBatBones && miss.needPestle);
+}
+
 /** Builds the bank withdrawal batch for Watch Tower starting at 2549,3120. */
 export function watchtowerPackRequest(bank: Readonly<Record<number, number>>): Array<{ id: number; amount: number }> {
     const out: Array<{ id: number; amount: number }> = [];
@@ -196,8 +202,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         .filter((id): id is number => id !== undefined);
     if ((bank[WATCHTOWER_PREP_ITEMS.antiDragonShield] ?? 0) > 0) gearIds.push(WATCHTOWER_PREP_ITEMS.antiDragonShield);
 
-    const fastLocalOnly = !miss.needVialWater && !miss.needGroundBatBones && !miss.needGoldBar && !miss.needGuam && !miss.needCandle;
-    if (fastLocalOnly) {
+    if (watchtowerFastLocalOnly(miss)) {
         const localReqs: Array<{ id: number; amount: number }> = [];
         for (const gid of gearIds) localReqs.push({ id: gid, amount: 1 });
         if (miss.hasGrimyGuam) localReqs.push({ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 });
