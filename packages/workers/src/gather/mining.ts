@@ -4016,9 +4016,14 @@ export interface BankedRotationMiningOptions {
     coinReserve?: number;
     /** Moves the full pack to the site bank in place of the walk (Superheat on the walk). The loop then opens the bank. */
     toBank?: (bank: { x: number; z: number; level: number }) => Promise<void>;
-    /** The item each trip banks and targetOres counts, when toBank turns the ore into it (an iron bar). Default: the ore. */
+    /** The item each trip banks and targetOres counts, when toBank turns the ore into it (an iron bar). Default: the ore.
+     * Items of this id held at the start were made before this loop: the first deposit banks them but does not count them. */
     bankedId?: number;
 }
+
+/** The count the first deposit adds to the banked total. A bankedId item held at the start (an iron bar from an
+ * interrupted trip) was made before the loop, so it is banked but not counted. */
+export const initialBankedCount = (heldAtStart: number, bankedId?: number): number => (bankedId === undefined ? heldAtStart : 0);
 
 /** One trip of the banked mining loop in ticks: walk to the rocks, mine, then carry to the bank and deposit. */
 export interface MineTripLeg {
@@ -4131,7 +4136,8 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     }
     await equipUsablePickaxeInPack(s);
     await openSiteBank();
-    let banked = await depositMined(true);
+    const heldAtStart = await depositMined(true);
+    let banked = initialBankedCount(heldAtStart, opts.bankedId);
     const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     // Ensure best usable pickaxe is held or worn.
     const miningLv = s.sdk.getSkill('Mining')?.baseLevel ?? 1;

@@ -2924,3 +2924,10 @@ test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and 
     expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
     expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
+
+test('banked rotation mining does not count a bankedId item held at the start as new output', async () => {
+    const { initialBankedCount } = await import('../src/gather/mining');
+    expect(initialBankedCount(5)).toBe(5);
+    expect(initialBankedCount(5, 2351)).toBe(0);
+    expect(initialBankedCount(0, 2351)).toBe(0);
+});
