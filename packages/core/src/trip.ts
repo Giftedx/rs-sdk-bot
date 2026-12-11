@@ -16,6 +16,7 @@ const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const BANK_STOP_COST = 10; // estimate in ticks: open the bank, withdraw, close
 export const TRIP_COINS = 1000;   // the most coins a plan counts on taking for fares
 const DIRECT_GOOD_ENOUGH = 60;    // a direct route this cheap is not compared with bank stops when bank coins/items exist
+const TIE_EPSILON = 1e-6;         // route caps are exclusive (search.ts maxCost): a cap this far above a cost keeps that cost
 // The fare float: coins a bank stop leaves in the pack for the fares of later walks. Workers bank the whole pack, and
 // an account that stands on the Lumbridge side with no coins walks round the Al Kharid toll fence (307 ticks against
 // 125 through the gate): no bank on that side gives it the 10 coins. An account whose bank holds FARE_FLOAT_AFFORD
@@ -118,14 +119,13 @@ export type PlanFailureReason = 'no_route' | 'budget';
 export type PlanTripOutcome = { plan: TripPlan; reason?: undefined } | { plan: null; reason: PlanFailureReason };
 
 export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, bankTiles: Tile[] = knownBanks(), nearest = 3, routeOpts?: RouteOptions): PlanTripOutcome {
-    const direct = world.route(from, to, acct, routeOpts);
-    let best: TripPlan | null = direct.ok ? { cost: direct.cost, legs: direct.legs } : null;
-    let budgetHit = !direct.ok && direct.reason === 'budget';
     const held = acct.coins ?? 0, take = Math.min(stock?.coins ?? 0, Math.max(0, TRIP_COINS - held));
     const banked = Object.entries(stock?.items ?? {}).filter(([, n]) => n > 0);
-    if ((take <= 0 && !banked.length) || (best && best.cost <= DIRECT_GOOD_ENOUGH)) {
-        return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
-    }
+    const directOnly = (): PlanTripOutcome => {
+        const d = world.route(from, to, acct, routeOpts);
+        return d.ok ? { plan: { cost: d.cost, legs: d.legs } } : { plan: null, reason: d.reason === 'budget' ? 'budget' : 'no_route' };
+    };
+    if (take <= 0 && !banked.length) return directOnly();
     const counts = { ...acct.counts };
     for (const [i, n] of banked) counts[i] = (counts[i] ?? 0) + Math.min(n, BANK_ITEM_CAP);
     const richer: Account = {
@@ -140,9 +140,13 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     // from Varrock West to Port Sarim; the 3 banks made the plan 40 s against 11 s direct, with the same cost).
     // This holds when the direct search found no route as well: the banks cannot open one, so the bank searches would
     // only run until the route budget ends (819 WALK_NO_ROUTE lines, each after up to 45 s).
-    if (take <= 0 && world.routeGain && !world.routeGain(acct, richer)) {
-        return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
-    }
+    if (take <= 0 && world.routeGain && !world.routeGain(acct, richer)) return directOnly();
+    // A direct route this cheap is not compared with bank stops. The search capped just above DIRECT_GOOD_ENOUGH finds
+    // it when it exists, and it ends early when it does not.
+    const cheap = world.route(from, to, acct, { ...routeOpts, maxCost: DIRECT_GOOD_ENOUGH + TIE_EPSILON });
+    if (cheap.ok && cheap.cost <= DIRECT_GOOD_ENOUGH) return { plan: { cost: cheap.cost, legs: cheap.legs } };
+    let best: TripPlan | null = null;
+    let budgetHit = !cheap.ok && cheap.reason === 'budget';
     // Underground coordinates sit at z >= 6400 (surface z + 6400): project to surface z when ranking surface banks so
     // dungeon starts compare nearby local banks instead of northernmost Wilderness/Zanaris banks.
     const bankDist = (b: Tile) => {
@@ -152,12 +156,13 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     const freeSlots = Math.max(0, 28 - (acct.packSlots ?? acct.items.length));
     const lb = world.lowerBounds?.(from, to, acct, richer);
     const sameLevelBanks = bankTiles.filter(b => b.level === from.level);
+    // The banks are ranked before any full search, with no cap. A bank whose bound exceeds a later best sorts after every
+    // bank under it, and the loop skips it on the same bound, so the banks searched are those of a ranking under the cap.
     const candidates = lb
         ? sameLevelBanks
             .map(b => {
-                const cap = best ? best.cost - BANK_STOP_COST : undefined;
-                const lbFrom = lb.fromStart(b, cap);
-                const lbTo = Number.isFinite(lbFrom) ? lb.toGoal(b, cap !== undefined ? cap - lbFrom : undefined) : Infinity;
+                const lbFrom = lb.fromStart(b);
+                const lbTo = Number.isFinite(lbFrom) ? lb.toGoal(b) : Infinity;
                 return { b, lbFrom, lbTo, total: lbFrom + lbTo };
             })
             .filter(x => Number.isFinite(x.total))
@@ -167,43 +172,61 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         : [...sameLevelBanks].sort((a, b) => bankDist(a) - bankDist(b)).slice(0, 8);
     const initial = Math.min(candidates.length, Math.max(0, Math.floor(nearest)));
     let bankRouteFound = false;
-    for (let index = 0; index < candidates.length; index++) {
-        if (index === initial && bankRouteFound) break;
-        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) { budgetHit = true; break; }
-        const bank = candidates[index]!;
-        const thereBound = best ? best.cost - BANK_STOP_COST : undefined;
-        if (thereBound !== undefined && thereBound <= 0) break;
+    let foundCost: number | undefined; // the cost of the last bank route found, before the free-slot check
+    // A bank stop with a route item from the bank often costs far less than the direct route: the direct search with no
+    // cap then measures a long walk around every teleport it lacks (17 s for 2618,3332 to 3092,3496, cost 586, against a
+    // bank route of cost 211). The first-ranked bank is searched first, and its cost caps the direct search. The direct
+    // route still wins a tie, as before: the cap sits just above the bank route's cost.
+    const bankStop = (bank: Tile, cap: number | undefined): TripPlan | null | 'budget' => {
+        const thereBound = cap !== undefined ? cap - BANK_STOP_COST : undefined;
+        if (thereBound !== undefined && thereBound <= 0) return null;
         if (lb) {
             const lbFrom = lb.fromStart(bank, thereBound);
-            if (!Number.isFinite(lbFrom) || (thereBound !== undefined && lbFrom >= thereBound)) continue;
+            if (!Number.isFinite(lbFrom) || (thereBound !== undefined && lbFrom >= thereBound)) return null;
             const onCap = thereBound !== undefined ? thereBound - lbFrom : undefined;
             const lbTo = lb.toGoal(bank, onCap);
-            if (!Number.isFinite(lbTo) || (onCap !== undefined && lbTo >= onCap)) continue;
+            if (!Number.isFinite(lbTo) || (onCap !== undefined && lbTo >= onCap)) return null;
         }
         const there = world.route(from, bank, acct, thereBound !== undefined ? { ...routeOpts, maxCost: thereBound } : routeOpts);
-        if (!there.ok) {
-            if (there.reason === 'budget') budgetHit = true;
-            continue;
-        }
-        if (best && there.cost + BANK_STOP_COST >= best.cost) continue;
-        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) { budgetHit = true; break; }
-        const onBound = best ? best.cost - BANK_STOP_COST - there.cost : undefined;
+        if (!there.ok) return there.reason === 'budget' ? 'budget' : null;
+        if (cap !== undefined && there.cost + BANK_STOP_COST >= cap) return null;
+        if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) return 'budget';
+        const onBound = cap !== undefined ? cap - BANK_STOP_COST - there.cost : undefined;
         const on = world.route(bank, to, richer, onBound !== undefined ? { ...routeOpts, maxCost: onBound } : routeOpts);
-        if (!on.ok) {
-            if (on.reason === 'budget') budgetHit = true;
-            continue;
-        }
+        if (!on.ok) return on.reason === 'budget' ? 'budget' : null;
+        foundCost = there.cost + BANK_STOP_COST + on.cost;
         bankRouteFound = true;
-        const cost = there.cost + BANK_STOP_COST + on.cost;
-        if (!best || cost < best.cost) {
-            const want = itemsFor(on.legs, counts, acct.worn, acct.items), items: Record<string, number> = {};
-            for (const [i, n] of Object.entries(want)) { const short = n - (acct.counts?.[i] ?? 0); if (short > 0) items[i] = short; }
-            // Fares for the legs after the bank, twice over for the way back, within what the bank holds.
-            const fares = on.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.coins : 0), 0);
-            const bankCoins = Math.min(take, fares > 0 ? fareFloatTake(held, stock?.coins ?? 0, fares) : 0);
-            if (bankStopSlotsNeeded(acct, bankCoins, items) > freeSlots) continue;
-            best = { cost, legs: there.legs, bank: { at: bank, coins: bankCoins, items, then: on.legs } };
-        }
+        const want = itemsFor(on.legs, counts, acct.worn, acct.items), items: Record<string, number> = {};
+        for (const [i, n] of Object.entries(want)) { const short = n - (acct.counts?.[i] ?? 0); if (short > 0) items[i] = short; }
+        // Fares for the legs after the bank, twice over for the way back, within what the bank holds.
+        const fares = on.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.coins : 0), 0);
+        const bankCoins = Math.min(take, fares > 0 ? fareFloatTake(held, stock?.coins ?? 0, fares) : 0);
+        if (bankStopSlotsNeeded(acct, bankCoins, items) > freeSlots) return null;
+        return { cost: there.cost + BANK_STOP_COST + on.cost, legs: there.legs, bank: { at: bank, coins: bankCoins, items, then: on.legs } };
+    };
+    const deadlinePassed = () => routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline;
+    // The first bank is searched once: with no cap, a bank with no route or too few free slots has none under any cap.
+    const probed = candidates.length > 0 && !deadlinePassed();
+    const first = probed ? bankStop(candidates[0]!, undefined) : null;
+    const firstFound = foundCost;
+    if (first === 'budget') budgetHit = true;
+    const probe = first && first !== 'budget' ? first : null;
+    if (!deadlinePassed()) {
+        const direct = world.route(from, to, acct, probe ? { ...routeOpts, maxCost: probe.cost + TIE_EPSILON } : routeOpts);
+        if (direct.ok) best = { cost: direct.cost, legs: direct.legs };
+        else if (direct.reason === 'budget') budgetHit = true;
+    } else budgetHit = true;
+    if (probe && (!best || probe.cost < best.cost)) best = probe;
+    // A found bank route ends the search at the initial group only when it beats the direct route, as when the first
+    // bank was searched under the direct route's cap.
+    if (firstFound !== undefined && best && !best.bank && firstFound >= best.cost) bankRouteFound = false;
+    for (let index = probed && first !== 'budget' ? 1 : 0; index < candidates.length; index++) {
+        if (index === initial && bankRouteFound) break;
+        if (deadlinePassed()) { budgetHit = true; break; }
+        const r = bankStop(candidates[index]!, best?.cost);
+        if (r === 'budget') budgetHit = true;
+        else if (r && (!best || r.cost < best.cost)) best = r;
+        if (best && best.cost - BANK_STOP_COST <= 0) break;
     }
     return best ? { plan: best } : { plan: null, reason: budgetHit ? 'budget' : 'no_route' };
 }
