@@ -187,6 +187,7 @@ export function fetchRun(run: string, opts: { route?: string; refresh?: boolean;
   }
   const base = join(opts.runsDir ?? RUNS_DIR, run);
   const slug = repo();
+  const runStatus = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}`])) as { status?: string }).status;
   const artifacts = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${run}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] }).artifacts;
   const matched: { name: string; meta: NonNullable<ReturnType<typeof parseArtifactName>> }[] = [];
   for (const a of artifacts) {
@@ -205,11 +206,14 @@ export function fetchRun(run: string, opts: { route?: string; refresh?: boolean;
     const seedDir = join(dest, `seed-${meta.seed}`);
     if (existsSync(seedDir)) out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
   }
-  if (matched.length && out.length === matched.length) writeArtifactsIndex(base, opts.route, matched.map(m => m.name));
+  if (runStatus === 'completed' && matched.length && out.length === matched.length) writeArtifactsIndex(base, opts.route, matched.map(m => m.name));
   return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
 }
 
 // Async version of fetchRun: reads immutable disk cache first, otherwise downloads all seed artifacts in parallel.
+// A run that has not completed can still upload artifacts, so only a completed run's inventory goes into
+// artifacts.json. The status is read before the artifact list, so a run that completes between the two reads keeps
+// no partial list. `runStatus` skips that read when the caller already knows it.
 export async function fetchRunAsync(
   run: string,
   opts: {
@@ -220,6 +224,7 @@ export async function fetchRunAsync(
     runsDir?: string;
     slug?: string;
     runGh?: (args: string[]) => Promise<string>;
+    runStatus?: string;
   } = {},
 ): Promise<SeedRun[]> {
   if (!opts.refresh) {
@@ -229,6 +234,7 @@ export async function fetchRunAsync(
   const base = join(opts.runsDir ?? RUNS_DIR, run);
   const slug = opts.slug ?? repo();
   const callGh = opts.runGh ?? ghAsync;
+  const runStatus = opts.runStatus ?? (JSON.parse(await callGh(['api', `repos/${slug}/actions/runs/${run}`])) as { status?: string }).status;
   const artifacts = opts.artifacts ?? (JSON.parse(await callGh(['api', `repos/${slug}/actions/runs/${run}/artifacts?per_page=100`])) as {
     artifacts: { name: string; expired: boolean }[];
   }).artifacts;
@@ -252,7 +258,7 @@ export async function fetchRunAsync(
     const seedDir = join(base, name, `seed-${meta.seed}`);
     if (existsSync(seedDir)) out.push(readSeedDir(seedDir, meta.route, meta.seed, meta.sha));
   }
-  if (matched.length && out.length === matched.length) writeArtifactsIndex(base, opts.route, matched.map(m => m.name));
+  if (runStatus === 'completed' && matched.length && out.length === matched.length) writeArtifactsIndex(base, opts.route, matched.map(m => m.name));
   return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
 }
 
