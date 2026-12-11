@@ -553,9 +553,17 @@ try {
         // 6. Falador: the furnace makes the quicklime at stage 11 (quest_regicide.rs2:649-670; 8 damage without gloves),
         // ground into the empty pot (:696-712); the bank.
         if (R === 11 || (z() < 3300 && x() < 2400)) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
-        await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
-        await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
+        // A stage-11 resume can hold any part of the bomb: each step runs only while neither its product nor a later one
+        // is in the pack (the journal shows 11 from the quicklime to the catapult).
+        const held = (...ids: number[]) => ids.some(id => q.has(id));
+        if (!held(ITEM.limeDust, ITEM.mixQ, ITEM.lid, ITEM.fused)) {
+            if (!q.has(ITEM.quicklime)) {
+                await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
+                await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
+            }
+            await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
+        }
+        const needNaphtha = !held(ITEM.naphtha, ITEM.mixQ, ITEM.lid, ITEM.fused);
         await drop('pestle', [ITEM.pestle, ITEM.limestone]);
         if (q.inv().length < 28 && (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)) {
             await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
@@ -587,7 +595,7 @@ try {
         }
         await q.s.bot.closeBank();
         await q.waitTicks(1);
-        if (q.cnt(ITEM.coal) < 7 || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
+        if ((needNaphtha && q.cnt(ITEM.coal) < 7) || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
         q.milestone('bank');
         // 7. Cook raw rabbit at Rimmington range if Falador bank had no cooked rabbit, then the chemist's still.
         if (q.has(ITEM.rabbit)) {
@@ -600,11 +608,13 @@ try {
             }, () => q.has(ITEM.rabbit) || !q.has(ITEM.rawRabbit), 12, 3);
             if (!q.has(ITEM.rabbit)) await q.fail('failed to cook rabbit');
         }
-        await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
-        await q.openDoor('chemist door', 2932, 3213);
-        await q.walk('to still', [{ x: 2927, z: 3211, tol: 1 }]);
+        if (needNaphtha) {
+            await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
+            await q.openDoor('chemist door', 2932, 3213);
+            await q.walk('to still', [{ x: 2927, z: 3211, tol: 1 }]);
+        }
         const click = (com: number) => q.s.direct({ type: 'clickComponent', componentId: componentId(`regicide_still:com_${com}`), reason: 'SDK' });
-        for (let attempt = 0; attempt < 2 && !q.has(ITEM.naphtha) && q.has(ITEM.tar); attempt++) {
+        for (let attempt = 0; needNaphtha && attempt < 2 && !q.has(ITEM.naphtha) && q.has(ITEM.tar); attempt++) {
             const t0 = q.s.tick();
             await q.step(`still ${attempt}`, () => q.useOnLoc(ITEM.tar, q.findLoc((l: any) => l.id === STILL.id) ?? STILL), () => msgSince(/add the coal tar to the still/i, t0), 12, 3);
             await q.waitTicks(1);
@@ -621,12 +631,12 @@ try {
             await q.waitUntil(() => q.has(ITEM.naphtha), 4);
             console.log(`STILL attempt ${attempt} naphtha=${q.has(ITEM.naphtha)} coal=${q.cnt(ITEM.coal)}`);
         }
-        if (!q.has(ITEM.naphtha)) await q.fail('no naphtha');
+        if (!held(ITEM.naphtha, ITEM.mixQ, ITEM.lid, ITEM.fused)) await q.fail('no naphtha');
         q.milestone('naphtha');
         // 8. The bomb (quest_regicide.rs2:717-788).
-        await q.step('mix quicklime', () => q.useOnItem(ITEM.limeDust, ITEM.naphtha), () => q.has(ITEM.mixQ), 6, 3);
-        await q.step('mix sulphur', () => q.useOnItem(ITEM.sulphurDust, ITEM.mixQ), () => q.has(ITEM.lid), 6, 3);
-        await q.step('fuse', () => q.useOnItem(ITEM.cloth, ITEM.lid), () => q.has(ITEM.fused), 6, 3);
+        if (!held(ITEM.mixQ, ITEM.lid, ITEM.fused)) await q.step('mix quicklime', () => q.useOnItem(ITEM.limeDust, ITEM.naphtha), () => q.has(ITEM.mixQ), 6, 3);
+        if (!held(ITEM.lid, ITEM.fused)) await q.step('mix sulphur', () => q.useOnItem(ITEM.sulphurDust, ITEM.mixQ), () => q.has(ITEM.lid), 6, 3);
+        if (!q.has(ITEM.fused)) await q.step('fuse', () => q.useOnItem(ITEM.cloth, ITEM.lid), () => q.has(ITEM.fused), 6, 3);
         await drop('still junk', [ITEM.tar, ITEM.barrel, ITEM.coal]);
         q.milestone('bomb');
         await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
