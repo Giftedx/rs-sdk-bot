@@ -330,3 +330,18 @@ test('the direct search is capped just above the first bank route, and a direct 
     expect(p.bank).toBeUndefined();
     expect(p.cost).toBe(65);
 });
+
+test('a first bank route that costs more than the direct route does not end the search at the initial group', () => {
+    // Direct 100. The first three banks give 211, the fourth gives 31: the fourth must still be searched.
+    const banks = [11, 12, 13, 14].map(x => ({ x, z: 0, level: 0 }));
+    const w = {
+        route: (a: { x: number }, b: { x: number }, _acct: unknown, opts?: { maxCost?: number }) => {
+            const cost = a.x === from.x && b.x === to.x ? 100 : b.x === to.x ? (a.x === 14 ? 20 : 200) : 1;
+            return cost < (opts?.maxCost ?? Infinity) ? { ok: true as const, legs: [], cost } : { ok: false as const, reason: 'no_route' as const };
+        },
+        blockedDoors: () => [],
+    };
+    const p = planTrip(w as any, from, to, poor, { coins: 100 }, banks, 3)!;
+    expect(p.bank?.at).toEqual(banks[3]);
+    expect(p.cost).toBe(1 + 10 + 20);
+});

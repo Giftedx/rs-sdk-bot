@@ -514,10 +514,13 @@ test('planTrip passes admissible maxCost bounds and projects underground z>=6400
     );
     expect(plan).toMatchObject({ cost: 283 });
     expect(plan?.bank).toBeUndefined();
-    // Seers bank (2725,3493) is ranked ahead of Mage Arena (2539,4716), and every bank probe receives maxCost = 283 - 10.
-    expect(seen[1]).toEqual({ to: { x: 2725, z: 3493 }, maxCost: 273 });
-    expect(seen[2]).toEqual({ to: { x: 2619, z: 3332 }, maxCost: 273 });
-    expect(seen[3]).toEqual({ to: { x: 2539, z: 4716 }, maxCost: 273 });
+    // Seers bank (2725,3493) is ranked ahead of Mage Arena (2539,4716). The first-ranked bank is searched before the
+    // direct route with no cap; it finds no route, so the direct search has no cap, and every later bank probe receives
+    // maxCost = 283 - 10.
+    expect(seen[1]).toEqual({ to: { x: 2725, z: 3493 }, maxCost: undefined });
+    expect(seen[2]).toEqual({ to: { x: 2619, z: 3332 }, maxCost: undefined });
+    expect(seen[3]).toEqual({ to: { x: 2619, z: 3332 }, maxCost: 273 });
+    expect(seen[4]).toEqual({ to: { x: 2539, z: 4716 }, maxCost: 273 });
 });
 
 test('Ikov cellar 2628,9859 -> Ardougne bank 2619,3332 with bank stock plans fast without 45s budget stall', async () => {

@@ -172,6 +172,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         : [...sameLevelBanks].sort((a, b) => bankDist(a) - bankDist(b)).slice(0, 8);
     const initial = Math.min(candidates.length, Math.max(0, Math.floor(nearest)));
     let bankRouteFound = false;
+    let foundCost: number | undefined; // the cost of the last bank route found, before the free-slot check
     // A bank stop with a route item from the bank often costs far less than the direct route: the direct search with no
     // cap then measures a long walk around every teleport it lacks (17 s for 2618,3332 to 3092,3496, cost 586, against a
     // bank route of cost 211). The first-ranked bank is searched first, and its cost caps the direct search. The direct
@@ -193,6 +194,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         const onBound = cap !== undefined ? cap - BANK_STOP_COST - there.cost : undefined;
         const on = world.route(bank, to, richer, onBound !== undefined ? { ...routeOpts, maxCost: onBound } : routeOpts);
         if (!on.ok) return on.reason === 'budget' ? 'budget' : null;
+        foundCost = there.cost + BANK_STOP_COST + on.cost;
         bankRouteFound = true;
         const want = itemsFor(on.legs, counts, acct.worn, acct.items), items: Record<string, number> = {};
         for (const [i, n] of Object.entries(want)) { const short = n - (acct.counts?.[i] ?? 0); if (short > 0) items[i] = short; }
@@ -206,6 +208,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     // The first bank is searched once: with no cap, a bank with no route or too few free slots has none under any cap.
     const probed = candidates.length > 0 && !deadlinePassed();
     const first = probed ? bankStop(candidates[0]!, undefined) : null;
+    const firstFound = foundCost;
     if (first === 'budget') budgetHit = true;
     const probe = first && first !== 'budget' ? first : null;
     if (!deadlinePassed()) {
@@ -214,6 +217,9 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         else if (direct.reason === 'budget') budgetHit = true;
     } else budgetHit = true;
     if (probe && (!best || probe.cost < best.cost)) best = probe;
+    // A found bank route ends the search at the initial group only when it beats the direct route, as when the first
+    // bank was searched under the direct route's cap.
+    if (firstFound !== undefined && best && !best.bank && firstFound >= best.cost) bankRouteFound = false;
     for (let index = probed && first !== 'budget' ? 1 : 0; index < candidates.length; index++) {
         if (index === initial && bankRouteFound) break;
         if (deadlinePassed()) { budgetHit = true; break; }
