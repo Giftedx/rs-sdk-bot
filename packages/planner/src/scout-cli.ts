@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join, resolve } from 'node:path';
 import { fetchBoard, observeProfile, type BoardRow } from './scout';
 
-// Usage: bun packages/planner/src/scout-cli.ts [base=LIVE_BASE] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N]
+// Usage: bun packages/planner/src/scout-cli.ts [base=https://<LIVE_SERVER>] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N]
 // Saves a complete snapshot of the time-ranked boards. One request per board,
 // one second apart. Category ids: skill index + 1 from server/engine/src/web/utils.ts:80 SKILL_NAMES
 // (indices 18 and 19 are empty); Quest Points is 100 (utils.ts:91).

@@ -1,6 +1,7 @@
 // OutcomeClassifier and raw worker-exit classifier covering all 8 OutcomeKinds:
 // updates RateStore, market (item, venue) TTL cooldowns, location/logout recovery holds,
 // global infra circuit breaker (without account penalties), defect quarantine, and non-expiring death.
+import { LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
@@ -50,8 +51,6 @@ import { addNoRoute, atTarget, enclosedAt, isNoRouteFact, NO_ROUTE_TTL_MS, noRou
 import type { RateStore } from './rate-store';
 
 export const DEFAULT_MARKET_COOLDOWN_MS = 10 * 60_000;
-// The live server tick (demand.ts TICK_MS).
-const SERVER_TICK_MS = 400;
 
 // An empty shelf stays empty until the shop restocks the item: the Ardougne gem stall restocks its sapphires each
 // 15000 ticks (100 min), so a shorter cooldown sends the next buyer to the same empty stall.
@@ -59,7 +58,7 @@ export function shopRestockCooldownMs(itemId: number, venue: string): number {
     const shop = /^shop:(.+)$/.exec(venue)?.[1];
     if (!shop || !(itemId > 0)) return 0;
     const ticks = shopRestockTicks(itemId, shop);
-    return ticks !== undefined && Number.isFinite(ticks) && ticks > 0 ? ticks * SERVER_TICK_MS : 0;
+    return ticks !== undefined && Number.isFinite(ticks) && ticks > 0 ? ticks * LIVE_TICK_MS : 0;
 }
 export const DEFAULT_RECOVERY_HOLD_TTL_MS = 30 * 60_000;
 export const DEFAULT_DEFECT_TTL_MS = 24 * 3_600_000;

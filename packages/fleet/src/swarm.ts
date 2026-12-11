@@ -2,7 +2,7 @@
 // (publishing .practice/live/fleet-state.json), admits and supervises bounded workers,
 // handles session-recovery dispatches, and maintains .practice/swarm-state.json + swarm-owner.json.
 // Usage: bun packages/fleet/src/swarm.ts [plan.json] [--nonce=<id>] [--watch-id=<uuid>]
-import { LIVE_BASE, LIVE_SERVER } from '../../core/src/websocket-proxy';
+import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { createHash, randomUUID } from 'node:crypto';
 import {
     appendFileSync, closeSync, existsSync, mkdirSync, openSync,
@@ -1577,7 +1577,7 @@ export function currentLogout(request: any, proofs: RepairProofs): { ok: true; l
         const profiles = Array.isArray(snap?.profiles) ? snap.profiles.filter((x: any) => x?.name === key) : [];
         const profile = profiles[0], now = proofs.now?.() ?? Date.now();
         if (
-            snap?.base !== LIVE_BASE || snap?.tickMs !== 400 || profiles.length !== 1 || profile?.status !== 404
+            snap?.base !== LIVE_BASE || snap?.tickMs !== LIVE_TICK_MS || profiles.length !== 1 || profile?.status !== 404
             || profile.at !== p.profileAt || profile.at > now || now - profile.at >= 3_600_000
         ) return { ok: false, reason: 'specialist snapshot lacks fresh 404 profile' };
         return { ok: true, label: `unregistered specialist 404 at ${profile.at}` };

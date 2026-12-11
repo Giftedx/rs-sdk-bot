@@ -90,7 +90,8 @@ export function scorpionBarcrawlNeeds(base: ReadonlyMap<number, number>, barcraw
 /**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
  * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress), bounded by
- * spendable Law runes (563) and available coins so zero-Law or low-coin runs never stall.
+ * spendable Law runes (563) and available coins so zero-Law or low-coin runs never stall. A staged rune that the preset
+ * also carries in `food` moves out of it, so the two withdrawals do not stack past the spendable laws.
  */
 export function stageQuestTeleRunes(
     quest: string,
@@ -98,10 +99,16 @@ export function stageQuestTeleRunes(
     spendableLaws: number,
     coinsOwned: number,
     base: Map<number, number>,
+    food?: Map<number, number>,
 ): void {
     if (spendableLaws <= 0 || coinsOwned < 500) return;
     const add = (entries: readonly [number, number][]) => {
-        for (const [id, n] of entries) base.set(id, (base.get(id) ?? 0) + n);
+        for (const [id, n] of entries) {
+            base.set(id, (base.get(id) ?? 0) + n);
+            const preset = food?.get(id) ?? 0;
+            if (preset > n) food!.set(id, preset - n);
+            else if (preset > 0) food!.delete(id);
+        }
     };
     const haveLaws = base.get(563) ?? 0;
     const extraLaws = Math.max(0, spendableLaws - haveLaws);

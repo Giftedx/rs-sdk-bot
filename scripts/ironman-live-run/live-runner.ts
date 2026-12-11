@@ -531,6 +531,7 @@ async function runInProcessStage(
     logPath: string,
     carriedSession: Session | null,
     keepSessionOpen: boolean,
+    onSession?: (s: Session) => void,
 ): Promise<{ code: number; text: string; session: Session | null; usedQuest: boolean }> {
     installLiveStepArgvGetter();
     const stream = createWriteStream(logPath, { flags: 'a' });
@@ -563,6 +564,7 @@ async function runInProcessStage(
             keepSessionOpen,
             onLine,
             skipProcessHooks: true,
+            onSession,
         });
         code = res.ok ? 0 : 1;
         nextSession = res.session;
@@ -635,7 +637,9 @@ async function main(): Promise<void> {
     };
 
     const { installSafeProcessHooks } = await import('./session-safety');
-    installSafeProcessHooks(() => (carriedSession ? [carriedSession] : []));
+    // The stage's own sessions count from login on: carriedSession is set only when the stage returns.
+    const stageSessions = new Set<Session>();
+    installSafeProcessHooks(() => [...new Set([...stageSessions, ...(carriedSession ? [carriedSession] : [])])]);
 
     try {
         for (let idx = 0; idx < plan.length; idx++) {
@@ -725,7 +729,8 @@ async function main(): Promise<void> {
             try {
                 if (useInProcess) {
                     console.log(`\n[live-runner] >>> Starting ${stage.id} in-process (${carriedSession ? 'reusing session' : 'fresh session'}${keepOpenAfter ? ', keeping session open' : ''})`);
-                    const res = await runInProcessStage(stage, account, alt, env, logPath, carriedSession, keepOpenAfter);
+                    const res = await runInProcessStage(stage, account, alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
+                        .finally(() => stageSessions.clear());
                     code = res.code;
                     text = res.text;
                     carriedSession = res.session;

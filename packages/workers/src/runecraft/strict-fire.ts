@@ -29,6 +29,11 @@ export interface StrictFirePlan {
     site: EssenceSite;
 }
 
+/** Air trains to Fire's Runecraft 14 unlock, or only to the target when the target is lower. */
+function strictFireAirLevel(targetLevel: number): number {
+    return Math.min(targetLevel, 14);
+}
+
 export function planStrictFireEssence(opts: {
     rcXp: number;
     targetLevel: number;
@@ -39,9 +44,9 @@ export function planStrictFireEssence(opts: {
 }): StrictFirePlan {
     const rate = opts.xpRate ?? RUNE_BANK_XP_RATE;
     const targetLevel = runeBankTarget(opts.targetLevel);
-    const l14Xp = xpForLevel(14);
+    const airXp = xpForLevel(strictFireAirLevel(targetLevel));
     const targetXp = xpForLevel(targetLevel);
-    const airEssence = opts.rcXp < l14Xp ? Math.ceil((l14Xp - opts.rcXp) / (5 * rate)) : 0;
+    const airEssence = opts.rcXp < airXp ? Math.ceil((airXp - opts.rcXp) / (5 * rate)) : 0;
     const xpAfterAir = opts.rcXp + airEssence * 5 * rate;
     const fireEssence = xpAfterAir < targetXp ? Math.ceil((targetXp - xpAfterAir) / (7 * rate)) : 0;
     const totalEssenceNeeded = airEssence + fireEssence;
@@ -432,6 +437,7 @@ export async function runStrictFireRunecraft(
     options: StrictFireOptions = {},
 ) {
     const targetLevel = runeBankTarget(target);
+    const airLevel = strictFireAirLevel(targetLevel);
     const cap = options.cap ?? 60000;
     if (!Number.isSafeInteger(cap) || cap < 1) throw Error('invalid strict fire runecraft tick cap');
     const deps = options.deps ?? {};
@@ -734,7 +740,7 @@ export async function runStrictFireRunecraft(
                 }
                 await depositAll('post-mine-deposit');
             }
-            const nextAirBank = rcLevel() < 14 ? nearestBankForAltar('air') : undefined;
+            const nextAirBank = rcLevel() < airLevel ? nearestBankForAltar('air') : undefined;
             const hasRingNow = RING_OF_DUELING_IDS.some(id => bankCount(id) > 0 || invCount(id) > 0);
             const nextFireBank = !nextAirBank && rcLevel() < targetLevel && !hasRingNow ? nearestBankForAltar('fire') : undefined;
             if (nextAirBank && pos() && cheb(pos()!, nextAirBank) > 80) {
@@ -765,13 +771,13 @@ export async function runStrictFireRunecraft(
             if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
         }
 
-        if (rcLevel() < 14 && !stop()) {
+        if (rcLevel() < airLevel && !stop()) {
             const airBank = nearestBankForAltar('air');
             if (pos() && cheb(pos()!, airBank) > 80) {
                 const tr = await travel(s, airBank);
                 if (!tr.ok) throw Error(`route refusal air bank: ${tr.detail ?? 'walk failed'}`);
             }
-            const airRes = await craft(s, 14, {
+            const airRes = await craft(s, airLevel, {
                 altar: 'air',
                 essenceTarget: plan.airEssence,
                 cap: remainingCap(),
@@ -781,7 +787,7 @@ export async function runStrictFireRunecraft(
             totalConsumed += airRes.consumed;
             totalCrafted += airRes.crafted;
             totalTrips += airRes.trips;
-            if (!airRes.ok && rcLevel() < 14) {
+            if (!airRes.ok && rcLevel() < airLevel) {
                 throw Error('failure' in airRes && airRes.failure ? String(airRes.failure) : 'strict fire air phase failed');
             }
         }

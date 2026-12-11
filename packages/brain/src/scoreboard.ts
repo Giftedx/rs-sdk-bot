@@ -3,7 +3,7 @@
 // Recorded goal proof, preparation and model estimates stay separate: a model tick count is never a live result.
 // The Brain cycle worker (packages/fleet/src/brain-cycle-worker.ts) rebuilds the file when it is older than
 // SCOREBOARD_MAX_AGE_MS. `bun packages/brain/src/scoreboard.ts [--write]` prints (and writes) it once.
-import { LIVE_BASE, LIVE_SERVER } from '../../core/src/websocket-proxy';
+import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
@@ -37,7 +37,7 @@ function evidence(source: string, at: unknown, now: number, gap?: string): GoalE
     return { source, at: dated(at, now) ? at : null, ageMs: dated(at, now) ? now - at : null, ...(gap ? { gap } : {}) };
 }
 const snapshotTime = (s: any) => typeof s?.takenAt === 'string' ? Date.parse(s.takenAt) : NaN;
-const compatibleSnapshot = (s: any) => s?.base === LIVE_BASE && s.tickMs === 400 && Array.isArray(s.boards);
+const compatibleSnapshot = (s: any) => s?.base === LIVE_BASE && s.tickMs === LIVE_TICK_MS && Array.isArray(s.boards);
 const record = (s: any, board: string) => compatibleSnapshot(s)
     ? s.boards.find((b: any) => boardKey(String(b?.board)) === boardKey(board))?.rows?.find((r: any) => r?.rank === 1 && positive(r.ticks))
     : undefined;

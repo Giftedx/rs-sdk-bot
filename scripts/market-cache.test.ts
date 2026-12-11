@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BIDS_FILE, fetchMarket, marketQuotes, marketRows, writeMarketCache, MARKET_CACHE_MS, MARKET_FILE } from './market-cache';
+import { BIDS_FILE, fetchMarket, marketItem, marketQuotes, marketRows, refreshMarket, writeMarketCache, MARKET_CACHE_MS, MARKET_FILE, MARKET_REUSE_MS } from './market-cache';
 import { marketStale } from '../packages/fleet/src/fleet-agent';
 import { fileTables, marketValue, unitValue } from '../packages/core/src/loot';
 
@@ -189,4 +189,37 @@ test('shopLots lists the shops whose open bids make a lot worth a walk, the larg
     // Bait clears 1,020,500 at most (5,000 units); 40 death runes clear 8,300, under the 20,000 floor; air runes lose money.
     expect(lots).toEqual([{ profile: 'sarim', value: 1_020_500, items: [{ id: 313, name: 'Fishing bait', bid: 218, want: 38_334, margin: 204 }] }]);
     expect(shopLots(items, profiles, scanProfiles, lotValue, 5000).map(l => l.profile)).toEqual(['sarim', 'betty']);
+});
+
+test('a bids refresh reuses a cache the dashboard wrote: no page requests in that cycle', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'market-reuse-')), now = 10_000_000;
+    let requests = 0;
+    const page = (url: string) => { requests++; const offset = Number(url.match(/offset=(\d+)/)![1]); return { total: 1500, items: [{ id: offset + 1, name: `i${offset}`, basePrice: 5, bid: 9, buyQuantity: 3 }] }; };
+    try {
+        // A 30-minute cycle on the live PC: the dashboard crawls every 10 minutes (15 pages for 1,443 items), and the
+        // fleet agent starts this refresh when the bids file is 30 minutes old.
+        const items = marketRows([{ id: 1, name: 'Old', basePrice: 5, bid: 9, buyQuantity: 3 }]);
+        writeMarketCache(base, items, now - 5 * 60_000);
+        const reused = await refreshMarket(base, { now, get: async url => page(url), pause: async () => {} });
+        expect(reused).toEqual({ items: JSON.parse(JSON.stringify(items)), crawled: false });
+        expect(requests).toBe(0);
+        expect(JSON.parse(readFileSync(join(base, MARKET_FILE), 'utf8')).at).toBe(now - 5 * 60_000);
+        // With no dashboard the cache ages past the reuse window, and the refresh crawls and rewrites it.
+        writeMarketCache(base, items, now - MARKET_REUSE_MS);
+        const crawled = await refreshMarket(base, { now, get: async url => page(url), pause: async () => {} });
+        expect(crawled.crawled).toBe(true);
+        expect(requests).toBe(15);
+        expect(JSON.parse(readFileSync(join(base, MARKET_FILE), 'utf8')).at).toBe(now);
+        // A future-dated or partial cache is never reused.
+        writeFileSync(join(base, MARKET_FILE), JSON.stringify({ at: now + 1, items }));
+        expect((await refreshMarket(base, { now, get: async url => page(url), pause: async () => {} })).crawled).toBe(true);
+        writeFileSync(join(base, MARKET_FILE), '{"at":');
+        expect((await refreshMarket(base, { now, get: async url => page(url), pause: async () => {} })).crawled).toBe(true);
+    } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+test('one item row goes through the same dial address', async () => {
+    let asked = '';
+    expect(await marketItem(313, async url => { asked = url; return { id: 313 }; })).toEqual({ id: 313 });
+    expect(asked).toBe('https://rs-sdk.maxbittker.com/api/market/items/313');
 });

@@ -1,3 +1,4 @@
+import { LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import {createHash} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {createInterface} from 'node:readline';
@@ -8,7 +9,8 @@ import type {SupplyRequirement} from '../../core/src/launch-evidence';
 import {xpForLevel} from '../../planner/src/curve';
 import {SKILLS} from './save-library';
 
-export const SPECIALIST_TICK_MS = 400;
+// Scored rehearsals run at the live tick.
+export const SPECIALIST_TICK_MS = LIVE_TICK_MS;
 
 /** Version 10 appends 21 tick stamps and 22 millisecond counters before the CRC. */
 export function scoredClock(raw: Uint8Array, board: string) {

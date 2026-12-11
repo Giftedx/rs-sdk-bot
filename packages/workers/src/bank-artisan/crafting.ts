@@ -2697,7 +2697,8 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         || cap < 1
         || !Number.isSafeInteger(bucketCount)
         || bucketCount < 1
-        || bucketCount > 14
+        // Each bucket needs one seaweed slot beside it, plus the pipe and coins: 2*13 + 2 = 28.
+        || bucketCount > 13
     ) {
         throw Error('invalid entrana glass options');
     }

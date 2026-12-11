@@ -48,29 +48,29 @@ function afterLogout(account:string,...details:string[]){
 test('dead attempts that ended before the game socket opened admit on the prior logout proof',()=>{
  const {f,confirmed}=afterLogout('DeadFail',SOCKET_NEVER_OPENED,CACHE_REQUEST_REFUSED);
  // While the owner pid appears alive, launch stays blocked.
- expect(()=>liveLogoutRef('DeadFail',f.base,false,Date.now()+AGED,false,alive)).toThrow('not confirmed');
+ expect(()=>liveLogoutRef('DeadFail',f.base,false,Date.now()+AGED,alive)).toThrow('not confirmed');
  // A failure younger than the server's 200 s session drop stays blocked.
- expect(()=>liveLogoutRef('DeadFail',f.base,false,Date.now()+60_000,false,dead)).toThrow('not confirmed');
- expect(liveLogoutRef('DeadFail',f.base,false,Date.now()+AGED,false,dead)).toEqual({kind:'producer',attemptId:confirmed.attemptId});
+ expect(()=>liveLogoutRef('DeadFail',f.base,false,Date.now()+60_000,dead)).toThrow('not confirmed');
+ expect(liveLogoutRef('DeadFail',f.base,false,Date.now()+AGED,dead)).toEqual({kind:'producer',attemptId:confirmed.attemptId});
  // A newer uncovered status after the confirmed logout still refuses.
  f.status('DeadFail',{at:Date.now()+10000,result:''});
- expect(()=>liveLogoutRef('DeadFail',f.base,false,Date.now()+AGED,false,dead)).toThrow('not covered');
+ expect(()=>liveLogoutRef('DeadFail',f.base,false,Date.now()+AGED,dead)).toThrow('not covered');
 });
 
 test('a dead attempt that failed after its login block was sent keeps the account held',()=>{
  for(const detail of ['LoginError: Account already logged in http=[{"url":"https://rs-sdk-demo.fly.dev/crc","status":200,"ms":40}]',
   'TimeoutError: The operation timed out','LoginError: Login rejected (-1)','LoginError: Login server offline http=[]','no packet observer','ECONNREFUSED']){
   const {f}=afterLogout('SentLogin',detail);
-  expect(()=>liveLogoutRef('SentLogin',f.base,false,Date.now()+AGED,false,dead)).toThrow('not confirmed');
+  expect(()=>liveLogoutRef('SentLogin',f.base,false,Date.now()+AGED,dead)).toThrow('not confirmed');
  }
  // One unproved attempt among proved ones holds the account.
  const {f}=afterLogout('SentLogin',SOCKET_NEVER_OPENED,'LoginError: Account already logged in',SOCKET_NEVER_OPENED);
- expect(()=>liveLogoutRef('SentLogin',f.base,false,Date.now()+AGED,false,dead)).toThrow('not confirmed');
+ expect(()=>liveLogoutRef('SentLogin',f.base,false,Date.now()+AGED,dead)).toThrow('not confirmed');
 });
 
 test('a repair never takes the older logout: the controller refuses a proof that a newer attempt supersedes',()=>{
  const {f}=afterLogout('Repair',SOCKET_NEVER_OPENED);
- expect(()=>liveLogoutRef('Repair',f.base,true,Date.now()+AGED,false,dead)).toThrow('not confirmed');
+ expect(()=>liveLogoutRef('Repair',f.base,true,Date.now()+AGED,dead)).toThrow('not confirmed');
 });
 
 test('dead pre-connect failures after a disconnected session remain unconfirmed',()=>{
@@ -80,7 +80,7 @@ test('dead pre-connect failures after a disconnected session remain unconfirmed'
  disc.record('ended','disconnected');
  const fail=f.attempt('DiscPrev');
  fail.record('connect-failed',SOCKET_NEVER_OPENED);
- for(const required of [true,false])expect(()=>liveLogoutRef('DiscPrev',f.base,required,Date.now()+AGED,false,dead)).toThrow('not confirmed');
+ for(const required of [true,false])expect(()=>liveLogoutRef('DiscPrev',f.base,required,Date.now()+AGED,dead)).toThrow('not confirmed');
 });
 
 test('live admission reads producer proofs and status rows from .practice/live without legacy directories',()=>{

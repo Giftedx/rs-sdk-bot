@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
 import { depsMatch, findVariant, newestVariant, storeVariant, type Deps } from '../scripts/measure/dep-cache';
 import { ROUTES, segmentKey, type Route } from '../scripts/measure/route-cases';
-import { cacheKey, hydrateCacheFromManifestDir, segmentWeightMs, speculationPlan } from '../scripts/measure/route-chain';
+import { cacheKey, hydrateCacheFromManifestDir, PARALLEL_CHECKPOINTS_NO_CACHE, segmentWeightMs, speculationPlan } from '../scripts/measure/route-chain';
 import { parseArtifactName } from './route-runs';
 
 const root = resolve(import.meta.dir, '..');
@@ -151,20 +151,29 @@ export function chooseParallelCheckpointSlices(opts: {
   return Math.min(Math.trunc(opts.missedCount), perSeedCap);
 }
 
-/** Chooses dynamic runner slice count for `--plan` in chained or parallel-checkpoints mode. */
+/**
+ * Chooses dynamic runner slice count for `--plan` in chained or parallel-checkpoints mode. CI skips the sequential
+ * route-chain job in parallel-checkpoints mode, so a zero-slice plan there runs nothing: it throws unless the cache
+ * already holds every requested segment.
+ */
 export function planSlicesForMode(opts: {
-  plan: Pick<RouteCachePlan, 'speculated' | 'guessableCount' | 'missedWallMs' | 'guessableWallMs'>;
+  plan: Pick<RouteCachePlan, 'speculated' | 'guessableCount' | 'missedWallMs' | 'guessableWallMs' | 'valid' | 'expected' | 'prefixesValid'>;
   seedCount: number;
   args: Pick<ParsedRouteArgs, 'noSpeculate' | 'noCache' | 'forceSpeculate'>;
   parallelCheckpoints: boolean;
   minGuessWallMs?: number;
 }): number {
   if (opts.parallelCheckpoints) {
-    return chooseParallelCheckpointSlices({
+    if (opts.args.noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
+    const slices = chooseParallelCheckpointSlices({
       missedCount: opts.plan.speculated,
       seedCount: opts.seedCount,
       noCache: opts.args.noCache,
     });
+    if (slices === 0 && !(opts.plan.prefixesValid && opts.plan.valid === opts.plan.expected)) {
+      throw new Error(`--parallel-checkpoints has no segment to run, but the cache holds ${opts.plan.valid} of ${opts.plan.expected} segments; use the chained mode`);
+    }
+    return slices;
   }
   if (opts.args.forceSpeculate) {
     return chooseGuessSlices({

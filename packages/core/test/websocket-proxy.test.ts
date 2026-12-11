@@ -38,3 +38,16 @@ test('the live server identity is one exact value that saved records already car
  expect(routing.LIVE_BASE).toBe('https://rs-sdk-demo.fly.dev');
  expect(routing.gameDialAddress('https://rs-sdk-demoxfly.dev/crc')).toBe('https://rs-sdk-demoxfly.dev/crc');
 });
+test('one live tick: the engine default, with the logout click interval under it and the lockstep animation clock apart',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const env=readFileSync(new URL('../../../vendor/rs-sdk/server/engine/src/util/Environment.ts',import.meta.url),'utf8');
+ expect(env).toContain(`NODE_TICKRATE: tryParseInt(process.env.NODE_TICKRATE, ${routing.LIVE_TICK_MS})`);
+ expect(routing.LIVE_TICK_MS).toBe(400);
+ const {LOGOUT_RETRY_MS}=await import('../src/logout');
+ expect(LOGOUT_RETRY_MS).toBeLessThan(routing.LIVE_TICK_MS);
+ // Read as text: only the inprocess facade may import its submodules (inprocess-structure.test.ts).
+ const lockstep=readFileSync(new URL('../src/inprocess/lockstep.ts',import.meta.url),'utf8');
+ expect(lockstep).toContain('export const LOCKSTEP_ANIM_TICK_MS = 300;');
+ expect(lockstep).toContain('process.env.SIM_TICK_MS ?? LOCKSTEP_ANIM_TICK_MS');
+ expect(lockstep).toContain('process.env.SIM_WAIT_TICK_MS ?? LIVE_TICK_MS');
+});

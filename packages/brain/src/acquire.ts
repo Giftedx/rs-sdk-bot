@@ -1,6 +1,7 @@
 // Unified AcquireItem resolver evaluating:
 // Own Bank -> NPC Shop -> GE -> Stationed Hub Banker -> Craft/Gather
 // Preserves an operating coin float (~1,000 gp) per active account and respects (item, venue) TTL cooldowns.
+import { LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { marketQuotes as parseMarketCacheQuotes } from '../../core/src/market-cache';
@@ -350,11 +351,10 @@ export function loadMarketQuotesFromRoot(root: string, now = Date.now()): Market
 
 // How long a seen empty shelf stays empty for the plan: the stock-out cooldown, or the shop restock when longer, at
 // most the shelf store age (core/src/shop-shelf.ts SHELF_MAX_AGE_MS).
-// The two numbers are outcome-classifier.ts DEFAULT_MARKET_COOLDOWN_MS and SERVER_TICK_MS; that module imports this one.
+// The two numbers are outcome-classifier.ts DEFAULT_MARKET_COOLDOWN_MS and core LIVE_TICK_MS; that module imports this one.
 const STOCK_OUT_COOLDOWN_MS = 10 * 60_000;
-const SERVER_TICK_MS = 400;
 export function emptyShelfMs(restockTicks: number | null | undefined): number {
-    return Math.min(SHELF_MAX_AGE_MS, Math.max(STOCK_OUT_COOLDOWN_MS, (restockTicks ?? 0) * SERVER_TICK_MS));
+    return Math.min(SHELF_MAX_AGE_MS, Math.max(STOCK_OUT_COOLDOWN_MS, (restockTicks ?? 0) * LIVE_TICK_MS));
 }
 
 // The GE buy refuses a round when the pack holds more than this many items after it banks its coins and the item

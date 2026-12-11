@@ -1,6 +1,7 @@
 // DemandEngine emits validated GoalDemand items across all 5 owner goals (main_supply,
 // specialist_prep, quest_board, gear_collection, pk_army) plus squad_supply, coin_fund,
 // active Campaigns, and active Missions — all scored in normalized goal value per end-to-end hour.
+import { LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repoRoot } from '../../core/src/practice-paths';
@@ -36,7 +37,7 @@ import {
 import { hasCompletedQuest, loadItemsMap, questCandidateKeys } from './preflight';
 import type { RateStore } from './rate-store';
 
-export const TICK_MS = 400;
+export const TICK_MS = LIVE_TICK_MS;
 export const TICKS_PER_HOUR = 3_600_000 / TICK_MS;
 export const DEFAULT_MIN_DEMAND_HOURS = 1 / 60;
 export const DEFAULT_COIN_RESERVE_FLOOR = 500_000;

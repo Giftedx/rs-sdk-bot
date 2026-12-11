@@ -1,4 +1,4 @@
-import { LIVE_BASE, LIVE_SERVER } from './websocket-proxy';
+import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from './websocket-proxy';
 import {existsSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {ownerPlanPath} from './plan-lock';
@@ -40,8 +40,8 @@ export function evaluateSpecialist(root:string, account:string, runId:string, so
     const context=specialistContext(name,source,mission,plan.requirements);
     if(plan.context!==context)throw Error('route or supply requirements changed');
     const snapshot=read(resolveSpecialistHiscoresRel(root)), at=Date.parse(snapshot.takenAt);
-    if(snapshot.base!==LIVE_BASE || snapshot.tickMs!==400 || !fresh(at,now,HOUR))
-        throw Error('need a live 400 ms hiscore snapshot under one hour old');
+    if(snapshot.base!==LIVE_BASE || snapshot.tickMs!==LIVE_TICK_MS || !fresh(at,now,HOUR))
+        throw Error(`need a live ${LIVE_TICK_MS} ms hiscore snapshot under one hour old`);
     const boards=snapshot.boards?.filter((b:any)=>b.board===board.name && b.category===board.category);
     const rows=boards?.[0]?.rows;
     const leader=rows?.[0];

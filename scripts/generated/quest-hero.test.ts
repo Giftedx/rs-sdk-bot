@@ -1,10 +1,25 @@
 import { describe, expect, test } from 'bun:test';
 import {
     buildPhoenixAssistWithdraw,
+    heroCastTarget,
     heroPhoenixStage,
     inIceQueenLair,
     isArdougneTeleportUnlocked,
 } from './quest-hero';
+
+describe('heroCastTarget', () => {
+    test('skips an NPC that another nearby player targets, read from the world state, not the session', () => {
+        const state = {
+            player: { name: 'hero' },
+            nearbyPlayers: [{ name: 'rival', combatTargetType: 'npc', combatTargetIndex: 11 }],
+        };
+        const q = { st: () => state, s: { name: 'hero', tick: () => 1 } };
+        const candidates = [{ index: 11 }, { index: 12 }];
+        expect(heroCastTarget(q, candidates)?.index).toBe(12);
+        expect(heroCastTarget(q, [{ index: 11 }])?.index).toBe(11);
+        expect(heroCastTarget(q, [])).toBeUndefined();
+    });
+});
 
 describe('heroPhoenixStage', () => {
     test('parses every RS2 Phoenix journal stage and refuses Black Arm', () => {

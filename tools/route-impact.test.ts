@@ -203,6 +203,23 @@ test('BUG-R1: runtime module records still mark Worker thread scripts, content p
   }
 });
 
+test('pickContentAddressedRun reuses a head run dispatched with only --hydrate-run, never one with other arguments', () => {
+  const sha = 'c'.repeat(40);
+  const jobs = [7, 8, 9].map(s => `route-chain strict s${s}`);
+  const arts = [7, 8, 9].map(s => ({ name: `route-chain-strict-s${s}-${sha}`, expired: false }));
+  const pick = (title: string) => pickContentAddressedRun({
+    runs: [{ id: 200, status: 'completed', conclusion: 'success', display_title: title, head_sha: sha, head_branch: 'agent/topic' }],
+    route: 'strict', seeds: '7,8,9', targetSha: sha, segmentSignatures: [],
+    harnessFiles: [], sdkPatchFiles: [], conservativeClosure: new Set(),
+    jobsOf: () => jobs, artifactsOf: () => arts, manifestsOf: () => null,
+    diffBetween: () => [], treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk', digestAt: () => '-',
+  });
+  expect(pick(routeRunTitle('strict', '7,8,9', '--hydrate-run 123456'))).toEqual({ id: '200', sha, branch: 'agent/topic', mode: 'exact' });
+  expect(pick(routeRunTitle('strict', '7,8,9', '--hydrate-run 123456 --set FOO=1'))).toBeUndefined();
+  expect(pick(routeRunTitle('strict', '7,8,9', '--hydrate-run abc'))).toBeUndefined();
+  expect(pick(routeRunTitle('strict', '7,8,9', '--no-cache'))).toBeUndefined();
+});
+
 test('BUG-R2: segmentSignature includes companion definitions', () => {
   const a = segmentSignature({ script: 'a.ts', args: [], pass: () => true, companions: [{ suffix: 'alt', preset: 'p1' }] });
   const b = segmentSignature({ script: 'a.ts', args: [], pass: () => true, companions: [{ suffix: 'alt', preset: 'p2' }] });

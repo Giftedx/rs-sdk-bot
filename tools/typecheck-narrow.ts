@@ -1,5 +1,6 @@
-// Type-checks the named files, their reverse importers (following re-exporting barrels transitively), and the files
-// that they import, not the whole project. Uses a warm local TypeScript LanguageService daemon (`tools/tsc-daemon.mjs`)
+// Type-checks the named files and their reverse importers (following re-exporting barrels transitively), not the
+// whole project. Imported files are loaded for types, but their own diagnostics are reported only when they are
+// targets; the full CI type check covers the rest. Uses a warm local TypeScript LanguageService daemon (`tools/tsc-daemon.mjs`)
 // for sub-second checks across edits, with automatic fallback to `tools/fast-tsc.mjs`.
 // Usage: bun tools/typecheck-narrow.ts [--heap MB] [--no-cache] [--no-daemon] [file ...]
 //   No file: the changed and untracked files relative to the merge base with origin/master.
