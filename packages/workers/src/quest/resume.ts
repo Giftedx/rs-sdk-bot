@@ -553,15 +553,15 @@ const ELENA_BERRIES = 2126, ELENA_WATER = 1929, ELENA_ROPE = 954, ELENA_DUST = 1
 const ELENA_CHOC = 1977, ELENA_CURE = 1504, ELENA_MASK = 1506, ELENA_PICTURE = 1510, ELENA_BOOK = 1509, ELENA_WARRANT = 1503;
 
 // Alrena takes the dwellberries at 1 -> 2 (alrena.rs2), the mud patch the four buckets of water by 7 (mud_patch.rs2:38-41),
-// the grill the rope at 8 -> 9 (sewerpipe.rs2:24-34). quest-elena.ts mixes the hangover cure right after stage 24, so
-// from the 24-25 line on the dust, milk and snape grass are left out of the pack; held withdraws any that the bank still
-// has, for a run that ended before the mix.
+// the grill the rope at 8 -> 9 (sewerpipe.rs2:24-34). quest-elena.ts mixes the hangover cure right after stage 24, but
+// the cure ingredients stay in the pack until Bravek takes the cure (26 -> 27): a run that lost them before the mix
+// buys new ones; held withdraws any that the bank still has.
 export function elenaSpent(stage: number): readonly number[] {
     const out: number[] = [];
     if (stage >= 2) out.push(ELENA_BERRIES);
     if (stage >= 7) out.push(ELENA_WATER);
     if (stage >= 9) out.push(ELENA_ROPE);
-    if (stage >= 24) out.push(ELENA_DUST, ELENA_MILK, ELENA_SNAPE);
+    if (stage >= 27) out.push(ELENA_DUST, ELENA_MILK, ELENA_SNAPE);
     return out;
 }
 

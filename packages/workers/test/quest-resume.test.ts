@@ -843,7 +843,8 @@ describe('plague city resume', () => {
         expect(elenaSpent(3)).toEqual([2126]);
         expect(elenaSpent(7)).toEqual([2126, 1929]);
         expect(elenaSpent(9)).toEqual([2126, 1929, 954]);
-        expect(elenaSpent(24)).toEqual([2126, 1929, 954, 1975, 1927, 231]);
+        expect(elenaSpent(24)).toEqual([2126, 1929, 954]);
+        expect(elenaSpent(27)).toEqual([2126, 1929, 954, 1975, 1927, 231]);
         expect(elenaHeld(1)).toEqual([1510]);
         for (const s of [2, 3, 7, 8, 9, 10]) expect(elenaHeld(s)).toEqual([1506, 1510]);
         expect(elenaHeld(20)).toEqual([1506, 1509]);
