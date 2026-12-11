@@ -50,8 +50,7 @@ test('ironman-boards.json sums to exact 145 QP and reaches 19x99 in both static 
             expect(opt.skillsXp[sk]).toBeGreaterThanOrEqual(XP99);
         }
 
-        // The objective is the rank sum over the 21 boards, then the board tick sum (compareSchedule, owner decision).
-        // The optimized order also beats the guide on the tick sums.
+        // The objective is the 21-board tick sum, then the rank sum (compareSchedule, owner decision OD-1).
         expect(opt.boardTickSum).toBeLessThan(guide.boardTickSum);
         expect(opt.skillTickSum).toBeLessThan(guide.skillTickSum);
     }
@@ -614,7 +613,7 @@ test('a stored seed fits the current rows, and the seeded optimizer is never wor
     const searched = optimizeIronmanSchedule(activities, snapshot, 'realistic', [seed]);
     expect(searched.unfinishedBoards).toBeLessThanOrEqual(alone.unfinishedBoards);
     if (searched.unfinishedBoards === alone.unfinishedBoards) {
-        expect(searched.rankSum).toBeLessThanOrEqual(alone.rankSum);
-        if (searched.rankSum === alone.rankSum) expect(searched.boardTickSum).toBeLessThanOrEqual(alone.boardTickSum);
+        expect(searched.boardTickSum).toBeLessThanOrEqual(alone.boardTickSum);
+        if (searched.boardTickSum === alone.boardTickSum) expect(searched.rankSum).toBeLessThanOrEqual(alone.rankSum);
     }
 }, OPTIMIZER_TIMEOUT_MS);

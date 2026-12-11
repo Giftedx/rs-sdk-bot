@@ -9,7 +9,9 @@ Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the IronHaggis
 - Each logged-in tick adds one tick to every board that is not complete. An idle, waiting or wasted tick costs that many board ticks at once.
 - Logged-out time does not count. Fix, plan and wait while the account is offline, never while it stands online.
 - Prefer a method whose ticks move two or more open boards. XP in a skill that is already 99 moves no board.
-- The order comes from the 21-board planner (`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`); IrnBru's board times are the times to beat ([Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)).
+- The score of a plan is the sum of the 21 board times. It equals the count of open boards added up over every logged-in tick. Rank is not the objective: a board's rank can stay the same while its time grows.
+- The order comes from the 21-board planner (`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`), which minimizes that sum. IrnBru's board times are the times to beat ([Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)).
+- Report a stage by the open boards it moved and the logged-in ticks it took, not by its own finish alone.
 
 ## Complete authorized work
 

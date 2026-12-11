@@ -91,8 +91,8 @@ if (import.meta.main) {
     console.log('');
     console.log('| Metric | Guide Static | Multi-Board Optimized | Delta |');
     console.log('|---|---:|---:|---:|');
-    console.log(`| Rank Sum (the objective; lower = higher ranks) | ${guide.rankSum} | **${optimized.rankSum}** | **${signed(optimized.rankSum - guide.rankSum)}** |`);
-    console.log(`| 21-Board Tick Sum (∑ T_b) | ${fmt(guide.boardTickSum)} | ${fmt(optimized.boardTickSum)} | ${signedDelta(guide.boardTickSum, optimized.boardTickSum)} |`);
+    console.log(`| 21-Board Tick Sum (∑ T_b, the objective) | ${fmt(guide.boardTickSum)} | **${fmt(optimized.boardTickSum)}** | **${signedDelta(guide.boardTickSum, optimized.boardTickSum)}** |`);
+    console.log(`| Rank Sum (tie-break; lower = higher ranks) | ${guide.rankSum} | ${optimized.rankSum} | ${signed(optimized.rankSum - guide.rankSum)} |`);
     console.log(`| 19-Skill Tick Sum | ${fmt(guide.skillTickSum)} | ${fmt(optimized.skillTickSum)} | ${signedDelta(guide.skillTickSum, optimized.skillTickSum)} |`);
     console.log(`| Overall (1,881) | ${fmt(guide.overallFinish)} (${rankStr(guide.boards.find(b => b.id === 'overall')!.projection)}) | ${fmt(optimized.overallFinish)} (${rankStr(optimized.boards.find(b => b.id === 'overall')!.projection)}) | ${signedDelta(guide.overallFinish, optimized.overallFinish)} |`);
     console.log(`| Quest Points (145 QP) | ${fmt(guide.qpFinish)} (${rankStr(guide.boards.find(b => b.id === 'questpoints')!.projection)}) | ${fmt(optimized.qpFinish)} (${rankStr(optimized.boards.find(b => b.id === 'questpoints')!.projection)}) | ${signedDelta(guide.qpFinish, optimized.qpFinish)} |`);
