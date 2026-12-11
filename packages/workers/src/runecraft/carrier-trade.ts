@@ -337,7 +337,7 @@ export async function transfer(
                     const helperTrade = trade(h);
                     const acknowledgedOwnedOffer = helperTrade?.isOpen && helperTrade.screen === 'offer' && helperTrade.myAccepted && offerAccepted.has(h);
                     const pendingOwnedOffer = actor === s && eager && offerSent && total === 0
-                        && (helperTrade?.myOffer?.reduce((n, i) => n + i.count, 0) === amount || acknowledgedOwnedOffer || (!!pipeline && offerAccepted.has(h)));
+                        && (sumCounts(helperTrade?.myOffer, { absent: NaN }) === amount || acknowledgedOwnedOffer || (!!pipeline && offerAccepted.has(h)));
                     if (!pendingOwnedOffer && total === 0) continue;
                     if (!pendingOwnedOffer && total !== amount) throw Error((itemId === 1436 ? 'unexpected essence offer ' : 'unexpected item offer ') + total);
                     if (!t.myAccepted) {

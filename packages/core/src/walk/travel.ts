@@ -6,6 +6,7 @@ import { accountForSdk } from '../door-policy';
 import { waitTicks, waitUntil } from '../ticks';
 import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import type { Leg } from '../world';
+import { countById } from '../inventory-count';
 
 type TravelLeg = Extract<Leg, { kind: 'travel' }>;
 type TravelEdge = TravelLeg['travel'];
@@ -262,7 +263,8 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
         const r = stop() ? 'aborted' : reason;
         if (t.coins > 0 && r !== 'aborted') {
             seeTalk();
-            const coins = st()?.inventory?.filter((i: any) => i.id === 995).reduce((n: number, i: any) => n + (i.count ?? 0), 0) ?? null;
+            // NaN for no inventory: JSON.stringify writes null, as before.
+            const coins = countById(st()?.inventory, 995, { missing: 0, absent: NaN });
             console.log(`WALK_FARE_FAIL ${JSON.stringify({ edge: t.id, fare: t.coins, coins, at: here(), reason: r, detail, dialog: talk.slice(-4) })}`);
         }
         return { ok: false, reason: r, detail: `${t.name}: ${detail}`, ticks: s.tick() - start };

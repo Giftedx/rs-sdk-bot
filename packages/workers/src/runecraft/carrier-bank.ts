@@ -155,22 +155,22 @@ export async function restock(s: Session, a: RuneCarrierAltar = BODY_CARRIER_ALT
         const reqs = [...(needTal ? [{ id: tal, amount: 1 }] : []), { id: 1436, amount: 27 }];
         const w = await withdrawBatchFast(s, reqs, bankWait, { timeoutTicks: 15 });
         if (!w.ok || !await waitUntil(s, () => count(s, tal) === 1
-            && (!needTal || (s.bankObservation!()?.items.filter(i => i.id === tal).reduce((n, i) => n + i.count, 0) ?? NaN) === talStock - 1)
+            && (!needTal || (countById(s.bankObservation!()?.items, tal, { absent: NaN })) === talStock - 1)
             && ess(s) === 27
-            && (s.bankObservation!()?.items.filter(i => i.id === 1436).reduce((n, i) => n + i.count, 0) ?? NaN) === before - 27, { timeoutTicks: 15 })) {
+            && (countById(s.bankObservation!()?.items, 1436, { absent: NaN })) === before - 27, { timeoutTicks: 15 })) {
             throw Error(needTal && count(s, tal) !== 1 ? 'carrier talisman debit/credit mismatch' : 'carrier debit/credit mismatch');
         }
     } else {
         if (needTal) {
             check(s);
             if (!(await s.bot.withdrawItem(talSlot!, 1)).success
-                || !await waitUntil(s, () => count(s, tal) === 1 && (s.bankObservation!()?.items.filter(i => i.id === tal).reduce((n, i) => n + i.count, 0) ?? NaN) === talStock - 1, { timeoutTicks: 15 })) {
+                || !await waitUntil(s, () => count(s, tal) === 1 && (countById(s.bankObservation!()?.items, tal, { absent: NaN })) === talStock - 1, { timeoutTicks: 15 })) {
                 throw Error('carrier talisman debit/credit mismatch');
             }
         }
         const reply = await s.bot.withdrawItem(item, 27);
         if (!reply.success) throw Error('carrier withdrawal refused');
-        if (!await waitUntil(s, () => ess(s) === 27 && (s.bankObservation!()?.items.filter(i => i.id === 1436).reduce((n, i) => n + i.count, 0) ?? NaN) === before - 27, { timeoutTicks: 15 })) {
+        if (!await waitUntil(s, () => ess(s) === 27 && (countById(s.bankObservation!()?.items, 1436, { absent: NaN })) === before - 27, { timeoutTicks: 15 })) {
             throw Error('carrier debit/credit mismatch');
         }
     }
@@ -258,16 +258,16 @@ export async function bankCarrier(s: Session): Promise<CarrierAssets> {
 
 export async function withdrawCarrier(s: Session, id: number, n: number): Promise<void> {
     check(s);
-    const held = count(s, id), stock = s.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? 0;
+    const held = count(s, id), stock = countById(s.bankObservation!()?.items, id);
     const item = state(s).bank.items.find(i => i.id === id);
     if (!Number.isSafeInteger(n) || n < 1 || stock < n || !item) throw Error(`continuation supply shortage item${id} needs${n} has${stock}`);
     if (hasFastBankDirect(s)) {
         const w = await withdrawBatchFast(s, [{ id, amount: n }], (pred, timeout) => waitUntil(s, () => stopped || pred(), { timeoutTicks: timeout }), { timeoutTicks: 15 });
-        if (!w.ok || !await waitUntil(s, () => stopped || (count(s, id) === held + n && (s.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? NaN) === stock - n), { timeoutTicks: 15 })) {
+        if (!w.ok || !await waitUntil(s, () => stopped || (count(s, id) === held + n && (countById(s.bankObservation!()?.items, id, { absent: NaN })) === stock - n), { timeoutTicks: 15 })) {
             throw Error('continuation withdrawal mismatch');
         }
     } else if (!(await s.bot.withdrawItem(item, n)).success
-        || !await waitUntil(s, () => stopped || (count(s, id) === held + n && (s.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? NaN) === stock - n), { timeoutTicks: 15 })) {
+        || !await waitUntil(s, () => stopped || (count(s, id) === held + n && (countById(s.bankObservation!()?.items, id, { absent: NaN })) === stock - n), { timeoutTicks: 15 })) {
         throw Error('continuation withdrawal mismatch');
     }
     check(s);
@@ -293,8 +293,8 @@ export async function stageCarrier(s: Session, n: number, fromBank = false): Pro
         if (!w.ok || !await waitUntil(s, () => stopped || (
             count(s, 1446) === talHeld + 1
             && count(s, 1436) === essHeld + n
-            && (s.bankObservation!()?.items.filter(i => i.id === 1446).reduce((sum, i) => sum + i.count, 0) ?? NaN) === talStock - 1
-            && (s.bankObservation!()?.items.filter(i => i.id === 1436).reduce((sum, i) => sum + i.count, 0) ?? NaN) === essStock - n
+            && (countById(s.bankObservation!()?.items, 1446, { absent: NaN })) === talStock - 1
+            && (countById(s.bankObservation!()?.items, 1436, { absent: NaN })) === essStock - n
         ), { timeoutTicks: 15 })) {
             throw Error('continuation withdrawal mismatch');
         }

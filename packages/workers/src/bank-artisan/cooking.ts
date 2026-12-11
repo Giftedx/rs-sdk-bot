@@ -1030,7 +1030,7 @@ const playWineStage: WineStage = async (name, options, phase) => {
                     if (!(await s.bot.openBank()).success) throw Error('starter outcome bank refused');
                     if (!await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('starter outcome unknown');
                     const bank = s.bankObservation?.();
-                    const bankRaw = bank?.items.filter(i => i.id === 1995).reduce((n, i) => n + i.count, 0) ?? NaN;
+                    const bankRaw = countById(bank?.items, 1995, { absent: NaN });
                     const heldRaw = countById(s.sdk.getInventory(), 1995);
                     if (!starterConsumed(bank ? { bankRaw, heldRaw } : null)) throw Error('starter wine has not settled');
                 }
@@ -1081,7 +1081,7 @@ export async function runWineSession(s: Session, options: WineOrderOptions): Pro
                 if (!await waitUntil(s, () => stopped() || !!s.bankObservation?.(), { timeoutTicks: 10 })) throw Error('starter outcome unknown');
                 if (stopped()) throw Error('wine session stopped');
                 const bank = s.bankObservation?.();
-                const bankRaw = bank?.items.filter(i => i.id === 1995).reduce((n, i) => n + i.count, 0) ?? NaN;
+                const bankRaw = countById(bank?.items, 1995, { absent: NaN });
                 const heldRaw = countById(s.sdk.getInventory(), 1995);
                 if (!starterConsumed(bank ? { bankRaw, heldRaw } : null)) throw Error('starter wine has not settled');
             }
@@ -1209,7 +1209,7 @@ export async function runMixedWine(
     };
     const start = s.tick();
     const count = (id: number) => countById(s.sdk.getInventory(), id);
-    const bank = (id: number) => s.bankObservation?.()?.items.filter(i => i.id === id).reduce((n, i) => n + i.count, 0) ?? NaN;
+    const bank = (id: number) => countById(s.bankObservation?.()?.items, id, { absent: NaN });
     const openFresh = async () => {
         if (stopped()) throw Error('wine session stopped');
         const state = () => s.sdk.getState();

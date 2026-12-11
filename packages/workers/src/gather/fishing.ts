@@ -1969,7 +1969,7 @@ export async function supplySharks(s: Session, o: SharkOptions) {
             const bad = snap.find(
                 req =>
                     held(req.id) !== req.packBefore + req.amount ||
-                    (observe()?.items.filter(i => i.id === req.id).reduce((n, i) => n + i.count, 0) ?? -1) !== req.bankBefore - req.amount,
+                    (countById(observe()?.items, req.id, { absent: -1 })) !== req.bankBefore - req.amount,
             );
             throw Error(`withdraw mismatch ${bad?.id ?? snap[0]!.id}`);
         }

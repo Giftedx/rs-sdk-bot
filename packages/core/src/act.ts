@@ -1,6 +1,7 @@
 import { executionContext, executionWait } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { onSessionEnd, type TickSource } from './ticks';
 import { watchTickStream } from './tick-stream';
+import { countWhere } from './inventory-count';
 
 export type Outcome =
     | { ok: true; ticks: number }
@@ -75,7 +76,7 @@ export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome
 const skillXp = (st: any, skill: string): number =>
     (st?.skills ?? []).find((k: any) => k.name.toLowerCase() === skill.toLowerCase())?.experience ?? 0;
 const countMatching = (st: any, re: RegExp): number =>
-    (st?.inventory ?? []).filter((i: any) => re.test(i.name)).reduce((n: number, i: any) => n + i.count, 0);
+    countWhere((st?.inventory ?? []), (i: any) => re.test(i.name));
 
 export const xpGained = (skill: string): Effect => (b, n) => skillXp(n, skill) > skillXp(b, skill);
 export const invGained = (re: RegExp): Effect => (b, n) => countMatching(n, re) > countMatching(b, re);

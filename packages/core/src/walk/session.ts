@@ -7,6 +7,7 @@ import type { WalkDangerResult } from '../route-worker';
 import { fareCrossingAt, fareCrossings, type FareCrossing } from '../travel';
 import { topUpFareFloat } from './fare-float';
 import type { PathDeps, PathTile } from './path';
+import { countById } from '../inventory-count';
 
 // The door blocks of a plan. A paid crossing (travel.ts fareCrossings) stays open when the account holds its fare:
 // walkPath pays it (PathDeps.fare). Kept shut, it sends every ground walk between Lumbridge and Al Kharid round the
@@ -21,7 +22,7 @@ export function applyKnownDoorBlocks(sdk: any, level: number, from: PathTile, to
 // The coins in the pack, or null when the state has no inventory.
 const packCoins = (sdk: any): number | null => {
     const inv = sdk.getState()?.inventory;
-    return Array.isArray(inv) ? inv.filter((i: { id: number }) => i.id === 995).reduce((n: number, i: { count?: number }) => n + (i.count ?? 0), 0) : null;
+    return Array.isArray(inv) ? countById(inv, 995, { missing: 0 }) : null;
 };
 
 // PathDeps for an in-process session (packages/core/src/inprocess.ts). Inputs go straight to the client, not

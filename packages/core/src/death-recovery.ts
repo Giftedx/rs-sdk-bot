@@ -11,6 +11,7 @@ import { lootRisk, unitValue, type LootTables } from './loot';
 import { wildernessLevel } from './prayer-guard';
 import { targetsMe } from './randomevents';
 import { waitUntil, type TickSource } from './ticks';
+import { countWhere } from './inventory-count';
 
 export type Tile = { x: number; z: number; level: number };
 export type DeathSnapshot = { tick: number; at: Tile; lifeId?: number; pack: { id: number; count: number }[]; worn: number[] };
@@ -61,7 +62,7 @@ export interface RecoveryOptions {
 }
 
 const until = (s: RecoverySession, pred: (st: any) => boolean, ticks: number) => waitUntil(s, st => !!st && pred(st), { timeoutTicks: ticks });
-const countOf = (st: any, id: number) => (st?.inventory ?? []).reduce((n: number, i: any) => (i.id === id ? n + (i.count ?? 1) : n), 0);
+const countOf = (st: any, id: number) => countWhere((st?.inventory ?? []), (i: any) => i.id === id);
 
 async function wearBack(s: RecoverySession, worn: readonly number[]): Promise<number> {
     let n = 0;

@@ -1,5 +1,6 @@
 import type { Gear } from '../../knowledge/src/gear';
 import { loadGear } from '../../knowledge/src/gear-query';
+import { countById } from './inventory-count';
 
 const STANDARD_ARROW_RE = /^(bronze|iron|steel|mithril|adamant|rune)_arrow(_p)?$/;
 const STANDARD_BOW_RE =
@@ -37,7 +38,7 @@ export const GIANT_ARROWS: readonly { level: number; id: number }[] = standardAr
 export const GIANT_AMMO_RUN = 50;
 
 const stockOf = (stock: readonly { id: number; count: number }[], id: number) =>
-    stock.filter((i) => i.id === id).reduce((n, i) => n + i.count, 0);
+    countById(stock, id);
 
 export function selectGiantBow(stock: readonly { id: number; count: number }[], ranged: number) {
     for (const tier of GIANT_BOWS) {

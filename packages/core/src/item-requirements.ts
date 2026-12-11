@@ -23,7 +23,7 @@ type UnitStock = { id: number; count: number; units: number };
 // false shortage. Increasing total slot budgets prove the minimum slot count.
 function allocateFamily(requests: readonly UnitRequirement[], candidates: readonly UnitStock[]) {
     const values = [...new Set(candidates.map(row => row.units))].sort((a, b) => b - a);
-    const counts = values.map(units => Math.min(28, candidates.filter(row => row.units === units).reduce((n, row) => n + row.count, 0)));
+    const counts = values.map(units => Math.min(28, countWhere(candidates, row => row.units === units)));
     const ordered = [...requests].sort((a, b) => a.maxSlots - b.maxSlots || b.minUnits - a.minUnits || a.id - b.id);
     const suffixMinimum = Array(ordered.length + 1).fill(0) as number[];
     for (let i = ordered.length - 1; i >= 0; i--) suffixMinimum[i] = suffixMinimum[i + 1]! + Math.ceil(ordered[i]!.minUnits / (values[0] ?? 1));
@@ -158,6 +158,7 @@ export function resolveItemRequirements(requirements: readonly ItemRequirement[]
 
 const content = resolve(import.meta.dir, '../../../vendor/rs-sdk/server/content');
 import { objPack } from './obj-pack';
+import { countWhere } from './inventory-count';
 
 const byId = new Map(items.map(item => [item.id, item])), byName = new Map(items.map(item => [item.debugname, item]));
 const blocks = new Map<string, ReturnType<typeof parseConfigs>>(), nativeCache = new Map<number, RequirementMetadata | undefined>();

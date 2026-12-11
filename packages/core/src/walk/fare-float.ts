@@ -6,6 +6,7 @@ import { FARE_FLOAT, fareFloatTake, type BankStock } from '../trip';
 import type { FareCrossing, Travel } from '../travel';
 import type { Tile } from '../world';
 import type { Walker } from '../walk-leg';
+import { countById } from '../inventory-count';
 
 // DETOUR_PAD: the box of goTo's WALK_DETOUR check. FLOAT_PAD: the tighter box of the float, so a fare well off the walk
 // (a Shantay carpet south of Al Kharid on a walk from the Al Kharid bank to Varrock) takes no coins out.
@@ -62,7 +63,7 @@ export async function topUpFareFloat(s: FloatSession, to: Tile, opts: { stop?: (
     const p = s.sdk.getState()?.player;
     if (!p || !s.name || typeof s.bot.openBank !== 'function' || dry.has(s)) return false;
     const inv = (s.sdk.getState()?.inventory ?? []) as { id: number; count?: number }[];
-    const held = inv.filter(i => i.id === 995).reduce((n, i) => n + (i.count ?? 0), 0);
+    const held = countById(inv, 995, { missing: 0 });
     const [{ bankStock, knownBanks, takeItems }, { fareCrossings, loadTravel, travelAllowed }, { waitTicks }, { accountForSdk }] = await Promise.all([
         import('../trip'), import('../travel'), import('../ticks'), import('../door-policy')]);
     const from = { x: p.worldX, z: p.worldZ, level: p.level };

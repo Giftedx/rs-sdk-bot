@@ -1199,7 +1199,7 @@ export async function retreatOre(
     try {
         await waitTicks(s, 1);
         const held = () => countWhere(inv(), i => product.test(i.name));
-        const banked = () => s.sdk.getState()?.bank?.items.filter(i => product.test(i.name)).reduce((n, i) => n + i.count, 0) ?? 0;
+        const banked = () => countWhere(s.sdk.getState()?.bank?.items, i => product.test(i.name));
         const before = held();
         const stock = banked();
         if (expired() || dead()) throw failure('safety bank deadline');

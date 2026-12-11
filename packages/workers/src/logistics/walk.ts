@@ -675,7 +675,7 @@ export async function relocateBank(s: Session, options: { stop?: () => boolean; 
             const amount = countById(s.sdk.getInventory(), 995);
             const before = countById(initialBank.items, 995);
             if (!(await s.bot.depositItem(cash, -1)).success
-                || !await waitUntil(s, () => !s.sdk.getInventory().some(i => i.id === 995) && (observe()?.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0) ?? -1) === before + amount, { timeoutTicks: 10 })) {
+                || !await waitUntil(s, () => !s.sdk.getInventory().some(i => i.id === 995) && (countById(observe()?.items, 995, { absent: -1 })) === before + amount, { timeoutTicks: 10 })) {
                 throw new Error('no relocation progress: held coins not fully secured');
             }
         }
@@ -753,7 +753,7 @@ export async function relocateKnight(s: Session, name: string, options: { stop?:
             const amount = countById(s.sdk.getInventory(), 995);
             const before = countById(initialBank.items, 995);
             if (!(await s.bot.depositItem(cash, -1)).success
-                || !await waitUntil(s, () => !s.sdk.getInventory().some(i => i.id === 995) && (observe()?.items.filter(i => i.id === 995).reduce((n, i) => n + i.count, 0) ?? -1) === before + amount, { timeoutTicks: 10 })) {
+                || !await waitUntil(s, () => !s.sdk.getInventory().some(i => i.id === 995) && (countById(observe()?.items, 995, { absent: -1 })) === before + amount, { timeoutTicks: 10 })) {
                 throw new Error('no relocation progress: held coins not fully secured');
             }
         }

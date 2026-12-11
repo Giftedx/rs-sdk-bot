@@ -47,7 +47,7 @@ export async function freshBodyStart(
         const r = await h.bot.withdrawItem(item, n);
         check();
         if (!r.success) throw Error('fresh donor withdrawal refused');
-        if (!await waitUntil(h, () => stopped() || (countById(h.sdk.getInventory(), id) === n && (h.bankObservation!()?.items.filter(i => i.id === id).reduce((sum, i) => sum + i.count, 0) ?? NaN) === before - n), { timeoutTicks: 15 })) {
+        if (!await waitUntil(h, () => stopped() || (countById(h.sdk.getInventory(), id) === n && (countById(h.bankObservation!()?.items, id, { absent: NaN })) === before - n), { timeoutTicks: 15 })) {
             throw Error('fresh donor debit/credit mismatch');
         }
         check();

@@ -21,8 +21,7 @@ export const WINDOW_CANONICAL_FILES: ReadonlyArray<string> = [
 export const INLINE_COUNT_SUM_RATCHET: Readonly<Record<string, number>> = {
     'scripts': 5,
     'packages/practice': 2,
-    'packages/workers': 27,
-    'packages/core': 17,
+    'packages/workers': 1,
     'packages/dashboard': 8,
     'tools': 5,
     'packages/fleet': 2,
