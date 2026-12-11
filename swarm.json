@@ -1,5 +1,5 @@
 {
-  "maxBots": 25,
+  "maxBots": 29,
   "minFreeGB": 4,
   "jobs": [
     {
@@ -26,13 +26,6 @@
       "repeat": false
     },
     {
-      "account": "Mightyrod",
-      "script": "",
-      "role": "pvp",
-      "goal": "owner hold: live dagger gang pilot (session rival-dds); restore with .practice/rival-dds/hold.ts restore",
-      "enabled": false
-    },
-    {
       "account": "Balls",
       "script": "",
       "role": "rehearsal",
@@ -45,6 +38,28 @@
       "role": "rehearsal",
       "goal": "Mock Haggis run on a clean playtime clock; legs by .practice/mock-run/blocks.json",
       "enabled": false
+    },
+    {
+      "account": "IrnBru",
+      "script": ".practice/ironman-live-run/live-runner.ts",
+      "role": "rehearsal",
+      "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via .practice/ironman-live-run/live-runner.ts",
+      "enabled": false
+    },
+    {
+      "account": "IronHaggis",
+      "script": "scripts/ironman-live-run/live-runner.ts",
+      "role": "rehearsal",
+      "goal": "Strict solo Ironman live run (optimized ironman-plan-stages 71/71) via scripts/ironman-live-run/live-runner.ts",
+      "enabled": false
+    },
+    {
+      "account": "UnderMyKilt",
+      "script": "",
+      "role": "pvp",
+      "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count); restore with .practice/gang-count/hold.ts restore",
+      "enabled": false,
+      "trades": true
     }
   ],
   "army": [
@@ -53,7 +68,11 @@
     "Mightyrod",
     "NabTheKnob",
     "Wandwaver",
-    "mmsmk1232"
+    "mmsmk1232",
+    "TrouserSnake",
+    "Knightstick",
+    "Deeppockets",
+    "UnderMyKilt"
   ],
   "builds": {
     "NabTheKnob": "pure-pray",
