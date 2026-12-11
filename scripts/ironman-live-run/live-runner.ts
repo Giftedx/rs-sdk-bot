@@ -93,7 +93,6 @@ export function liveStageEnv(
         FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : '1',
         VALUE_GUARD: '0',
         STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
-        LIVE_SHOP_WAIT: '1',
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,
         ...stage.extraEnv,
