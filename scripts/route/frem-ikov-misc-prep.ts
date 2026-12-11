@@ -702,7 +702,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         timeoutTicks: Math.min(10, Math.max(4, lootCand.distance + 3)),
                         stop: () => s.tick() >= deadlineTick || died() || job.goalMet(),
                     });
-                    if (!r.success) failedLootUntil.set(`${lootCand.x},${lootCand.z},${lootCand.id}`, s.tick() + 60);
+                    if (!r.success) failedLootUntil.set(`${lootCand.x},${lootCand.z},${lootCand.id}`, s.tick() + (r.blockedOwn ? 300 : 60));
                     continue;
                 }
             }

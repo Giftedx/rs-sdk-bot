@@ -826,7 +826,7 @@ export async function runCows(
     };
     const potions = o.potions ? createCombatPotions(s, o.potions, [training.skill, 'Hitpoints'], over) : undefined;
     const swingTracker = createCombatSwingTracker(s);
-    const prayerFlicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '4t', holdExternalGuard: true, tracker: swingTracker, paused: () => !!potions });
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: 'melee', mode: '1t', holdExternalGuard: true, tracker: swingTracker, paused: () => !!potions });
     const eat = async (reAttack?: { npcIndex: number; optionIndex: number }, budget?: TickInputBudget) => {
         if (hasComboKarambwan(inv()) && typeof s.direct === 'function') {
             const beforeKaram = held(COOKED_KARAMBWAN_ID);
@@ -1578,7 +1578,7 @@ export async function runGiants(
         return ended || died || !!o.stop?.() || s.tick() - start >= o.cap;
     };
     const swingTracker = createCombatSwingTracker(s);
-    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '4t', includeDefence: !ranged, holdExternalGuard: true, tracker: swingTracker });
+    const prayerFlicker = createPvmPrayerFlicker(s, { style: ranged ? 'ranged' : 'melee', mode: '1t', includeDefence: !ranged, holdExternalGuard: true, tracker: swingTracker });
     const giantCooldownState = { lastPotTick: -10, lastBuryTick: -10 };
     let lastEat = -Infinity;
     const eatGap = async () => {
@@ -3071,7 +3071,7 @@ export async function runGenericCombatSession(
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
             style: 'melee',
-            mode: '4t',
+            mode: '1t',
             includeDefence: !!targetConf.prayer,
             holdExternalGuard: !!targetConf.prayer,
             tracker: swingTracker,
@@ -3629,7 +3629,7 @@ export async function runMeleeGatherCli(
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
             style: 'melee',
-            mode: '4t',
+            mode: '1t',
             includeDefence: !!targetConf.prayer,
             holdExternalGuard: !!targetConf.prayer,
             tracker: swingTracker,
