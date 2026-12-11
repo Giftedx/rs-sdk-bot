@@ -488,11 +488,11 @@ test('the older logout that start admission takes past a dead socket failure is 
     try{
         const old=loggedOut(root,'Rod'),dead=()=>false,later=Date.now()+201_000;
         beginSessionAttempt({account:'Rod',server:LIVE},{root,owner}).record('connect-failed','[object WebSocket] http=[]');
-        const ref=liveLogoutRef('Rod',base,false,later,false,dead);
+        const ref=liveLogoutRef('Rod',base,false,later,dead);
         expect(ref).toEqual({kind:'producer',attemptId:old.attemptId});
         expect(currentLogout({account:'Rod',server:LIVE,proof:ref},lifecycleProofs(root))).toEqual({ok:false,reason:'logout proof superseded by a newer attempt'});
         // A repair reads with required=true: it refuses before the coordinator parks an assignment on a proof the controller rejects.
-        expect(()=>liveLogoutRef('Rod',base,true,later,false,dead)).toThrow('account logout is not confirmed');
+        expect(()=>liveLogoutRef('Rod',base,true,later,dead)).toThrow('account logout is not confirmed');
     }finally{rmSync(base,{recursive:true,force:true});}
 });
 
