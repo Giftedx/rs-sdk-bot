@@ -3,7 +3,9 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { RefusalCause } from '../../core/src/order-refusal';
 import { stopFilePaths } from '../../core/src/practice-paths';
 import { successfulEnd } from '../../core/src/session-admission';
-import { DRAIN_STOP_TEXT } from './live-update/pending';
+import { isAutoStopText, swarmWroteStop } from '../../core/src/stop-text';
+
+export { isAutoStopText, SWARM_STOP, swarmWroteStop } from '../../core/src/stop-text';
 
 const ACCOUNT = /^[A-Za-z0-9_ -]{1,12}$/;
 
@@ -17,26 +19,8 @@ export type EndRecord = {
     marketRefusal?: RefusalCause;
 };
 
-export const SWARM_STOP = {
-    removed: 'swarm plan removed or stopped',
-    all: 'swarm stopped',
-    job: 'swarm',
-    recovery: 'swarm recovery stopped',
-    inherited: 'inherited recovery stopped',
-    lease: 'fleet controller lease unavailable',
-    drain: DRAIN_STOP_TEXT,
-} as const;
-
 export function persistentEnd(reason: string): boolean {
     return /^(?:died|blocked|gave-up)(?:\b|$)/.test(reason);
-}
-
-export function swarmWroteStop(text: string | undefined): boolean {
-    return text !== undefined && (Object.values(SWARM_STOP) as string[]).includes(text.trim());
-}
-
-export function isAutoStopText(text: string | undefined): boolean {
-    return swarmWroteStop(text) || /^fleet-health auto-paused:/i.test((text ?? '').trim());
 }
 
 export function writeSwarmStop(file: string, reason: string): void {

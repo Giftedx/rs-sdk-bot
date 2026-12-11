@@ -27,6 +27,7 @@ import { accountDir, domainOf, readLatestAttemptReceipt, readLogoutProof, type A
 import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
 import { readJsonStatCached } from './json-cache';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
+import { isAutoStopText } from '../../core/src/stop-text';
 import type { World } from '../../core/src/world';
 import { isWorkerQuestState, isWorkerTile, type WorkerQuestState, type WorkerTile } from '../../workers/src/contracts';
 import {
@@ -118,8 +119,6 @@ export function fencedInAt(pos: WorkerTile | null): SafeHubRegion | undefined {
     return FENCED_REGIONS.find((r) => pos.level === r.level && pos.x >= r.xMin && pos.x <= r.xMax && pos.z >= r.zMin && pos.z <= r.zMax);
 }
 
-const STALE_AUTO_STOP_TEXT =
-    /^(?:fleet-health auto-paused:|swarm stopped\b|swarm plan removed or stopped\b|swarm recovery stopped\b|inherited recovery stopped\b|fleet controller lease unavailable\b|swarm:\s)/i;
 const ACCOUNT_NAME_RE = /^[A-Za-z0-9_ -]{1,12}$/;
 const SKILL_PLACEHOLDER_RE = /^Stat\d+$/i;
 
@@ -1266,7 +1265,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
         if (isLocalSide) {
             const stopHit = stopIndex.read(name);
             if (stopHit) {
-                if (!STALE_AUTO_STOP_TEXT.test(stopHit.text.trim())) {
+                if (!isAutoStopText(stopHit.text)) {
                     ownerPaused = true;
                     ownerStopPath = stopHit.path;
                 }
@@ -1501,7 +1500,7 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
     for (const scope of ['swarm', 'all'] as const) {
         const stopHit = stopIndex.read(scope);
         if (!stopHit) continue;
-        if (!STALE_AUTO_STOP_TEXT.test(stopHit.text.trim())) {
+        if (!isAutoStopText(stopHit.text)) {
             localStopped = true;
             break;
         }

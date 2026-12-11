@@ -15,6 +15,7 @@ import { readLabels, type Labels } from '../packages/core/src/components';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { findStopFile, hasStopFile, liveRoot, practiceRoot, statusReadDirs, stopFilePaths } from '../packages/core/src/practice-paths';
 import { readLogoutProof } from '../packages/core/src/session-lifecycle';
+import { HEALTH_STOP_PREFIX } from '../packages/core/src/stop-text';
 import { pathfindingDataKey } from '../packages/core/src/pathcache';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
 import { failLoops, readRecentResults, type FailLoop, type ResultRow } from '../packages/core/src/fail-loops';
@@ -33,7 +34,7 @@ const inPaterdomusTemple = (x: number, z: number, level = 0): boolean => {
     return x === 3408 && (z < 3488 || z > 3489);
 };
 
-export const HEALTH_STOP_PREFIX = 'fleet-health auto-paused:';
+export { HEALTH_STOP_PREFIX };
 export const RECOVER_SCRIPT = 'scripts/aio-logistics.ts';
 export const RESCUE_COOLDOWN_MS = 30 * 60_000;
 export const LOOP_WINDOW_MS = 2 * 3600_000;

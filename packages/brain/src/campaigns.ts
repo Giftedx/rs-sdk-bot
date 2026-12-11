@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { liveRoot, practiceRoot, repoRoot } from '../../core/src/practice-paths';
 import { isActiveSpecialist, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
+import { isAutoStopText } from '../../core/src/stop-text';
 import {
     TRICKS,
     boardsFromSnapshot,
@@ -408,14 +409,12 @@ function buildCampaignFsIndex(root: string): CampaignFsIndex {
         }
         return null;
     };
-    const STALE_AUTO_STOP_RE =
-        /^(?:fleet-health auto-paused:|swarm stopped\b|swarm plan removed or stopped\b|swarm recovery stopped\b|inherited recovery stopped\b|fleet controller lease unavailable\b|swarm:(?:\s|$))/i;
     const isOwnerStopped = (account: string): boolean => {
         const file = findStop(account) ?? findStop(account.toLowerCase());
         if (!file) return false;
         try {
             const text = readFileSync(file, 'utf8').trim();
-            return !STALE_AUTO_STOP_RE.test(text);
+            return !isAutoStopText(text);
         } catch {
             return true;
         }
