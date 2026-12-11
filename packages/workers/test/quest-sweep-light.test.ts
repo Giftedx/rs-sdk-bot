@@ -291,7 +291,7 @@ test('Eadgar\'s Ruse needs no law rune: its Falador Teleport runes are optional,
     expect(script).toContain("if (!q.has(563)) {\n            await q.walk('to taverley'");
 });
 
-// Live plan-32 (qp-morytania-chain) looped on "vials buy short: 0 < 2": the Jatix and Aemad vial shelves read 0.
+// Live vial shelves read 0 on most visits, so Shades of Mort'ton buys no vial and fills its own.
 test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and the script fills vials from the Mort\'ton spawns', async () => {
     const { QUEST_ALT_PACK, QUEST_FINDS } = await import('../src/quest/sweep-plan');
     const { questSweepNeeds } = await import('../src/quest/bank-needs');

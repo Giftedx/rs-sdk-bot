@@ -103,8 +103,7 @@ test('ensureVialsOfWater uses Jatix when stocked and fills at the pump', async (
     expect(isShopItemDrained(587, 229)).toBe(false);
 });
 
-// Live plan-32 (qp-morytania-chain): SHOP_SEEN jatixs-herblore-shop Vial count 0, then aemads-adventuring-supplies
-// Vial of water count 0, then "RESULT fail morytania-prep Error: vials buy short: 0 < 2" seven times.
+// A Jatix vial shelf at 0 makes the vials optional: Shades of Mort'ton fills its own.
 test('ensureVialsOfWater returns short without a throw or a far shop when the Jatix shelf reads 0', async () => {
     resetDrainedShopsForTest();
     const { s } = fakeVialSession({});

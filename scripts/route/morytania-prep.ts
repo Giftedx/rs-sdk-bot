@@ -360,11 +360,10 @@ const openShelfCount = (s: Session, itemId: number): number | null =>
     (s.sdk.getState()?.shop?.shopItems ?? []).find(i => i.id === itemId)?.count ?? null;
 
 // Vials of water are a pre-stock for Shades of Mort'ton, never a stage gate. Live shelves of Jatix (vials) and Aemad
-// (vials of water) read 0 on most visits (research/combat-measure.md "No shop supply"; plan-32 ran 7 times on
-// "vials buy short: 0 < 2" and spent 7,782 ticks). quest-mortton.ts takes the vials it lacks from the two empty-vial
-// spawns in Herbi Flax's house and the Mort'ton sink, so a short buy here logs and returns. A shelf that reads 0 is
-// marked drained in the shared shop memory (keyed by NPC id, as the quest sweep's buyFromShops keys it), and a
-// drained Jatix is not walked to again within the cooldown.
+// (vials of water) read 0 on most visits (research/combat-measure.md "No shop supply"). quest-mortton.ts takes the
+// vials it lacks from the two empty-vial spawns in Herbi Flax's house and the Mort'ton sink, so a short buy here logs
+// and returns. A shelf that reads 0 is marked drained in the shared shop memory (keyed by NPC id, as the quest sweep's
+// buyFromShops keys it), and a drained Jatix is not walked to again within the cooldown.
 export async function ensureVialsOfWater(s: Session, wantTotal: number, deps: VialShopDeps = {}): Promise<number> {
     if (wantTotal <= 0 || held(s, VIAL_WATER) >= wantTotal) return held(s, VIAL_WATER);
     const go = deps.walk ?? walk;
