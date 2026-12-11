@@ -1276,6 +1276,7 @@ export async function rechargeCombatAltarIfLow(
             legTimeoutTicks: 80,
             signal: ac?.signal,
             routeOpts: { deadline: performance.now() + 8_000 },
+            endLevel: 0,
         });
         if (res.ok && res.after > res.before) {
             console.log(`PRAYER_ALTAR_RECHARGE ${JSON.stringify({ label: opts.label ?? 'combat', altar: res.altar?.name ?? 'altar', before: res.before, after: res.after, base })}`);
