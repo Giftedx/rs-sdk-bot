@@ -15,7 +15,7 @@ import {
     checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
-import { analyzeLiveStatus, shouldAbortForAnomalies, type LiveWatchSnapshot } from './live-watch';
+import { analyzeLiveStatus, shouldAbortForAnomalies, statusBelongsToStage, type LiveWatchSnapshot } from './live-watch';
 import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
 import {
@@ -448,6 +448,7 @@ function startAnomalyWatch(
         try {
             const raw = JSON.parse(readFileSync(statusPath, 'utf8'));
             if (!raw || typeof raw.tick !== 'number') return;
+            if (!statusBelongsToStage(raw, startMs)) return;
             if (prevWatch && raw.tick === prevWatch.tick && Date.now() - startMs < 40_000) return;
             const report = analyzeLiveStatus(raw, prevWatch);
             prevWatch = report.snapshot;

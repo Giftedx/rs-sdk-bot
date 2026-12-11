@@ -116,6 +116,12 @@ function readHurtCount(raw: any): number {
     );
 }
 
+// A status file names the session that wrote it (`started`, ms). Until the stage's own session writes one, the file
+// holds the counters of the session before the stage, and those must not judge the stage.
+export function statusBelongsToStage(raw: { started?: unknown } | null | undefined, stageStartMs: number): boolean {
+    return !!raw && typeof raw.started === 'number' && raw.started >= stageStartMs;
+}
+
 export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): LiveWatchReport {
     const tick = Number(cur?.tick ?? 0);
     const pos = cur?.pos && typeof cur.pos.x === 'number'

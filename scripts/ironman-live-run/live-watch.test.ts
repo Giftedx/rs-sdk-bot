@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { analyzeLiveStatus } from './live-watch';
+import { analyzeLiveStatus, statusBelongsToStage } from './live-watch';
 
 function baseStatus(overrides: Record<string, unknown> = {}) {
     return {
@@ -35,4 +35,11 @@ test('eating food or healing >=2 HP resets progressTick', () => {
 
     const rBigHeal = analyzeLiveStatus(baseStatus({ tick: 150, hp: { now: 36, max: 99 }, inventory: [{ id: 329, count: 1 }] }), rAte.snapshot);
     expect(rBigHeal.snapshot.progressTick).toBe(150);
+});
+
+test('a status written by the session before the stage does not belong to the stage', () => {
+    const stageStart = 1_796_996_772_117;
+    expect(statusBelongsToStage({ started: stageStart - 60_000 }, stageStart)).toBe(false);
+    expect(statusBelongsToStage({ started: stageStart + 5_000 }, stageStart)).toBe(true);
+    expect(statusBelongsToStage({}, stageStart)).toBe(false);
 });
