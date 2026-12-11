@@ -125,7 +125,30 @@ export function inYanilleAgilityDungeon(p: { worldX: number; worldZ: number; lev
     return !!p && p.level === 0 && p.worldX >= 2560 && p.worldX <= 2630 && p.worldZ >= 9470 && p.worldZ <= 9600;
 }
 
+// The dungeon stairs come up north of the web at 2569,3118 (loc 733); the walker cannot pass a web, so the way out
+// slashes it again (live: "walk rejected" at 2573,3120 after the stairs).
+export function behindYanilleWeb(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2564 && p.worldX <= 2580 && p.worldZ >= 3119 && p.worldZ <= 3126;
+}
+
+async function slashYanilleWebSouth(q: QuestPrepHandle): Promise<void> {
+    const KNIFE = 946;
+    for (let w = 0; w < 16 && z(q) >= 3119; w++) {
+        const web = q.findLoc((l: any) => l.id === 733 && Math.abs(l.x - 2569) <= 1 && l.z === 3118);
+        if (web) {
+            if (q.has(KNIFE)) await q.useOnLoc(KNIFE, web);
+            else await q.opLoc(web, 1);
+            await q.waitTicks(2);
+            continue;
+        }
+        await q.s.direct({ type: 'walkTo', x: 2569, z: 3116, running: true, reason: 'SDK' });
+        await q.waitUntil(() => z(q) < 3119, 6);
+    }
+    if (z(q) >= 3119) await q.fail('failed slashing Yanille Dungeon web on the way out');
+}
+
 export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<void> {
+    if (behindYanilleWeb(q.pos())) return slashYanilleWebSouth(q);
     if (z(q) > 9550) {
         await q.walk('to yanille dungeon stairs up', [{ x: 2620, z: 9564, tol: 1 }]);
         for (let i = 0; i < 6 && z(q) > 9550; i++) {
@@ -154,6 +177,7 @@ export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<voi
         if (st) await q.opLoc(st, 1);
         await q.waitUntil(() => z(q) < 9000, 8);
     }
+    if (behindYanilleWeb(q.pos())) await slashYanilleWebSouth(q);
 }
 
 export async function enterShiloVillage(q: QuestPrepHandle): Promise<void> {
@@ -1025,7 +1049,7 @@ async function topUpLegendsCoins(
 }
 
 export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
-    if (inYanilleAgilityDungeon(q.pos())) await exitYanilleAgilityDungeon(q);
+    if (inYanilleAgilityDungeon(q.pos()) || behindYanilleWeb(q.pos())) await exitYanilleAgilityDungeon(q);
     let bank = await openBankChecked(q, 'legends solo start bank');
     await unequipAll(q);
     await depositAllExcept(q, new Set());

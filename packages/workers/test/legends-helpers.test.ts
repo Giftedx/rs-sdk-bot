@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { ensurePrayerPots, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -403,5 +403,13 @@ describe('pickYanilleLedge', () => {
     });
     test('from the north the bot operates the north end at z 9519', () => {
         expect(pickYanilleLedge(locs, false)?.z).toBe(9519);
+    });
+});
+
+describe('behindYanilleWeb', () => {
+    test('the live stop tile after the dungeon stairs is behind the web; the street south of it is not', () => {
+        expect(behindYanilleWeb({ worldX: 2573, worldZ: 3120, level: 0 })).toBe(true);
+        expect(behindYanilleWeb({ worldX: 2569, worldZ: 3117, level: 0 })).toBe(false);
+        expect(behindYanilleWeb({ worldX: 2573, worldZ: 9520, level: 0 })).toBe(false);
     });
 });
