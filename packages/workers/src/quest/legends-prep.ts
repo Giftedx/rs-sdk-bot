@@ -892,6 +892,9 @@ async function acquireArdyDruidDrops(
     return bankCounts(q.s);
 }
 
+// The law-rune trip reserves every law rune for the quest: the travel router may not cast a law-rune teleport with them.
+export const LAW_TRAVEL_RESERVE: ReadonlyMap<number, number> = new Map([[LEGENDS_ITEMS.law, 1_000_000]]);
+
 export async function acquireIceDungeonLaws(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
@@ -899,9 +902,10 @@ export async function acquireIceDungeonLaws(
 ): Promise<Readonly<Record<number, number>>> {
     if (needLaws <= 0) return bank0;
     await campKit(q, bank0);
-    await q.travel('to asgarnian ice dungeon warriors', { x: ICE_DUNGEON_CAMP.home.x, z: ICE_DUNGEON_CAMP.home.z, tol: 3 });
+    await q.travel('to asgarnian ice dungeon warriors', { x: ICE_DUNGEON_CAMP.home.x, z: ICE_DUNGEON_CAMP.home.z, tol: 3 }, { reserve: LAW_TRAVEL_RESERVE });
     await farmCampDrops(q, ICE_DUNGEON_CAMP, [LEGENDS_ITEMS.law], needLaws, 1500);
     await unequipAll(q);
+    await q.travel('ice dungeon laws to falador west bank', { ...FALADOR_WEST_BANK, tol: 3 }, { reserve: LAW_TRAVEL_RESERVE });
     await openBankChecked(q, 'post ice dungeon law bank', FALADOR_WEST_BANK);
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);

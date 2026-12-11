@@ -1091,23 +1091,28 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if(!result.ok)await fail(`walk ${label}: ${result.detail}`);
         corridorArrived = true;
     };
-    const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }): Promise<void> => {
+    // reserve: item ids and counts the router may not spend on a teleport (a law-rune farm keeps the runes it farms).
+    const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts: { reserve?: ReadonlyMap<number, number> } = {}): Promise<void> => {
         await guard(label);
         const target = { x: to.x, z: to.z, level: to.level ?? 0 };
         const tol = to.tol ?? 3;
-        const t1 = T(), ac = new AbortController();
-        routing = true;
-        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
-        let routed: { ok: boolean; reason?: string; detail?: string };
-        try { const [world, { walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]); routed = await walkFar(s, world, target, 150, { signal: ac.signal }); }
-        catch (e) { routed = { ok: false, reason: String(e), detail: String(e) }; }
-        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
-        await guard(label);
-        if (routed.ok && lvl() === target.level && near(target.x, target.z, Math.max(4, tol))) {
-            corridorArrived = true;
-            return;
+        const arrived = () => lvl() === target.level && near(target.x, target.z, Math.max(4, tol));
+        let routed: { ok: boolean; reason?: string; detail?: string } = { ok: false };
+        // The walk fallback routes without the reserve, so a reserved travel routes twice and never falls back.
+        for (let attempt = 0; attempt < (opts.reserve ? 2 : 1); attempt++) {
+            const t1 = T(), ac = new AbortController();
+            routing = true;
+            const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+            try { const [world, { walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]); routed = await walkFar(s, world, target, 150, { signal: ac.signal, ...(opts.reserve ? { reserve: opts.reserve } : {}) }); }
+            catch (e) { routed = { ok: false, reason: String(e), detail: String(e) }; }
+            finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
+            await guard(label);
+            if (routed.ok && arrived()) {
+                corridorArrived = true;
+                return;
+            }
         }
-        if (lvl() === target.level && target.level === 0) {
+        if (!opts.reserve && lvl() === target.level && target.level === 0) {
             await walk(label, [{ x: target.x, z: target.z, tol }]);
             return;
         }
