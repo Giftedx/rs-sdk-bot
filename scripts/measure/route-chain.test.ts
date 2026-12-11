@@ -273,6 +273,13 @@ describe('cross-branch artifact hydration', () => {
       expect(findVariant(repoRoot, join(cacheDir2, cacheKey('ch0', 'new-account')), ['row.json', 'end.sav'])).toBeDefined();
       expect(findVariant(repoRoot, join(cacheDir2, cacheKey('ch1', 'fp0')), ['row.json', 'end.sav'])).toBeUndefined();
 
+      // A manifest written without --set overrides must not hydrate a run with --set overrides, and vice versa.
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: join(dir, 'cache-sets'), sets: ['FOO=1'], caseHashOf: hashOf, rootDir: repoRoot })).toBe(0);
+      writeFileSync(join(repoRoot, 'seg1.ts'), 'export const b = 1;');
+      writeFileSync(join(artDir, ROUTE_MANIFEST_FILE), JSON.stringify({ ...manifest, sets: ['FOO=1'] }));
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: join(dir, 'cache-sets2'), caseHashOf: hashOf, rootDir: repoRoot })).toBe(0);
+      expect(hydrateCacheFromManifestDir(artDir, route, { cacheDir: join(dir, 'cache-sets3'), sets: ['FOO=0', 'FOO=1'], caseHashOf: hashOf, rootDir: repoRoot })).toBe(2);
+
       // Pre-B-1 manifest (depCacheVersion mismatch) must fail closed and hydrate 0 segments.
       const cacheDir3 = join(dir, 'cache3');
       writeFileSync(join(artDir, ROUTE_MANIFEST_FILE), JSON.stringify({ ...manifest, depCacheVersion: DEP_CACHE_VERSION - 1 }));

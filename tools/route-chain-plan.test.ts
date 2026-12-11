@@ -439,6 +439,22 @@ test('planSlicesForMode uses guessableCount/guessableWallMs in chained mode, ski
   }
 });
 
+test('parallel-checkpoints refuses a plan with no runner slices unless every requested segment is cached', () => {
+  const plan = { speculated: 0, guessableCount: 0, missedWallMs: 0, guessableWallMs: 0, valid: 0, expected: 3, prefixesValid: false };
+  const plan0 = (args: string, p = plan) => () => planSlicesForMode({ plan: p, seedCount: 1, args: parseRouteArgs(args), parallelCheckpoints: true });
+  expect(plan0('--no-cache')).toThrow(/--no-cache/);
+  expect(plan0('')).toThrow(/0 of 3 segments/);
+  expect(plan0('', { ...plan, valid: 3, prefixesValid: true })()).toBe(0);
+  expect(plan0('', { ...plan, speculated: 2, valid: 1 })()).toBe(2);
+  expect(planSlicesForMode({ plan, seedCount: 1, args: parseRouteArgs('--no-cache'), parallelCheckpoints: false })).toBe(0);
+});
+
+test('route-chain.ts refuses --parallel-checkpoints with --no-cache instead of passing with nothing run', () => {
+  const res = Bun.spawnSync(['bun', resolve(import.meta.dir, '../scripts/measure/route-chain.ts'), 'ironman-plan-stages', '--parallel-checkpoints', '--no-cache'], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+  expect(res.exitCode).not.toBe(0);
+  expect(res.stderr.toString()).toContain('--no-cache');
+});
+
 test('downloadMasterHydrationArtifact supports explicit runId and cross-branch fallback', () => {
   const dir = mkdtempSync(join(tmpdir(), 'rc-plan-hydrate-'));
   try {
