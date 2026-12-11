@@ -36,6 +36,9 @@ export interface SessionCore {
     client?: unknown;
     // Local readiness contract; does not change the vendored SDK's state schema.
     bankObservation?(): BankObservation | null;
+    // The bank as the status row last observed it (status.ts): this session's last open bank, else the one that an
+    // earlier session of the account on this server saw. Null when no bank was ever observed. Absent on test doubles.
+    bankView?(): { id: number; count: number }[] | null;
     // This session's own lifecycle attempt (session-lifecycle.ts). Absent on test doubles.
     lifecycle?: SessionAttempt;
     // Per-tick run record (tick-record.ts). Absent on test doubles.

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { LIGHT_SOURCES, gatherSlotRows, lightPlan, questGatherPlan, shopPlan } from '../src/quest/sweep-plan';
+import { LIGHT_SOURCES, bankPassWork, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView } from '../src/quest/sweep-plan';
 import { buyFromShops, lightAtBank } from '../src/quest/sweep-travel';
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
@@ -297,4 +297,36 @@ test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional
     expect(need.has(563)).toBe(false);
     const script = await Bun.file(new URL('../../../scripts/generated/quest-trolllove.ts', import.meta.url)).text();
     expect(script).toContain("await q.walk('to death rocks'");
+});
+
+test('the bank pass plans from the status bank view unless it must open the bank', () => {
+    const view = [{ id: 995, count: 60 }, { id: 1265, count: 1 }];
+    expect(sweepBankView(view, false)).toEqual(view);
+    // No bank observed yet: the pass walks to the bank and plans from it, as before.
+    expect(sweepBankView(null, false)).toBeNull();
+    expect(sweepBankView(undefined, false)).toBeNull();
+    // A bare quest or a banked ghost skull deposits in any case.
+    expect(sweepBankView(view, true)).toBeNull();
+});
+
+test('a bank pass with nothing to deposit, withdraw or make room for skips the bank', () => {
+    // Strict run plan-04 Waterfall: QUEST_SWEEP_BANK_PASS {"withdraw":[],"slots":9,"free":15}, CAPACITY {"required":1}.
+    expect(bankPassWork({ deposits: [], withdraw: [], free: 15, required: 1 })).toBeNull();
+    // plan-06 Tree Gnome Village deposited 4 items for its pickup slots: that pass keeps the bank.
+    expect(bankPassWork({ deposits: [{ id: 303, count: -1 }], withdraw: [], free: 10, required: 6 })).toBe('deposit');
+    // plan-03 Doric's Quest withdrew 5 coins.
+    expect(bankPassWork({ deposits: [], withdraw: [{ id: 995, count: 5 }], free: 15, required: 12 })).toBe('withdraw');
+    expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6 })).toBe('capacity');
+});
+
+test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    const view = src.indexOf('sweepBankView(s.bankView?.()');
+    const walk = src.indexOf('const findBank = async');
+    const decide = src.indexOf('const work = bankPassWork(');
+    const deposit = src.indexOf('if (planDeposits.length && hasFastBankDirect(s))');
+    expect(view).toBeGreaterThan(0);
+    expect(view).toBeLessThan(walk);
+    expect(decide).toBeGreaterThan(walk);
+    expect(decide).toBeLessThan(deposit);
 });

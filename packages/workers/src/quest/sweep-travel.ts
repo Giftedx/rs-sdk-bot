@@ -129,25 +129,28 @@ export async function planTeleportRunes(
     return plan ? extractSpellRunes(plan.legs, idOf) : [];
 }
 
+/** The pack slots that `inputs` take beside the pack's own stacks: one a new stackable id, one an unstackable item. */
+export function inputSlots(s: Session, inputs: readonly Item[]): number {
+    const client = s.client as { objType?: (id: number) => { stackable: boolean } };
+    const stacks = new Set((s.sdk.getState()?.inventory ?? []).map((i) => i.id));
+    let n = 0;
+    for (const i of inputs) {
+        if (client.objType?.(i.id)?.stackable) {
+            if (!stacks.has(i.id)) {
+                n++;
+                stacks.add(i.id);
+            }
+        } else {
+            n += i.count;
+        }
+    }
+    return n;
+}
+
 export async function reserveInputSlots(s: Session, inputs: readonly Item[], keep: ReadonlySet<number>): Promise<string | null> {
     const pack = () => s.sdk.getState()?.inventory ?? [];
     const bank = () => s.sdk.getState()?.bank?.items ?? [];
-    const client = s.client as { objType?: (id: number) => { stackable: boolean } };
-    const slots = () => {
-        const stacks = new Set(pack().map((i) => i.id));
-        let n = 0;
-        for (const i of inputs) {
-            if (client.objType?.(i.id)?.stackable) {
-                if (!stacks.has(i.id)) {
-                    n++;
-                    stacks.add(i.id);
-                }
-            } else {
-                n += i.count;
-            }
-        }
-        return n;
-    };
+    const slots = () => inputSlots(s, inputs);
     const required = slots();
     if (hasFastBankDirect(s)) {
         let freeNow = 28 - pack().length;

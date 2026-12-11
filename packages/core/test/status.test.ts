@@ -70,10 +70,11 @@ test('status keeps bank unknown until ready, accepts a real empty update and ret
     const read=()=>JSON.parse(readFileSync(file,'utf8'));
     const flush=()=>{for(let i=0;i<5;i++)callbacks.forEach(cb=>cb());};
     try {
-        expect(read().bank).toBeNull();expect(read().bankAt).toBeNull();
+        expect(read().bank).toBeNull();expect(read().bankAt).toBeNull();expect(status.bankView()).toBeNull();
         observed={generation:1,at:1000,items:[{id:1779,name:'Flax',count:81}]};flush();
         expect(read().bank[0].count).toBe(81);expect(read().bankAt).toBe(1000);
-        observed=null;flush();expect(read().bank[0].count).toBe(81);
+        // The closed bank keeps its last view for a later quest sweep (sweep.ts sweepBankView).
+        observed=null;flush();expect(read().bank[0].count).toBe(81);expect(status.bankView()).toEqual([{id:1779,count:81}]);
         observed={generation:2,at:2000,items:[]};flush();
         expect(read().bank).toEqual([]);expect(read().bankAt).toBe(2000);
         await session.bot.closeBank();flush();status.stop();
@@ -94,7 +95,7 @@ test('restart keeps only prior observed bank data and timestamp; a ready empty u
     const status=startStatus(session,'localhost:8888',()=>({idle:0}));
     const read=()=>JSON.parse(readFileSync(file,'utf8'));
     try {
-        expect(read().bank).toEqual(bank);expect(read().bankAt).toBe(at);
+        expect(read().bank).toEqual(bank);expect(read().bankAt).toBe(at);expect(status.bankView()).toEqual([{id:1780,count:81}]);
         expect(read().result).not.toBe('fail prior-result-only');expect(read().phase).not.toBe('prior-phase-only');
         expect(read().ledger).toEqual({idle:0});expect(read().started).toBeGreaterThan(at);
         const currentAt=Date.now();observed={generation:1,at:currentAt,items:[]};
