@@ -66,6 +66,13 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+    // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
+    // cellar), not from Taverley druid kills.
+    { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
+          { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,})\}$/m.test(s) },
   ];
 }
 
