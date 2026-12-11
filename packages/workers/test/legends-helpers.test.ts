@@ -7,7 +7,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { behindYanilleWeb, ensurePrayerPots, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
+import { behindYanilleWeb, ensurePrayerPots, magicGuildLawWait, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget } from '../src/quest/legends-prep';
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -411,5 +411,16 @@ describe('behindYanilleWeb', () => {
         expect(behindYanilleWeb({ worldX: 2573, worldZ: 3120, level: 0 })).toBe(true);
         expect(behindYanilleWeb({ worldX: 2569, worldZ: 3117, level: 0 })).toBe(false);
         expect(behindYanilleWeb({ worldX: 2573, worldZ: 9520, level: 0 })).toBe(false);
+    });
+});
+
+describe('magicGuildLawWait', () => {
+    test('a drained Magic Guild shelf waits offline 300 ticks per missing Law rune', () => {
+        expect(magicGuildLawWait(2, true)).toBe(600);
+        expect(magicGuildLawWait(1, true)).toBe(300);
+    });
+    test('no wait when the guild was not seen empty or no rune is missing', () => {
+        expect(magicGuildLawWait(2, false)).toBe(0);
+        expect(magicGuildLawWait(0, true)).toBe(0);
     });
 });
