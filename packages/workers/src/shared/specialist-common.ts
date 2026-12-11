@@ -217,22 +217,36 @@ export async function dropTutorialJunk(s: Session, stop: () => boolean, dropSlot
     }
 }
 
-export async function navigateWorldTile(
+export interface NavigateOptions {
+    /** Chebyshev distance on one level within which a direct walk is tried before a route search. Default 24. */
+    directRadius?: number;
+    /** Tick cap of that direct walk. Default timeoutTicks clamped to 10..120. */
+    directMaxTicks?: number;
+    /** Route search options. Default one retry a leg and timeoutTicks a leg. */
+    route?: Omit<NonNullable<Parameters<typeof goTo>[4]>, 'signal'>;
+}
+
+// Walks to a world tile: a direct walk when it is near, else a route search. An aborted signal stops both and
+// returns without an error; a failed route that does not end near the tile throws.
+export async function navigateWorld(
     s: Session,
     x: number,
     z: number,
     level = 0,
-    maxTicks = 400,
+    timeoutTicks = 250,
     signal?: AbortSignal,
+    opts: NavigateOptions = {},
 ): Promise<void> {
-    if (nearTile(s, x, z, 2, level)) return;
+    if (signal?.aborted || nearTile(s, x, z, 2, level)) return;
     const p = playerPos(s);
-    if (p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= 40) {
-        const direct = await walkPath(await sessionWalker(s), [{ x, z, tol: 2 }], { maxTicks: Math.min(maxTicks, 180) });
-        if (direct.ok || nearTile(s, x, z, 2, level)) return;
+    if (p && p.level === level && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= (opts.directRadius ?? 24)) {
+        const maxTicks = opts.directMaxTicks ?? Math.max(10, Math.min(120, timeoutTicks));
+        const quick = await walkPath(await sessionWalker(s), [{ x, z, tol: 2 }], { maxTicks, signal });
+        if (signal?.aborted || quick.ok || nearTile(s, x, z, 2, level)) return;
     }
-    const world = await getWorld();
-    const res = await goTo(s, world, { x, z, level }, accountOf(s), signal ? { signal } : undefined);
+    const route = opts.route ?? { maxRetriesPerLeg: 1, legTimeoutTicks: Math.max(10, timeoutTicks) };
+    const res = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), { ...route, signal });
+    if (signal?.aborted) return;
     if (!res.ok && !nearTile(s, x, z, 2, level)) {
         throw Error(`goTo failed to ${x},${z},${level}: ${res.detail}`);
     }
@@ -315,7 +329,9 @@ export async function restockAtBank(
     signal?: AbortSignal,
 ): Promise<boolean> {
     if (countItem(s.sdk.getInventory(), itemId) >= targetCount) return true;
-    await navigateWorldTile(s, bankTile.x, bankTile.z, bankTile.level ?? 0, Math.max(10, deadline - s.tick()), signal);
+    const ticks = Math.max(10, deadline - s.tick());
+    await navigateWorld(s, bankTile.x, bankTile.z, bankTile.level ?? 0, ticks, signal,
+        { directRadius: 40, directMaxTicks: Math.min(ticks, 180), route: {} });
     while (!done() && !signal?.aborted && s.tick() < deadline && !s.sdk.getState()?.bank?.isOpen) {
         const gen = s.bankObservation?.()?.generation ?? -1;
         const res = await ensureBankOpen(s);
