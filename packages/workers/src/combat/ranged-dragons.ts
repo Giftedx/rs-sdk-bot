@@ -5,6 +5,7 @@ import { depositPack } from '../../../core/src/deposit';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
+import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { runDustyKey } from '../quest/helpers';
 import { BLUE_DRAGON, campNpcBlocksLos, campShootable, openShopWithDoor, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from './ranged';
@@ -82,6 +83,7 @@ export type RangedDragonsOptions = {
     explicitKillsPerTrip?: boolean;
     explicitSharks?: boolean;
     keepAllHides?: boolean;
+    prayerBones?: { pendingXp: number };
     stop?: () => boolean;
 };
 
@@ -240,6 +242,10 @@ export function parseRangedDragonsOptions(
     const minArrows = Number(env.MIN_ARROWS ?? 100);
     const rawArrow = env.ARROW?.trim().toLowerCase() as BlueArrowName | undefined;
     const makeMsbIfMissing = env.MAKE_MSB !== '0';
+    // PRAYER_99_BONES=1: keep doing trips past the Ranged target until the account owns the dragon bones that Prayer 99
+    // needs (prayerBonesTarget). PRAYER_PENDING_XP is the Prayer XP still to come before the bones are buried.
+    const prayerBones = env.PRAYER_99_BONES === '1';
+    const prayerPendingXp = Number(env.PRAYER_PENDING_XP ?? 0);
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 50 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 500
@@ -251,6 +257,7 @@ export function parseRangedDragonsOptions(
         || !Number.isSafeInteger(killsPerTrip) || killsPerTrip < 1 || killsPerTrip > 26
         || !Number.isSafeInteger(minArrows) || minArrows < 100
         || (rawArrow && !(BLACK_ARROWS as readonly string[]).includes(rawArrow))
+        || !Number.isSafeInteger(prayerPendingXp) || prayerPendingXp < 0
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
     }
@@ -269,6 +276,7 @@ export function parseRangedDragonsOptions(
         ...(explicitKillsPerTrip ? { explicitKillsPerTrip: true } : {}),
         ...(explicitSharks ? { explicitSharks: true } : {}),
         ...(keepAllHides ? { keepAllHides: true } : {}),
+        ...(prayerBones ? { prayerBones: { pendingXp: prayerPendingXp } } : {}),
     };
 }
 
@@ -949,7 +957,12 @@ export async function runRangedDragons(
     await s.bot.closeBank();
 
     const startXp = currentXp();
-    while (currentXp() < targetXp && tripSummaries.length < opts.maxTrips && !stop()) {
+    const bonesTarget = () => opts.prayerBones
+        ? prayerBonesTarget({ prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: opts.prayerBones.pendingXp, bigBones: stock[BIG_BONES] ?? 0 })
+        : 0;
+    const bonesShort = () => (stock[DRAGON_BONES_ID] ?? 0) < bonesTarget();
+    if (opts.prayerBones) console.log('RANGED_DRAGONS_PRAYER_BONES ' + JSON.stringify({ target: bonesTarget(), owned: stock[DRAGON_BONES_ID] ?? 0, bigBones: stock[BIG_BONES] ?? 0 }));
+    while ((currentXp() < targetXp || bonesShort()) && tripSummaries.length < opts.maxTrips && !stop()) {
         const remaining = opts.cap - (s.tick() - start);
         if (remaining < 400) break;
 

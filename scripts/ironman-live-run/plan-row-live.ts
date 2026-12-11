@@ -35,6 +35,7 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { WORLD_TICK_MS, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { workerExecution } from '../../packages/core/src/worker-execution';
+import { BIG_BONES, DRAGON_BONES, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
@@ -50,6 +51,8 @@ export interface AccountView {
     ownedItems?: Set<string>;
     /** Item ids held in inventory, the last observed bank, or equipment. */
     ownedIds?: Set<number>;
+    /** Counts by item id in inventory, the last observed bank, and equipment. */
+    ownedCounts?: Map<number, number>;
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -72,6 +75,7 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     let coins = 0;
     const ownedItems = new Set<string>();
     const ownedIds = new Set<number>();
+    const ownedCounts = new Map<number, number>();
     for (const list of [row.inventory, row.bank]) {
         for (const i of Array.isArray(list) ? list : []) {
             const it = i as { name?: unknown; count?: unknown };
@@ -84,9 +88,10 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
             const held = it.count === undefined || (typeof it.count === 'number' && it.count > 0);
             if (typeof it.name === 'string' && it.name.length > 0 && held) ownedItems.add(it.name.toLowerCase());
             if (typeof it.id === 'number' && held) ownedIds.add(it.id);
+            if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) ownedCounts.set(it.id, (ownedCounts.get(it.id) ?? 0) + it.count);
         }
     }
-    return { skills, completeQuests, coins, ownedItems, ownedIds };
+    return { skills, completeQuests, coins, ownedItems, ownedIds, ownedCounts };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -104,6 +109,13 @@ export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, res
     || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result))
     || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
 
+/** Dragon bones still short for Prayer 99 (core/src/prayer-bones.ts), from the account view; 0 with no bank observed. */
+export function prayerBonesShort(pendingXp: number, view: AccountView): number {
+    if (!view.ownedCounts) return 0;
+    const target = prayerBonesTarget({ prayerXp: view.skills.Prayer ?? 0, pendingXp, bigBones: view.ownedCounts.get(BIG_BONES) ?? 0 });
+    return Math.max(0, target - (view.ownedCounts.get(DRAGON_BONES) ?? 0));
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (!view) return { run: true, why: 'no status row' };
@@ -111,6 +123,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.trains) {
         const xp = view.skills[step.trains.skill] ?? 0;
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
+        const bonesShort = step.prayerBones ? prayerBonesShort(step.prayerBones.pendingXp, view) : 0;
+        if (bonesShort > 0) return { run: true, why: `Prayer 99 needs ${bonesShort} more dragon bones` };
         if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
     }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));

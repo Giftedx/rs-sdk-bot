@@ -198,6 +198,18 @@ describe('the row runner rules', () => {
         expect(stepDecision(chop, view()).run).toBe(true);
     });
 
+    test('the ranged-dragons camp runs past Ranged 99 while Prayer 99 is short of dragon bones', () => {
+        const camp = (planRowInfo('plan-46-ranged-dragons')!.spec as { steps: any[] }).steps[2];
+        expect(camp.text).toContain('PRAYER_99_BONES=1 PRAYER_PENDING_XP=573750');
+        const at = (dragonBones: number) => parseStatusView({
+            name: 'Iron',
+            skills: [{ name: 'Ranged', xp: XP_99 }, { name: 'Prayer', xp: 341_262 }],
+            bank: [{ id: 536, name: 'Dragon bones', count: dragonBones }, { id: 532, name: 'Big bones', count: 35 }],
+        }, 'Iron');
+        expect(stepDecision(camp, at(21))).toEqual({ run: true, why: 'Prayer 99 needs 19 more dragon bones' });
+        expect(stepDecision(camp, at(40)).run).toBe(false);
+    });
+
     test('a training step passes when its worker refuses with the skill already at the target', () => {
         const willows = { text: 'scripts/aio-skiller.ts artisan firemaking order LOG=willow TARGET_LEVEL=99', trains: { skill: 'Firemaking', level: 99 } };
         const refused = 'RESULT fail firemaking-order stop=refused level=99 target=99 logs=0 xp=0 refused: already at target';

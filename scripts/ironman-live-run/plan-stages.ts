@@ -37,6 +37,9 @@ export interface RowStep {
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
     skipIfOwnedIds?: number[];
+    /** The step also runs, with `trains` met, while the account owns fewer dragon bones than Prayer 99 needs
+     * (core/src/prayer-bones.ts); pendingXp is the Prayer XP still to come before the bones are buried. */
+    prayerBones?: { pendingXp: number };
 }
 
 export type RowSpec =
@@ -58,6 +61,11 @@ const bankedCount = (save: PracticeSave, id: number) =>
     (save.inventories[BANK_INV] ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
 const savedCount = (save: PracticeSave, id: number) =>
     Object.values(save.inventories).flat().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+
+// The Legends Quest reward picks (radimus_erkle.rs2: 4 picks of stat_advance 76500, 191,250 XP each at XP_RATE 25).
+const LEGENDS_TRAIN = ['Prayer', 'Prayer', 'Prayer', 'Herblore'];
+const LEGENDS_PICK_XP = 191_250;
+const LEGENDS_PRAYER_XP = LEGENDS_TRAIN.filter(k => k === 'Prayer').length * LEGENDS_PICK_XP;
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
@@ -332,7 +340,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] },
             { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },
-            { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
+            { text: `scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow PRAYER_99_BONES=1 PRAYER_PENDING_XP=${LEGENDS_PRAYER_XP}`, trains: { skill: 'Ranged', level: 99 }, prayerBones: { pendingXp: LEGENDS_PRAYER_XP } },
         ],
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, and extra:ranged-blue-dragons-99',
     },
@@ -351,7 +359,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
     'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },
     'legends-quest': {
-        steps: [{ text: 'scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,Herblore', quest: 'Legends Quest' }],
+        steps: [{ text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=${LEGENDS_TRAIN.join(',')}`, quest: 'Legends Quest' }],
         evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards)',
     },
     'pray-finish': {
