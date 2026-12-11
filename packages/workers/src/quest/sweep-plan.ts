@@ -546,17 +546,13 @@ export function rollQuestPack(quest: string, base: ReadonlyMap<number, number>, 
 // The gather rows that take pack slots. Milk goes into a carried bucket. A use or combine row turns an ingredient into the
 // product in the same slot (a bucket filled at a sink, a pie baked on a range, a ranarr vial or pineapple chunks): when an
 // ingredient is a planned gather, buy, or bank withdraw, its row holds the slot and the product adds none.
-// The gathers that take a new pack slot. An item the pack already holds is a source too: a gather of a held item takes
-// no slot (Eadgar's Ruse logs from an earlier attempt), and a combine or identify of a held item replaces it in place
-// (pineapple chunks from the held pineapple, a clean ranarr from the held grimy one). Counting those made the Eadgar's
-// Ruse capacity check ask for 22 slots, 4 more than its pack used.
+// The gathers that take a new pack slot. A gather's count is the amount still missing, so each takes its slots. A
+// combine or identify whose source the pack holds, or another row brings, replaces that source in its slot.
 export function gatherSlotRows(gathers: readonly Gather[], buys: readonly Item[], withdraw: readonly Item[] = [], held: readonly Item[] = []): Gather[] {
     const planned = new Set([...gathers, ...buys, ...withdraw, ...held].map((g) => g.id));
-    const heldCount = (id: number) => held.reduce((n, i) => n + (i.id === id ? i.count : 0), 0);
     return gathers.filter(
         (g) =>
             g.how !== 'milk' &&
-            heldCount(g.id) < g.count &&
             !(g.how === 'use' && (USE_SOURCES[g.id]?.uses ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'combine' && (COMBINE_SOURCES[g.id] ?? []).some((u) => planned.has(u))) &&
             !(g.how === 'identify' && IDENTIFY_SOURCES[g.id] && planned.has(IDENTIFY_SOURCES[g.id]!.from)),

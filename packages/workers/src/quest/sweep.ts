@@ -1525,8 +1525,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             let capacity = await reserve();
             // A sturdy account (sweep-plan.ts STURDY Hitpoints and Defence) leaves the preset's food in the bank when the
-            // quest inputs do not fit with it: Eadgar's Ruse needs 10 grain and 5 raw chickens beside its 11-item kit, and
-            // its 3 salmon left it 2 slots short (live IronHaggis plan-54-qp-troll-chain).
+            // quest inputs do not fit with it.
             const sturdyLevel = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
             const foodRows = p.withdraw.filter((w) => food.has(w.id) && !need.has(w.id));
             if (capacity?.startsWith('input capacity short') && foodRows.length && sturdyLevel('Hitpoints') >= STURDY && sturdyLevel('Defence') >= STURDY) {
