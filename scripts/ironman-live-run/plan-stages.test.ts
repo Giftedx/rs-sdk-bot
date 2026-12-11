@@ -198,12 +198,13 @@ describe('the row runner rules', () => {
         expect(stepDecision(chop, view()).run).toBe(true);
     });
 
-    test('the ranged-dragons camp runs past Ranged 99 while Prayer 99 is short of dragon bones', () => {
-        const camp = (planRowInfo('plan-46-ranged-dragons')!.spec as { steps: any[] }).steps[2];
-        expect(camp.text).toContain('PRAYER_99_BONES=1 PRAYER_PENDING_XP=573750');
+    test('pray-finish tops up dragon bones at the camp only while Prayer 99 is short of them', () => {
+        const camp = (planRowInfo('plan-52-pray-finish')!.spec as { steps: any[] }).steps[0];
+        expect(camp.text).toContain('scripts/route/ranged-dragons.ts 99');
+        expect(camp.text).toContain('PRAYER_99_BONES=1');
         const at = (dragonBones: number) => parseStatusView({
             name: 'Iron',
-            skills: [{ name: 'Ranged', xp: XP_99 }, { name: 'Prayer', xp: 341_262 }],
+            skills: [{ name: 'Ranged', xp: XP_99 }, { name: 'Prayer', xp: 341_262 + 573_750 }],
             bank: [{ id: 536, name: 'Dragon bones', count: dragonBones }, { id: 532, name: 'Big bones', count: 35 }],
         }, 'Iron');
         expect(stepDecision(camp, at(21))).toEqual({ run: true, why: 'Prayer 99 needs 19 more dragon bones' });

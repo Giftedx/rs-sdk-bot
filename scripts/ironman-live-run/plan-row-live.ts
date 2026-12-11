@@ -110,9 +110,9 @@ export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, res
     || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
 
 /** Dragon bones still short for Prayer 99 (core/src/prayer-bones.ts), from the account view; 0 with no bank observed. */
-export function prayerBonesShort(pendingXp: number, view: AccountView): number {
+export function prayerBonesShort(view: AccountView): number {
     if (!view.ownedCounts) return 0;
-    const target = prayerBonesTarget({ prayerXp: view.skills.Prayer ?? 0, pendingXp, bigBones: view.ownedCounts.get(BIG_BONES) ?? 0 });
+    const target = prayerBonesTarget({ prayerXp: view.skills.Prayer ?? 0, pendingXp: 0, bigBones: view.ownedCounts.get(BIG_BONES) ?? 0 });
     return Math.max(0, target - (view.ownedCounts.get(DRAGON_BONES) ?? 0));
 }
 
@@ -120,11 +120,13 @@ export function prayerBonesShort(pendingXp: number, view: AccountView): number {
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (!view) return { run: true, why: 'no status row' };
     if (step.quest && view.completeQuests.has(step.quest.toLowerCase())) return { run: false, why: `${step.quest} complete` };
+    if (step.prayerBones) {
+        const short = prayerBonesShort(view);
+        return short > 0 ? { run: true, why: `Prayer 99 needs ${short} more dragon bones` } : { run: false, why: 'Prayer 99 dragon bones owned' };
+    }
     if (step.trains) {
         const xp = view.skills[step.trains.skill] ?? 0;
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
-        const bonesShort = step.prayerBones ? prayerBonesShort(step.prayerBones.pendingXp, view) : 0;
-        if (bonesShort > 0) return { run: true, why: `Prayer 99 needs ${bonesShort} more dragon bones` };
         if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
     }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
