@@ -453,3 +453,53 @@ test("the bench cases run the Waterfall row's cheese step and the strict sweep e
     const { STRICT_SWEEP_CASE_ENV } = await import('../measure/quest-sweep-cases');
     expect(STRICT_SWEEP_CASE_ENV).toEqual(STRICT_SWEEP_ENV);
 });
+
+test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, the dragon nail trip makes the willow axe, a started quest skips its nails', () => {
+    const order = rows();
+    const stepsOf = (row: string) => (PLAN_ROWS[row] as Extract<(typeof PLAN_ROWS)[string], { steps: RowStep[] }>).steps;
+    // Demon Slayer (qp-free-early) needs 25 bones; the chicken row before it banks them.
+    expect(order.indexOf('ranged-30-unlock')).toBeLessThan(order.indexOf('qp-free-early'));
+    expect(stepsOf('ranged-30-unlock')[0]!.text).toContain(' RANGED_LOOT=0 RANGED_KEEP_BONES=25 ');
+    // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
+    expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
+    const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
+    expect(dragonNails.text).toBe('scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1');
+    expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
+});
+
+test('family-crest picks the snape grass of Plague City and Legends prep at Falador, and its bench case plays the step', async () => {
+    const { SNAPE_GRASS_STEP } = await import('./plan-stages');
+    const order = rows();
+    expect(order.indexOf('family-crest')).toBeLessThan(order.indexOf('plague-city'));
+    expect(order.indexOf('family-crest')).toBeLessThan(order.indexOf('legends-quest'));
+    expect((PLAN_ROWS['family-crest'] as { steps: RowStep[] }).steps[0]).toBe(SNAPE_GRASS_STEP);
+    expect(parseStep(SNAPE_GRASS_STEP.text).args.slice(0, 4)).toEqual(['foraging', 'spawn', '231', '3']);
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:snape-grass-from-falador')!;
+    expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
+});
+
+test('the magic log is chopped on the Ikov prep Seers visit; ranged-dragons keeps the step and skips on the owned log', async () => {
+    const { MAGIC_LOG_STEP } = await import('./plan-stages');
+    const ikov = (PLAN_ROWS['qp-frem-ikov-misc'] as { steps: RowStep[] }).steps;
+    const at = ikov.indexOf(MAGIC_LOG_STEP);
+    expect(ikov[at - 1]!.text).toBe('scripts/aio-quester.ts sweep misc');
+    expect(ikov[at + 1]!.text).toBe('scripts/route/frem-ikov-misc-prep.ts ikov');
+    expect((PLAN_ROWS['ranged-dragons'] as { steps: RowStep[] }).steps[0]).toBe(MAGIC_LOG_STEP);
+    expect(MAGIC_LOG_STEP.skipIfOwnedIds).toContain(1513);
+    expect(rows().indexOf('qp-frem-ikov-misc')).toBeLessThan(rows().indexOf('ranged-dragons'));
+});
+
+test('family-crest banks Lundail laws for its own and Biohazard teleports after crest-prep, before the sweep', async () => {
+    const { CREST_BIOHAZARD_LAWS, CREST_TELEPORT_LAWS, BIOHAZARD_TELEPORT_LAWS } = await import('./plan-stages');
+    const presets = (await import('../../packages/workers/src/quest/presets-data.json')).default as Record<string, { inventory: { id: number; count: number }[] }>;
+    const laws = (k: string) => presets[k]!.inventory.filter((i) => i.id === 563).reduce((n, i) => n + i.count, 0);
+    expect(CREST_TELEPORT_LAWS).toBe(laws('quest_crest'));
+    expect(BIOHAZARD_TELEPORT_LAWS).toBe(laws('quest_biohazard'));
+    expect(CREST_BIOHAZARD_LAWS).toBe(10);
+    const steps = (PLAN_ROWS['family-crest'] as { steps: RowStep[] }).steps.map((s) => s.text);
+    const law = steps.findIndex((t) => t.startsWith('scripts/route/lundail-laws.ts '));
+    expect(steps[law]).toBe('scripts/route/lundail-laws.ts 10');
+    expect(steps[law - 1]).toBe('scripts/route/crest-prep.ts');
+    expect(steps[law + 1]).toContain('crest');
+    expect(rows().indexOf('family-crest')).toBeLessThan(rows().indexOf('biohazard'));
+});

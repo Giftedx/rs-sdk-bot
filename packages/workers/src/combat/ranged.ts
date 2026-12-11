@@ -715,9 +715,15 @@ export type RangedTrainOptions = {
     /** false (RANGED_LOOT=0): the chicken method leaves bones and raw chicken on the ground, so a trip needs no loot
      *  slots and can hold up to 500 kills; feathers (one stack) are still picked. */
     loot?: boolean;
-    kit?: { bow: number; arrow: number; thrown?: boolean };
+    /** With loot off (RANGED_KEEP_BONES=<n>): picks up bones while the pack holds fewer than n and keeps 2 slots free;
+     *  the trip's bank visit banks them. A later quest that needs bones then kills nothing for them. */
+    keepBones?: number;
+    kit?:{ bow: number; arrow: number; thrown?: boolean };
     stop?: () => boolean;
 };
+
+/** With loot off, whether a kill's bones are picked up: fewer than `keep` picked so far and 2 pack slots stay free after. */
+export const keepBonePickup = (keep: number, picked: number, packSlots: number) => picked < keep && packSlots <= 25;
 
 export function rangedTrainOptions(env: Record<string, string | undefined>, argv: string[]): RangedTrainOptions {
     const n = (v: string | undefined, d: number) => (v === undefined || v === '' ? d : Number(v));
@@ -734,6 +740,7 @@ export function rangedTrainOptions(env: Record<string, string | undefined>, argv
         foodId: n(env.FOOD_ID, 329),
         killsPerTrip: n(env.KILLS_PER_TRIP, 5),
         maxTrips: n(env.MAX_TRIPS, 10),
+        keepBones: n(env.RANGED_KEEP_BONES, 0),
     };
     const loot = env.RANGED_LOOT !== '0';
     const bad = Object.entries(o)
@@ -1406,6 +1413,9 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 if (!credited) {
                     lostTargets++;
                     continue;
+                }
+                if (o.loot === false && keepBonePickup(o.keepBones ?? 0, bonesPicked, inv().length)) {
+                    bonesPicked += await pickup(BONES, x, z, false);
                 }
                 if (o.loot !== false) {
                     bonesPicked += await pickup(BONES, x, z, false);

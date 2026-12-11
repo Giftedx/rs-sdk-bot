@@ -17,8 +17,29 @@ import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 
 export const COAL = 453, STEEL_BAR = 2353, STEEL_NAILS = 1539;
+// MITHRIL_AXE=1: the same mine pass mines one mithril ore (mithril rocks 3035,9771 and 3037,9773, maps/m47_152.jm2,
+// Mining 55) and 4 more coal, the Falador furnace smelts a mithril bar (an ore used on a furnace, smelting.rs2
+// smelt_ore_single; Smithing 50) and Doric's anvil smiths a mithril axe (smithing.dbrow [mithril_axe], Smithing 51).
+// The willow roll of a mithril axe is 40/125 against 32/100 for steel (trees.dbrow willow_tree_table), and the
+// woodcutting worker takes the best axe from the pack or the bank.
+export const MITHRIL_ORE = 447, MITHRIL_BAR = 2359, MITHRIL_AXE = 1355;
+const MITHRIL_OR_BETTER_AXES = [1355, 1357, 1359];
+const MITHRIL_BAR_COAL = 4;
+/** Whether the trip makes a mithril axe: asked for, no mithril or better axe owned, and the levels allow it. */
+export const wantsMithrilAxe = (asked: boolean, ownedIds: Iterable<number>, mining: number, smithing: number) =>
+    asked && mining >= 55 && smithing >= 51 && ![...ownedIds].some(id => MITHRIL_OR_BETTER_AXES.includes(id));
+/**
+ * Whether a started quest's journal stage already spent the nails (QUEST_RESUME spent lists, resume.ts): the sweep
+ * resume then needs none, and a nail trip would also bank the quest kit it carries.
+ */
+export const nailsSpent = (spent: readonly number[] | undefined) => !!spent?.includes(STEEL_NAILS);
+/** The trip ends with no work only when it needs no steel bar and no mithril axe; nails on hand leave an axe-only trip. */
+export const tripDone = (bars: number, axe: boolean) => bars === 0 && !axe;
 const COINS = 995, IRON_PLATEBODY = 1115;
 export const DORIC_ANVIL = { id: 2782, x: 2950, z: 3451 };
 export const DORIC_ANVIL_STAND = { x: 2951, z: 3451, level: 0 };
@@ -146,10 +167,46 @@ async function smithNails(s: Session, bars: number): Promise<number> {
     return held(s, STEEL_NAILS) - start;
 }
 
-export async function steelNails(s: Session, nails = 12) {
+/** The items a started quest has spent at its journal stage; undefined when the quest is not started. */
+async function questSpent(s: Session, key: string): Promise<readonly number[] | undefined> {
+    const r = QUEST_RESUME[key];
+    if (!r?.spent) throw Error(`QUEST=${key} has no resume spent list (packages/workers/src/quest/resume.ts)`);
+    const state = () => questFlags(s.client)?.find(f => r.title.test(f.name))?.state ?? 'unknown';
+    await waitUntil(s, () => state() !== 'unknown', { timeoutTicks: 20 });
+    if (state() !== 'started') return undefined;
+    const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+    const spent = r.spent(stage);
+    console.log(`STEEL_NAILS_QUEST ${JSON.stringify({ quest: key, stage, spent })}`);
+    return spent;
+}
+
+async function smithAxe(s: Session): Promise<void> {
+    const r = smithRecipe(MITHRIL_AXE);
+    const open = () => !!s.sdk.getState()?.interface?.isOpen && s.sdk.getState()!.interface.interfaceId === SMITHING_INTERFACE;
+    for (let tries = 0; tries < 3 && held(s, MITHRIL_AXE) === 0 && held(s, MITHRIL_BAR) > 0; tries++) {
+        if (!open()) {
+            const bar = s.sdk.getInventory().find(i => i.id === MITHRIL_BAR)!;
+            const anvil = s.sdk.findNearbyLoc(/^anvil$/i) ?? DORIC_ANVIL;
+            const u = await s.sdk.sendUseItemOnLoc(bar.slot, anvil.x, anvil.z, anvil.id);
+            if (!u.success) throw Error(`anvil use refused: ${u.message}`);
+            if (!(await waitUntil(s, open, { timeoutTicks: 12 }))) continue;
+        }
+        await s.sdk.sendClickComponentWithOption(r.component, 1, r.slot);
+        await waitUntil(s, () => held(s, MITHRIL_AXE) > 0, { timeoutTicks: 8 });
+    }
+    console.log(`STEEL_NAILS_AXE ${JSON.stringify({ axe: held(s, MITHRIL_AXE), bars: held(s, MITHRIL_BAR) })}`);
+    if (held(s, MITHRIL_AXE) === 0) throw Error('the mithril axe was not smithed');
+}
+
+export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean } = {}) {
     const start = s.tick();
     let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
-    if (bars === 0) return { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0 };
+    const axeWanted = (ids: Iterable<number>) =>
+        wantsMithrilAxe(!!opts.mithrilAxe, ids, s.sdk.getSkill('Mining')?.baseLevel ?? 0, s.sdk.getSkill('Smithing')?.baseLevel ?? 0);
+    const ownedIds = (withBank: boolean) =>
+        [...s.sdk.getInventory(), ...s.sdk.getEquipment(), ...(withBank ? s.sdk.getState()?.bank?.items ?? [] : [])].map(i => i.id);
+    // The bank can hold the axe, so the pack alone ends the trip only when no axe is asked for.
+    if (tripDone(bars, !!opts.mithrilAxe && axeWanted(ownedIds(false)))) return { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0 };
     const exit = await leaveTrollStronghold(s);
     if (!exit.ok) throw Error(exit.detail ?? 'Troll Stronghold exit failed');
     const lh = await leaveLighthouse(s);
@@ -186,8 +243,9 @@ export async function steelNails(s: Session, nails = 12) {
             await prepBank();
             await withdrawBankedNails();
             bars = steelBarsFor(nails, held(s, STEEL_NAILS));
+            const axeHere = axeWanted(ownedIds(true));
             await s.bot.closeBank();
-            if (bars === 0) {
+            if (tripDone(bars, axeHere)) {
                 return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
             }
         }
@@ -198,7 +256,8 @@ export async function steelNails(s: Session, nails = 12) {
     await topUpCoinsFromBankPlates(s);
     await withdrawBankedNails();
     bars = steelBarsFor(nails, held(s, STEEL_NAILS));
-    if (bars === 0) {
+    const axe = axeWanted(ownedIds(true));
+    if (tripDone(bars, axe)) {
         await s.bot.closeBank();
         return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
     }
@@ -248,10 +307,11 @@ export async function steelNails(s: Session, nails = 12) {
     }
     await s.bot.closeBank();
 
-    if (need > 0) {
-        if (held(s, IRON_ORE) < need || held(s, COAL) < need * 2) {
+    if (need > 0 || axe) {
+        const goals: [number, number][] = [[IRON_ORE, need], [COAL, need * 2 + (axe ? MITHRIL_BAR_COAL : 0)], ...(axe ? [[MITHRIL_ORE, 1] as [number, number]] : [])];
+        if (goals.some(([id, goal]) => held(s, id) < goal)) {
             await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
-            for (const [id, goal] of [[IRON_ORE, need], [COAL, need * 2]] as const) {
+            for (const [id, goal] of goals) {
                 if (held(s, id) >= goal) continue;
                 let last = '';
                 for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
@@ -267,24 +327,35 @@ export async function steelNails(s: Session, nails = 12) {
             }
         }
         await walk(s, FALADOR_FURNACE_STAND, 'Falador furnace');
-        await smelt(s, 'steel', COAL, need, STEEL_BAR);
+        // Mithril first: coal used on the furnace always makes a steel bar (smelting.rs2 smelt_ore_single).
+        if (axe) await smelt(s, 'mithril', MITHRIL_ORE, 1, MITHRIL_BAR);
+        if (need > 0) await smelt(s, 'steel', COAL, need, STEEL_BAR);
     }
     if (held(s, STEEL_BAR) < bars) throw Error(`${held(s, STEEL_BAR)} steel bars of ${bars}`);
     await walk(s, DORIC_ANVIL_STAND, "Doric's anvil");
-    const made = await smithNails(s, bars);
+    const made = bars > 0 ? await smithNails(s, bars) : 0;
     if (held(s, STEEL_NAILS) < nails) throw Error(`${held(s, STEEL_NAILS)} steel nails of ${nails} (made ${made})`);
-    return { nails: held(s, STEEL_NAILS), bars, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
+    if (axe) await smithAxe(s);
+    return { nails: held(s, STEEL_NAILS), bars, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, mithrilAxe: held(s, MITHRIL_AXE) > 0, ticks: s.tick() - start };
 }
 
 if (import.meta.main) {
-    const [name, count = '12'] = process.argv.slice(2);
+    const args = process.argv.slice(2);
+    const [name, count = '12'] = args.filter(a => !a.includes('='));
+    const kv = new Map(args.filter(a => a.includes('=')).map(a => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]));
     if (!name) {
-        console.error('RESULT fail steel-nails usage: steel-nails <account> [nails]');
+        console.error('RESULT fail steel-nails usage: steel-nails <account> [nails] [QUEST=<sweep key>] [MITHRIL_AXE=1]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
-        const receipt = await steelNails(s, Number(count));
+        const questKey = kv.get('QUEST');
+        const mithrilAxe = kv.get('MITHRIL_AXE') === '1';
+        const spent = !!questKey && nailsSpent(await questSpent(s, questKey));
+        // Spent nails leave an axe-only trip (0 nails) when the axe is asked for.
+        const receipt = spent && !mithrilAxe
+            ? { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0, skipped: `${questKey} journal stage spent the nails` }
+            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe });
         const ok = await settle([s], true, `steel-nails ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} steel-nails ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

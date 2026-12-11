@@ -120,6 +120,25 @@ export const CHEESE = 1985, LEATHER_GLOVES = 1059;
 export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE] };
 export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 
+// Snape grass grows only at 2906,3297, 2907,3295 and 2917,3274 (knowledge/item-sources.json), about 80 tiles from the
+// Falador West bank where family-crest starts. Plague City takes 1 (the hangover cure, quest-elena.ts) and Legends prep
+// up to 2 (one a prayer potion, legends-prep.ts ensurePrayerPots wantPots 2); from Ardougne each was a 588-650 tick trip.
+export const SNAPE_GRASS = 231, SNAPE_GRASS_FOR_LATER_ROWS = 3;
+// The laws the family-crest and biohazard sweeps take from the bank (presets-data.json quest_crest 6, quest_biohazard 4):
+// quest-crest.ts casts Camelot, Lumbridge, Falador, Lumbridge, Varrock and Varrock Teleport on its path (1 law each);
+// quest-biohazard.ts casts Ardougne Teleport twice (2 laws each; Plague City, the row between, teaches it). With none
+// banked, Family Crest walked its 6 teleports (IronHaggis plan-47 log:170-210, about 1,300 ticks).
+export const CREST_TELEPORT_LAWS = 6, BIOHAZARD_TELEPORT_LAWS = 4;
+export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAWS;
+// The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
+// prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
+// walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
+// copy skips on the owned log.
+export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
+export const SNAPE_GRASS_STEP: RowStep = {
+    text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
+};
+
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
 
@@ -210,7 +229,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The ship's 12 steel nails and the Elvarg fight's meals have no strict source: the account smiths and steals them.
     'dragon-slayer': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 12', quest: 'Dragon Slayer' },
+            { text: 'scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
             { text: 'scripts/route/stall-cakes.ts 9', quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
@@ -250,7 +269,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'ranged-30-unlock': {
         steps: [{
-            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_SITE=chickens RANGED_LOOT=0 MIN_ARROWS=15 BUY_ARROWS=60 MAX_SPEND=200 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
+            text: 'scripts/aio-fighter.ts ranged 30 3000 RANGED_SITE=chickens RANGED_LOOT=0 RANGED_KEEP_BONES=25 MIN_ARROWS=15 BUY_ARROWS=60 MAX_SPEND=200 AMMO=100 FOOD=2 FOOD_ID=333 KILLS_PER_TRIP=100 MAX_TRIPS=5',
             trains: { skill: 'Ranged', level: 30 },
         }],
         evidence: 'extra:ranged-30-strict',
@@ -352,12 +371,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-frem-ikov-misc': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 8', quest: 'Horror from the Deep' },
+            { text: 'scripts/route/steel-nails.ts 8 QUEST=horror', quest: 'Horror from the Deep' },
             sweep('horror', 'Horror from the Deep'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts sharks', quest: 'The Fremennik Trials' },
             sweep('viking', 'The Fremennik Trials'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts misc', quest: 'Throne of Miscellania' },
             sweep('misc', 'Throne of Miscellania'),
+            MAGIC_LOG_STEP,
             { text: 'scripts/route/frem-ikov-misc-prep.ts ikov', quest: 'Temple of Ikov' },
             sweep('ikov', 'Temple of Ikov'),
         ],
@@ -402,7 +422,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'ranged-dragons': {
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] },
+            MAGIC_LOG_STEP,
             { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },
             { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
         ],
@@ -414,7 +434,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'family-crest': {
         steps: [
+            SNAPE_GRASS_STEP,
             { text: 'scripts/route/crest-prep.ts', quest: 'Family Crest' },
+            // crest-prep ends at the Ardougne North bank, beside the Ardougne lever to Lundail.
+            { text: `scripts/route/lundail-laws.ts ${CREST_BIOHAZARD_LAWS}`, quest: 'Family Crest' },
             sweep('crest', 'Family Crest'),
         ],
         evidence: 'haggis-boards.json crest via crest-prep.ts and quest-crest.ts',
