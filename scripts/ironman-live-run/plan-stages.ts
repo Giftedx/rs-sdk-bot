@@ -37,6 +37,8 @@ export interface RowStep {
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
     skipIfOwnedIds?: number[];
+    /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
+    prayerBones?: true;
 }
 
 export type RowSpec =
@@ -356,6 +358,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'pray-finish': {
         steps: [
+            // The blue dragon camp tops up the dragon bones that the bury steps need for Prayer 99, after Legends paid its
+            // Prayer XP: the camp stops at Ranged 99 with fewer bones than an account short of Prayer XP buries.
+            { text: 'scripts/route/ranged-dragons.ts 99 CAP=40000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow PRAYER_99_BONES=1', prayerBones: true },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 } },
         ],
