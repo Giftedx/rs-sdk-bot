@@ -22,5 +22,11 @@ export const unregisterSessionPrayer = (sdk: object): void => {
 export const hasSessionPrayerGuard = (sdk: object | null | undefined): boolean =>
     Boolean(sdk && typeof sdk === 'object' && sessionProtects.has(unwrapGuarded(sdk)));
 export const holdSessionPrayer = (sdk: object): { release(): void } => sessionPrayers.get(unwrapGuarded(sdk))?.() ?? { release() {} };
-export const protectSessionPrayer = (sdk: object, prayerIndex: number): { release(): void } =>
+// The tick of the guard's last own NPC attack (its re-attack after a flick). A pickup in that tick overwrites the
+// attack's target, so the loot weave (packages/workers/src/combat/tick-combat.ts weaveCooldownTick) waits a tick.
+const guardAttackTicks = new WeakMap<object, number>();
+export const markGuardAttackSent = (sdk: object, tick: number): void => { guardAttackTicks.set(unwrapGuarded(sdk), tick); };
+export const guardAttackSentAt = (sdk: object | null | undefined): number | undefined =>
+    sdk && typeof sdk === 'object' ? guardAttackTicks.get(unwrapGuarded(sdk)) : undefined;
+export const protectSessionPrayer =(sdk: object, prayerIndex: number): { release(): void } =>
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex) ?? { release() {} };

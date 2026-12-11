@@ -27,7 +27,7 @@ import {
     windowOpen,
 } from './interactions';
 import { isGameText } from '../game-messages';
-import { registerSessionPrayer, unregisterSessionPrayer } from './hold';
+import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
@@ -124,7 +124,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Sent in order: the server reads the inputs of one tick in the order they arrive.
     // The inputs the guard sent in the current tick: with the script's input they must not pass TICK_INPUTS.
     let sentAt = -1, sent = 0;
-    const send = (a: Action) => { const t = s.tick(); if (sentAt !== t) { sentAt = t; sent = 0; } sent += actionInputCost(a, s.sdk.getState()); own.add(a); holdWrites(); try { void Promise.resolve(s.direct(a)).catch(() => {}); } catch { /* session ended */ } };
+    const send = (a: Action) => { const t = s.tick(); if (sentAt !== t) { sentAt = t; sent = 0; } sent += actionInputCost(a, s.sdk.getState()); own.add(a); if (a.type === 'interactNpc') markGuardAttackSent(s.sdk, t); holdWrites(); try { void Promise.resolve(s.direct(a)).catch(() => {}); } catch { /* session ended */ } };
     let why = '';
     const toggle = (prayerIndex: number) => { o.trace?.(`GUARD t=${s.tick()} prayer=${prayerIndex} ${why}`); send({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }); };
     const fights = (now: number): boolean => pending.kind === 'attack' || (pending.kind === 'none' && !!retaliate && now - retaliate.at <= 1);

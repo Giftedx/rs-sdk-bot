@@ -658,6 +658,8 @@ export function secondaryGatherProducedNothing(r: { ok: boolean; kills: number; 
 const DRUID_TRIP_FOOD = 2;
 const DRUID_TRIP_FOOD_BELOW_HP = 40;
 const DRUID_EAT_BELOW_HP = 20;
+// Ticks before the druid room loop tries a pile again after one weave pickup (the same window as a failed loop pickup).
+const DRUID_WEAVE_LOOT_RETRY_TICKS = 10;
 
 /** Banked food to take on a Yanille druid trip, or undefined when the account needs none. */
 export function yanilleTripFoodWithdraw<T extends { id: number; count: number }>(
@@ -2053,6 +2055,9 @@ async function runFastDruidRoomLoop(
                     allowLoot: true,
                     maxLootDistance: 2,
                     lootFilter: g => isWantedLoot(g, s.tick()),
+                    // One try per pile: a pile that stays (another player's drop, a pickup cut short) does not get a
+                    // pickup and an attack again in each tick.
+                    onLooted: g => failedLootUntil.set(`${g.id}:${g.x}:${g.z}`, s.tick() + DRUID_WEAVE_LOOT_RETRY_TICKS),
                 });
                 if (woven.acted && woven.kind === 'loot') idle = 0;
                 else if (!active && ++idle >= 3 && s.tick() - began >= 6) {
