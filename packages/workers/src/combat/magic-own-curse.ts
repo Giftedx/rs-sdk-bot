@@ -157,6 +157,12 @@ export function planOwnRuneCurseEssence(opts: {
         waterRem = addCraftedRunes('water', waterRem, 46);
     }
     if (bodyShort > 0) {
+        // The Body altar needs Runecraft 20; owned Water or a short Water stage can leave the plan below it.
+        if (curRcXp < xpForLevel(20)) {
+            const trainEss = Math.ceil((xpForLevel(20) - curRcXp) / (6 * rate));
+            phases.push({ altar: 'water', essence: trainEss, targetLevel: 20 });
+            curRcXp += trainEss * 6 * rate;
+        }
         addCraftedRunes('body', bodyShort);
     }
     if (waterRem > 0) {
@@ -529,7 +535,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
 
         for (const phase of plan.phases) {
             if (stop()) break;
-            if (phase.altar === 'air' && phase.targetLevel && rcLevel() >= phase.targetLevel) continue;
+            if (phase.targetLevel && rcLevel() >= phase.targetLevel) continue;
             const bankTile = nearestBankForAltar(phase.altar);
             if (pos() && cheb(pos()!, bankTile) > 80) {
                 const tr = await travel(s, bankTile);

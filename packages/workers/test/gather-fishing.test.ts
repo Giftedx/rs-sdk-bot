@@ -8,6 +8,7 @@ import type { Session } from '../../core/src/inprocess';
 import { resultCounters } from '../../core/src/status';
 import * as ticks from '../../core/src/ticks';
 import * as walking from '../../core/src/walk';
+import * as foraging from '../src/gather/foraging';
 import type { PathDeps, PathTile } from '../../core/src/walk';
 import { cookSharks, sharkCookDelta } from '../src/bank-artisan';
 import type { BotWorldState } from '../../../vendor/rs-sdk/sdk/types';
@@ -3740,7 +3741,18 @@ test('runShiloFlyFishing runs 3t knife-reset and banks trout/salmon via Shilo ba
     }
 });
 
-async function runShiloFernaheiCase(opts: { invCoins: number; bankCoins?: number; count?: number; untilLevel?: number }) {
+async function runShiloFernaheiCase(opts: {
+    invCoins: number;
+    bankCoins?: number;
+    count?: number;
+    untilLevel?: number;
+    method?: 'fly' | 'riverBait';
+    shopItems?: Array<{ slot: number; id: number; name: string; count: number; buyPrice: number }>;
+}) {
+    const method = opts.method ?? 'fly';
+    const tool = method === 'fly' ? { id: 309, name: 'Fly fishing rod' } : { id: 307, name: 'Fishing rod' };
+    const baitId = method === 'fly' ? 314 : 313;
+    const catchItem = method === 'fly' ? { id: 335, name: 'Raw trout' } : { id: 349, name: 'Raw pike' };
     const listeners = new Set<() => void>();
     const directCalls: any[] = [];
     const opNpcCalls: Array<{ npcIndex: number; opIndex: number }> = [];
@@ -3751,9 +3763,9 @@ async function runShiloFernaheiCase(opts: { invCoins: number; bankCoins?: number
     const bankItems: Array<{ id: number; name: string; count: number }> = opts.bankCoins
         ? [{ id: 995, name: 'Coins', count: opts.bankCoins }]
         : [];
-    const shopItems = [{ slot: 4, id: 314, name: 'Feather', count: 800, buyPrice: 12 }];
+    const shopItems = opts.shopItems ?? [{ slot: 4, id: 314, name: 'Feather', count: 800, buyPrice: 12 }];
     const inv: Array<{ slot: number; id: number; name: string; count: number }> = [
-        { slot: 0, id: 309, name: 'Fly fishing rod', count: 1 },
+        { slot: 0, id: tool.id, name: tool.name, count: 1 },
         ...(opts.invCoins > 0 ? [{ slot: 1, id: 995, name: 'Coins', count: opts.invCoins }] : []),
         { slot: 2, id: 946, name: 'Knife', count: 1 },
         { slot: 3, id: 1511, name: 'Logs', count: 1 },
@@ -3838,10 +3850,10 @@ async function runShiloFernaheiCase(opts: { invCoins: number; bankCoins?: number
                     player.worldZ = 2970;
                     updateDist();
                     const slot = nextSlot();
-                    const f = inv.find(i => i.id === 314);
+                    const f = inv.find(i => i.id === baitId);
                     if (slot >= 0 && f && f.count > 0) {
                         f.count -= 1;
-                        inv.push({ slot, id: 335, name: 'Raw trout', count: 1 });
+                        inv.push({ slot, ...catchItem, count: 1 });
                         xp += 1250;
                     }
                 }
@@ -3989,12 +4001,12 @@ async function runShiloFernaheiCase(opts: { invCoins: number; bankCoins?: number
     try {
         const res = await runShiloFlyFishing(
             s,
-            'fly',
+            method,
             {
                 skill: 'fishing',
                 method: 'staged',
                 handling: 'bank',
-                args: ['fly', String(count), '200', ...(opts.untilLevel ? [`until=${opts.untilLevel}`] : [])],
+                args: [method, String(count), '200', ...(opts.untilLevel ? [`until=${opts.untilLevel}`] : [])],
                 env: { FISH_BANK: 'shilo', FISH_KNIFE: '1', ...(opts.untilLevel ? { FISHING_TARGET: String(opts.untilLevel) } : {}) },
                 target: { count, capTicks: 200 },
                 deps: {
@@ -4036,5 +4048,59 @@ test('runShiloFlyFishing caps Fernahei feather spend to preserve >= 21,000 gp do
     expect(directCalls.some(c => c.type === 'shopBuy' && c.slot === 4)).toBe(true);
     expect(feathersBought).toBe(10);
     expect(coinsRemaining).toBe(21_000);
+});
+
+test('runShiloFlyFishing riverBait buys fishing bait at Fernahei, never feathers', async () => {
+    const feathers = spyOn(foraging, 'runFeathers').mockResolvedValue({ ok: false } as any);
+    try {
+        const { res, directCalls, bankItems } = await runShiloFernaheiCase({
+            method: 'riverBait',
+            invCoins: 380,
+            shopItems: [
+                { slot: 3, id: 314, name: 'Feather', count: 800, buyPrice: 2 },
+                { slot: 2, id: 313, name: 'Fishing bait', count: 200, buyPrice: 2 },
+            ],
+        });
+        expect(res.ok, res.detail).toBe(true);
+        expect(directCalls.some(c => c.type === 'shopBuy' && c.slot === 3)).toBe(false);
+        expect(directCalls.some(c => c.type === 'shopBuy' && c.slot === 2)).toBe(true);
+        expect(bankItems.find(b => b.id === 349)?.count).toBe(10);
+        expect(feathers).not.toHaveBeenCalled();
+    } finally {
+        feathers.mockRestore();
+    }
+});
+
+test('runShiloFlyFishing riverBait without bait or coins fails on bait and never collects feathers', async () => {
+    const feathers = spyOn(foraging, 'runFeathers').mockResolvedValue({ ok: true } as any);
+    try {
+        const { res } = await runShiloFernaheiCase({
+            method: 'riverBait',
+            invCoins: 0,
+            shopItems: [{ slot: 2, id: 313, name: 'Fishing bait', count: 200, buyPrice: 2 }],
+        });
+        expect(res.ok).toBe(false);
+        expect(res.detail).toContain('fishing bait');
+        expect(feathers).not.toHaveBeenCalled();
+    } finally {
+        feathers.mockRestore();
+    }
+});
+
+test('runShiloFlyFishing riverBait bait retry keeps the 21,000 gp route reserve', async () => {
+    const feathers = spyOn(foraging, 'runFeathers').mockResolvedValue({ ok: true } as any);
+    try {
+        // 500 gp budget at 24 gp buys 20 of 30 bait; the retry must not get a second 500 gp.
+        const { coinsRemaining } = await runShiloFernaheiCase({
+            method: 'riverBait',
+            invCoins: 21_500,
+            count: 30,
+            shopItems: [{ slot: 2, id: 313, name: 'Fishing bait', count: 200, buyPrice: 24 }],
+        });
+        expect(coinsRemaining).toBeGreaterThanOrEqual(21_000);
+        expect(feathers).not.toHaveBeenCalled();
+    } finally {
+        feathers.mockRestore();
+    }
 });
 
