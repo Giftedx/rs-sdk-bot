@@ -43,6 +43,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
+import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
 
 /** The account as its status file last saw it. */
@@ -237,6 +238,7 @@ const flag = (args: readonly string[], name: string) => {
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const ABORT_FLAG = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
+const PROVISION_DIR = resolve(ROOT, '.practice', 'ironman-live-run', 'provision');
 
 let cachedLogoutCompId: number | undefined;
 function getLogoutComponentId(): number | undefined {
@@ -1003,6 +1005,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
 
     const emit = opts.onLine ?? ((line: string) => RAW_CONSOLE.log(line));
     const statusPath = statusFileFor(ctx.account);
+    const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
+    const provision = loadProvision(provisionPath, ctx.account, stage.id);
     const view = (): AccountView | null => {
         if (!existsSync(statusPath)) return null;
         try { return parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account); } catch { return null; }
@@ -1133,11 +1137,21 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     continue;
                 }
             }
-            const d = stepDecision(step, view());
+            const stepView = view();
+            const d = stepDecision(step, stepView);
             if (!d.run) {
                 skipped++;
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: d.why })}`);
                 continue;
+            }
+            const provisioning = isProvisionStep(step);
+            if (provisioning) {
+                const p = provisionHeld(provision.steps[step.text], id => stepView?.ownedCounts?.get(id) ?? 0);
+                if (p.held) {
+                    skipped++;
+                    emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: p.why })}`);
+                    continue;
+                }
             }
             ran++;
             const prevChainNext = process.env.QUEST_CHAIN_NEXT;
@@ -1151,6 +1165,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             } finally {
                 if (prevChainNext === undefined) delete process.env.QUEST_CHAIN_NEXT;
                 else process.env.QUEST_CHAIN_NEXT = prevChainNext;
+            }
+            if (provisioning) {
+                const held = provisionGain(stepView?.ownedCounts, view()?.ownedCounts);
+                provision.steps[step.text] = { held, at: new Date().toISOString() };
+                saveProvision(provisionPath, provision);
+                emit(`PLAN_ROW_PROVISIONED ${JSON.stringify({ stage: stage.id, step: step.text, held })}`);
             }
         }
     }
