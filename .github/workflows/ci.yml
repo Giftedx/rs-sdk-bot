@@ -719,9 +719,18 @@ jobs:
           include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
+          # Recovery qualification: each case's logs and check results show which child step failed. Save files,
+          # engine data and generated owner scripts stay out.
           path: |
             .practice/hosted-rehearse/**
             .practice/specialist-launch/**
+            .practice/deliveries/*/*.log
+            .practice/deliveries/*/report.json
+            .practice/deliveries/*/progress.json
+            .practice/deliveries/*/cases/*/*.log
+            .practice/deliveries/*/cases/*/*.err
+            .practice/deliveries/*/cases/*/checks.json
+            .practice/deliveries/*/cases/*/session-check.json
   # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 runs incremental
   # typecheck alone while part 5 runs the non-typecheck checks in parallel.
   linux:
