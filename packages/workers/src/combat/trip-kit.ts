@@ -290,6 +290,34 @@ export async function homeTeleport(s: CombatSession, home: TripHome, stop: () =>
 
 export const varrockTeleport = (s: CombatSession, stop: () => boolean = () => false) => homeTeleport(s, 'varrock', stop);
 
+// Staging heal foods, cheapest stock first: [id, HP healed].
+export const STAGING_FOODS: readonly (readonly [number, number])[] = [
+    [333, 7], // trout
+    [329, 9], // salmon
+    [361, 10], // tuna
+    [379, 12], // lobster
+    [365, 13], // bass
+    [373, 14], // swordfish
+    [385, 20], // shark
+];
+
+/** Foods to withdraw to lift hp to floor: cheapest first, each count capped by stock and free slots. */
+export function stagingFoodPlan(bank: readonly { id: number; count: number }[], hp: number, floor: number, freeSlots: number): { id: number; n: number }[] {
+    const out: { id: number; n: number }[] = [];
+    let need = floor - hp;
+    let slots = freeSlots;
+    for (const [id, heal] of STAGING_FOODS) {
+        if (need <= 0 || slots <= 0) break;
+        const stock = bank.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const n = Math.min(stock, Math.ceil(need / heal), slots);
+        if (n <= 0) continue;
+        out.push({ id, n });
+        need -= n * heal;
+        slots -= n;
+    }
+    return out;
+}
+
 export async function combatTrip(
     s: CombatSession,
     kind: 'blue' | 'kbd' | 'black',
@@ -422,9 +450,34 @@ export async function combatTrip(
     let banked = false;
     let escaped = false;
     let result: Awaited<ReturnType<typeof fight>> | undefined;
+    // A trip that starts under HP70 (an earlier flee) eats owned bank food to the floor instead of failing staging:
+    // natural regen is 1 HP a minute. It eats before the trip's asset snapshot, so the food is not a kit loss.
+    const healForStaging = async (floor: number) => {
+        const hpNow = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+        if (hpNow() >= floor) return;
+        const plan = stagingFoodPlan(s.bankObservation?.()?.items ?? [], hpNow(), floor, 28 - s.sdk.getInventory().length);
+        if (plan.length === 0) return;
+        for (const { id, n } of plan) {
+            if (over()) return;
+            await withdrawFireOwned(s, id, n);
+        }
+        await close();
+        for (const { id, n } of plan) {
+            for (let k = 0; k < n + 2 && hpNow() < floor && !over(); k++) {
+                const food = s.sdk.getInventory().find(i => i.id === id);
+                if (!food) break;
+                const before = held(id);
+                await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'combat trip staging heal' });
+                if (!(await waitUntil(s, () => held(id) < before, { timeoutTicks: 5 }))) break;
+            }
+        }
+        mark('healed ' + hpNow());
+        await open();
+    };
     try {
         if (over()) throw Error('combat trip stopped at bank');
         await open();
+        await healForStaging(70);
         initial = totals();
         const kit = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
         const needs = combatKitTotals(kit);
