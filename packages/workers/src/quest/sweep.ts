@@ -1651,7 +1651,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             let lateBuys = buyOrder.late;
             if (gather.gathers.length) {
-                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }));
+                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: preset.position as Tile });
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
@@ -1663,7 +1663,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
                         const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, preset.position as Tile) : null;
                         if (!unbought) lateBuys = lessBought(lateBuys, reshop.buys);
-                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })) : null);
+                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: preset.position as Tile }) : null);
                     }
                 }
                 if (why) return fail(why);
@@ -1683,7 +1683,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
                 const taken = carryGathers(carry, owned, here(), 28 - pack().length);
                 const why = taken.gathers.length
-                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need })).catch((e) => String(e))
+                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: preset.position as Tile }).catch((e) => String(e))
                     : null;
                 console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
             }

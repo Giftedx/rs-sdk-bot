@@ -31,6 +31,7 @@ export {
     outsideWilderness,
     seriesSpawns,
     type Gather,
+    type Tile as GatherTile,
     type NpcSource,
 } from './gather/sources';
 export {
@@ -46,4 +47,4 @@ export {
     type MagicKit,
 } from './gather/combat';
 export { gatherPlan } from './gather/plan';
-export { gatherItems, noRouteLast, useMenuChoice } from './gather/execute';
+export { gatherItems, gatherTourTiles, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice } from './gather/execute';
