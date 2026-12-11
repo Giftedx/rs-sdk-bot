@@ -62,6 +62,13 @@ function cleanupClosedSession(s: Session): void {
     stallWatches.get(s)?.stop();
     stallWatches.delete(s);
     if (settling.has(s)) return;
+    stopSessionMonitors(s);
+}
+
+/** Stops the status, ledger, guard, random-event and tick-record monitors of one session. */
+export function stopSessionMonitors(s: Session): void {
+    stallWatches.get(s)?.stop();
+    stallWatches.delete(s);
     statuses.get(s)?.stop();
     statuses.delete(s);
     ledgers.get(s)?.stop();

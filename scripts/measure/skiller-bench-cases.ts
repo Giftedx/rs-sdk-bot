@@ -745,6 +745,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 55, Hitpoints: 40 },
         inventory: [...Array.from({ length: 10 }, () => ({ id: 379, count: 1 })), ...(mode === 'base' ? [] : [{ id: 314, count: 2000 }, { id: 52, count: 2000 }])] },
     })),
+    // The thieve-knights plan row as IronHaggis starts it (Thieving 68, Hitpoints 99) to Thieving 99, with the stun
+    // relog off and on (STUN_RELOG, runGoldfarmKnights). ticks= counts logged-in ticks only, the board time.
+    ...(['off', 'relog'] as const).map(mode => ({
+      ...skiller('thieving', 'knights', 'goldfarm_knights', ['TARGET_LEVEL=99', 'TICKS=6000', `STUN_RELOG=${mode === 'off' ? '0' : 'auto'}`], { output: /xpPerTick=([\d.]+)/ }),
+      key: `extra:thieve-knights-68-99-${mode}`,
+      timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.goldfarm_knights!, skills: { Thieving: 68, Hitpoints: 99 },
+        inventory: Array.from({ length: 20 }, () => ({ id: 379, count: 1 })) },
+    })),
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TICKS=600'], { output: /stolen=(\d+)/ }), key: 'extra:goldfarm-stall',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 99, Hitpoints: 40 } } },
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),
