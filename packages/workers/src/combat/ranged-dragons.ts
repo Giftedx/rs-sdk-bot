@@ -464,7 +464,9 @@ export function selectCampArrowPiles<T extends { id: number; x: number; z: numbe
     return piles.reduce((n, p) => n + p.count, 0) >= minTotal ? piles : [];
 }
 
-// Picks up own arrow piles while no dragon is ready to shoot, and stops at once when one is (ready()).
+export const CAMP_ARROW_WALK_MIN = 30;
+
+// Picks up own arrow piles, and stops at once when ready() turns true (a dragon to shoot).
 async function collectCampArrows(
     s: CombatSession,
     safe: { x: number; z: number },
@@ -650,9 +652,13 @@ export async function campBlueDragonKills(
             if (s.sdk.getInventory().length > (hidingDone ? 27 : 26)) break;
 
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable);
-            // The respawn wait is idle: spend it on our arrow piles. It ends the moment a dragon is ready.
-            if (!ready() && !o.stop()) {
-                const got = await collectCampArrows(s, campProfile.safe, arrowId, o.stop, ready);
+            // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. With a
+            // dragon ready, only CAMP_ARROW_WALK_MIN arrows in reach are worth the walk (about 8 ticks, 3 shots).
+            const idle = !ready();
+            const ownGround = () => s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i));
+            const bigPile = !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, CAMP_ARROW_WALK_MIN).length > 0;
+            if ((idle || bigPile) && !o.stop()) {
+                const got = await collectCampArrows(s, campProfile.safe, arrowId, o.stop, idle ? ready : () => false);
                 if (got > 0) {
                     arrowsRecovered += got;
                     await equipBowAndArrows();
