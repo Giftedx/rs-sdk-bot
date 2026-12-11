@@ -278,3 +278,21 @@ describe('the row runner rules', () => {
         expect(upcomingChainSweeps(spec.steps, 3)).toEqual([]);
     });
 });
+
+test('Watch Tower gets a dragon bone first when none is owned, and pray-finish keeps one', async () => {
+    const { PLAN_ROWS, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
+    type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
+    const wt = PLAN_ROWS.watchtower as Steps;
+    expect(wt.steps[0]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
+    expect(wt.steps[0]!.skipIfOwnedIds).toEqual([536]);
+    const bury = (PLAN_ROWS['pray-finish'] as Steps).steps.find((s) => s.text.includes('BONE_ID=536'))!;
+    expect(bury.text).toContain('BONE_RESERVE=1');
+    // A restart that owns only the reserved bone skips the bury step: BURY_HELD fails with nothing above the reserve.
+    const owning = (n: number) => view({ skills: { Prayer: 0 }, ownedCounts: new Map([[536, n]]) });
+    expect(stepDecision(bury, owning(1))).toEqual({ run: false, why: 'item 536 owned 1 < 2' });
+    expect(stepDecision(bury, owning(0))).toEqual({ run: false, why: 'item 536 not owned' });
+    expect(stepDecision(bury, owning(16)).run).toBe(true);
+    const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-dragon-bone')!;
+    expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP);
+});

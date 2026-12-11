@@ -131,8 +131,10 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     }
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
-    if (step.needsOwnedId !== undefined && view.ownedCounts && (view.ownedCounts.get(step.needsOwnedId) ?? 0) === 0) {
-        return { run: false, why: `item ${step.needsOwnedId} not owned` };
+    if (step.needsOwnedId !== undefined && view.ownedCounts) {
+        const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
+        const min = step.needsOwnedMin ?? 1;
+        if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
     if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
