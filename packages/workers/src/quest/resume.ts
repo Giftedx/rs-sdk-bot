@@ -497,6 +497,26 @@ export function horrorSpent(stage: number): readonly number[] {
     return [];
 }
 
+export function vikingJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 10;
+    if (/I have\s+seven votes!/i.test(text)) return 9;
+    if (
+        /I have\s+six votes so far/i.test(text)
+        && /I now have the Seer's vote at the council/i.test(text)
+        && /I need to fight Koschei to the death/i.test(text)
+    ) {
+        return 8;
+    }
+    return undefined;
+}
+
+export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1957, 383, 385] as const;
+
+export function vikingFrom(stage: number): number | undefined {
+    return stage === 8 || stage === 9 ? stage : undefined;
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
@@ -554,6 +574,14 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         complete: 6,
         from: tbwtFrom,
         spent: tbwtSpent,
+    },
+    viking: {
+        key: 'viking',
+        title: /The Fremennik Trials/i,
+        stage: vikingJournalStage,
+        complete: 10,
+        from: vikingFrom,
+        spent: (stage) => (stage >= 8 ? VIKING_ALL_PRESET_ITEMS : []),
     },
 };
 

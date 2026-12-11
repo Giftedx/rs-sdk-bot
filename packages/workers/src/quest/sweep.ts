@@ -142,6 +142,7 @@ import {
     leaveFortress,
     leaveHazeelCave,
     leaveKeepLeFaye,
+    leaveKoscheiArena,
     leaveLighthouse,
     leaveMorytania,
     leaveStronghold,
@@ -963,6 +964,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (!westArdougne.ok) return fail(westArdougne.detail!);
         const lighthouse = await leaveLighthouse(s);
         if (!lighthouse.ok) return fail(lighthouse.detail!);
+        const koscheiArena = await leaveKoscheiArena(s);
+        if (!koscheiArena.ok) return fail(koscheiArena.detail!);
         const trollStronghold = await leaveTrollStronghold(s);
         if (!trollStronghold.ok) return fail(trollStronghold.detail!);
         const morytania = await leaveMorytania(s);

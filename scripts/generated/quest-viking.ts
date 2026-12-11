@@ -108,9 +108,7 @@ const DIRS: Record<string, [number, number]> = {
     north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0],
 };
 
-const FROM = process.env.VK_FROM ?? 'start';
 const STAGES = ['start', 'olaf1', 'chain', 'east2', 'draugen', 'manni', 'olaf', 'peer', 'thorvald', 'end'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
 // Ordinary meals acceptable in live quest sweeps without touching edible quest ingredients.
 export const VIKING_FOOD_IDS = [385, 373, 379, 365, 361, 329, 333] as const;
@@ -138,6 +136,8 @@ export function shouldAttackDraugen(targetIndex: number, nowTick: number, lastIn
 
 export async function runQuestViking(): Promise<void> {
 const q = await openQuest({ cap: 24000, eatAt: 40, food: [...VIKING_FOOD_IDS], reservedFood: VIKING_RESERVED_FOOD, burst: true });
+const FROM = q.stageName('VK_FROM', STAGES);
+const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+trials/i) > 0) questDone = true; });
@@ -545,6 +545,11 @@ try {
         // account keeps its Attack and Defence (research/pvp-fight-loop.md, "Quest routes of the builds").
         await closeDlg();
         await q.strengthStyle('koschei');
+        if (z() > 9000) {
+            const up = () => q.findLoc((l: any) => (l.id === 4188 || /ladder/i.test(l.name ?? '')) && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
+            if (!up()) await q.walk('to arena ladder out', [{ x: 2671, z: 10098, tol: 3 }]);
+            await q.step('arena ladder up', () => { const l = up(); return l ? q.opLoc(l, q.opIndex(l, /climb-up/i)) : q.waitTicks(1); }, () => z() < 9000, 15, 4);
+        }
         await q.walk('to warrior ladder', [{ x: LOC.warriorLadder.x, z: LOC.warriorLadder.z - 1, tol: 1 }]);
         await op('warrior ladder', LOC.warriorLadder, /climb-down/i, () => z() > 9000, 12);
         const ko = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => KOSCHEI.includes(n.id));
