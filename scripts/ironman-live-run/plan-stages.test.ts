@@ -9,7 +9,10 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable } from './plan-stages';
+import {
+    CHEESE, LEATHER_GLOVES, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
+    type RowStep,
+} from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -307,4 +310,32 @@ test('Watch Tower gets a dragon bone first when none is owned, and pray-finish k
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP);
     const a = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-iron-arrows')!;
     expect([a.script, ...a.scriptArgs!].join(' ')).toBe(WATCHTOWER_ARROW_STEP);
+});
+
+test("the Waterfall row picks the Witch's House cheese and carries its gloves; Cook's Assistant ends at the kitchen", () => {
+    const order = loadIronmanSeeds('realistic')[0]!;
+    expect(order.indexOf('waterfall')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('waterfall')).toBeLessThan(order.indexOf('witchs-house'));
+    const [cheese, sweep] = (PLAN_ROWS.waterfall as { steps: RowStep[] }).steps;
+    expect(cheese).toEqual(WITCH_CHEESE_STEP);
+    // No quest key: the step's output is the cheese, and it runs in a row before Witch's House.
+    expect(cheese!.quest).toBeUndefined();
+    const parsed = parseStep(cheese!.text);
+    expect(parsed.script).toBe('scripts/aio-skiller.ts');
+    expect(parsed.args.slice(0, 4)).toEqual(['foraging', 'spawn', String(CHEESE), '1']);
+    const owned = parseStatusView({ name: 'Iron', bank: [{ id: CHEESE, name: 'Cheese', count: 1 }] }, 'Iron');
+    expect(stepDecision(cheese!, owned)).toEqual({ run: false, why: `item ${CHEESE} already owned` });
+    expect(stepDecision(cheese!, view()).run).toBe(true);
+    expect(parseStep(sweep!.text).env.QUEST_SWEEP_CARRY).toBe(`${LEATHER_GLOVES}:1`);
+    expect(sweep!.quest).toBe('Waterfall Quest');
+    const [cook] = (PLAN_ROWS['cooks-assistant'] as { steps: RowStep[] }).steps;
+    expect(parseStep(cook!.text).env.COOK_ROUTE_END_KITCHEN).toBe('1');
+});
+
+test("the bench cases run the Waterfall row's cheese step and the strict sweep environment", async () => {
+    const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:witch-cheese-from-doric')!;
+    expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WITCH_CHEESE_STEP.text);
+    const { STRICT_SWEEP_CASE_ENV } = await import('../measure/quest-sweep-cases');
+    expect(STRICT_SWEEP_CASE_ENV).toEqual(STRICT_SWEEP_ENV);
 });
