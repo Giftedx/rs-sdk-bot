@@ -2,7 +2,14 @@
 
 Current user instructions win. Read [GLOSSARY.md](GLOSSARY.md) for domain terms, the [plan](docs/plans/joined-plan.md) for priorities and the [script contract](docs/script-contract.md) for acceptance. Carry forward explicit authorization. Verify current state before acting.
 
-Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
+Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the IronHaggis multi-hiscore Ironman speedrun (below); Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
+
+**The Ironman goal: a multi-hiscore speedrun.** IronHaggis is one strict solo Ironman account that races all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. Each board has its own finish time on one shared clock: the logged-in ticks from the account's first login to the tick that board completes (99 in a skill, every quest for Quest Points). So:
+
+- Each logged-in tick adds one tick to every board that is not complete. An idle, waiting or wasted tick costs that many board ticks at once.
+- Logged-out time does not count. Fix, plan and wait while the account is offline, never while it stands online.
+- Prefer a method whose ticks move two or more open boards. XP in a skill that is already 99 moves no board.
+- The order comes from the 21-board planner (`bun packages/planner/src/ironman-cli.ts --mode=realistic --order`); IrnBru's board times are the times to beat ([Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)).
 
 ## Complete authorized work
 

@@ -32,9 +32,14 @@ _Avoid_: status board, KPI
 _Source_: [Scoreboards](docs/plans/joined-plan.md#scoreboards)
 
 **Hiscore board**:
-UNRESOLVED (owner decision OD-1 in the Owner decisions section of [the plan](docs/plans/joined-plan.md)). A board is one hiscore table (a skill, Overall or Quest Points). The code uses two counts: the main account gate states one playtime clock for all 24 boards (the Haggis planner and the dashboard count 24 too), and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
+A board is one hiscore table (a skill, Overall or Quest Points). The IronHaggis speedrun races the 21 boards of the strict Ironman model (Overall, 19 skills, Quest Points; see Multi-hiscore speedrun). The code uses two counts: the main account gate states one playtime clock for all 24 boards (the Haggis planner and the dashboard count 24 too), and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
 _Avoid_: board (without a count context)
 _Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards.json`, `packages/planner/src/ironman-model.ts`
+
+**Multi-hiscore speedrun**:
+The IronHaggis goal (owner decision OD-1): one strict solo Ironman account races all 21 boards at once. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), so each logged-in tick counts on every open board and logged-out time counts on none. IrnBru's board times are the times to beat.
+_Avoid_: speedrun (for one stage or one skill), finishing time (without naming the board)
+_Source_: [AGENTS.md](AGENTS.md#project-working-guide), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
 
 **Consumer**:
 The finite route, quest, kit, or live task that uses an upstream build, supply batch, or qualification.
