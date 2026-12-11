@@ -13,7 +13,7 @@ afterAll(() => {
     rmSync(join(practiceDir(), 'lite.json'), { force: true });
 });
 
-test('createBot writes a local env with telemetry and chat off under .practice/sim/bots', async () => {
+test('createBot writes a local env with telemetry off and player chat visible under .practice/sim/bots', async () => {
     const { envPath } = await createBot(NAME);
     expect(envPath.replaceAll('\\', '/')).toContain('/.practice/sim/bots/');
     const env = settings(readFileSync(envPath, 'utf8'));
@@ -21,7 +21,23 @@ test('createBot writes a local env with telemetry and chat off under .practice/s
     expect(env).toContain('GATEWAY_URL=ws://localhost:7780');
     expect(env).toContain('TELEMETRY=false');
     expect(env).not.toContain('TELEMETRY=true');
-    expect(env).toContain('SHOW_CHAT=false');
+    // Bots see player chat, as in-process bots do (vendor showChat default); decisions filter it out.
+    expect(env).toContain('SHOW_CHAT=true');
+    expect(env).not.toContain('SHOW_CHAT=false');
+});
+
+test('createBot turns player chat back on in an existing practice profile that hid it', async () => {
+    const { envPath } = await createBot(NAME);
+    const original = readFileSync(envPath, 'utf8');
+    const rest = original.split(/\r?\n/).filter(line => !/^SHOW_CHAT=/.test(line));
+    writeFileSync(envPath, [...rest, 'SHOW_CHAT=false', ''].join('\n'));
+    try {
+        await createBot(NAME);
+        const env = settings(readFileSync(envPath, 'utf8'));
+        expect(env.filter(line => line.startsWith('SHOW_CHAT='))).toEqual(['SHOW_CHAT=true']);
+    } finally {
+        writeFileSync(envPath, original);
+    }
 });
 
 test('createBot preserves an existing practice profile on its assigned endpoints', async () => {

@@ -513,8 +513,8 @@ markers.
 - Build a **fast local test bench**: enable the local cheat patch (staffmodlevel 4) or use
   `generateSave` presets, set `NODE_TICKRATE` to 50-100 ms, use lite runners, and add a scenario runner
   with reset (write the `.sav`, log in, assert). Use `bun run check` as the regression gate.
-- Add a **safety layer**: force `TELEMETRY=false` and `SHOW_CHAT=false` by default (prompt injection
-  through chat), bind the gateway to `127.0.0.1`, add a single-controller lock, and sandbox the
+- Add a **safety layer**: force `TELEMETRY=false`, keep player chat out of decisions (`gameText` in `packages/core/src/game-messages.ts`, with `SHOW_CHAT=true`) against prompt injection
+  through chat, bind the gateway to `127.0.0.1`, add a single-controller lock, and sandbox the
   agent's code.
 - Use the GE market HTTP API (`sdk/market.ts`, `get_market`) for economic planning without a bot
   connection.

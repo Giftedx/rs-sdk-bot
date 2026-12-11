@@ -114,7 +114,7 @@ Enforce these rules across every script (`vendor/rs-sdk/sdk/actions.ts`, `sdk/in
 
 1. **Startup, Security & Modal Rules:**
    - Inspect `sdk.getState()` on boot; if on Tutorial Island, call `await bot.skipTutorial()` (`actions.ts:144`).
-   - Set `SHOW_CHAT=false` and `TELEMETRY=false` in `bot.env` (`sdk/runner.ts:144`, `sdk/bug-report.ts:38-41`).
+   - Set `TELEMETRY=false` in `bot.env` (`sdk/bug-report.ts:38-41`). Keep `SHOW_CHAT=true` (`sdk/runner.ts:144`): bots see player chat, and decisions read only game messages through `gameText` (`packages/core/src/game-messages.ts`).
    - Call `await bot.dismissBlockingUI()` before movement, dialog, shop, or object actions.
    - `NEVER_AUTO_CLOSE` (`actions.ts:93-100`) preserves trade (`3323`/`3443`), duel (`6412`), GE (`40000`), `macro_cube` (`6554`), and `player_kit` (`3559`), while bank/shop/GE are skipped by `!state.shop?.isOpen && !state.bank?.isOpen && !state.ge?.isOpen` (`actions.ts:323, 348`). Call `bot.closeBank()`, `bot.closeShop()`, `bot.closeInterface()`, or `sdk.sendCloseModal()` explicitly before inventory operations; the server drops inventory packets while a modal stays open.
 2. **State Freshness, Options, Tick Cadence & Silent Failures:**

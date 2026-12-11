@@ -292,4 +292,5 @@ Not checked: MineDojo arXiv ID, "Claude/Gemini plays Pokemon" harness write-ups.
 6. **Ops hygiene** from the fleet notes: liveness checks, typed status, distrust of young-sample
    rates, and no teleport "tests".
 7. **Chat exposure:** chat is shown by default, and the README warns about scams and prompt
-   injection. Set `SHOW_CHAT=false` unless trading.
+   injection. This project keeps `SHOW_CHAT=true` and filters player chat out of decisions
+   (`gameText` in `packages/core/src/game-messages.ts`).
