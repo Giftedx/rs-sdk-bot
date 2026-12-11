@@ -7,7 +7,7 @@ import {killTree} from '../../../core/src/proc';
 import {readPracticeSave} from '../fleet-player-save';
 import {authReplies,recoverySessionAuth} from './auth';
 import {engine,root} from './boundary';
-import {installAuthObserver,installButtonObserver,installLocObserver} from './observers';
+import {installAuthObserver,installButtonObserver,installLocObserver,waitWorldLogoutCleared} from './observers';
 import {reconcileSaves,type Save} from './reconcile';
 
 export async function startPrivateEnvironment(o:{
@@ -91,16 +91,20 @@ publishControlFile(${JSON.stringify(join(dir,'owner-after.json'))},{at:Date.now(
 // option), and a fresh save after its logout must hold the same items, skills and tile.
 export async function runSessionCheckCase(o:{
  f:{name:string;save:string;server:string};dir:string;before:Save;source:string;
- children:ReturnType<typeof Bun.spawn>[];freshSave:(f:{save:string},before:Save)=>Promise<boolean>;loginLog:()=>string;
+ children:ReturnType<typeof Bun.spawn>[];freshSave:(f:{save:string},before:Save)=>Promise<boolean>;loginLog:()=>string;worldTrace:()=>string;
 }){
- const {f,dir,before,source,children,freshSave,loginLog}=o;
+ const {f,dir,before,source,children,freshSave,loginLog,worldTrace}=o;
+ // The recovery worker's session can still sit in the world's logoutRequests after the LoginServer replied. On timeout
+ // the checks below record the refusal.
+ let worldRelease:unknown;
+ try{worldRelease=await waitWorldLogoutCleared(worldTrace,f.name);}catch(e){worldRelease={state:'timeout',error:String(e)};}
  const since=Date.now(),env:Record<string,string|undefined>={...process.env,FLEET_SIDE:'local',WORKER_RELEASE:source};delete env.COORDINATOR_RUN_ID;
  const cli=Bun.spawn([process.execPath,'scripts/session-check.ts',f.name],{cwd:root,env,stdout:Bun.file(join(dir,'session-check.out.log')),stderr:Bun.file(join(dir,'session-check.err.log')),windowsHide:true});
  children.push(cli);const t=setTimeout(()=>void killTree(cli.pid),120000);const code=await cli.exited;clearTimeout(t);
  const persisted=await freshSave(f,before);copyFileSync(f.save,join(dir,'session-check-after.sav'));
  const after=readPracticeSave(join(dir,'session-check-after.sav')),rec=reconcileSaves(before,after),text=readFileSync(join(dir,'session-check.out.log'),'utf8');
  const proof=readLogoutProof(f.name,f.server),session=recoverySessionAuth(authReplies(loginLog(),since,f.name),f.name);
- writeFileSync(join(dir,'session-check.json'),JSON.stringify({code,proof,session},null,2));
+ writeFileSync(join(dir,'session-check.json'),JSON.stringify({code,proof,session,worldRelease},null,2));
  return {sessionCheckExit:code===0,sessionCheckChecked:/^RESULT ok sessionChecked=1 /m.test(text),sessionCheckLogout:/^LOGOUT logged-out$/m.test(text),
   sessionCheckProducerConfirmed:proof.state==='confirmed',sessionCheckLoginAcknowledged:session.loginAcknowledged,sessionCheckLogoutAcknowledged:session.logoutAcknowledged,
   sessionCheckFreshSave:persisted,sessionCheckInventories:rec.inventories,sessionCheckSkills:rec.skills,sessionCheckPosition:rec.position};

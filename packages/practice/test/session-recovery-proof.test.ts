@@ -21,7 +21,7 @@ import {FLEET_HEARTBEAT_MAX_MS,NATIVE_RECOVERY_CHECKS,RECOVERY_BINDING_MS,assert
 import {FREE_FLOOR_GB,PRACTICE_STARTUP_GB} from '../../core/src/memory';
 import {createRecoveryDispatch} from '../../core/src/session-recovery-dispatch';
 import {admitRecovery} from '../../fleet/src/swarm';
-import {CHECK_CASES,deriveChecks,reconcileSaves,reconcileNegativeControls,stockOf,authReplies,observeAuth,noRecoveryLogin,installAuthObserver,evidenceFiles,retainRequiredRecoveryCase,requireRecoveryRegistration,recoveryArtifactPresence,recoveryConsumptionBytes,claimStopArtifact,releaseStopArtifact,classifyCooldownWindow,ownerSessionEvidence,loginAfterTakeoverWindow,orphanRecoveryReadyAt,orphanServerEnd,latestOwnerLoginBefore,recoverySessionAuth,TAKEOVER_WINDOW_MS,installButtonObserver,buttonTraceFor} from '../src/session-recovery-proof';
+import {CHECK_CASES,deriveChecks,reconcileSaves,reconcileNegativeControls,stockOf,authReplies,observeAuth,noRecoveryLogin,installAuthObserver,evidenceFiles,retainRequiredRecoveryCase,requireRecoveryRegistration,recoveryArtifactPresence,recoveryConsumptionBytes,claimStopArtifact,releaseStopArtifact,classifyCooldownWindow,ownerSessionEvidence,loginAfterTakeoverWindow,orphanRecoveryReadyAt,orphanServerEnd,latestOwnerLoginBefore,recoverySessionAuth,TAKEOVER_WINDOW_MS,installButtonObserver,buttonTraceFor,waitWorldLogoutCleared} from '../src/session-recovery-proof';
 
 test('recovery accepts player_kit and requires an observed modal close within the observation budget',async()=>{
  for(const [modalInterface,closes] of [[3559,true],[3559,false],[12,true]] as const){
@@ -643,6 +643,60 @@ test('the world observer times buffered messages and empty decode reads only whi
  expect(trace.rows[1]).toMatchObject({tick:20,at:1000,before:0,modalMain:3559});
  expect(trace.rows[2]).toMatchObject({tick:21,at:1150,length:17,before:0,after:17,state:1});
  expect(lines.join('\n')).not.toMatch(/"data"|\[1,2,3/);
+});
+
+test('the world observer records when an account enters and leaves logoutRequests and when the logout reply arrives',()=>{
+ // Shaped like pinned World.ts: removePlayer sets logoutRequests, onLoginMessage deletes it on a successful reply.
+ const world={currentTick:20,logoutRequests:new Map<string,object>(),onLoginMessage(msg:any){
+  if(msg.type==='player_logout'&&this.logoutRequests.has(msg.username)&&msg.success)this.logoutRequests.delete(msg.username);}};
+ let clock=1000;const lines:string[]=[];
+ new Function('m','write','now','('+installButtonObserver.toString()+')(m,write,now);')({NetworkPlayer:class{},IfButtonHandler:class{handle(){return true;}},
+  IdkSaveDesignHandler:class{handle(){return true;}},Component:{get:()=>null},Repository:{getDecoder:()=>null},World:world},(line:string)=>lines.push(line),()=>clock);
+ world.logoutRequests.set('flrcv1',{save:new Uint8Array(1)});
+ clock=1003;world.onLoginMessage({type:'player_logout',username:'flrcv1',success:false});
+ expect(world.logoutRequests.has('flrcv1')).toBe(true);
+ clock=1240;world.currentTick=21;world.onLoginMessage({type:'player_logout',username:'flrcv1',success:true});
+ expect(world.logoutRequests.has('flrcv1')).toBe(false);
+ // A delete of an absent key is no release record.
+ world.logoutRequests.delete('flrcv1');
+ const rows=buttonTraceFor(lines.join('\n'),'flrcv1').rows as any[];
+ expect(rows.map(r=>r.kind)).toEqual(['BUTTON_LOGOUT_PENDING','BUTTON_LOGOUT_REPLY','BUTTON_LOGOUT_REPLY','BUTTON_LOGOUT_CLEARED']);
+ expect(rows[1]).toMatchObject({at:1003,success:false});
+ expect(rows[3]).toMatchObject({tick:21,at:1240});
+ expect(lines.join('\n')).not.toMatch(/"save"/);
+});
+
+test('session-check waits until the world itself releases the account, not only the LoginServer reply',async()=>{
+ // The world refuses a login while the account is in logoutRequests (pinned World.ts:2859); it deletes it only when
+ // its own thread handles the reply, which can come after the LoginServer has sent it.
+ const line=(kind:string,at:number,extra:object={})=>kind+' '+JSON.stringify({tick:1,at,account:'flrcv1',...extra});
+ const ready='BUTTON_READY '+JSON.stringify({tick:0,at:1,schema:1,wire:true,cwd:'x',execPath:'x'});
+ const pending=[ready,line('BUTTON_LOGOUT_PENDING',100)].join('\n');
+ const replied=pending+'\n'+line('BUTTON_LOGOUT_REPLY',105,{success:true});
+ const cleared=replied+'\n'+line('BUTTON_LOGOUT_CLEARED',340);
+ const run=(logs:string[],timeoutMs=100)=>{
+  let elapsed=0,reads=0;
+  const result=waitWorldLogoutCleared(()=>logs[Math.min(reads++,logs.length-1)]!,'flrcv1',
+   {timeoutMs,now:()=>elapsed,pause:async ms=>{elapsed+=ms;}});
+  return {result,reads:()=>reads};
+ };
+ const delayed=run([pending,replied,cleared]);
+ expect(await delayed.result).toMatchObject({state:'released'});
+ expect(delayed.reads()).toBe(3);
+ await expect(run([replied]).result).rejects.toThrow('world logout release timeout');
+ expect(await run([ready]).result).toMatchObject({state:'never-pending'});
+ expect(await run(['BUTTON_ATTACH {"state":"failed"}']).result).toMatchObject({state:'unobserved'});
+ // A later session that is mid-logout again is not released by an earlier clear.
+ const again=cleared+'\n'+line('BUTTON_LOGOUT_PENDING',400);
+ await expect(run([again]).result).rejects.toThrow('world logout release timeout');
+ // Another account's release does not count.
+ const other=pending+'\n'+'BUTTON_LOGOUT_CLEARED '+JSON.stringify({tick:1,at:340,account:'someoneelse'});
+ await expect(run([other]).result).rejects.toThrow('world logout release timeout');
+ // The launcher waits for it before it starts session-check.
+ const launcher=readFileSync(join(import.meta.dir,'../src/session-recovery-proof/servers.ts'),'utf8');
+ const body=launcher.slice(launcher.indexOf('export async function runSessionCheckCase'));
+ expect(body.indexOf('await waitWorldLogoutCleared(')).toBeGreaterThan(0);
+ expect(body.indexOf('await waitWorldLogoutCleared(')).toBeLessThan(body.indexOf("'scripts/session-check.ts'"));
 });
 
 test('a final seal proves the observation is complete; lost paired records, clock faults and post-seal traffic refuse',()=>{
