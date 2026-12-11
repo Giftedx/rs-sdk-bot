@@ -1272,6 +1272,17 @@ function createScopedPrayerProtect(sdk: Session['sdk'], prayerIndex: number) {
     };
 }
 
+/** Leave a contested ground-spawn patch once every spawn was checked and no pickup landed for 45t (or 90t at 0 collected). */
+export function shouldLeaveContestedSpawnPatch(p: {
+    collected: number;
+    ticksSincePickup: number;
+    spawnsVisited: number;
+    spawnCount: number;
+}): boolean {
+    if (p.spawnsVisited < Math.max(1, p.spawnCount)) return false;
+    return p.ticksSincePickup >= (p.collected > 0 ? 45 : 90);
+}
+
 async function gatherGroundSpawns(
     s: Session,
     o: {
@@ -1321,6 +1332,7 @@ async function gatherGroundSpawns(
 
         let collected = 0;
         let idx = 0;
+        let lastPickupTick = s.tick();
         while (collected < o.want && s.sdk.getInventory().length < 28 && !localStop()) {
             if (meleeProtect) {
                 const pos = s.sdk.getState()?.player;
@@ -1334,8 +1346,17 @@ async function gatherGroundSpawns(
                 const r = await s.bot.pickupItem(ground);
                 if (r.success && await waitUntil(s, () => held(s, o.itemId) > before || localStop(), { timeoutTicks: 8 })) {
                     collected += held(s, o.itemId) - before;
+                    lastPickupTick = s.tick();
                     continue;
                 }
+            }
+            if (shouldLeaveContestedSpawnPatch({
+                collected,
+                ticksSincePickup: s.tick() - lastPickupTick,
+                spawnsVisited: idx,
+                spawnCount: o.spawns.length,
+            })) {
+                break;
             }
             const next = o.spawns[idx % o.spawns.length]!;
             idx++;

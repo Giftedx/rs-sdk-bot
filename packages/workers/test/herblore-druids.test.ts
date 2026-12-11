@@ -21,6 +21,7 @@ import {
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
     readyStockBrewXp,
+    shouldLeaveContestedSpawnPatch,
     shouldLootEdgevilleUnlockItem,
     vialsNeededForTargetXp,
 } from '../src/bank-artisan/herblore-druids';
@@ -270,5 +271,13 @@ describe('faladorChainedSecondary', () => {
         };
         expect(planStrictHerbloreAction(base)).toEqual({ kind: 'gather_druids', site: 'yanille' });
         expect(planStrictHerbloreAction({ ...base, stock: { 263: 5, [VIAL_WATER_ID]: 5, [LOCKPICK_ID]: 1 } })).toEqual({ kind: 'gather_druids', site: 'yanille' });
+    });
+
+    test('shouldLeaveContestedSpawnPatch leaves contested ground spawns cleanly after full pass and stalled interval', () => {
+        expect(shouldLeaveContestedSpawnPatch({ collected: 2, ticksSincePickup: 50, spawnsVisited: 3, spawnCount: 4 })).toBe(false);
+        expect(shouldLeaveContestedSpawnPatch({ collected: 2, ticksSincePickup: 44, spawnsVisited: 4, spawnCount: 4 })).toBe(false);
+        expect(shouldLeaveContestedSpawnPatch({ collected: 2, ticksSincePickup: 45, spawnsVisited: 4, spawnCount: 4 })).toBe(true);
+        expect(shouldLeaveContestedSpawnPatch({ collected: 0, ticksSincePickup: 80, spawnsVisited: 4, spawnCount: 4 })).toBe(false);
+        expect(shouldLeaveContestedSpawnPatch({ collected: 0, ticksSincePickup: 90, spawnsVisited: 4, spawnCount: 4 })).toBe(true);
     });
 });

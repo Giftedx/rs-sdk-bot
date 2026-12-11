@@ -2,6 +2,52 @@ import { baseId, certId } from './obj-pack';
 import { USER_EVENT_CAP } from './tick-burst';
 import { waitUntil } from './ticks';
 
+export interface OverworldBankSite {
+ name: string;
+ coord: Tile;
+}
+
+export const OVERWORLD_BANKS: readonly OverworldBankSite[] = [
+ { name: 'Varrock West', coord: { x: 3185, z: 3436, level: 0 } },
+ { name: 'Varrock East', coord: { x: 3253, z: 3420, level: 0 } },
+ { name: 'Falador West', coord: { x: 2946, z: 3368, level: 0 } },
+ { name: 'Falador East', coord: { x: 3013, z: 3355, level: 0 } },
+ { name: 'Draynor Village', coord: { x: 3092, z: 3245, level: 0 } },
+ { name: 'Lumbridge Castle', coord: { x: 3208, z: 3220, level: 2 } },
+ { name: 'Al Kharid', coord: { x: 3269, z: 3167, level: 0 } },
+ { name: 'Edgeville', coord: { x: 3094, z: 3491, level: 0 } },
+ { name: 'Seers Village', coord: { x: 2725, z: 3493, level: 0 } },
+ { name: 'Catherby', coord: { x: 2808, z: 3441, level: 0 } },
+ { name: 'Ardougne North', coord: { x: 2615, z: 3332, level: 0 } },
+ { name: 'Ardougne South', coord: { x: 2655, z: 3283, level: 0 } },
+ { name: 'Yanille', coord: { x: 2613, z: 3093, level: 0 } },
+ { name: 'Gnome Stronghold', coord: { x: 2445, z: 3424, level: 1 } },
+ { name: 'Shilo Village', coord: { x: 2852, z: 2955, level: 0 } },
+ { name: 'Castle Wars', coord: { x: 2443, z: 3083, level: 0 } },
+ { name: 'Duel Arena', coord: { x: 3381, z: 3268, level: 0 } },
+ { name: 'Canifis', coord: { x: 3512, z: 3480, level: 0 } },
+];
+
+export function findNearestBank(
+ pos: { x: number; z: number; level?: number } | undefined,
+ opts: { exclude?: readonly string[] } = {},
+): OverworldBankSite {
+ if (!pos) return OVERWORLD_BANKS[2]!;
+ const excluded = opts.exclude?.length ? new Set(opts.exclude.map(n => n.toLowerCase())) : null;
+ let best: OverworldBankSite = OVERWORLD_BANKS[2]!;
+ let bestDist = Infinity;
+ for (const site of OVERWORLD_BANKS) {
+  if (excluded?.has(site.name.toLowerCase())) continue;
+  const dist = Math.max(Math.abs(pos.x - site.coord.x), Math.abs(pos.z - site.coord.z))
+   + ((pos.level ?? 0) !== site.coord.level ? 200 : 0);
+  if (dist < bestDist) {
+   bestDist = dist;
+   best = site;
+  }
+ }
+ return best;
+}
+
 export type Tile={x:number;z:number;level:number};
 export type FishingProtection={prayer:14;potionsPerUnit:1|2|3;maximumDoses:number;antifire?:true};
 export type Heat='range'|'fire';

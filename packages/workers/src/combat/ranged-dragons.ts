@@ -20,6 +20,18 @@ export const KNIFE_ID = 946;
 export const ANTIDRAGON_SHIELD_ID = 1540;
 export const DUSTY_KEY_ID = 1590;
 export const SHARK_ID = 385;
+export const BLUE_DRAGON_FOOD_TIERS: readonly { id: number; native: string }[] = [
+    { id: SHARK_ID, native: 'shark' },
+    { id: 3144, native: 'tbwt_cooked_karambwan' },
+    { id: 373, native: 'swordfish' },
+    { id: 365, native: 'bass' },
+    { id: 379, native: 'lobster' },
+    { id: 361, native: 'tuna' },
+    { id: 329, native: 'salmon' },
+    { id: 333, native: 'trout' },
+    { id: 1891, native: 'cake' },
+];
+const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id));
 export const BLUE_DRAGONHIDE_ID = 1751;
 export const STUDDED_BODY_ID = 1133;
 export const STUDDED_CHAPS_ID = 1097;
@@ -138,6 +150,23 @@ export function selectBlueArrow(
     return undefined;
 }
 
+export function selectBlueDragonFood(
+    stock: StockMap,
+    limit: number,
+): Array<{ id: number; count: number; native: string }> {
+    const out: Array<{ id: number; count: number; native: string }> = [];
+    let rem = Math.max(0, Math.floor(limit));
+    for (const tier of BLUE_DRAGON_FOOD_TIERS) {
+        if (rem <= 0) break;
+        const avail = Math.max(0, Math.floor(stock[tier.id] ?? 0));
+        if (avail <= 0) continue;
+        const take = Math.min(rem, avail);
+        out.push({ id: tier.id, count: take, native: tier.native });
+        rem -= take;
+    }
+    return out;
+}
+
 export function buildBlueDragonTripKit(o: {
     arrow: { id: number; name: BlueArrowName };
     arrows: number;
@@ -145,6 +174,7 @@ export function buildBlueDragonTripKit(o: {
     home: TripHome;
     teleportRunes: boolean;
     extraWorn?: readonly CombatKit[];
+    foodItems?: readonly { id: number; count: number; native: string }[];
 }): CombatKit[] {
     // Keep the 2H Magic shortbow in the pack during entry/exit so the Anti-dragon shield rides in slot 5
     // past the dragons; campBlueDragonKills swaps MSB on at the safespot and restores the shield on exit.
@@ -159,7 +189,13 @@ export function buildBlueDragonTripKit(o: {
         if (o.home === 'falador') kit.push({ id: 555, count: 1, native: 'waterrune' });
         else kit.push({ id: 554, count: 1, native: 'firerune' });
     }
-    if (o.sharks > 0) kit.push({ id: SHARK_ID, count: o.sharks, native: 'shark' });
+    if (o.foodItems?.length) {
+        for (const f of o.foodItems) {
+            if (f.count > 0) kit.push({ id: f.id, count: f.count, native: f.native });
+        }
+    } else if (o.sharks > 0) {
+        kit.push({ id: SHARK_ID, count: o.sharks, native: 'shark' });
+    }
     if (o.extraWorn?.length) kit.push(...o.extraWorn);
     return kit;
 }
@@ -240,11 +276,14 @@ async function equipItemFromPack(s: CombatSession, id: number, slot: number): Pr
 async function eatSharkIfLow(s: CombatSession, minHp = 45): Promise<number> {
     let eaten = 0;
     while ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < minHp) {
-        const shark = s.sdk.getInventory().find(i => i.id === SHARK_ID);
-        if (!shark) break;
-        const before = heldCount(s, SHARK_ID);
-        await s.direct({ type: 'useInventoryItem', slot: shark.slot, optionIndex: 1, reason: 'SDK' });
-        if (!(await waitUntil(s, () => heldCount(s, SHARK_ID) < before, { timeoutTicks: 5 }))) break;
+        const inv = s.sdk.getInventory();
+        const food = BLUE_DRAGON_FOOD_TIERS
+            .map(tier => inv.find(i => i.id === tier.id))
+            .find((i): i is NonNullable<typeof i> => !!i);
+        if (!food) break;
+        const before = heldCount(s, food.id);
+        await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' });
+        if (!(await waitUntil(s, () => heldCount(s, food.id) < before, { timeoutTicks: 5 }))) break;
         eaten++;
     }
     return eaten;
@@ -533,7 +572,7 @@ export async function campBlueDragonKills(
             const after = snapshotCarried(s);
             let gainedBones = 0;
             for (const [id, n] of after) {
-                if (id === arrowId || id === SHARK_ID || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
+                if (id === arrowId || BLUE_DRAGON_FOOD_ID_SET.has(id) || id === MAGIC_SHORTBOW_ID || id === ANTIDRAGON_SHIELD_ID || id === DUSTY_KEY_ID) continue;
                 const gain = n - (before.get(id) ?? 0);
                 if (gain > 0) {
                     drops[id] = (drops[id] ?? 0) + gain;
@@ -740,7 +779,8 @@ export async function runRangedDragons(
         const sharkLimit = !opts.explicitSharks && !opts.keepAllHides
             ? (tripSummaries.length === 0 ? Math.min(1, opts.sharks) : 0)
             : opts.sharks;
-        const sharkCount = Math.min(sharkLimit, stock[SHARK_ID] ?? 0);
+        const foodItems = selectBlueDragonFood(stock, sharkLimit);
+        const sharkCount = foodItems.reduce((sum, f) => sum + f.count, 0);
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
             ? undefined
             : Math.max(0, 1 - (stock[BLUE_DRAGONHIDE_ID] ?? 0));
@@ -766,6 +806,7 @@ export async function runRangedDragons(
             sharks: sharkCount,
             home: opts.home,
             teleportRunes: effectiveReturn === 'teleport',
+            ...(foodItems.length > 0 ? { foodItems } : {}),
             ...(extraWorn.length > 0 ? { extraWorn } : {}),
         });
 

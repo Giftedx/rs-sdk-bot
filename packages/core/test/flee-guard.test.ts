@@ -264,3 +264,43 @@ test('flee guard uses client.selfSlot and ignores NPCs fighting out-of-view play
         w.stop();
     }
 });
+
+test('flee guard skips fleeing while plannedLowHp returns true and resumes when cleared', async () => {
+    let t = 0;
+    let lowPlanned = true;
+    const listeners = new Set<() => void>(), sent: any[] = [];
+    const st: any = {
+        player: { worldX: 2671, worldZ: 10098, level: 2, hp: 5, maxHp: 99, animId: -1, index: 1 },
+        inventory: [],
+        nearbyNpcs: [{ ...wizard(1, 148), id: 1293, name: 'Koschei the deathless', x: 2672, z: 10098, tileX: 2672, tileZ: 10098, targetIndex: 32768 + 1 }],
+        nearbyPlayers: [],
+        groundItems: [],
+    };
+    const s: any = {
+        name: 'IronHaggis', bot: {}, tick: () => t,
+        sdk: { getState: () => ({ ...st, tick: t }), send: () => {}, handleMessage: () => {} },
+        onTick(cb: () => void) { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: any) => { sent.push(a); return { success: true }; },
+        ended: new Promise(() => {}),
+    };
+    const w = watchRandomEvents(s, {
+        pf: null, ifReader: null, danger: new Map(), events: false, log: () => {},
+        flee: { hp: 0.3, plannedLowHp: () => lowPlanned, onSafe: () => {} },
+    });
+    try {
+        t++;
+        for (const l of [...listeners]) l();
+        await new Promise(r => setTimeout(r, 0));
+        expect(sent).toHaveLength(0);
+        expect(w.busy()).toBe(false);
+
+        lowPlanned = false;
+        t++;
+        for (const l of [...listeners]) l();
+        await new Promise(r => setTimeout(r, 0));
+        expect(sent.some(a => a.type === 'walkTo')).toBe(true);
+        expect(w.busy()).toBe(true);
+    } finally {
+        w.stop();
+    }
+});

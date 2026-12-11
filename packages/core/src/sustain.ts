@@ -21,6 +21,7 @@ export type SelectedComboFood={primary:SelectedFood;combo:SelectedFood;totalHeal
 // blocks subsequent OpHeld/OpNpc/OpLocU/OpObj packets on T..T+3 and unlocks input on tick T+4). IDs from pack/obj.pack.
 export const COOKED_KARAMBWAN_ID=3144;
 export const COOKED_KARAMBWANJI_ID=3151;
+export const ANTIPOISON_IDS=[179,177,175,2446,185,183,181,2448] as const;
 export const COMBO_FOOD_IDS:ReadonlySet<number>=new Set([COOKED_KARAMBWAN_ID,COOKED_KARAMBWANJI_ID]);
 export const isComboFood=(id:number):boolean=>COMBO_FOOD_IDS.has(id);
 
@@ -364,15 +365,17 @@ const sessionEaters=new WeakMap<object,EaterHold>();
 export const registerSessionEater=(sdk:object,hold:EaterHold):void=>{sessionEaters.set(unwrapGuarded(sdk),hold);};
 export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessionEaters.get(unwrapGuarded(sdk))?.()??{ateAt:-Infinity,release(){}};
 
-export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
+export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
  // (Underground Pass: a failed trap disarm hits inside its delay). Default 0: the first eat with no effect fails.
- const timeout=options.timeoutTicks??6,dropRetries=options.dropRetries??0;let dropped=0;
+ const timeout=options.timeoutTicks??6,dropRetries=options.dropRetries??0,curePoison=options.curePoison!==false;let dropped=0;
  if(!Number.isSafeInteger(timeout)||timeout<1)throw Error('invalid quest sustain deadline');
  const held=holdSessionEater(s.sdk);
  // An eat of the guard in the last ticks still holds the food delay: the first eat here waits for it.
  let stopped=false,draining=false,failure:string|null=null,off=()=>{},lastSent=held.ateAt,prevHp:number|undefined,damagedAt=-Infinity;
+ const initMsgs=(s.sdk.getState() as any)?.gameMessages;
+ let poisonMsgCount=Array.isArray(initMsgs)?initMsgs.length:0,poisoned=false,lastCureTick=-Infinity;
  const ac=new AbortController();
  const initial=s.sdk.getState()?.player,lifeId=initial?.lifeId,respawns=initial?.respawnCount??0;
  const count=(st:any,id:number)=>{
@@ -425,10 +428,36 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
    }
   }
   if(draining)return;
+  if(curePoison){
+   const msgs=(state as any)?.gameMessages;
+   if(Array.isArray(msgs)){
+    if(msgs.length<poisonMsgCount)poisonMsgCount=0;
+    for(let i=poisonMsgCount;i<msgs.length;i++){
+     const txt=String(msgs[i]?.text??'');
+     if(/you have been poisoned/i.test(txt))poisoned=true;
+     else if(/cured|antipoison/i.test(txt))poisoned=false;
+    }
+    poisonMsgCount=msgs.length;
+   }
+  }
   const serviceWindow=isServiceWindowOpen(state);
   const inDanger=!!(player?.combat?.inCombat||s.tick()-damagedAt<=10);
   if(serviceWindow&&!inDanger)return;
   const reserved=typeof options.reserved==='function'?options.reserved():options.reserved;
+  if(curePoison&&poisoned&&!pending&&s.tick()-lastCureTick>=10){
+   const inv:FoodItem[]=state?.inventory??[];
+   let anti:FoodItem|undefined;
+   for(const id of ANTIPOISON_IDS){
+    const wantMin=(reserved?.[id]??0)+1;
+    const total=count(state,id);
+    if(total>=wantMin){anti=inv.find(i=>i.id===id);if(anti)break;}
+   }
+   if(anti){
+    lastCureTick=s.tick();poisoned=false;
+    const op=anti.optionsWithIndex?.find(o=>/drink/i.test(o.text))?.opIndex??1;
+    try{void s.direct({type:'useInventoryItem',slot:anti.slot,optionIndex:op,reason:'SDK antipoison'}).catch(()=>{});}catch{}
+   }
+  }
   const policy:ComboFoodPolicy={...options,reserved};
   const delayReady=s.tick()-lastSent>=3;
   let picks:SelectedFood[]=[];

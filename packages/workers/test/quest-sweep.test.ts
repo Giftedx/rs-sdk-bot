@@ -3379,3 +3379,18 @@ test('buyFromShops keeps buying subsequent items from an open alt shop instead o
         resetDrainedShopsForTest();
     }
 });
+
+test('castable and hasNoTeleportCargo block standard teleports while carrying quest cargo (4033/1842)', async () => {
+    const { castable, hasNoTeleportCargo } = await import('../src/quest/teleport-runes');
+    const runesOnly = (id: number) => (id === 563 ? 5 : id === 556 ? 20 : id === 554 ? 5 : 0);
+    expect(hasNoTeleportCargo(runesOnly)).toBe(false);
+    expect(castable('magic:varrock_teleport', runesOnly, [], 99)).toBe(true);
+
+    const withMonkey = (id: number) => (id === 4033 ? 1 : runesOnly(id));
+    expect(hasNoTeleportCargo(withMonkey)).toBe(true);
+    expect(castable('magic:varrock_teleport', withMonkey, [], 99)).toBe(false);
+
+    const withBarrel = (id: number) => (id === 1842 ? 1 : runesOnly(id));
+    expect(hasNoTeleportCargo(withBarrel)).toBe(true);
+    expect(castable('magic:varrock_teleport', withBarrel, [], 99)).toBe(false);
+});

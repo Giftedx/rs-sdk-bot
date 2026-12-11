@@ -167,11 +167,18 @@ export interface HpFloor {
     // The current floor line and the largest hit in reach, for tests and reports.
     line(): { floor: number; maxHit: number };
     escaping(): boolean;
+    isPlannedLowHp(): boolean;
     stop(): void;
 }
 
 const HP_FLOOR_SYMBOL = Symbol.for('rs-sdk.hpFloor');
 const floors = new WeakMap<object, HpFloor>();
+const activeFloors = new Set<HpFloor>();
+/** True when any active session currently plans low Hitpoints (e.g. Koschei Form 4 or Thieving). */
+export const anyPlannedLowHp = (): boolean => {
+    for (const floor of activeFloors) if (floor.isPlannedLowHp()) return true;
+    return false;
+};
 /** The HP floor of a session, or undefined when none was installed. */
 export const hpFloorOf = (s: object): HpFloor | undefined =>
     floors.get(s) ?? (s as Record<symbol, HpFloor | undefined>)[HP_FLOOR_SYMBOL];
@@ -551,16 +558,20 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     const stop = () => {
         if (stopped) return;
         stopped = true;
+        activeFloors.delete(handle);
         off();
         if (client && blocker && client.executeBotAction === blocker) client.executeBotAction = original;
     };
-    void s.ended?.then(stop, stop);
-    return {
+    const handle: HpFloor = {
         configure(next: HpFloorConfig) { cfg = { ...cfg, ...next }; },
         reattach() { if (!stopped) { off(); off = s.onTick(onTick); } },
         stats: () => ({ ...stats }),
         line: () => ({ floor: curFloor, maxHit: curMaxHit }),
         escaping: () => escape !== null,
+        isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         stop,
     };
+    activeFloors.add(handle);
+    void s.ended?.then(stop, stop);
+    return handle;
 }

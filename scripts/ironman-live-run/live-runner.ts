@@ -7,6 +7,7 @@ import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { warmStaticBotTables } from '../../packages/core/src/bot';
+import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
@@ -30,6 +31,7 @@ const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
 const ABORT_FLAG_PATH = join(LIVE_DIR, 'graceful-abort.flag');
 const PLANNED_LOW_HP_PATH = join(LIVE_DIR, 'planned-low-hp.flag');
+const SHOP_MEMORY_PATH = join(LIVE_DIR, 'shop-drained.json');
 
 class StageFailure extends Error {
     constructor(message: string, readonly transient: boolean) { super(message); }
@@ -92,6 +94,7 @@ export function liveStageEnv(
         VALUE_GUARD: '0',
         STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
         LIVE_SHOP_WAIT: '1',
+        SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,
         ...stage.extraEnv,
         SIM_LOCKSTEP: undefined,
@@ -454,7 +457,7 @@ function startAnomalyWatch(
                 const line = `[live-runner][${stageId}] ${report.summaryLine}`;
                 process.stdout.write(line + '\n');
                 appendFileSync(logPath, line + '\n');
-                if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) })) {
+                if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) || anyPlannedLowHp() })) {
                     abortWritten = true;
                     const snap = report.snapshot;
                     const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';

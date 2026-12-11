@@ -11,7 +11,9 @@ import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepA
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     borrowSession,
+    parseStatusView,
     resolveInProcessStep,
+    rowItemsSatisfied,
     run as runPlanRow,
     runStepInProcess,
     statusFileFor,
@@ -743,5 +745,28 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             const text = spec && 'steps' in spec ? spec.steps.map(s => s.text).join('\n') : '';
             expect(text).not.toContain('RANGED_COMPARE_METHOD=');
         }
+    });
+
+    test('parseStatusView tracks ownedItems across inv/bank/equipment and rowItemsSatisfied gates item-only rows', () => {
+        const view = parseStatusView({
+            name: 'IronHaggis',
+            skills: [{ name: 'Thieving', xp: 13_034_431 }],
+            quests: [],
+            inventory: [{ name: 'Coins', count: 5000 }],
+            bank: [{ name: 'Rune pickaxe', count: 1 }, { name: 'Body talisman', count: 1 }],
+            equipment: [{ name: 'Staff of earth', count: 1 }],
+        }, 'IronHaggis')!;
+        expect(view.coins).toBe(5000);
+        expect(rowItemsSatisfied(['Rune pickaxe'], view)).toBe(true);
+        expect(rowItemsSatisfied(['Staff of earth'], view)).toBe(true);
+        expect(rowItemsSatisfied(['Fire talisman'], view)).toBe(false);
+
+        const runePickStage = planRowInfo('plan-68-rune-pickaxe')!;
+        if (!('steps' in runePickStage.spec)) throw Error('expected steps');
+        expect(runePickStage.spec.steps.every(s => !s.quest && !s.trains)).toBe(true);
+        expect(rowItemsSatisfied(runePickStage.spec.items, view)).toBe(true);
+
+        const env = liveStageEnv({ needsAlt: false }, {}, 'rel-1', 'disc.jsonl');
+        expect(env.SHOP_MEMORY_FILE).toContain('shop-drained.json');
     });
 });
