@@ -39,6 +39,7 @@ import {
     remainingIronOresTo99,
 } from '../mining-specialist';
 import { dialogOpen, inv, level, meter, send, tick, withdrawN, xp } from '../../packages/practice/src/floor-lib';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const BARBARIAN_FLY_START = { x: 3109, z: 3434, level: 0 } as const;
 export const EDGEVILLE_BANK_SPOT = { x: 3094, z: 3491, level: 0 } as const;
@@ -133,7 +134,7 @@ async function withdrawStage5Pack(main: Session, extraLogs: number): Promise<voi
         await withdrawN(main, m, bankItem.slot, neededCount);
         const received = await waitUntil(
             main,
-            () => inv(main).filter(i => i.id === id).reduce((n, i) => n + i.count, 0) >= neededCount,
+            () => countById(inv(main), id) >= neededCount,
             { timeoutTicks: 12 },
         );
         if (!received) throw Error(`haggis-stage5: withdraw ${id} unobserved`);

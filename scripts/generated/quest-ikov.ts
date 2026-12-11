@@ -15,6 +15,7 @@
 // or a lever piece in the pack skip the trip that gets them.
 import { openQuest } from './quest-lib';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 const ITEM = { candle: 33, knife: 946, root: 225, bow: 861, bows: [861, 859, 857, 855] as readonly number[], pendantL: 86, pendantA: 87, boots: 88, bootsWorn: 89, lever: 83, arrow: 78 };
 const LUCIEN1 = { x: 2573, z: 3321 };
@@ -51,7 +52,7 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
-    const wornCount = (id: number) => (q.st()?.equipment ?? []).filter((e: any) => e?.id === id).reduce((n: number, e: any) => n + (e.count ?? 1), 0);
+    const wornCount = (id: number) => countWhere((q.st()?.equipment ?? []), (e: any) => e?.id === id);
     const use = (id: number, op: number) => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: op, reason: 'SDK' });
     const wear = async (id: number, wornId = id) => {
         if (worn(wornId) && !q.has(id)) return;

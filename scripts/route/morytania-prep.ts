@@ -22,6 +22,7 @@ import { leaveMorytania } from '../../packages/workers/src/quest/sweep-travel';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, DWARVEN_MINE_IRON, STEEL_BAR, STEEL_NAILS } from './steel-nails';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const COINS = 995;
 const AXES = [1359, 1357, 1355, 1353, 1351, 1349, 1361];
@@ -88,8 +89,8 @@ const DOMMIK_STAND = { x: 3322, z: 3194, level: 0 };
 const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
 const SILVER_ROCK_IDS = new Set([2100, 2101]);
 
-const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-const bankCount = (s: Session, id: number) => (s.sdk.getState()?.bank?.items ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
+const bankCount = (s: Session, id: number) => countById((s.sdk.getState()?.bank?.items ?? []), id);
 const wornHas = (s: Session, ids: readonly number[]) => s.sdk.getEquipment().some(e => ids.includes(e.id));
 
 async function walkNoSpells(s: Session, to: { x: number; z: number; level: number }, what: string) {

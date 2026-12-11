@@ -4,6 +4,7 @@ import {openBot,finish} from '../../packages/core/src/bot';
 import type {Session} from '../../packages/core/src/inprocess';
 import {waitTicks,waitUntil} from '../../packages/core/src/ticks';
 import {walkPath,sessionWalker} from '../../packages/core/src/walk';
+import { countById } from '../../packages/core/src/inventory-count';
 export function seersEntryConfig(env:Record<string,string|undefined>) {
  if(env.RETURN_ARDY!==undefined&&!['0','1'].includes(env.RETURN_ARDY))throw new Error('RETURN_ARDY must be0or1');
  const carry=Number(env.CARRY_COINS??0);
@@ -25,7 +26,7 @@ export function seersAssetsPreserved(initial:ReadonlyMap<number,number>,final:Re
 export async function seersCarryFares(s:Session,count:number) {
  if(![0,60].includes(count))throw new Error('CARRY_COINS must be0or60');
  if(!count)return;
- const held=()=>s.sdk.getInventory().filter(i=>i.id===995).reduce((n,i)=>n+i.count,0);
+ const held=()=>countById(s.sdk.getInventory(), 995);
  if(held()!==0)throw new Error('no relocation progress: unexpected held coins before fare withdrawal');
  const cash=s.sdk.getState()?.bank?.items.find(i=>i.id===995);
  if(!cash||cash.count<count)throw new Error('no relocation progress: owned fare shortfall');
@@ -64,7 +65,7 @@ try{
   const bank=(s.sdk.getState()?.bank?.items??[]).map(i=>({id:i.id,count:i.count})),inventory=s.sdk.getInventory().map(i=>({id:i.id,count:i.count}));
   const preserved=seersAssetsPreserved(initial,assets());
   const p=s.sdk.getState()!.player!,atBank=p.level===0&&Math.max(Math.abs(p.worldX-destination.x),Math.abs(p.worldZ-destination.z))<=4;
-  const heldCoins=inventory.filter(i=>i.id===995).reduce((n,i)=>n+i.count,0),bankCoins=bank.filter(i=>i.id===995).reduce((n,i)=>n+i.count,0);
+  const heldCoins=countById(inventory, 995),bankCoins=countById(bank, 995);
   const proof={direction:config.reverse?'return-ardy':'forward-seers',ticks:s.tick()-t0,hpMin,died,preserved,atBank,secured,heldCoins,bankCoins,carryCoins:config.carry,bank,inventory,pos:[p.worldX,p.worldZ,p.level]};
   console.log('RELOCATION '+JSON.stringify(proof));await s.bot.closeBank();
   await finish([s],preserved&&atBank&&!died&&hpMin>=7&&heldCoins===config.carry,`relocation ticks=${s.tick()-t0} hpMin=${hpMin} preserved=${preserved} died=${died} bankCash=${bankCoins} heldCoins=${heldCoins}`);

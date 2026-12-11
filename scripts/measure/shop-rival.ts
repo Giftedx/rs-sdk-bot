@@ -6,6 +6,7 @@
 //   blind: the rival sends one buy request each tick. look: it sends one in each tick that its shelf shows stock.
 // The account's output passes through; the rival's lines start with `MILESTONE rival`.
 import { resolve } from 'node:path';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 const [bot, rivalName, order, mode, ...args] = process.argv.slice(2);
 if (!bot || !rivalName || !/^(first|last)$/.test(order ?? '') || !/^(blind|look)$/.test(mode ?? '') || args[0] !== 'shop-buy' || !args[1]) {
@@ -46,7 +47,7 @@ const rival = await openBot(rivalName, { log: line => console.log(`MILESTONE riv
 worker ??= runWorker();
 
 const wanted = conf.items[0]!.re;
-const held = () => rival.sdk.getInventory().filter(i => wanted.test(i.name)).reduce((n, i) => n + i.count, 0);
+const held = () => countWhere(rival.sdk.getInventory(), i => wanted.test(i.name));
 // `seen` is the highest count read: a pack read can miss items for a tick.
 let seen = held(), bought = 0, requests = 0, ended = false;
 void rival.ended.then(() => { ended = true; });
@@ -60,7 +61,7 @@ while (!workerDone && !ended) {
         continue;
     }
     const now = held();
-    if (now > seen) { bought += now - seen; console.log(`MILESTONE rival bought=${bought} t=${rival.tick()} requests=${requests} held=${now} coins=${rival.sdk.getInventory().filter(i => /^coins$/i.test(i.name)).reduce((n, i) => n + i.count, 0)}`); }
+    if (now > seen) { bought += now - seen; console.log(`MILESTONE rival bought=${bought} t=${rival.tick()} requests=${requests} held=${now} coins=${countWhere(rival.sdk.getInventory(), i => /^coins$/i.test(i.name))}`); }
     seen = Math.max(seen, now);
     const item = shop.shopItems.find(i => wanted.test(i.name));
     if (item && (mode === 'blind' || item.count > 0)) {

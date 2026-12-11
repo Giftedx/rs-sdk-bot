@@ -9,6 +9,7 @@ import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { knownBanks } from '../packages/core/src/trip';
 import { goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
+import { countWhere } from '../packages/core/src/inventory-count';
 
 export const LIVE_PREP_IDS = {
     coins: 995,
@@ -198,7 +199,7 @@ function stockMapFromRows(rows: readonly { id: number; count?: number }[]): Map<
 }
 
 function countInInv(s: Session, id: number): number {
-    return s.sdk.getInventory().reduce((sum, i) => (i.id === id ? sum + i.count : sum), 0);
+    return countWhere(s.sdk.getInventory(), i => i.id === id);
 }
 
 async function moveToSpot(s: Session, to: { readonly x: number; readonly z: number; readonly level: number }, stop: () => boolean): Promise<void> {

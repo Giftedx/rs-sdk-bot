@@ -79,6 +79,6 @@ test('restock pre-approaches the next willow tree for WC_FLETCH_BANK=1 only whil
 test('readFletchBankCounts subtracts FLETCH_STRING_RESERVE (default 1) from banked bow strings', () => {
     expect(source).toContain("const FLETCH_STRING_RESERVE = Math.max(0, Number(process.env.FLETCH_STRING_RESERVE ?? 1));");
     const reader = source.slice(source.indexOf('const readFletchBankCounts ='), source.indexOf('const bankSlotOf ='));
-    expect(reader).toContain('i.id === 1777');
+    expect(reader).toContain('countById(itemsList, 1777)');
     expect(reader).toContain('- FLETCH_STRING_RESERVE');
 });

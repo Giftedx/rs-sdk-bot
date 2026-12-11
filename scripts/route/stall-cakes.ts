@@ -12,13 +12,14 @@ import { sessionWalker, walkPath, type PathDeps } from '../../packages/core/src/
 import { stallRecipes, type StallRecipe, type StallSight } from '../../packages/workers/src/gather';
 import { STALL_SPOT } from '../trooper-food';
 import { walk } from './smith-unlock';
+import { countWhere } from '../../packages/core/src/inventory-count';
 
 export const CAKE = 1891;
 const CAKES = [1891, 1893, 1895];
 const STALL_EXTRAS = new Set([2309, 1901]);
 const ALL_STALL_FOOD = [1891, 1893, 1895, 2309, 1901];
-const cakes = (s: Session) => s.sdk.getInventory().filter(i => CAKES.includes(i.id)).reduce((n, i) => n + i.count, 0);
-const stallFoods = (s: Session) => s.sdk.getInventory().filter(i => ALL_STALL_FOOD.includes(i.id)).reduce((n, i) => n + i.count, 0);
+const cakes = (s: Session) => countWhere(s.sdk.getInventory(), i => CAKES.includes(i.id));
+const stallFoods = (s: Session) => countWhere(s.sdk.getInventory(), i => ALL_STALL_FOOD.includes(i.id));
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
 export type BakerStallLoc = {

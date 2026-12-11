@@ -13,6 +13,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
 import { messageTally } from '../../packages/core/src/message-tally';
+import { countById, countWhere } from '../../packages/core/src/inventory-count';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -97,8 +98,8 @@ export async function dropWaterfallRunes(s: Session, stop: () => boolean, budget
         const p = state()?.player;
         return p?.level === 0 && p.worldX === RUNE_DROP_TILE.x && p.worldZ === RUNE_DROP_TILE.z;
     };
-    const held = (id: number) => (state()?.inventory ?? []).filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
-    const ground = (id: number) => (state()?.groundItems ?? []).filter(i => i.id === id && i.x === RUNE_DROP_TILE.x && i.z === RUNE_DROP_TILE.z).reduce((n, i) => n + i.count, 0);
+    const held = (id: number) => countById((state()?.inventory ?? []), id);
+    const ground = (id: number) => countWhere((state()?.groundItems ?? []), i => i.id === id && i.x === RUNE_DROP_TILE.x && i.z === RUNE_DROP_TILE.z);
     const evidence = () => ({ tick: s.tick(), player: state()?.player, held: DROP_RUNES.map(id => ({ id, count: held(id) })), ground: state()?.groundItems?.filter(i => DROP_RUNES.includes(i.id)) });
     const check = () => {
         if (stop() || s.tick() - start >= budget || !state()?.player || !Array.isArray(state()?.inventory)
@@ -164,7 +165,7 @@ export async function prepareWaterfallPack(s: Session, food: ReturnType<typeof w
             const item = s.sdk.getState()?.bank?.items.find(i => i.id === id);
             if (!item || item.count < count) throw new Error(`Waterfall owned input shortfall id=${id} need=${count}`);
             await s.bot.withdrawItem(item, count, { asNote: false });
-            const actual = s.sdk.getInventory().filter(i => i.id === id).reduce((n,i) => n+i.count, 0);
+            const actual = countById(s.sdk.getInventory(), id);
             if (actual !== count) throw new Error(`Waterfall withdrawal shortfall id=${id} actual=${actual}`);
         }
         if (s.sdk.getInventory().length > 23) throw new Error('Waterfall staged pack exceeds23slots');
@@ -272,7 +273,7 @@ try {
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const atkXp = (): number => s.sdk.getSkillXp('Attack') ?? 0;
     const strXp = (): number => s.sdk.getSkillXp('Strength') ?? 0;
-    const cnt = (id: number): number => inv().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+    const cnt = (id: number): number => countById(inv(), id);
     const has = (id: number): boolean => cnt(id) > 0;
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };
     const near = (x: number, z: number, r: number): boolean => cheb(x, z) <= r;

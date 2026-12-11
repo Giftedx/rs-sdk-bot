@@ -16,6 +16,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { walkPath, sessionWalker } from '../../packages/core/src/walk';
 import { approach } from '../../packages/workers/src/logistics';
 import { isSafePickpocketLowHp } from '../../packages/workers/src/gather/thieving';
+import { countById } from '../../packages/core/src/inventory-count';
 
 const LUMBRIDGE = { x: 3222, z: 3218 };
 const MARKET = { x: 2654, z: 3304 };
@@ -130,10 +131,10 @@ try {
                         if (now() - t0 >= CAP) throw Error('food cleanup tick budget exhausted');
                         const item = s.sdk.getInventory().find(i => i.slot === original.slot && i.id === original.id);
                         if (!item) throw Error('food cleanup item changed');
-                        const before = s.sdk.getInventory().filter(i=>i.id===item.id).reduce((n,i)=>n+i.count,0);
+                        const before = countById(s.sdk.getInventory(), item.id);
                         const dropped = await s.bot.dropItem(item, 1);
                         if (!await waitUntil(s, () => !s.sdk.getInventory().some(i => i.slot === item.slot && i.id === item.id), {timeoutTicks:8})) throw Error('food cleanup pack debit unobserved');
-                        console.log('TRAINING_FOOD_DISCARDED '+JSON.stringify({itemId:item.id,slot:item.slot,amount:item.count,packBefore:before,packAfter:s.sdk.getInventory().filter(i=>i.id===item.id).reduce((n,i)=>n+i.count,0),sdkSuccess:dropped.success,tick:now()-t0}));
+                        console.log('TRAINING_FOOD_DISCARDED '+JSON.stringify({itemId:item.id,slot:item.slot,amount:item.count,packBefore:before,packAfter:countById(s.sdk.getInventory(), item.id),sdkSuccess:dropped.success,tick:now()-t0}));
                     }
                 }
                 if (!(await s.bot.openBank()).success) throw Error('bank exit open failed');
@@ -243,7 +244,7 @@ try {
                 await waitUntil(s, () => died || hp() < hp0 || stunMsgs > stunnedBefore, { timeoutTicks: 2 });
             }
             if (freeEat) {
-                const afterCount = s.sdk.getInventory().filter(i => i.id === freeEat.id).reduce((sum, i) => sum + i.count, 0);
+                const afterCount = countById(s.sdk.getInventory(), freeEat.id);
                 if (afterCount < freeEat.beforeCount) {
                     eaten++;
                     lastEatTick = freeEat.sentTick;
@@ -440,7 +441,7 @@ try {
         if (hp() > maxHp() - 4 || delayEnd + 2 > now() || now() < lastEatTick + 3) return null;
         const item = s.sdk.getInventory().find(i => FOOD.test(i.name));
         if (!item) return null;
-        const beforeCount = s.sdk.getInventory().filter(i => i.id === item.id).reduce((sum, i) => sum + i.count, 0);
+        const beforeCount = countById(s.sdk.getInventory(), item.id);
         const sentTick = now();
         const op = item.optionsWithIndex.find(o => /eat/i.test(o.text))?.opIndex ?? 1;
         await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op, reason: 'SDK' });

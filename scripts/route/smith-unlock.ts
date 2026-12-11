@@ -13,6 +13,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { componentId } from '../../packages/core/src/logout';
+import { countById } from '../../packages/core/src/inventory-count';
 
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 export const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
@@ -30,7 +31,7 @@ export const bronzeBarsFor = (xp: number, level = 15) => Math.max(0, Math.ceil((
 // Iron ores for the bars still needed: two a bar (half the smelts fail) and two more, within the free pack slots.
 export const ironOresFor = (barsNeeded: number, freeSlots: number) => Math.max(0, Math.min(freeSlots, barsNeeded * 2 + 2));
 
-const held = (s: Session, id: number) => s.sdk.getInventory().filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const freeSlots = (s: Session) => 28 - s.sdk.getInventory().length;
 
 export async function walk(s: Session, to: { x: number; z: number; level: number }, what: string) {
@@ -101,7 +102,7 @@ export async function smithUnlock(s: Session) {
     }
     if (startAtVarrock) {
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
-        const bankCount = (id: number) => bankItems.filter(i => i.id === id).reduce((n, i) => n + i.count, 0);
+        const bankCount = (id: number) => countById(bankItems, id);
         const ironRow = bankItems.find(i => i.id === IRON_ORE);
         if (ironRow && freeSlots(s) >= 20) await s.bot.withdrawItem(ironRow, 1);
         const magic = s.sdk.getSkill('Magic')?.baseLevel ?? 1;
