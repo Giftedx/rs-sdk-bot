@@ -112,7 +112,46 @@ export function installButtonObserver(m:{NetworkPlayer:any;IfButtonHandler:any;I
   try{result=Reflect.apply(idkHandle,this,[message,player,...rest]);return result;}
   finally{log('BUTTON_DESIGN',{account:who(player),allowDesign,gender:int(message?.gender),result:typeof result==='boolean'?result:'threw',modalMain:int(player?.modalMain)});}
  };
+ // The world refuses a login while the account is in logoutRequests (pinned World.ts:2859). Record when it enters,
+ // when the login thread's logout reply reaches the world thread, and when the world deletes it (World.ts:2591).
+ const pendingLogouts=read(()=>m.World.logoutRequests) as Map<unknown,unknown>|null;
+ if(pendingLogouts instanceof Map){
+  const set=pendingLogouts.set,remove=pendingLogouts.delete;
+  pendingLogouts.set=function(this:Map<unknown,unknown>,key:unknown,value:unknown){
+   try{return Reflect.apply(set,this,[key,value]);}finally{if(typeof key==='string')log('BUTTON_LOGOUT_PENDING',{account:key.toLowerCase()});}
+  };
+  pendingLogouts.delete=function(this:Map<unknown,unknown>,key:unknown){
+   const removed=Reflect.apply(remove,this,[key]);
+   if(removed===true&&typeof key==='string')log('BUTTON_LOGOUT_CLEARED',{account:key.toLowerCase()});
+   return removed;
+  };
+ }
+ const onLoginMessage=read(()=>m.World.onLoginMessage);
+ if(typeof onLoginMessage==='function')m.World.onLoginMessage=function(this:any,message:any,...rest:any[]){
+  if(message?.type==='player_logout'&&typeof message.username==='string')log('BUTTON_LOGOUT_REPLY',{account:message.username.toLowerCase(),success:message.success===true});
+  return Reflect.apply(onLoginMessage,this,[message,...rest]);
+ };
  log('BUTTON_READY',{schema:1,wire:typeof buffer==='function',cwd:read(()=>process.cwd()),execPath:read(()=>process.execPath)});
+}
+
+// Wait until the world thread has released the account: its last BUTTON_LOGOUT_CLEARED comes after its last
+// BUTTON_LOGOUT_PENDING. The LoginServer reply alone is not enough, because the world deletes the entry only when its own
+// thread handles that reply. Without an attached observer there is nothing to wait for.
+export async function waitWorldLogoutCleared(readTrace:()=>string,account:string,
+ observation:{timeoutMs:number;now?:()=>number;pause?:(ms:number)=>Promise<unknown>}={timeoutMs:30000}){
+ if(!Number.isSafeInteger(observation.timeoutMs)||observation.timeoutMs<=0)throw Error('world logout observation deadline invalid');
+ const now=observation.now??Date.now,pause=observation.pause??(ms=>Bun.sleep(ms)),start=now(),until=start+observation.timeoutMs;
+ for(;;){
+  const trace=buttonTraceFor(readTrace(),account);
+  if(!trace.ready)return {state:'unobserved' as const,waitedMs:now()-start};
+  const kinds=trace.rows.map((r:any)=>r.kind as string);
+  const pending=kinds.lastIndexOf('BUTTON_LOGOUT_PENDING'),cleared=kinds.lastIndexOf('BUTTON_LOGOUT_CLEARED');
+  if(pending<0)return {state:'never-pending' as const,waitedMs:now()-start};
+  if(cleared>pending)return {state:'released' as const,waitedMs:now()-start,clearedAt:(trace.rows[cleared] as any).at as number};
+  const left=until-now();
+  if(left<=0)throw Error('world logout release timeout: the world still holds the account in logoutRequests');
+  await pause(Math.min(20,left));
+ }
 }
 
 // The records for one account, kept with the case evidence. Malformed lines are kept as a count, never copied.
