@@ -3,10 +3,22 @@
 // attack. A live controller starts the worker again after such a stop; a route segment does the same here. At most
 // ATTEMPTS runs (default 3). Exits 0 only when a run ends `RESULT ok`.
 // Usage: bun scripts/route/retry-safe-stop.ts <account> "<script> [arg ...] [KEY=value ...] [-- literal args]"
-import { runChild } from '../../packages/core/src/run-child';
-import { parseStep } from '../../packages/core/src/chain-step';
+import { runDirectChild } from '../../packages/core/src/run-child';
+import { parseStep, type Step } from '../../packages/core/src/chain-step';
 
 export const safeStop = (result: string) => /^RESULT fail stopped .* died=false(?: |$)/.test(result);
+
+// Worker lines stay at column 0, so the LEDGER readers (route-chain.ts parseLedgers, live-runner.ts
+// parseStageTelemetry) count every attempt. The wrapper's own RESULT line still comes last.
+export async function runAttempts(account: string, step: Step, attempts: number): Promise<string> {
+    let result = '';
+    for (let i = 1; i <= attempts; i++) {
+        result = await runDirectChild([step.script, account, ...step.args], { ...process.env, ...step.env });
+        console.log(`RETRY_SAFE_STOP attempt=${i} ${result}`);
+        if (!safeStop(result)) break;
+    }
+    return result;
+}
 
 if (import.meta.main) {
     const [account, text] = process.argv.slice(2);
@@ -14,13 +26,7 @@ if (import.meta.main) {
         console.log('RESULT fail usage: retry-safe-stop.ts <account> "<script> [args] [KEY=value]"');
         process.exit(2);
     }
-    const step = parseStep(text), attempts = Math.max(1, Number(process.env.ATTEMPTS ?? 3));
-    let result = '';
-    for (let i = 1; i <= attempts; i++) {
-        result = await runChild([step.script, account, ...step.args], { ...process.env, ...step.env });
-        console.log(`RETRY_SAFE_STOP attempt=${i} ${result}`);
-        if (!safeStop(result)) break;
-    }
+    const result = await runAttempts(account, parseStep(text), Math.max(1, Number(process.env.ATTEMPTS ?? 3)));
     const ok = /^RESULT ok(?: |$)/.test(result);
     if (ok && text.includes('TARGET_COINS=35000')) {
         const [{ ensureBankOpen, withdrawBatchFast }, { accountOf, getWorld, openBot, settle }, { depositPack }, { waitUntil }, { goTo }] = await Promise.all([

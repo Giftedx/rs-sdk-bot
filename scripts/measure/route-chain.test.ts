@@ -9,7 +9,7 @@ import { cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, 
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
 import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
-import { safeStop } from '../route/retry-safe-stop';
+import { runAttempts, safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
   test('--verify compares the cached row, read before the rerun replaces that variant', () => {
@@ -136,6 +136,30 @@ describe('trace diff', () => {
     expect(safeStop('RESULT fail stopped ticks=2677 died=true banked=700')).toBe(false);
     expect(safeStop('RESULT fail no food (frail: 10 Hitpoints) died=false x')).toBe(false);
     expect(safeStop('RESULT ok ticks=2204')).toBe(false);
+  });
+
+  test('retry-safe-stop keeps each attempt\'s LEDGER line where parseLedgers reads it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'retry-safe-stop-'));
+    const worker = join(dir, 'worker.ts'), marker = join(dir, 'ran');
+    writeFileSync(worker, [
+      "import { existsSync, writeFileSync } from 'node:fs';",
+      'const again = existsSync(process.argv[3]!);',
+      "writeFileSync(process.argv[3]!, 'x');",
+      "console.log('LEDGER ticks=100 xp=10 idle=4');",
+      "console.log(again ? 'RESULT ok ticks=100' : 'RESULT fail stopped ticks=100 died=false');",
+    ].join('\n'));
+    let out = '';
+    const write = process.stdout.write, log = console.log;
+    process.stdout.write = ((chunk: string | Uint8Array) => { out += String(chunk); return true; }) as typeof process.stdout.write;
+    console.log = (...a: unknown[]) => { out += `${a.join(' ')}\n`; };
+    try {
+      expect(await runAttempts('Tester', { script: worker, args: [marker], env: {} }, 3)).toBe('RESULT ok ticks=100');
+    } finally {
+      process.stdout.write = write;
+      console.log = log;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(parseLedgers(out)).toMatchObject({ ticks: 200, xp: 20, idle: 8 });
   });
 
   test('minEndPlaytime sums anchored LEDGER ticks, filters companions, and keeps a +1 floor', () => {

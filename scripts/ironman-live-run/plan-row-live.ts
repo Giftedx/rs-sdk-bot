@@ -222,6 +222,37 @@ function getLogoutComponentId(): number | undefined {
     }
 }
 
+type StopCallbacks = Pick<OpenBotOptions, 'onStop' | 'onSessionEnd'>;
+interface StopRoute { current?: StopCallbacks; pending?: { end: boolean; s: Session; detail: string } }
+const stopRoutes = new WeakMap<Session, StopRoute>();
+
+/**
+ * Opens a pooled session whose stop and session-end callbacks (bot/open.ts) reach the step that borrows it now
+ * (adoptStopRoute), not the finished step that opened it. A stop while no step borrows it waits for the next one.
+ */
+export async function openRoutedSession(open: (o: OpenBotOptions) => Promise<Session>, openOpts: OpenBotOptions = {}): Promise<Session> {
+    const route: StopRoute = {};
+    const deliver = (end: boolean) => async (s: Session, detail: string) => {
+        const cb = end ? route.current?.onSessionEnd : route.current?.onStop;
+        if (cb) return cb(s, detail);
+        route.pending ??= { end, s, detail };
+    };
+    const s = await open({ ...openOpts, onStop: deliver(false), onSessionEnd: deliver(true) });
+    stopRoutes.set(s, route);
+    return s;
+}
+
+/** Sends the stops of a session from openRoutedSession to `callbacks` until the returned release runs. */
+export function adoptStopRoute(s: Session, callbacks: StopCallbacks = {}): () => void {
+    const route = stopRoutes.get(s);
+    if (!route) return () => {};
+    route.current = callbacks;
+    const pending = route.pending;
+    route.pending = undefined;
+    if (pending) void (pending.end ? callbacks.onSessionEnd : callbacks.onStop)?.(pending.s, pending.detail);
+    return () => { if (route.current === callbacks) route.current = undefined; };
+}
+
 export interface BorrowedSessionHandle {
     session: Session;
     realEnded: () => boolean;
@@ -938,6 +969,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (isQuestStep(step)) usedQuest = true;
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
         let borrowed: BorrowedSessionHandle | null = null;
+        let releaseStopRoute = () => {};
         const callRealOpenBot = async (name: string, openOpts?: OpenBotOptions): Promise<Session> => {
             const key = name.toLowerCase();
             const hook = openHooks.get(key);
@@ -954,9 +986,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 if (name.toLowerCase() !== accountKey) return callRealOpenBot(name, openOpts);
                 if (!activeSession || activeEnded) {
                     activeEnded = false;
-                    activeSession = await callRealOpenBot(name, openOpts);
+                    activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
                     watchSessionEnd(activeSession);
                 }
+                releaseStopRoute = adoptStopRoute(activeSession, openOpts);
                 borrowed = borrowSession(activeSession);
                 return borrowed.session;
             };
@@ -971,6 +1004,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             }
             return res.result;
         } finally {
+            releaseStopRoute();
             (borrowed as BorrowedSessionHandle | null)?.cleanup();
             if (watch.end()) emit(`PLAN_ROW_ABORT ${JSON.stringify({ stage: stage.id, step: text })}`);
         }
