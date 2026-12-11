@@ -632,6 +632,19 @@ export function cowGroundCounts(items: readonly { id: number; x: number; z: numb
     return counts;
 }
 
+// PRAYER_TARGET ends a kill-and-bury run (BURY_BONES=1) at a Prayer level, before MAX_KILLS: the Ironman row pray-finish
+// buries big bones from Edgeville dungeon giants to Prayer 99 and stops there.
+export function prayerGoalFromEnv(env: Record<string, string | undefined>): number | undefined {
+    if (env.PRAYER_TARGET === undefined) return undefined;
+    const goal = Number(env.PRAYER_TARGET);
+    if (!Number.isSafeInteger(goal) || goal < 2 || goal > 99) throw Error('PRAYER_TARGET must be 2..99');
+    return goal;
+}
+
+export function prayerGoalMet(s: { sdk: { getSkill(name: string): { baseLevel?: number } | null | undefined } }, goal: number | undefined): boolean {
+    return goal !== undefined && (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= goal;
+}
+
 export function cowTraining(skill = 'Attack', targetLevel?: number) {
     const styles: Record<string, number> = { Attack: 0, Strength: 1, Defence: 3 };
     if (!Object.hasOwn(styles, skill)) throw Error('TRAIN_SKILL must be Attack, Strength or Defence');
@@ -2966,6 +2979,7 @@ export async function runGenericCombatSession(
     const CAP = opts.cap;
     const maximum = opts.maximum;
     const env = opts.env ?? {};
+    const prayerGoal = prayerGoalFromEnv(env);
     try {
         validateUntilDrops(opts.untilItemName, TARGET_KEY, conf0Drops(TARGET_KEY));
     } catch (e) {
@@ -3269,6 +3283,7 @@ export async function runGenericCombatSession(
                 continue;
             }
             if (maximum !== undefined && kills >= maximum) break;
+            if (prayerGoalMet(s, prayerGoal)) break;
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
             const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
             if (!monster) {
@@ -3331,7 +3346,7 @@ export async function runGenericCombatSession(
         }
         const total = kills + itemsLooted;
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);
-        const targetMet = untilItem ? !!untilHeld : maximum === undefined || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !stopCheck());
+        const targetMet = untilItem ? !!untilHeld : maximum === undefined || prayerGoalMet(s, prayerGoal) || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !stopCheck());
         const ok = (total > 0 || !!untilHeld) && targetMet;
         return {
             ok,
@@ -3383,6 +3398,7 @@ export async function runMeleeGatherCli(
         return;
     }
     const maximum = TARGET_KEY !== 'cow' && env.MAX_KILLS !== undefined ? Number(env.MAX_KILLS) : undefined;
+    const prayerGoal = prayerGoalFromEnv(env);
     if (maximum !== undefined && (!Number.isSafeInteger(maximum) || maximum < 1)) {
         await finish([], false, 'no combat progress: finite positive MAX_KILLS required');
         return;
@@ -3833,6 +3849,7 @@ export async function runMeleeGatherCli(
                 continue;
             }
             if (maximum !== undefined && kills >= maximum) break;
+            if (prayerGoalMet(s, prayerGoal)) break;
 
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
             const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
@@ -3920,7 +3937,7 @@ export async function runMeleeGatherCli(
         const perK = ((total * 1000) / Math.max(1, used())).toFixed(2);
         const targetMet = untilItem
             ? !!untilHeld
-            : maximum === undefined || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !cowStop.stop());
+            : maximum === undefined || prayerGoalMet(s, prayerGoal) || ((targetConf.gatherOnly ? itemsLooted === maximum : kills === maximum) && !cowStop.stop());
         const ok = (total > 0 || !!untilHeld) && targetMet;
         await finishCombat(
             ownedSession,

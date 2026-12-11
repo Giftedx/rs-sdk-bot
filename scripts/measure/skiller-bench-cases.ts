@@ -1454,6 +1454,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:giant-body-talisman', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '8000', 'giant', 'MAX_KILLS=400', 'UNTIL_ITEM=body talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
+    // Prayer 99 for the Ironman row pray-finish: Edgeville dungeon hill giants with melee 99, burying each big bone on the
+    // spot (BURY_BONES=1, tick-combat.ts BURY_BONES_IDS). Hosted run 48753437453: 60 kills in 2367/2108/2165 ticks, 58 big
+    // bones buried (9.2-10.3 Prayer XP a tick); the blue dragon camp is 8.2 on the bench (ironman-boards.json).
+    { key: 'extra:giant-bury-big-bones-99', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=60', 'BURY_BONES=1', 'BANK_PACK=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /kills=(?:[6-9]\d|\d{3,})/.test(s),
+      presetConfig: { position: { x: 3117, z: 9850, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 83 }, equipment: [{ id: 1287, count: 1, slot: 3 }], inventory: Array.from({ length: 10 }, () => ({ id: 333, count: 1 })), bank: [{ id: 333, count: 200 }] } },
+    // PRAYER_TARGET stops the same run at a Prayer level before MAX_KILLS: Prayer 40 to 41 is 1,210 XP, 4 big bones at
+    // 375, far below the 400 kills.
+    { key: 'extra:giant-bury-prayer-target', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /targetMet=true/.test(s) && /kills=(?:[1-9]|[1-3]\d)\b/.test(s),
+      presetConfig: { position: { x: 3117, z: 9850, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 40 }, equipment: [{ id: 1287, count: 1, slot: 3 }], inventory: Array.from({ length: 10 }, () => ({ id: 333, count: 1 })), bank: [{ id: 333, count: 200 }] } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
