@@ -7,8 +7,11 @@ import { join, resolve } from 'node:path';
 import {
   classifyJobLoop,
   confirmCheckBreach,
+  evaluateAuditBreaches,
   evaluateCheckBudget,
   evaluateLoopBudgets,
+  evaluateStepCheckBudgets,
+  pickPreviousRun,
   findRaisedCaps,
   findUndeclaredWorkflowItems,
   formatTelemetrySummaryMarkdown,
@@ -383,5 +386,104 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
     const slow = ratchetBudget(budget, [makeJob(1, 200, 80), makeJob(2, 210, 85), makeJob(3, 220, 90)]);
     expect(slow.loops['linux (1)']!.wall_cap_sec).toBe(budget.loops['linux (1)']!.wall_cap_sec);
     expect(slow.loops['linux (1)']!.boot_cap_sec).toBe(budget.loops['linux (1)']!.boot_cap_sec);
+  });
+});
+
+describe('feedback-budget --audit-run enforces per-check caps from step times', () => {
+  // The workflow runs its checks directly, so --run-check never times them; the audit times them from the run's steps.
+  const yml = [
+    'jobs:',
+    '  linux:',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - run: bun tools/check-no-diary.ts --list',
+    '      - name: Lint both',
+    '        run: |',
+    '          bun run check-pin',
+    '          bun tools/check-doc-links.ts',
+    '      - run: bun tools/check-architecture.ts',
+    '  windows:',
+    '    runs-on: windows-latest',
+    '    steps:',
+    '      - name: Tests',
+    '        run: bun tools/test-shards.ts --part 1',
+    '',
+  ].join('\n');
+  const budget: FeedbackBudgetConfig = {
+    ...readFeedbackBudget(budgetPath),
+    checks: {
+      'no-diary': { command_match: 'bun tools/check-no-diary.ts', linux: 5, floor_sec: 1 },
+      'check-pin': { command_match: 'bun run check-pin', linux: 2, floor_sec: 1 },
+      'doc-links': { command_match: 'bun tools/check-doc-links.ts', linux: 4, floor_sec: 1 },
+      'architecture': { command_match: 'bun tools/check-architecture.ts', linux: 10, floor_sec: 1 },
+      'test-shards': { command_match: 'bun tools/test-shards.ts', linux: 100, windows: 40, floor_sec: 1 },
+    },
+  };
+  const job = (job_name: string, steps: Record<string, number>): JobTelemetry => ({
+    run_id: 1, sha: 'aaa', branch: 'master', job_name, loop: classifyJobLoop(job_name), conclusion: 'success',
+    queue_sec: 1, runner_boot_sec: 1, compute_sec: 1, teardown_sec: 0, exec_sec: 2, wall_sec: 3, steps,
+  });
+
+  test('a step over the sum of its check caps is a breach, with the OS of its job', () => {
+    const rows = [
+      job('linux (5, checks)', { 'Run bun tools/check-no-diary.ts --list': 9, 'Lint both': 5 }),
+      job('windows (2, tests 1/8)', { 'Tests': 50 }),
+    ];
+    expect(evaluateStepCheckBudgets(rows, yml, budget)).toEqual([
+      { kind: 'check', target: 'no-diary (linux: Run bun tools/check-no-diary.ts --list, fastest of 1)', key: 'no-diary (linux: Run bun tools/check-no-diary.ts --list', actual: 9, cap: 5, unit: 's' },
+      { kind: 'check', target: 'test-shards (windows: Tests, fastest of 1)', key: 'test-shards (windows: Tests', actual: 50, cap: 40, unit: 's' },
+    ]);
+  });
+
+  test('a matrix step is judged on its fastest instance: one slow runner is no breach, every instance slow is', () => {
+    const oneSlow = [job('windows (2, tests 1/8)', { 'Tests': 50 }), job('windows (3, tests 2/8)', { 'Tests': 38 })];
+    expect(evaluateStepCheckBudgets(oneSlow, yml, budget)).toEqual([]);
+    const allSlow = [job('windows (2, tests 1/8)', { 'Tests': 50 }), job('windows (3, tests 2/8)', { 'Tests': 44 })];
+    expect(evaluateStepCheckBudgets(allSlow, yml, budget)).toEqual([
+      { kind: 'check', target: 'test-shards (windows: Tests, fastest of 2)', key: 'test-shards (windows: Tests', actual: 44, cap: 40, unit: 's' },
+    ]);
+  });
+
+  test('a step at or under its cap, or skipped, is no breach', () => {
+    const rows = [job('linux (5, checks)', { 'Run bun tools/check-no-diary.ts --list': 5, 'Lint both': 6 }), job('windows (1)', {})];
+    expect(evaluateStepCheckBudgets(rows, yml, budget)).toEqual([]);
+  });
+
+  test('the audit counts a check breach as fatal only when the previous run breached the same step too', () => {
+    const rows = [job('linux (5, checks)', { 'Run bun tools/architecture-other.ts': 99, 'Run bun tools/check-architecture.ts': 11 })];
+    const confirmed = evaluateAuditBreaches(rows, budget, yml, undefined, [job('linux (5, checks)', { 'Run bun tools/check-architecture.ts': 12 })]);
+    expect(confirmed.filter(b => b.kind === 'check').map(b => b.target)).toEqual(['architecture (linux: Run bun tools/check-architecture.ts, fastest of 1)']);
+    expect(splitAuditBreaches(confirmed, true).fatal.some(b => b.kind === 'check')).toBe(true);
+
+    // One slow run of a step that runs once per run (a cold typecheck cache) is a warning, with or without --warn-cache.
+    for (const previous of [[], [job('linux (5, checks)', { 'Run bun tools/check-architecture.ts': 9 })]]) {
+      const alone = evaluateAuditBreaches(rows, budget, yml, undefined, previous);
+      expect(alone.map(b => b.kind)).toEqual(['check_unconfirmed']);
+      expect(splitAuditBreaches(alone, false)).toEqual({ fatal: [], warnings: alone });
+    }
+    const source = readFileSync(join(import.meta.dir, 'feedback-budget.ts'), 'utf8');
+    const audit = source.slice(source.indexOf("flagVal('--audit-run')"));
+    expect(audit.slice(0, audit.indexOf('process.exit')).includes('evaluateAuditBreaches(')).toBe(true);
+  });
+
+  test('the previous run is the latest completed, not cancelled run created before this one', () => {
+    const run = (id: number, created_at: string, conclusion: string | null = 'success', status = 'completed'): RawWorkflowRun =>
+      ({ id, head_sha: 'x', head_branch: 'master', event: 'push', created_at, status, conclusion });
+    const self = run(5, '2026-01-05T00:00:00Z');
+    const picked = pickPreviousRun(self, [
+      self,
+      run(6, '2026-01-06T00:00:00Z'),
+      run(4, '2026-01-04T00:00:00Z', 'cancelled'),
+      run(3, '2026-01-03T00:00:00Z', null, 'in_progress'),
+      run(1, '2026-01-01T00:00:00Z', 'failure'),
+      run(2, '2026-01-02T00:00:00Z'),
+    ]);
+    expect(picked?.id).toBe(2);
+    expect(pickPreviousRun(self, [self])).toBeUndefined();
+  });
+
+  test('an unnamed block step is named "Run " and its first script line, as GitHub Actions names it', () => {
+    const checks = parseWorkflowJobsAndChecks(['jobs:', '  linux:', '    steps:', '      - run: |', '          bun tools/check-doc-links.ts', '          bun run check-pin', ''].join('\n')).checks;
+    expect(checks.map(c => c.step)).toEqual(['Run bun tools/check-doc-links.ts', 'Run bun tools/check-doc-links.ts']);
   });
 });
