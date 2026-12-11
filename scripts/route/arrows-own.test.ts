@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
-import { parsePen } from '../../packages/workers/src/gather/foraging';
+import { parsePen } from '../../packages/workers/src/gather';
 
 test('shaftLogsStillNeeded counts shafts without feathers: the Varrock-first route chops before it gathers feathers', () => {
     const base = { targetTotalArrows: 150, ironArrows: 0, headless: 0 };
