@@ -1834,8 +1834,8 @@
         "realistic": 2961
       },
       "coins": {
-        "gain": 2950,
-        "source": "The stage picks 35,000 coins from the knight whatever the account holds (plan-stages.ts rune-pickaxe: TARGET_COINS=35000; packages/workers/src/gather/thieving.ts counts picked coins only), then pays 32,000 for the pickaxe (pickaxes.obj rune_pickaxe cost 32000). Strict run 48184926601: coinsGained 34,950 / 35,000 / 34,950 in 1,933 / 2,214 / 2,014 worker ticks (18.1 / 15.8 / 17.4 coins a tick), so the row nets about 2,950 coins and its ticks hold the farm."
+        "cost": 32000,
+        "source": "The row buys the pickaxe with banked coins (plan-stages.ts rune-pickaxe: no knight farm; plan-row-live.ts coinFarmStep farms only a shortfall of this cost). pickaxes.obj rune_pickaxe cost 32000. The ticks still hold the old knight farm (strict run 48184926601); extra:rune-pickaxe-row-bank (hosted run 48838424072) took 991/984/995t with banked coins, and a route-chain run must reprice the row."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 69-rune-pickaxe hosted lockstep run 48184926601 (2531/2961/2709t, seeds 7/8/9) from a new account in plan order",

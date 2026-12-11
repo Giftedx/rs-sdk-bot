@@ -32,11 +32,12 @@ test('regicide counts its 5 law runes; a held stock leaves no shortfall and adds
     expect(none.coins.floor - held.coins.floor).toBe(200);
 });
 
-test('the coin floor counts the preset coins and the lacking shop items at their value', () => {
-    // Mort'ton's preset carries 4,000 coins; the vials of water are worth 2 each.
+test('the coin floor counts the preset coins; Mort\'ton buys no vial of water', () => {
+    // Mort'ton's preset carries 4,000 coins. The quest fills its own vials (sweep-plan.ts QUEST_FINDS), so no vial is
+    // short. The regicide test above prices a lacking shop item.
     const s = stageSupply(['mortton'], SKILLS, () => 0, 0, () => false);
     expect(s.coins.floor).toBeGreaterThanOrEqual(4000);
-    expect(s.items.find(i => i.id === 227)).toMatchObject({ need: 2, short: 2, sold: true });
+    expect(s.items.some(i => i.id === 227)).toBe(false);
     expect(supplyCoinShort(s)).toBe(s.coins.floor);
     expect(supplyCoinShort({ ...s, coins: { held: s.coins.floor + 1, floor: s.coins.floor } })).toBe(0);
 });
