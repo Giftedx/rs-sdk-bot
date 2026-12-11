@@ -596,9 +596,9 @@ export function trollloveJournalStage(body: string): number | undefined {
     return undefined;
 }
 // quest-trolllove.ts STAGES (one block each, in order; every start is beside Ug, the preset tile).
-export const TROLLLOVE_STAGES = ['start', 'aga', 'tenzing', 'dunstan1', 'dunstan2', 'wax', 'cave', 'flower', 'arrg', 'ugend'] as const;
+export const TROLLLOVE_STAGES = ['start', 'aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend'] as const;
 const TROLLLOVE_FROM: Readonly<Record<number, (typeof TROLLLOVE_STAGES)[number]>> = {
-    5: 'aga', 10: 'tenzing', 15: 'dunstan1', 20: 'dunstan2', 22: 'wax', 25: 'cave', 30: 'flower', 35: 'arrg', 40: 'ugend',
+    5: 'aga', 10: 'tenzing', 15: 'dunstan', 20: 'dunstan-back', 22: 'wax', 25: 'cave', 30: 'flower', 35: 'arrg', 40: 'ugend',
 };
 export function trollloveFrom(stage: number): number | undefined {
     const name = TROLLLOVE_FROM[stage];

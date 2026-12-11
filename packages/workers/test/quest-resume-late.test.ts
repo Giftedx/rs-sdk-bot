@@ -138,7 +138,7 @@ describe('troll romance resume', () => {
     test('each stage maps to its start, spent and held items', () => {
         expect(scriptStages('trolllove')).toEqual([...TROLLLOVE_STAGES]);
         expect([5, 10, 15, 20, 22, 25, 30, 35, 40].map((s) => TROLLLOVE_STAGES[trollloveFrom(s)!]))
-            .toEqual(['aga', 'tenzing', 'dunstan1', 'dunstan2', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
+            .toEqual(['aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend']);
         expect([0, 45].map(trollloveFrom)).toEqual([undefined, undefined]);
         expect([20, 22, 25].map(trollloveSpent)).toEqual([[], [1517, 2351, 954], [1517, 2351, 954, 30, 1939]]);
         expect([20, 22, 25, 30].map(trollloveHeld)).toEqual([[], [4083, 4085], [4084], [4086]]);

@@ -49,7 +49,7 @@ const PFM = 14;
 // One block a stage, in order. TR_FROM=cave and TR_FROM=arrg are the debug presets; the quest sweep's start for a
 // started journal (packages/workers/src/quest/resume.ts TROLLLOVE_STAGES) is beside Ug, the preset tile, so the blocks
 // after a skipped talk still walk from there.
-const STAGES = ['start', 'aga', 'tenzing', 'dunstan1', 'dunstan2', 'wax', 'cave', 'flower', 'arrg', 'ugend'];
+const STAGES = ['start', 'aga', 'tenzing', 'dunstan', 'dunstan-back', 'wax', 'cave', 'flower', 'arrg', 'ugend'];
 
 const q = await openQuest({ cap: 5500, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
 const FROM = q.stageName('TR_FROM', STAGES);
@@ -170,7 +170,7 @@ try {
         await closeDlg();
         q.milestone(10);
     }
-    if (from('dunstan2')) {
+    if (from('dunstan-back')) {
         // 3. Out by the prison stairs, the back exit, the troll rocks, the secret way and the stile to Tenzing's back
         // door (quest-troll.ts, quest-death.ts).
         await q.walk('to prison door', [{ x: PRISON_DOOR.x - 1, z: PRISON_DOOR.z, tol: 0 }]);
@@ -199,7 +199,7 @@ try {
         await q.walk('to smithy door', [{ x: 2921, z: 3570, tol: 0 }]);
         await q.openDoor('smithy door', 2921, 3571);
         await q.walk('into smithy', [{ x: 2921, z: 3573, tol: 1 }]);
-        if (from('dunstan1')) {
+        if (from('dunstan')) {
             await q.talk('dunstan 1', /^dunstan$/i, [/i need a sled/i, /^yes\.?$/i], () => q.sawText(/designs ready/i), DUNSTAN, 80);
             await closeDlg();
             q.milestone(20);
