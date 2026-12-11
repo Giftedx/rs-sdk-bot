@@ -11,6 +11,7 @@ import {
     SHARK_ID,
     STUDDED_BODY_ID,
     STUDDED_CHAPS_ID,
+    blueTripFoodLimit,
     buildBlueDragonTripKit,
     campOccupied,
     campAttemptPaidXp,
@@ -46,6 +47,12 @@ describe('ranged-dragons helpers', () => {
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 90, xpAtTarget: 1000, xpNow: 1000 })).toBe(true);
         // At rate 1 the same rule holds on unscaled XP.
         expect(campForeignDamage({ hpAtTarget: 105, hpNow: 75, xpAtTarget: 1000, xpNow: 1120 }, 1)).toBe(false);
+    });
+
+    test('blueTripFoodLimit: every trip carries 4 food unless SHARKS or KEEP_HIDES set it', () => {
+        expect(blueTripFoodLimit({ sharks: 2 })).toBe(4);
+        expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
+        expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
     });
 
     test('selectCampArrowPiles: own arrow piles near the safespot, nearest first, worth a walk', () => {

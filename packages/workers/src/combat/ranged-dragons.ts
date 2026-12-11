@@ -152,6 +152,13 @@ export function selectBlueArrow(
     return undefined;
 }
 
+// Every trip carries food: with none, one run of dragon hits off the safespot ends the stage at the flee guard (live
+// plan-46: 99 -> 26 HP with 0 food). Four pieces cost four pack slots and no ticks (one batch withdraw).
+export const BLUE_TRIP_FOOD = 4;
+export function blueTripFoodLimit(o: { sharks: number; explicitSharks?: boolean; keepAllHides?: boolean }): number {
+    return o.explicitSharks || o.keepAllHides ? o.sharks : BLUE_TRIP_FOOD;
+}
+
 export function selectBlueDragonFood(
     stock: StockMap,
     limit: number,
@@ -910,9 +917,7 @@ export async function runRangedDragons(
             break;
         }
         const arrowCount = computeTripArrowWithdraw(arrow.count, opts.minArrows, 2000);
-        const sharkLimit = !opts.explicitSharks && !opts.keepAllHides
-            ? (tripSummaries.length === 0 ? Math.min(1, opts.sharks) : 0)
-            : opts.sharks;
+        const sharkLimit = blueTripFoodLimit(opts);
         const foodItems = selectBlueDragonFood(stock, sharkLimit);
         const sharkCount = foodItems.reduce((sum, f) => sum + f.count, 0);
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
