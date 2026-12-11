@@ -43,6 +43,8 @@ export function opHeldInputDelayTicks(itemId:number,kind?:'food'|'potion'|'bury'
 type OpHeldDelayState={
  delayedUntilInputTick:number;
  pending?:{dueTick:number;action:{type:string;[k:string]:unknown};cancel:()=>void};
+ // The tick in which the last scheduled post-delay action went to the server.
+ sentAt?:number;
 };
 const opHeldDelayStates=new WeakMap<object,OpHeldDelayState>();
 
@@ -76,6 +78,20 @@ export function recordOpHeldInputDelay(s:object,now:number,delayTicks:number):nu
  const unlock=now+delayTicks;
  if(unlock>st.delayedUntilInputTick)st.delayedUntilInputTick=unlock;
  return st.delayedUntilInputTick;
+}
+
+// True when a scheduled post-delay action (usually an OpNpc re-attack) goes out in tick `now` or went out in it.
+// A second target input in that tick (OpObj, OpNpc) overwrites player.target, so the server keeps only one of them.
+export function postDelayActionInTick(s:object,now:number):boolean{
+ const st=opHeldDelayStates.get(delayStateKey(s));
+ if(!st)return false;
+ if(st.sentAt===now)return true;
+ return !!st.pending&&Math.max(st.pending.dueTick,st.delayedUntilInputTick)<=now;
+}
+
+// True while a scheduled post-delay action waits for its tick.
+export function postDelayActionPending(s:object):boolean{
+ return !!opHeldDelayStates.get(delayStateKey(s))?.pending;
 }
 
 export function clearPendingPostDelayAction(s:object):void{
@@ -122,6 +138,7 @@ export function schedulePostDelayAction(
    return;
   }
   cancel();
+  st.sentAt=now;
   void s.direct({...action}).catch(()=>undefined);
  });
  st.pending={dueTick:targetTick,action:{...action},cancel};

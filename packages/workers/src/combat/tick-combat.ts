@@ -11,7 +11,7 @@ import { getWorld, randomEventsOf } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult, sharedLootTables, unitValue, pileValue, type LootTables } from '../../../core/src/loot';
 import { potionCareRecipe } from '../../../core/src/native-potion';
-import { hasSessionPrayerGuard, holdSessionPrayer } from '../../../core/src/prayer-guard';
+import { guardAttackSentAt, hasSessionPrayerGuard, holdSessionPrayer } from '../../../core/src/prayer-guard';
 import {
     BONE_BURY_INPUT_DELAY,
     COOKED_KARAMBWAN_ID,
@@ -21,6 +21,8 @@ import {
     comboEat,
     getDelayedUntilInputTick,
     isInputDelayed,
+    postDelayActionInTick,
+    postDelayActionPending,
     recordOpHeldInputDelay,
     schedulePostDelayAction,
     selectQuestFood,
@@ -702,6 +704,16 @@ export interface CooldownWeaveResult {
     reattacked: boolean;
 }
 
+/** The tick for the re-attack after a pickup sent in tick `now`: one tick after the player reaches the pile. */
+export function lootReAttackTick(
+    now: number,
+    player: { worldX: number; worldZ: number } | null | undefined,
+    item: { x: number; z: number; distance?: number },
+): number {
+    const dist = player ? Math.max(Math.abs(item.x - player.worldX), Math.abs(item.z - player.worldZ)) : (item.distance ?? 0);
+    return now + 1 + Math.max(0, dist);
+}
+
 /**
  * Weaves a single zero-DPS-loss action (boost potion sip, bone bury, or adjacent ground-item pickup)
  * during the player's weapon swing cooldown without triggering Rev 289 same-tick `p_delay` drops or
@@ -800,7 +812,11 @@ export async function weaveCooldownTick(
 
     // 3. Loot on-tile/adjacent ground items: OpObj + OpNpc in the same tick overwrites player.target with the NPC,
     // dropping the loot. Dispatch ONLY pickupItem on tick T, then schedule interactNpc on tick T+1.
-    if (opts.allowLoot && opts.lootFilter) {
+    // A re-attack that goes out in this tick (the one scheduled after an earlier pickup, or the prayer guard's after a
+    // flick) is also a target input: a pickup next to it makes a same-tick OpNpc + OpObj pair, and the server keeps one.
+    // A scheduled re-attack still waiting means an earlier pickup is under way: a second pickup would only move it.
+    const attackInTick = postDelayActionInTick(s, now) || postDelayActionPending(s) || guardAttackSentAt(s.sdk) === now;
+    if (opts.allowLoot && opts.lootFilter && !attackInTick) {
         const maxDist = opts.maxLootDistance ?? 0;
         const p = st.player;
         const item = (st.groundItems ?? []).find((g: GroundItem) => {
@@ -813,7 +829,8 @@ export async function weaveCooldownTick(
         });
         if (item) {
             if (!budget.consume(1)) return { acted: false, reattacked: false };
-            if (reAttackAction) schedulePostDelayAction(s, now + 1, reAttackAction, reAttackGuard);
+            // The player walks one tile a tick to a pile off its tile; a re-attack before it stands there cancels the pickup.
+            if (reAttackAction) schedulePostDelayAction(s, lootReAttackTick(now, p, item), reAttackAction, reAttackGuard);
             await s.direct({ type: 'pickupItem', x: item.x, z: item.z, itemId: item.id, reason: 'SDK' });
             opts.onLooted?.(item);
             return { acted: true, kind: 'loot', reattacked: false };

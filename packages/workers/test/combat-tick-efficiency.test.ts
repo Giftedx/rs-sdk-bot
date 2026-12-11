@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { startPrayerGuard } from '../../core/src/prayer-guard';
+import { markGuardAttackSent, startPrayerGuard } from '../../core/src/prayer-guard';
 import { attachOwnKillLootGuard } from '../../core/src/loot';
 import {
     COOKED_KARAMBWAN_ID,
@@ -712,6 +712,55 @@ describe('tick-combat efficiency', () => {
             });
             expect(r4).toEqual({ acted: false, reattacked: false });
             expect(directActions.filter(a => a.tick === 211).length).toBe(0);
+            tracker.dispose();
+        });
+
+        // Live IronHaggis Yanille druids (tick record ironhaggis-1797027619042, ticks 2208-2227): a pile 2 tiles away got
+        // a pickup and the T+1 re-attack in each tick, so the pickup never landed and the live watch stopped the run on
+        // SAME_TICK_CONFLICT(interactNpc+pickupItem).
+        test('a pile off the tile gets its re-attack one tick after the walk, and no second pickup or pickup beside an attack', async () => {
+            const { s, state, directActions, advanceTick } = makeDirectHarness({
+                tick: 300,
+                groundItems: [
+                    { id: 563, name: 'Law rune', count: 1, x: 3202, z: 3200, distance: 2 },
+                    { id: 205, name: 'Grimy harralander', count: 1, x: 3201, z: 3200, distance: 1 },
+                ],
+            });
+            const tracker = createCombatSwingTracker(s);
+            const weave = () => weaveCooldownTick(s, {
+                target: { npcIndex: 12, optionIndex: 1 },
+                tracker,
+                allowLoot: true,
+                maxLootDistance: 2,
+                lootFilter: g => g.id === 563 || g.id === 205,
+            });
+            tracker.markSwing(300);
+            expect((await weave()).kind).toBe('loot');
+            advanceTick(1); // 301: the player walks; the re-attack waits, and the second pile waits for it.
+            expect(await weave()).toEqual({ acted: false, reattacked: false });
+            advanceTick(1); // 302
+            expect(directActions.filter(a => a.tick === 301 || a.tick === 302)).toEqual([]);
+            advanceTick(1); // 303: the re-attack goes out; a pickup in the same tick would overwrite its target.
+            tracker.markSwing(303);
+            expect(await weave()).toEqual({ acted: false, reattacked: false });
+            expect(directActions.filter(a => a.tick === 303).map(a => a.type)).toEqual(['interactNpc']);
+            advanceTick(1); // 304: free again.
+            expect((await weave()).kind).toBe('loot');
+            expect(directActions.filter(a => a.tick === 304).map(a => a.type)).toEqual(['pickupItem']);
+            tracker.dispose();
+        });
+
+        test('no weave pickup in a tick in which the prayer guard sent its re-attack', async () => {
+            const { s, directActions } = makeDirectHarness({
+                tick: 400,
+                groundItems: [{ id: 592, name: 'Ashes', count: 1, x: 3200, z: 3200, distance: 0 }],
+            });
+            const tracker = createCombatSwingTracker(s);
+            tracker.markSwing(400);
+            markGuardAttackSent(s.sdk, 400);
+            const r = await weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, tracker, allowLoot: true, lootFilter: g => g.id === 592 });
+            expect(r).toEqual({ acted: false, reattacked: false });
+            expect(directActions.filter(a => a.type === 'pickupItem')).toEqual([]);
             tracker.dispose();
         });
     });
