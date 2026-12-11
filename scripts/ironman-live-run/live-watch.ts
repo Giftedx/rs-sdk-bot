@@ -367,9 +367,12 @@ export function shouldAbortForAnomalies(
     if (opts.plannedLowHp) report = { ...report, anomalies: report.anomalies.filter(a => a.code !== 'HP_EMERGENCY') };
     if (report.ok || report.anomalies.length === 0) return false;
     if (report.anomalies.some(a => a.immediate)) return true;
-    const onlyCombatStagnation = report.anomalies.every(a => a.code === 'COMBAT_STAGNATION');
+    // Combat stagnation and a few same-tick action pairs cost the worker little while the account still makes progress
+    // (XP, items or quest state in the last 60 ticks). An abort restarts the stage and costs far more. A conflict count
+    // that jumps by 3 or more between checks is immediate and still aborts.
+    const tolerable = report.anomalies.every(a => a.code === 'COMBAT_STAGNATION' || a.code === 'SAME_TICK_CONFLICT');
     const activeXpProgress = report.snapshot.tick - report.snapshot.progressTick < 60;
-    if (onlyCombatStagnation && activeXpProgress) {
+    if (tolerable && activeXpProgress) {
         return false;
     }
     return consecutiveAnomalies >= 2;
