@@ -9,6 +9,9 @@
 // UP_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
+import { openBoardFocus } from '../../packages/core/src/open-board-style';
+import { componentId } from '../../packages/core/src/logout';
+import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -25,6 +28,8 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 
 // A stack of RANGED_ARROWS rune or iron arrows in the pack makes the bow the weapon of the quest: the first stack of
 // FIGHT_ARROWS that large, shot from the magic shortbow when the pack holds one, else from the shortbow of the rope.
+// An account with every melee and the Ranged board complete casts instead when the pack casts a combat spell and the
+// Magic board is open (openBoardFocus): the bow then trains no board.
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 // The quest sweep starts a started quest at an index of STAGES (packages/workers/src/quest/resume.ts upassFrom): 'koftik'
 // once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in Lathas's room.
@@ -43,6 +48,19 @@ try {
     const wield = async (label: string, id: number) => {
         const op = (q.inv().find((i: any) => i.id === id)?.optionsWithIndex ?? []).find((o: any) => /wield|wear/i.test(o.text))?.opIndex ?? 2;
         await q.step(label, () => use(id, op), () => !q.has(id), 4, 3);
+    };
+    // The open board of the fights: cast when every melee board and Ranged are complete (or no arrows) and the pack
+    // casts a combat spell. A hit casts while the pack still casts, one cast per call; a call of the fight loop comes at
+    // most every 6 ticks, past the 5-tick cast delay. With no runes left it attacks with the wielded weapon.
+    const lvl = (k: string) => q.s.sdk.getSkill(k)?.baseLevel ?? 1;
+    const cast = () => openBoardCast(lvl('Magic'), q.inv(), q.s.sdk.getEquipment().map((i: any) => i.id));
+    const fightArrows = () => FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
+    const castFocus = openBoardFocus(lvl, { ranged: fightArrows() !== undefined && lvl('Ranged') < 99, magic: cast() !== undefined }, k => q.xp(k)) === 'magic';
+    const hit = async (n: any) => {
+        const c = castFocus ? cast() : undefined;
+        if (!c) return q.attack(n);
+        if (c.staff !== undefined) await wield('staff', c.staff);
+        await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(c.component), reason: 'SDK' });
     };
     // Rockslide (rockslide2_obstacle_upass 3309): "Climb-over" steps to the far side (upass_obstacles.rs2:1-30).
     // A game message of type 0 at or after tick t (gameMessages carries the tick; the buffer is capped, so a count of
@@ -140,10 +158,10 @@ try {
                     const here = (m: any) => (q.st()?.nearbyNpcs ?? []).some((o: any) => o.index === m.index);
                     for (const other of others) {
                         const x0 = fightXp();
-                        await q.attack(other);
+                        await hit(other);
                         await q.waitUntil(() => fightXp() > x0 || !here(other), 6);
                         if (fightXp() === x0 && here(other)) continue;
-                        for (let j = 0; j < 20 && here(other); j++) { await q.guard(label); await sip(); await q.attack(other); await q.waitUntil(() => !here(other), 6); }
+                        for (let j = 0; j < 20 && here(other); j++) { await q.guard(label); await sip(); await hit(other); await q.waitUntil(() => !here(other), 6); }
                         break;
                     }
                     alreadyUnderAttackAt = -1;
@@ -151,7 +169,7 @@ try {
                     continue;
                 }
                 alreadyUnderAttackAt = q.s.tick();
-                await q.attack(n);
+                await hit(n);
                 await q.waitUntil(() => !alive() || msgSince(/already under attack/i, alreadyUnderAttackAt), 6);
             }
             // An NPC can drop off the list for a tick while it lives (proof run: Holthion left at 34 of 87 damage, no amulet
@@ -232,8 +250,8 @@ try {
         // An account that brings RANGED_ARROWS arrows fights the whole quest with the bow, in the style that trains only
         // Ranged: a build with an Attack or Defence level to keep (research/pvp-fight-loop.md, "Quest routes of the
         // builds"). Any other account takes the scimitar and drops the bow.
-        const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
-        if (arrows !== undefined) {
+        const arrows = fightArrows();
+        if (arrows !== undefined && !castFocus) {
             if (q.has(FIGHT_BOW)) await wield('fight bow', FIGHT_BOW);
             await wield('arrows', arrows);
             await q.styleOnly('bow', 'Ranged');

@@ -575,6 +575,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.level >= 35 && r.mined >= 40 && r.consumed >= 40 && r.crafted >= 40 && !/dueling-tele/.test(s);
       },
     }),
+    // A Fire-phase restart outside the Fire ruins with the essence already banked: the first bank is Al Kharid.
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['71', 'CAP=4000'], {
+      key: 'extra:rc-fire-yanille-restart',
+      presetConfig: {
+        position: { x: 3310, z: 3252, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 70, Magic: 66, Mining: 41, Hitpoints: 60, Defence: 40, Agility: 50 },
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 1436, count: 300 }, { id: 995, count: 100 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.level >= 71 && r.mined === 0 && r.consumed >= 1;
+      },
+    }),
     skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=body', 'ESSENCE_TARGET=54', 'CAP=3000'], {
       key: 'extra:rc-body-edgeville',
       presetConfig: {
@@ -1558,6 +1574,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:giant-bury-reconcile-from-bow', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
       pass: s => ok(s) && /targetMet=true/.test(s) && /kills=(?:[1-9]|[1-3]\d)\b/.test(s),
       presetConfig: { position: { x: 3092, z: 3496, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 40 }, equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 35, slot: 13 }], bank: [{ id: 1287, count: 1 }, { id: 333, count: 200 }] } },
+    // Every melee board complete and Ranged open: the aio-fighter giant run (runMeleeGatherCli) picks the open-board kit
+    // at its start, wields the magic shortbow and iron arrows from the pack in place of the sword, and fights with the
+    // bow (packages/workers/src/combat/open-board-kit.ts). The pass needs the ranged pick at the start, before any kill.
+    // The run reads no bank before its first bank trip (bankObservation is null with the bank closed), so the bow
+    // starts in the pack.
+    { key: 'extra:giant-open-ranged-bow', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant', 'MAX_KILLS=15'], output: /kills=(\d+)/, timeoutMs: 600_000,
+      pass: s => ok(s) && /OPEN_BOARD_KIT \{"style":"ranged","target":"[a-z_]+","at":"start"\}/.test(s) && /kills=(?:1[0-9]|[2-9]\d)\b/.test(s),
+      presetConfig: { position: { x: 3092, z: 3496, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 70, Prayer: 40 }, equipment: [{ id: 1287, count: 1, slot: 3 }],
+        inventory: [{ id: 861, count: 1 }, { id: 884, count: 300 }], bank: [{ id: 884, count: 300 }, { id: 333, count: 200 }] } },
     // A giant run that starts upstairs beside the Camelot Castle chapel altar (2749,3497,1), where the Ironman account
     // logged out after an altar recharge: the fight walks down before its Edgeville travel.
     { key: 'extra:giant-bury-from-camelot-upstairs', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
@@ -1631,6 +1656,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /level=99 /.test(s),
     }),
+    // The planner row magic-curse-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the steps
+    // equal): Magic Guild body and water runes, then own-curse to Magic 99 with no runecrafting, from the state the plan
+    // reaches it in (Magic 66, the staff of earth worn, 13 iron bars and a blue dragonhide banked).
+    {
+      key: 'extra:magic-curse-shop-99',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [
+        'scripts/aio-market.ts ITEMS=^Body.rune$ STOCK_TARGET=1239 STOP_AT_TARGET=1 MAX_ITEMS=1239 MAX_SPEND=19000 FLOAT=19000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
+        'scripts/aio-market.ts ITEMS=^Water.rune$ STOCK_TARGET=2478 STOP_AT_TARGET=1 MAX_ITEMS=2478 MAX_SPEND=56000 FLOAT=56000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000',
+        'scripts/aio-skiller.ts magic own-curse 99 60000',
+      ],
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        skills: { Magic: 66, Runecraft: 1, Mining: 41, Smithing: 35, Crafting: 66, Ranged: 50, Attack: 40, Hitpoints: 60, Defence: 40 },
+        equipment: [{ id: 1385, count: 1, slot: 3 }],
+        bank: [{ id: 2351, count: 13 }, { id: 2347, count: 1 }, { id: 1751, count: 1 }, { id: 1733, count: 1 }, { id: 1734, count: 1 }, { id: 995, count: 80000 }],
+      },
+      pass: s => /ok=3 failed=0/.test(s) && /level=99 /.test(s) && !/OWN_CURSE_PLAN .*"mineNeeded":[1-9]/.test(s),
+    },
     // The IronHaggis stage 66 round 1 state: runes made, iron splash armour owned, one blue hide and a needle but no
     // thread, at Draynor bank. The splash armour prep runs before the walk to the Ardougne fence.
     skiller('magic', 'own-curse', 'fresh_lumbridge', ['99', '6000'], {

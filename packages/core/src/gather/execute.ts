@@ -78,6 +78,18 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
     ).slice(0, SOURCE_CANDIDATES);
 }
 
+// Source tiles that a walk found no route to (walk/goto.ts "no route to"; a search that ran out of budget proves
+// nothing), for each session. A later gather in the session tries them last: Tourist Trap's hammer gather walked toward
+// the spawns at 2989,3061 and 2963,3058, which have no route, and a second gather of the item starts from the same
+// sources. A quest stage or a skill level can open a route later in the session, so the tiles stay candidates.
+const noRouteBySession = new WeakMap<object, Set<string>>();
+const tileKey = (t: Tile) => `${t.x},${t.z},${t.level}`;
+const provedNoRoute = (r: { reason?: string; detail?: string }) => r.reason === 'precondition' && /^no route to\b/.test(r.detail ?? '');
+export function noRouteLast(sources: readonly Tile[], noRoute: ReadonlySet<string> | undefined): Tile[] {
+    if (!noRoute?.size) return [...sources];
+    return [...sources.filter(t => !noRoute.has(tileKey(t))), ...sources.filter(t => noRoute.has(tileKey(t)))];
+}
+
 const KNIFE = 946;
 const NORMAL_LOGS = 1511;
 
@@ -625,6 +637,8 @@ export async function gatherItems(
             await climbDownToGround(s, st, here);
             sources = gatherSources(g, here(), skillLevel);
         }
+        let noRoute = noRouteBySession.get(s);
+        sources = noRouteLast(sources, noRoute);
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
@@ -635,7 +649,15 @@ export async function gatherItems(
             walks++;
             const walked = await walk(at);
             console.log(`QUEST_SWEEP_GATHER_WALK ${JSON.stringify({ item: g.id, how: g.how, to: at, ok: walked.ok, detail: walked.detail })}`);
-            if (!walked.ok) { unreachable.push(at); continue; }
+            if (!walked.ok) {
+                unreachable.push(at);
+                if (provedNoRoute(walked)) {
+                    if (!noRoute) noRouteBySession.set(s, noRoute = new Set());
+                    noRoute.add(tileKey(at));
+                }
+                continue;
+            }
+            noRoute?.delete(tileKey(at));
             // A kill series at one source is summed when the source is left: kills, drops, and the ticks it stood with no free
             // animal in sight, so a run that ends short says whether the animals or the budget ran out.
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.

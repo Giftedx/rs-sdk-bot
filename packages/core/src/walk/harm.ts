@@ -71,14 +71,22 @@ export async function routeHarm(s: Walker, from: Tile, to: Tile, acct: Account, 
             planAroundHarm(localEnv!.grid, p, level, a, b, 32, () => guardWalk(localEnv!.grid, acct, { ...a, level }, { ...b, level }, 32, () => localEnv!.pf.findLongPath(level, a.x, a.z, b.x, b.z, 500)), { reach: localEnv!.reach });
         return routeExposure(p, from, legs, path, { reach: localEnv.reach });
     };
+    const exposureStart = performance.now();
     const open = { cost: r.cost, exposure: await measureExposure(legsOf(r)) };
+    let exposureMs = performance.now() - exposureStart;
     let d = routeDanger(p, open);
     if (d.action === 'clear') return { action: 'clear', plan: r };
+    // The bot stands still while the safe route is planned: WALK_DANGER names that time (replanMs) and the exposure
+    // pricing time (exposureMs), apart from the first plan's WALK_PLAN_SLOW.
+    const replanStart = performance.now();
     const safePlan = await replan({ ...acct, avoidHarm: harmSpawns(p, open.exposure) });
+    const replanMs = Math.round(performance.now() - replanStart);
+    const safeStart = performance.now();
     const safe = safePlan ? { cost: safePlan.cost, exposure: await measureExposure(legsOf(safePlan)) } : null;
+    exposureMs += performance.now() - safeStart;
     d = routeDanger(p, open, safe);
     const summary = dangerSummary(d.exposure, d.verdict);
-    console.log(`WALK_DANGER ${JSON.stringify({ action: d.action, from, to, cost: r.cost, safeCost: safePlan?.cost ?? null, safeDamage: safe ? Math.round(safe.exposure.damage * 10) / 10 : null, hp: p.hp, foodHeal: p.foodHeal, runTiles: p.runTiles, ...summary })}`);
+    console.log(`WALK_DANGER ${JSON.stringify({ action: d.action, from, to, cost: r.cost, safeCost: safePlan?.cost ?? null, safeDamage: safe ? Math.round(safe.exposure.damage * 10) / 10 : null, hp: p.hp, foodHeal: p.foodHeal, runTiles: p.runTiles, replanMs, exposureMs: Math.round(exposureMs), ...summary })}`);
     if (d.action === 'detour') return { action: 'detour', plan: safePlan! };
     if (d.action === 'refuse') return { action: 'refuse', plan: r, zone: summary.zone, damage: summary.damage, needHeal: summary.needHeal };
     if (d.action === 'eat') return { action: 'eat', plan: r, eatAbove: d.verdict.eatFirst > 0 ? summary.floorLine : 0 };

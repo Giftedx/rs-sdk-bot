@@ -32,6 +32,28 @@ import {
 const SHILO_BANK = { x: 2852, z: 2955 };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368 };
 const FALADOR_GENERAL_STORE = { x: 2956, z: 3387 };
+const CATHERBY_BANK = { x: 2809, z: 3441 };
+const CATHERBY_ARHEIN = { x: 2804, z: 3430 };
+
+/**
+ * The shops that buy the Legends coin sellables, each beside a bank. Both buy any item at the same price:
+ * generalshop4 (Falador) and arheinstore (Catherby, allstock=yes) both pay shop_buy_multiplier 400, shop_delta 30.
+ */
+export const LEGENDS_COIN_SELLERS = [
+    { label: 'falador general store', bank: FALADOR_WEST_BANK, store: FALADOR_GENERAL_STORE, npc: /^shop\s*(?:keeper|assistant)$/i },
+    { label: 'catherby arhein store', bank: CATHERBY_BANK, store: CATHERBY_ARHEIN, npc: /^arhein$/i },
+] as const;
+
+/** The coin seller whose bank is nearest to a tile. */
+export function nearestLegendsCoinSeller(from: { x: number; z: number }): (typeof LEGENDS_COIN_SELLERS)[number] {
+    const d = (b: { x: number; z: number }) => Math.max(Math.abs(from.x - b.x), Math.abs(from.z - b.z));
+    return [...LEGENDS_COIN_SELLERS].sort((a, b) => d(a.bank) - d(b.bank))[0]!;
+}
+
+/** The snape grass that a potion batch still needs picked: banked snape grass counts first. */
+export function snapeGrassToPick(bank: Readonly<Record<number, number>>, wantPots: number): number {
+    return Math.max(0, wantPots - (bank[231] ?? 0));
+}
 const LEGENDS_COIN_SELLABLES = [
     { id: 847, reserve: 1 }, // Willow longbow
     { id: 58, reserve: 0 },  // Willow longbow (u)
@@ -381,15 +403,25 @@ async function acquireLockpickAndMagicGuild(
 }
 
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
-async function acquireCosmicRunes(
+// The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
+export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
+// The laws the Lundail trip carries for an Ardougne Teleport to the lever: 2 when the bank holds 2 laws and 2 waters.
+export function lundailTravelLaws(bank: Readonly<Record<number, number>>): number {
+    return (bank[LEGENDS_ITEMS.law] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2 ? 2 : 0;
+}
+// The law runes to hold after the Lundail buy: the laws carried out of the bank plus the laws asked for. A travel
+// teleport on the way (Ardougne Teleport, 2 laws) spends carried laws, and the buy replaces them.
+export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
+    return Math.max(carried, held) + needLaw;
+}
+export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
     needCosmic: number,
     needLaw = 0,
 ): Promise<void> {
     if (needCosmic <= 0 && needLaw <= 0) return;
-    const slashCandidates = [4587, 1333, 1303, 1329, 1359, 946] as const;
-    const slashId = slashCandidates.find((id) => (bank[id] ?? 0) > 0);
+    const slashId = LUNDAIL_SLASH.find((id) => (bank[id] ?? 0) > 0);
     if (slashId === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank');
     const wantFood: Array<{ id: number; amount: number }> = [];
     let remFood = 4;
@@ -402,7 +434,7 @@ async function acquireCosmicRunes(
             remFood -= take;
         }
     }
-    const useArdyTele = (bank[LEGENDS_ITEMS.law] ?? 0) >= 2 && (bank[LEGENDS_ITEMS.water] ?? 0) >= 2;
+    const useArdyTele = lundailTravelLaws(bank) > 0;
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
         { id: slashId!, amount: 1 },
@@ -410,6 +442,7 @@ async function acquireCosmicRunes(
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
     ]);
     await closeBankChecked(q);
+    const lawsCarried = q.cnt(LEGENDS_ITEMS.law);
     if (slashId !== 946) await equipFirstOwned(q, [slashId!]);
 
     if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
@@ -468,7 +501,7 @@ async function acquireCosmicRunes(
     await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
     await buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-        ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.law) + needLaw }] : []),
+        ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
     ]);
     await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
     await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
@@ -983,8 +1016,8 @@ export async function ensurePrayerPots(
         bank = bankCounts(q.s);
     }
 
-    if ((bank[231] ?? 0) < wantNew) {
-        const needSnape = wantNew - (bank[231] ?? 0);
+    const needSnape = snapeGrassToPick(bank, wantNew);
+    if (needSnape > 0) {
         await closeBankChecked(q);
         for (let idx = 0; q.cnt(231) < needSnape && idx < needSnape * 4; idx++) {
             const spot = SNAPE_SPAWNS[idx % SNAPE_SPAWNS.length]!;
@@ -1072,8 +1105,9 @@ async function topUpLegendsCoins(
     if ((bank[LEGENDS_ITEMS.coins] ?? 0) >= targetCoins) return bank;
     const hasSellables = LEGENDS_COIN_SELLABLES.some((s) => (bank[s.id] ?? 0) > s.reserve);
     if (!hasSellables) return bank;
+    const seller = nearestLegendsCoinSeller({ x: x(q), z: z(q) });
     await closeBankChecked(q);
-    bank = await openBankChecked(q, 'legends coin prep bank', FALADOR_WEST_BANK);
+    bank = await openBankChecked(q, 'legends coin prep bank', seller.bank);
     for (let trip = 0; trip < 6 && q.cnt(LEGENDS_ITEMS.coins) + (bank[LEGENDS_ITEMS.coins] ?? 0) < targetCoins; trip++) {
         const freeSlots = Math.max(0, 27 - q.inv().filter((i: any) => i.id !== LEGENDS_ITEMS.coins).length);
         const toSell: Array<{ id: number; amount: number }> = [];
@@ -1090,13 +1124,13 @@ async function topUpLegendsCoins(
         if (!toSell.length) break;
         await withdrawIdsChecked(q, toSell);
         await closeBankChecked(q);
-        await q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 });
+        await q.travel(`to ${seller.label}`, { x: seller.store.x, z: seller.store.z, tol: 2 });
         for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
-            await q.guard('open falador general store');
-            await q.s.bot.openShop(/^shop\s*(?:keeper|assistant)$/i).catch(() => undefined);
+            await q.guard(`open ${seller.label}`);
+            await q.s.bot.openShop(seller.npc).catch(() => undefined);
             await q.waitUntil(() => Boolean(q.st()?.shop?.isOpen), 8);
         }
-        if (!q.st()?.shop?.isOpen) await q.fail('legends-prep failed opening Falador General Store');
+        if (!q.st()?.shop?.isOpen) await q.fail(`legends-prep failed opening the ${seller.label}`);
         for (const { id } of toSell) {
             const count = q.cnt(id);
             const item = q.inv().find((i: any) => i.id === id);
@@ -1110,7 +1144,7 @@ async function topUpLegendsCoins(
             await q.s.bot.closeShop().catch(() => undefined);
             await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
         }
-        bank = await openBankChecked(q, 'legends bank after coin sale', FALADOR_WEST_BANK);
+        bank = await openBankChecked(q, 'legends bank after coin sale', seller.bank);
         await depositAllExcept(q, new Set([LEGENDS_ITEMS.coins]));
         bank = bankCounts(q.s);
         console.log('LEGENDS_PREP_COINS_TOPUP', JSON.stringify({

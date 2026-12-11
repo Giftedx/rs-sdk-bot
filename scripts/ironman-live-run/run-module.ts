@@ -11,7 +11,7 @@ import { questFlags, questJournalNames } from '../../packages/core/src/quest-sta
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
-import { buildReceipt, sourceRevision, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
+import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
@@ -24,6 +24,8 @@ const ROOT = resolve(import.meta.dir, '..', '..');
 const ABORT_FLAG_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
 // Same path as session-safety.ts GRACEFUL_ABORT_FLAG / live-runner.ts PLANNED_LOW_HP_PATH: live-runner.ts skips HP_EMERGENCY while this file exists.
 const PLANNED_LOW_HP_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'planned-low-hp.flag');
+// live-runner.ts writeReceipt appends each stage receipt here; the first login of a stage compares against the last.
+const RECEIPTS_FILE = resolve(ROOT, '.practice', 'ironman-live-run', 'receipts', 'receipts.jsonl');
 
 function flagValue(args: readonly string[], flag: string): string | undefined {
     const idx = args.indexOf(flag);
@@ -222,6 +224,22 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 
     if (opts.session) attachSessionGuards(opts.session);
 
+    // The first login of a stage compares the account with the last stage receipt that holds a state. A gain there came
+    // from a failed attempt of a stage (its LEDGER lines are in that stage's log) or from play outside this run, which
+    // is in no stage log at all, though its logged-in ticks count on the boards. A carried session has no gap.
+    let driftChecked = Boolean(opts.session);
+    const reportDrift = (s: Session) => {
+        try {
+            const skills: Record<string, number> = {};
+            for (const name of SKILL_NAMES) skills[name] = s.sdk.getSkillXp(name) ?? 0;
+            const prev = lastReceiptState(RECEIPTS_FILE, account);
+            const drift = stageDrift(prev, skills);
+            if (drift) emit(`WARN STAGE_DRIFT ${JSON.stringify({ account, ...drift, sinceAt: prev?.finishedAt })}`);
+        } catch (error) {
+            emit(`WARN STAGE_DRIFT check failed: ${String(error).slice(0, 160)}`);
+        }
+    };
+
     const trackedOpenBot = async (name: string = account, openOpts?: OpenBotOptions): Promise<Session> => {
         let s!: Session;
         const mergedOpts: OpenBotOptions = {
@@ -246,6 +264,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             }
         }
         attachSessionGuards(s);
+        if (!driftChecked && name.toLowerCase() === account.toLowerCase()) {
+            driftChecked = true;
+            reportDrift(s);
+        }
         return s;
     };
 

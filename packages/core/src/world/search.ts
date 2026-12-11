@@ -1,6 +1,7 @@
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { KARAMJA_STONES_TRAVEL, loadTravel, RIVER_LOG_TRAVEL, TOBAN_PLATEAU_TRAVEL, travelAllowed, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
 import { doorBlock, doorBlocks, normalizeTransports, transportAllowed } from './filters';
+import { createRouteCache } from './route-cache';
 import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundGraph, type WorldGraph } from './graph';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
 
@@ -727,11 +728,14 @@ function buildWorld(opts: WorldOptions): World {
     const graph = buildWorldGraph(opts);
     const { transports, travel, doors, waypointIndex, waypoints, anywhere, forwardLBGraph, backwardLBGraph, radius } = graph;
     const W = waypoints.length;
+    const cache = opts.routeCache === false ? null : createRouteCache(graph, opts.pathLength);
     return {
         navigationGraph: () => ({ transports, travel }),
         blockedDoors: acct => doors.filter(d => doorBlocks(d, acct)).map(doorBlock),
         routeGain: (a, b) => travel.some(t => travelAllowed(t, b) && !travelAllowed(t, a)) || doors.some(d => doorBlocks(d, a) && !doorBlocks(d, b)),
-        route: (from, to, acct, routeOpts) => routeOnGraph(graph, opts, from, to, acct, routeOpts),
+        route: cache
+            ? (from, to, acct, routeOpts) => cache.route(from, to, acct, routeOpts?.maxCost, () => routeOnGraph(graph, opts, from, to, acct, routeOpts))
+            : (from, to, acct, routeOpts) => routeOnGraph(graph, opts, from, to, acct, routeOpts),
         lowerBounds(from, to, acct, richer) {
             const toIdx = waypointIndex.get(tileKey(to));
             const fromIdx = waypointIndex.get(tileKey(from));

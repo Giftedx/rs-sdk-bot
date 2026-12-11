@@ -1235,6 +1235,36 @@ export function tourOrder(from: Tile, stops: readonly Tile[]): Tile[] {
     return out;
 }
 
+// A seller within AT_START tiles of the quest start (same level) is the sweep's last stop: the account goes there for
+// the quest anyway. Shantay, 12 tiles from the Tourist Trap start at 3303,3112, sells its waterskins, pass and desert
+// clothes: a buy there before the hammer and feather gathers walks west and back again.
+export const AT_START = 20;
+// The buys to make after the gathers: a seller at the start, of an item that no gather uses (`gatherInputs`: the gather
+// tools and the ingredients of its recipes). With no gathers every buy is early.
+export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: ReadonlySet<number>, gathers: number): { early: Buy[]; late: Buy[] } {
+    const early: Buy[] = [], late: Buy[] = [];
+    for (const b of buys) {
+        const atStart = gathers > 0 && !gatherInputs.has(b.id) && b.tile.level === start.level
+            && Math.max(Math.abs(b.tile.x - start.x), Math.abs(b.tile.z - start.z)) <= AT_START;
+        (atStart ? late : early).push(b);
+    }
+    return { early, late };
+}
+
+// The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
+// and `buyFromShops` buys `count` more than the pack holds, so the late pass buys only what the replan left.
+export function lessBought(buys: readonly Buy[], bought: readonly { id: number; count: number }[]): Buy[] {
+    const done = new Map<number, number>();
+    for (const b of bought) done.set(b.id, (done.get(b.id) ?? 0) + b.count);
+    const out: Buy[] = [];
+    for (const b of buys) {
+        const covered = Math.min(b.count, done.get(b.id) ?? 0);
+        if (covered) done.set(b.id, done.get(b.id)! - covered);
+        if (b.count > covered) out.push({ ...b, count: b.count - covered });
+    }
+    return out;
+}
+
 export function pickInstead(
     buys: readonly Buy[],
     from: Tile,
@@ -1344,8 +1374,10 @@ export const itemIdOf = (debugname: string) => loadItemsByDebug().get(debugname)
 // QUEST_SWEEP_EMPTY_SHOPS=<id,...>: no shop sells these items. Other bot farms buy out the live world's rune, arrow,
 // feather, vial and eye of newt shelves (the Ironman planner prices them as empty), so the strict route sets the list;
 // the gather plan then takes a spawn, kill or recipe, and an item with no other source fails the sweep as missing.
-// Al Kharid inside its toll gate (3268,3227; 10 coins a crossing from the Lumbridge side).
-export const behindKharidToll = (t: Tile) => t.level === 0 && t.x >= 3268 && t.x < 3400 && t.z >= 3115 && t.z < 3300;
+// Al Kharid inside its toll gate (3268,3227; 10 coins a crossing from the Lumbridge side), and the Kharidian Desert south
+// of the Shantay Pass: its gate lets a player out north at no cost (shantay_pass.rs2 oploc1 shantay_pass_henge_doorway),
+// so the Al Kharid bank is on the same side. The Tourist Trap ends at 3306,3112, below the pass.
+export const behindKharidToll = (t: Tile) => t.level === 0 && ((t.x >= 3268 && t.x < 3400 && t.z >= 3115 && t.z < 3300) || (t.x >= 3136 && t.x < 3520 && t.z >= 2750 && t.z < 3115));
 // QUEST_SWEEP_NO_TOLL_BANK=1: the sweep's bank stop is never behind the toll gate for an account outside it. A strict
 // account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
 // Waterfall boats (hosted run 47476371368).

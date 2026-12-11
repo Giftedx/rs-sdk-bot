@@ -14,7 +14,8 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
-import { reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
+import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
+import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
 import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
@@ -596,10 +597,12 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             await s.bot.closeBank();
             break;
         }
-        const weaponPin = ownedFastMeleeWeapon(s);
-        await reconcileCombatLoadout(s, {
-            style: 'melee',
-            trainSkill: 'strength',
+        // A bow once every melee board is complete and Ranged is open (open-board-kit.ts); the fast melee weapon otherwise.
+        const stock = [...(s.sdk.getState()?.bank?.items ?? []), ...inv(s), ...s.sdk.getEquipment()].map(i => ({ id: i.id, count: i.count }));
+        const loadoutStyle = openBoardLoadoutStyle(stock, readSkillLevels(n => s.sdk.getSkill(n)), questFlags(s.client), n => s.sdk.getSkill(n)?.experience);
+        const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
+        const kit = await reconcileCombatLoadout(s, {
+            ...openBoardLoadoutOptions(loadoutStyle, 'strength'),
             bankOpen: true,
             leaveBankOpen: true,
             strict: false,
@@ -619,6 +622,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             if ((await s.bot.withdrawItem(row, take)).success) foodPicked += take;
         }
         await s.bot.closeBank();
+        if (kit.weaponChanged || loadoutStyle === 'ranged') await applyOpenBoardKitStyle(s, job.label);
 
         const p0 = s.sdk.getState()?.player;
         const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
@@ -708,6 +712,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 }
             }
             if (inv(s).length >= 28 && !(await freeFoodSlot())) break;
+            // An empty quiver ends the trip; the bank refills it or goes back to melee.
+            if (loadoutStyle === 'ranged' && rangedAmmoLeft(s.sdk.getEquipment()) < 1) break;
 
             const p = st?.player;
             if (p && Math.max(Math.abs(p.worldX - job.spotTile.x), Math.abs(p.worldZ - job.spotTile.z)) > 20) {
