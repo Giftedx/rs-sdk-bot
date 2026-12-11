@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { BotWorldState, GroundItem, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { accountOf, finish, getWorld, openBot, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
+import { XP_RATE } from '../../../core/src/content-facts';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -2620,10 +2621,11 @@ export function campOwnershipConflict(n: Pick<NearbyNpc, 'hp' | 'inCombat' | 'ta
     return n.hp !== 0 && n.inCombat && n.targetIndex !== 32768 + selfSlot;
 }
 
-// Ranged XP is 4 per damage: a target that lost more HP while it was ours than our XP pays for took another player's
-// hits. One tick of lag between the hit splat and the XP drop is allowed by requiring the excess on two ticks in a row.
-export function campForeignDamage(o: { hpAtTarget: number; hpNow: number; xpAtTarget: number; xpNow: number }): boolean {
-    return o.hpAtTarget - o.hpNow > Math.floor((o.xpNow - o.xpAtTarget) / 4) + 1;
+// Ranged XP is 4 per damage times the server rate (XP_RATE): a target that lost more HP while it was ours than our XP
+// pays for took another player's hits. One tick of lag between the hit splat and the XP drop is allowed by requiring
+// the excess on two ticks in a row.
+export function campForeignDamage(o: { hpAtTarget: number; hpNow: number; xpAtTarget: number; xpNow: number }, xpRate = XP_RATE): boolean {
+    return o.hpAtTarget - o.hpNow > Math.floor((o.xpNow - o.xpAtTarget) / (4 * xpRate)) + 1;
 }
 
 export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: number; loot: readonly number[] }, p: CampProfile, expectedLootCount = p.loot.length) {
