@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { assertVendorRewritesApplied, clearVendorRewriteMisses, vendorRewriteMisses } from '../vendor-rewrite';
 import {
     SLIM_TRANSFORMS,
     installHeadlessClientSlim,
@@ -12,6 +15,7 @@ import {
     slimInterfacesSource,
     slimLiteClientSource,
     slimLocIndexSource,
+    slimLoad,
     slimLruCacheSource,
     slimModelSource,
     slimPix3dSource,
@@ -800,3 +804,32 @@ test('createShim preserves lazy getters on nearbyPlayers/trade/skills and lazy B
         shim.stop('stopped');
     }
 });
+
+// A runtime rewrite miss of a vendor file refuses a live login (vendor-rewrite.ts, plan M-05).
+const withMisses = (body: (dir: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), 'slim-miss-')), quiet = console.warn;
+    clearVendorRewriteMisses();
+    console.warn = () => {};
+    try { body(dir); } finally { console.warn = quiet; clearVendorRewriteMisses(); rmSync(dir, { recursive: true, force: true }); }
+};
+
+test('a headless-slim miss refuses a live login naming the file and warns once for a practice login', () => withMisses(dir => {
+    const file = join(dir, 'LruCache.ts');
+    writeFileSync(file, 'export const unrelated = 1;\n');
+    expect(slimLoad(file, slimLruCacheSource)).toEqual({ contents: 'export const unrelated = 1;\n', loader: 'ts' });
+    expect(vendorRewriteMisses().map(m => m.rewrite)).toEqual(['headless-slim']);
+    expect(() => assertVendorRewritesApplied(true)).toThrow(/live login refused: a vendor rewrite missed in .*LruCache\.ts \(headless-slim: step 0 needle/);
+    const warns: string[] = [];
+    assertVendorRewritesApplied(false, w => warns.push(w));
+    assertVendorRewritesApplied(false, w => warns.push(w));
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toContain('VENDOR_REWRITE_MISS');
+    expect(warns[0]).toContain('LruCache.ts');
+}));
+
+test('the pinned vendor file rewrites without a miss, so live logins pass', () => withMisses(() => {
+    const out = slimLoad(vendor('server/webclient/src/datastruct/LruCache.ts'), slimLruCacheSource);
+    expect(out?.contents).toContain('table: HashTable<T> | null = null;');
+    expect(vendorRewriteMisses()).toEqual([]);
+    expect(() => assertVendorRewritesApplied(true)).not.toThrow();
+}));

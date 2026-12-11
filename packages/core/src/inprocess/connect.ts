@@ -11,6 +11,7 @@ import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../ses
 import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
 import { isActiveSpecialist } from '../specialist-boards';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
+import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
 import { createShim } from './shim';
@@ -80,6 +81,7 @@ export async function connectInProcess(opts: {
     mkdirSync(cacheDir, { recursive: true });
     const lifecycle: NonNullable<Parameters<typeof beginSessionAttempt>[1]> = { root: opts.lifecycleRoot ?? lifecycleRootForServer(server, repoRoot) };
     const beforeConnect = async () => {
+        assertVendorRewritesApplied(live);
         const currentTicket = gateMod ? gateMod.assertLoginAllowed(opts.name, Date.now(), process.env, server) : undefined;
         if (currentTicket !== ticket) throw Error('specialist authorization changed before login');
         if (live) {
