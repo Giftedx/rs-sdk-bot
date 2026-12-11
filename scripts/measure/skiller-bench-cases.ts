@@ -1142,6 +1142,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 600_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 99, Hitpoints: 99, Defence: 70, Prayer: 45 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 500 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] } },
+    // Watch Tower's arrow top-up: Hickton's Catherby shop fills 45 held iron arrows to 200, banked.
+    { key: 'extra:watchtower-iron-arrows', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'catherby_arrows', '1500', 'ITEMS=^Iron.arrow$', 'STOCK_TARGET=200', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=2000', 'COIN_RESERVE=0', 'MAX_SPEND=2000'],
+      presetConfig: { position: { x: 2809, z: 3441, level: 0 }, bank: [{ id: 884, count: 45 }, { id: 995, count: 15571 }] },
+      pass: s => ok(s) && /boughtTotal=155 bankedTotal=155 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
     // The same step from where a Watch Tower run stops beside Toban (2576,3029): the route leaves the plateau by
     // tobanladderdown (TOBAN_PLATEAU_TRAVEL), with the 250 coins the strict account holds there.
     { key: 'extra:watchtower-dragon-bone-from-toban', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
