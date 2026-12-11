@@ -56,7 +56,7 @@ const escapeText=(value:unknown)=>String(value??'').replaceAll('&','&amp;').repl
 const decodeText=(value:string)=>value.replaceAll('&quot;','"').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
 
 function tablePage(){
- const code=html.slice(html.indexOf('function put(el,html){'),html.indexOf('const MARK='));
+ const code=html.slice(html.indexOf('function put(el,html){'),html.indexOf('const Q=new URLSearchParams'));
  const rowCode=html.split('\n').find(line=>line.startsWith('const row='))!;
  const document:any={activeElement:null},table:any={_h:null,rows:[],contains:(node:any)=>table.rows.includes(node)};
  table.querySelectorAll=()=>table.rows;

@@ -9,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import type { Step } from '../packages/core/src/chain-step';
 import type { Session } from '../packages/core/src/inprocess';
 import { isStopFilePresent } from '../packages/workers/src/stop';
-import { resolveRouteStep } from './aio-route-step';
+import { resolveRouteStep } from '../packages/core/src/route-step';
 import type { RescueControl } from '../packages/workers/src/market/ge-common';
 import type {
     BankSellerPolicy,

@@ -8,7 +8,7 @@ import { VIEWER_MANIFEST_SHA256, viewerAssetRoute, viewerBridgeSource, viewerEnt
 import { lookupView } from '../world-view';
 import { isLocalServer } from '../../core/src/localserver';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
-import { dashboardDir, DEMO, getMapBytes, liveAccounts, MAIN, PAGE_FILE, remoteNames, root, SECRET_MARK, SECRET_RE } from './config';
+import { dashboardDir, DEMO, getMapBytes, liveAccounts, PAGE_FILE, remoteNames, root } from './config';
 import { gearCatalogResponse } from './market';
 import { clients, current, FIRST_STATE_MAX_AGE_MS, getLatest, maybeScanProcs, scanProcs, viewerTimings } from './state';
 import { lookupPlayer, recapCache, roster, world } from './world';
@@ -23,7 +23,7 @@ const PAGE_HEADERS = { ...ISO, 'Content-Security-Policy': "frame-ancestors 'self
 const viewerRoot=resolve(process.env.DASH_VIEWER_ROOT??join(root,'vendor','rs-world')),viewerBuild=join(viewerRoot,'build'),viewerCaches=join(viewerRoot,'caches');
 const VIEWER_ISO={...ISO,'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Resource-Policy':'same-origin'};
 const SHELL_ASSETS = new Set(['/map-shell.css', '/map-shell.js', '/client-shell.css', '/client-shell.js', '/client-viewer.css', '/operations.css', '/operations.js', '/xp-tracker.js']);
-const LOOPBACK_ONLY_ROUTES = new Set(['/api/reveal', '/api/hidden-names', '/api/death-recap']);
+const LOOPBACK_ONLY_ROUTES = new Set(['/api/death-recap']);
 
 let manifestCache: { mtimeMs: number; size: number; valid: boolean; entry: { main: string; css: string } | null } | null = null;
 function viewerAvailable() {
@@ -88,7 +88,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         const url = new URL(req.url);
         // Owner-only data needs a loopback peer and a local Host (DNS rebinding sends a foreign Host from 127.0.0.1).
         const local = isLocalRequest(req, server.requestIP(req)?.address ?? '');
-        if(url.pathname==='/api/control')return operatorControl(req,server.requestIP(req)?.address??'').then(async response=>new Response((await response.text()).replace(SECRET_RE,SECRET_MARK),{status:response.status,headers:response.headers}));
+        if(url.pathname==='/api/control')return operatorControl(req,server.requestIP(req)?.address??'');
         if(url.pathname==='/RUNELITE-LICENSE.txt')return new Response(Bun.file(join(dashboardDir,'RUNELITE-LICENSE.txt')),{headers:{'content-type':'text/plain;charset=utf-8'}});
         if (SHELL_ASSETS.has(url.pathname)) return new Response(Bun.file(join(dashboardDir, url.pathname.slice(1))), { headers: { 'content-type': url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript', 'cache-control': 'no-store' } });
         if (url.pathname === '/items.json') {
@@ -117,7 +117,6 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             const site = req.headers.get('sec-fetch-site'), origin = req.headers.get('origin');
             if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== url.origin)) return new Response('forbidden', { status: 403 });
             if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) return Response.json({ error: 'a player name is 1-12 letters, digits, spaces, - or _' }, { status: 400 });
-            if (name.replace(/[ _-]/g, '').toLowerCase().includes(MAIN.toLowerCase())) return Response.json({ error: 'not available' }, { status: 404 });
             return lookupPlayer(name).then(hit => hit ? Response.json(lookupView(name, hit.rows, hit.at, roster.get(name.toLowerCase()), Date.now(), hit.worn, hit.wornAt, world.connected ? world.tickAt : null)) : Response.json({error:'Player service unavailable; try again'},{status:502}));
         }
         if (url.pathname === '/api/viewer-health') {const available=viewerAvailable();return Response.json({available,url:'/viewer/?live='+encodeURIComponent(gameDialAddress(DEMO.replace(/^http/,'ws')+'/worldfeed')),reason:available?null:'Reviewed 3D viewer assets/cache are unavailable or the build version is unsupported; 2D remains available.'},{headers:{'cache-control':'no-store'}});}
@@ -165,15 +164,13 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             if (tag && req.headers.get('if-none-match') === tag) return new Response(null, { status: 304, headers: { etag: tag, 'cache-control': 'no-cache' } });
             return new Response(body, { headers: { 'content-type': 'application/json', ...(tag ? { etag: tag, 'cache-control': 'no-cache' } : {}) } });
         }
-        // The 3D viewer (localhost:3000) fetches the names whose nameplates it must hide, so the dashboard page
-        // never holds the name: the iframe URL carries only this endpoint.
-        // Our live accounts, for the viewer's gold nameplates (the main account stays hidden, not highlighted).
-        if (url.pathname === '/api/our-names') return Response.json([...new Set([...liveAccounts(), ...remoteNames()])].filter(n => n.toLowerCase() !== MAIN.toLowerCase()), { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });
+        // Our live accounts, for the viewer's gold nameplates.
+        if (url.pathname === '/api/our-names') return Response.json([...new Set([...liveAccounts(), ...remoteNames()])], { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });
         if (LOOPBACK_ONLY_ROUTES.has(url.pathname) && !local) return new Response('forbidden', { status: 403 });
         // Death recap: the newest death in the account's tick records, read when the page asks, kept for 30 s.
         if (url.pathname === '/api/death-recap') {
             const name = url.searchParams.get('name') ?? '';
-            if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name) || name.replace(/[ _-]/g, '').toLowerCase().includes(MAIN.toLowerCase())) return Response.json({ error: 'not available' }, { status: 404 });
+            if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) return Response.json({ error: 'not available' }, { status: 404 });
             const key = name.toLowerCase(), hit = recapCache.get(key);
             if (hit && Date.now() - hit.at < 30_000) return Response.json({ recap: hit.recap });
             return Promise.resolve(deathRecap(root, name, 8, srv => isLocalServer(srv) ? null : world.tickMs)).then((recap) => {
@@ -186,10 +183,6 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
                 return Response.json({ recap });
             });
         }
-        if (url.pathname === '/api/hidden-names') return Response.json([MAIN], { headers: { 'cache-control': 'no-store' } });
-        // The server may listen on every address (DASH_HOST); only this PC, at a local address, may read the main account's name.
-
-        if (url.pathname === '/api/reveal') return new Response(MAIN, { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
         if (url.pathname === '/api/gear-catalog') {
             const { body, tag } = gearCatalogResponse();
             if (req.headers.get('if-none-match') === tag) return new Response(null, { status: 304, headers: { etag: tag, 'cache-control': 'no-cache' } });

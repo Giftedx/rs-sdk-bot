@@ -11,7 +11,7 @@ no account named it takes each account of this fleet side with 99 in the seven c
 prints the kit that the account can wear and carry from its own stock, each missing piece with the nearest owned
 account that holds a spare one, and `READY` or `NOT READY` with each cause.
 
-The rule `gang-chain-bind` is the bench kit `live-walker-iron-rune-chain-bind` (`scripts/pk-kits.ts`) with each
+The rule `gang-chain-bind` is the bench kit `live-walker-iron-rune-chain-bind` (`packages/planner/src/pk-kits.ts`) with each
 piece widened to its class. Each check is a fault of a live pilot.
 
 | Check | Passes with | Fault it prevents |

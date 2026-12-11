@@ -53,7 +53,7 @@ function page(){
  doc.body=new Node('body');doc.activeElement=doc.body;doc.createElement=(tag:string)=>new Node(tag);
  doc.querySelector=(selector:string)=>doc.body.querySelector(selector);doc.querySelectorAll=(selector:string)=>doc.body.querySelectorAll(selector);
  const body=new Node('div'),chat=new Node('input');doc.body.append(body,chat);
- const putCode=html.slice(html.indexOf('function put('),html.indexOf("const MARK='"));
+ const putCode=html.slice(html.indexOf('function put('),html.indexOf('const Q=new URLSearchParams'));
  const put=new Function('document','$','CSS',putCode+';return put;')(doc,(selector:string)=>body.querySelector(selector),{escape:(value:string)=>value});
  return {doc,body,chat,put};
 }

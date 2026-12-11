@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {questSweepProofAccountEnv,questSweepProofEndpoints,questSweepChecks,questSweepChildConfiguration,questSweepElenaPreset,runQuestSweepProofCase,selectFreshQuestSweepProofName,selectQuestSweepProofCases,QUEST_SWEEP_PROOF_CASE_IDS} from '../src/quest-sweep-proof';
 import {converseDialogue,createBurstPageRecorder,dialogueTransition,liveDialoguePage,type ConverseIO} from '../../../scripts/generated/quest-lib';
 import {needs,plan,presetFor,shopCoinTake} from '../../workers/src/quest/sweep';
-import {castable} from '../../../scripts/teleport-runes';
+import {castable} from '../../workers/src/quest/teleport-runes';
 
 test('the Seer conversation waits through an observed closure or pending continue and fails a refused live page',async()=>{
  // seer.rs2 seer_looking_glass: "Let me look into my looking glass.", if_close, three mes + p_delay(3), then the hint pages.

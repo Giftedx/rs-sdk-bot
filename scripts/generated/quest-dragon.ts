@@ -18,7 +18,7 @@
 // the maze and the Duke when the pack holds their piece or the shield: the journal reads a banked piece as not found
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
-import { castable } from '../teleport-runes';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
 const OZIACH = { x: 3068, z: 3517 };

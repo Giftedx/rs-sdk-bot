@@ -1,7 +1,7 @@
 // Native practice proof: a full-health fighter with 28 pack slots uses its worn glory to leave level 23.
 import {openBot, finish} from '../../packages/core/src/bot';
 import {tickWaits} from '../../packages/core/src/tick-stream';
-import {fightPlayer, ITEMS, nextTick, wildernessLevel} from '../pk';
+import {fightPlayer, ITEMS, nextTick, wildernessLevel} from '../../packages/workers/src/pvp/fight';
 
 const [name, targetName] = process.argv.slice(2);
 if (!name || !targetName) throw Error('runner and target required');

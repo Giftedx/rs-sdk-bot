@@ -24,7 +24,7 @@ import { walkLoopsFromRoot, type WalkLoop } from '../packages/fleet/src/walk-loo
 import { overrideMismatchesFromRoot, type OverrideMismatch } from '../packages/fleet/src/override-watch';
 
 const require = createRequire(import.meta.url);
-const getSwarm = () => require('./swarm') as typeof import('./swarm');
+const getSwarm = () => require('../packages/fleet/src/swarm') as typeof import('../packages/fleet/src/swarm');
 const getTradePlan = () => require('../packages/fleet/src/trade-plan') as typeof import('../packages/fleet/src/trade-plan');
 const getFleetSync = () => require('../packages/fleet/src/fleet-sync') as typeof import('../packages/fleet/src/fleet-sync');
 const getWorkerRelease = () => require('../packages/core/src/worker-release') as typeof import('../packages/core/src/worker-release');
@@ -686,7 +686,11 @@ export async function remediateFleetHealth(
         const stopFile = join(prac, `stop-${item.account}`);
         const key = item.account.toLowerCase();
 
-        if (item.fixAction === 'clear_stale_health_stop' || (opts.clearResolved && item.healthStop && !item.location.stranded)) {
+        // --clear-resolved (each watchdog pass) clears a hold only when the fault that set it is gone and the account
+        // is confirmed offline: an open loop, error status, walk loop or ignored override keeps the hold.
+        const resolved = item.healthStop && item.confirmedOffline && !item.location.stranded
+            && !item.failLoop && !item.statusError && !item.walkLoop && !item.overrideMismatch;
+        if (item.fixAction === 'clear_stale_health_stop' || (opts.clearResolved && resolved)) {
             if (!opts.dry && clearOwnStop(stopFile, false, audit.root, item.account)) {
                 actions.push({ account: item.account, action: 'cleared_health_stop', detail: 'account healthy and confirmed offline' });
             }

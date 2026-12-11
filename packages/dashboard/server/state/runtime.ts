@@ -1,4 +1,4 @@
-import { MAIN, MAP, SECRET_MARK, SECRET_RE } from '../config';
+import { MAP } from '../config';
 import { publicView } from '../../publish-relay';
 import { buildState } from './build';
 import { clients, refreshPrs, sampleCpu, scanProcs, setBuildMs } from './host';
@@ -16,13 +16,11 @@ const STATE_GC_HEAP_HIGH_BYTES = 24 * 1024 * 1024;
 // state each 60 s, so the last state is younger than this limit while the publisher runs.
 const FIRST_STATE_MAX_AGE_MS = 90_000;
 function current() {
-    // The main account's name never leaves the server unasked: every string value has it swapped for a marker, which
-    // the page draws as a blurred block (owner rule: screenshots must not show it). /api/reveal returns it on a click.
     if (Date.now() - latest.at > 1500) {
         try {
-            // Serialize in a separate frame so the temporary state object graph can be reclaimed before masking and GC.
+            // Serialize in a separate frame so the temporary state object graph can be reclaimed before GC.
             const t0 = performance.now();
-            const json = serializeState().replace(SECRET_RE, SECRET_MARK);
+            const json = serializeState();
             setBuildMs(Math.round(performance.now() - t0));
             const now = Date.now();
             latest = { at: now, json, tag: `W/"${Bun.hash(json.replace(/"now":\d+/, '"now":0')).toString(36)}"` };
@@ -38,7 +36,7 @@ function current() {
             if (latest.json) {
                 try {
                     const stale = JSON.parse(latest.json);
-                    stale.stateError = String(e).replace(SECRET_RE, SECRET_MARK);
+                    stale.stateError = String(e);
                     const nextJson = JSON.stringify(stale);
                     latest = { at: Date.now(), json: nextJson, tag: `W/"${Bun.hash(nextJson.replace(/"now":\d+/, '"now":0')).toString(36)}"` };
                 } catch {
@@ -47,7 +45,7 @@ function current() {
             }
             if (!latest.json) {
                 const errJson = JSON.stringify({
-                    now: Date.now(), stateError: String(e).replace(SECRET_RE, SECRET_MARK), bots: [], boards: [], events: [], results: [],
+                    now: Date.now(), stateError: String(e), bots: [], boards: [], events: [], results: [],
                     scripts: [], alerts: [], requests: [], mainPlan: null, capacity: null, swarm: null,
                     viewerTimings: [], race: null, gates: [], chain: null, gapHistory: [], economy: null,
                     pageVersion: 0, icons: {}, vault: null, collection: null, map: { ...MAP, ready: false },
@@ -77,7 +75,7 @@ function toPublicState(sourceJson: string): { json: string; tag: string } {
     if (publicCache && publicCache.sourceJson === sourceJson) {
         return { json: publicCache.json, tag: publicCache.tag };
     }
-    const pub = publicView(JSON.parse(sourceJson), MAIN);
+    const pub = publicView(JSON.parse(sourceJson));
     const json = JSON.stringify(pub);
     const tag = publicTagFor(json);
     publicCache = { sourceJson, json, tag };

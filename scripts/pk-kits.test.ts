@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { buildGodSpellKit, combatLevel, compareDragonSpecs, GOD_LOADOUTS, godCapeStaffConflict, itemId, kitCost, kitItems, kitOptions, kitRoute, KITS, kitSkills, levelsBeforeRoute, overBuild, QUEST_CHAIN, kitSwitches, kitVarps, trained } from './pk-kits';
+import { buildGodSpellKit, combatLevel, compareDragonSpecs, GOD_LOADOUTS, godCapeStaffConflict, itemId, kitCost, kitItems, kitOptions, kitRoute, KITS, kitSkills, levelsBeforeRoute, overBuild, QUEST_CHAIN, kitSwitches, kitVarps, trained } from '../packages/planner/src/pk-kits';
 import { KNOBS, readNets, stats, verdict } from './measure/pk-spar-climb';
 import { matrix, readList } from './measure/pk-spar-matrix';
 import { mayRun } from './measure/pk-spar-wait';
 import { rankKits } from './measure/pk-build-rank';
 import { benchCases, BUILD_BRACKETS, BUILD_BRACKETS_2, BUILD_PAIRS, BUILD_PAIRS_2, questKeepsBuild } from './measure/aio-bench-cases';
 import { flipped, netRate, sparScore } from '../packages/workers/src/pvp/pk-spar';
-import type { FightResult } from './pk';
+import type { FightResult } from '../packages/workers/src/pvp/fight';
 
 test('every kit names real items, wears its first weapon, carries its other switches and leaves a free slot', () => {
     for (const [name, kit] of Object.entries(KITS)) {

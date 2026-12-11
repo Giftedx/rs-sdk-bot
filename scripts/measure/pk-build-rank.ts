@@ -2,7 +2,7 @@
 // draws over all pairs, its mean net damage for each 100 ticks, and its result against each other kit.
 // Usage: bun scripts/measure/pk-build-rank.ts <matrix log> [<matrix log> ...]
 import { readFileSync } from 'node:fs';
-import { combatLevel, KITS, kitSkills } from '../pk-kits';
+import { combatLevel, KITS, kitSkills } from '../../packages/planner/src/pk-kits';
 
 export type RankRow = { kit: string; combat: number | null; fights: number; wins: number; losses: number; draws: number; winRate: number; net: number; against: Record<string, string> };
 type Cell = { matchup: string; fights: number; kills: number; deaths: number; net: number };

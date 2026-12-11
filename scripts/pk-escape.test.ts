@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {fightPlayer, ITEMS} from './pk';
+import {fightPlayer, ITEMS} from '../packages/workers/src/pvp/fight';
 
 async function escape(full: boolean, food: boolean, flee = true) {
     let tick = 10;

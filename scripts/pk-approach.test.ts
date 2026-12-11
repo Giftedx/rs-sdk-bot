@@ -1,5 +1,5 @@
 import {expect, test} from 'bun:test';
-import {fightPlayer} from './pk';
+import {fightPlayer} from '../packages/workers/src/pvp/fight';
 
 async function approach(runEnergy: number | undefined, special: boolean, gap = 5) {
     let tick = 10, energy = Number.isInteger(runEnergy) && runEnergy! >= 0 && runEnergy! <= 100 ? runEnergy! * 100 : 0;

@@ -10,7 +10,7 @@
 //        the slot's items ranked by the weighted sum of their bonuses; --levels and --quests drop what the account
 //        cannot wear (default: all 99, every quest), and staff-only items are left out; --all keeps them
 //   bun tools/gear.ts compare <a> <b ...>               the bonuses side by side
-//   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a scripts/pk-kits.ts kit's worn items
+//   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a packages/planner/src/pk-kits.ts kit's worn items
 import type { Bonus, Gear } from '../packages/knowledge/src/gear';
 import { BONUSES } from '../packages/knowledge/src/gear';
 import { best, canWear, loadGear, MAXED, score, sumBonuses } from '../packages/knowledge/src/gear-query';
@@ -49,7 +49,7 @@ if (import.meta.main) {
         for (const b of BONUSES) console.log([b.padEnd(14), ...items.map(g => String(g.bonuses[b]).padStart(23))].join(''));
         console.log(['requires'.padEnd(14), ...items.map(g => reqText(g).slice(0, 22).padStart(23))].join(''));
     } else if (cmd === 'kit') {
-        const { kitItems } = await import('../scripts/pk-kits');
+        const { kitItems } = await import('../packages/planner/src/pk-kits');
         for (const k of words) {
             const worn = kitItems(k).equipment.map(e => gear.find(g => g.id === e.id)).filter((g): g is Gear => !!g);
             console.log(`${k}: ${worn.map(g => g.debugname).join(' ')}\n  ${short(sumBonuses(worn))}`);

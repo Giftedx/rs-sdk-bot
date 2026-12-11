@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SaveConfig } from '../../packages/practice/src/presets';
 import { CLONE_NAMES, cloneProfileName, cloneSpec, pooledProfile, type CloneMode, type CloneName } from '../../packages/workers/src/pvp/pk-gang-clone';
-import { KITS } from '../pk-kits';
+import { KITS } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, kitVarps, ok } from './bench-case-helpers';
 import { run1Fidelity } from './pk-gang-run1';

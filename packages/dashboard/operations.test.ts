@@ -329,22 +329,21 @@ test('Command centre shows unused bot slots, RAM headroom, fast-fail loops and s
   scoreboard:{available:false},
   fleetSides:{sides:[]},
   diagnostics:{
-   failLoops:[{name:'⟦MAIN⟧',goal:'thieving',error:'stall timeout',runs:5,medianSec:11,lastAt:1000}],
+   failLoops:[{name:'IronHaggis',goal:'thieving',error:'stall timeout',runs:5,medianSec:11,lastAt:1000}],
    leases:[{side:'local',host:'pc',pid:10,at:1000,ageMs:60_000,stale:false},{side:'cloud',host:'c1',pid:20,at:100,ageMs:1_200_000,stale:true}],
   },
  };
- const safeName=(s:string)=>String(s).replaceAll('⟦MAIN⟧','Main · reserved');
+ const safeName=(s:string)=>String(s);
  const env={S,meta:{controllers:[]},bots:()=>[{name:'Bot1',operation:'observed',inWorld:true}],issues:()=>[],incidentCards:()=>'',startBlock:()=>'',page:String,title:String,button:()=>'',badge:(_s:string,l:string)=>`[${l}]`,E:String,safeName,age:(at:number)=>at<1e9?'BAD_EPOCH_ARG':'0m',ago:(ms:number)=>Math.round(ms/60_000)+'m',metaError:'',message:''};
  const html=new Function(...Object.keys(env),`${code};return operations();`)(...Object.values(env)) as string;
  expect(html).toContain('14 / 25');
  expect(html).toContain('11 unused · 1 queued');
  expect(html).toContain('GiB RAM headroom');
  expect(html).toContain('Fast-fail loops (2 h)');
- expect(html).toContain('Main · reserved');
+ expect(html).toContain('IronHaggis');
  expect(html).toContain('5× · 11s');
  expect(html).toContain('Controller leases');
  expect(html).toContain('STALE 20m');
- expect(html).not.toContain('Haggis');
 });
 
 test('Command centre lists the jobs that ended orphaned, blocked or gave-up, and never the reserved account',()=>{
@@ -423,8 +422,8 @@ test('Supply bill tab calculates route fulfillment for operators only and stays 
    isOwner:()=>owner,
    S:{race:{supplies:[{item:'Dragon bones',itemId:536,count:100},{item:'Shark',itemId:385,count:40}]},scoreboard:{goals:{collection:{missing:[{item:'Super restore(4)',need:10,consumer:'pk'}]}}},economy:{}},
    window:{atlasXp},
-   bots:()=>[{name:'⟦MAIN⟧',bank:[{id:536,name:'Dragon bones',count:500}]},{name:'Supply1',bank:[{id:536,name:'Dragon bones',count:25},{id:385,name:'Shark',count:40}],inventory:[{id:536,name:'Dragon bones',count:5}]}],
-   page:(s:string)=>s,title:()=>'',E:String,nf:String,gp:String,safeName:(n:string)=>String(n).replaceAll('⟦MAIN⟧','Main · reserved'),age:String,button:()=>'',icon:()=>'',bestInSlot:()=>'',collectionLog:()=>'',transfers:()=>'',
+   bots:()=>[{name:'Haggis',reserved:true,bank:[{id:536,name:'Dragon bones',count:500}]},{name:'Supply1',bank:[{id:536,name:'Dragon bones',count:25},{id:385,name:'Shark',count:40}],inventory:[{id:536,name:'Dragon bones',count:5}]}],
+   page:(s:string)=>s,title:()=>'',E:String,nf:String,gp:String,safeName:(n:string)=>String(n),age:String,button:()=>'',icon:()=>'',bestInSlot:()=>'',collectionLog:()=>'',transfers:()=>'',
    moneyKey:()=>'',moneyPrice:()=>null,
   };
   return new Function(...Object.keys(env),`${stockFn};return {tabs:stockTabs(),html:stock()};`)(...Object.values(env));
@@ -436,7 +435,6 @@ test('Supply bill tab calculates route fulfillment for operators only and stays 
  expect(op.html).toContain('30 / 200');
  expect(op.html).toContain('40 / 80');
  expect(op.html).toContain('Supply1');
- expect(op.html).not.toContain('Main · reserved');
  expect(op.html).not.toContain('Haggis');
  const pub=make(false,'bill');
  expect(pub.tabs).not.toContain('data-value="bill"');

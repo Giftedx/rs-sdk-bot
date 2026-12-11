@@ -88,7 +88,7 @@ body{background:radial-gradient(ellipse at top,#343023,#171613 70%)}
 <section class="panel boards"><div class="bar"><h2>24 boards</h2><span id="board-age" class="end"></span><button id="board-mode" title="Switch between recorded specialist ranks and the main route model">Specialists</button></div><div id="board-grid" class="board-grid"></div></section>
 <footer class="foot"><span class="ell" id="notice" role="status">Waiting for observations</span><button id="latest-gain" class="ell" hidden></button><div id="capacity"></div><span id="clock"></span><span class="gold">GE ENABLED · LIMIT ORDERS</span></footer><div id="chain" hidden></div>
 </div><script>
-const $=s=>document.querySelector(s),E_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'},E=s=>String(s??'').replaceAll('⟦MAIN⟧','Main · reserved').replace(/[&<>"']/g,c=>E_MAP[c]);
+const $=s=>document.querySelector(s),E_MAP={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'},E=s=>String(s??'').replace(/[&<>"']/g,c=>E_MAP[c]);
 // An age has one unit (40s, 12m, 22h, 3d); a duration (dur) has two.
 const ago=ms=>ms==null||ms<-1e4||!isFinite(ms)?'–':(ms=Math.max(0,ms),0)||ms<60e3?`${Math.floor(ms/1e3)}s`:ms<3600e3?`${Math.floor(ms/6e4)}m`:ms<864e5?`${Math.floor(ms/36e5)}h`:`${Math.floor(ms/864e5)}d`;
 const dur=ms=>ms==null||ms<0?'–':ms<60e3?`${Math.floor(ms/1e3)}s`:ms<3600e3?`${Math.floor(ms/6e4)}m ${String(Math.floor(ms%6e4/1e3)).padStart(2,'0')}s`:`${Math.floor(ms/36e5)}h ${String(Math.floor(ms%36e5/6e4)).padStart(2,'0')}m`;
@@ -139,7 +139,7 @@ function put(el,html){if(typeof el==='string')el=$(el);if(el._h!==html){
  if(key==='rowKey')matchingRows()[occurrence]?.focus({preventScroll:true});
  else if(key)el.querySelector('[data-'+key.replace(/[A-Z]/g,c=>'-'+c.toLowerCase())+'="'+CSS.escape(value)+'"]')?.focus({preventScroll:true});
 }}
-const MARK='⟦MAIN⟧',Q=new URLSearchParams(location.search); let SHOW=true;
+const Q=new URLSearchParams(location.search); let SHOW=true;
 function hasStopProof(p){return p?.kind==='host-stop-cleanup'&&p.outcome==='proved'&&p.level==='local-native'&&p.workerOutcome==='fail'&&p.goalMet===false;}
 function resultKind(r){if(r.kind==='ev')return 'ev';if(r.kind==='died'||r.outcome==='died'||/\bdied=true\b/.test(r.text||''))return 'died';if(hasStopProof(r.nativeProof))return 'stop-proof';return r.ok===true||r.outcome==='ok'||r.kind==='ok'?'ok':r.ok===false||r.outcome==='fail'||r.kind==='fail'?'fail':'unknown';}
 function nativeProofPanel(b){
@@ -167,10 +167,10 @@ function operationPhase(b){
   return (b.phaseSince&&S.now-b.phaseSince>300000?'Last phase: ':'')+text;
 }
 // `reserved` covers the main account and the accounts whose route owner controls launches (specialists, fresh accounts).
-const mainRow=b=>b?.name===MARK;
-function offlineGoal(b){const goal=String((b.planJob||b.job)?.goal||b.currentGoal||b.goal||'Goal unknown');return b.reserved?(mainRow(b)?'private main · reserved':'reserved · '+goal):goal;}
+const mainRow=b=>b?.main===true;
+function offlineGoal(b){const goal=String((b.planJob||b.job)?.goal||b.currentGoal||b.goal||'Goal unknown');return b.reserved?(mainRow(b)?'main · reserved · '+goal:'reserved · '+goal):goal;}
 function offWhy(b){
-  if(b.reserved)return mainRow(b)?{html:'<b>reserved</b> <i>· private main account</i>',tip:'private main account'}:{html:'<b>reserved</b> <i>· its route owner controls launches</i>',tip:'reserved account: its route owner controls launches'};
+  if(b.reserved)return mainRow(b)?{html:'<b>reserved</b> <i>· main account, not controlled from the dashboard</i>',tip:'main account: not controlled from the dashboard'}:{html:'<b>reserved</b> <i>· its route owner controls launches</i>',tip:'reserved account: its route owner controls launches'};
   const operation=b.operation||'unknown';
   const parts=[`<b class="${['failed','died','blocked','unobserved','active-stale'].includes(operation)?'i-warn':'dm'}">${E(operation)}</b>`],tips=[];
   const r=b.lastRes,raw=r?.text||b.result||'';
@@ -308,7 +308,7 @@ function drawMap(){if(mode!=='2d'||!S)return;if(!MAPI&&typeof loadMap==='functio
     if(cl==='on'){g.beginPath();g.arc(x,z,11,0,7);g.fillStyle='#7ed36a26';g.fill()}g.beginPath();g.arc(x,z,sel===b.name?6:4.5,0,7);g.fillStyle=col;g.fill();if(sel===b.name){g.lineWidth=2;g.strokeStyle='#e9b949';g.stroke()}
     // Tile indicator (RuneLite): the followed account's tile, zoomed in; name tags carry the combat level then.
     if(sel===b.name&&sc>=2.5){g.lineWidth=1.5;g.strokeStyle='#00ffff';g.strokeRect(X(p.x),Z(p.z+1),sc,sc)}
-    if(sel===b.name||cl==='on'){g.fillStyle=sel===b.name?'#ece2c6':'#7ed36a';g.font=(sel===b.name?'700 12px':'11px')+' "Barlow Semi Condensed",sans-serif';g.fillText((b.name===MARK?'main':b.name)+(sc>=2.5&&b.combat?' (level-'+b.combat+')':''),x+8,z-6)}}}
+    if(sel===b.name||cl==='on'){g.fillStyle=sel===b.name?'#ece2c6':'#7ed36a';g.font=(sel===b.name?'700 12px':'11px')+' "Barlow Semi Condensed",sans-serif';g.fillText(b.name+(sc>=2.5&&b.combat?' (level-'+b.combat+')':''),x+8,z-6)}}}
 $('#map').onclick=e=>{const c=$('#map'),r=c.getBoundingClientRect();let best=null,bd=300;for(const[x,z,n]of c._p||[]){const d=(x-(e.clientX-r.left))**2+(z-(e.clientY-r.top))**2;if(d<bd){bd=d;best=n}}if(best)pick(best)};
 // HTTP and iframe load prove delivery only. A rendered/private-ready message proves the scene.
 function viewerFrameUrl(value,base){
@@ -325,7 +325,7 @@ function viewerMessage(e,frame,origin){
   const v=e.data?.viewerState;
   return v&&['loading','ready','error'].includes(v.state)?v:null;
 }
-function viewerCanReveal(v){return v?.state==='ready'&&v.renderReady===true&&v.privacyReady===true;}
+function viewerCanReveal(v){return v?.state==='ready'&&v.renderReady===true;}
 function viewerStatusText(v,m){
   if(v.state==='checking')return 'Checking 3D viewer availability…';
   if(v.state==='loading')return v.detail||'Loading 3D scene… 2D remains available.';
@@ -373,7 +373,7 @@ async function request3D(){
     if(request!==VIEWER_REQUEST)return;
     if(!health.available)throw Error(health.reason||'viewer service is not available');
     const url=viewerFrameUrl(health.url,document.baseURI);
-    VIEWER={state:'loading',detail:'Loading 3D scene… waiting for rendering and private-name protection.',origin:url.origin,url:url.href,feed:null};
+    VIEWER={state:'loading',detail:'Loading 3D scene… waiting for rendering.',origin:url.origin,url:url.href,feed:null};
     $('#rsw').removeAttribute('src');rswFor=null;
     armViewerTimer(request);
     setMode('3d',true);
@@ -381,7 +381,7 @@ async function request3D(){
 }
 $('#b3').onclick=request3D;$('#b2').onclick=()=>setMode('2d');
 $('#rsw').onerror=()=>{if(mode==='3d')viewerUnavailable('viewer page failed to load');};
-$('#rsw').onload=()=>{if(mode==='3d'&&VIEWER.state==='loading'){VIEWER.detail='3D page loaded · waiting for scene rendering and private-name protection.';showViewerStatus();}};
+$('#rsw').onload=()=>{if(mode==='3d'&&VIEWER.state==='loading'){VIEWER.detail='3D page loaded · waiting for scene rendering.';showViewerStatus();}};
 window.addEventListener('message',e=>{
   const frame=$('#rsw').contentWindow;
   if(e.source!==frame||e.origin!==VIEWER.origin)return;
@@ -402,7 +402,7 @@ function syncWorld(){
     // The viewer's default camera is Lumbridge: without a start it loads those map squares before the followed account's.
     const url=viewerCameraUrl(viewerFrameUrl(VIEWER.url,location.origin),window.atlasDestination||(window.atlasFreeCamera||window.atlasFollowOther?null:b?.live||b?.pos));
     url.searchParams.set('embed','0');url.searchParams.set('client','1');url.searchParams.set('fps','20');url.searchParams.set('scale',String(window.atlasQuality||1));
-    url.searchParams.set('hideNamesFrom',new URL('api/hidden-names',document.baseURI).href);url.searchParams.set('highlightFrom',new URL('api/our-names',document.baseURI).href);
+    url.searchParams.set('highlightFrom',new URL('api/our-names',document.baseURI).href);
     if(Q.get('flight')==='0')url.searchParams.set('flight','0');if(Q.get('cache')==='0')url.searchParams.set('cache','0');
     // An unread shared link chooses its own account or camera: following the account picked before it would make the
     // viewer report that account back and replace the link.
@@ -453,7 +453,7 @@ const liveBots=()=>S.bots.filter(b=>!b.practice&&!b.reserved);
 // A hosted file keeps its clock moving while it is current, so an observation is judged at the time the file was written.
 // A stale file keeps S.now at its own time, so hosted.at is that time; S.now minus hostedAge would count the age twice.
 const observedAt=(at,age=300000)=>{const h=S.hosted?.at,then=Number.isFinite(h)&&h>0?Math.min(h,S.now):S.now-(S.hostedAge||0);return Number.isFinite(at)&&at>0&&at<=then&&then-at<age;};
-const safeName=n=>String(n??'').replaceAll(MARK,'Main · reserved');
+const safeName=n=>String(n??'');
 const compact=n=>n==null||!Number.isFinite(n)?'—':Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(n);
 const age=at=>{const published=S?.hosted?.at,elapsed=S?.hostedAge,display=Number.isFinite(published)&&published>0&&Number.isFinite(elapsed)&&elapsed>=0?published+elapsed:NaN,now=Number.isFinite(display)?Math.max(Number.isFinite(S?.now)?S.now:0,display):S?.now;return Number.isFinite(at)&&at>0&&at<=now?ago(now-at):'?';};
 const stateClass=s=>s==='observed'?'good':['failed','died','blocked'].includes(s)?'bad':['paused','active-stale','unobserved'].includes(s)?'warn':'dm';
@@ -525,7 +525,7 @@ function boardGrid(){
 const grid=$('#board-grid');if(grid&&grid._h&&grid.offsetParent===null&&typeof grid.getClientRects==='function'&&!grid.getClientRects().length)return;if(!S.race?.rows?.length)boardMode='specialists';$('#board-mode').hidden=!S.race?.rows?.length;const pub=!!window.atlasOperator&&!window.atlasOperator(),specialist=specialistRows(),rows=(S.race?.rows?.length?S.race.rows:(S.boards||[]).map(b=>({label:b.board})));put('#board-grid',rows.map(r=>{const b=specialist.find(b=>boardKey(b.board)===boardKey(r.label))?.top,model=boardMode==='model',board=(S.boards||[]).find(x=>boardKey(x.board)===boardKey(r.label)),below=!b&&board?.kind==='value'&&board.cutoff,value=model?(r.real?.status==='WIN'?'WIN':r.real?.slack!=null?compact(r.real.slack):'?'):(b?(b.recent||pub?'#':'~#')+nf(b.rank):below?nf(board.cutoff.rank)+'+':'?'),cls=model?(r.real?.status==='WIN'?'win':r.real?.status==='LATE'?'late':'unknown'):(b?.recent?'':'unknown');return `<button class="board ${cls}" data-board="${E(r.label)}" aria-label="${E(r.label+': '+value)}" title="${E(model?'Main route model, not a game result':pub?r.label+': '+(b?'#'+nf(b.rank)+' · '+safeName(b.name)+' · read '+age(b.at)+' ago':below?'none of our accounts is in the top '+board.cutoff.rank:'no rank yet'):b?safeName(b.name)+' · '+age(b.at)+' old · tie rules unverified':below?'None of our accounts is in the top '+board.cutoff.rank+'; #'+board.cutoff.rank+' holds '+board.cutoff.text:'No owned rank observation')}">${skillIcon(r.label)}<span class="bname">${E(r.label)}</span><b class="${model&&r.real?.status==='LATE'?'bad':''}">${E(value)}</b></button>`}).join(''));$('#board-mode').textContent=boardMode==='model'?'Main model · ticks':'Specialists · rank';$('#board-age').textContent=boardMode==='model'?`Targets ${age(S.race?.sourceAt)} old`:pub?'':'~ = old rank · ? = unknown · #1 may tie';}
 // The one way to change the watched account. An account in the world: the 3D camera flies to it and follows it.
 // Any other account: the panels change and the camera stops where it is, because that account has no place in the world.
-function pick(n){if(!n)return;if(n==='Main · reserved')n=MARK;const b=S?.bots?.find(b=>b.name===n),live=!!b?.inWorld&&!b.practice;window.atlasFollowOther=null;window.atlasDestination=null;window.atlasFreeCamera=!live;window.atlasFreeFor=live?null:n;rswFor=null;if(!live&&mode==='3d'&&VIEWER.origin)$('#rsw').contentWindow?.postMessage({atlasFreeCamera:true},VIEWER.origin);sel=n;picked=true;if(!window.atlasClient)view='account';detailPage=0;render();}
+function pick(n){if(!n)return;const b=S?.bots?.find(b=>b.name===n),live=!!b?.inWorld&&!b.practice;window.atlasFollowOther=null;window.atlasDestination=null;window.atlasFreeCamera=!live;window.atlasFreeFor=live?null:n;rswFor=null;if(!live&&mode==='3d'&&VIEWER.origin)$('#rsw').contentWindow?.postMessage({atlasFreeCamera:true},VIEWER.origin);sel=n;picked=true;if(!window.atlasClient)view='account';detailPage=0;render();}
 // Any online player, followed by the 3D camera (a player lookup's Follow button); picking one of our accounts returns.
 window.atlasFollow3d=(name,allowLoading=false)=>{const frame=$('#rsw').contentWindow,ready=mode==='3d'&&VIEWER.state==='ready'&&frame;if(!/^[A-Za-z0-9_ -]{1,12}$/.test(name)||!ready&&!(allowLoading&&['checking','loading'].includes(VIEWER.state)))return false;window.atlasFreeCamera=false;window.atlasDestination=null;window.atlasFollowOther=name;if(ready)frame.postMessage({follow:name},VIEWER.origin);render();return true;};
 function choose(v){view=v;detailPage=0;render();}

@@ -3,7 +3,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fleetTradeCapacityRecord} from './fleet-trade-capacity-proof';
-import type {Order} from '../../../scripts/fleet-trade-settlement';
+import type {Order} from '../../core/src/fleet-trade-settlement';
 const order:Order={id:'native-helper-1',server:'127.0.0.1:21000',from:'Giver',to:'Taker',item:'Fire rune',count:250,start:1,end:60001,meet:[{x:3183,z:3436,level:0},{x:3184,z:3436,level:0}]};
 test('helper transfer records its exact finite order, participants and roles without inherited training claims',()=>{
  const directory=mkdtempSync(join(tmpdir(),'capacity-record-')),file=join(directory,'order.json');

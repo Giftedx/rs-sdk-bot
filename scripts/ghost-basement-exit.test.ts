@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {leaveGhostBasement,retainedGhostSkull,retainedGhostBankSkull,dashThroughDoor} from './ghost-basement-exit';
+import {leaveGhostBasement,retainedGhostSkull,retainedGhostBankSkull,dashThroughDoor} from '../packages/workers/src/quest/helpers';
 function fixture(){
  let position={worldX:3120,worldZ:9567,level:0},observed=false;
  const calls:string[]=[];

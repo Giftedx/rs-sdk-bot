@@ -6,7 +6,7 @@ import {
     deathRisk, deathSkullFields, itemCostOf, ownSkull,
     pickFrozenKiteTile, pickWeighted, planPrayerTick, PRAYER, protectedStyles, seededRandom, shouldComboEat, skulled,
     SPELLS, STUNNED_SHOVE_SPOTANIM, weaponStyle, wildernessLevel,
-} from './pk';
+} from '../packages/workers/src/pvp/fight';
 
 test('a weighted draw gives each index in the share of its weight', () => {
     const r = seededRandom(3), counts = [0, 0, 0, 0];
@@ -414,7 +414,7 @@ test('kitRotation keeps an order the kit can use and falls back to the full orde
 });
 
 test('a thrown weapon attacks one tick sooner than a shortbow, and Rapid takes one tick off each', async () => {
-    const { rangedWeaponDelay } = await import('./pk');
+    const { rangedWeaponDelay } = await import('../packages/workers/src/pvp/fight');
     const names = new Map([[861, 'magic_shortbow'], [868, 'rune_knife'], [811, 'rune_dart'], [5667, 'rune_knife_p']]);
     expect([rangedWeaponDelay([861], false, names), rangedWeaponDelay([861], true, names)]).toEqual([4, 3]);
     expect([rangedWeaponDelay([868, 1201], false, names), rangedWeaponDelay([868, 1201], true, names)]).toEqual([3, 2]);
@@ -484,7 +484,7 @@ test('fightPlayer eats standard food and karambwan on the same tick with comboFo
 });
 
 test('PRAYER indices match the 15 prayers (0-14) in the 2004 server config', async () => {
-    const { PRAYER } = await import('./pk');
+    const { PRAYER } = await import('../packages/workers/src/pvp/fight');
     const { PRAYER_NAMES } = await import('../vendor/rs-sdk/sdk/types');
     expect(PRAYER_NAMES.length).toBe(15);
     expect(Object.values(PRAYER).every(idx => idx >= 0 && idx < PRAYER_NAMES.length)).toBe(true);
@@ -492,7 +492,7 @@ test('PRAYER indices match the 15 prayers (0-14) in the 2004 server config', asy
 });
 
 test('fightPlayer drinks Magic potion when magic kit is present and Magic is unboosted', async () => {
-    const { fightPlayer } = await import('./pk');
+    const { fightPlayer } = await import('../packages/workers/src/pvp/fight');
     let tick = 10;
     const used: number[] = [];
     const state: any = {

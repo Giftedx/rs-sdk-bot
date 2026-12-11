@@ -3,7 +3,7 @@ import * as walking from '../../core/src/walk';
 import * as pk from '../src/pvp/fight';
 import { bankTrip, gangSummary, gangValid, MIN_TRIP_ARROWS, packOf, pickAttacker, pickUp, plannedPickups, PICKUP_ITEMS, pickRunner, startsAttack, tripPrayerDue, type GangResult } from '../src/pvp/pk-gang';
 import { PROFILES, sparOptions } from '../src/pvp/pk-spar';
-import { combatLevel, itemId, kitCost, kitItems, kitOptions, kitRoute, KITS, kitSkills, kitSwitches, kitVarps } from '../../../scripts/pk-kits';
+import { combatLevel, itemId, kitCost, kitItems, kitOptions, kitRoute, KITS, kitSkills, kitSwitches, kitVarps } from '../../planner/src/pk-kits';
 import { benchCases, GANKER_POST } from '../../../scripts/measure/aio-bench-cases';
 import { wildernessLevel, type FightResult } from '../src/pvp/fight';
 import * as hunt from '../src/pvp/hunt-kits';

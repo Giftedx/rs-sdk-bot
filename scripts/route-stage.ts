@@ -28,8 +28,8 @@ import { readStopFile, statusReadDirs } from '../packages/core/src/practice-path
 import { brainPlannedJobs } from '../packages/fleet/src/fleet-sync';
 import { BANK_MEETS, pickOrder, swarmBusy, validOrder, type Order } from '../packages/workers/src/logistics';
 import { makeOrder, orderMeet } from './fleet-order';
-import { MAX_ORDER_LINES } from './fleet-trade-settlement';
-import { swarmWroteStop } from './swarm';
+import { MAX_ORDER_LINES } from '../packages/core/src/fleet-trade-settlement';
+import { swarmWroteStop } from '../packages/fleet/src/swarm';
 import { readHeldFleetTradeClaims } from '../packages/core/src/fleet-trade-claim';
 
 export interface StageLine { item: string; count: number }
