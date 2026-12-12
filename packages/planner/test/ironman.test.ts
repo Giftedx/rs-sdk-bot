@@ -598,10 +598,15 @@ test('a row with an end place moves the account: the next row travels from where
     const withEnd = run(activities);
     const placeOnly = run(activities.map(({ endPlace: _e, ...a }) => a));
     const step = (o: typeof withEnd, id: string) => o.find(s => s.id === id)!;
-    // knight-coins follows imp-catcher: priced as Ardougne to Ardougne without the end place, Draynor to Ardougne with it.
-    expect(order[order.indexOf('imp-catcher') + 1]).toBe('knight-coins');
-    expect(step(placeOnly, 'knight-coins').travelTicks).toBe(0);
-    expect(step(withEnd, 'knight-coins').travelTicks).toBe(regionTravelTicks('draynor', 'ardougne', 'realistic', new Set(order.slice(0, order.indexOf('knight-coins')))));
+    // The row after imp-catcher leaves from imp-catcher's place without the end place, and from Draynor with it.
+    const afterImp = order[order.indexOf('imp-catcher') + 1]!;
+    const impPlace = activities.find(a => a.id === 'imp-catcher')!.place!;
+    const nextPlace = activities.find(a => a.id === afterImp)!.place!;
+    const doneBefore = new Set(order.slice(0, order.indexOf(afterImp)));
+    expect(impPlace).not.toBe('draynor');
+    expect(step(placeOnly, afterImp).travelTicks).toBe(regionTravelTicks(impPlace, nextPlace, 'realistic', doneBefore));
+    expect(step(withEnd, afterImp).travelTicks).toBe(regionTravelTicks('draynor', nextPlace, 'realistic', doneBefore));
+    expect(step(withEnd, afterImp).travelTicks).not.toBe(step(placeOnly, afterImp).travelTicks);
     // fish-3t-shilo follows shilo-village, which ends at Shilo: no walk.
     expect(order[order.indexOf('shilo-village') + 1]).toBe('fish-3t-shilo');
     expect(step(placeOnly, 'fish-3t-shilo').travelTicks).toBeGreaterThan(0);
