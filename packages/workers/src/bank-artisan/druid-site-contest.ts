@@ -5,25 +5,31 @@ import { HERB_CLEAN_SPECS } from './herblore-recipes';
 // tick fall. A trip counts that from the state of each tick (attachDruidContestMeter) and the Herblore run moves to the
 // next site of its list when the measured rate is worse than the next site's rate (chooseContestAwareSite).
 
-export type ContestSite = 'yanille' | 'ardougne' | 'taverley';
-export const CONTEST_SITES: readonly ContestSite[] = ['yanille', 'taverley', 'ardougne'];
+export type ContestSite = 'yanille' | 'ardougne' | 'taverley' | 'edgeville';
+export const CONTEST_SITES: readonly ContestSite[] = ['yanille', 'edgeville', 'taverley', 'ardougne'];
 
 // Trip ticks a herb at an empty site, bank trips included, at maxed melee. Yanille and Taverley: hosted lockstep
-// 2,000-tick runs, seeds 7, 8, 9 (research/combat-measure.md, Herb sources): 38.1-39.5 and 57.5-59.1. Ardougne is an
-// estimate, not a measurement: 4 chaos druids against Yanille's 7 at the Yanille rate.
+// 2,000-tick runs, seeds 7, 8, 9 (research/combat-measure.md, Herb sources): 38.1-39.5 and 57.5-59.1. Edgeville: two
+// whole trips of this worker from the Edgeville bank, hosted lockstep seeds 7, 8, 9 (extra:herb-druids-edgeville, run
+// 48937140341): 51.8, 36.4 and 45.3. Ardougne is an estimate, not a measurement: 4 chaos druids against Yanille's 7 at the Yanille
+// rate.
 export const UNCONTESTED_TICKS_PER_HERB: Readonly<Record<ContestSite, number>> = {
     yanille: 39,
     taverley: 58,
+    edgeville: 45,
     ardougne: 70,
 };
 
 // The druid area of each site. Yanille: the room behind the lockpick door (runFastDruidRoomLoop roomBounds).
 // Taverley: 8 tiles around the taverley_druid spot 2933,9849 (packages/workers/src/combat/melee-gather.ts). Ardougne:
-// the tower floor west of its door at 2565,3356 (gatherArdyDruidsTrip).
+// the tower floor west of its door at 2565,3356 (gatherArdyDruidsTrip). Edgeville: the 11 druids at 3104-3115,9925-9943
+// past the Edgeville dungeon's Wilderness gate (maps/m48_155.jm2) with 2 tiles of margin, the census bounds of the site
+// (druid-site-census.ts).
 export const DRUID_SITE_BOUNDS: Readonly<Record<ContestSite, { minX: number; maxX: number; minZ: number; maxZ: number }>> = {
     yanille: { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490 },
     taverley: { minX: 2925, maxX: 2941, minZ: 9841, maxZ: 9857 },
     ardougne: { minX: 2556, maxX: 2564, minZ: 3350, maxZ: 3362 },
+    edgeville: { minX: 3102, maxX: 3117, minZ: 9923, maxZ: 9945 },
 };
 
 // A switch needs contention, not only a slow sample: refusals at or above this count a 100 site ticks. The live crowded
@@ -52,6 +58,7 @@ export const SITE_SWITCH_TRAVEL_TICKS = 200;
 export const SITE_TRIP_TICKS: Readonly<Record<ContestSite, number>> = {
     yanille: 3500,
     taverley: 2200,
+    edgeville: 2200,
     ardougne: 1500,
 };
 
@@ -227,6 +234,22 @@ export function rememberSiteTrip(
 }
 
 /**
+ * Records a trip that a player who could attack the account ended at game tick `tick`: the site counts as contested at
+ * 4 times its empty rate for CONTESTED_MEMORY_TRIPS trips, so the next trip goes to another eligible site if one exists.
+ */
+export function rememberSiteDanger(memory: SiteMemory, site: ContestSite, trip: number, tick?: number): SiteMemory {
+    const prev = memory[site]?.ticksPerHerb ?? 0;
+    return {
+        ...memory,
+        [site]: {
+            ticksPerHerb: Math.max(prev, 4 * UNCONTESTED_TICKS_PER_HERB[site]),
+            untilTrip: trip + CONTESTED_MEMORY_TRIPS,
+            ...(tick !== undefined ? { tick } : {}),
+        },
+    };
+}
+
+/**
  * The site of the next trip. With no site before (`from` unset) and an eligible site not known as contested: the first
  * such site of the list. Else the eligible site with the fewest expected ticks a herb, the walk of a switch from `from`
  * included; the list order breaks a tie. While every eligible site is contested the run stays at the best measured one.
@@ -304,7 +327,7 @@ export function parseDruidSiteList(raw: string | undefined): ContestSite[] | und
     const parts = text.split(',').map(p => p.trim()).filter(Boolean);
     const out: ContestSite[] = [];
     for (const p of parts) {
-        if (!(CONTEST_SITES as readonly string[]).includes(p)) throw Error(`invalid druid site ${p} (yanille|taverley|ardougne|auto)`);
+        if (!(CONTEST_SITES as readonly string[]).includes(p)) throw Error(`invalid druid site ${p} (${CONTEST_SITES.join('|')}|auto)`);
         if (!out.includes(p as ContestSite)) out.push(p as ContestSite);
     }
     return out.length ? out : undefined;
@@ -370,5 +393,19 @@ export function formatSiteSwitch(o: {
             noFreeShare: Math.round(sum.noFreeShare * 100) / 100,
             ticksPerHerb: Number.isFinite(sum.ticksPerHerb) ? Math.round(sum.ticksPerHerb * 10) / 10 : null,
         } : {}),
+    });
+}
+
+/** The DRUID_TRIP log line of one trip: its site, ticks, herbs and the danger that ended it. */
+export function formatDruidTrip(sum: DruidContestSummary, trip: number, danger: string | null = null): string {
+    return 'DRUID_TRIP ' + JSON.stringify({
+        site: sum.site,
+        trip,
+        tripTicks: sum.tripTicks,
+        siteTicks: sum.siteTicks,
+        herbs: sum.herbs,
+        ticksPerHerb: sum.herbs > 0 ? Math.round((sum.tripTicks / sum.herbs) * 10) / 10 : null,
+        refusals: sum.refusals,
+        danger,
     });
 }

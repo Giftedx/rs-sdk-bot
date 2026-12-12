@@ -97,9 +97,9 @@ describe('druid site memory store', () => {
         let prior = rememberSiteTrip({}, live('yanille', 162.5), 0, TRIP_END_MIN_SITE_TICKS, 532);
         prior = rememberSiteTrip(prior, live('taverley', 501), 1, TRIP_END_MIN_SITE_TICKS, 1061);
         prior = rememberSiteTrip(prior, live('ardougne', 254.5, 215), 2, TRIP_END_MIN_SITE_TICKS, 1727);
-        const at = { yanille: saved - 20 * 60_000, taverley: saved - 15 * 60_000, ardougne: saved };
+        const at: Partial<Record<ContestSite, number>> = { yanille: saved - 20 * 60_000, taverley: saved - 15 * 60_000, ardougne: saved };
         for (const site of order) {
-            storeSiteTrip(file, { site, ticksPerHerb: prior[site]!.ticksPerHerb, contested: true }, { nowMs: at[site], tick: prior[site]!.tick });
+            storeSiteTrip(file, { site, ticksPerHerb: prior[site]!.ticksPerHerb, contested: true }, { nowMs: at[site]!, tick: prior[site]!.tick });
         }
         // The new run starts 10 minutes after the last store, at session tick 10 and trip 0.
         const memory = loadSiteMemory(file, { nowMs: saved + 10 * 60_000, tick: 10, trip: 0 });

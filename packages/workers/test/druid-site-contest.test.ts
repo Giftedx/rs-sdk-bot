@@ -199,7 +199,7 @@ describe('druid site contention', () => {
     test('DRUID_SITE takes one site, an ordered list or auto', () => {
         expect(parseDruidSiteList('yanille')).toEqual(['yanille']);
         expect(parseDruidSiteList(' Yanille, taverley ,ardougne,yanille')).toEqual(['yanille', 'taverley', 'ardougne']);
-        expect(parseDruidSiteList('auto')).toEqual(['yanille', 'taverley', 'ardougne']);
+        expect(parseDruidSiteList('auto')).toEqual(['yanille', 'edgeville', 'taverley', 'ardougne']);
         expect(parseDruidSiteList(undefined)).toBeUndefined();
         expect(() => parseDruidSiteList('yanille,varrock')).toThrow();
         expect(parseHerbloreDruidsOptions(['99', 'DRUID_SITE=yanille'], {})).not.toHaveProperty('sites');

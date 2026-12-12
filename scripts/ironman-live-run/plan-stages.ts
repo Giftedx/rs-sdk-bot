@@ -552,8 +552,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'magic_guild_elemental body and water runes, then magic:own-curse to Magic 99 (no runecrafting with the runes held)',
     },
     'herb-druids': {
-        steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille,taverley,ardougne WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
-        evidence: 'herblore-druids to Herblore 99 (Yanille chaos druids, Wizards Guild vials, secondaries)',
+        steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille,edgeville,taverley,ardougne WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
+        evidence: 'herblore-druids to Herblore 99 (the least contended chaos druid site of Yanille, Edgeville, Taverley and Ardougne, Wizards Guild vials, secondaries)',
     },
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.

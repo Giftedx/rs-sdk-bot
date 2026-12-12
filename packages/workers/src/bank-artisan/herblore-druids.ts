@@ -21,7 +21,7 @@ import {
     weaveCooldownTick,
 } from '../combat/tick-combat';
 import { createYanilleTravel, inYanilleDungeon, runGenericCombatSession } from '../combat/melee-gather';
-import { createEdgevilleTravel } from '../combat/survivability';
+import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
 import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
 import { waypointChain } from './herblore';
@@ -48,8 +48,11 @@ import {
     formatSiteSwitch,
     isSiteContested,
     parseDruidSiteList,
+    formatDruidTrip,
+    rememberSiteDanger,
     rememberSiteTrip,
     shouldLeaveContestedSite,
+    SITE_TRIP_TICKS,
     TRIP_END_MIN_SITE_TICKS,
     type SiteMemory,
 } from './druid-site-contest';
@@ -218,7 +221,7 @@ export function pickBestMeleeWeapon(stock: Stock, wornWeaponId?: number): number
     return MELEE_WEAPONS.find(id => (stock[id] ?? 0) > 0 || wornWeaponId === id);
 }
 
-export type DruidSite = 'yanille' | 'ardougne' | 'taverley';
+export type DruidSite = 'yanille' | 'ardougne' | 'taverley' | 'edgeville';
 export type SecondarySourceKind = 'eggs' | 'limpwurt' | 'snape' | 'scales' | 'unicorn';
 
 export type StrictHerbloreAction =
@@ -282,9 +285,18 @@ export function chooseDruidSite(o: {
     if (o.preferred === 'yanille') return 'yanille';
     if (o.preferred === 'ardougne') return 'ardougne';
     if (o.preferred === 'taverley') return 'taverley';
+    if (o.preferred === 'edgeville') return 'edgeville';
     if (o.agility >= 57 && o.thieving >= 82 && (o.hasLockpick || o.canFetchLockpick)) return 'yanille';
     if (o.thieving >= 46) return 'ardougne';
     return 'taverley';
+}
+
+/**
+ * True when the stock holds the kit of the blue dragon scale gather (taverley_scales in melee-gather.ts): an
+ * anti-dragon shield (1540) and the dusty key (1590). Without it the gather fails before the walk.
+ */
+export function hasScalesKit(stock: Stock): boolean {
+    return (stock[1540] ?? 0) > 0 && (stock[1590] ?? 0) > 0;
 }
 
 export function cleanableDirtyIds(level: number, stock: Stock): number[] {
@@ -370,6 +382,7 @@ export function planStrictHerbloreAction(ctx: {
                 && !exclude?.has(rec.key)
                 && (!ctx.reserveHighHerbsFor34 || pref.method === 'eggs')
                 && (ctx.targetXp - ctx.xp < 15_000 || (pref.method !== 'unicorn' && pref.method !== 'limpwurt'))
+                && (pref.method !== 'scales' || hasScalesKit(ctx.stock))
                 && (!pref.requiresPestle || hasPestle),
             )
             .sort((a, b) =>
@@ -420,6 +433,7 @@ export function planStrictHerbloreAction(ctx: {
                 && (BREW_XP_25X[rec.key] ?? 0) >= 1562
                 && pref.method !== 'unicorn'
                 && pref.method !== 'limpwurt'
+                && (pref.method !== 'scales' || hasScalesKit(ctx.stock))
                 && (!pref.requiresPestle || hasPestle),
             )
             .sort((a, b) =>
@@ -561,7 +575,7 @@ export function faladorChainedSecondary(
     remXp?: number,
 ): { method: SecondarySourceKind; want: number } | null {
     const other: SecondarySourceKind | null = done === 'snape' ? 'scales' : done === 'scales' ? 'snape' : null;
-    if (!other) return null;
+    if (!other || (other === 'scales' && !hasScalesKit(stock))) return null;
     if (remXp !== undefined && readyStockBrewXp(level, stock) >= remXp) return null;
     const hasPestle = (stock[PESTLE_AND_MORTAR] ?? 0) > 0;
     // Recipes that share a secondary (ranarr and avantoe both take snape grass) draw on one pile.
@@ -638,7 +652,7 @@ export function parseHerbloreDruidsOptions(
         siteList = parseDruidSiteList(env.DRUID_SITE);
         forced = parseDruidSiteList(env.DRUID_CONTEST_FORCE);
     } catch {
-        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley, a comma list of them, or auto)');
+        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley|edgeville, a comma list of them, or auto)');
     }
     const siteRaw = siteList?.[0];
     const forceContestSite = forced?.length === 1 ? forced[0] : undefined;
@@ -652,7 +666,7 @@ export function parseHerbloreDruidsOptions(
         || !Number.isSafeInteger(maxDruidTrips) || maxDruidTrips < 1
         || (forced !== undefined && forced.length !== 1)
     ) {
-        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley, a comma list of them, or auto)');
+        throw Error('invalid herblore-druids options (target 4..99, cap >= 200, site yanille|ardougne|taverley|edgeville, a comma list of them, or auto)');
     }
     return {
         targetLevel,
@@ -2615,100 +2629,204 @@ async function gatherEdgevilleUnlock34(
     return { identified, brewed, eggs };
 }
 
+// One chaos druid trip from a bank: the bank turnaround, the walk in, the room loop and the walk back to the bank.
+type DruidRoomTrip = {
+    bank: { x: number; z: number; level: number };
+    label: string;
+    // Yanille: the lockpick of the room door goes with the trip.
+    lockpick: boolean;
+    spot: { x: number; z: number; level: number };
+    roomBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+    walkIn: (moveGround: (x: number, z: number, tol?: number) => Promise<boolean>, stop: () => boolean) => Promise<unknown>;
+    walkOut: (moveGround: (x: number, z: number, tol?: number) => Promise<boolean>) => Promise<unknown>;
+    // A reason to leave the site now (a player who can attack the account); the walk back starts at once.
+    danger?: () => string | null;
+    close?: () => void;
+};
+
+async function runDruidRoomTrip(
+    s: Session,
+    trip: DruidRoomTrip,
+    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
+): Promise<{ kills: number; identified: number; danger: string | null }> {
+    const start = s.tick();
+    const localStop = () => opts.stop() || s.tick() - start >= opts.cap || (s.sdk.getSkillXp('Herblore') ?? 0) >= opts.targetXp;
+    try {
+        const eqWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+        if (!eqWep || !MELEE_WEAPONS.includes(eqWep as any) || SPLASH_OR_NON_WEAPONS.has(eqWep)) {
+            await prepareHerbloreCombatGear(s, trip.bank, localStop);
+        }
+        await openBankAt(s, trip.bank, `${trip.label} trip`, localStop);
+        const hasLockpick = held(s, LOCKPICK_ID) > 0;
+        const lockRow = trip.lockpick ? s.sdk.getState()?.bank.items.find(i => i.id === LOCKPICK_ID && i.count > 0) : undefined;
+        if (trip.lockpick && !hasLockpick && !lockRow) throw Error(`missing lockpick (1523) for ${trip.label} druids`);
+        const needLockpick = trip.lockpick && !hasLockpick;
+        const keepLockpick = trip.lockpick && hasLockpick;
+        const heldFood = FOODS.reduce((n, id) => n + held(s, id), 0);
+        const food = yanilleTripFoodWithdraw(s.sdk.getSkill('Hitpoints')?.level ?? 99, heldFood, s.sdk.getState()?.bank.items ?? []);
+        const depIds = [...new Set(s.sdk.getInventory().filter(i => !(keepLockpick && i.id === LOCKPICK_ID) && !FOODS.includes(i.id)).map(i => i.id))];
+        const turnOk = hasDirectChannel(s)
+            ? await trySingleTickBankTurnaround(s, {
+                  depositIds: depIds,
+                  withdraws: [
+                      ...(needLockpick ? [{ id: LOCKPICK_ID, amount: 1 }] : []),
+                      ...(food ? [{ id: food.row.id, amount: food.amount }] : []),
+                  ],
+                  closeBank: true,
+                  stop: localStop,
+                  timeoutTicks: 8,
+              })
+            : 'fallback';
+        if (turnOk !== 'ok') {
+            await depositPackFastOrBot(s, localStop, new Set([keepLockpick ? LOCKPICK_ID : 995, ...FOODS]));
+            const pulls = [
+                ...(needLockpick && lockRow ? [{ row: lockRow, amount: 1 }] : []),
+                ...(food ? [food] : []),
+            ];
+            if (pulls.length > 0) {
+                if (hasDirectChannel(s)) {
+                    await withdrawItemsBatchFast(s, pulls.map(p => ({ id: p.row.id, amount: p.amount, name: p.row.name })), { stop: localStop, timeoutTicks: 8 });
+                } else {
+                    for (const p of pulls) {
+                        const before = held(s, p.row.id);
+                        await s.bot.withdrawItem(p.row, p.amount);
+                        await waitUntil(s, () => held(s, p.row.id) > before || localStop(), { timeoutTicks: 8 });
+                    }
+                }
+            }
+            await closeBankForWalk(s);
+        }
+
+        const walker = await sessionWalker(s as any);
+        const moveGround = async (x: number, z: number, tol = 2) => {
+            const r = await walkPath(walker, [{ x, z, tol }], { maxTicks: 120 });
+            const p = s.sdk.getState()?.player;
+            return r.ok || (!!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= Math.max(tol, 3));
+        };
+        let danger: string | null = null;
+        const dangerNow = () => {
+            if (danger === null && trip.danger) danger = trip.danger();
+            return danger !== null;
+        };
+        await trip.walkIn(moveGround, localStop);
+        const ignoreSet = new Set(opts.ignoreGuams ? [199, 561] : [561]);
+        const res = await runFastDruidRoomLoop(s, {
+            spot: trip.spot,
+            roomBounds: trip.roomBounds,
+            protectIndex: undefined,
+            lootIds: DRUID_LOOT_IDS,
+            ignoreIds: id => {
+                if (ignoreSet.has(id)) return true;
+                if (id === 563) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[563] ?? 0) + held(s, 563)) >= 24;
+                if (id === 556) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[556] ?? 0) + held(s, 556)) >= 100;
+                if (id === 557) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[557] ?? 0) + held(s, 557)) >= 100;
+                return false;
+            },
+            closeOnlyIds: opts.ignoreGuams ? YANILLE_LOW_HERB_IDS : undefined,
+            targetXp: opts.targetXp,
+            cap: Math.max(200, opts.cap - (s.tick() - start)),
+            dropJunk: true,
+            // The danger check runs in each tick of the loop, the combat ticks included.
+            stop: () => localStop() || dangerNow(),
+            onCycle: async () => {
+                if (opts.earlyLeave?.()) return 'done';
+                const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
+                if (opts.targetXp - curXp >= 45_000) return 'continue';
+                const bank = CACHED_BANK_BY_SESSION.get(s.sdk) ?? {};
+                const combined: Stock = { ...bank };
+                for (const item of s.sdk.getInventory()) {
+                    if (item.count > 0) combined[item.id] = (combined[item.id] ?? 0) + item.count;
+                }
+                return curXp + readyStockBrewXp(levelForXp(curXp), combined) >= opts.targetXp ? 'done' : 'continue';
+            },
+        });
+        if (danger) {
+            const p = s.sdk.getState()?.player;
+            console.log('DRUID_DANGER ' + JSON.stringify({ site: trip.label, reason: danger, tick: s.tick(), x: p?.worldX, z: p?.worldZ }));
+        }
+        await trip.walkOut(moveGround);
+        await openBankAt(s, trip.bank, `${trip.label} bank druid deposit`, () => false);
+        await depositPackFastOrBot(s, () => false);
+        captureOpenBank(s);
+        await s.bot.closeBank();
+        return { ...res, danger };
+    } finally {
+        trip.close?.();
+    }
+}
+
 async function gatherYanilleDruidsFast(
     s: Session,
     opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
 ): Promise<{ kills: number; identified: number }> {
-    const start = s.tick();
-    const localStop = () => opts.stop() || s.tick() - start >= opts.cap || (s.sdk.getSkillXp('Herblore') ?? 0) >= opts.targetXp;
-    const eqWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
-    if (!eqWep || !MELEE_WEAPONS.includes(eqWep as any) || SPLASH_OR_NON_WEAPONS.has(eqWep)) {
-        await prepareHerbloreCombatGear(s, YANILLE_BANK, localStop);
-    }
-    await openBankAt(s, YANILLE_BANK, 'Yanille bank lockpick', localStop);
-    const hasLockpick = held(s, LOCKPICK_ID) > 0;
-    const lockRow = s.sdk.getState()?.bank.items.find(i => i.id === LOCKPICK_ID && i.count > 0);
-    if (!hasLockpick && !lockRow) throw Error('missing lockpick (1523) for Yanille druids');
-    const heldFood = FOODS.reduce((n, id) => n + held(s, id), 0);
-    const food = yanilleTripFoodWithdraw(s.sdk.getSkill('Hitpoints')?.level ?? 99, heldFood, s.sdk.getState()?.bank.items ?? []);
-    const lockDepIds = [...new Set(s.sdk.getInventory().filter(i => (!hasLockpick || i.id !== LOCKPICK_ID) && !FOODS.includes(i.id)).map(i => i.id))];
-    const lockTurnOk = hasDirectChannel(s)
-        ? await trySingleTickBankTurnaround(s, {
-              depositIds: lockDepIds,
-              withdraws: [
-                  ...(hasLockpick ? [] : [{ id: LOCKPICK_ID, amount: 1 }]),
-                  ...(food ? [{ id: food.row.id, amount: food.amount }] : []),
-              ],
-              closeBank: true,
-              stop: localStop,
-              timeoutTicks: 8,
-          })
-        : 'fallback';
-    if (lockTurnOk !== 'ok') {
-        await depositPackFastOrBot(s, localStop, new Set([hasLockpick ? LOCKPICK_ID : 995, ...FOODS]));
-        const pulls = [
-            ...(!hasLockpick && lockRow ? [{ row: lockRow, amount: 1 }] : []),
-            ...(food ? [food] : []),
-        ];
-        if (pulls.length > 0) {
-            if (hasDirectChannel(s)) {
-                await withdrawItemsBatchFast(s, pulls.map(p => ({ id: p.row.id, amount: p.amount, name: p.row.name })), { stop: localStop, timeoutTicks: 8 });
-            } else {
-                for (const p of pulls) {
-                    const before = held(s, p.row.id);
-                    await s.bot.withdrawItem(p.row, p.amount);
-                    await waitUntil(s, () => held(s, p.row.id) > before || localStop(), { timeoutTicks: 8 });
-                }
-            }
-        }
-        await closeBankForWalk(s);
-    }
-
     const travel = createYanilleTravel();
-    const walker = await sessionWalker(s as any);
-    const moveGround = async (x: number, z: number, tol = 2) => {
-        const r = await walkPath(walker, [{ x, z, tol }], { maxTicks: 120 });
-        const p = s.sdk.getState()?.player;
-        return r.ok || (!!p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= Math.max(tol, 3));
-    };
     const spot = { x: 2613, z: 9485, level: 0 };
-    await travel.walk(s as any, 'yanille_druid', spot, moveGround, localStop, 2);
-    const ignoreSet = new Set(opts.ignoreGuams ? [199, 561] : [561]);
-    const res = await runFastDruidRoomLoop(s, {
+    return runDruidRoomTrip(s, {
+        bank: YANILLE_BANK,
+        label: 'Yanille',
+        lockpick: true,
         spot,
-        roomBounds: { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490 },
-        protectIndex: undefined,
-        lootIds: DRUID_LOOT_IDS,
-        ignoreIds: id => {
-            if (ignoreSet.has(id)) return true;
-            if (id === 563) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[563] ?? 0) + held(s, 563)) >= 24;
-            if (id === 556) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[556] ?? 0) + held(s, 556)) >= 100;
-            if (id === 557) return ((CACHED_BANK_BY_SESSION.get(s.sdk)?.[557] ?? 0) + held(s, 557)) >= 100;
-            return false;
+        roomBounds: DRUID_SITE_BOUNDS.yanille,
+        walkIn: (moveGround, stop) => travel.walk(s as any, 'yanille_druid', spot, moveGround, stop, 2),
+        walkOut: moveGround => travel.walk(s as any, 'yanille_druid', YANILLE_BANK, moveGround, () => false, 3),
+    }, opts);
+}
+
+// The 11 chaos druids past the Edgeville dungeon's Wilderness gate (maps/m48_155.jm2), Wilderness level 1 to 3.
+export const EDGEVILLE_DRUID_SPOT = { x: 3110, z: 9936, level: 0 } as const;
+
+/** Wilderness level of a tile, the dungeon under the Wilderness (z 9920 to 10367) included; 0 outside. */
+export function druidWildLevel(x: number, z: number): number {
+    if (x < 2944 || x > 3391) return 0;
+    if (z >= 9920 && z <= 10367) return Math.floor((z - 9920) / 8) + 1;
+    if (z >= 3520 && z <= 3967) return Math.floor((z - 3520) / 8) + 1;
+    return 0;
+}
+
+/**
+ * The first player in view who can attack the account now: both stand in the Wilderness and the combat gap is no more
+ * than the lower Wilderness level (pvp_combat.rs2). `ours` holds lower-case fleet names (fleetNames), which do not count.
+ */
+export function edgevilleDruidThreat(
+    me: { worldX: number; worldZ: number; combatLevel: number } | null | undefined,
+    players: readonly { name: string; x: number; z: number; combatLevel: number }[],
+    ours: ReadonlySet<string>,
+): { name: string; combatLevel: number; x: number; z: number } | null {
+    if (!me) return null;
+    const mine = druidWildLevel(me.worldX, me.worldZ);
+    if (mine <= 0) return null;
+    for (const p of players) {
+        if (ours.has(p.name.toLowerCase())) continue;
+        const theirs = druidWildLevel(p.x, p.z);
+        if (theirs > 0 && Math.abs(me.combatLevel - p.combatLevel) <= Math.min(mine, theirs)) {
+            return { name: p.name, combatLevel: p.combatLevel, x: p.x, z: p.z };
+        }
+    }
+    return null;
+}
+
+async function gatherEdgevilleDruidsTrip(
+    s: Session,
+    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
+): Promise<{ kills: number; identified: number; danger: string | null }> {
+    const travel = createEdgevilleTravel(s as any, true);
+    const ours = fleetNames();
+    return runDruidRoomTrip(s, {
+        bank: EDGEVILLE_BANK,
+        label: 'Edgeville',
+        lockpick: false,
+        spot: EDGEVILLE_DRUID_SPOT,
+        roomBounds: DRUID_SITE_BOUNDS.edgeville,
+        walkIn: (moveGround, stop) => travel.walk(s as any, 'druid', EDGEVILLE_DRUID_SPOT, moveGround, stop, 2),
+        // The route back goes south through the Wilderness gate first: the escape from a player who can attack.
+        walkOut: moveGround => travel.walk(s as any, 'druid', EDGEVILLE_BANK, moveGround, () => false, 3),
+        danger: () => {
+            const st = s.sdk.getState();
+            const t = edgevilleDruidThreat(st?.player, st?.nearbyPlayers ?? [], ours);
+            return t ? `attackable player ${t.name} (combat ${t.combatLevel}) at ${t.x},${t.z}` : null;
         },
-        closeOnlyIds: opts.ignoreGuams ? YANILLE_LOW_HERB_IDS : undefined,
-        targetXp: opts.targetXp,
-        cap: Math.max(200, opts.cap - (s.tick() - start)),
-        dropJunk: true,
-        stop: localStop,
-        onCycle: async () => {
-            if (opts.earlyLeave?.()) return 'done';
-            const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
-            if (opts.targetXp - curXp >= 45_000) return 'continue';
-            const bank = CACHED_BANK_BY_SESSION.get(s.sdk) ?? {};
-            const combined: Stock = { ...bank };
-            for (const item of s.sdk.getInventory()) {
-                if (item.count > 0) combined[item.id] = (combined[item.id] ?? 0) + item.count;
-            }
-            return curXp + readyStockBrewXp(levelForXp(curXp), combined) >= opts.targetXp ? 'done' : 'continue';
-        },
-    });
-    await travel.walk(s as any, 'yanille_druid', YANILLE_BANK, moveGround, () => false, 3);
-    await openBankAt(s, YANILLE_BANK, 'Yanille bank druid deposit', () => false);
-    await depositPackFastOrBot(s, () => false);
-    captureOpenBank(s);
-    await s.bot.closeBank();
-    return res;
+        close: () => travel.close(),
+    }, opts);
 }
 
 export async function runHerbloreDruids(
@@ -2735,7 +2853,7 @@ export async function runHerbloreDruids(
         const agility = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
         const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
         const site = chooseDruidSite({ agility, thieving, hasLockpick: true, preferred: opts.site });
-        return site === 'yanille' ? YANILLE_BANK : site === 'ardougne' ? ARDY_NORTH_BANK : FALADOR_WEST_BANK;
+        return site === 'yanille' ? YANILLE_BANK : site === 'ardougne' ? ARDY_NORTH_BANK : site === 'edgeville' ? EDGEVILLE_BANK : FALADOR_WEST_BANK;
     };
 
     try {
@@ -2815,7 +2933,7 @@ export async function runHerbloreDruids(
         if (siteMemoryFile && Object.keys(siteMemory).length) console.log('DRUID_SITE_MEMORY_LOADED ' + JSON.stringify(siteMemory));
         let lastSite: DruidSite | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
-        // Ardougne's tower door Thieving 46, Taverley none.
+        // Ardougne's tower door Thieving 46, Taverley and Edgeville none.
         const siteEligible = (site: DruidSite) => {
             const agility = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
             const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
@@ -2891,11 +3009,13 @@ export async function runHerbloreDruids(
                 console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: action.site, expected: expectedTicksPerHerb(action.site, siteMemory, trip, siteScope()), tick: s.tick() }));
             }
             lastSite = action.site;
-            const meter = opts.sites ? attachDruidContestMeter(s as any, action.site) : null;
-            const forced = (sum: ReturnType<NonNullable<typeof meter>['summary']>) => opts.forceContestSite === action.site ? forceContested(sum) : sum;
+            // Each trip measures its site: the DRUID_TRIP line, and with a site list the switch decisions.
+            const meter = attachDruidContestMeter(s as any, action.site);
+            const forced = (sum: ReturnType<typeof meter['summary']>) => opts.forceContestSite === action.site ? forceContested(sum) : sum;
             let leaving = false;
+            let danger: string | null = null;
             const earlyLeave = () => {
-                if (!meter) return false;
+                if (!opts.sites) return false;
                 if (leaving) return true;
                 const sum = forced(meter.summary());
                 const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick() });
@@ -2927,6 +3047,16 @@ export async function runHerbloreDruids(
                     earlyLeave,
                 });
                 identified += yRes.identified;
+            } else if (action.site === 'edgeville') {
+                const eRes = await gatherEdgevilleDruidsTrip(s, {
+                    cap: Math.min(SITE_TRIP_TICKS.edgeville, rem),
+                    targetXp,
+                    ignoreGuams: (targetXp - currentXp()) >= 15_000,
+                    stop,
+                    earlyLeave,
+                });
+                identified += eRes.identified;
+                danger = eRes.danger;
             } else {
                 const dRes = await runGenericCombatSession(s as any, {
                     target: 'taverley_druid',
@@ -2941,15 +3071,18 @@ export async function runHerbloreDruids(
                 await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
             }
             } finally {
-                if (meter) {
-                    const sum = forced(meter.stop());
+                const sum = forced(meter.stop());
+                console.log(formatDruidTrip(sum, trip, danger));
+                if (opts.sites) {
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());
+                    // A player who could attack the account ended the trip: the site counts as contested.
+                    if (danger) siteMemory = rememberSiteDanger(siteMemory, action.site, trip, s.tick());
                     if (siteMemoryFile && sum.siteTicks > 0) {
                         const kept = siteMemory[action.site];
                         storeSiteTrip(siteMemoryFile, { site: action.site, ticksPerHerb: kept?.ticksPerHerb ?? sum.ticksPerHerb, contested: !!kept }, { nowMs: Date.now(), tick: s.tick() });
                     }
                     // A trip cut short logged its decision already; a whole trip logs a contested site.
-                    if (!leaving && isSiteContested(sum, TRIP_END_MIN_SITE_TICKS)) {
+                    if (!leaving && (danger || isSiteContested(sum, TRIP_END_MIN_SITE_TICKS))) {
                         const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: action.site }) ?? action.site;
                         console.log(formatSiteSwitch({ reason: 'trip-end', from: action.site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip, siteScope()), tick: s.tick() }));
                     }
