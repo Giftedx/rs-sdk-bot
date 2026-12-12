@@ -6,7 +6,7 @@
 // censuses in a row (exit 0, `DRUID_SITE_FREE {...}`) or N minutes pass (exit 3). A feed failure exits 2.
 import { appendFileSync } from 'node:fs';
 import { RosterFeed, type RosterRow } from '../packages/core/src/roster-feed';
-import { gameDialAddress } from '../packages/core/src/websocket-proxy';
+import { gameDialAddress, installGameWebSocketProxy } from '../packages/core/src/websocket-proxy';
 import {
     censusDruidSites,
     CENSUS_SITES,
@@ -67,6 +67,7 @@ export function readRoster(timeoutMs = 30_000): Promise<RosterRow[]> {
 }
 
 async function main() {
+    installGameWebSocketProxy();
     const args = parseCensusArgs(process.argv.slice(2));
     const history: DruidCensus[] = [];
     const deadline = Date.now() + args.waitMaxMin * 60_000;
