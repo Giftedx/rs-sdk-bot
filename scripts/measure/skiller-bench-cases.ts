@@ -1177,13 +1177,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
     // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts
     // Yanille as crowded (DRUID_CONTEST_FORCE): the Yanille trip ends after the sample with a DRUID_SITE_SWITCH line and
-    // the next trip goes to Taverley.
+    // the next trip goes to Taverley. `-edgeville` trains at the Edgeville dungeon druids past the Wilderness gate from the
+    // Edgeville bank; `-edgeville-switch` counts Edgeville as crowded and moves to Taverley.
     ...([
       ['to-taverley', { x: 2613, z: 9485 }, ['DRUID_SITE=taverley,yanille', 'MAX_DRUID_TRIPS=3', 'CAP=9000'],
         (s: string) => !/DRUID_SITE_SWITCH/.test(s)],
       ['contest-switch', { x: 2612, z: 3093 }, ['DRUID_SITE=yanille,taverley', 'DRUID_CONTEST_FORCE=yanille', 'MAX_DRUID_TRIPS=3', 'CAP=9000'],
         (s: string) => /DRUID_SITE_SWITCH \{"reason":"early","from":"yanille","to":"taverley"/.test(s)
           && /DRUID_SITE_SWITCH \{"reason":"choose","from":"yanille","to":"taverley"/.test(s)],
+      ['edgeville', { x: 3094, z: 3491 }, ['DRUID_SITE=edgeville', 'MAX_DRUID_TRIPS=3', 'CAP=9000'],
+        (s: string) => /DRUID_TRIP \{"site":"edgeville".*"herbs":[1-9]/.test(s) && !/DRUID_DANGER/.test(s)],
+      ['edgeville-switch', { x: 3094, z: 3491 }, ['DRUID_SITE=edgeville,taverley', 'DRUID_CONTEST_FORCE=edgeville', 'MAX_DRUID_TRIPS=3', 'CAP=9000'],
+        (s: string) => /DRUID_SITE_SWITCH \{"reason":"early","from":"edgeville","to":"taverley"/.test(s)
+          && /DRUID_SITE_SWITCH \{"reason":"choose","from":"edgeville","to":"taverley"/.test(s)],
     ] as const).map(([name, position, args, check]): BenchCase => ({
       key: `extra:herb-druids-${name}`, script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['93', 'WIZARDS_VIALS=1', ...args],
