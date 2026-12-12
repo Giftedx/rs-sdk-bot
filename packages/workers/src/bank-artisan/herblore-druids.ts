@@ -53,6 +53,7 @@ import {
     TRIP_END_MIN_SITE_TICKS,
     type SiteMemory,
 } from './druid-site-contest';
+import { liveSiteMemoryFile, loadSiteMemory, storeSiteTrip } from './druid-site-memory-store';
 
 export const VIAL_WATER_ID = 227;
 export const VIAL_EMPTY_ID = 229;
@@ -2808,7 +2809,10 @@ export async function runHerbloreDruids(
             }
         };
 
-        let siteMemory: SiteMemory = {};
+        // A live account starts from the sites it measured in an earlier run (druid-site-memory-store.ts).
+        const siteMemoryFile = opts.sites ? liveSiteMemoryFile(s.lifecycle?.account, s.lifecycle?.server) : undefined;
+        let siteMemory: SiteMemory = siteMemoryFile ? loadSiteMemory(siteMemoryFile, { nowMs: Date.now(), tick: s.tick(), trip: druidTrips }) : {};
+        if (siteMemoryFile && Object.keys(siteMemory).length) console.log('DRUID_SITE_MEMORY_LOADED ' + JSON.stringify(siteMemory));
         let lastSite: DruidSite | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
         // Ardougne's tower door Thieving 46, Taverley none.
@@ -2940,6 +2944,10 @@ export async function runHerbloreDruids(
                 if (meter) {
                     const sum = forced(meter.stop());
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());
+                    if (siteMemoryFile && sum.siteTicks > 0) {
+                        const kept = siteMemory[action.site];
+                        storeSiteTrip(siteMemoryFile, { site: action.site, ticksPerHerb: kept?.ticksPerHerb ?? sum.ticksPerHerb, contested: !!kept }, { nowMs: Date.now(), tick: s.tick() });
+                    }
                     // A trip cut short logged its decision already; a whole trip logs a contested site.
                     if (!leaving && isSiteContested(sum, TRIP_END_MIN_SITE_TICKS)) {
                         const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: action.site }) ?? action.site;
