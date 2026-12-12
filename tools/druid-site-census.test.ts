@@ -3,7 +3,7 @@ import { parseCensusArgs } from './druid-site-census';
 
 test('census arguments: defaults and overrides', () => {
     const d = parseCensusArgs([]);
-    expect(d.sites).toEqual(['yanille', 'taverley', 'ardougne']);
+    expect(d.sites).toEqual(['yanille', 'taverley', 'edgeville', 'ardougne']);
     expect([d.maxOthers, d.consecutive, d.intervalS, d.waitMaxMin, d.out]).toEqual([1, 2, 120, 0, undefined]);
     const o = parseCensusArgs(['--sites=all', '--exclude=IronHaggis, Balls', '--max-others=0', '--wait-max-min=90', '--out=x.ndjson']);
     expect(o.sites).toContain('edgeville');
