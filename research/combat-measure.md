@@ -1449,6 +1449,21 @@ shut and tries again, and each route walk retries once (`survivability.ts`).
 **Gap:** the combat admission guard can still refuse the site when 3 or more monsters attack (`crowd: 3 attackers is
 more than 2`, run 47446061229 seed 8).
 
+**Claim:** on the live world, other accounts hold every chaos druid spawn group, and the same accounts hold the same
+group for at least 7 hours. An account that waits offline for a free site loses no board tick, and the world feed
+shows each group's players without a login.
+**Conditions:** `bun tools/druid-site-census.ts` reads the public `/worldfeed` roster and counts the players at each
+spawn group (`DRUID_CENSUS_SITES` in `packages/workers/src/bank-artisan/druid-site-census.ts`); a site is free with at
+most 1 other player in 2 censuses in a row (`FREE_MAX_OTHERS`, `FREE_CONSECUTIVE_SAMPLES`). With `--wait-max-min` it
+exits 0 when a site is free, so a run logs in only then.
+**Evidence:** IronHaggis tick records (`.practice/ticks/herb-druids/`, started 22:20Z, 23:15Z and 05:00Z) and the
+census at 05:21Z and 05:24Z show Bennettsw12/14/15/16/32, Steve051 and Yew063 in the Yanille room each time (5.3-7.3
+other players a tick), Steve037, Steve040, U238 and Bennettsw13 at Ardougne (3.4-3.7), the Hylic group at Taverley
+(11.7-14.3). The census also shows 11 players at the 4 druids and 9 warriors past the Yanille agility obstacles and 4-5
+(Steve004, Steve045, Steve203, Nickrampart, Nickvigor) at the Edgeville druids. Live trips at those crowds gave 80-382
+ticks a herb at Yanille, 111-250 at Ardougne and 169-501 at Taverley, against 39, 70 (estimate) and 58 empty.
+**Gap:** a census over a whole day; the hours of the day at which a group is free are not known.
+
 **Claim:** the one lockpick for the Yanille door costs 699-972 ticks from the Edgeville bank and back.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:lockpick-trip` (`scripts/measure/lockpick-trip.ts`, maxed melee
 in rune, Thieving 99, 3 sharks). The trip walks north to the two Wilderness rogues at 3076,3916 and 3079,3909 (npc 187;
