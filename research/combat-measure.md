@@ -1449,6 +1449,15 @@ shut and tries again, and each route walk retries once (`survivability.ts`).
 **Gap:** the combat admission guard can still refuse the site when 3 or more monsters attack (`crowd: 3 attackers is
 more than 2`, run 47446061229 seed 8).
 
+**Claim:** the herb worker's Edgeville druid trip (`DRUID_SITE=edgeville`, `runDruidRoomTrip` in `herblore-druids.ts`)
+gives a herb every 36.4-51.8 trip ticks with no other player, bank trips included.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:herb-druids-edgeville` (Herblore 92 to 93, maxed melee, from the
+Edgeville bank, two whole trips a seed).
+**Evidence:** run 48937140341, `DRUID_TRIP` lines: seed 7 1,338 ticks for 25 herbs and 528 for 11 (51.8); seed 8 1,207
+for 33 and 432 for 12 (36.4); seed 9 1,274 for 34 and 1,032 for 17 (45.3). No `DRUID_DANGER` line: no other player.
+**Gap:** the Wilderness escape (a player who can attack the account ends the trip) has unit proof only; no bench case
+puts a hostile player at the site.
+
 **Claim:** on the live world, other accounts hold every chaos druid spawn group, and the same accounts hold the same
 group for at least 7 hours. An account that waits offline for a free site loses no board tick, and the world feed
 shows each group's players without a login.

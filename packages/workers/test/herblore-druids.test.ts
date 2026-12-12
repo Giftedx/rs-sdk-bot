@@ -220,8 +220,11 @@ describe('herblore-druids planner & site selection', () => {
 
 describe('faladorChainedSecondary', () => {
     test('after snape, takes scales when kwuarm + lantadyme lack at least 6 dust (raw scales count with a pestle)', () => {
-        const stock = { 263: 10, 2481: 4, 241: 3, [BLUE_DRAGON_SCALE_ID]: 2, [PESTLE_AND_MORTAR]: 1 };
+        const stock = { 263: 10, 2481: 4, 241: 3, [BLUE_DRAGON_SCALE_ID]: 2, [PESTLE_AND_MORTAR]: 1, 1540: 1, 1590: 1 };
         expect(faladorChainedSecondary('snape', 94, stock)).toEqual({ method: 'scales', want: 9 });
+        // The scale gather needs the anti-dragon shield and the dusty key.
+        expect(faladorChainedSecondary('snape', 94, { ...stock, 1540: 0 })).toBeNull();
+        expect(faladorChainedSecondary('snape', 94, { ...stock, 1590: 0 })).toBeNull();
         expect(faladorChainedSecondary('snape', 94, { ...stock, [PESTLE_AND_MORTAR]: 0 })).toBeNull();
         expect(faladorChainedSecondary('snape', 59, stock)).toBeNull();
     });
@@ -245,6 +248,8 @@ describe('faladorChainedSecondary', () => {
             [SNAPE_GRASS_ID]: 4,
             [VIAL_WATER_ID]: 8,
             [PESTLE_AND_MORTAR]: 1,
+            1540: 1,
+            1590: 1,
         };
         // 4 avantoe + snape = 11,250 XP > 8,346 remaining XP -> no chained scales trip needed.
         expect(readyStockBrewXp(98, finishingStock)).toBe(11_250);

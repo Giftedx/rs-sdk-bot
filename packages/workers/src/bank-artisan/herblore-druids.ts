@@ -291,6 +291,14 @@ export function chooseDruidSite(o: {
     return 'taverley';
 }
 
+/**
+ * True when the stock holds the kit of the blue dragon scale gather (taverley_scales in melee-gather.ts): an
+ * anti-dragon shield (1540) and the dusty key (1590). Without it the gather fails before the walk.
+ */
+export function hasScalesKit(stock: Stock): boolean {
+    return (stock[1540] ?? 0) > 0 && (stock[1590] ?? 0) > 0;
+}
+
 export function cleanableDirtyIds(level: number, stock: Stock): number[] {
     return HERB_CLEAN_SPECS
         .filter(h => h.level <= level && (stock[h.dirty] ?? 0) > 0)
@@ -374,6 +382,7 @@ export function planStrictHerbloreAction(ctx: {
                 && !exclude?.has(rec.key)
                 && (!ctx.reserveHighHerbsFor34 || pref.method === 'eggs')
                 && (ctx.targetXp - ctx.xp < 15_000 || (pref.method !== 'unicorn' && pref.method !== 'limpwurt'))
+                && (pref.method !== 'scales' || hasScalesKit(ctx.stock))
                 && (!pref.requiresPestle || hasPestle),
             )
             .sort((a, b) =>
@@ -424,6 +433,7 @@ export function planStrictHerbloreAction(ctx: {
                 && (BREW_XP_25X[rec.key] ?? 0) >= 1562
                 && pref.method !== 'unicorn'
                 && pref.method !== 'limpwurt'
+                && (pref.method !== 'scales' || hasScalesKit(ctx.stock))
                 && (!pref.requiresPestle || hasPestle),
             )
             .sort((a, b) =>
@@ -565,7 +575,7 @@ export function faladorChainedSecondary(
     remXp?: number,
 ): { method: SecondarySourceKind; want: number } | null {
     const other: SecondarySourceKind | null = done === 'snape' ? 'scales' : done === 'scales' ? 'snape' : null;
-    if (!other) return null;
+    if (!other || (other === 'scales' && !hasScalesKit(stock))) return null;
     if (remXp !== undefined && readyStockBrewXp(level, stock) >= remXp) return null;
     const hasPestle = (stock[PESTLE_AND_MORTAR] ?? 0) > 0;
     // Recipes that share a secondary (ranarr and avantoe both take snape grass) draw on one pile.

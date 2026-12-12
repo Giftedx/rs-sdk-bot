@@ -6,17 +6,17 @@ import { HERB_CLEAN_SPECS } from './herblore-recipes';
 // next site of its list when the measured rate is worse than the next site's rate (chooseContestAwareSite).
 
 export type ContestSite = 'yanille' | 'ardougne' | 'taverley' | 'edgeville';
-export const CONTEST_SITES: readonly ContestSite[] = ['yanille', 'taverley', 'edgeville', 'ardougne'];
+export const CONTEST_SITES: readonly ContestSite[] = ['yanille', 'edgeville', 'taverley', 'ardougne'];
 
 // Trip ticks a herb at an empty site, bank trips included, at maxed melee. Yanille and Taverley: hosted lockstep
-// 2,000-tick runs, seeds 7, 8, 9 (research/combat-measure.md, Herb sources): 38.1-39.5 and 57.5-59.1. Edgeville: the
-// same 2,000-tick runs alone (hosted runs 47431898586 and 47446571875), 49 to 73 kills at 0.445 herbs a kill, 62 to 92
-// ticks a herb, mean 70. Ardougne is an estimate, not a measurement: 4 chaos druids against Yanille's 7 at the Yanille
+// 2,000-tick runs, seeds 7, 8, 9 (research/combat-measure.md, Herb sources): 38.1-39.5 and 57.5-59.1. Edgeville: two
+// whole trips of this worker from the Edgeville bank, hosted lockstep seeds 7, 8, 9 (extra:herb-druids-edgeville, run
+// 48937140341): 51.8, 36.4 and 45.3. Ardougne is an estimate, not a measurement: 4 chaos druids against Yanille's 7 at the Yanille
 // rate.
 export const UNCONTESTED_TICKS_PER_HERB: Readonly<Record<ContestSite, number>> = {
     yanille: 39,
     taverley: 58,
-    edgeville: 70,
+    edgeville: 45,
     ardougne: 70,
 };
 
