@@ -289,7 +289,10 @@ export async function ferryWalk(
         const at = s.sdk.getState()?.player;
         if (!at) return Promise.resolve({ ok: false, reason: 'precondition', detail: 'ferry departure state unavailable', ticks: 0 });
         return walkRoute(s, [stagedBoat(boat, { x: at.worldX, z: at.worldZ, level: at.level }, boat.to, accountOf(s))], { maxRetriesPerLeg: 1, legTimeoutTicks: 150, ...(signal ? { signal } : {}) });
-    }, () => accountOf(s).coins ?? 0, need => bankFare(s, need, walk), sessionFerryProbeMs(s));
+    }, () => accountOf(s).coins ?? 0, need => bankFare(s, need, walk), sessionFerryProbeMs(s), () => {
+        const at = s.sdk.getState()?.player;
+        return at ? { x: at.worldX, z: at.worldZ, level: at.level } : null;
+    });
 }
 
 export function awayFrom(p: { worldX: number; worldZ: number; level?: number } | null | undefined, to: Tile, tiles: number): boolean {
@@ -359,6 +362,8 @@ export async function walkWithFerryFallback(
     coins: () => number,
     stageFare?: (need: number) => Promise<Outcome>,
     probeMs = FERRY_PROBE_MS,
+    // The account's tile now; read again after stageFare walks to a bank.
+    here?: () => Tile | null | undefined,
 ): Promise<Outcome> {
     let ticks = 0;
     if (inZanaris(from) && !inZanaris(to) && !(to.x === ZANARIS_SHED.x && to.z === ZANARIS_SHED.z)) {
@@ -404,6 +409,9 @@ export async function walkWithFerryFallback(
             ticks += land.ticks;
             return land.ok ? { ...land, ticks } : { ...staged, ticks };
         }
+        // The fare bank (bankFare) moves the account: from Al Kharid to Draynor bank. The legs before the boats start
+        // where it stands now, not at the walk's start (a start east of 3200 walks Lumbridge then Draynor).
+        from = here?.() ?? from;
     }
     // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries as a search that
     // found no route does: the budget is short because the ferries are the known way (FERRY_PROBE_MS, ferryProbeMs).
