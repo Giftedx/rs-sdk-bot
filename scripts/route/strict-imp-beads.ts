@@ -40,6 +40,13 @@ const SEE = 20;
 // stamps its level-up here and not at a later fight.
 const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
 
+// The optimized row continues to the Wizards' Tower on the same session. Spend
+// the combat logout window walking north to the two boats (30 coins each).
+export function impExit(camp: { x: number; z: number }, target: number, coins: number) {
+    if (target !== 99 || camp.x !== 2625 || camp.z !== 3217) return;
+    return coins >= 60 ? { x: 2679, z: 3275, level: 0 } : { x: 2655, z: 3283, level: 0 };
+}
+
 export function nextBead(s: Session, needed: readonly number[], skipped: ReadonlyMap<string, number>) {
     if (!needed.length) return;
     const st = s.sdk.getState();
@@ -200,6 +207,11 @@ if (import.meta.main) {
         const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');
         // A cap that ends the kills short of STRICT_IMP_ATTACK fails the step, so the runner stops before the hand-in.
         const ok = have.every(n => n >= 1) && !attackLeft();
+        const exit = campAt && impExit(campAt, ATTACK_TARGET, held(995));
+        if (ok && exit && t0 + cap - s.tick() >= 100) {
+            const leg = await goTo(s, world, exit, accountOf(s), { legTimeoutTicks: 100 });
+            if (!leg.ok) console.log(`STRICT_IMP_EXIT ${leg.detail ?? leg.reason}`);
+        }
         await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}`);
     } catch (e) { await finish([s], false, `strict-imp-beads ${String(e)}`); }
 }
