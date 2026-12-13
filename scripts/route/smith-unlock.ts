@@ -1,7 +1,7 @@
 // Smithing 15 and two iron bars for The Knight's Sword (planner row smith-15-unlock). No shop sells an iron bar
 // (quest_squire.rs2 asks two), and an iron bar needs Smithing 15 (smelting.struct smelting_iron_bar). The account mines
-// copper and tin at Rimmington, smelts bronze bars at the Falador furnace to Smithing 15 (155 XP a bar: productexp 62
-// at 25x), then mines iron ore and smelts it until two iron bars hold (an iron smelt fails half the time, smelting.rs2
+// copper, tin and iron together, smelts bronze bars at the Falador furnace to Smithing 15 (155 XP a bar: productexp 62
+// at 25x), then smelts the iron and mines more only if short of two bars (an iron smelt fails half the time, smelting.rs2
 // randominc(1)). Everything goes into the Falador west bank at the end for the quest sweep.
 // Usage: bun scripts/route/smith-unlock.ts <account>
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
@@ -30,6 +30,14 @@ export const IRON_BARS = 2;
 export const bronzeBarsFor = (xp: number, level = 15) => Math.max(0, Math.ceil((xpForLevel(level) - xp) / BRONZE_BAR_XP));
 // Iron ores for the bars still needed: two a bar (half the smelts fail) and two more, within the free pack slots.
 export const ironOresFor = (barsNeeded: number, freeSlots: number) => Math.max(0, Math.min(freeSlots, barsNeeded * 2 + 2));
+
+// The three rocks share a mine. Reserve both inputs for each bronze bar before using spare slots for iron.
+export function unlockOres(bronze: number, slots: number, mining: number): Gather[] {
+    const iron = mining >= 15 ? ironOresFor(IRON_BARS, slots - 2 * bronze) : 0;
+    const ores: Gather[] = [{ id: COPPER_ORE, count: bronze, how: 'mine' }, { id: TIN_ORE, count: bronze, how: 'mine' }];
+    if (iron) ores.push({ id: IRON_ORE, count: iron, how: 'mine' });
+    return ores;
+}
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const freeSlots = (s: Session) => 28 - s.sdk.getInventory().length;
@@ -146,14 +154,16 @@ export async function smithUnlock(s: Session) {
     const bronze = bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0);
     let bronzeMade = 0;
     if (bronze > 0) {
-        await mine(s, [{ id: COPPER_ORE, count: bronze, how: 'mine' }, { id: TIN_ORE, count: bronze, how: 'mine' }]);
+        await mine(s, unlockOres(bronze, freeSlots(s), s.sdk.getSkill('Mining')?.level ?? 1));
         await walk(s, FALADOR_FURNACE_STAND, 'Falador furnace');
         bronzeMade = await smelt(s, 'bronze', COPPER_ORE, bronze, BRONZE_BAR);
     }
     const smithing = s.sdk.getSkill('Smithing')?.baseLevel ?? 0;
     if (smithing < 15) throw Error(`Smithing ${smithing} after ${bronzeMade} bronze bars`);
 
-    let ores = 0, iron = held(s, IRON_BAR);
+    let ores = held(s, IRON_ORE);
+    if (ores > 0) await smelt(s, 'iron', IRON_ORE, IRON_BARS, IRON_BAR);
+    let iron = held(s, IRON_BAR);
     for (let round = 0; round < 4 && iron < IRON_BARS; round++) {
         const want = ironOresFor(IRON_BARS - iron, freeSlots(s)) - held(s, IRON_ORE);
         if (want > 0) await mine(s, [{ id: IRON_ORE, count: want, how: 'mine' }]);

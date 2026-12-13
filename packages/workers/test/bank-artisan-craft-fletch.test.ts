@@ -9,8 +9,16 @@ import {
     runEntranaGlass,
     runInventoryBank,
     runSpinBowstrings,
+    shaftLogsNeeded,
     willowLogsForBankStrings,
 } from '../src/bank-artisan';
+
+test('six cut logs reach Fletching 10 before the Lumbridge trees respawn', () => {
+    expect(shaftLogsNeeded(0, 980)).toBe(6);
+    expect(shaftLogsNeeded(938, 980)).toBe(1);
+    expect(shaftLogsNeeded(1125, 980)).toBe(0);
+    expect(shaftLogsNeeded(375, 980, 125)).toBe(5);
+});
 
 test('willowLogsForBankStrings credits banked bow strings and existing unstrung bows exactly', () => {
     const target99 = 13_034_431;
