@@ -308,6 +308,7 @@ describe('the row runner rules', () => {
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
+        expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3185, 3436] });
         const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
@@ -351,19 +352,28 @@ describe('the row runner rules', () => {
             const start = schedule.order.find(s => s.id === id)!.start;
             return schedule.boards.filter(b => b.finish === null || b.finish > start).length;
         };
-        const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')!.train!.xpPerTick.realistic;
         const min = legendsPrayerPickMinShortXp();
-        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish')), 6);
+        const budget = LEGENDS_PICK_XP * open('herb-druids') / open('pray-finish');
+        expect(min).toBeCloseTo(Math.min(budget * GIANT_PRAYER_XP_PER_TICK / 10.5, budget * 9.2 * 16035 / 359430), 6);
+        expect(legendsPrayerPickMinShortXp(LEGENDS_PICK_XP, 53)).toBeCloseTo(
+            Math.min((budget / 10.5 - 116) * 4.3, (budget * 16035 / 359430 - 116) * 9.2), 6);
         const at = (prayer: number, dragon: number, big: number) => parseStatusView({
             name: 'Iron', skills: [{ name: 'Prayer', xp: prayer }],
             bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: big }],
         }, 'Iron');
         // The live IronHaggis entry: Prayer 341,262 XP with 16 dragon and 37 big bones; Watch Tower keeps one dragon bone,
         // so 42,571 XP is left for the giants. With Watch Tower complete all 16 are buried.
-        expect(legendsFourthPick(at(341_262, 16, 37))).toEqual({ pick: 'Prayer', shortXp: 42_571 });
+        const mixedRates = budget * GIANT_PRAYER_XP_PER_TICK / 15.29;
+        expect(legendsFourthPick(at(341_262, 16, 37), mixedRates)).toEqual({ pick: 'Prayer', shortXp: 42_571 });
+        expect(legendsFourthPick(at(341_262, 16, 37))).toEqual({ pick: 'Herblore', shortXp: 42_571 });
         expect(legendsFourthPick({ ...at(341_262, 16, 37)!, completeQuests: new Set(['watch tower']) }).shortXp).toBe(40_771);
-        expect(stepDecision(herb!, at(341_262, 16, 37)).run).toBe(false);
-        expect(stepDecision(pray!, at(341_262, 16, 37)).run).toBe(true);
+        expect(stepDecision(herb!, at(341_262, 16, 37)).run).toBe(true);
+        expect(stepDecision(pray!, at(341_262, 16, 37)).run).toBe(false);
+        expect(stepDecision(herb!, at(341_262, 10, 37)).run).toBe(false);
+        expect(stepDecision(pray!, at(341_262, 10, 37)).run).toBe(true);
+        const closeHerb = { ...at(341_262, 16, 37)!, skills: { Prayer: 341_262, Herblore: XP_99 - 5_000 } };
+        expect(legendsFourthPick(closeHerb).pick).toBe('Prayer');
+        expect(legendsFourthPick({ ...closeHerb, skills: { Prayer: XP_99, Herblore: XP_99 - 1 } }).pick).toBe('Herblore');
         // The strict route chain banks the ranged-dragons bones: 47 dragon bones cover the rest.
         expect(legendsFourthPick(at(341_262, 47, 0)).pick).toBe('Herblore');
         expect(stepDecision(herb!, at(341_262, 47, 0)).run).toBe(true);
@@ -703,22 +713,24 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(GARLIC_STEP.text);
 });
 
-test('the thieve-knights row banks the 2 Digsite ropes from Aemad; the step skips at 2 ropes owned', async () => {
-    const { DIG_ROPE_STEP, DIG_ROPES, ROPE } = await import('./plan-stages');
+test('the knight stop covers both Digsite ropes and the Shilo rope', async () => {
+    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE } = await import('./plan-stages');
     const order = rows();
     expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
     const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
     expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
     expect(DIG_ROPE_STEP.quest).toBeUndefined();
-    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${DIG_ROPES}`);
+    expect(QUEST_ROPES).toBe(DIG_ROPES + 1);
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES}`);
     expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
     const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
     expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);
     const ropes = (n: number) => parseStatusView({ name: 'Iron', bank: n ? [{ id: ROPE, name: 'Rope', count: n }] : [] }, 'Iron');
     expect(stepDecision(DIG_ROPE_STEP, ropes(0)).run).toBe(true);
     expect(stepDecision(DIG_ROPE_STEP, ropes(1)).run).toBe(true);
-    expect(stepDecision(DIG_ROPE_STEP, ropes(2))).toEqual({ run: false, why: `items ${ROPE} owned 2 >= 2` });
-    expect(stepDecision(DIG_ROPE_STEP, parseStatusView({ name: 'Iron', inventory: [{ id: ROPE, name: 'Rope', count: 1 }], bank: [{ id: ROPE, name: 'Rope', count: 1 }] }, 'Iron')).run).toBe(false);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(2)).run).toBe(true);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(3))).toEqual({ run: false, why: `items ${ROPE} owned 3 >= 3` });
+    expect(stepDecision(DIG_ROPE_STEP, parseStatusView({ name: 'Iron', inventory: [{ id: ROPE, name: 'Rope', count: 1 }], bank: [{ id: ROPE, name: 'Rope', count: 2 }] }, 'Iron')).run).toBe(false);
     expect(stepDecision(DIG_ROPE_STEP, view()).run).toBe(true);
     // A step with no count keeps the any-owned skip.
     expect(stepDecision(GARLIC_STEP, parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron')).run).toBe(false);

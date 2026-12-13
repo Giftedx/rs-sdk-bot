@@ -1610,12 +1610,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /ok=1 failed=0/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Hitpoints: 99 }, bank: [{ id: 995, count: 3000 }] },
     },
-    // The thieve-knights row's Digsite ropes (plan-stages.ts DIG_ROPE_STEP) from Aemad's shop (adventurershop, 20 ropes),
+    // The thieve-knights row's Digsite and Shilo ropes (plan-stages.ts DIG_ROPE_STEP) from Aemad's shop (adventurershop, 20 ropes),
     // from the knights' spot with the row's coins banked.
     {
       key: 'extra:dig-ropes-from-knights', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
-      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=2 STOP_AT_TARGET=1 MAX_ITEMS=2 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
-      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=2 bankedTotal=2 /.test(s) && /ok=1 failed=0/.test(s),
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=3 STOP_AT_TARGET=1 MAX_ITEMS=3 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=3 bankedTotal=3 /.test(s) && /ok=1 failed=0/.test(s),
       presetConfig: { position: { x: 2653, z: 3302, level: 0 }, skills: { Attack: 99, Strength: 83, Thieving: 99, Hitpoints: 40 }, bank: [{ id: 995, count: 25000 }] },
     },
     // A mithril scimitar from Zeke (Al Kharid scimitarshop) from the Al Kharid bank: the Tourist Trap row's weapon for

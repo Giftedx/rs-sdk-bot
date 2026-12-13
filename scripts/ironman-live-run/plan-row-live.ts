@@ -148,13 +148,18 @@ export function prayerBonesShort(view: AccountView): number {
  * after three Prayer picks and burying the owned dragon and big bones is above the threshold. pray-finish keeps one
  * dragon bone for Watch Tower until that quest is complete. Herblore with no bank observed, as the planner prices the row.
  */
-export function legendsFourthPick(view: AccountView | null, minShortXp = legendsPrayerPickMinShortXp()): { pick: 'Prayer' | 'Herblore'; shortXp: number } {
+export function legendsFourthPick(view: AccountView | null, minShortXp?: number): { pick: 'Prayer' | 'Herblore'; shortXp: number } {
     if (!view?.ownedCounts) return { pick: 'Herblore', shortXp: 0 };
     const kept = view.completeQuests.has('watch tower') ? 0 : 1;
     const dragon = Math.max(0, (view.ownedCounts.get(DRAGON_BONES) ?? 0) - kept);
-    const bones = dragon * DRAGON_BONE_XP + (view.ownedCounts.get(BIG_BONES) ?? 0) * BIG_BONE_XP;
-    const shortXp = Math.max(0, XP_99 - (view.skills.Prayer ?? 0) - 3 * LEGENDS_PICK_XP - bones);
-    return { pick: Math.min(shortXp, LEGENDS_PICK_XP) > minShortXp ? 'Prayer' : 'Herblore', shortXp };
+    const remaining = Math.max(0, XP_99 - (view.skills.Prayer ?? 0) - 3 * LEGENDS_PICK_XP);
+    const dragons = Math.min(dragon, Math.ceil(remaining / DRAGON_BONE_XP));
+    const afterDragon = Math.max(0, remaining - dragons * DRAGON_BONE_XP);
+    const big = Math.min(view.ownedCounts.get(BIG_BONES) ?? 0, Math.ceil(afterDragon / BIG_BONE_XP));
+    const shortXp = Math.max(0, afterDragon - big * BIG_BONE_XP);
+    const herbXp = Math.max(0, Math.min(LEGENDS_PICK_XP, XP_99 - (view.skills.Herblore ?? 0)));
+    const limit = minShortXp ?? legendsPrayerPickMinShortXp(herbXp, dragons + big);
+    return { pick: remaining > 0 && Math.min(shortXp, LEGENDS_PICK_XP) > limit ? 'Prayer' : 'Herblore', shortXp };
 }
 
 /** Closing the bank clears the session window. Keep the inspected stock from
@@ -1186,14 +1191,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (!session) return null;
         const bank = session.bankObservation?.();
         return parseStatusView({
-            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
+            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer', 'Herblore'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
             quests: questFlags((session as { client?: unknown }).client),
-            inventory: session.sdk.getInventory(), bank: bank?.items,
+            inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
         }, ctx.account);
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = view();
-    const { fundingBank, prayerBank } = info.spec;
+    const { fundingBank, prayerBank, stockBank } = info.spec;
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood) {
@@ -1209,7 +1214,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         curView = sessionView() ?? curView;
     }
-    const checkBank = prayerBank ?? fundingBank;
+    const checkBank = prayerBank ?? stockBank ?? fundingBank;
     const needBank = prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
@@ -1244,7 +1249,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = prayerBank ? observedView() : view();
+            const stepView = prayerBank || stockBank ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)

@@ -4,6 +4,13 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('a missing Shilo rope uses Ned if shops cannot supply it, avoiding the Fishing Platform', async () => {
+    const { questGatherPlan } = await sweep();
+    const p = questGatherPlan('zombiequeen', [{ id: 954, count: 1 }], { x: 2655, z: 3283, level: 0 }, () => Infinity);
+    expect(p.gathers).toEqual([{ id: 954, how: 'npc', count: 1 }]);
+    expect(p.coins).toBe(15);
+});
+
 test('Merlin uses only the local baker with spare coins and a bread spawn fallback', async () => {
     const { merlinBaker } = await sweep();
     const at = { x: 2615, z: 3332, level: 0 };

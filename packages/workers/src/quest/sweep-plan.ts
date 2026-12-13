@@ -1735,7 +1735,13 @@ export function questGatherPlan(
     const plan = gatherPlan(
         missing,
         at,
-        (id, tile) => ((quest === 'hunt' && id === 1005) || (!kitSpawns && WORN_KIT[quest]?.some((i) => i.required && i.id === id)) ? [] : spawnsByDistance(id, tile)),
+        (id, tile) => {
+            // The Fishing Platform rope has no walking exit to the bone
+            // sources or Shilo. A missing banked rope can come from Ned.
+            if ((quest === 'hunt' && id === 1005) || (quest === 'zombiequeen' && id === 954)) return [];
+            if (!kitSpawns && WORN_KIT[quest]?.some(i => i.required && i.id === id)) return [];
+            return spawnsByDistance(id, tile);
+        },
         seller,
         ...rest,
     );

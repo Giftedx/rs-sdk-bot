@@ -64,6 +64,8 @@ export type RowSpec =
         needsAlt?: boolean;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number];
+        /** Inspect the supplies of an earlier stage when the status has no bank. */
+        stockBank?: readonly [number, number];
         /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
         prayerBank?: readonly [number, number];
         items?: string[];
@@ -181,11 +183,11 @@ export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spa
 // sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
 // (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
-// coins, banks the 2 ropes (extra:dig-ropes-from-knights, 114 to 116 ticks).
-export const ROPE = 954, DIG_ROPES = 2;
+// coins, banks both ropes and one for the Shilo Village waterfall.
+export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1;
 export const DIG_ROPE_STEP: RowStep = {
-    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${DIG_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${DIG_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
-    skipIfOwnedIds: [ROPE], skipIfOwnedMin: DIG_ROPES,
+    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
+    skipIfOwnedIds: [ROPE], skipIfOwnedMin: QUEST_ROPES,
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
@@ -508,6 +510,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'ranged-dragons': {
+        // Ikov ends beside Varrock West. Observe its banked magic log before
+        // deciding whether the Seers trip is still necessary.
+        stockBank: [3185, 3436],
         steps: [
             MAGIC_LOG_STEP,
             { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },
@@ -726,18 +731,19 @@ export const LEGENDS_PICK_XP = 191_250;
  */
 export const GIANT_PRAYER_XP_PER_TICK = 4.3;
 
-/**
- * The Prayer XP short of 99, after three Legends Prayer picks and the owned bones, above which the fourth pick is
- * Prayer. Prayer XP short at the giants costs (XP / GIANT_PRAYER_XP_PER_TICK) ticks at the open boards of pray-finish;
- * the pick's Herblore XP costs (LEGENDS_PICK_XP / herb-druids rate) ticks at the open boards of herb-druids (the
- * planner schedule of planOrder()).
- */
-export function legendsPrayerPickMinShortXp(): number {
+// Take Herblore only if it saves board ticks in both environments. The live
+// Edgeville rate is from research/ironman-run-lessons.md. For practice pair
+// the slowest giants (48753437453) with the fastest druids (49125270789,
+// seed 9, 359430 XP in 16035 ticks). The live burial steps cost about
+// 109 ticks for 53 bones. Charge two per bone plus a bank allowance.
+export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0): number {
     const order = planSchedule().order;
     const open = (id: string) => order.find(s => s.id === id)?.downstreamBoards ?? 0;
-    const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')?.train?.xpPerTick.realistic ?? 0;
-    if (open('pray-finish') <= 0 || open('herb-druids') <= 0 || herbRate <= 0) throw new Error('the plan has no pray-finish or herb-druids row');
-    return (LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish'));
+    const prayerBoards = open('pray-finish'), herbBoards = open('herb-druids');
+    if (!prayerBoards || !herbBoards) throw new Error('the plan has no pray-finish or herb-druids row');
+    const buryTicks = bones > 0 ? 10 + 2 * bones : 0;
+    const limit = (giants: number, druids: number) => (herbXp * herbBoards / (druids * prayerBoards) - buryTicks) * giants;
+    return Math.min(limit(GIANT_PRAYER_XP_PER_TICK, 10.5), limit(9.2, 359430 / 16035));
 }
 
 const RUN = 'scripts/ironman-live-run';
