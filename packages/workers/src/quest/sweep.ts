@@ -1280,7 +1280,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
-            base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
+            base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);

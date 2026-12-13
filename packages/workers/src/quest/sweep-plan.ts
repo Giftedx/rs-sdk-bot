@@ -1686,8 +1686,10 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
     withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
-export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number): Map<number, number> =>
-    withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+// Lost City drops only the bronze axe after Shamus. A substitute stays in
+// the pack and the monk refuses passage. Source a bronze axe when short.
+export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
+    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run

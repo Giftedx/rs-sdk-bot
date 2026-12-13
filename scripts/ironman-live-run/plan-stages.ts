@@ -512,9 +512,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'ranged-dragons': {
-        // Ikov ends beside Varrock West. Observe its banked magic log before
-        // deciding whether the Seers trip is still necessary.
-        stockBank: [3185, 3436],
+        // The willow order ends at Draynor bank. Check the Ikov log there
+        // before deciding whether another Seers trip is necessary.
+        stockBank: [3092, 3243],
         steps: [
             MAGIC_LOG_STEP,
             { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },

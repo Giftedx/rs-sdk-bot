@@ -2,6 +2,7 @@
 // Fleet stock counts need every item in the bank: items in a pack or worn are not in a bank snapshot.
 import type { Session } from '../../../core/src/inprocess';
 import { depositPack } from '../../../core/src/deposit';
+import { carriedItemId } from '../../../core/src/inventory-count';
 import { waitUntil } from '../../../core/src/ticks';
 import type { Tile } from '../../../core/src/world';
 import { inspectFleetState } from './inspect';
@@ -68,7 +69,10 @@ export function nextHub(here: Tile, target: Tile, hubs: readonly Tile[] = BANK_A
 // Sum of each item id across rows: the totals that a move into the bank must keep.
 export function totals(rows: readonly Row[]): Map<number, number> {
     const out = new Map<number, number>();
-    for (const r of rows) out.set(r.id, (out.get(r.id) ?? 0) + r.count);
+    for (const r of rows) {
+        const id = carriedItemId(r.id);
+        out.set(id, (out.get(id) ?? 0) + r.count);
+    }
     return out;
 }
 
@@ -141,7 +145,8 @@ export async function runBankAll(
             const moved = await waitUntil(s, () => !gear().some(g => g.slot === row.slot), { timeoutTicks: 10 });
             const after = totals([...inv(), ...gear()]);
             if (!moved) return fail(`could not remove worn ${row.name ?? row.id}`);
-            if ((after.get(row.id) ?? 0) !== (before.get(row.id) ?? 0)) return fail(`worn ${row.name ?? row.id} count changed on removal`);
+            const id = carriedItemId(row.id);
+            if ((after.get(id) ?? 0) !== (before.get(id) ?? 0)) return fail(`worn ${row.name ?? row.id} count changed on removal`);
             result.wornRemoved++;
         }
         if (!await open()) return fail('bank did not open for worn items');

@@ -15,7 +15,7 @@ import {
     withdrawFastOrBot,
 } from './tick-combat';
 import type { CombatSession } from './types';
-import { countById } from '../../../core/src/inventory-count';
+import { carriedItemId, countById } from '../../../core/src/inventory-count';
 
 export { combatTeleportAllowed };
 
@@ -433,8 +433,7 @@ export async function combatTrip(
         }
     };
     const canonical = (id: number) => {
-        // Unequipping Boots of Lightness converts the worn variant (89) into its carried/banked item (88).
-        const base = id === 89 ? 88 : id;
+        const base = carriedItemId(id);
         const d = (s.client as { objType?: (id: number) => { certtemplate: number; certlink: number } }).objType?.(base);
         return d && d.certtemplate !== -1 && d.certlink >= 0 ? d.certlink : base;
     };

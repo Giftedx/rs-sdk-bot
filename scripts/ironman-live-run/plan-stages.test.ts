@@ -309,7 +309,7 @@ describe('the row runner rules', () => {
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
-        expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3185, 3436] });
+        expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3092, 3243] });
         const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });

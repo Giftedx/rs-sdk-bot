@@ -4,6 +4,15 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Lost City sources the disposable bronze axe when Tai Bwo Wannai leaves only mithril', async () => {
+    const { withOwnedAxe } = await import('../src/quest/sweep-plan');
+    const tools = new Map([[946, 1], [1351, 1]]);
+    const stock = [{ id: 1355, count: 1 }];
+    expect(withOwnedAxe(tools, stock, 99, 'zanaris')).toEqual(tools);
+    expect(withOwnedAxe(tools, stock, 99, 'viking')).toEqual(new Map([[946, 1], [1355, 1]]));
+    expect(withOwnedAxe(new Map([[946, 1]]), stock, 99, 'zanaris')).toEqual(new Map([[946, 1]]));
+});
+
 test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {
     const { wydinFlour } = await import('../src/quest/sweep-plan');
     const rum = { id: 431, count: 1 }, coins = { id: 995, count: 90 }, flour = { id: 1933, count: 1 };
