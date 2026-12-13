@@ -149,6 +149,8 @@ export async function walkWithFerryFallback(
     coins: () => number,
     stageFare?: (need: number) => Promise<Outcome>,
     probeMs = FERRY_PROBE_MS,
+    // The account's tile now; read again after stageFare walks to a bank.
+    here?: () => Tile | null | undefined,
 ): Promise<Outcome> {
     let ticks = 0;
     if (inZanaris(from) && !inZanaris(to) && !(to.x === ZANARIS_SHED.x && to.z === ZANARIS_SHED.z)) {
@@ -193,6 +195,8 @@ export async function walkWithFerryFallback(
             ticks += land.ticks;
             return land.ok ? { ...land, ticks } : { ...staged, ticks };
         }
+        // The fare bank moves the account, as in logistics/walk.ts: the legs before the boats start where it stands now.
+        from = here?.() ?? from;
     }
     // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries, as in
     // logistics/walk.ts (FERRY_PROBE_MS, ferryProbeMs).
@@ -256,6 +260,10 @@ export async function ferryWalk(
         () => accountOf(s).coins ?? 0,
         need => bankFare(s, need, walk),
         sessionFerryProbeMs(s),
+        () => {
+            const at = s.sdk.getState()?.player;
+            return at ? { x: at.worldX, z: at.worldZ, level: at.level } : null;
+        },
     );
 }
 
