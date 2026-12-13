@@ -1209,7 +1209,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const { fundingBank, prayerBank, stockBank } = info.spec;
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
-    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood) {
+    // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
+    const checkWool = row === 'monkey-madness' && stepDecision(info.spec.steps[0]!, curView).run;
+    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood || checkWool) {
         if (!activeSession || activeEnded) {
             abortIfFlagged();
             activeEnded = false;
@@ -1232,7 +1234,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
     }
     const cost = purchaseCost(row, info.coinCost, curView);
-    const itemOnlySatisfied = (row !== 'curse-kit' || cost === 0)
+    // Holding the four beads does not satisfy the coin gain required by the knight trip.
+    const itemOnlySatisfied = row !== 'knight-coins' && (row !== 'curse-kit' || cost === 0)
         && info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
     const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
     const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
@@ -1260,7 +1263,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
+            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)

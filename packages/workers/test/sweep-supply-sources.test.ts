@@ -174,6 +174,14 @@ test('the bank pass takes the next row quest\'s kit when the slots allow: Nature
     expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
 });
 
+test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {
+    const { prestageBankHubItems } = await sweep();
+    const bank = [{ id: 2357, count: 4 }, { id: 1759, count: 1 }];
+    const take = (free: number) => prestageBankHubItems('grandtree', ['mm'], { x: 2655, z: 3283, level: 0 }, [], bank, [], free);
+    expect(take(6)).toEqual([{ id: 2357, count: 1 }, { id: 1759, count: 1 }]);
+    expect(take(5)).toEqual([]);
+});
+
 test('worn arrows that the quest needs in the pack come off at the bank, so the plan buys no second stack: Underground Pass', async () => {
     const { wornStacksToPack, plan } = await sweep();
     // The live Underground Pass sweep owned 332 iron arrows, none in the pack or the bank, and bought 5 for the cloth arrow.

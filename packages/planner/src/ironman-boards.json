@@ -243,8 +243,8 @@
     {
       "id": "imp-catcher",
       "label": "Imp Catcher hand-in at the Wizards' Tower",
-      "requires": ["tree-gnome-village"],
-      "guideOrder": 14.5,
+      "requires": ["knight-coins"],
+      "guideOrder": 17.7,
       "kind": "quest",
       "place": "ardougne",
       "endPlace": "draynor",
@@ -375,14 +375,14 @@
     },
     {
       "id": "tree-gnome-village",
-      "label": "Tree Gnome Village and the four Imp Catcher beads in Ardougne",
+      "label": "Tree Gnome Village",
       "guideOrder": 16,
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
       "xp": {
-        "attack": 363250,
-        "hitpoints": 25410
+        "attack": 303450,
+        "hitpoints": 5690
       },
       "lump": true,
       "minLevel": {
@@ -1967,18 +1967,23 @@
     },
     {
       "id": "knight-coins",
-      "label": "Knight Coin Stint for Monkey Madness (Thieving 57, about 1,320 coins)",
-      "guideOrder": 46.9,
+      "label": "Ardougne Imp Catcher beads and knight coins for Monkey Madness",
+      "guideOrder": 17.6,
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
       "minLevel": {
-        "thieving": 55
+        "thieving": 55,
+        "attack": 83,
+        "strength": 83
       },
       "requires": [
-        "fight-arena"
+        "fight-arena",
+        "tree-gnome-village"
       ],
       "xp": {
+        "attack": 59800,
+        "hitpoints": 19720,
         "thieving": 55000
       },
       "lump": true,

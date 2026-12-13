@@ -241,8 +241,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
-        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
-        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS) with safe HP-floor retry',
+        // Keep the village quest separate. On the way to the knights finish Attack at the east Ardougne imp cluster,
+        // then bank the four beads during the same coin trip.
+        steps: [
+            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99' },
+            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' },
+        ],
+        items: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
+        evidence: 'extra:imp-catcher-ardougne-east and route ironman-plan-stages knight-coins (TARGET_COINS with safe HP-floor retry)',
         checkSaves: (before, after) => {
             const prev = savedCoins(before), coins = savedCoins(after);
             if (coins < KNIGHT_MIN_COINS || coins <= prev) {
@@ -261,17 +267,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
         },
     },
-    'tree-gnome-village': {
-        // The loop of the 4 spawns nearest the seven-imp cluster east of Ardougne: 23 ticks a kill against 74 at the
-        // Falador camp (hosted runs 47662817994, 47663269250). The camp south of Fight Arena is the reject: walls and doors
-        // split it, and the Big Wolf danger check refuses its walk east (route run 47510138257).
-        steps: [
-            strictSweep('tree', 'Tree Gnome Village'),
-            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99' },
-        ],
-        items: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
-        evidence: 'route ironman-board-order 05-tree-gnome-village and extra:imp-catcher-ardougne-east',
-    },
+    'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
         // The rope trip banks the beads. The sweep takes all four colours on the way out of Ardougne.
         steps: [noTollSweep('imp', 'Imp Catcher')],
@@ -305,7 +301,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [strictSweep('desertrescue', 'The Tourist Trap', ['TOURIST_TRAP_PICKS=agility,smithing']), FIRE_MELEE_WEAPON_STEP],
         evidence: 'route ironman-board-order 16-tourist-trap; extra:dig-from-trap-end-zeke',
     },
-    'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
+    // The Ardougne bank pass has room for the wool and gold bar. The next quest starts at this same tree.
+    'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree', ['QUEST_CHAIN_NEXT=mm'])], evidence: 'route ironman-board-order 17-grand-tree' },
     // Monkey Madness takes one ball of wool. fletch-10-unlock spins it beside the Lumbridge pen and wheel, and the MM
     // stage withdraws it from the bank (quest-mm.ts stageKit). The step here runs only when no row before made one.
     'monkey-madness': {

@@ -141,7 +141,7 @@ describe('the optimized-order stage plan', () => {
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
         expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
-        expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
+        expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[1]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
@@ -168,7 +168,7 @@ describe('the optimized-order stage plan', () => {
         }
         for (const row of ['knight-coins', 'thieve-knights']) {
             const spec = PLAN_ROWS[row] as { steps: { text: string }[]; checkSaves?: unknown };
-            expect(parseStep(spec.steps[0]!.text).script).toBe('scripts/route/retry-safe-stop.ts');
+            expect(parseStep(spec.steps[row === 'knight-coins' ? 1 : 0]!.text).script).toBe('scripts/route/retry-safe-stop.ts');
             expect(typeof spec.checkSaves).toBe('function');
         }
         for (const row of ['smith-15-unlock', 'fm-30-unlock', 'wc-3t-draynor', 'fm-willows', 'dragon-slayer']) {
@@ -398,6 +398,10 @@ describe('the row runner rules', () => {
         expect(fletch.at(-1)).toEqual(MM_WOOL_STEP);
         expect(fletch.at(-1)!.quest).toBeUndefined();
         expect(mm[0]).toEqual({ ...MM_WOOL_STEP, quest: 'Monkey Madness' });
+        const tree = (PLAN_ROWS['grand-tree'] as { steps: RowStep[] }).steps[0]!;
+        expect(parseStep(tree.text).env.QUEST_CHAIN_NEXT).toBe('mm');
+        const carried = parseStatusView({ name: 'Iron', inventory: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
+        expect(stepDecision(mm[0]!, carried).run).toBe(false);
         const wool = parseStatusView({ name: 'Iron', bank: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
         expect(stepDecision(mm[0]!, wool)).toEqual({ run: false, why: `item ${BALL_OF_WOOL} already owned` });
         expect(stepDecision(mm[0]!, view()).run).toBe(true);
@@ -650,9 +654,9 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
 
 test('bank the beads before the tower and get glass buckets while already cooking beside Arhein', async () => {
     const steps = (id: string) => (PLAN_ROWS[id] as { steps: RowStep[] }).steps;
-    expect(steps('tree-gnome-village').at(-1)!.text).toContain('STRICT_IMP_ATTACK=99');
-    expect(planStageForRow('tree-gnome-village')!.outputs).toMatchObject({
-        questsComplete: ['Tree Gnome Village'],
+    expect(steps('knight-coins')[0]!.text).toContain('STRICT_IMP_ATTACK=99');
+    expect(planStageForRow('tree-gnome-village')!.outputs.questsComplete).toEqual(['Tree Gnome Village']);
+    expect(planStageForRow('knight-coins')!.outputs).toMatchObject({
         itemsHeld: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
         skillsAt99: expect.arrayContaining(['Attack']),
     });
