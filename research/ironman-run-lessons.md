@@ -1,14 +1,47 @@
 # Strict Ironman live runs: where the ticks went, and the fixes for the next run
 
-The goal is the multi-hiscore speedrun ([AGENTS.md](../AGENTS.md#project-working-guide)): 21 boards, each timed from the first login to its own completion. A logged-in tick costs one tick on every open board, so a loss is measured in **board-ticks**: ticks lost × boards open at that time. IrnBru is the first full strict run. IronHaggis is the second, played on the planner's stage plan.
+The goal is the multi-hiscore speedrun ([AGENTS.md](../AGENTS.md#project-working-guide)): 21 boards, each timed from the first login to its own completion. A logged-in tick costs one tick on every open board, so a loss is measured in **board-ticks**: ticks lost × boards open at that time. IrnBru is the first full strict run. IronHaggis is the second, played on the planner's stage plan. Both runs completed all 21 boards.
 
 Evidence: the study scripts and full reports are in `.practice/study/` of the `rs-sdk-bot-claude-goal` worktree (`irnbru.md`, `ironhaggis.md`, `levers.md`, with their parsers). Live ticks per stage are wall time / 0.4 s (`packages/core/src/websocket-proxy.ts` `LIVE_TICK_MS`), an upper bound because it includes short offline waits.
 
+## Result
+
+Board ticks from the hiscore profiles (`/hiscores/player/<name>`, each cell titled in ticks of 400 ms). The plan column is the planner's simulation of the stored realistic seed (`simulateIronmanSchedule`, `packages/planner/src/ironman-seeds.json`). Raw numbers: `.practice/herb-site4/board-ticks.json` and `plan-vs-live.ts` in the main checkout.
+
+| Board | Plan | IronHaggis | IronHaggis − plan | IrnBru |
+|---|---:|---:|---:|---:|
+| Attack | 7,072 | 6,686 | −386 | 54,946 |
+| Defence | 35,617 | 38,423 | +2,806 | 219,270 |
+| Strength | 23,479 | 23,409 | −70 | 158,368 |
+| Hitpoints | 23,479 | 23,409 | −70 | 238,932 |
+| Thieving | 25,362 | 25,705 | +343 | 48,792 |
+| Firemaking | 43,670 | 44,470 | +800 | 364,415 |
+| Woodcutting | 43,746 | 45,757 | +2,011 | 361,709 |
+| Mining | 57,867 | 53,577 | −4,290 | 333,899 |
+| Smithing | 62,071 | 68,166 | +6,095 | 346,260 |
+| Fishing | 123,228 | 139,296 | +16,068 | 311,534 |
+| Cooking | 124,907 | 141,118 | +16,211 | 423,867 |
+| Crafting | 134,550 | 150,411 | +15,861 | 423,302 |
+| Fletching | 146,653 | 168,058 | +21,405 | 433,437 |
+| Ranged | 170,578 | 202,970 | +32,392 | 394,860 |
+| Prayer | 189,299 | 243,434 | +54,135 | 422,855 |
+| Agility | 204,195 | 263,046 | +58,851 | 288,859 |
+| Quest Points | 215,179 | 277,133 | +61,954 | 335,514 |
+| Magic | 228,054 | 291,582 | +63,528 | 228,156 |
+| Runecraft | 302,734 | 347,006 | +44,272 | 495,153 |
+| Herblore | 253,572 | 381,692 | +128,120 | 448,774 |
+| Overall | 302,734 | 381,692 | +78,958 | 495,153 |
+| **Sum** | **2,718,046** | **3,317,040** | **+598,994** | **6,828,055** |
+
+- IronHaggis's sum is 51% less than IrnBru's. IronHaggis is faster on 20 boards. IrnBru is faster on Magic by 63,426 ticks.
+- The Magic gap is not the Magic method. The plan finishes Magic at 228,054, the same as IrnBru. Live Magic ended 63,528 ticks late because every row before magic-curse-99 ran late: the rows' overrun adds up along the order (Thieving +343, Smithing +6,095, Fletching +21,405, Prayer +54,135, Quest Points +61,954).
+- Two parts make up the +78,958 ticks at the Overall finish: the overrun of the rows up to Magic 99 (+63,528), and herb-druids (+17,900, below). Runecraft (45,336 ledger ticks against 44,439 planned) and fire-talisman (1,298 against 1,755) ran to plan. The rune-pickaxe row did not run (the pickaxe was already owned): −2,961.
+
 ## What the two runs lost
 
-| Finding | IrnBru | IronHaggis (stages 00-53) | Owner |
+| Finding | IrnBru | IronHaggis | Owner |
 |---|---|---|---|
-| Live ticks over the planner's model | quest sweeps 315,964 vs 98,250 plan ticks | 245,494 vs 200,628 ticks: +44,866, **562,763 board-ticks** | — |
+| Live ticks over the planner's model | quest sweeps 315,964 vs 98,250 plan ticks | stages 00-53: 245,494 vs 200,628 ticks, +44,866, 562,763 board-ticks. All boards (Result): **+598,994 board-ticks** | — |
 | Walking | 220,018 of 454,399 ledger ticks (48%) | 73 `WALK_PLAN_SLOW`, 1,059 s | `packages/core/src/walk/`, `packages/core/src/trip.ts` |
 | Standing still (not swing gaps) | 107,352 ticks (24%) | 33,317 of 107,942 ledger ticks (31%) | each worker's next-action loop |
 | XP into skills already at 99, where a method choice existed | 1,805,060 Attack XP after Attack 99 in sweeps 5-12 | 1.6M melee XP after 99 (pray-finish, Legends, mid-skilling, arrows-own, regicide); 522k Woodcutting in fletch-willow | `packages/workers/src/combat/module.ts` `runGenericCombatSession` (no open-board style rule) |
@@ -16,9 +49,12 @@ Evidence: the study scripts and full reports are in `.practice/study/` of the `r
 | Restarts repeat stage entry | 233 STARTs, 21 `RESULT ok`; 18 attempts repeated the same failure (16,767 ticks) | 16 sections in Legends; 7 in the Morytania chain | `scripts/ironman-live-run/run-module.ts`, `live-runner.ts` |
 | Ice-dungeon law hunts walk to piles the loot guard refuses | — | 10 law-rune piles refused in 3 hunts (Legends, 5,585 ticks). About 1,200 damage a hunt is at most about 30 kills, so about 1.6 own law drops a hunt at 7/128: most refused piles were other players' drops. A farm-loop pre-check must find the guard through a borrowed session, or the bot walks to a pile that the pickup then refuses | `packages/core/src/loot/own-kill.ts` |
 | False anomaly aborts on loot pickups | — | 4 `SAME_TICK_CONFLICT(interactNpc+pickupItem)` aborts in pray-finish | `scripts/ironman-live-run/live-watch.ts` |
+| Crowded chaos druids | — | herb-druids took about 43,400 ticks against 25,518 planned (+17,900). Herblore XP a tick: 3.5 at the crowded Yanille, Taverley and Ardougne sites, 10.5 at Edgeville, 15.3 on the bench. A world-feed census of 115 samples in 4 hours found no free site: median other players Yanille 6, Yanille north 11, Taverley 11, Ardougne 4, Edgeville 3 (`.practice/herb-site4/census-day.ndjson`) | `packages/workers/src/bank-artisan/druid-site-census.ts`, `druid-site-contest.ts` |
+| Rows run out of order fail the output check | — | row 68 run before the herb row finished failed after 16 ticks (`Herblore 686042 < 998458`, `scripts/ironman-live-run/run-module.ts` cumulative output check); rows 69, 70 and the herb row ran as manual workers | `scripts/ironman-live-run/run-module.ts` |
+| A force-killed runner leaves its stop file | — | `.practice/live/stop-IronHaggis` ("plan-row-live: graceful abort") refused the next login (`packages/core/src/inprocess/connect.ts` `live admission paused by stop file`), 0 ticks | `scripts/ironman-live-run/plan-row-live.ts` `abortWatch` |
 | Logged-in ticks outside every ledger | 40,754 (8.2%), about 175 a session | not measured | `packages/core/src/ledger.ts` |
 
-## Fixes for the next run (Iron_Haggis), ranked by board-ticks
+## Fixes for the next run, ranked by board-ticks
 
 Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof before the run. Estimates are marked as estimates.
 
@@ -30,7 +66,9 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 6. **Loot pre-checks see the session's guard, and a contested own kill keeps its drop.** The footprint rule already holds (`inNpcFootprint`). `canSessionLootGroundItem` finds the guard through a borrowed session Proxy by its shared client, so a farm loop skips a foreign pile without walking to it. A contested NPC that this bot engaged gives a pile that is new on the tick it disappears, or the tick after (`npc_death.rs2` holds the death up to 3 ticks, then `npc_del` and `obj_add` run together). A law hunt needs about 7/128 own drops a kill, so its tick budget must cover the expected kill count. A same-tick conflict or combat stagnation does not abort a stage that made progress in the last 60 ticks (`scripts/ironman-live-run/live-watch.ts` `shouldAbortForAnomalies`). A conflict count that jumps by 3 or more between checks still aborts at once.
 7. **Respawn and restock waits happen logged out**, as shop buys and two quest preparations already do (rune-axe idled 1,252 ticks online).
 8. **The ledger runs from login to logout**, so no logged-in tick goes unmeasured.
-9. **Smaller levers:**
+9. **Herb-druids starts at the least crowded site.** Before the login, `runHerbloreDruidsCli` reads one world-feed census and puts the `DRUID_SITE` list in order, fewest other players first (`liveCensusSiteOrder`, log line `DRUID_SITE_CENSUS`). The census needs no login, so it costs 0 ticks. A new account has no site memory, so without the census it starts at Yanille, the first site of the plan row. Live census at the change: Edgeville 1 other player, Ardougne 5, Yanille 7, Taverley 12. The planner prices the row at the bench rate (15.3 XP a tick). Live Edgeville gave 10.5, so the row needs a reprice to about 1.5× its ticks before the next seed is written (estimate).
+10. **Rows run in any order.** The cumulative output check of `run-module.ts` requires the outputs of every earlier row, so a skipped or reordered row stops the runner. It must check only the rows that the stage consumes.
+11. **Smaller levers:**
    - The rune-pickaxe row farms only the coin shortfall of its 32,000-coin cost (`plan-row-live.ts` `coinFarmStep`), not a fixed 35,000 knight coins. From the herb-druids end at Yanille with the planner's coins banked, the row takes 991/984/995 ticks against 2,670/2,851/3,005 with the farm (hosted run 48838424072, seeds 7/8/9): about 1,850 ticks at 2 open boards, -3,700 board-ticks. The planner row still prices the farm (2,961 ticks, strict proof run 48184926601) until a route-chain run of the segment reprices it.
    - Open: a stun relog while pickpocketing knights (estimate -8,190). Evidence is practice-only (+17% XP, `research/thieving-ladder.md`); the knight worker in `packages/workers/src/gather/thieving.ts` has no session swap, and `scripts/thieving-specialist.ts` `runArdougneStunRelogThieving` has one.
 
@@ -49,6 +87,8 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 - Earlier research rejects these with evidence: own nature talisman, splash-Superheat on own nature runes, ring of dueling, adamant axe, flinch 2-tick, delayed-click cage or harpoon, body altar, Charge, login wine, sacred-oil pyre logs, cannon.
 
 ## Gaps
+
+- The stage parser (`.practice/study/parse.py` of the `rs-sdk-bot-claude-goal` worktree) reads only `plan-*.log`. The manual and resume runs (`resume-claude*.out`, `manual-*.out`) are outside its table, so the per-stage table stops at stage 68.
 
 - smith-iron-furnace ran 1.39× its row with no per-leg log lines, so the cause is not found.
 - 1,475,250 Thieving XP in IronHaggis appears in no stage RESULT line.

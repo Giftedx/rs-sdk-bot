@@ -4,6 +4,7 @@
 import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
+import { accountServer } from '../../../core/src/quest-complete';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { nativeTeleport } from '../../../core/src/magic-data';
@@ -56,6 +57,7 @@ import {
     TRIP_END_MIN_SITE_TICKS,
     type SiteMemory,
 } from './druid-site-contest';
+import { liveCensusSiteOrder } from './druid-site-census';
 import { liveSiteMemoryFile, loadSiteMemory, storeSiteTrip } from './druid-site-memory-store';
 
 export const VIAL_WATER_ID = 227;
@@ -3121,6 +3123,10 @@ export async function runHerbloreDruidsCli(
     const [account, ...rest] = argv;
     if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
     const opts = parseHerbloreDruidsOptions(herbloreDruidsCliArgs(defaultTarget, rest, env), env);
+    if (opts.sites) {
+        opts.sites = await liveCensusSiteOrder(account, opts.sites, accountServer(account));
+        opts.site = opts.sites[0];
+    }
     let stopped = false;
     const onSig = () => { stopped = true; };
     process.once('SIGINT', onSig);

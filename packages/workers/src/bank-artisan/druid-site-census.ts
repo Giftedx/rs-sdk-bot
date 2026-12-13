@@ -1,4 +1,5 @@
-import type { RosterRow } from '../../../core/src/roster-feed';
+import { RosterFeed, type RosterRow } from '../../../core/src/roster-feed';
+import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { CONTEST_SITES, type ContestSite } from './druid-site-contest';
 
 // The players at each chaos druid spawn group, read from the public world feed (`/worldfeed` roster rows: slot, name,
@@ -67,4 +68,53 @@ export function parseCensusSites(raw: string | undefined): CensusSite[] {
         if (!out.includes(p as CensusSite)) out.push(p as CensusSite);
     }
     return out;
+}
+
+/**
+ * `order` with the sites of fewest other players first; sites with equal counts keep their order. A new account has
+ * no site memory, so the druid worker starts at the first site of its list: on the live server every site holds a
+ * bot farm around the clock (census of 115 samples in 4 hours: Yanille median 6 others, Edgeville 3, Taverley 11).
+ */
+export function orderSitesByCensus<S extends CensusSite>(order: readonly S[], census: DruidCensus): S[] {
+    return order.map((site, i) => ({ site, i, n: census[site].length })).sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.site);
+}
+
+/** One full roster of the live world feed. It needs no login. Throws after `timeoutMs`. */
+export function readWorldRoster(timeoutMs = 15_000): Promise<RosterRow[]> {
+    installGameWebSocketProxy();
+    return new Promise((resolve, reject) => {
+        const feed = new RosterFeed();
+        const ws = new WebSocket(gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`));
+        const done = (f: () => void) => { clearTimeout(timer); try { ws.close(); } catch { /* closed */ } f(); };
+        const timer = setTimeout(() => done(() => reject(Error('world feed: no roster'))), timeoutMs);
+        ws.onopen = () => ws.send(JSON.stringify({ t: 'roster', on: true }));
+        ws.onmessage = e => {
+            const m = feed.expand(JSON.parse(String(e.data))) as { t?: string; p?: RosterRow[] };
+            if (m.t === 'roster' && Array.isArray(m.p)) done(() => resolve(m.p as RosterRow[]));
+        };
+        ws.onerror = () => done(() => reject(Error('world feed: socket error')));
+    });
+}
+
+/**
+ * The druid worker's site list for a run on the live server, ordered by a census taken before the login: a census
+ * costs no logged-in tick. A practice server, a single site or a feed failure keeps `sites` as given.
+ */
+export async function liveCensusSiteOrder<S extends CensusSite>(
+    account: string,
+    sites: readonly S[],
+    server: string | undefined,
+    read: () => Promise<RosterRow[]> = () => readWorldRoster(),
+    log: (line: string) => void = l => console.log(l),
+): Promise<S[]> {
+    if (sites.length < 2 || server !== LIVE_SERVER) return [...sites];
+    try {
+        const census = censusDruidSites(await read(), new Set([account.toLowerCase()]));
+        const order = orderSitesByCensus(sites, census);
+        log('DRUID_SITE_CENSUS ' + JSON.stringify({ order, others: Object.fromEntries(sites.map(s => [s, census[s].length])) }));
+        return order;
+    } catch (e) {
+        log('DRUID_SITE_CENSUS ' + JSON.stringify({ order: sites, error: String(e) }));
+        return [...sites];
+    }
 }
