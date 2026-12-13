@@ -590,6 +590,7 @@ test('a row with an end place moves the account: the next row travels from where
     expect(ends).toEqual({
         'fm-30-unlock': 'draynor', 'qp-free-early': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
         'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock', 'rune-mysteries': 'draynor',
+        'qp-mid-skilling': 'lumbridge',
     });
     for (const p of Object.values(ends)) expect(boards.places[p!]).toBeDefined();
     const snap = { takenAt: 'none', boards: new Map() };
@@ -606,6 +607,10 @@ test('a row with an end place moves the account: the next row travels from where
     expect(order[order.indexOf('shilo-village') + 1]).toBe('fish-3t-shilo');
     expect(step(placeOnly, 'fish-3t-shilo').travelTicks).toBeGreaterThan(0);
     expect(step(withEnd, 'fish-3t-shilo').travelTicks).toBe(0);
+    // Lost City finishes in Lumbridge swamp. Price the glass bank from there, not from Karamja.
+    const glass = order.indexOf('craft-flax');
+    expect(order[glass - 1]).toBe('qp-mid-skilling');
+    expect(step(withEnd, 'craft-flax').travelTicks).toBe(regionTravelTicks('lumbridge', 'draynor', 'realistic', new Set(order.slice(0, glass))));
     // An end place needs a different place to leave.
     const imp = activities.find(a => a.id === 'imp-catcher')!;
     expect(() => validateIronmanActivities(activities.map(a => (a.id === imp.id ? { ...a, endPlace: a.place } : a)))).toThrow(/endPlace/);
