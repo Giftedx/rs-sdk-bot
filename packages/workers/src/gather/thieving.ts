@@ -1851,6 +1851,11 @@ export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0
 /** A stall trip is due when food is still needed and the Hitpoints and food held are one stun above the eat line. */
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= knightEatAt(v.maxHp) + DMG;
+
+// A short order can be filled by a single loaf. Treating it as an empty shelf sends the next
+// refill to the stall and locks the thief out of the bakery for the following 1,520 ticks.
+export const knightShopBackoff = (bought: number, heldHeal: number, fillTo?: number) =>
+    bought <= 0 || (bought === 1 && (fillTo === undefined || heldHeal < fillTo));
 // A meal stolen and eaten during the same trip still replenished the thief.
 export const knightEmptyTrips = (prior: number, stolenOnTrip: number, foodGain: number) =>
     stolenOnTrip > 0 || foodGain > 0 ? 0 : prior + 1;
@@ -3542,7 +3547,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             await s.direct({ type: 'closeShop', reason: 'SDK' } as any);
             const got = food() - before;
             bought += Math.max(0, got);
-            if (got < 2) shopRetryAt = clock() + 100;
+            if (knightShopBackoff(got, heldHeal(), fillTo)) shopRetryAt = clock() + 100;
         } finally {
             shopTicks += clock() - q0;
             console.log(`SHOP trip=${shopTrips} food=${food()} bought=${bought} t=${now()}`);

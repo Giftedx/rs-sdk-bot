@@ -106,6 +106,7 @@ import {
     KNIGHT_HP_FLOOR,
     knightEatAt,
     knightFoodNeed,
+    knightShopBackoff,
     knightStallDue,
     knightEmptyTrips,
     knightSuccessesLeft,
@@ -115,6 +116,15 @@ import {
     runGoldfarmStableSession,
 } from '../src/gather/thieving';
 import { normalizeGatherConfig } from '../src/gather/types';
+
+test('a single loaf that covers the last coin picks keeps the baker available for the next refill', () => {
+    expect(knightShopBackoff(1, 5, 3)).toBe(false);
+    expect(knightShopBackoff(1, 5, 5)).toBe(false);
+    expect(knightShopBackoff(1, 5, 12)).toBe(true);
+    expect(knightShopBackoff(1, 5)).toBe(true);
+    expect(knightShopBackoff(0, 0, 3)).toBe(true);
+    expect(knightShopBackoff(2, 10, 12)).toBe(false);
+});
 
 // --- Blood chest (formerly blood-chest.test.ts) ---
 const bloodOpts = { maxLoots: 2, cap: 2000, idleTicks: 700, bankEvery: 50 };
