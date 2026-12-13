@@ -15,7 +15,8 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { fireCast } from '../../packages/workers/src/quest/fire-spells';
 import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-needs';
 import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
@@ -1237,7 +1238,10 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     let ardyScrollLocked = false;
-    const canCast = (comp: string): boolean => (comp !== 'magic:ardougne_teleport' || !ardyScrollLocked) && castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic());
+    const canCast = (comp: string): boolean => {
+        if (!castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic())) return false;
+        return comp !== 'magic:ardougne_teleport' || (!ardyScrollLocked && isArdougneTeleportUnlocked(questFlags(s.client)));
+    };
     const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number }; noWalkFallback?: boolean }): Promise<void> => {
         const walkFallback = async (reason?: string): Promise<void> => {
             if (teleportOpts?.noWalkFallback) return;

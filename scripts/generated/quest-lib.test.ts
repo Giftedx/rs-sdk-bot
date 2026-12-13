@@ -573,6 +573,17 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
   assert.deepEqual(walkFarTargets, [{ x: 3221, z: 3218, level: 0 }]);
   assert.deepEqual(walkPathCalls, []);
 
+  // Holy Grail has the runes before Plague City. Camelot is available on the way to Barnaby.
+  let plagueColour = 0xf80000;
+  session.client = { ingame: true, ifType: id => ({ colour: id === 7372 ? plagueColour : 0 }) };
+  magicLevel = 70;
+  inventory = [{ id: 563, count: 2, slot: 0 }, { id: 555, count: 2, slot: 1 }, { id: 556, count: 5, slot: 2 }];
+  assert.equal(q.canCast('magic:ardougne_teleport'), false);
+  assert.equal(q.canCast('magic:camelot_teleport'), true);
+  plagueColour = 0xf8f800;
+  assert.equal(q.canCast('magic:ardougne_teleport'), false);
+  plagueColour = 0x00f800;
+  assert.equal(q.canCast('magic:ardougne_teleport'), true);
   // Case D: canCast ignores walkTo, casts the spell, and lands on teleport coordinates.
   player = { ...player, worldX: 3120, worldZ: 9567, level: 0 };
   magicLevel = 31;
