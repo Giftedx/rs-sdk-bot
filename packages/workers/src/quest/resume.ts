@@ -32,6 +32,18 @@ export type QuestResume = {
     // The tile that the sweep stages a resume at in place of the preset start, from the items the account holds after
     // the bank pass (pack and worn). Undefined: the preset start.
     readonly start?: (stage: number, held: (id: number) => number) => { readonly x: number; readonly z: number; readonly level: number } | undefined;
+    // The quest's first talk, which the sweep takes before its buys and gathers when the prep leaves the start
+    // (packages/workers/src/quest/sweep-plan.ts openerFirst). The script then goes on from `stage` at `start(stage)`.
+    readonly opener?: QuestOpener;
+};
+
+export type QuestOpener = {
+    readonly npc: RegExp;
+    readonly tile: { readonly x: number; readonly z: number; readonly level: number };
+    // The dialogue options, in order.
+    readonly choices: readonly RegExp[];
+    // The varp stage that the talk sets.
+    readonly stage: number;
 };
 
 // The script's FROM value for a journal stage, or undefined for a stage with no resume from the start tile.
@@ -369,6 +381,20 @@ export function dragonSpent(stage: number): readonly number[] {
 }
 
 const SQUIRE_PIE = 2325;
+// The Knight's Sword after the squire talk (1) goes to Reldo in the Varrock palace (quest-squire.ts 'to reldo' walks
+// through 3211,3470). The sweep stages there: the pie's prep ends in Varrock (the range at 3221,3497).
+export const SQUIRE_RELDO_ROAD = { x: 3211, z: 3470, level: 0 } as const;
+export function squireStart(stage: number): typeof SQUIRE_RELDO_ROAD | undefined {
+    return stage === 1 ? SQUIRE_RELDO_ROAD : undefined;
+}
+// The squire in the Falador castle courtyard (quest-squire.ts SQUIRE, 'squire 1'): "Ok, I'll give it a go." sets 1
+// (quest_squire.rs2:1-60).
+export const SQUIRE_OPENER: QuestOpener = {
+    npc: /^squire$/i,
+    tile: { x: 2978, z: 3342, level: 0 },
+    choices: [/how is life as a squire/i, /i can make a new sword/i, /would these dwarves make another/i, /i'll give it a go/i],
+    stage: 1,
+};
 // Raw beef, rat, bear and chicken (quest_druid preset), and the enchanted meats of the Cauldron of Thunder.
 const DRUID_RAW_MEATS = [2132, 2134, 2136, 2138];
 const DRUID_ENCHANTED_MEATS = [522, 523, 524, 525];
@@ -931,7 +957,10 @@ export function upassFrom(stage: number): number | undefined {
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
-    squire: { key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7, spent: (stage) => (stage >= 3 ? [SQUIRE_PIE] : []) },
+    squire: {
+        key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
+        spent: (stage) => (stage >= 3 ? [SQUIRE_PIE] : []), start: squireStart, opener: SQUIRE_OPENER,
+    },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
     druid: {
@@ -1057,6 +1086,17 @@ export function resumeStart(resume: QuestResume, name: string, stage: number): Q
 
 // The refusal text starts with "refused:": the supervisor ends the job on it and does not log in again
 // (packages/practice/src/supervise.ts isNamedRefusal). An unknown quest point total does not refuse.
+/**
+ * The opener that the sweep takes before its prep, or undefined. Only a quest not started, whose prep leaves the
+ * start for buys or gathers. A Knight's Sword sweep that stages at the squire after a Varrock pie walks Varrock ->
+ * Falador -> Varrock for Reldo (plan-11 `walkTicks=1060` of `ticks=1145`). With nothing to fetch the sweep goes to the start.
+ */
+export function openerFirst(slug: string, state: QuestJournalState, prep: { readonly buys: number; readonly gathers: number }): QuestResume | undefined {
+    const resume = QUEST_RESUME[slug];
+    if (!resume?.opener || !resume.start?.(resume.opener.stage, () => 0) || state !== 'not started') return undefined;
+    return prep.buys + prep.gathers > 0 ? resume : undefined;
+}
+
 export function questEntry(slug: string, name: string, state: QuestJournalState, questPoints?: number): QuestEntry {
     const qpNeed = QUEST_POINTS_REQUIRED[slug];
     if (qpNeed !== undefined && state === 'not started' && questPoints !== undefined && questPoints < qpNeed) {

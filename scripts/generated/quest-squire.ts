@@ -57,9 +57,11 @@ try {
         q.milestone(1);
     }
 
-    // 2. Varrock teleport, Reldo in the palace library: 2 (reldo.rs2:6-9, quest_squire.rs2:113-123).
+    // 2. Varrock teleport, Reldo in the palace library: 2 (reldo.rs2:6-9, quest_squire.rs2:113-123). A sweep that took the
+    // squire talk before its Varrock prep stages within 100 tiles of Reldo (resume.ts squireStart); the teleport lands
+    // 46 tiles south of the palace road, so it is cast only from farther away.
     if (FROM < 2) {
-        if (q.canCast('magic:varrock_teleport')) await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
+        if (q.canCast('magic:varrock_teleport') && !q.near(RELDO.x, RELDO.z, 100)) await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
         await q.walk('to reldo', [{ x: 3211, z: 3470, tol: 2 }, { x: RELDO.x + 1, z: RELDO.z, tol: 2 }]);
         await q.talk('reldo', /^reldo$/i, [/imcando dwarves/i], () => q.sawText(/really like redberry pie/i), RELDO, 60);
         q.milestone(2);

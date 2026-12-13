@@ -1,0 +1,57 @@
+import { expect, test } from 'bun:test';
+import { hopRouteLength, hopsTo, plannedWalkFirst } from '../src/quest/sweep-plan';
+import { HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes } from '../src/quest/sweep';
+
+const T = (x: number, z: number) => ({ x, z, level: 0 });
+
+test('a long walk follows its route plan when the plan is shorter than the bank-hub walk', () => {
+    // plan-11 QUEST_SWEEP_HOP: Varrock palace range -> Edgeville Bank -> Falador castle.
+    const from = T(3221, 3496), to = T(2978, 3342);
+    const hops = hopsTo(from, to);
+    expect(hops.map((h) => `${h.x},${h.z}`)).toEqual(['3094,3491']);
+    expect(hopRouteLength(from, to, hops)).toBe(276);
+    // A 260-tile plan is shorter than the 276-tile bank-hub walk; a 280-tile plan is not.
+    expect(plannedWalkFirst(260, false, from, to, hops)).toBe(true);
+    expect(plannedWalkFirst(280, false, from, to, hops)).toBe(false);
+    // Under MAX_HOP there are no hops, and the straight-line rule stands.
+    const near = T(3100, 3400);
+    expect(hopsTo(near, to)).toEqual([]);
+    expect(plannedWalkFirst(122, false, near, to, [])).toBe(false);
+    expect(plannedWalkFirst(100, false, near, to, [])).toBe(true);
+    expect(plannedWalkFirst(999, true, from, to, hops)).toBe(true);
+});
+
+test('Horror from the Deep switches to chaos runes when every death rune seller is drained', () => {
+    // plan-45: 31 death runes owned of 40, Betty, the Magic Guild and Aubury at 0 death; 5,368 coins, Magic 69.
+    const out = resolveHorrorCastRunes(new Map([[560, 40], [556, 200]]), [{ id: 560, count: 31 }], 69, {
+        liveServer: true,
+        reserveDeaths: 25,
+        emptyShops: new Set([560]),
+        coins: 5368,
+    });
+    expect(out.has(560)).toBe(false);
+    expect(out.get(562)).toBe(50);
+    // 50 chaos at the shopPlan budget: 3 x 15 x 50 + 100.
+    expect(horrorChaosCoins(50)).toBe(2350);
+    // Under that budget the cast rune is mind.
+    const poor = resolveHorrorCastRunes(new Map([[560, 40], [556, 200]]), [{ id: 560, count: 31 }], 69, {
+        liveServer: true,
+        reserveDeaths: 25,
+        emptyShops: new Set([560]),
+        coins: 2000,
+    });
+    expect(poor.get(558)).toBe(80);
+});
+
+test('Haunted Mine stages 40 Fire Wave casts and 50 Fire Blast casts', () => {
+    const owned = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+    // 40 blood runes owned at Magic 75: the preset's 40, with 200 air.
+    expect(hauntedMineCastRunes(40, 75, owned({ 565: 40 }), 0)).toEqual({ rune: 565, count: 40, air: 200 });
+    // Death runes: 50 casts (live Fire Blast spent 29 of 60, plan-32), 4 air a cast.
+    expect(hauntedMineCastRunes(40, 69, owned({}), 11250)).toEqual({ rune: 560, count: 50, air: 200 });
+    // Under the death rune budget and none owned: chaos.
+    expect(hauntedMineCastRunes(40, 69, owned({ 560: 49 }), 11249)).toEqual({ rune: 562, count: 75, air: 225 });
+    expect(hauntedMineCastRunes(40, 20, owned({}), 0)).toEqual({ rune: 558, count: 100, air: 200 });
+    // The death floor keeps the live margin: 29 casts used, 50 staged.
+    expect(HAUNTED_CASTS[560]!.casts).toBeGreaterThan(29 * 1.5);
+});
