@@ -621,3 +621,14 @@ test('burst page recorder joins multi-line chat pages across components, resets 
  record(4889,4887,'Another chat root line');
  expect(pages[pages.length-1]).toBe('Another chat root line');
 });
+
+test('the staged milestone with its ticks parses through the proof lines()', async () => {
+ const {lines}=await import('../src/quest-sweep-proof/assets');
+ const row={x:2572,z:3333,level:0,ticks:412};
+ const log=`MILESTONE quest-sweep elena staged at ${JSON.stringify(row)}\nRESULT ok\n`;
+ const staged=lines(log,'MILESTONE quest-sweep elena staged at');
+ expect(staged).toEqual([row]);
+ expect(log.indexOf('MILESTONE quest-sweep elena staged at '+JSON.stringify(staged[0]))).toBe(0);
+ const src=readFileSync(join(import.meta.dir,'..','..','workers','src','quest','sweep.ts'),'utf8');
+ expect(src).toContain('staged at ${JSON.stringify({ ...here(), ticks: s.tick() - sweepStart })}`');
+});
