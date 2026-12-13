@@ -66,6 +66,7 @@ test('Haunted Mine stages 40 Fire Wave casts and 50 Fire Blast casts', () => {
     expect(hauntedMineCastRunes(40, 75, owned({ 565: 40 }), 0)).toEqual({ rune: 565, count: 40, air: 200 });
     // Death runes: 50 casts (live Fire Blast spent 29 of 60, plan-32), 4 air a cast.
     expect(hauntedMineCastRunes(40, 69, owned({}), 11250)).toEqual({ rune: 560, count: 50, air: 200 });
+    expect(hauntedMineCastRunes(40, 99, owned({ 560: 70, 556: 260 }), 0)).toEqual({ rune: 560, count: 65, air: 260 });
     // Under the death rune budget and none owned: chaos.
     expect(hauntedMineCastRunes(40, 69, owned({ 560: 49 }), 11249)).toEqual({ rune: 562, count: 75, air: 225 });
     expect(hauntedMineCastRunes(40, 20, owned({}), 0)).toEqual({ rune: 558, count: 100, air: 200 });

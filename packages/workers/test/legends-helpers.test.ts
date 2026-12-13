@@ -174,7 +174,11 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         const final = shiloSwapLoadout('E', fullBank);
         expect(slotsUsed(final)).toBe(27);
         expect(final).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 18 });
-        expect(slotsUsed(shiloSwapLoadout('E', { ...fullBank, 2434: 0 }))).toBe(26);
+        expect(slotsUsed(shiloSwapLoadout('E', { ...fullBank, 2434: 0 }))).toBe(27);
+        const boosted = shiloSwapLoadout('E', { ...fullBank, 161: 1, 2440: 1 });
+        expect(slotsUsed(boosted)).toBe(27);
+        expect(boosted).toContainEqual({ id: 161, amount: 1 });
+        expect(boosted).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 17 });
     });
 
     test('B_FIGHT takes the book, the pure-water bowl, the tools, every prayer potion and fills 27 slots with food', () => {

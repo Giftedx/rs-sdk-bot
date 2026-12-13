@@ -18,6 +18,7 @@ import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientPr
 import {
     LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_FOOD_PRIORITY,
+    LEGENDS_SUPER_STRENGTH as SUPER_STR,
     createTrainingPicker,
     decideKharaziBeltStep,
     shouldBurnLegendsBlessPrayer,
@@ -44,7 +45,6 @@ const ITEM = {
 const GEMS: Array<[number, number, number]> = [[1611, 2771, 9303], [1609, 2764, 9309], [1605, 2757, 9297], [1603, 2767, 9289], [1601, 2774, 9287], [1607, 2781, 9291], [1613, 2772, 9295]];
 const PRAYER_POT = [143, 141, 139, 2434];
 const SUPER_ATT = [149, 147, 145, 2436];
-const SUPER_STR = [161, 159, 157, 2440];
 const NPC = { guards: [398, 399], radimus: 400, foresters: [401, 402], barnaby: 381, hajedy: 510, gujuo: 928, ungadulu: 929, nez: 934, viyeldi: 935, san: 936, irvig: 937, ranalph: 938, boulder: 939, deathwing: 79 };
 const ANIMALS = [48, 143, 931];
 const JUNGLE = [2887, 2889, 2890, 2892, 2893];
@@ -806,7 +806,7 @@ try {
                 return it ? q.s.bot.equipItem(it) : undefined;
             }, 3));
         }
-        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 4 || !pots())) {
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || !pots())) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');

@@ -2,6 +2,13 @@ import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
 import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod } from './morytania-prep';
 
+test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
+    const stock = (sharks: number) => (id: number) => id === 329 ? 163 : id === 385 ? sharks : 0;
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true).needFallbackSharks).toBe(true);
+    expect(planMorytaniaPrep(stock(16), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['haunted mine']), true).needFallbackSharks).toBe(false);
+});
+
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
     const bank = new Map<number, number>([
         [995, 16164],

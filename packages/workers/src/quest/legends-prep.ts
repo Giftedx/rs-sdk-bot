@@ -65,10 +65,10 @@ const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
 const MELEE_WEPS = [1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359] as const;
-const HELMS = [3751, 1163, 1151, 1147] as const;
+const HELMS = [3751, 1163, 1151, 1147, 1153] as const;
 const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
 const BODIES = [1127, 1113, 1125, 1115] as const;
-const LEGS = [1079, 1093, 1073] as const;
+const LEGS = [1079, 1093, 1073, 1067] as const;
 const SHIELDS = [1201, 1540, 1185] as const;
 const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
 

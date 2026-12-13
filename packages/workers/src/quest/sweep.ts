@@ -316,7 +316,10 @@ export function hauntedMineCastRunes(presetBlood: number, magic: number, owned: 
     const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price;
     const rune = magic >= 75 && can(565) ? 565 : magic >= 59 && can(560) ? 560 : magic >= 35 ? 562 : 558;
     const spec = HAUNTED_CASTS[rune]!;
-    const count = rune === 565 ? Math.max(spec.casts, presetBlood) : spec.casts;
+    // A reset at zero HP takes another round. Fill the same two rune
+    // stacks from spare stock without adding a shop trip.
+    const spare = Math.min(2 * spec.casts, owned(rune), Math.floor(owned(556) / spec.air));
+    const count = Math.max(spec.casts, rune === 565 ? presetBlood : 0, spare);
     return { rune, count, air: count * spec.air };
 }
 
