@@ -449,6 +449,22 @@ describe('the row runner rules', () => {
         }
     });
 
+    test('the furnace visit funds just the missing feather stock and makes arrowtips before 99', () => {
+        const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
+        expect(spec).toMatchObject({ stockBank: [2655, 3283] });
+        expect(parseStep(spec.steps[0]!.text).env.IRON_ARROW_TARGET).toBe('1578');
+        expect(stepDecision(spec.steps[0]!, view({ skills: { Smithing: XP_99 } })).run).toBe(true);
+        const cost = (v: AccountView | null) => purchaseCost('smith-iron-furnace', 0, v);
+        expect(cost(null)).toBe(0);
+        const v = parseStatusView({ name: 'Solo', bank: [{ id: 314, name: 'Feather', count: 72 }] }, 'Solo')!;
+        expect(cost(v)).toBe(1518 * 12 + 2000);
+        v.ownedCounts!.set(884, 150);
+        v.ownedCounts!.set(53, 30);
+        expect(cost(v)).toBe(1338 * 12 + 2000);
+        v.ownedCounts!.set(314, 1410);
+        expect(cost(v)).toBe(0);
+    });
+
     test('a coin cost farms only the shortfall, and only with Thieving at 99', () => {
         expect(coinFarmStep(0, view())).toBeNull();
         // No status file yet: the balance is unknown, so the row's steps check their own coins.
@@ -701,6 +717,12 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
     expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+    const beforeErnest = early[early.findIndex(s => s.quest === 'Ernest the Chicken') - 1]!;
+    expect(beforeErnest.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
+    const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');
+    expect(stepDecision(beforeErnest, owned).run).toBe(true);
+    expect(stepDecision(thread, owned).run).toBe(false);
     expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
     expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });

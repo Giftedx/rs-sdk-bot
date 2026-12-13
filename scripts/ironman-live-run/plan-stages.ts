@@ -84,6 +84,8 @@ export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 D
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, MINING_SKILL = 14, THIEVING_SKILL = 17;
 const IRON_ORE = 440;
+export const IRON_ARROW_GOAL = 1578;
+const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Horror and thirteen for the splash kit.
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
@@ -104,6 +106,10 @@ const FIRE_STAVES = [1387, 1393, 1401];
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
 export const CURSE_KIT_THREAD = 2;
+const threadOrder = (count: number): RowStep => ({
+    text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600`,
+    skipIfOwnedIds: [1734], skipIfOwnedMin: count,
+});
 /**
  * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
  * STAGE_STATE) to 99 with the 119 bars kept: planSmithFurnaceLoop gives 794 bars, one nature rune each.
@@ -364,6 +370,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('rj', 'Romeo & Juliet'),
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
             sweep('demon', 'Demon Slayer'),
+            // Ernest's bank is next to the shop. One thread repairs the Workshop bellows.
+            threadOrder(CURSE_KIT_THREAD + 1),
             sweep('haunted', 'Ernest the Chicken'),
             GARLIC_STEP,
             { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Prince Ali Rescue', needsFreeSlots: 4, needsPackClearOf: SHEEP_WOOL_IDS },
@@ -446,12 +454,17 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
     'smith-iron-furnace': {
-        steps: [{ text: 'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000', trains: { skill: 'Smithing', level: 99 } }],
-        evidence: 'extra:smith-iron-furnace-99 (Ardougne zoo iron, Al Kharid furnace, Varrock anvil, keeping 119 iron bars)',
+        stockBank: [2655, 3283],
+        // Even at 99 the worker checks the tips and the remaining bar reserve on resume.
+        steps: [{ text: `scripts/route/smith-iron-furnace.ts 99 ${IRON_KIT_BARS} iron CAP=40000 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}` }],
+        evidence: 'extra:smith-iron-furnace-99 and arrows-own (Varrock arrowtips before platebodies)',
         checkSaves: (_before, after) => {
             const level = after.skills[SMITHING_SKILL]?.level ?? 0;
             const bars = bankedCount(after, IRON_BAR);
-            if (level < 99 || bars < 119) throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} iron bars banked`);
+            const tips = savedCount(after, IRON_TIPS) + savedCount(after, IRON_ARROW);
+            if (level < 99 || bars < IRON_KIT_BARS || tips < IRON_ARROW_GOAL) {
+                throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} bars banked and ${tips} tips or arrows`);
+            }
         },
     },
     // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
@@ -517,11 +530,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
     },
     'arrows-own': {
-        steps: [{ text: 'scripts/route/arrows-own.ts 1578 CAP=20000' }],
+        steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000` }],
         evidence: 'extra:arrows-own (Draynor normal-log shafts, Lumbridge feathers, own iron bars into 1,578 iron arrows)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
-            if (arrows < 1578) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= 1578`);
+            if (arrows < IRON_ARROW_GOAL) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_GOAL}`);
         },
     },
     'ranged-dragons': {
@@ -642,7 +655,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: [3185, 3436],
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' },
-            { text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${CURSE_KIT_THREAD} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_KIT_THREAD} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600` },
+            threadOrder(CURSE_KIT_THREAD),
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },

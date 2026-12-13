@@ -22,6 +22,22 @@ test('planSmithFurnaceLoop sizes iron bars and platebodies to reach 99 while res
     expect(xp87 + gained).toBeGreaterThanOrEqual(xpForLevel(99));
 });
 
+test('the arrow order replaces plate XP while keeping the Horror and splash bars', () => {
+    const base = { xpNow: 629997, barsHave: 0, oresHave: 0, reserveIronBars: 14, ironArrowTarget: 1578 };
+    const plan = planSmithFurnaceLoop(base);
+    expect(plan).toMatchObject({ tipBars: 106, platesToSmith: 57, ironBarsToSmelt: 405, ironOresNeeded: 810 });
+    expect(plan.ironBarsToSmelt - plan.tipBars - 5 * plan.platesToSmith).toBe(14);
+    const xp = base.xpNow + plan.ironBarsToSmelt * 312.5 + plan.tipBars * 625 + plan.platesToSmith * 3125;
+    expect(xp).toBeGreaterThanOrEqual(xpForLevel(99));
+    expect(xp - 3125).toBeLessThan(xpForLevel(99));
+    // A resumed anvil session has already earned both the smelt and the first 50 tip batches.
+    const resumed = { ...base, xpNow: base.xpNow + 405 * 312.5 + 50 * 625, barsHave: 355, ironTipsHave: 735, ironArrowsHave: 15 };
+    expect(planSmithFurnaceLoop(resumed)).toMatchObject({ tipBars: 56, platesToSmith: 57, ironBarsToSmelt: 0 });
+    expect(planSmithFurnaceLoop({ ...base, xpNow: xp, barsHave: 14, ironTipsHave: 1590 })).toMatchObject({ tipBars: 0, platesToSmith: 0, ironBarsToSmelt: 0 });
+    expect(() => planSmithFurnaceLoop({ ...base, barType: 'steel' })).toThrow('invalid iron arrow target');
+    expect(() => planSmithFurnaceLoop({ ...base, ironArrowTarget: -1 })).toThrow('invalid iron arrow target');
+});
+
 test('planSmithFurnaceLoop uses existing banked bars and ores and skips when already satisfied', () => {
     const done = planSmithFurnaceLoop({
         xpNow: xpForLevel(99),

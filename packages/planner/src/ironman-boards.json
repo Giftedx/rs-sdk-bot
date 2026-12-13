@@ -1775,7 +1775,7 @@
     },
     {
       "id": "smith-iron-furnace",
-      "label": "Loop A: Ardougne Zoo Iron Banked + Al Kharid Furnace + Iron Platebodies at the Varrock West Anvil -> Smithing 99",
+      "label": "Ardougne iron, Shilo or Al Kharid furnace, Varrock arrowtips and platebodies to Smithing 99",
       "guideOrder": 47.3,
       "kind": "skill",
       "place": "ardougne",
@@ -2147,7 +2147,7 @@
     },
     {
       "id": "arrows-own",
-      "label": "Loop B prep: 1,578 Own Iron Arrows (Normal-Log Shafts at Draynor, Lumbridge Chicken Feathers, Own Iron Bars as Tips) for ranged-dragons",
+      "label": "1,578 iron arrows from banked tips, Varrock shafts and Port Sarim or Lumbridge feathers",
       "guideOrder": 49,
       "kind": "prep",
       "place": "draynor",

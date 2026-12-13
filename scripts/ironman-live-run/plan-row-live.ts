@@ -42,7 +42,7 @@ import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, IRON_ARROW_GOAL, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -234,6 +234,14 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
+    if (row === 'smith-iron-furnace' && view?.bankObserved) {
+        // Price only missing feathers at the 12 gp cap. Keep the arrows-own reserve
+        // and the Shilo furnace fares separate from the later quest kit.
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
+        const feathers = Math.max(0, batch - have(53) - have(314));
+        return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
+    }
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
@@ -1226,13 +1234,16 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const cost = purchaseCost(row, info.coinCost, curView);
     const itemOnlySatisfied = (row !== 'curse-kit' || cost === 0)
         && info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
-    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(info.spec.steps, curView);
+    const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
+    const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
+    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : info.spec.steps, curView);
     // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
     // The Fremennik quests can otherwise use the last coins before Zaff.
-    const batch = row === 'qp-frem-ikov-misc' && sweeps.includes('viking');
+    const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
     const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
     const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
     if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
+    if (prepay && supply) supply.coins.floor += cost;
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
     const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
