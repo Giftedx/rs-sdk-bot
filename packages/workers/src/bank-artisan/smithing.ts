@@ -2946,6 +2946,12 @@ export interface SmithFurnaceLoopOptions {
     superheat?: boolean;
 }
 
+// Iron succeeds half the time. Include a variance allowance only when a mining trip is needed.
+export function ironOreTopUp(barsLeft: number, oreOwned: number): number {
+    const short = 2 * barsLeft - oreOwned;
+    return short <= 0 ? 0 : short + Math.max(12, Math.ceil(Math.sqrt(barsLeft) * 3));
+}
+
 /** One leg of the furnace loop in ticks (mine, walk, smelt, anvil), so a slow live run shows where the ticks went. */
 export function smithFurnaceLegLine(leg: { leg: string; ticks: number; units: number }): string {
     return `SMITH_FURNACE_LEG ${JSON.stringify(leg)}`;
@@ -3245,8 +3251,16 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             barsSmelted += res.made;
             smeltGoal = Math.max(0, smeltGoal - res.made);
             leg('smelt', res.made);
-            if (smeltGoal > 0 && !over()) {
-                const topUpOres = smeltGoal * 2 + Math.max(12, Math.ceil(Math.sqrt(smeltGoal) * 3));
+            if (smeltGoal > 0 && round < 3 && !over()) {
+                // An interrupted Shilo trip can leave nearly the whole supply untouched.
+                const remaining = await inspectTotals(shiloRound ? SHILO_BANK : AL_KHARID_BANK);
+                const topUpOres = ironOreTopUp(smeltGoal, remaining.ironOres);
+                console.log(`SMITH_FURNACE_SHORT ${JSON.stringify({ smeltGoal, ore: remaining.ironOres, topUpOres, stop: res.stop, failure: res.failure })}`);
+                if (!topUpOres) {
+                    await walkTo(AL_KHARID_BANK, 'Al Kharid furnace bank');
+                    leg('walk-furnace', 0);
+                    continue;
+                }
                 const topUp = await runBankedRotationMining(s, {
                     siteKey: 'varrock-east-iron',
                     targetOres: topUpOres,

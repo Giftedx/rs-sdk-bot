@@ -367,7 +367,10 @@ test('calibrated ironman-boards.json skill rates match the strict route chain se
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 243.11, realistic: 242.26, evidence: 'MEASURED' });
     // Thieving 57 to 99 on the strict route (880,935 XP) with a strict account's food, stalls and bank trips, under
     // the 722 XP/t of the Lv99 cold bench (PR #1757).
-    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 554.4, realistic: 527.19, evidence: 'MEASURED' });
+    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 674.01, realistic: 654.32, evidence: 'MEASURED' });
+    expect(strictRate('thieve-knights', [880935, 880935, 880935])).toBe(654.32);
+    expect(byId.get('knight-coins')?.coins?.gain).toBe(1374);
+    expect(byId.get('knight-coins')?.coins?.perTick).toBeUndefined();
     expect(byId.get('thieve-knights')!.train!.xpPerTick.floor).toBeLessThan(722);
     // The furnace loop with the account's Mining 99: 1,247 ores, 599 smelts, 96 platebodies, 119 bars banked.
     const smith = byId.get('smith-iron-furnace')?.train;

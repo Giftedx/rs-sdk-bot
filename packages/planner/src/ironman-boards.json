@@ -257,20 +257,20 @@
         "magic": 21875
       },
       "ticks": {
-        "floor": 1148,
-        "realistic": 1808
+        "floor": 404,
+        "realistic": 414
       },
       "evidence": "MEASURED",
       "strict": {
         "segment": "ironman-plan-stages 09-imp-catcher",
-        "run": "48184926601",
+        "run": "49149470696",
         "ticks": [
-          1148,
-          1808,
-          1271
+          404,
+          406,
+          414
         ]
       },
-      "source": "ironman-plan-stages 09-imp-catcher hosted lockstep run 48184926601 (1148/1808/1271t, seeds 7/8/9): the four beads from the loop of the 4 spawns nearest 2625,3217 (1,965/2,986/2,722t in 86/129/103 kills, 23-26 ticks a kill), then the quest sweep's boats east to Wizard Mizgog (60 coins). The drops are random (5/128 a colour a kill: about 53 kills expected), so the kill count sets the row. The kills give Attack XP all through the step (59,800/96,900/77,900), so the row is not a lump: Attack 99 comes 24,883 XP into the step (973,575 after Fight Arena), and STRICT_IMP_ATTACK=99 keeps the kills going to Attack 99 when the beads come first. Attack and Hitpoints XP are the lowest seed's. Bench at the camp, Strength 99 (extra:imp-catcher-ardougne-east, hosted run 47664001249): 1,397/1,726/1,124t in 37/53/37 kills. Loop-mode camp cases (hosted runs 47662817994 and 47663269250): Ardougne east 23 ticks a kill, Ardougne south 26, the three imps south-west of Falador 74. Earlier price: ironman-board-order 06-imp-catcher hosted run 47522800480 (3,826/1,857/3,829t) at the Falador camp, 41 ticks a kill. A non-lethal hit teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so at Strength 1 the same quest took 21,658/13,588/9,522t (strict chain ironman-board-order 02-imp, run 47184380896). Measured reject: the camp mode at the 7-spawn camp south of the Fight Arena (STRICT_IMP_CAMP=2606,3126, strict run 47510138257) took 8,870/1,647/2,487t for the beads alone (174/63/94 kills, imps behind the Khazard doors), and the hand-in walk east failed on all 3 seeds at the Big Wolf danger check."
+      "source": "ironman-plan-stages 09-imp-catcher hosted lockstep run 49149470696 (404/406/414t, seeds 7/8/9). Hand in the four banked beads after the knight trip."
     },
     {
       "id": "plague-city",
@@ -391,20 +391,20 @@
         "strength": 83
       },
       "ticks": {
-        "floor": 1039,
-        "realistic": 1078
+        "floor": 1095,
+        "realistic": 1173
       },
       "evidence": "MEASURED",
       "strict": {
-        "segment": "ironman-plan-stages 08-tree-gnome-village",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 06-tree-gnome-village",
+        "run": "49149470696",
         "ticks": [
-          1078,
-          1065,
-          1039
+          1173,
+          1095,
+          1110
         ]
       },
-      "source": "ironman-plan-stages 08-tree-gnome-village hosted lockstep run 48184926601 (1078/1065/1039t, seeds 7/8/9). Attack and Hitpoints XP are the lowest seed's: the 286,250 quest reward and the melee kills (303,550/303,550/303,450 Attack). Earlier price: extra:ironman-tree-melee hosted runs 47447924508 and 47454391820 (aio-quester sweep tree from the Ardougne south bank at the gates' lowest state: Attack 83, Strength 83, Prayer 47, Hitpoints 10, Magic 1, the starter bronze sword worn, own logs, 60 coins, no runes, no prayer potions, no food): quest 628/705/653 and 628/704/651 ticks at seeds 7, 8, 9. The Khazard warlord in melee under Protect from Melee: 51-64 attack clicks, 0 prayer potions, prayer 47 to 42-43, no damage taken. At Attack 88 and Hitpoints 30 it took 628/705/647 (runs 47445321395, 47446776800). Measured reject: 3 of the 6 logs chopped with the banked bronze axe beside the 3 log spawns, in place of the 76-tick respawn wait, took 1353/1334/1345t (run 47535012406): the chops at Woodcutting 1 cost as much as the wait"
+      "source": "ironman-plan-stages 06-tree-gnome-village hosted lockstep run 49149470696 (1173/1095/1110t, seeds 7/8/9). Fight the warlord in melee and finish at the village before the imp hunt."
     },
     {
       "id": "qp-early-xp",
@@ -1982,29 +1982,28 @@
         "tree-gnome-village"
       ],
       "xp": {
-        "attack": 59800,
-        "hitpoints": 19720,
-        "thieving": 55000
+        "attack": 25000,
+        "hitpoints": 8388,
+        "thieving": 63225
       },
       "lump": true,
       "ticks": {
-        "floor": 495,
-        "realistic": 595
+        "floor": 1128,
+        "realistic": 1789
       },
       "coins": {
-        "perTick": 5.5,
-        "farm": true,
-        "source": "ESTIMATE: Monkey Madness costs 1,900 coins (its sweep withdraws 2,000) and the plan holds about 580 after Fight Arena's 1,000 and Tourist Trap's 595, so the stint takes about 1,320 coins from the West Ardougne knight. A pick gives 50 coins and 2,107.5 Thieving XP and succeeds with success_chance 50-240 of 256 (pickpocket.dbrow:85-90), about 61% at Thieving 55; a fail stuns for about 11 ticks (thieving.rs2), so a success costs about 2 + 0.39 / 0.61 x 11 = 9 ticks, 5.5 coins a tick. 1,320 coins = 26.4 picks = 238 ticks plus the 105-tick setup of thieve-knights = 345 (realistic); 55,000 Thieving XP from the 26 picks"
+        "gain": 1374,
+        "source": "Net 1500/1500/1374 coins on seeds 7/8/9 in run 49149470696. The imp hunt earns no knight coins."
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 10-knight-coins hosted lockstep run 48184926601 (582/495/595t, seeds 7/8/9) from a new account in plan order",
+      "source": "ironman-plan-stages 07-knight-coins hosted lockstep run 49149470696 (1789/1227/1128t, seeds 7/8/9). Collect all four beads and finish Attack, then pick 30 times successfully. Model 25,000 Attack XP to cover the gap from 973,475 to 99. The observed gains are 24,700/24,800/25,400 from different entry XP.",
       "strict": {
-        "segment": "ironman-plan-stages 10-knight-coins",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 07-knight-coins",
+        "run": "49149470696",
         "ticks": [
-          582,
-          495,
-          595
+          1789,
+          1227,
+          1128
         ]
       }
     },
@@ -2026,10 +2025,10 @@
         "skill": "thieving",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 554.4,
-          "realistic": 527.19,
+          "floor": 674.01,
+          "realistic": 654.32,
           "evidence": "MEASURED",
-          "source": "ironman-plan-stages 11-thieve-knights, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): STAGE_STATE Thieving +880,935 at every seed (Thieving 57 to 99); retry-safe-stop worker ticks 1,866 / 2,031 / 1,947 with 19,979 / 19,970 / 19,968 coins. Rate = train XP / (segment ticks - 189 walk-in - 105 setupTicks): 554.40 / 502.24 / 527.51 XP a tick at seeds 7, 8, 9; realistic the pooled 527.19, floor the best seed."
+          "source": "Run 49149470696, 880935 XP per seed, 1412/1433/1509 ticks less 105 setup ticks each. Best and pooled rates."
         }
       },
       "deadTicks": {
@@ -2039,27 +2038,26 @@
         "source": "thieving.rs2 8-tick stun windows usable for 2t Prayer; Fletching has no guest here: a log cut waits for the stun (cut_logs.rs2 weakqueue) and arrows need normal-log shafts at 2.9 ticks an arrow (extra:fletch-shafts-draynor)"
       },
       "evidence": "MEASURED",
-      "source": "ironman-board-order 10-thieve-knights hosted lockstep run 47522800480 (2422/2508/2398t, seeds 7/8/9) from a new account in plan order. Earlier price: PR #1757 cold bench 722 XP/t at Thieving 99, 550 realistic",
+      "source": "ironman-plan-stages 08-thieve-knights hosted lockstep run 49149470696 (1412/1433/1509t, seeds 7/8/9). Finish Thieving and buy the missing ropes.",
       "coins": {
         "perTick": 11.95,
         "farm": true,
         "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here"
       },
       "setupTicks": {
-        "floor": 104,
+        "floor": 103,
         "realistic": 105,
         "evidence": "MEASURED",
-        "source": "The segment ticks beyond the worker's (294/293/293t), less the planner's 189-tick walk from Lumbridge (strict.travel)"
+        "source": "Run 49149470696. The rope purchase and handoff take 103/108/104 ticks beyond the worker."
       },
       "strict": {
-        "segment": "ironman-plan-stages 11-thieve-knights",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 08-thieve-knights",
+        "run": "49149470696",
         "ticks": [
-          1883,
-          2048,
-          1964
-        ],
-        "travel": 189
+          1412,
+          1433,
+          1509
+        ]
       }
     },
     {

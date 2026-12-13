@@ -1,8 +1,17 @@
 import { expect, test } from 'bun:test';
-import { planSmithFurnaceLoop, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { ironOreTopUp, planSmithFurnaceLoop, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
+
+test('a short furnace batch can leave enough ore to finish without another mining trip', () => {
+    expect(ironOreTopUp(405 - 17, 845)).toBe(0);
+    expect(ironOreTopUp(388, 776)).toBe(0);
+    expect(ironOreTopUp(388, 400)).toBe(436);
+    expect(ironOreTopUp(388, 0)).toBe(836);
+    expect(ironOreTopUp(1, 0)).toBe(14);
+    expect(ironOreTopUp(0, 0)).toBe(0);
+});
 
 test('planSmithFurnaceLoop sizes iron bars and platebodies to reach 99 while reserving 119 bars', () => {
     const xp87 = xpForLevel(87);
