@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
-import { planSmithFurnaceLoop, smithFurnaceLegLine } from '../src/bank-artisan/smithing';
+import { planSmithFurnaceLoop, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
+import { tickSplit } from '../../core/src/tick-split';
 
 test('planSmithFurnaceLoop sizes iron bars and platebodies to reach 99 while reserving 119 bars', () => {
     const xp87 = xpForLevel(87);
@@ -91,4 +92,26 @@ test('the furnace loop and the mining loop log one line a leg and a trip', () =>
     expect(mineTripLine({ site: 'ardougne-zoo-iron', trip: 3, walk: 38, mine: 80, bank: 76, mined: 23, banked: 23 })).toBe(
         'MINE_TRIP {"site":"ardougne-zoo-iron","trip":3,"walk":38,"mine":80,"bank":76,"mined":23,"banked":23}',
     );
+});
+
+test('the furnace RESULT splits its ticks into walk, bank, mine, smelt and smith, and names the idle ticks by reason', async () => {
+    let now = 0;
+    const split = tickSplit(SMITH_FURNACE_PARTS, () => now);
+    // A site-to-site walk, the walk and bank legs a mining loop measured itself, a smelt batch and an anvil batch.
+    await split.time('walk', async () => { now += 300; });
+    split.add('walk', 2_000);
+    split.add('mine', 7_000);
+    split.add('bank', 2_500);
+    await split.time('smelt', async () => {
+        now += 8_000;
+        // A walk inside the smelt batch counts once, for the smelt.
+        await split.time('walk', async () => { now += 40; });
+    });
+    // add() inside a timed call adds nothing: the outer part holds those ticks.
+    await split.time('smith', async () => { now += 1_200; split.add('mine', 99); });
+    const fields = smithFurnaceTickFields(22_407, split.ticks, { 'after:interactLoc': 900, bank: 300 });
+    expect(fields).toEqual({
+        walkTicks: 2_300, bankTicks: 2_500, mineTicks: 7_000, smeltTicks: 8_040, smithTicks: 1_200, otherTicks: 1_367,
+        idleBy: { 'after:interactLoc': 900, bank: 300 },
+    });
 });

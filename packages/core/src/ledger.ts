@@ -562,9 +562,25 @@ export function startLedger(
         rows,
         /** Ticks of each kind so far, for the kinds that occurred. */
         counts: (): Record<string, number> => Object.fromEntries(Object.entries(tally.counts).filter(([, n]) => n > 0)),
+        /** Idle ticks so far by reason, every reason (the LEDGER line shows the top 6). */
+        idleBy: (): Record<string, number> => Object.fromEntries(tally.topIdleBy(Number.POSITIVE_INFINITY)),
         snapshot,
         lastAction: resolveLastAction,
     };
+}
+
+/**
+ * The idle ticks by reason between two reads of a ledger's idleBy(), most first, at most `limit` reasons: the idle
+ * ticks of one worker leg inside a longer session.
+ */
+export function idleByDelta(before: Readonly<Record<string, number>>, after: Readonly<Record<string, number>>, limit = 6): Record<string, number> {
+    const rows: [string, number][] = [];
+    for (const [why, n] of Object.entries(after)) {
+        const d = n - (before[why] ?? 0);
+        if (d > 0) rows.push([why, d]);
+    }
+    rows.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+    return Object.fromEntries(rows.slice(0, limit));
 }
 
 export function formatLedger(sum: ReturnType<typeof summarize> & { pre?: number; post?: number }): string {

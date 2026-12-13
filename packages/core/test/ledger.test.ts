@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { classifyTick, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
+import { classifyTick, idleByDelta, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
 
 // The summary as it was computed over every row: the reference for the counters.
 function summarizeAllRows(rows: TickRow[], xpGain = 0) {
@@ -429,4 +429,25 @@ test('an idle tick in a fight during logout keeps its combat reason', () => {
     t = 1; state.tick = 1; state.player.combat.lastDamageTick = 1; for (const cb of cbs) cb();
     expect(led.rows.map(r => r.why)).toEqual(['hurt']);
     expect(formatLedger(led.stop())).toContain(' pre=0 post=1');
+});
+
+test('idleByDelta gives the idle ticks by reason between two reads, most first, and drops reasons with no new ticks', () => {
+    const before = { 'after:walkTo': 50, bank: 10, combat: 7 };
+    const after = { 'after:walkTo': 80, bank: 10, combat: 9, 'route-plan': 40 };
+    expect(idleByDelta(before, after)).toEqual({ 'route-plan': 40, 'after:walkTo': 30, combat: 2 });
+    expect(Object.keys(idleByDelta(before, after))).toEqual(['route-plan', 'after:walkTo', 'combat']);
+    expect(idleByDelta(before, after, 1)).toEqual({ 'route-plan': 40 });
+    expect(idleByDelta({}, {})).toEqual({});
+});
+
+test('a ledger reads its idle ticks by every reason', () => {
+    let tick = 0;
+    const cbs: (() => void)[] = [];
+    const state: any = { player: { worldX: 1, worldZ: 1, level: 0, animId: -1 }, skills: [], inventory: [] };
+    const led = startLedger({ sdk: { getState: () => state }, onTick: cb => { cbs.push(cb); return () => {}; }, tick: () => tick });
+    for (let i = 0; i < 3; i++) { tick++; for (const cb of cbs) cb(); }
+    const by = led.idleBy();
+    expect(led.counts().idle).toBeGreaterThan(0);
+    expect(Object.values(by).reduce((a, b) => a + b, 0)).toBe(led.counts().idle ?? 0);
+    led.stop();
 });
