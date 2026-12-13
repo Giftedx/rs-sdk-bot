@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAKE, pickBakerStallTile, stallBlockerSight, type BakerNpc, type BakerStallLoc } from './stall-cakes';
+import { CAKE, pickBakerStallTile, stallBlockerSight, tileWatchedNextTick, type BakerNpc, type BakerStallLoc } from './stall-cakes';
 import type { StallRecipe } from '../../packages/workers/src/gather';
 
 const RECIPE: StallRecipe = {
@@ -28,6 +28,16 @@ const EAST_STALL: BakerStallLoc = {
     z: 3312,
     optionsWithIndex: [{ text: 'Steal-from', opIndex: 2 }],
 };
+
+test('both bakery workers distinguish a screened guard from a guard one step outside sight range', () => {
+    const tile = { x: 2655, z: 3313 };
+    const guard = { id: 32, name: 'Guard', x: 2655, z: 3308, inCombat: false };
+    const sight = stallBlockerSight([WEST_STALL]);
+    expect(tileWatchedNextTick(tile, [guard], RECIPE, sight)).toBe(false);
+    expect(tileWatchedNextTick(tile, [guard], RECIPE, () => true)).toBe(true);
+    expect(tileWatchedNextTick(tile, [{ ...guard, z: 3319 }], RECIPE, sight)).toBe(true);
+    expect(tileWatchedNextTick(tile, [{ ...guard, z: 3320 }], RECIPE, sight)).toBe(false);
+});
 
 test('pickBakerStallTile uses north side of west stall when baker is directly south behind the stall', () => {
     const bakerSouth: BakerNpc[] = [{ id: 571, name: 'Baker', x: 2655, z: 3308, inCombat: false }];

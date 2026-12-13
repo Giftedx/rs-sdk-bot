@@ -1864,6 +1864,31 @@ export const ownerSeesTile = (
     sight: StallSight,
 ) => stallWatched({ ...recipe, guards: [] }, { worldX: tile.x, worldZ: tile.z, level }, npcs, sight);
 
+export type BakerNpc = { id: number; name: string; x: number; z: number; inCombat: boolean };
+
+/** True if any guard or owner sees `tile` now or after taking one 1-tile step toward `tile`. */
+export function tileWatchedNextTick(
+    tile: { x: number; z: number },
+    npcs: readonly BakerNpc[],
+    recipe: StallRecipe,
+    sight: StallSight,
+    level = 0,
+): boolean {
+    const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+    for (const n of npcs) {
+        const isGuard = (GUARD.test(n.name) || recipe.guards.includes(n.id)) && !n.inCombat;
+        const isOwner = recipe.owners.includes(n.id);
+        if (!isGuard && !isOwner) continue;
+        if (cheb(n, tile) > 6) continue;
+        if (cheb(n, tile) <= 5 && sight(n.x, n.z, tile.x, tile.z, level)) return true;
+        // Guard/owner can step 1 tile toward `tile` during the 1-tick interactLoc transit.
+        const sx = n.x + Math.sign(tile.x - n.x);
+        const sz = n.z + Math.sign(tile.z - n.z);
+        if (cheb({ x: sx, z: sz }, tile) <= 5 && sight(sx, sz, tile.x, tile.z, level)) return true;
+    }
+    return false;
+}
+
 export type KnightView = { inRange: boolean; reachable: boolean; banned: boolean; avoided: boolean };
 export type NoKnight = 'none' | 'far' | 'unreachable' | 'banned' | 'avoided';
 export function noKnightReason(knights: readonly KnightView[]): NoKnight {
@@ -3400,14 +3425,18 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     ];
                     for (const t of sides) {
                         if (blocked.has(key(t)) || (badUntil.get(key(t)) ?? 0) > clock()) continue;
-                        if (guards.some(g => d(g, t) <= GUARD_SAFE)) continue;
+                        // Keep the full radius for frail accounts or missing sight data. Otherwise a stall
+                        // between the thief and a guard can put this side out of view (stealing.rs2).
+                        const nearGuard = guards.some(g => d(g, t) <= GUARD_SAFE);
+                        if (nearGuard && (frail() || !w)) continue;
                         const sees = w ? ownerSeesTile(w.recipe, t, me.level ?? 0, npcs, w.sight) : null;
                         if (sees) {
                             ownerSees++;
                             continue;
                         }
+                        if (w && tileWatchedNextTick(t, npcs, w.recipe, w.sight, me.level ?? 0)) continue;
                         const bakerD = Math.min(99, ...bakers.map(b => d(b, t)));
-                        opts.push({ tile: t, loc: l, score: (sees === false || bakerD > 5 ? 0 : 100 - bakerD * 10) + d(t, here) });
+                        opts.push({ tile: t, loc: l, score: (sees === false || bakerD > 5 ? 0 : 100 - bakerD * 10) + d(t, here) + (nearGuard ? 4 : 0) });
                     }
                 }
                 if (opts.length === 0 && ownerSees > 0) stallOwnerWaits++;

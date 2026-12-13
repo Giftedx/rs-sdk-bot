@@ -10,6 +10,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath, type PathDeps } from '../../packages/core/src/walk';
 import { stallRecipes, type StallRecipe, type StallSight } from '../../packages/workers/src/gather';
+import { tileWatchedNextTick, type BakerNpc } from '../../packages/workers/src/gather/thieving';
 import { STALL_SPOT } from '../trooper-food';
 import { walk } from './smith-unlock';
 import { countWhere } from '../../packages/core/src/inventory-count';
@@ -30,7 +31,7 @@ export type BakerStallLoc = {
     options?: readonly string[];
     optionsWithIndex?: readonly { text: string; opIndex: number }[];
 };
-export type BakerNpc = { id: number; name: string; x: number; z: number; inCombat: boolean };
+export { tileWatchedNextTick, type BakerNpc };
 
 /** Line-of-sight across nearby 2x2 market stalls that block guard and Baker sight. */
 export function stallBlockerSight(locs: readonly BakerStallLoc[]): StallSight {
@@ -48,28 +49,6 @@ export function stallBlockerSight(locs: readonly BakerStallLoc[]): StallSight {
         }
         return true;
     };
-}
-
-/** True if any guard or owner sees `tile` now or after taking one 1-tile step toward `tile`. */
-export function tileWatchedNextTick(
-    tile: { x: number; z: number },
-    npcs: readonly BakerNpc[],
-    recipe: StallRecipe,
-    sight: StallSight,
-    level = 0,
-): boolean {
-    for (const n of npcs) {
-        const isGuard = (/^guard$/i.test(n.name) || recipe.guards.includes(n.id)) && !n.inCombat;
-        const isOwner = recipe.owners.includes(n.id);
-        if (!isGuard && !isOwner) continue;
-        if (cheb(n, tile) > 6) continue;
-        if (cheb(n, tile) <= 5 && sight(n.x, n.z, tile.x, tile.z, level)) return true;
-        // Guard/owner can step 1 tile toward `tile` during the 1-tick interactLoc transit.
-        const sx = n.x + Math.sign(tile.x - n.x);
-        const sz = n.z + Math.sign(tile.z - n.z);
-        if (cheb({ x: sx, z: sz }, tile) <= 5 && sight(sx, sz, tile.x, tile.z, level)) return true;
-    }
-    return false;
 }
 
 /** Pick the nearest baker's stall side tile outside Baker and guard line-of-sight. */
