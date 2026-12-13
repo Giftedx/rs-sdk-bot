@@ -6,8 +6,8 @@ import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
-import { knownBanks } from '../../../core/src/trip';
-import { goTo, sessionWalker, walkPath, walkRoute, type PathDeps } from '../../../core/src/walk';
+import { bankStock, knownBanks } from '../../../core/src/trip';
+import { TELEPORT_JEWELRY_RE, goTo, sessionWalker, walkPath, walkRoute, walkerServer, type PathDeps, type Walker } from '../../../core/src/walk';
 import type { Account, Tile } from '../../../core/src/world';
 import { guardCowWalker, leaveRuneStarter, onStarterIsland } from './walk-helpers';
 import { countById } from '../../../core/src/inventory-count';
@@ -76,6 +76,22 @@ const FERRY_LEG_PLAN_MS = 15_000;
 // Port Sarim or Taverley to Ardougne North came inside 30 s, also for an account with all levels 80. A longer search
 // only holds the account before the boats (hosted run 47445066560: 15,953 to 16,493 ms).
 export const FERRY_PROBE_MS = 6_000;
+// A route that takes teleport runes or jewellery from a bank on the way is more searches (trip.ts planTripOutcome: the
+// first bank stop, then the direct route under its cost). For IronHaggis from Draynor bank to the Ardougne fence, that
+// route (5 air runes and 1 law rune from the bank, Camelot Teleport, a walk) costs 233 against 472 for the ferries; it
+// plans in 0.8 to 1.8 s in one process, and the route service took 2.3 to 10.3 s for it (.practice/route-prewarm/run.log),
+// over FERRY_PROBE_MS. So an account with a law rune or teleport jewellery in the pack or the bank searches for
+// FERRY_LEG_PLAN_MS before the boats.
+export function ferryProbeMs(pack: readonly string[], bank: Readonly<Record<string, number>> | undefined): number {
+    const teleport = (item: string) => item === 'lawrune' || TELEPORT_JEWELRY_RE.test(item);
+    return pack.some(teleport) || Object.entries(bank ?? {}).some(([item, n]) => n > 0 && teleport(item)) ? FERRY_LEG_PLAN_MS : FERRY_PROBE_MS;
+}
+// The probe budget of a session: its pack, and its last bank snapshot (trip.ts bankStock).
+export function sessionFerryProbeMs(s: Session): number {
+    const name = (s as { name?: string }).name;
+    const bank = name ? bankStock(name, { server: walkerServer(s as unknown as Walker) })?.items : undefined;
+    return ferryProbeMs(accountOf(s).items, bank);
+}
 
 export function fareSpare(pack: readonly { id: number }[]): { id: number; all: boolean } | null {
     if (pack.length < PACK_SLOTS) return null;
@@ -273,7 +289,7 @@ export async function ferryWalk(
         const at = s.sdk.getState()?.player;
         if (!at) return Promise.resolve({ ok: false, reason: 'precondition', detail: 'ferry departure state unavailable', ticks: 0 });
         return walkRoute(s, [stagedBoat(boat, { x: at.worldX, z: at.worldZ, level: at.level }, boat.to, accountOf(s))], { maxRetriesPerLeg: 1, legTimeoutTicks: 150, ...(signal ? { signal } : {}) });
-    }, () => accountOf(s).coins ?? 0, need => bankFare(s, need, walk));
+    }, () => accountOf(s).coins ?? 0, need => bankFare(s, need, walk), sessionFerryProbeMs(s));
 }
 
 export function awayFrom(p: { worldX: number; worldZ: number; level?: number } | null | undefined, to: Tile, tiles: number): boolean {
@@ -342,6 +358,7 @@ export async function walkWithFerryFallback(
     sail: (boat: Travel) => Promise<Outcome>,
     coins: () => number,
     stageFare?: (need: number) => Promise<Outcome>,
+    probeMs = FERRY_PROBE_MS,
 ): Promise<Outcome> {
     let ticks = 0;
     if (inZanaris(from) && !inZanaris(to) && !(to.x === ZANARIS_SHED.x && to.z === ZANARIS_SHED.z)) {
@@ -389,8 +406,8 @@ export async function walkWithFerryFallback(
         }
     }
     // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries as a search that
-    // found no route does: the budget is short because the ferries are the known way (FERRY_PROBE_MS).
-    const direct = await walk(to, need && first?.from && second?.from ? FERRY_PROBE_MS : undefined);
+    // found no route does: the budget is short because the ferries are the known way (FERRY_PROBE_MS, ferryProbeMs).
+    const direct = await walk(to, need && first?.from && second?.from ? probeMs : undefined);
     if (!noRoute(direct) || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }

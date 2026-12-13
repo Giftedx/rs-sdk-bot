@@ -26,6 +26,26 @@ test('the key ignores items no route reads, and keeps route items, coins, pack s
     expect(key(acct, { items: { lawrune: 3 } })).not.toBe(key(acct, { items: { lawrune: 4 } }));
 });
 
+test('a deposit of items that open no route keeps the key, and route items count up to the bank item cap', () => {
+    const banked = { lawrune: 3, grimy_guam: 20 };
+    expect(key(acct, { items: { ...banked, grimy_guam: 48, pure_essence: 900 } })).toBe(key(acct, { items: banked }));
+    expect(key(acct, { items: { lawrune: 400 } })).toBe(key(acct, { items: { lawrune: 100 } }));
+    expect(key(acct, { items: { lawrune: 99 } })).not.toBe(key(acct, { items: { lawrune: 100 } }));
+    expect(key(acct, { items: { ...banked, ticket: 1 } })).not.toBe(key(acct, { items: banked }));
+    // A bank with items differs from an empty bank: trip.ts planTripOutcome plans no bank stop with neither coins nor items.
+    expect(key(acct, { items: { grimy_guam: 1 } })).not.toBe(key(acct, { items: {} }));
+});
+
+test('a plan cache keeps a trip of a stage loop for a round of the loop', () => {
+    let t = 0;
+    const cache = createPlanCache({ graph, now: () => t });
+    const req = { from, to, acct, stock: { coins: 0, items: { lawrune: 3, grimy_guam: 20 } } };
+    const plan = { cost: 263, legs: [{ kind: 'walk' as const, to }] };
+    cache.put(req, { plan });
+    t = 940_000;
+    expect(cache.get({ ...req, stock: { coins: 0, items: { lawrune: 3, grimy_guam: 48 } } })).toEqual({ plan });
+});
+
 test('a plan cache keeps a plan or an empty answer for the TTL, and never a search over budget', () => {
     let t = 0;
     const cache = createPlanCache({ graph, ttlMs: 1000, now: () => t });

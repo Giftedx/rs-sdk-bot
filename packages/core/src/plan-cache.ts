@@ -3,11 +3,17 @@
 // worker has its own route caches, so a repeated trip can reach a cold worker and pay the full search again. A walk
 // stands still while its plan runs, so the service answers a repeated trip from this cache.
 //
-// The key holds what trip.ts planTripOutcome reads: the start and goal, the bank snapshot, the held coins, the free
-// pack slots when there is a bank, the worn items, the held route items (travel runes and needs, rub items, staffs, key-door items, banner
-// items), and the route rights of the account and of the account with the bank's items (world/route-cache.ts
-// routeRightsKey). A search that ran out of budget is not kept: neither its empty answer nor a plan found before a
+// The key holds what trip.ts planTripOutcome reads: the start and goal, the bank coins, the bank's route items (each
+// count up to BANK_ITEM_CAP, the most a plan counts on) and whether the bank holds any item, the held coins, the free
+// pack slots when there is a bank, the worn items, the held route items (travel runes and needs, rub items, staffs,
+// key-door items, banner items), and the route rights of the account and of the account with the bank's items
+// (world/route-cache.ts routeRightsKey). Other bank items (herbs, ores, essence) open no route: a deposit of them
+// keeps the key. A search that ran out of budget is not kept: neither its empty answer nor a plan found before a
 // cheaper bank stop was ruled out (`truncated`).
+//
+// A kept plan depends only on its key and on the service's data, which the service's rev and data key fix
+// (route-service.ts). PLAN_CACHE_TTL_MS covers a stage loop that walks the same trip once a round: the IronHaggis Curse
+// rounds walk Ardougne North to Yanille and Yanille to Edgeville once a round, 885 to 940 s apart.
 import { routeDangerAccountKey } from './danger';
 import { BANK_ITEM_CAP, TRIP_COINS, type BankStock, type TripPlan } from './trip';
 import type { Travel } from './travel';
@@ -15,7 +21,7 @@ import { getKnownDoorFacts, loadNavigationGraph, routeRightsKey, type RouteRight
 import type { Account, Tile } from './world-types';
 
 export const PLAN_CACHE_LIMIT = 256;
-export const PLAN_CACHE_TTL_MS = 10 * 60_000;
+export const PLAN_CACHE_TTL_MS = 60 * 60_000;
 
 export type PlanCacheRequest = { from: Tile; to: Tile; acct: Account; stock?: BankStock };
 export type PlanCacheValue = { plan: TripPlan | null; reason?: 'no_route' | 'budget'; truncated?: boolean };
@@ -46,6 +52,7 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
     // Staffs cover runes (travel.ts staffCovers, findCoveringStaff): any staff in the pack or worn counts.
     const routeItem = (k: string) => items.has(k) || k.includes('staff');
     const banked = sortedEntries(stock?.items, () => true).filter(([, n]) => n > 0);
+    const bankedRoute = banked.filter(([k]) => routeItem(k)).map(([k, n]) => [k, Math.min(n, BANK_ITEM_CAP)] as const);
     // The account with the bank's items, as trip.ts planTripOutcome builds it.
     const held = acct.coins ?? 0, take = Math.min(stock?.coins ?? 0, Math.max(0, TRIP_COINS - held));
     const counts: Record<string, number> = { ...acct.counts };
@@ -53,7 +60,7 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
     const richer: Account = { ...acct, coins: held + take, counts, items: [...new Set([...acct.items, ...banked.map(([i]) => i)])] };
     return JSON.stringify([
         from, to,
-        stock ? [stock.coins ?? 0, banked] : null,
+        stock ? [stock.coins ?? 0, banked.length > 0, bankedRoute] : null,
         acct.coins ?? 0,
         // The free pack slots bound a bank stop's items (trip.ts bankStopSlotsNeeded); with no bank there is no stop.
         stock ? acct.packSlots ?? acct.items.length : null,
