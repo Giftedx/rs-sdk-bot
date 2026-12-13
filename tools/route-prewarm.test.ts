@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PLACE_HUBS } from './ironman-travel';
@@ -10,6 +10,8 @@ import {
     logRuns,
     defaultIronmanSeedAccount,
     ironmanSeedWalks,
+    newestLogMs,
+    prewarmCurrent,
     resolvePrewarmAccount,
     shouldYieldToLiveTraffic,
     slowWalks,
@@ -192,4 +194,40 @@ test('route-prewarm CLI --dry --ironman with empty logs never emits PREWARM walk
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('the window of a log folder ends at its newest log, so an account offline for days keeps its last run', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-window-'));
+    try {
+        const from = { x: 3092, z: 3243, level: 0 }, to = { x: 2664, z: 3339, level: 0 }, early = { x: 2618, z: 3332, level: 0 };
+        const day = 86_400;
+        const now = Date.now() / 1000;
+        writeFileSync(join(dir, 'plan-66-magic-curse-99.log'), [
+            '=== [2026-12-11T19:58:53.551Z] START plan-66-magic-curse-99 account=IronHaggis release=52ea24378d66 freeGB=8.83 ===',
+            `WALK_NO_ROUTE ${JSON.stringify({ from, to, ms: 6036, budgetMs: 6000, bank: true, coins: 1000, why: 'budget' })}`,
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: early, to: from, ms: 2598 })}`,
+        ].join('\n'));
+        writeFileSync(join(dir, 'plan-40-old.log'), [
+            '=== [2026-12-01T10:00:00.000Z] START plan-40-old account=IronHaggis release=aaaaaaaaaaaa freeGB=14 ===',
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: early, to, ms: 9000 })}`,
+        ].join('\n'));
+        utimesSync(join(dir, 'plan-66-magic-curse-99.log'), now - 3 * day, now - 3 * day);
+        utimesSync(join(dir, 'plan-40-old.log'), now - 5 * day, now - 5 * day);
+        expect(collectPrewarmWalks({ logsDir: dir, hours: 24, minMs: 2000 })).toEqual([
+            { bot: 'IronHaggis', from, to, ms: 6036 },
+            { bot: 'IronHaggis', from: early, to: from, ms: 2598 },
+        ]);
+        expect(Math.round(newestLogMs([dir, join(dir, 'missing')]) / 1000)).toBe(Math.round(now - 3 * day));
+        expect(newestLogMs([join(dir, 'missing')])).toBe(0);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a prewarm on this HEAD is current only when it ran after the newest log', () => {
+    expect(prewarmCurrent({ head: 'h1', at: 2000 }, 'h1', 1000)).toBe(true);
+    expect(prewarmCurrent({ head: 'h1', at: 2000 }, 'h1', 3000)).toBe(false);
+    expect(prewarmCurrent({ head: 'h0', at: 2000 }, 'h1', 1000)).toBe(false);
+    expect(prewarmCurrent({ head: 'h1' }, 'h1', 0)).toBe(false);
+    expect(prewarmCurrent(null, 'h1', 0)).toBe(false);
 });

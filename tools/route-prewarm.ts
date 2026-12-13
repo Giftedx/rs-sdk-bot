@@ -187,22 +187,36 @@ export function logRuns(text: string, file: string): { account: string; text: st
 // The fleet bot logs and the Ironman stage logs: the Ironman run walks only in the second.
 export const DEFAULT_PREWARM_LOG_DIRS = [join(root, '.practice', 'swarm-logs'), join(root, '.practice', 'ironman-live-run', 'logs')];
 
+const logFiles = (dir: string): { path: string; name: string; mtimeMs: number }[] => {
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir).filter(f => f.endsWith('.log') && !f.startsWith('host-')).map(f => ({ path: join(dir, f), name: f, mtimeMs: statSync(join(dir, f)).mtimeMs }));
+};
+
+/** The time of the newest log in `dirs`, or 0 with none. */
+export function newestLogMs(dirs: readonly string[]): number {
+    return Math.max(0, ...dirs.flatMap(d => logFiles(d).map(f => f.mtimeMs)));
+}
+
+// A prewarm is current when it ran on this HEAD after the newest log: a live run on the same HEAD logs new slow walks.
+export function prewarmCurrent(stamp: { head?: string; at?: number } | null, head: string, newestLog: number): boolean {
+    return !!stamp && stamp.head === head && typeof stamp.at === 'number' && stamp.at >= newestLog;
+}
+
+// The window of each log folder ends at its newest log, not at the clock: the Ironman account waits offline between
+// runs (logged-out time counts on no board), and the walks of its last run are the ones its next run walks again.
 /** Collects slow walks from recent logs, seeding Ironman hub legs when `--ironman` is set or logs have none. */
 export function collectPrewarmWalks(opts: {
     logsDir: string | readonly string[];
     hours: number;
     minMs: number;
     ironman?: boolean;
-    nowMs?: number;
 }): SlowWalk[] {
-    const since = (opts.nowMs ?? Date.now()) - opts.hours * 3_600_000;
     const best = new Map<string, SlowWalk>();
     for (const dir of typeof opts.logsDir === 'string' ? [opts.logsDir] : opts.logsDir) {
-        if (!existsSync(dir)) continue;
-        for (const f of readdirSync(dir)) {
-            if (!f.endsWith('.log') || f.startsWith('host-')) continue;
-            const p = join(dir, f);
-            if (statSync(p).mtimeMs < since) continue;
+        const files = logFiles(dir);
+        const since = Math.max(0, ...files.map(f => f.mtimeMs)) - opts.hours * 3_600_000;
+        for (const { path: p, name: f, mtimeMs } of files) {
+            if (mtimeMs < since) continue;
             for (const w of logRuns(readFileSync(p, 'utf8'), f).flatMap(r => slowWalks(r.text, r.account, opts.minMs))) {
                 const key = walkKey(w.from, w.to);
                 const old = best.get(key);
@@ -273,7 +287,8 @@ if (import.meta.main) {
     const base = resolve(arg('--root', root)), statusDirs = statusReadDirs(base);
     const stampDir = join(root, '.practice', 'route-prewarm'), stamp = join(stampDir, 'last.json');
     const head = (() => { try { const h = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: root, windowsHide: true }); return h.exitCode === 0 ? h.stdout.toString().trim() : 'unknown'; } catch { return 'unknown'; } })();
-    if (!force && existsSync(stamp) && JSON.parse(readFileSync(stamp, 'utf8')).head === head) { console.log(`PREWARM skip: done for ${head.slice(0, 10)}`); process.exit(0); }
+    const lastRun = (() => { try { return JSON.parse(readFileSync(stamp, 'utf8')) as { head?: string; at?: number }; } catch { return null; } })();
+    if (!force && prewarmCurrent(lastRun, head, newestLogMs(logs))) { console.log(`PREWARM skip: done for ${head.slice(0, 10)} after the newest log`); process.exit(0); }
     const freeGB = freemem() / 2 ** 30;
     if (freeGB < PREWARM_FREE_GB) { console.log(`PREWARM skip: ${freeGB.toFixed(1)} GB free, under ${PREWARM_FREE_GB} GB`); process.exit(0); }
     try { setPriority(process.pid, 19); } catch { /* lowest priority is a courtesy */ }

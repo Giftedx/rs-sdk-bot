@@ -191,7 +191,8 @@ async function preflightGuildEvidence(
     return { acct, legendsEntry };
 }
 
-function walkerServer(s: Walker): string | undefined {
+// The game server of a walker, for its bank snapshot (trip.ts bankStock).
+export function walkerServer(s: Walker): string | undefined {
     const w = s as { lifecycle?: { server?: string }; sdk?: { config?: { browserLaunchUrl?: string } } };
     if (typeof w.lifecycle?.server === 'string' && w.lifecycle.server) return w.lifecycle.server;
     const url = w.sdk?.config?.browserLaunchUrl;

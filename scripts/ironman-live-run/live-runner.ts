@@ -25,6 +25,7 @@ import {
 } from './stage-receipt';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
+export const ROUTE_PREWARM_BUDGET_MS = 300_000;
 const ROOT = resolve(import.meta.dir, '..', '..');
 const LIVE_DIR = join(ROOT, '.practice', 'ironman-live-run');
 const LOGS_DIR = join(LIVE_DIR, 'logs');
@@ -155,7 +156,6 @@ export async function ensureLiveRouteServiceAndPrewarm(
     const launch = d.launchService ?? launchService;
     const healthCheck = d.healthCheck ?? (async (port: number) =>
         fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(1_500) }).then(r => r.ok, () => false));
-    const headRev = d.checkoutRev ?? checkoutRev;
     const freeGB = d.freeGB ?? (() => freemem() / 2 ** 30);
     const sleep = d.sleep ?? (ms => Bun.sleep(ms));
 
@@ -184,24 +184,16 @@ export async function ensureLiveRouteServiceAndPrewarm(
         return { serviceReady, prewarmed: false, skipped: 'low-ram' };
     }
 
-    const head = headRev(root);
-    const stampPath = join(root, '.practice', 'route-prewarm', 'last.json');
-    if (existsSync(stampPath)) {
-        try {
-            const stamp = JSON.parse(readFileSync(stampPath, 'utf8')) as { head?: string };
-            if (stamp.head && stamp.head === head) {
-                return { serviceReady, prewarmed: false, skipped: 'already-warmed' };
-            }
-        } catch { /* re-run prewarm */ }
-    }
-
     const liveLogs = opts.logsDir ?? join(root, '.practice', 'ironman-live-run', 'logs');
     const swarmLogs = opts.swarmLogsDir ?? join(root, '.practice', 'swarm-logs');
     const chosenLogs = hasAnyLogFile(liveLogs) ? liveLogs : (hasAnyLogFile(swarmLogs) ? swarmLogs : null);
     if (!chosenLogs) return { serviceReady, prewarmed: false, skipped: 'no-logs' };
 
-    const budgetMs = opts.prewarmBudgetMs ?? 60_000;
-    const prewarmArgs = [join(root, 'tools', 'route-prewarm.ts'), '--logs', chosenLogs, '--budget-ms', String(budgetMs)];
+    // The account is offline here, so the prewarm costs no board ticks: the budget covers the slow walks of the last
+    // run (15 to 45 s each in the route service), slowest first. --min-ms takes every WALK_PLAN_SLOW line (goto.ts
+    // SLOW_PLAN_MS). The tool skips a run done on this HEAD after the newest log (route-prewarm.ts prewarmCurrent).
+    const budgetMs = opts.prewarmBudgetMs ?? ROUTE_PREWARM_BUDGET_MS;
+    const prewarmArgs = [join(root, 'tools', 'route-prewarm.ts'), '--logs', chosenLogs, '--budget-ms', String(budgetMs), '--min-ms', '2000'];
     const prewarmEnv = routeServiceEnv({ ...env, ROUTE_SERVICE: '1' });
     const runPrewarm = d.runPrewarm ?? (async (args, procEnv, timeoutMs) => {
         const proc = Bun.spawn(['bun', ...args], {
@@ -222,7 +214,8 @@ export async function ensureLiveRouteServiceAndPrewarm(
     });
 
     log(`[live-runner] Running route-prewarm (logs=${chosenLogs}, budgetMs=${budgetMs})...`);
-    const code = await runPrewarm(prewarmArgs, prewarmEnv, budgetMs + 10_000).catch(() => 1);
+    // The last walk may start just before the budget ends and run to its client timeout (route-plan.ts planClientTimeoutMs).
+    const code = await runPrewarm(prewarmArgs, prewarmEnv, budgetMs + 45_000).catch(() => 1);
     return { serviceReady, prewarmed: code === 0, ...(code === 0 ? {} : { skipped: `exit-${code}` }) };
 }
 

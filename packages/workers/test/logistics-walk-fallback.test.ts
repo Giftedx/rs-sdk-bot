@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Outcome } from '../../core/src/act';
-import { FERRY_PROBE_MS, fallbackTiles, parseWalkOptions, walkFirstReachable, walkWithFerryFallback } from '../src/logistics/walk';
+import { FERRY_PROBE_MS, fallbackTiles, ferryProbeMs, parseWalkOptions, walkFirstReachable, walkWithFerryFallback } from '../src/logistics/walk';
 import { walkWithFerryFallback as marketWalk } from '../src/market/walk';
 
 const ARDOUGNE = { x: 2619, z: 3332, level: 0 }, VARROCK = { x: 3185, z: 3436, level: 0 };
@@ -97,6 +97,23 @@ test('a direct search over its ferry-leg budget takes the ferries', async () => 
             // The direct search is a short probe for a teleport route, not the full ferry-leg budget.
             expect({ name, probe: budgets[0] }).toEqual({ name, probe: FERRY_PROBE_MS });
         }
+    }
+});
+
+test('an account with a law rune or teleport jewellery in the pack or the bank probes for the leg budget', async () => {
+    expect(ferryProbeMs([], undefined)).toBe(FERRY_PROBE_MS);
+    expect(ferryProbeMs(['coins', 'airrune'], { grimy_guam: 20, lawrune: 0 })).toBe(FERRY_PROBE_MS);
+    const long = ferryProbeMs([], { airrune: 5, lawrune: 1 });
+    expect(long).toBeGreaterThan(FERRY_PROBE_MS);
+    expect(ferryProbeMs(['lawrune'], undefined)).toBe(long);
+    expect(ferryProbeMs([], { ring_of_dueling_8: 1 })).toBe(long);
+    // Draynor bank to the Ardougne fence: the direct search gets the probe budget the caller names.
+    const DRAYNOR = { x: 3092, z: 3243, level: 0 }, FENCE = { x: 2664, z: 3339, level: 0 };
+    for (const fallback of [walkWithFerryFallback, marketWalk]) {
+        const budgets: (number | undefined)[] = [];
+        const walk = async (_t: { x: number; z: number; level: number }, budgetMs?: number): Promise<Outcome> => { budgets.push(budgetMs); return { ok: true, ticks: 120 }; };
+        expect(await fallback(DRAYNOR, FENCE, walk, (async () => ({ ok: true, ticks: 0 })) as never, () => 100, undefined, long)).toEqual({ ok: true, ticks: 120 });
+        expect(budgets).toEqual([long]);
     }
 });
 

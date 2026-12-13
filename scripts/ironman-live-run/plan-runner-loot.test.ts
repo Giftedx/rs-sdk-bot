@@ -7,7 +7,7 @@ import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src
 import { openHooks, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
-import { canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
+import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     adoptStopRoute,
@@ -610,6 +610,9 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             expect(warmed.prewarmed).toBe(true);
             expect(prewarmCalledArgs).toContain('--logs');
             expect(prewarmCalledArgs).toContain(logsDir);
+            // The runner runs the tool on every start: the tool skips a prewarm done on this HEAD after the newest log.
+            expect(prewarmCalledArgs.slice(prewarmCalledArgs.indexOf('--budget-ms'), prewarmCalledArgs.indexOf('--budget-ms') + 2)).toEqual(['--budget-ms', String(ROUTE_PREWARM_BUDGET_MS)]);
+            expect(prewarmCalledArgs.slice(prewarmCalledArgs.indexOf('--min-ms'), prewarmCalledArgs.indexOf('--min-ms') + 2)).toEqual(['--min-ms', '2000']);
             expect(prewarmCalledEnv.ROUTE_SERVICE).toBe('1');
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });

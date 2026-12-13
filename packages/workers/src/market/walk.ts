@@ -8,7 +8,7 @@ import type { Tile, Account } from '../../../core/src/world';
 import type { Outcome } from '../../../core/src/act';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { isStopFilePresent } from '../stop';
-import { FERRY_PROBE_MS } from '../logistics/walk';
+import { FERRY_PROBE_MS, sessionFerryProbeMs } from '../logistics/walk';
 
 export const DRAYNOR_BANK = { x: 3092, z: 3243 };
 export const LUMBRIDGE_TO_DRAYNOR: [number, number, number][] = [
@@ -148,6 +148,7 @@ export async function walkWithFerryFallback(
     sail: (boat: Travel) => Promise<Outcome>,
     coins: () => number,
     stageFare?: (need: number) => Promise<Outcome>,
+    probeMs = FERRY_PROBE_MS,
 ): Promise<Outcome> {
     let ticks = 0;
     if (inZanaris(from) && !inZanaris(to) && !(to.x === ZANARIS_SHED.x && to.z === ZANARIS_SHED.z)) {
@@ -194,8 +195,8 @@ export async function walkWithFerryFallback(
         }
     }
     // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries, as in
-    // logistics/walk.ts (FERRY_PROBE_MS).
-    const direct = await walk(to, need && first?.from && second?.from ? FERRY_PROBE_MS : undefined);
+    // logistics/walk.ts (FERRY_PROBE_MS, ferryProbeMs).
+    const direct = await walk(to, need && first?.from && second?.from ? probeMs : undefined);
     if (direct.ok || direct.reason !== 'precondition' || !direct.detail.startsWith('no route') || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }
@@ -254,6 +255,7 @@ export async function ferryWalk(
         },
         () => accountOf(s).coins ?? 0,
         need => bankFare(s, need, walk),
+        sessionFerryProbeMs(s),
     );
 }
 

@@ -1563,6 +1563,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // route inside its 15-second search, so the leg is two walks through Draynor bank.
     { key: 'extra:walk-ardougne-draynor', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3092', '3243', '0'], pass: ok, timeoutMs: 600_000,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
+    // The reverse walk, Draynor bank to the Ardougne fence (the Curse spot of magic own-curse). With the fares the best
+    // route is the ferries by Port Sarim and Brimhaven (route cost 472); with no coins the land route costs 733.
+    { key: 'extra:walk-draynor-ardougne', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2664', '3339', '0'], pass: ok, timeoutMs: 600_000,
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
     { key: 'extra:walk-draynor-alkharid', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok, timeoutMs: 600_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Agility: 75 }, inventory: [{ id: 995, count: 100 }] } },
     { key: 'extra:walk-alkharid-varrock-west', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3185', '3436', '0'], pass: ok, timeoutMs: 600_000,
