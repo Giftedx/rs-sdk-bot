@@ -2995,6 +2995,9 @@ export async function runGenericCombatSession(
         untilItemName?: string;
         env?: Record<string, string | undefined>;
         stop?: () => boolean;
+        // End the hunt on a confirmed pickup, keeping the normal bank return
+        // and kill-count receipt. The caller verifies the resulting supplies.
+        returnAfterLoot?: () => boolean;
         // The reason of the session stop (openBot onStop): `died`, or `fled at low hitpoints: ...` from the flee guard.
         stopReason?: () => string | undefined;
         // Replaces the travel to a tile (tests).
@@ -3309,6 +3312,7 @@ export async function runGenericCombatSession(
                 const r = candidate ? (effectiveTelegrab || alch ? await loot.pickup(candidate) : await s.bot.pickupItem(candidate)) : { success: false };
                 if (r.success) {
                     itemsLooted++;
+                    if (opts.returnAfterLoot?.()) break;
                     if (alch && itemsLooted >= alch.maximum) break;
                     if (targetConf.gatherOnly && maximum !== undefined && itemsLooted >= maximum) {
                         await bankUntil();

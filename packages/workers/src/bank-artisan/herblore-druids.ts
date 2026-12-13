@@ -427,11 +427,14 @@ export function planStrictHerbloreAction(ctx: {
             (sum, r) => sum + Math.min(ctx.stock[r.clean] ?? 0, effectiveSecondaryCount(r.sec, ctx.stock)),
             0,
         );
-        const readyXp = readyRecipes.reduce(
-            (sum, r) => sum + Math.min(ctx.stock[r.clean] ?? 0, effectiveSecondaryCount(r.sec, ctx.stock)) * (BREW_XP_25X[r.key] ?? 0),
-            0,
-        );
-        if (herbsReadyWithSec >= 6 && (ctx.targetXp - ctx.xp >= 45_000 || ctx.xp + readyXp >= ctx.targetXp)) {
+        // Even a single vial can finish the row. Count each herb and secondary
+        // once when checking whether one bank load can cover the remaining XP.
+        const remaining = ctx.targetXp - ctx.xp;
+        if (herbsReadyWithSec > 0 && remaining < 45_000
+            && readyStockBrewXp(ctx.level, { ...ctx.stock, [VIAL_WATER_ID]: 28 }, exclude) >= remaining) {
+            return { kind: 'gather_vials', want: vialsNeededForTargetXp(ctx.level, ctx.stock, remaining, exclude) };
+        }
+        if (herbsReadyWithSec >= 6 && remaining >= 45_000) {
             return { kind: 'gather_vials', want: Math.min(28, herbsReadyWithSec) };
         }
     }
@@ -836,6 +839,19 @@ function currentStock(s: Session): Stock {
         if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
     }
     return out;
+}
+
+// A combat trip may have banked several loads outside the artisan worker.
+// Read its latest bank observation in place of the departure snapshot.
+export function druidTripReady(s: Pick<Session, 'sdk' | 'bankObservation'>, targetXp: number, exclude?: ReadonlySet<string>): boolean {
+    const xp = s.sdk.getSkillXp('Herblore') ?? 0;
+    if (targetXp - xp >= 45_000) return false;
+    const bank = s.bankObservation?.()?.items;
+    const stock: Stock = bank ? {} : { ...CACHED_BANK_BY_SESSION.get(s.sdk) };
+    for (const item of [...(bank ?? []), ...s.sdk.getInventory()]) {
+        if (item.count > 0) stock[item.id] = (stock[item.id] ?? 0) + item.count;
+    }
+    return xp + readyStockBrewXp(levelForXp(xp), stock, exclude) >= targetXp;
 }
 
 async function refreshBankStock(
@@ -2832,14 +2848,7 @@ async function runDruidRoomTrip(
             stop: () => localStop() || dangerNow(),
             onCycle: async () => {
                 if (opts.earlyLeave?.()) return 'done';
-                const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
-                if (opts.targetXp - curXp >= 45_000) return 'continue';
-                const bank = CACHED_BANK_BY_SESSION.get(s.sdk) ?? {};
-                const combined: Stock = { ...bank };
-                for (const item of s.sdk.getInventory()) {
-                    if (item.count > 0) combined[item.id] = (combined[item.id] ?? 0) + item.count;
-                }
-                return curXp + readyStockBrewXp(levelForXp(curXp), combined) >= opts.targetXp ? 'done' : 'continue';
+                return druidTripReady(s, opts.targetXp) ? 'done' : 'continue';
             },
         });
         if (danger) {
@@ -3199,6 +3208,7 @@ export async function runHerbloreDruids(
                     protectIndex: PROTECT.melee,
                     includeGlobalLoot: false,
                     ignoreLootIds: (opts.dropGuams || targetXp - currentXp() >= 150_000) ? [199] : undefined,
+                    returnAfterLoot: () => druidTripReady(s, targetXp, reserveExclude),
                     stop: tripStop,
                 });
                 if (!dRes.ok && dRes.kills === 0 && !leaving) throw Error(`druid trip taverley_druid failed: ${dRes.detail}`);

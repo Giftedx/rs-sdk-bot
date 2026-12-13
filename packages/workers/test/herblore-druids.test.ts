@@ -24,6 +24,7 @@ import {
     secondaryGatherProducedNothing,
     yanilleTripFoodWithdraw,
     druidTripPrayerWithdraw,
+    druidTripReady,
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
@@ -69,6 +70,28 @@ describe('herblore-druids planner & site selection', () => {
     test('cleanableDirtyIds respects current Herblore level', () => {
         expect(cleanableDirtyIds(22, { 199: 3, 205: 2, 207: 4, 209: 1 })).toEqual([199, 205]);
         expect(cleanableDirtyIds(54, { 199: 3, 207: 4, 209: 1, 213: 2, 215: 1 })).toEqual([199, 207, 209, 213]);
+    });
+
+    test('the last 973 XP need a single vial when a restore is ready, no fresh druid trip', () => {
+        const stock = { 255: 1, [RED_SPIDERS_EGGS_ID]: 1 };
+        const ctx = { xp: 657649, targetXp: 658622, level: 92, magic: 99, useWizardsVials: true, agility: 99, thieving: 99, hasLockpick: true };
+        expect(planStrictHerbloreAction({ ...ctx, stock })).toEqual({ kind: 'gather_vials', want: 1 });
+        expect(planStrictHerbloreAction({ ...ctx, stock, xp: 640000 }).kind).toBe('gather_druids');
+        expect(planStrictHerbloreAction({ ...ctx, stock, magic: 65 }).kind).toBe('gather_druids');
+    });
+
+    test('return from the druids only when the latest bank and pack can finish the target', () => {
+        const items = [{ id: 223, count: 1 }, { id: 227, count: 1 }];
+        const s = {
+            bankObservation: () => ({ items }),
+            sdk: { getInventory: () => [{ id: 205, count: 1 }], getSkillXp: () => 657649 },
+        } as unknown as Parameters<typeof druidTripReady>[0];
+        expect(druidTripReady(s, 658622)).toBe(true);
+        expect(druidTripReady(s, 658622, new Set(['restore']))).toBe(false);
+        expect(druidTripReady(s, 662000)).toBe(false);
+        items.pop();
+        expect(druidTripReady(s, 658622)).toBe(false);
+        expect(druidTripReady(s, 657700)).toBe(true);
     });
 
     test('planStrictHerbloreAction orders identify -> grind -> brew -> gather_secondary -> gather_vials -> gather_druids', () => {
