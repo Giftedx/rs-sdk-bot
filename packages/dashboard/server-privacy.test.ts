@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
+import { constants, gunzipSync } from 'node:zlib';
 import { MAIN } from './server/config';
 import { createFetchHandler } from './server/routes';
 import { clients, getLatest } from './server/state';
@@ -164,6 +165,52 @@ test('createFetchHandler projects non-loopback /api/state and /events through pu
     expect(remoteEvent.prs).toBeUndefined();
     expect(remoteEvent.sys).toBeUndefined();
 });
+
+test('map index lists only shipped tiles', async () => {
+    const handler = createFetchHandler();
+    const res = await handler(new Request('http://127.0.0.1:3100/map-squares/index.json'), { requestIP: () => ({ address: '127.0.0.1' }) });
+    const keys = await res.json();
+    expect(keys).toContain('51_154');
+    expect(keys).not.toContain('51_153');
+});
+
+test('gzip sends complete SSE frames before close and cancels the source on disconnect', async () => {
+    const { json, tag } = ownerJson(sampleOwnerState());
+    const active = new Set<ReadableStreamDefaultController>();
+    const handler = createFetchHandler({
+        clients: active,
+        getLatest: () => ({ ...getLatest(), at: Date.now(), json, tag }),
+        scanProcs: async () => {},
+    });
+    const open = (encoding: string) => handler(new Request('http://127.0.0.1:3100/events', {
+        headers: { 'Accept-Encoding': encoding },
+    }), { requestIP: () => ({ address: '127.0.0.1' }) });
+    const plain = await open('br, gzip;q=0.0, *');
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    await plain.body!.cancel();
+    const response = await open('br, GZip;q=1');
+    expect(response.headers.get('content-encoding')).toBe('gzip');
+    expect(response.headers.get('vary')).toBe('Accept-Encoding');
+    const reader = response.body!.getReader();
+    const chunks: Uint8Array[] = [];
+    const readUntil = async (expected: string) => {
+        let text = '';
+        while (text.length < expected.length) {
+            const chunk = await reader.read();
+            if (chunk.done) throw Error('early stream end');
+            chunks.push(chunk.value);
+            text = gunzipSync(Buffer.concat(chunks), { finishFlush: constants.Z_SYNC_FLUSH }).toString();
+        }
+        expect(text).toBe(expected);
+    };
+    const first = 'data: ' + json + '\n\n', next = 'data: {"unchanged":true}\n\n';
+    await readUntil(first);
+    for (const client of active) client.enqueue(next);
+    await readUntil(first + next);
+    await reader.cancel();
+    await Bun.sleep(0);
+    expect(active.size).toBe(0);
+}, 3000);
 
 test('SSE broadcast separates loopback and public tags and never leaks private state changes to public clients', () => {
     const latest = getLatest();

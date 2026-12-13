@@ -1,6 +1,8 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
+import { Duplex } from 'node:stream';
+import { constants, createGzip } from 'node:zlib';
 import { isLocalRequest } from '../collection';
 import { deathRecap } from '../death-recap';
 import { createOperatorControl } from '../operator-control';
@@ -68,6 +70,13 @@ function viewerAsset(pathname:string):Response|null {
         if(!file.startsWith(realBase+sep)||!statSync(file).isFile())return new Response('not found',{status:404});
         return new Response(Bun.file(file),{headers:{...VIEWER_ISO,'cache-control':route.root==='static'?'public,max-age=3600':'no-cache'}});
     }catch{return new Response('not found',{status:404});}
+}
+
+function acceptsGzip(req: Request) {
+    return req.headers.get('accept-encoding')?.split(',').some(part => {
+        const match = /^gzip(?:\s*;\s*q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?))?$/i.exec(part.trim());
+        return match && (match[1] === undefined || Number(match[1]) > 0);
+    });
 }
 
 export type FetchHandlerDeps = {
@@ -219,7 +228,19 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
                 },
                 cancel() { stateClients.delete(me); },
             });
-            return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' } });
+            const headers = new Headers({ 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', vary: 'Accept-Encoding' });
+            if (!acceptsGzip(req)) return new Response(stream, { headers });
+            // Flush each event, including short heartbeats. Pipe cancellation removes the client.
+            const gzip = createGzip({ level: 1, flush: constants.Z_SYNC_FLUSH });
+            headers.set('content-encoding', 'gzip');
+            // Node and the browser declare different overloads for the same Web Streams reader.
+            const pair = Duplex.toWeb(gzip) as unknown as ReadableWritablePair<Uint8Array, string>;
+            return new Response(stream.pipeThrough(pair), { headers });
+        }
+        if (url.pathname === '/map-squares/index.json') {
+            const dir = join(dashboardDir, 'map-squares');
+            const names = existsSync(dir) ? readdirSync(dir).filter(n => /^\d{1,3}_\d{1,3}\.png$/.test(n)).map(n => n.slice(0,-4)) : [];
+            return Response.json(names, { headers: { 'cache-control': 'no-cache' } });
         }
         if (url.pathname === '/items.png') return new Response(Bun.file(join(dashboardDir, 'items.png')), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } });
         if (/^\/map-squares\/\d{1,3}_\d{1,3}\.png$/.test(url.pathname)) { const file = join(dashboardDir, 'map-squares', url.pathname.slice(13)); return existsSync(file) ? new Response(Bun.file(file), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response('no square', { status: 404 }); }
