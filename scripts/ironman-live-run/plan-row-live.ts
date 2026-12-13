@@ -16,6 +16,7 @@ import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
+import { tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
     setRelogHook, settle, type OpenBotOptions,
@@ -117,6 +118,23 @@ export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, res
     /^RESULT ok(?: |$)/.test(result)
     || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result))
     || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
+
+// The knight farm can end below the combat eat threshold. The essence trip
+// deposits the remaining food and ends at a banker. Restock there without a
+// walk. The fighter still checks the actual pack before leaving for the tower.
+export async function restockForFireTalisman(s: Session): Promise<void> {
+    const { CONFIGS, combatFoodWanted, combatFoodHeld, combatEntryNoFood, withdrawCombatFood } =
+        await import('../../packages/workers/src/combat/melee-gather');
+    const hp = s.sdk.getSkill('Hitpoints');
+    const want = combatFoodWanted(CONFIGS.dark_wizard!);
+    if (!hp || !combatEntryNoFood('dark_wizard', hp.level, hp.baseLevel, combatFoodHeld(s.sdk.getInventory()), want)) return;
+    if (!await tryOpenBankerNpc(s, { maxDistance: 2, timeoutTicks: 4, requireObservation: true })) return;
+    try {
+        await withdrawCombatFood(s, want);
+    } finally {
+        await s.bot.closeBank();
+    }
+}
 
 /** Dragon bones still short for Prayer 99 (core/src/prayer-bones.ts), from the account view; 0 with no bank observed. */
 export function prayerBonesShort(view: AccountView): number {
@@ -1176,13 +1194,18 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = view();
     const { fundingBank, prayerBank } = info.spec;
+    const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
-    if (row === 'pray-finish' && !curView?.bankObserved) {
+    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood) {
         if (!activeSession || activeEnded) {
             abortIfFlagged();
             activeEnded = false;
             activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
             watchSessionEnd(activeSession);
+        }
+        if (prepareFood) {
+            abortIfFlagged();
+            await restockForFireTalisman(activeSession);
         }
         curView = sessionView() ?? curView;
     }

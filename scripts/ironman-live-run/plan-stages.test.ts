@@ -10,7 +10,7 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
@@ -27,6 +27,33 @@ const splashPlanFor66 = () => {
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
 
 describe('the optimized-order stage plan', () => {
+    test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
+        let level = 41, open = true, held = 0, closes = 0;
+        const session = {
+            sdk: {
+                getSkill: () => ({ level, baseLevel: 99 }),
+                getInventory: () => held ? [{ id: 329, count: held }] : [],
+                getState: () => ({ bank: { isOpen: open, items: [{ id: 329, name: 'Salmon', count: 21, slot: 0 }] } }),
+                sendInteractNpc: () => { throw Error('no banker in range'); },
+            },
+            bot: {
+                withdrawItem: async (_row: unknown, amount: number) => { held += amount; return { success: true }; },
+                closeBank: async () => { closes++; },
+            },
+        } as unknown as Parameters<typeof restockForFireTalisman>[0];
+        await restockForFireTalisman(session);
+        expect(held).toBe(0);
+        level = 37;
+        open = false;
+        await restockForFireTalisman(session);
+        expect(held).toBe(0);
+        open = true;
+        await restockForFireTalisman(session);
+        expect(held).toBe(16);
+        await restockForFireTalisman(session);
+        expect(closes).toBe(1);
+    });
+
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
         expect(order.length).toBe(70);
