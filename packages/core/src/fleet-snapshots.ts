@@ -6,6 +6,7 @@
 import { LIVE_SERVER } from './websocket-proxy';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isFleetAccountName } from './account-name';
 import { loadOwners } from './fleet';
 
 export type SnapshotFile = { side: string; at?: number; accounts?: any[] };
@@ -41,7 +42,7 @@ export function canonicalRows(files: readonly SnapshotFile[], ownerOf: OwnerOf):
 // Local observations and published observations use the same ownership rule. Filter before choosing a row so a
 // practice file cannot hide live stock; include this side's published rows when a fresh container has no status yet.
 export function fleetStatusRows(local: readonly any[], files: readonly SnapshotFile[], ownerOf: OwnerOf, side: string, server = LIVE_SERVER): any[] {
-    const valid = (row: any) => typeof row?.name === 'string' && /^[A-Za-z0-9]{1,12}$/.test(row.name)
+    const valid = (row: any) => typeof row?.name === 'string' && isFleetAccountName(row.name)
         && typeof row.server === 'string' && row.server.toLowerCase() === server.toLowerCase() && !row.practice;
     return [...canonicalRows([
         { side, accounts: local.filter(valid) },

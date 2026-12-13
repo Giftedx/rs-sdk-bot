@@ -1,4 +1,5 @@
 // Cook's Assistant & Witch's Potion end-to-end job orchestration using gatherQuestItems + completeCook / completeHetty.
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -160,7 +161,7 @@ export function parseCookJobArgs(args: string[], budget = process.env.CAP ?? '24
     if (
         (args.length !== 1 && !(args.length === 2 && quest === 'hetty')) ||
         !name ||
-        !/^[A-Za-z0-9]{1,12}$/.test(name) ||
+        !isFleetAccountName(name) ||
         !Number.isSafeInteger(cap) ||
         cap < 1 ||
         (quest === 'hetty' && cap > 6000)

@@ -77,6 +77,8 @@ test('Hetty rat observer separates nearest selection, own combat, death and actu
 });
 
 test('live CLI takes an account and a bounded CAP, with no privileged save argument',()=>{
+ expect(parseCookJobArgs(['Iron_Test'],'2400')).toEqual({name:'Iron_Test',cap:2400});
+ expect(parseCookJobArgs(['Iron_Test','hetty'],'6000').name).toBe('Iron_Test');
  expect(parseCookJobArgs(['helper1'],'2400')).toEqual({name:'helper1',cap:2400});
  for(const args of [[],['helper1','--save=private.sav'],['bad-name']])expect(()=>parseCookJobArgs(args,'2400')).toThrow();
  for(const cap of ['0','NaN','1.5'])expect(()=>parseCookJobArgs(['helper1'],cap)).toThrow();

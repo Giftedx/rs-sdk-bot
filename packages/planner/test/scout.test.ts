@@ -1,5 +1,17 @@
 import { test, expect } from 'bun:test';
 import { parseBoard, boardGaps, observeProfile, fetchBoard } from '../src/scout';
+import { parseScoutArgs } from '../src/scout-cli';
+
+test('a fresh Ironman profile keeps the account separator', async () => {
+    const args = parseScoutArgs(['--fresh-account=Iron_Test']);
+    expect(args.freshAccounts).toEqual(['iron_test']);
+    const request = (async (url: string) => {
+        expect(String(url)).toContain('/hiscores/player/iron_test?profile=main');
+        return new Response('Player "iron_test" not found.', { status: 404 });
+    }) as typeof fetch;
+    expect((await observeProfile('https://rs-sdk-demo.fly.dev', args.freshAccounts[0]!, request)).status).toBe(404);
+    expect(() => parseScoutArgs(['--fresh-account=Iron_'])).toThrow();
+});
 
 const span = (t: number, s: string) => `<span title="${t.toLocaleString()} ticks" style="font-variant-numeric: tabular-nums">${s}</span>`;
 const PAGE = `<html><body><table><tr>

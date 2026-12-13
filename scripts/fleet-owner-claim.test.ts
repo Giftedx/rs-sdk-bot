@@ -131,8 +131,8 @@ test('competing fleet sides reserve one name and retry only their own durable cl
         git(first, 'worktree', 'add', '-b', 'fleet-data', firstFleet, 'origin/fleet-data');
         const orderFile = join(firstFleet, 'fleet', 'unrelated-order.json');
         writeFileSync(orderFile, 'local pending order\n');
-        const firstClaim = {account: 'Quiverfull', side: 'cloud', server: 'rs-sdk-demo.fly.dev', reservation: 'task-00000000-0000-4000-8000-000000000001'};
-        const secondClaim = {...firstClaim, account: 'quiverfull', side: 'claude-cloud', reservation: 'task-00000000-0000-4000-8000-000000000002'};
+        const firstClaim = {account: 'Quiver_Full', side: 'cloud', server: 'rs-sdk-demo.fly.dev', reservation: 'task-00000000-0000-4000-8000-000000000001'};
+        const secondClaim = {...firstClaim, account: 'quiver_full', side: 'claude-cloud', reservation: 'task-00000000-0000-4000-8000-000000000002'};
         const a = () => reserveFleetOwner(first, firstClaim, firstFleet, join(firstFleet, 'fleet'));
         const b = () => reserveFleetOwner(second, secondClaim, second, join(second, 'fleet'));
         const results = await Promise.all([a(), b()]);
@@ -140,7 +140,7 @@ test('competing fleet sides reserve one name and retry only their own durable cl
         expect(await (results[0] ? a() : b())).toBe(true);
         expect(await (results[0] ? b() : a())).toBe(false);
         const owners = loadOwners(join(results[0] ? firstFleet : second, 'fleet', 'owners.json'));
-        expect(owners.get('quiverfull')?.side).toBe(results[0] ? firstClaim.side : secondClaim.side);
+        expect(owners.get('quiver_full')?.side).toBe(results[0] ? firstClaim.side : secondClaim.side);
         expect(owners.get('legacy')?.side).toBe('local');
         expect(git(first, '--git-dir=' + remote, 'diff-tree', '--no-commit-id', '--name-only', '-r', 'fleet-data')).toBe('fleet/owners.json');
         expect(readFileSync(orderFile, 'utf8')).toBe('local pending order\n');
