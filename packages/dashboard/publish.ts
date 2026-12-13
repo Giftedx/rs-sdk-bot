@@ -16,6 +16,7 @@ import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {expandQuests} from './quest-pack';
+import {startLiveStream} from './live-stream';
 import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,pushDue,withoutClocksHashValue} from './publish-relay';
 import {expectedLootPrices} from './item-prices';
 import {FLEET_WORKTREE,loadOwners} from '../core/src/fleet';
@@ -96,10 +97,14 @@ async function ensureDashboard(){
  });
 }
 let mapWritten=false;
+function readOwners(){
+ const ownersFile=[join(FLEET_WORKTREE,'fleet','owners.json'),join(root,'fleet','owners.json')].find(existsSync);
+ try{return ownersFile?loadOwners(ownersFile):new Map();}catch{return new Map();}
+}
+let streamOwners:ReturnType<typeof readOwners>|undefined;
 async function collect(){
  await ensureDashboard();
- const ownersFile=[join(FLEET_WORKTREE,'fleet','owners.json'),join(root,'fleet','owners.json')].find(existsSync);
- const owners=(()=>{try{return ownersFile?loadOwners(ownersFile):new Map();}catch{return new Map();}})();
+ const owners=streamOwners=readOwners();
  const state={...withSides(await (await dash('/api/state')).json(),owners)};
  const meta=await (async()=>{try{const r=await dash('/api/control',undefined,10_000);return r.ok?await r.json():null;}catch{return null;}})();
  let map:Uint8Array|null=null;
@@ -524,6 +529,21 @@ if(import.meta.main){
  const release=()=>{try{if(readFileSync(lock,'utf8')===String(process.pid))rmSync(lock);}catch{/* gone */}};
  process.on('exit',release);process.on('SIGINT',()=>process.exit(0));process.on('SIGTERM',()=>process.exit(0));
  const once=process.argv.includes('--once');
+ const keyFile=join(prac,'dashboard-live.json');
+ if(!once&&REPO&&existsSync(keyFile)){
+  try{
+   const {FLEET_LIVE_KEY:key}=JSON.parse(readFileSync(keyFile,'utf8'));
+   if(typeof key!=='string'||!/^[0-9a-f]{64}$/.test(key))throw Error();
+   startLiveStream(key,async()=>{
+    const r=await dash('/api/state',undefined,5000);
+    if(!r.ok)throw Error('State unavailable');
+    const state=withSides(await r.json(),streamOwners??=readOwners());
+    deployedPage??=pageHash(join(DIR,'site'));
+    if(!deployedPage||Date.now()-state.now>10_000)throw Error('No fresh dashboard');
+    return {...state,pageVersion:deployedPage};
+   },undefined,getExpectedDrops);
+  }catch{log('PUBLISH live stream configuration unavailable');}
+ }
  for(;;){
   if(!once&&reloadDue(root,'dashboard-publish',startedAt)){
    release();
