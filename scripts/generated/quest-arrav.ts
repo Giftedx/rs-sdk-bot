@@ -1,4 +1,5 @@
 // Shield of Arrav as a pair. Usage: bun scripts/generated/quest-arrav.ts <main> [helper=<main>p]
+// To stage the Phoenix side alone, pass <helper> --prepare-helper. Run the pair with ARRAV_HELPER_READY=1.
 // Presets: <main> quest_arrav (beside the tramp), <helper> quest_arrav_helper (beside Reldo) or, with
 // ARRAV_HELPER_READY=1, quest_arrav_helper_ready (the helper's part done). Every skill 99, rune set worn.
 //
@@ -23,7 +24,8 @@ import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 
 const MAIN = process.argv[2]!;
-const HELPER = process.argv[3] ?? `${MAIN}p`;
+const PREPARE = process.argv[3] === '--prepare-helper';
+const HELPER = PREPARE ? MAIN : process.argv[3] ?? `${MAIN}p`;
 const READY = process.env.ARRAV_HELPER_READY === '1';
 
 const ITEM = { book: 757, key: 759, report: 761, half1: 763, half2: 765, crossbow: 767, cert: 769 };
@@ -202,6 +204,11 @@ async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<voi
 }
 
 try {
+    if (PREPARE) {
+        await helperPart(h);
+        const half = h.cnt(ITEM.half1), bows = h.cnt(ITEM.crossbow);
+        return await h.end(half === 1 && bows === 2, `phoenix-ready half=${half} bows=${bows}`);
+    }
     // The main logs in only for the helper's last stretch. Its early Black Arm steps (tramp -> katrine 1 -> baMeet) are
     // much shorter than the helper's Phoenix part, so the helper waits for the main, not the main for the helper: each
     // logged-in tick of the main costs every open board, and a tick of the helper costs none.
