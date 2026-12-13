@@ -3,12 +3,13 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
-import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
+import { accountOf, finish, getWorld, ledgerIdleByOf, openBot } from '../../../core/src/bot';
 import { directLocRouted, pickNearestDirectBankLoc } from '../../../core/src/bank-trip';
 import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
-import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
+import { idleByDelta, ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
+import { otherTicks, tickSplit } from '../../../core/src/tick-split';
 import { componentId } from '../../../core/src/logout';
 import { elementalRuneCost } from '../../../core/src/magic-data';
 import { questFlags } from '../../../core/src/quest-status';
@@ -2936,6 +2937,27 @@ export function smithFurnaceLegLine(leg: { leg: string; ticks: number; units: nu
     return `SMITH_FURNACE_LEG ${JSON.stringify(leg)}`;
 }
 
+/**
+ * The parts of a furnace loop run: walk (site to site, and each mining trip's walk to the rocks), bank (bank stops
+ * outside the smelt and anvil batches, and each mining trip's walk back and deposit), mine (at the rocks), smelt (the
+ * furnace batches with their bank and furnace legs) and smith (the anvil batch with its bank legs).
+ */
+export type SmithFurnacePart = 'walk' | 'bank' | 'mine' | 'smelt' | 'smith';
+export const SMITH_FURNACE_PARTS: readonly SmithFurnacePart[] = ['walk', 'bank', 'mine', 'smelt', 'smith'];
+
+/** The RESULT fields of the tick split: a tick count per part, the rest, and the run's idle ticks by ledger reason. */
+export function smithFurnaceTickFields(ticks: number, split: Readonly<Record<SmithFurnacePart, number>>, idleBy: Readonly<Record<string, number>> = {}) {
+    return {
+        walkTicks: split.walk,
+        bankTicks: split.bank,
+        mineTicks: split.mine,
+        smeltTicks: split.smelt,
+        smithTicks: split.smith,
+        otherTicks: otherTicks(ticks, split),
+        idleBy,
+    };
+}
+
 const STAFF_OF_FIRE = 1387;
 const NATURE_RUNE = 561;
 
@@ -2945,6 +2967,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const reserveIronBars = opts.reserveIronBars ?? 119;
     const barType = opts.barType ?? 'iron';
     const superheat = !!opts.superheat && barType === 'iron';
+    const split = tickSplit(SMITH_FURNACE_PARTS, () => s.tick());
+    const idle0 = ledgerIdleByOf(s) ?? {};
+    const tickFields = () => smithFurnaceTickFields(s.tick() - start, split.ticks, idleByDelta(idle0, ledgerIdleByOf(s) ?? {}));
+    const addMineLegs = (r: { legTicks?: { walk: number; mine: number; bank: number } }) => {
+        split.add('walk', r.legTicks?.walk ?? 0);
+        split.add('mine', r.legTicks?.mine ?? 0);
+        split.add('bank', r.legTicks?.bank ?? 0);
+    };
     let legStart = start;
     const leg = (name: string, units: number) => {
         console.log(smithFurnaceLegLine({ leg: name, ticks: s.tick() - legStart, units }));
@@ -2963,7 +2993,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const prevPhase = ledgerPhaseOf(s);
         setLedgerPhase(s, 'route-plan');
         try {
-            const r = await goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: Math.min(200, left()) });
+            const r = await split.time('walk', async () => goTo(s, await getWorld(), to, accountOf(s), { legTimeoutTicks: Math.min(200, left()) }));
             if (!r.ok && !near(to, 4)) throw Error(`smith-furnace ${label} walk failed: ${r.detail ?? r.reason}`);
         } finally {
             setLedgerPhase(s, prevPhase);
@@ -2978,13 +3008,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             : undefined;
         const target = nearest && p && Math.max(Math.abs(nearest.x - p.worldX), Math.abs(nearest.z - p.worldZ)) <= 80 ? nearest : fallback;
         await walkTo(target, 'bank');
-        const opened = await ensureBankOpen(s as any, { targetBank: target, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: over });
+        const opened = await split.time('bank', () => ensureBankOpen(s as any, { targetBank: target, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: over }));
         if (!opened.ok) throw Error(`smith-furnace bank ${target.x},${target.z} failed: ${opened.message ?? 'unknown'}`);
         return target;
     };
     const inspectTotals = async (fallbackBank: { x: number; z: number; level: number }, depositIds: readonly number[] = []) => {
         await openNearestOrTargetBank(fallbackBank);
-        if (depositIds.length) {
+        if (depositIds.length) await split.time('bank', async () => {
             const toDep = [...new Set(depositIds.filter(id => held(id) > 0 && id !== 995))];
             if (toDep.length) {
                 if (hasDirectChannel(s)) {
@@ -2996,7 +3026,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                     }
                 }
             }
-        }
+        });
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const total = (id: number) => held(id) + countById(bankItems, id);
         const snap = {
@@ -3007,7 +3037,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             hammer: total(HAMMER),
             coins: total(995),
         };
-        await s.bot.closeBank().catch(() => undefined);
+        await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
         return snap;
     };
 
@@ -3042,6 +3072,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             barsSmelted: 0,
             platesSmithed: 0,
             ticks: s.tick() - start,
+            ...tickFields(),
         };
     }
 
@@ -3096,6 +3127,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             coinReserve: superheat ? 0 : tollCoins,
             ...(superheat ? { toBank: superheatToBank, bankedId: IRON_BAR } : {}),
         });
+        addMineLegs(mineRes);
         if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${ironMineTarget}`);
         oresMined += superheat ? mineRes.mined : mineRes.banked;
         if (superheat) barsSuperheated = mineRes.banked;
@@ -3115,6 +3147,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             keep: mineKeep,
             coinReserve: tollCoins,
         });
+        addMineLegs(coalRes);
         if (!coalRes.ok) throw Error(`smith-furnace guild coal failed: banked ${coalRes.banked}/${plan.coalNeeded}`);
         coalMined += coalRes.banked;
         leg('mine-coal', coalRes.banked);
@@ -3168,7 +3201,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         let smeltGoal = plan.ironBarsToSmelt;
         for (let round = 0; round < 4 && smeltGoal > 0 && !over(); round++) {
             const shiloRound = useShiloSmelt && round === 0;
-            const res = await runSmeltBatch(s, {
+            const res = await split.time('smelt', () => runSmeltBatch(s, {
                 bar: 'iron',
                 cap: left(),
                 maximum: smeltGoal,
@@ -3188,7 +3221,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                       }
                     : {}),
                 stop: over,
-            });
+            }));
             barsSmelted += res.made;
             smeltGoal = Math.max(0, smeltGoal - res.made);
             leg('smelt', res.made);
@@ -3201,6 +3234,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                     stop: over,
                     keep: mineKeep,
                 });
+                addMineLegs(topUp);
                 oresMined += topUp.banked;
                 if (topUp.banked === 0) break;
                 await walkTo(AL_KHARID_BANK, 'Al Kharid furnace bank');
@@ -3211,7 +3245,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     }
 
     if (plan.steelBarsToSmelt > 0 && !over()) {
-        const res = await runSmeltBatch(s, {
+        const res = await split.time('smelt', () => runSmeltBatch(s, {
             bar: 'steel',
             cap: left(),
             maximum: plan.steelBarsToSmelt,
@@ -3219,7 +3253,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             mode: 'exact',
             depositExtraIds: smeltDepositClutter,
             stop: over,
-        });
+        }));
         if (!res.ok || res.made < plan.steelBarsToSmelt) {
             throw Error(`smith-furnace steel smelt failed: ${res.made}/${plan.steelBarsToSmelt} (${res.failure})`);
         }
@@ -3255,13 +3289,13 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
         }
         const barReserve = barType === 'iron' ? reserveIronBars : 0;
-        const res = await runSmithBatch(s, {
+        const res = await split.time('smith', () => runSmithBatch(s, {
             product,
             cap: left(),
             maximum: plan.platesToSmith,
             reserve: barReserve,
             stop: over,
-        });
+        }));
         if (!res.ok || res.made < plan.platesToSmith) {
             throw Error(`smith-furnace anvil failed: ${res.made}/${plan.platesToSmith} (${res.failure})`);
         }
@@ -3284,7 +3318,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const finalXp = s.sdk.getSkillXp('Smithing') ?? 0;
     const ok = finalLevel >= targetLevel && finalSnap.ironBars >= reserveIronBars && !over();
     if (!ok) {
-        throw Error(`smith-furnace incomplete: level=${finalLevel}/${targetLevel} xp=${finalXp}/${plan.xpTarget} ironBars=${finalSnap.ironBars}/${reserveIronBars}`);
+        throw Error(`smith-furnace incomplete: level=${finalLevel}/${targetLevel} xp=${finalXp}/${plan.xpTarget} ironBars=${finalSnap.ironBars}/${reserveIronBars} split=${JSON.stringify(tickFields())}`);
     }
     return {
         ok,
@@ -3299,6 +3333,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         barsSuperheated,
         platesSmithed,
         ticks: s.tick() - start,
+        ...tickFields(),
     };
 }
 
