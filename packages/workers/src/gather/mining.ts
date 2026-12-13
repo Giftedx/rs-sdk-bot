@@ -3993,6 +3993,7 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
                 ? {
                       knife: useKnife,
                       drop: resolveSetting(cfg, 'MINING_DROP') === '1' || (knifeSetting !== '1' && resolveSetting(cfg, 'MINING_DROP') !== '0' && (useKnife || runePickFast)),
+                      keepLastLoad: resolveSetting(cfg, 'MINING_KEEP_LAST_LOAD') === '1',
                       make1: componentId(resetSpec?.menu ?? 'skill_multi3:make1_a'),
                       logId: resetSpec?.id,
                       players: Number(resolveSetting(cfg, 'MINING_PLAYERS') ?? 1),

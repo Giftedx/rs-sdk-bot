@@ -242,7 +242,8 @@
     },
     {
       "id": "imp-catcher",
-      "label": "Imp Catcher after Waterfall (one-hit imps at the seven-imp cluster east of Ardougne, starter bronze sword)",
+      "label": "Imp Catcher hand-in at the Wizards' Tower",
+      "requires": ["tree-gnome-village"],
       "guideOrder": 14.5,
       "kind": "quest",
       "place": "ardougne",
@@ -253,9 +254,7 @@
         "strength": 83
       },
       "xp": {
-        "magic": 21875,
-        "attack": 59800,
-        "hitpoints": 19720
+        "magic": 21875
       },
       "ticks": {
         "floor": 1148,
@@ -376,14 +375,14 @@
     },
     {
       "id": "tree-gnome-village",
-      "label": "Tree Gnome Village",
+      "label": "Tree Gnome Village and the four Imp Catcher beads in Ardougne",
       "guideOrder": 16,
       "kind": "quest",
       "place": "ardougne",
       "qp": 2,
       "xp": {
-        "attack": 303450,
-        "hitpoints": 5690
+        "attack": 363250,
+        "hitpoints": 25410
       },
       "lump": true,
       "minLevel": {

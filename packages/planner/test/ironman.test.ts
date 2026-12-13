@@ -599,10 +599,14 @@ test('a row with an end place moves the account: the next row travels from where
     const withEnd = run(activities);
     const placeOnly = run(activities.map(({ endPlace: _e, ...a }) => a));
     const step = (o: typeof withEnd, id: string) => o.find(s => s.id === id)!;
-    // knight-coins follows imp-catcher: priced as Ardougne to Ardougne without the end place, Draynor to Ardougne with it.
-    expect(order[order.indexOf('imp-catcher') + 1]).toBe('knight-coins');
+    // Collect the beads before the knights and leave Ardougne only after Thieving.
+    expect(order.slice(order.indexOf('tree-gnome-village'), order.indexOf('witchs-house')+1)).toEqual([
+        'tree-gnome-village', 'knight-coins', 'thieve-knights', 'imp-catcher', 'witchs-house',
+    ]);
     expect(step(placeOnly, 'knight-coins').travelTicks).toBe(0);
-    expect(step(withEnd, 'knight-coins').travelTicks).toBe(regionTravelTicks('draynor', 'ardougne', 'realistic', new Set(order.slice(0, order.indexOf('knight-coins')))));
+    expect(step(withEnd, 'knight-coins').travelTicks).toBe(0);
+    expect(step(placeOnly, 'witchs-house').travelTicks).toBe(regionTravelTicks('ardougne', 'falador', 'realistic', new Set(order.slice(0, order.indexOf('witchs-house')))));
+    expect(step(withEnd, 'witchs-house').travelTicks).toBe(regionTravelTicks('draynor', 'falador', 'realistic', new Set(order.slice(0, order.indexOf('witchs-house')))));
     // fish-3t-shilo follows shilo-village, which ends at Shilo: no walk.
     expect(order[order.indexOf('shilo-village') + 1]).toBe('fish-3t-shilo');
     expect(step(placeOnly, 'fish-3t-shilo').travelTicks).toBeGreaterThan(0);

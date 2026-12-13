@@ -255,12 +255,19 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
         },
     },
-    'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
-    'imp-catcher': {
+    'tree-gnome-village': {
         // The loop of the 4 spawns nearest the seven-imp cluster east of Ardougne: 23 ticks a kill against 74 at the
         // Falador camp (hosted runs 47662817994, 47663269250). The camp south of Fight Arena is the reject: walls and doors
         // split it, and the Big Wolf danger check refuses its walk east (route run 47510138257).
-        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' }, noTollSweep('imp', 'Imp Catcher')],
+        steps: [
+            strictSweep('tree', 'Tree Gnome Village'),
+            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' },
+        ],
+        evidence: 'route ironman-board-order 05-tree-gnome-village and extra:imp-catcher-ardougne-east',
+    },
+    'imp-catcher': {
+        // The rope trip banks the beads. The sweep takes all four colours on the way out of Ardougne.
+        steps: [noTollSweep('imp', 'Imp Catcher')],
         evidence: 'extra:imp-catcher-ardougne-east',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
@@ -415,7 +422,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
     },
     'cook-catherby': {
-        steps: [{ text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } }],
+        steps: [
+            { text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } },
+            // Arhein is beside the range. The glass worker can go straight from Draynor bank to the monks.
+            { text: 'scripts/aio-market.ts ITEMS=^Bucket$ STOCK_TARGET=10 STOP_AT_TARGET=1 MAX_ITEMS=10 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:arheinstore 600', skipIfOwnedIds: [1925, 1783], skipIfOwnedMin: 10 },
+        ],
         evidence: 'cooking:food Catherby range on banked Shilo fish (TARGET_LEVEL=99)',
     },
     'dig-site': {
@@ -499,8 +510,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fletch-willow': {
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
-            { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":1}', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_STRING_RESERVE=2 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":2}', trains: { skill: 'Fletching', level: 99 } },
         ],
         evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
     },
@@ -513,9 +524,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'ranged-dragons': {
-        // The willow order ends at Draynor bank. Check the Ikov log there
-        // before deciding whether another Seers trip is necessary.
-        stockBank: [3092, 3243],
+        // Ikov ends north of Varrock. Check the stored log on the southbound leg.
+        stockBank: [3185, 3436],
         steps: [
             MAGIC_LOG_STEP,
             CUT_MAGIC_BOW_STEP,
@@ -692,8 +702,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
-        steps: [{ text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=1', trains: { skill: 'Mining', level: 99 } }],
-        evidence: 'extra:zoo-iron-ore-long and smith-iron-furnace use the same banked knife rotation',
+        steps: [{ text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=last', trains: { skill: 'Mining', level: 99 } }],
+        evidence: 'extra:mining-zoo-knife-bronze with the last load kept for Smithing',
         checkSaves: (before, after) => {
             const gained = (after.skills[MINING_SKILL]?.xp ?? 0) - (before.skills[MINING_SKILL]?.xp ?? 0);
             const banked = bankedCount(after, IRON_ORE) - bankedCount(before, IRON_ORE);

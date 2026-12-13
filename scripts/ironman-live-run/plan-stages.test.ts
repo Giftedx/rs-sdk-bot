@@ -309,7 +309,7 @@ describe('the row runner rules', () => {
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
-        expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3092, 3243] });
+        expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3185, 3436] });
         const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
@@ -607,7 +607,7 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1']);
     const horrorNails = stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
     expect(parseStep(horrorNails.text).args).toEqual(['8', 'QUEST=horror']);
-    expect(parseStep(stepsOf('mine-zoo-iron')[0]!.text).env.BANK_IRON).toBe('1');
+    expect(parseStep(stepsOf('mine-zoo-iron')[0]!.text).env.BANK_IRON).toBe('last');
     expect(order.indexOf('mine-zoo-iron')).toBeLessThan(order.indexOf('smith-iron-furnace'));
 });
 
@@ -632,10 +632,23 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
 });
 
-test('Ikov uses the banked willow XP before the final Draynor order and leaves a magic bow string', async () => {
+test('bank the beads before the tower and get glass buckets while already cooking beside Arhein', async () => {
+    const steps = (id: string) => (PLAN_ROWS[id] as { steps: RowStep[] }).steps;
+    expect(steps('tree-gnome-village').at(-1)!.text).toContain('STRICT_IMP_ATTACK=99');
+    expect(steps('imp-catcher').map(s => sweepQuestName(s.text))).toEqual(['imp']);
+    const buckets = steps('cook-catherby')[1]!;
+    expect(buckets.text).toContain('shop-buy data:arheinstore');
+    const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
+    expect(derivedProfile('arheinstore')!.items.some(i => i.re.test('Bucket'))).toBe(true);
+    expect(stepDecision(buckets, view()).run).toBe(true);
+    expect(stepDecision(buckets, parseStatusView({ name: 'Iron', bank: [{id: 1925, name: 'Bucket', count: 10}] }, 'Iron')).run).toBe(false);
+});
+
+test('finish Fletching before the long quest sweep and leave strings for Ikov and Ranged', async () => {
     const order = rows();
     expect(order.indexOf('fletch-banked-willows')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
-    expect(order.indexOf('qp-frem-ikov-misc')).toBeLessThan(order.indexOf('fletch-willow'));
+    expect(order.indexOf('fletch-banked-willows')).toBeLessThan(order.indexOf('fletch-willow'));
+    expect(order.indexOf('fletch-willow')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
     expect(order.indexOf('fletch-willow')).toBeLessThan(order.indexOf('ranged-dragons'));
     const { willowLogsForBankStrings } = await import('../../packages/workers/src/bank-artisan/fletching');
     // Seed 8 after the banked bows, then the two guaranteed quest rewards. One string each for Ikov and Ranged.
@@ -643,7 +656,9 @@ test('Ikov uses the banked willow XP before the final Draynor order and leaves a
     expect(before).toBeGreaterThanOrEqual(xpForLevel(65));
     const remaining = (xp: number) => willowLogsForBankStrings(xp, XP_99, 348 - 2, 145);
     expect(remaining(before + 70310 + 200000)).toBeLessThan(remaining(before));
-    expect((PLAN_ROWS['fletch-willow'] as { steps: RowStep[] }).steps[1]!.text).toContain('INPUT_RESERVES={"1777":1}');
+    const [chop, string] = (PLAN_ROWS['fletch-willow'] as { steps: RowStep[] }).steps;
+    expect(chop!.text).toContain('FLETCH_STRING_RESERVE=2');
+    expect(string!.text).toContain('INPUT_RESERVES={"1777":2}');
 });
 
 test('the magic log is chopped on the Ikov prep Seers visit; ranged-dragons keeps the step and skips on the owned log', async () => {

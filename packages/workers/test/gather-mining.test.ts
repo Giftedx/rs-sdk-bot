@@ -2096,6 +2096,20 @@ const runRot = async (knife: boolean, rate: number, respawn: number, rocks = ZOO
     return { per: (r.rolls.at(-1) - r.rolls[0]) / (r.rolls.length - 1), r, fletches: s.fletches() };
 };
 
+test('the last load keeps ore for Smithing without a full pack or an extra swing', async () => {
+    for (const maximum of [1, 15, 90]) {
+        const s = rotationSim({ rate: 2, respawn: 19, rocks: ZOO, start: { x: 1, z: 1 } });
+        const result = await runAtSiteMining(s.d, iron(), {
+            maximum, cap: 500, idleTicks: 100,
+            rotation: { knife: true, drop: true, keepLastLoad: true, make1: MAKE1, players: 1, rocks: ZOO },
+        });
+        expect(result.made).toBe(maximum);
+        expect(s.d.state()!.inventory.filter(i => i.id === 440).length).toBeGreaterThanOrEqual(Math.min(maximum, 20));
+        expect(s.d.state()!.inventory.length).toBeLessThan(28);
+        expect(s.fletches()).toBe(0);
+    }
+});
+
 test('rune pickaxe, plenty of rocks: 3 ticks an ore with the knife, over 4 without; the pack stays open', async () => {
     const plain = await runRot(false, 2, 4);
     const knife = await runRot(true, 2, 4);
