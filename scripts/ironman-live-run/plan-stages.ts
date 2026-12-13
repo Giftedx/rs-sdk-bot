@@ -244,7 +244,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
-    'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
+    // The planner row takes one Agility and one Smithing pick (ironman-boards.json tourist-trap).
+    'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap', ['TOURIST_TRAP_PICKS=agility,smithing'])], evidence: 'route ironman-board-order 16-tourist-trap' },
     'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
     // Monkey Madness takes one ball of wool. fletch-10-unlock spins it beside the Lumbridge pen and wheel, and the MM
     // stage withdraws it from the bank (quest-mm.ts stageKit). The step here runs only when no row before made one.
