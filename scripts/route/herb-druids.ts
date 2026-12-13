@@ -3,5 +3,5 @@
 import { runHerbloreDruidsCli } from '../../packages/workers/src/bank-artisan/herblore-druids';
 
 if (import.meta.main) {
-    await runHerbloreDruidsCli(99);
+    await runHerbloreDruidsCli(99, process.argv.slice(2), { HERB_SHOP_SUPPLIES: '1', ...process.env });
 }

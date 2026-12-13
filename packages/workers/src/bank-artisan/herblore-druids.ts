@@ -5,6 +5,8 @@ import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { accountServer } from '../../../core/src/quest-complete';
+import { isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import type { ShopBuyConfig } from '../market/types';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { nativeTeleport } from '../../../core/src/magic-data';
@@ -261,6 +263,7 @@ export type HerbloreDruidsOptions = {
     // player runs the switch path.
     forceContestSite?: DruidSite;
     useWizardsVials: boolean;
+    shopSupplies?: boolean;
     reserveHighHerbsFor34: boolean;
     dropGuams: boolean;
     maxDruidTrips: number;
@@ -695,6 +698,7 @@ export function parseHerbloreDruidsOptions(
         ...(siteList && siteList.length > 1 ? { sites: siteList } : {}),
         ...(forceContestSite ? { forceContestSite } : {}),
         useWizardsVials,
+        shopSupplies: env.HERB_SHOP_SUPPLIES === '1',
         reserveHighHerbsFor34,
         dropGuams,
         maxDruidTrips,
@@ -1969,6 +1973,56 @@ async function buyVarrockHerbloreGearIfNeeded(
     return true;
 }
 
+// On the long 99 row, buy up to five packs of water and one of eyes. Aemad is on the way
+// south from Dwarf Cannon. Visit Betty on the first Falador secondary trip. Keep cash for
+// gear and travel, and leave the last few potions to the normal gathering loop.
+export function druidSupplyOrder(
+    profile: 'ardy' | 'betty', stock: Stock, level: number, remaining: number,
+): ShopBuyConfig | undefined {
+    const water = profile === 'ardy';
+    const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
+    const neededXp = remaining - readyStockBrewXp(level, stock);
+    if (level < RECIPES.super_attack!.level || neededXp < 60_000) return;
+    // Budget one eye per five brews. Irit is only one of the herbs the druids drop.
+    const brews = Math.ceil(neededXp / BREW_XP_25X.super_attack!);
+    const target = water ? Math.min(135, brews) : Math.min(27, Math.ceil(brews / 5));
+    const missing = target - (stock[id] ?? 0);
+    const maxSpend = water ? 1500 : 500;
+    if (missing < 6 || (stock[995] ?? 0) < maxSpend + 3000) return;
+    return {
+        mode: 'shop-buy', profile, items: water ? '^vial of water$' : '^eye of newt$',
+        stockTarget: target, maxItems: missing, stopAtTarget: true, bankPack: true, bankAt: 0,
+        maxSpend, float: maxSpend, noBuyTicks: 1, cap: water ? 900 : 500,
+    };
+}
+
+async function stockDruidSupplies(s: Session, profile: 'ardy' | 'betty', targetXp: number, stop: () => boolean) {
+    if (stop()) return;
+    const water = profile === 'ardy';
+    const npc = water ? 'aemad' : 'betty';
+    const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
+    const xp = s.sdk.getSkillXp('Herblore') ?? 0;
+    const order = druidSupplyOrder(profile, currentStock(s), levelForXp(xp), targetXp - xp);
+    if (!order || isShopItemDrained(npc, id)) return;
+    const { runShopBuy } = await import('../market/shop-buy');
+    const result = await runShopBuy(s, {
+        ...order,
+        onShelf: (_, rows) => {
+            if (rows.some(r => r.id === id && r.count === 0)) markShopItemDrained(npc, id);
+        },
+    }, stop);
+    console.log(`DRUID_SUPPLY ${npc} ${result.summary}`);
+    if (stop()) return;
+    if (result.strandedOnDeck || result.stop === 'combat-blocked') throw Error(result.summary);
+    if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
+    // The market worker banks independently. Refresh even on a partial fill or empty shelf.
+    if (result.bankedTotal === result.boughtTotal && s.bankObservation?.()?.items) {
+        captureOpenBank(s);
+    } else {
+        await refreshBankStock(s, water ? ARDY_NORTH_BANK : { x: 3092, z: 3243, level: 0 }, stop);
+    }
+}
+
 async function prepareHerbloreCombatGear(
     s: Session,
     bankTile: { x: number; z: number; level: number },
@@ -3044,6 +3098,12 @@ export async function runHerbloreDruids(
     try {
         await leaveYanilleDruidRoom(s, stop);
         const hubBank = defaultBank();
+        const supplyRun = opts.shopSupplies && opts.targetLevel === 99 && !opts.reserveHighHerbsFor34;
+        if (supplyRun && nearestHerbloreBank(s, hubBank) === ARDY_NORTH_BANK && targetXp - currentXp() >= 60_000) {
+            await refreshBankStock(s, ARDY_NORTH_BANK, stop);
+            await stockDruidSupplies(s, 'ardy', targetXp, stop);
+            if (stop()) throw Error('stopped during Herblore supply trip');
+        }
         if (opts.targetLevel <= 34 && !opts.site) {
             await prepareUnlockCombatGear(s, EDGEVILLE_BANK, stop);
             const unlockRes = await gatherEdgevilleUnlock34(s, targetXp, opts.cap, stop);
@@ -3059,6 +3119,7 @@ export async function runHerbloreDruids(
             ? new Set<string>(['prayer', 'super_attack', 'super_antipoison', 'fishing', 'super_str', 'weapon_poison', 'super_def', 'antifire', 'ranging', 'magic'])
             : undefined;
 
+        let checkedEyes = false;
         const runSecondaryGather = async (method: SecondarySourceKind, want: number): Promise<void> => {
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const remXp = Math.max(0, targetXp - currentXp());
@@ -3109,6 +3170,10 @@ export async function runHerbloreDruids(
                 if (secondaryGatherProducedNothing(gRes)) throw Error(`secondary gather ${combatTarget} failed: ${gRes.detail}`);
                 await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
                 secondariesGathered += Math.max(1, want);
+            }
+            if (supplyRun && !checkedEyes && (method === 'snape' || method === 'scales')) {
+                checkedEyes = true;
+                await stockDruidSupplies(s, 'betty', targetXp, stop);
             }
         };
 
