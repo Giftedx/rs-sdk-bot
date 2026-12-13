@@ -23,6 +23,8 @@ import {
     planEmptyVialWithdraw,
     secondaryGatherProducedNothing,
     yanilleTripFoodWithdraw,
+    druidTripPrayerWithdraw,
+    druidDrinkPrayerDose,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
     readyStockBrewXp,
@@ -324,5 +326,24 @@ describe('herblore-druids review regressions', () => {
         expect(druidLowHpStep(15, [{ id: 1523, slot: 0 }, { id: 379, slot: 4 }])).toEqual({ eatSlot: 4 });
         expect(druidLowHpStep(15, [{ id: 1523, slot: 0 }])).toBe('leave');
         expect(druidLowHpStep(30, [{ id: 379, slot: 4 }])).toBe('fight');
+    });
+});
+
+describe('druid trip prayer restore', () => {
+    const bank = [{ id: 2434, count: 5 }, { id: 141, count: 1 }, { id: 3024, count: 3 }];
+    test('takes the fewest-dose prayer potion when points are under half the Prayer level', () => {
+        expect(druidTripPrayerWithdraw(0, 99, bank)).toEqual({ row: bank[1], amount: 1 });
+        expect(druidTripPrayerWithdraw(49, 99, bank)).toEqual({ row: bank[1], amount: 1 });
+        expect(druidTripPrayerWithdraw(50, 99, bank)).toBeUndefined();
+        expect(druidTripPrayerWithdraw(0, 99, [{ id: 3024, count: 1 }])).toEqual({ row: { id: 3024, count: 1 }, amount: 1 });
+        expect(druidTripPrayerWithdraw(0, 99, [{ id: 2434, count: 0 }])).toBeUndefined();
+        expect(druidTripPrayerWithdraw(0, 0, bank)).toBeUndefined();
+    });
+    test('drinks a dose only while the whole dose fits under the Prayer level', () => {
+        expect(druidDrinkPrayerDose(2434, 0, 99)).toBe(true);
+        expect(druidDrinkPrayerDose(2434, 68, 99)).toBe(true); // 68 + 31 = 99
+        expect(druidDrinkPrayerDose(2434, 69, 99)).toBe(false);
+        expect(druidDrinkPrayerDose(3024, 67, 99)).toBe(true); // 67 + 32 = 99
+        expect(druidDrinkPrayerDose(3024, 68, 99)).toBe(false);
     });
 });

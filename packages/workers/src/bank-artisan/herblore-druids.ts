@@ -720,6 +720,28 @@ export function yanilleTripFoodWithdraw<T extends { id: number; count: number }>
     return row ? { row, amount: Math.min(DRUID_TRIP_FOOD - heldFood, row.count) } : undefined;
 }
 
+// Prayer potion (1) to (4) and super restore (1) to (4). The trip takes the fewest doses, so the bank keeps whole potions.
+export const DRUID_PRAYER_POTIONS = [143, 141, 139, 2434, 3030, 3028, 3026, 3024] as const;
+/**
+ * One prayer or super restore potion for the trip when prayer points are under half the Prayer level. The druid row
+ * drains prayer and nothing in it restores points: across the six IronHaggis herb-druid runs the points fell 76, 71,
+ * 66, 56, 0, and at 0 points the Edgeville runs idled 4,119 and 1,351 ticks hurt (hit, not hitting), against 7 of
+ * 2,651 on the Prayer 99 bench (extra:herb-druids-edgeville, run 48937140341).
+ */
+export function druidTripPrayerWithdraw<T extends { id: number; count: number }>(
+    points: number,
+    prayerLevel: number,
+    bankItems: readonly T[],
+): { row: T; amount: number } | undefined {
+    if (!(prayerLevel > 0) || points * 2 >= prayerLevel) return undefined;
+    const row = DRUID_PRAYER_POTIONS.map(id => bankItems.find(i => i.id === id && i.count > 0)).find(Boolean);
+    return row ? { row, amount: 1 } : undefined;
+}
+/** The points one dose restores: prayer potion 7 + level/4, super restore 8 + level/4. */
+export const druidPrayerDose = (id: number, prayerLevel: number) => (id >= 3024 ? 8 : 7) + Math.floor(prayerLevel / 4);
+/** Whether to drink another dose of `id`: only when the whole dose fits under the Prayer level. */
+export const druidDrinkPrayerDose = (id: number, points: number, prayerLevel: number) => points + druidPrayerDose(id, prayerLevel) <= prayerLevel;
+
 /** Druid-room step at the current Hitpoints: keep fighting, eat the held food in `eatSlot`, or leave. */
 export function druidLowHpStep(hp: number, inv: readonly { id: number; slot: number }[]): 'fight' | 'leave' | { eatSlot: number } {
     if (hp >= DRUID_EAT_BELOW_HP) return 'fight';
@@ -729,6 +751,24 @@ export function druidLowHpStep(hp: number, inv: readonly { id: number; slot: num
 
 const held = (s: Session, id: number) =>
     countById(s.sdk.getInventory(), id);
+
+/** Drinks the held prayer or super restore doses while a whole dose fits under the Prayer level. */
+async function drinkDruidPrayer(s: Session, stop: () => boolean): Promise<void> {
+    for (let sip = 0; sip < 4 && !stop(); sip++) {
+        const prayer = s.sdk.getState()?.prayers;
+        const item = s.sdk.getInventory().find(i => (DRUID_PRAYER_POTIONS as readonly number[]).includes(i.id));
+        if (!prayer || !item || !druidDrinkPrayerDose(item.id, prayer.prayerPoints, prayer.prayerLevel)) return;
+        const op = item.optionsWithIndex?.find(o => /^drink$/i.test(o.text));
+        if (!op) return;
+        const before = prayer.prayerPoints;
+        if (hasDirectChannel(s)) {
+            await s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: op.opIndex, reason: 'druid trip prayer dose' });
+        } else {
+            await s.sdk.sendUseItem(item.slot, op.opIndex);
+        }
+        if (!(await waitUntil(s, () => (s.sdk.getState()?.prayers.prayerPoints ?? 0) > before || stop(), { timeoutTicks: 4 }))) return;
+    }
+}
 
 const CACHED_BANK_BY_SESSION = new WeakMap<object, Stock>();
 const HERBLORE_BANKS = [ARDY_NORTH_BANK, YANILLE_BANK, EDGEVILLE_BANK, FALADOR_WEST_BANK] as const;
@@ -2667,12 +2707,15 @@ async function runDruidRoomTrip(
         const heldFood = FOODS.reduce((n, id) => n + held(s, id), 0);
         const food = yanilleTripFoodWithdraw(s.sdk.getSkill('Hitpoints')?.level ?? 99, heldFood, s.sdk.getState()?.bank.items ?? []);
         const depIds = [...new Set(s.sdk.getInventory().filter(i => !(keepLockpick && i.id === LOCKPICK_ID) && !FOODS.includes(i.id)).map(i => i.id))];
+        const prayerState = s.sdk.getState()?.prayers;
+        const prayerPot = druidTripPrayerWithdraw(prayerState?.prayerPoints ?? 0, prayerState?.prayerLevel ?? 0, s.sdk.getState()?.bank.items ?? []);
         const turnOk = hasDirectChannel(s)
             ? await trySingleTickBankTurnaround(s, {
                   depositIds: depIds,
                   withdraws: [
                       ...(needLockpick ? [{ id: LOCKPICK_ID, amount: 1 }] : []),
                       ...(food ? [{ id: food.row.id, amount: food.amount }] : []),
+                      ...(prayerPot ? [{ id: prayerPot.row.id, amount: 1 }] : []),
                   ],
                   closeBank: true,
                   stop: localStop,
@@ -2684,6 +2727,7 @@ async function runDruidRoomTrip(
             const pulls = [
                 ...(needLockpick && lockRow ? [{ row: lockRow, amount: 1 }] : []),
                 ...(food ? [food] : []),
+                ...(prayerPot ? [prayerPot] : []),
             ];
             if (pulls.length > 0) {
                 if (hasDirectChannel(s)) {
@@ -2698,6 +2742,7 @@ async function runDruidRoomTrip(
             }
             await closeBankForWalk(s);
         }
+        if (prayerPot) await drinkDruidPrayer(s, localStop);
 
         const walker = await sessionWalker(s as any);
         const moveGround = async (x: number, z: number, tol = 2) => {
