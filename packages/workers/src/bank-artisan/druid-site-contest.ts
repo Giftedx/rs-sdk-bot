@@ -63,7 +63,9 @@ export const SITE_TRIP_TICKS: Readonly<Record<ContestSite, number>> = {
 };
 
 const HERB_IDS: ReadonlySet<number> = new Set(HERB_CLEAN_SPECS.flatMap(h => [h.dirty, h.clean]));
-const REFUSAL_RE = /someone else is fighting|already under attack/i;
+// Another player on the clicked druid. "I'm already under attack!" is the account's own combat window (an NPC hit it in
+// the last 8 ticks, druid-loop-steps.ts), so it does not measure the site's crowd.
+const REFUSAL_RE = /someone else is fighting/i;
 
 export type DruidContestSummary = {
     site: ContestSite;
