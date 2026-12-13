@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
     CONTEST_SAMPLE_SITE_TICKS,
+    CONTESTED_REFUSALS_PER_100,
     CONTESTED_MEMORY_ALL_TICKS,
     CONTESTED_MEMORY_TRIPS,
     SITE_SWITCH_MARGIN,
@@ -189,6 +190,15 @@ describe('druid site contention', () => {
         expect(chooseContestAwareSite({ order, eligible: () => true, memory, trip: 2, tick: 410, from: 'yanille' })).toBe('yanille');
     });
 
+    test('the fixed walk outweighs a faster site for two herbs unless the current site is contested', () => {
+        const trip = { order: ['taverley', 'yanille'] as const, from: 'taverley' as const, eligible: () => true, trip: 2, memory: {} };
+        expect(withSwitchTravel(39, 'taverley', 'yanille', 2)).toBeCloseTo(39 + SITE_SWITCH_TRAVEL_TICKS / 2);
+        expect(chooseContestAwareSite({ ...trip, herbsLeft: 2 })).toBe('taverley');
+        expect(chooseContestAwareSite({ ...trip, herbsLeft: 30 })).toBe('yanille');
+        const memory = rememberSiteTrip({}, live('taverley', 130), 1);
+        expect(chooseContestAwareSite({ ...trip, memory, herbsLeft: 2 })).toBe('yanille');
+    });
+
     test('a forced contest makes an empty practice site crowded and slow', () => {
         const empty = summaryOf('yanille', crowdedTicks(CONTEST_SAMPLE_SITE_TICKS).map(t => ({ ...t, messages: [] })));
         const forced = forceContested(empty);
@@ -225,5 +235,26 @@ describe('druid site contention', () => {
         expect(JSON.parse(line.slice('DRUID_SITE_SWITCH '.length))).toMatchObject({
             reason: 'early', from: 'yanille', to: 'taverley', tick: 500, expectedTicksPerHerb: 58, siteTicks: CONTEST_SAMPLE_SITE_TICKS,
         });
+    });
+});
+
+describe('contention limit', () => {
+    const sample = (refusals: number, siteTicks: number) => ({ siteTicks, refusalsPer100: (100 * refusals) / siteTicks });
+
+    test('an empty site never counts as contested', () => {
+        // Bench with no other players: 0 "Someone else" refusals in each trip (run 49089913650).
+        expect(isSiteContested(sample(0, 1157))).toBe(false);
+        // A stray refusal or two in the 300-tick sample does not move the run.
+        expect(isSiteContested(sample(2, CONTEST_SAMPLE_SITE_TICKS))).toBe(false);
+        expect(isSiteContested(sample(11, CONTEST_SAMPLE_SITE_TICKS))).toBe(false);
+    });
+
+    test('the crowded live sites stay contested after the own-window refusals come off', () => {
+        // Live combined rates less the largest bench own-window rate (6.4 a 100 site ticks).
+        for (const combined of [18.7, 31, 34.3, 29, 30.7, 14.8, 19.5]) {
+            const other = combined - 6.4;
+            expect(isSiteContested({ siteTicks: CONTEST_SAMPLE_SITE_TICKS, refusalsPer100: other })).toBe(true);
+            expect(other).toBeGreaterThanOrEqual(2 * CONTESTED_REFUSALS_PER_100);
+        }
     });
 });

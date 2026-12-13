@@ -33,6 +33,46 @@ test('the account of a status row keeps its levels, pack, quest stages, varps an
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a prewarm plans under the same route-service plan key as the live walk of the same account', async () => {
+    // A status row written from a live session (status.ts: skills, combat, quests, guildFacts) gives the account that
+    // door-policy.ts accountForSdk gives that session, so a prewarmed plan is the one the live walk asks for.
+    const [{ accountForSdk, registerRouteActor }, { setEquipmentObserved }, { guildActorFacts }, { questDefinitions, questFlags }, { planCacheKey, routeItemNames }, { getKnownDoorFacts, loadNavigationGraph }] = await Promise.all([
+        import('../packages/core/src/door-policy'), import('../packages/core/src/container-observation'), import('../packages/core/src/guild-facts'),
+        import('../packages/core/src/quest-status'), import('../packages/core/src/plan-cache'), import('../packages/core/src/world'),
+    ]);
+    const state = {
+        player: { worldX: 3092, worldZ: 3243, level: 0, combatLevel: 126 },
+        skills: [{ name: 'Magic', level: 98, baseLevel: 98, experience: 1 }, { name: 'Hitpoints', level: 99, baseLevel: 99, experience: 1 }, { name: 'Attack', level: 99, baseLevel: 99, experience: 1 }],
+        inventory: [{ id: 995, name: 'Coins', count: 1000 }, { id: 563, name: 'Law rune', count: 1 }],
+        equipment: [{ id: 1381, name: 'Staff of air', count: 1, slot: 3 }],
+    };
+    const client = { ingame: true, ifType: () => ({ colour: 0x00f800 }) };
+    const sdk = { getState: () => state };
+    registerRouteActor(sdk, client);
+    setEquipmentObserved(client, true);
+    const live = accountForSdk(sdk);
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-'));
+    try {
+        writeFileSync(join(dir, 'Live.json'), JSON.stringify({
+            combat: state.player.combatLevel,
+            skills: state.skills.map(k => ({ name: k.name, level: k.baseLevel, currentLevel: k.level, xp: k.experience })),
+            inventory: state.inventory, equipment: state.equipment, equipmentObserved: true,
+            quests: questFlags(client), guildFacts: guildActorFacts(client, state),
+        }));
+        const prewarm = await statusAccount('Live', [dir]);
+        expect(prewarm).not.toBeNull();
+        // Every quest is complete: the live account holds a completion unlock for each, and so does the prewarm.
+        expect(live.unlocks?.length ?? 0).toBeGreaterThan(questDefinitions().length / 2);
+        expect([...prewarm!.unlocks].sort()).toEqual([...live.unlocks ?? []].sort());
+        expect(prewarm!.combatLevel).toBe(126);
+        const nav = loadNavigationGraph();
+        const graph = { travel: nav.travel, transports: nav.transports as Parameters<typeof planCacheKey>[0]['transports'], doors: getKnownDoorFacts() };
+        const items = routeItemNames(graph);
+        const req = { from: { x: 3092, z: 3243, level: 0 }, to: { x: 2664, z: 3339, level: 0 }, stock: { coins: 5000, items: { airrune: 175, lawrune: 3 } } };
+        expect(planCacheKey(graph, items, { ...req, acct: prewarm! })).toBe(planCacheKey(graph, items, { ...req, acct: live }));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('slow walks are the planned and unplanned walks over the bound, one row for each start and goal, slowest first', () => {
     const log = [
         'START shop-buyer Abracadickra profile=archeryshop2 coins=3',

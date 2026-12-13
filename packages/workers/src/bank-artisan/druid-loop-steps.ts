@@ -51,6 +51,37 @@ export function targetInputClash(
     return o.pickupTick === now;
 }
 
+// Pick Lock on a locked door (skill_thieving locked_door.rs2 pick_locked_door) answers in the tick the server runs the
+// op, with no delay: a failure ("You fail to pick the lock.") or a trap returns at once, and a success walks the
+// account through. The Ardougne druid tower door (loc_2554, locked_door.dbrow) succeeds on stat_random(thieving, 8,
+// 75): about 1 try in 5 at Thieving 60, so a fixed wait per try costs most of the door's ticks.
+export type PickLockOutcome = 'failed' | 'blocked' | null;
+
+// Ticks the Ardougne tower door gets for its Pick Lock tries before the trip fails.
+export const ARDY_PICK_LOCK_TICKS = 80;
+
+/**
+ * The answer to a Pick Lock sent after message cursor `after` (observationId, else tick): 'failed' to try again now
+ * (a failed pick or a trap), 'blocked' when no try can work (Thieving level or tool missing), null while no answer.
+ */
+export function pickLockOutcome(messages: readonly { text?: string; observationId?: number; tick?: number }[], after: number): PickLockOutcome {
+    let out: PickLockOutcome = null;
+    for (const m of messages) {
+        if ((m.observationId ?? m.tick ?? -Infinity) <= after) continue;
+        const t = m.text ?? '';
+        if (/you need level \d+ thieving to pick|you need a .* for this lock/i.test(t)) return 'blocked';
+        if (/you fail to pick the lock|activated a trap on the lock/i.test(t)) out = 'failed';
+    }
+    return out;
+}
+
+/** The message cursor of `messages`: the newest observationId (else tick), or -Infinity with none. */
+export function messageCursor(messages: readonly { observationId?: number; tick?: number }[]): number {
+    let c = -Infinity;
+    for (const m of messages) c = Math.max(c, m.observationId ?? m.tick ?? -Infinity);
+    return c;
+}
+
 // Red spiders' eggs lie 3 to 14 tiles north of the Edgeville druid room bounds (herblore-druids.ts
 // EDGEVILLE_EGG_SPAWNS). A druid trip picks an egg up to this many tiles away while it wants eggs.
 export const DRUID_TRIP_EGG_DISTANCE = 16;

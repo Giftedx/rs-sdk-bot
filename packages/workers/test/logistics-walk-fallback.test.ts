@@ -117,6 +117,31 @@ test('an account with a law rune or teleport jewellery in the pack or the bank p
     }
 });
 
+test('after the fare bank moves the account west, the boats start from where it stands, not back east', async () => {
+    // plan-66 row: from Al Kharid with no coins, the fare bank is Draynor; the probe from Draynor to the fence ran over
+    // its budget and the walk went Draynor -> Lumbridge -> Draynor before Port Sarim.
+    const AL_KHARID = { x: 3269, z: 3166, level: 0 }, DRAYNOR = { x: 3092, z: 3243, level: 0 }, FENCE = { x: 2664, z: 3339, level: 0 };
+    for (const [name, fallback] of [['logistics', walkWithFerryFallback], ['market', marketWalk]] as const) {
+        let at = AL_KHARID, coins = 0, probed = false;
+        const calls: string[] = [];
+        const walk = async (t: { x: number; z: number; level: number }, budgetMs?: number): Promise<Outcome> => {
+            calls.push(`${t.x},${t.z}`);
+            if (t === FENCE && !probed) {
+                probed = true;
+                return { ok: false, reason: 'precondition', detail: `no route (search over ${budgetMs} ms) to ${t.x},${t.z},${t.level}`, ticks: 0 };
+            }
+            at = t;
+            return { ok: true, ticks: 1 };
+        };
+        const stageFare = async (need: number): Promise<Outcome> => { calls.push(`fare ${need}`); at = DRAYNOR; coins = need; return { ok: true, ticks: 1 }; };
+        const sail = async (boat: { to: { x: number; z: number; level: number } }): Promise<Outcome> => { at = boat.to; return { ok: true, ticks: 1 }; };
+        const r = await fallback(AL_KHARID, FENCE, walk, sail as never, () => coins, stageFare, FERRY_PROBE_MS, () => at);
+        expect({ name, ok: r.ok }).toEqual({ name, ok: true });
+        expect({ name, calls: calls.slice(0, 3) }).toEqual({ name, calls: ['fare 70', '2664,3339', '3028,3216'] });
+        expect({ name, east: calls.includes('3222,3218') }).toEqual({ name, east: false });
+    }
+});
+
 test('with no route to any tile the walk reports the last no route', async () => {
     const r = await walkFirstReachable([ARDOUGNE, VARROCK], async t => noRoute(t), () => {});
     expect(r).toEqual(noRoute(VARROCK));

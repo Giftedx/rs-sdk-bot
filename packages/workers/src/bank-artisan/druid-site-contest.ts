@@ -32,9 +32,13 @@ export const DRUID_SITE_BOUNDS: Readonly<Record<ContestSite, { minX: number; max
     edgeville: { minX: 3102, maxX: 3117, minZ: 9923, maxZ: 9945 },
 };
 
-// A switch needs contention, not only a slow sample: refusals at or above this count a 100 site ticks. The live crowded
-// Yanille room (6.4 other players a tick) gave 24.7; a site with no other player gives none.
-export const CONTESTED_REFUSALS_PER_100 = 8;
+// A switch needs contention, not only a slow sample: "Someone else is fighting that." refusals at or above this count a
+// 100 site ticks. A site with no other player gives 0: hosted bench extra:herb-druids-edgeville seeds 7, 8, 9 (run
+// 49089913650), 12 trips. The live trip counts held both refusal messages; the account's own "already under attack"
+// window alone gave 2.7 to 6.4 a 100 site ticks on the bench with no other players (run 48937140341), so the crowded
+// live Yanille (18.7 to 34.3), Taverley (29.0, 30.7) and Ardougne (14.8, 19.5) trips hold at least 8.4 of the other
+// refusal. 4 keeps those above the line by about 2 times and lets a site with a stray refusal or two stay.
+export const CONTESTED_REFUSALS_PER_100 = 4;
 // The earliest switch inside a trip comes after this many ticks at the site (about 8 herbs at an empty Yanille).
 export const CONTEST_SAMPLE_SITE_TICKS = 300;
 // A whole trip with fewer ticks at the site than this is too short to call the site contested.
@@ -205,9 +209,10 @@ export function expectedTicksPerHerb(site: ContestSite, memory: SiteMemory, trip
  * Trip ticks a herb at `to` with the walk of a switch from `from` spread over one trip there: a trip of H ticks at
  * rate r brings H / r herbs for H + W ticks.
  */
-export function withSwitchTravel(ticksPerHerb: number, from: ContestSite | undefined, to: ContestSite): number {
+export function withSwitchTravel(ticksPerHerb: number, from: ContestSite | undefined, to: ContestSite, herbsLeft?: number): number {
     if (!from || from === to) return ticksPerHerb;
-    return ticksPerHerb * (1 + SITE_SWITCH_TRAVEL_TICKS / SITE_TRIP_TICKS[to]);
+    const tripTicks = herbsLeft === undefined ? SITE_TRIP_TICKS[to] : Math.min(SITE_TRIP_TICKS[to], Math.max(1, herbsLeft) * ticksPerHerb);
+    return ticksPerHerb * (1 + SITE_SWITCH_TRAVEL_TICKS / tripTicks);
 }
 
 /**
@@ -263,6 +268,7 @@ export function chooseContestAwareSite(o: {
     trip: number;
     tick?: number;
     from?: ContestSite;
+    herbsLeft?: number;
 }): ContestSite | undefined {
     const sites = o.order.filter(site => o.eligible(site));
     const scope: SiteScope = { sites, tick: o.tick };
@@ -277,7 +283,9 @@ export function chooseContestAwareSite(o: {
     let best: ContestSite | undefined;
     let bestTicks = Infinity;
     for (const site of sites) {
-        const t = withSwitchTravel(expected(site), o.from, site);
+        // Charge the full walk to the remaining herbs of a short finishing trip.
+        // Keep the usual switch decision after any dangerous or contested trip.
+        const t = withSwitchTravel(expected(site), o.from, site, o.from && !o.memory[o.from] ? o.herbsLeft : undefined);
         if (t < bestTicks) {
             best = site;
             bestTicks = t;

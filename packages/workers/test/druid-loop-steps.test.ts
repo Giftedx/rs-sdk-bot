@@ -11,6 +11,9 @@ import {
     edgevilleReentryStep,
     eggsInDruidTrip,
     targetInputClash,
+    ARDY_PICK_LOCK_TICKS,
+    messageCursor,
+    pickLockOutcome,
 } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_SITE_BOUNDS } from '../src/bank-artisan/druid-site-contest';
 import { EDGEVILLE_DRUID_SPOT, EDGEVILLE_EGG_SPAWNS, druidWildLevel, edgevilleDruidThreat } from '../src/bank-artisan/herblore-druids';
@@ -111,5 +114,29 @@ describe('Edgeville re-entry after a danger exit', () => {
         expect(edgevilleReentryStep({ threat: true, waited: EDGEVILLE_REENTRY_WAIT_TICKS - 1, siteList: false })).toBe('wait');
         expect(edgevilleReentryStep({ threat: true, waited: EDGEVILLE_REENTRY_WAIT_TICKS, siteList: false })).toBe('leave');
         expect(edgevilleReentryStep({ threat: true, waited: 0, siteList: true })).toBe('leave');
+    });
+});
+
+describe('Ardougne tower Pick Lock', () => {
+    test('a failed pick or a trap after the cursor asks for the next try at once', () => {
+        const old = { text: 'You fail to pick the lock.', observationId: 4 };
+        expect(pickLockOutcome([old], 4)).toBeNull();
+        expect(pickLockOutcome([old, { text: 'You attempt to pick the lock.', observationId: 5 }], 4)).toBeNull();
+        expect(pickLockOutcome([old, { text: 'You fail to pick the lock.', observationId: 5 }], 4)).toBe('failed');
+        expect(pickLockOutcome([{ text: 'You have activated a trap on the lock.', observationId: 6 }], 4)).toBe('failed');
+        expect(pickLockOutcome([{ text: 'You manage to pick the lock.', observationId: 6 }], 4)).toBeNull();
+    });
+
+    test('a missing Thieving level stops the tries', () => {
+        expect(pickLockOutcome([{ text: 'You need level 46 Thieving to pick this lock.', tick: 10 }], 9)).toBe('blocked');
+    });
+
+    test('the cursor is the newest message', () => {
+        expect(messageCursor([])).toBe(-Infinity);
+        expect(messageCursor([{ observationId: 3 }, { observationId: 7 }, { tick: 5 }])).toBe(7);
+    });
+
+    test('the door gets about 16 waits of 5 ticks in all', () => {
+        expect(ARDY_PICK_LOCK_TICKS).toBe(80);
     });
 });
