@@ -139,6 +139,17 @@ export function legendsFourthPick(view: AccountView | null, minShortXp = legends
     return { pick: Math.min(shortXp, LEGENDS_PICK_XP) > minShortXp ? 'Prayer' : 'Herblore', shortXp };
 }
 
+/** Closing the bank clears the session window. Keep the inspected stock from
+ * bank-all while taking the latest skill XP and completed quests from the session. */
+export function observedAccountView(current: AccountView | null, status: AccountView | null): AccountView | null {
+    if (!current || current.bankObserved || !status?.bankObserved) return current ?? status;
+    return {
+        ...status,
+        skills: { ...status.skills, ...current.skills },
+        completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
+    };
+}
+
 /** Keep Toban's bone until the journal confirms Watch Tower, including on a resumed row. */
 export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep {
     if (step.needsOwnedId !== DRAGON_BONES || !view?.completeQuests.has('watch tower')) return step;
@@ -1152,18 +1163,37 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
-    let curView = view();
-    const fundingBank = info.spec.fundingBank;
-    if (fundingBank && !curView?.bankObserved && (!curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView))) {
-        await runStep(`scripts/aio-logistics.ts bank-all ${fundingBank.join(' ')} 0`);
-        const session = activeSession;
-        const bank = session?.bankObservation?.();
-        curView = session && bank ? parseStatusView({
-            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
+    const sessionView = (): AccountView | null => {
+        const session = activeEnded ? null : activeSession;
+        if (!session) return null;
+        const bank = session.bankObservation?.();
+        return parseStatusView({
+            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
             quests: questFlags((session as { client?: unknown }).client),
-            inventory: session.sdk.getInventory(), bank: bank.items,
-        }, ctx.account) : view();
-        if (!curView?.bankObserved) throw new Error(`PLAN_ROW_COINS ${stage.id}: no bank observation after deposit`);
+            inventory: session.sdk.getInventory(), bank: bank?.items,
+        }, ctx.account);
+    };
+    const observedView = () => observedAccountView(sessionView(), view());
+    let curView = view();
+    const { fundingBank, prayerBank } = info.spec;
+    // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
+    if (row === 'pray-finish' && !curView?.bankObserved) {
+        if (!activeSession || activeEnded) {
+            abortIfFlagged();
+            activeEnded = false;
+            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            watchSessionEnd(activeSession);
+        }
+        curView = sessionView() ?? curView;
+    }
+    const checkBank = prayerBank ?? fundingBank;
+    const needBank = prayerBank
+        ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
+        : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
+    if (checkBank && !curView?.bankObserved && needBank) {
+        await runStep(`scripts/aio-logistics.ts bank-all ${checkBank.join(' ')} 0`);
+        curView = observedView();
+        if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
     }
     const cost = purchaseCost(row, info.coinCost, curView);
     const itemOnlySatisfied = (row !== 'curse-kit' || cost === 0)
@@ -1191,7 +1221,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = view();
+            const stepView = prayerBank ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)

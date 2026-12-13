@@ -64,6 +64,8 @@ export type RowSpec =
         needsAlt?: boolean;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number];
+        /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
+        prayerBank?: readonly [number, number];
         items?: string[];
         checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     }
@@ -527,14 +529,16 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
     'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },
     // Three Prayer picks, and a fourth pick that the row runner chooses from the account (plan-row-live.ts
-    // legendsFourthPick): Herblore with no status row.
+    // legendsFourthPick). Draynor is on the way west from the sheep.
     'legends-quest': {
+        prayerBank: [3092, 3243],
         steps: (['Herblore', 'Prayer'] as const).map(pick => ({
             text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,${pick}`, quest: 'Legends Quest', legendsPick: pick,
         })),
         evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards)',
     },
     'pray-finish': {
+        prayerBank: [2615, 3332],
         steps: [
             // The owned dragon and big bones first, then Edgeville dungeon hill giants with melee, each big bone buried where
             // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the

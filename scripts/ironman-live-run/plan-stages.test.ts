@@ -464,6 +464,23 @@ test('Priest in Peril essence stops on the 50-essence bank count, not on a trip 
     expect(readFileSync(join(ROOT, 'scripts/generated/quest-priestperil.ts'), 'utf8')).toContain('10-60 one per rune essence');
 });
 
+test('a closed bank retains the observed stock and live Prayer XP for Legends and the burial steps', async () => {
+    const { observedAccountView, prayerBuryStep } = await import('./plan-row-live');
+    expect(PLAN_ROWS['legends-quest']).toMatchObject({ prayerBank: [3092, 3243] });
+    expect(PLAN_ROWS['pray-finish']).toMatchObject({ prayerBank: [2615, 3332] });
+    const stock = parseStatusView({ name: 'Iron', bank: [{ id: 536, count: 1 }, { id: 532, count: 35 }] }, 'Iron');
+    const closed = (xp: number) => parseStatusView({
+        name: 'Iron', skills: [{ name: 'Prayer', xp }], quests: [{ name: 'Watch Tower', state: 'complete' }],
+    }, 'Iron');
+    const before = observedAccountView(closed(341_262), stock);
+    expect(legendsFourthPick(before).pick).toBe('Prayer');
+    const bury = (PLAN_ROWS['pray-finish'] as { steps: RowStep[] }).steps[0]!;
+    expect(stepDecision(prayerBuryStep(bury, before), before).run).toBe(true);
+    expect(stepDecision(bury, observedAccountView(closed(1_106_262), stock)).run).toBe(false);
+    expect(observedAccountView(stock, closed(0))).toBe(stock);
+    expect(observedAccountView(null, stock)).toBe(stock);
+});
+
 test('pray-finish keeps a dragon bone only until Watch Tower is complete', async () => {
     const { prayerBuryStep } = await import('./plan-row-live');
     const { PLAN_ROWS, WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
