@@ -309,7 +309,9 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
         needSoul: Math.max(0, 1 - cnt(LEGENDS_ITEMS.soul)),
         needMind: Math.max(0, 1 - cnt(LEGENDS_ITEMS.mind)),
         needEarth: Math.max(0, 1 - cnt(LEGENDS_ITEMS.earth)),
-        needWater: Math.max(0, 30 - cnt(LEGENDS_ITEMS.water)),
+        // Leave 30 for Charge Water Orb after the Yanille and Lundail teleports
+        // (two each) and the five carried on the mapping trip.
+        needWater: Math.max(0, 39 - cnt(LEGENDS_ITEMS.water)),
         needCosmic: Math.max(0, 3 - cnt(LEGENDS_ITEMS.cosmic)),
         needLaw: Math.max(0, 6 - cnt(LEGENDS_ITEMS.law)),
         needAir: Math.max(0, 15 - cnt(LEGENDS_ITEMS.air)),
@@ -421,7 +423,8 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
-        addPrayerPot(out, bank, 2);
+        // Leave the last potion at Shilo for the final summon.
+        if (LEGENDS_PRAYER_POTS.reduce((n, id) => n + (bank[id] ?? 0), 0) > 1) addPrayerPot(out, bank, 1);
         addFood(out, bank, 8);
         return out;
     }
@@ -429,7 +432,8 @@ export function shiloSwapLoadout(
     // the prayer points (ungadulu.rs2 opnpcu book_of_binding), so food and every prayer potion fill the pack.
     if (seg === 'B_FIGHT') {
         addIfAvail(out, bank, LEGENDS_ITEMS.book, 1);
-        addIfAvail(out, bank, LEGENDS_ITEMS.bowlPure, 1);
+        const bowl = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
+        addIfAvail(out, bank, bowl, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
@@ -448,7 +452,9 @@ export function shiloSwapLoadout(
     addIfAvail(out, bank, LEGENDS_ITEMS.air, 30);
     addIfAvail(out, bank, LEGENDS_ITEMS.coins, 200);
     addPrayerPot(out, bank, 1);
-    addFood(out, bank, 14);
+    // Eight equipment/stack slots and at most one potion. Leave a slot
+    // free for quest items even if no food is eaten.
+    addFood(out, bank, 18);
     return out;
 }
 

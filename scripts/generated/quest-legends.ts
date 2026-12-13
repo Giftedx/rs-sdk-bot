@@ -539,6 +539,14 @@ try {
         await walk('jagged back', { x: 2789, z: 9296 }, 0);
         await opUntil('jagged back', LOC.jagged, 2, () => z() <= 9295, [], 40, 8);
         await trialsBack();
+        // The summon drains 90% of current Prayer. The gem trip leaves only
+        // a few meals. Reuse the Shilo fight loadout if there is no dose left.
+        if (SOLO && !pots() && LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10) {
+            await leaveCave();
+            await beltNorth('out B fight');
+            await segBFight();
+            return;
+        }
         await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
         await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
         await summonFight();
@@ -798,12 +806,13 @@ try {
                 return it ? q.s.bot.equipItem(it) : undefined;
             }, 3));
         }
-        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 4 || (!pots() && prayer() < 35))) {
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 4 || !pots())) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');
         }
-        await topUp(0.8, 0.7);
+        // Keep doses for after the final 75% drain (nezikchened.rs2).
+        await topUp(0.8, 0);
         await walk('pole', { x: 2792, z: 2909 }, 2);
         const m5 = mark();
         await withPfm(async () => {

@@ -973,14 +973,13 @@ async function acquireArdyDruidRanarrs(
     return acquireArdyDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
 }
 
-// At Prayer 70 an account holds the blessing's 42 points with room to spare, the quest fights flick protection
-// (PRAYER_GUARD spent=0), and the quest recharges at an altar before the blessing and restocks before the final fight.
-// Such an account makes potions only from owned ranarr and never farms the shared Ardougne druid tower for them.
-export const PRAYER_POTS_OPTIONAL_LEVEL = 70;
+// The summons drain 90% and 75% of current Prayer, regardless of level.
+// At 70+ an altar refill covers the caves, so one potion covers both summons.
+export const PRAYER_CAVES_RECHARGE_LEVEL = 70;
 
 export function farmRanarrFor(havePots: number, ownedRanarr: number, prayerLevel: number): number {
-    if (prayerLevel >= PRAYER_POTS_OPTIONAL_LEVEL) return 0;
-    return Math.max(0, 2 - (havePots + ownedRanarr));
+    const target = prayerLevel >= PRAYER_CAVES_RECHARGE_LEVEL ? 1 : 2;
+    return Math.max(0, target - havePots - ownedRanarr);
 }
 
 export async function ensurePrayerPots(
@@ -1331,12 +1330,12 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'shilo bank seg B fight', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
     bank = bankCounts(q.s);
-    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1 || (bank[LEGENDS_ITEMS.bowlPure] ?? 0) < 1) {
-        await q.fail('LEG_B2 needs the Book of binding and the pure-water golden bowl in the bank');
+    if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1 || !(bank[LEGENDS_ITEMS.bowlPure] || bank[LEGENDS_ITEMS.bowlBless])) {
+        await q.fail('LEG_B2 needs the Book of binding and the blessed golden bowl in the bank');
     }
     await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank));
     await closeBankChecked(q);
-    if (!q.has(LEGENDS_ITEMS.book) || !q.has(LEGENDS_ITEMS.bowlPure)) {
+    if (!q.has(LEGENDS_ITEMS.book) || !(q.has(LEGENDS_ITEMS.bowlPure) || q.has(LEGENDS_ITEMS.bowlBless))) {
         await q.fail(`LEG_B2 swap left the book or the bowl behind: pack ${q.inv().map((it) => it.id).join(',')}`);
     }
     await exitShiloVillage(q);
@@ -1349,6 +1348,12 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('C', bank));
     await closeBankChecked(q);
+    // The first summon drains 90% of current Prayer. Recharge before the
+    // crystal caves while the ship fare and teleport runes are available.
+    if (!LEGENDS_PRAYER_POTS.some(id => q.has(id)) && (q.st()?.prayers?.prayerPoints ?? 0) < 35) {
+        await rechargePrayerForBlessing(q);
+        return;
+    }
     await exitShiloVillage(q);
 }
 

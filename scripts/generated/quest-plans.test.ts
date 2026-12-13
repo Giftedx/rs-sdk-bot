@@ -147,6 +147,11 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
     });
 
+    test('Chompy uses a partial bait load when the pack fills', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-chompybird.ts'), 'utf8');
+        expect(src).toMatch(/while \(q.cnt\(ITEM.toad\) < 3\)[^}]*if \(q.inv\(\).length >= 28\) \{\s+if \(q.has\(ITEM.toad\)\) return;/);
+    });
+
     test('Cairn waits past the first two tiles of the four-tile forced climb', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-zombiequeen.ts'), 'utf8');
         expect(src).toContain('x() === 2791 || msgSince(/fall and hurt/i, t0 + 1)');
