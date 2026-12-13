@@ -571,8 +571,9 @@ test('the Sheep Shearer bank-all runs only when the pack lacks room for 20 balls
     expect(bank!.text).toContain('bank-all');
     expect(bank!.needsFreeSlots).toBe(SHEEP_WOOL_SLOTS);
     const slots = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, name: `Item ${i}`, count: 1 }));
-    // IronHaggis plan-56: 17 of 28 slots in use, so the bank walk ran.
     expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: slots(17) }, 'Iron')).run).toBe(true);
+    // Held wool blocks the finite wool order, so the bank step runs even with room.
+    expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: [...slots(6), { id: 1759, name: 'Ball of wool', count: 1 }] }, 'Iron')).run).toBe(true);
     expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: slots(7) }, 'Iron'))).toEqual({ run: false, why: 'pack has 21 free slots >= 21' });
     // A status row with no inventory list says nothing about the pack: the step runs.
     expect(stepDecision(bank!, view()).run).toBe(true);

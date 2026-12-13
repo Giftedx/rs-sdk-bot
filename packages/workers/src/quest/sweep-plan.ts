@@ -307,8 +307,7 @@ export function mealPlan(
 
 // Quests with no fight and no damage on the quest path: Sheep Shearer is the shears, the pen and Fred. The preset's meals
 // are optional, so a short meal count alone does not send the sweep to a bank (the walks have their own harm check,
-// walk/goto.ts routeHarm, which stages food for a dangerous route). Sheep Shearer walked Fred -> Draynor bank -> Fred
-// for 4 salmon after bank-all deposited them (IronHaggis plan-56 log:30-40).
+// walk/goto.ts routeHarm, which stages food for a dangerous route).
 export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep']);
 
 /** Whether the pack holds too little of the food plan. With `mealsOptional` only the non-meal rows (potions) count. */

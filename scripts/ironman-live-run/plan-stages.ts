@@ -50,6 +50,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
+    /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
+    needsPackClearOf?: readonly number[];
 }
 
 export type RowSpec =
@@ -159,11 +161,12 @@ export const SNAPE_GRASS_STEP: RowStep = {
 };
 /** Sheep Shearer's finite wool order: 20 balls and the shears (foraging.ts runWool "finite wool target will not fit"). */
 export const SHEEP_WOOL_SLOTS = 21;
+/** Wool and ball of wool: runWool refuses a pack that holds either (foraging.ts "finite wool order needs an empty wool inventory"). */
+export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
 // Fishing Contest takes one garlic. The only free source is the cupboard upstairs in Morgan's house, Draynor (LOC_SOURCES
-// 1550, no limit a search); the greengrocers are on Miscellania and Etceteria. From Catherby the fishing-contest sweep
-// walked to that cupboard and back, about 590 ticks (IronHaggis plan-55 log:29-38, tick 585 to 1177). qp-free-early ends
-// Ernest the Chicken in Draynor Manor and then walks south past Morgan's house to the Lumbridge sheep, so it takes the
-// garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
+// 1550, no limit a search); the greengrocers are on Miscellania and Etceteria. From Catherby a trip to that cupboard and
+// back costs about 590 ticks. qp-free-early ends Ernest the Chicken in Draynor Manor and then walks south past Morgan's
+// house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
 export const GARLIC = 1550;
 export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC] };
 
@@ -177,7 +180,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // runWool needs a free slot for each of the 20 balls and the shears (SHEEP_WOOL_SLOTS). A full pack (the tutorial
         // kit, or a late-route kit) goes to the Draynor bank first; a pack with the room skips the bank walk.
         steps: [
-            { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Sheep Shearer', needsFreeSlots: SHEEP_WOOL_SLOTS },
+            { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Sheep Shearer', needsFreeSlots: SHEEP_WOOL_SLOTS, needsPackClearOf: SHEEP_WOOL_IDS },
             { text: 'scripts/route/strict-wool.ts 20', quest: 'Sheep Shearer' },
             sweep('sheep', 'Sheep Shearer'),
         ],
