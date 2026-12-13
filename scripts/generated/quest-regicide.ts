@@ -23,6 +23,7 @@ import { selectQuestFood } from '../../packages/core/src/sustain';
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
+import { gridTrials, passGrid } from '../../packages/workers/src/quest/upass-grid';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -275,7 +276,8 @@ try {
     // the quest: a lit arrow for the bridge rope, a rope for the swing, the spike grid by trial, the orbs' well, the
     // cells, the unicorn's door at 2375,9611 straight to the paladins (quest_upass.rs2:318-327), the skull door with
     // the badges in the well (:340-405), then Iban's temple door).
-    let savedGridPath: number[] | null = null;
+    const grid = passGrid(q.s);
+    let savedGridPath = grid?.read() ?? null;
     const pass = async (n: number) => {
         await q.walk(`to city doors ${n}`, [{ x: 2559, z: 3300, tol: 1 }]);
         await q.step(`city doors ${n}`, () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
@@ -286,6 +288,8 @@ try {
         await slide(`slide 3.${n}`, 2460, 9720);
         // With no carried unlit arrow: Koftik by the bridge gives a damp cloth after Underground Pass (koftik.rs2
         // caveguide2, the default case) and the cloth on an iron arrow makes it (upass_bridge.rs2 make_clotharrow).
+        // Free the slot for Koftik's cloth before spending a meal to make room.
+        await wield(`bow ${n}`, ITEM.bow);
         if (!q.has(ITEM.unlit)) {
             if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
             if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
@@ -304,7 +308,6 @@ try {
             await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
         }
         await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
-        await wield(`bow ${n}`, ITEM.bow);
         await wield(`lit arrow ${n}`, ITEM.lit);
         await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
         await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, 20, 3);
@@ -336,7 +339,7 @@ try {
         await slide(`slide 4.${n}`, 2491, 9691);
         await slide(`slide 5.${n}`, 2482, 9679);
         // The spike grid (upass_grid.rs2:62-106): the path is kept in %ibanmulti bits 22-31 from the Underground Pass
-        // run but is not sent to the client, so it is found by trial (quest-upass.ts).
+        // run. Replay the observed crossing, or search by trial when there is no usable record.
         const band = spikeGridBandZ;
         const fell = () => z() < 9600;
         const climbOut = async () => {
@@ -375,9 +378,8 @@ try {
         }
         for (let col = 0; col < 3 && path.length < 3; col++) {
             const prev = path[col - 1];
-            const lo = prev === undefined ? 1 : Math.max(1, prev - 1), hi = prev === undefined ? 5 : Math.min(5, prev + 1);
             let found = 0;
-            for (let r = lo; r <= hi && !found; r++) {
+            for (const r of gridTrials(col, prev)) {
                 if (fell() || x() > 2476) {
                     await east(band(path[0] ?? r));
                     let replay: Array<[number, number]> = [];
@@ -386,6 +388,7 @@ try {
                 }
                 if (await tread(seg(col, r, prev))) { console.log(`GRID col ${col + 1} band ${r} fell`); continue; }
                 found = r;
+                break;
             }
             if (!found) await q.fail(`grid col ${col + 1}`);
             path.push(found);
@@ -393,6 +396,7 @@ try {
         savedGridPath = [...path];
         const r3 = band(path[2]!);
         if (await tread([[2466, r3], [2466, 9673]], true, true)) await q.fail('grid exit fell');
+        grid?.save(path);
         await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => x() <= 2464, 15, 3);
         q.milestone(`grid${n}`);
         // The well takes the bot down while all 4 orb bits are set (quest_upass.rs2:119-131).
