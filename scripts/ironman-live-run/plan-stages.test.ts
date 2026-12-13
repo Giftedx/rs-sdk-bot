@@ -13,7 +13,7 @@ import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
     type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -549,4 +549,39 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
     expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
     expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
+});
+
+test("qp-free-early banks Fishing Contest's garlic from Morgan's cupboard; the row runs before fishing-contest", () => {
+    const order = rows();
+    expect(order.indexOf('qp-free-early')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('qp-free-early')).toBeLessThan(order.indexOf('fishing-contest'));
+    const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+    const at = steps.indexOf(GARLIC_STEP);
+    expect(steps[at - 1]!.quest).toBe('Ernest the Chicken');
+    expect(steps[at + 1]!.text).toBe('scripts/route/strict-wool.ts 3');
+    expect(GARLIC_STEP.quest).toBeUndefined();
+    expect(parseStep(GARLIC_STEP.text).args.slice(0, 4)).toEqual(['foraging', 'spawn', String(GARLIC), '1']);
+    const owned = parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron');
+    expect(stepDecision(GARLIC_STEP, owned)).toEqual({ run: false, why: `item ${GARLIC} already owned` });
+    expect(stepDecision(GARLIC_STEP, view()).run).toBe(true);
+});
+
+test('the Sheep Shearer bank-all runs only when the pack lacks room for 20 balls and the shears', () => {
+    const [bank] = (PLAN_ROWS['sheep-shearer'] as { steps: RowStep[] }).steps;
+    expect(bank!.text).toContain('bank-all');
+    expect(bank!.needsFreeSlots).toBe(SHEEP_WOOL_SLOTS);
+    const slots = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, name: `Item ${i}`, count: 1 }));
+    expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: slots(17) }, 'Iron')).run).toBe(true);
+    // Held wool blocks the finite wool order, so the bank step runs even with room.
+    expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: [...slots(6), { id: 1759, name: 'Ball of wool', count: 1 }] }, 'Iron')).run).toBe(true);
+    expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: slots(7) }, 'Iron'))).toEqual({ run: false, why: 'pack has 21 free slots >= 21' });
+    // A status row with no inventory list says nothing about the pack: the step runs.
+    expect(stepDecision(bank!, view()).run).toBe(true);
+    expect(parseStatusView({ name: 'Iron' }, 'Iron')!.packUsed).toBeUndefined();
+});
+
+test('the bench case runs the garlic step from Draynor Manor', async () => {
+    const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:garlic-from-draynor-manor')!;
+    expect([c.script, ...c.scriptArgs!].join(' ')).toBe(GARLIC_STEP.text);
 });

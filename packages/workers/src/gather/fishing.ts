@@ -4285,6 +4285,41 @@ export async function searchShiloFishing(s: Session, method: FishMethod, pass: n
     return res.ok && !stop();
 }
 
+/**
+ * The ticks of a Shilo fishing run split by what the account did: walks (travel), bank work (open, deposit,
+ * withdraw, close) and the fishing loop. A timed call inside another timed call counts only for the outer one, so
+ * no tick counts twice. The rest of the run (kit, feathers) is `ticks` less the three parts.
+ */
+export type ShiloTickPart = 'walk' | 'bank' | 'fish';
+export function shiloTickSplit(clock: () => number) {
+    const ticks: Record<ShiloTickPart, number> = { walk: 0, bank: 0, fish: 0 };
+    let depth = 0;
+    return {
+        ticks,
+        async time<T>(part: ShiloTickPart, run: () => Promise<T>): Promise<T> {
+            const from = clock();
+            depth++;
+            try {
+                return await run();
+            } finally {
+                depth--;
+                if (depth === 0) ticks[part] += clock() - from;
+            }
+        },
+    };
+}
+
+/** The RESULT text of a Shilo fishing run: the walk, bank and fish ticks show where a trip's ticks went. */
+export function shiloResultLine(r: {
+    method: string; ok: boolean; level: number; banked: number; bankedByProduct: Readonly<Record<number, number>>;
+    target: string | number; trips: number; ticks: number; split: Readonly<Record<ShiloTickPart, number>>; failure?: string;
+}): string {
+    const { walk, bank, fish } = r.split;
+    return `shilo_${r.method} ok=${r.ok} level=${r.level} banked=${r.banked} trout=${r.bankedByProduct[335] ?? 0} salmon=${r.bankedByProduct[331] ?? 0}`
+        + ` target=${r.target} trips=${r.trips} ticks=${r.ticks} walkTicks=${walk} bankTicks=${bank} fishTicks=${fish}`
+        + ` otherTicks=${Math.max(0, r.ticks - walk - bank - fish)}${r.failure ? ` failure=${r.failure}` : ''}`;
+}
+
 /** Banked Shilo 3-tick fly/bait fishing: keeps trout/salmon in Shilo bank with optional Lumbridge feather/kit prep. */
 export async function runShiloFlyFishing(
     s: Session,
@@ -4356,7 +4391,9 @@ export async function runShiloFlyFishing(
     const inShilo = (p = pos()) => !!p && p.level === 0 && p.worldX >= 2800 && p.worldX <= 2885 && p.worldZ >= 2940 && p.worldZ <= 3005;
     let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
     const getWalker = () => (cachedWalker ??= sessionWalker(s));
-    const travel = async (to: { x: number; z: number; level: number }, label: string) => {
+    const split = shiloTickSplit(() => s.tick());
+    const travel = (to: { x: number; z: number; level: number }, label: string) => split.time('walk', () => travelUntimed(to, label));
+    const travelUntimed = async (to: { x: number; z: number; level: number }, label: string) => {
         if (over()) throw Error(`shilo ${method} stopped before travel to ${label}`);
         const p = pos();
         if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 2) return;
@@ -4377,7 +4414,8 @@ export async function runShiloFlyFishing(
         if (!res.ok) throw Error(`shilo ${method} route to ${label} failed: ${res.detail ?? 'unreachable'}`);
     };
 
-    const openShiloBank = async (targetBank: { x: number; z: number; level: number } = SHILO_FISH_BANK) => {
+    const openShiloBank = (targetBank: { x: number; z: number; level: number } = SHILO_FISH_BANK) => split.time('bank', () => openShiloBankUntimed(targetBank));
+    const openShiloBankUntimed = async (targetBank: { x: number; z: number; level: number }) => {
         if (s.sdk.getState()?.bank?.isOpen && (!s.bankObservation || !!s.bankObservation())) return;
         if (fastDirect) {
             await dismissDialogs(s, over);
@@ -4397,9 +4435,10 @@ export async function runShiloFlyFishing(
         await ensureSessionBankOpen(s, over, 15, `shilo ${method}`);
     };
 
-    const closeBank = () => closeSessionBank(s, fastDirect, over);
+    const closeBank = () => split.time('bank', () => closeSessionBank(s, fastDirect, over));
 
-    const withdrawBatch = async (reqs: readonly { id: number; amount: number }[]) => {
+    const withdrawBatch = (reqs: readonly { id: number; amount: number }[]) => split.time('bank', () => withdrawBatchUntimed(reqs));
+    const withdrawBatchUntimed = async (reqs: readonly { id: number; amount: number }[]) => {
         const todo = reqs.filter(r => r.amount > 0);
         if (!todo.length) return;
         if (!fastDirect) {
@@ -4429,7 +4468,8 @@ export async function runShiloFlyFishing(
         }
     };
 
-    const depositFiltered = async (retainIds: ReadonlySet<number>, protectSingleLog: boolean) => {
+    const depositFiltered = (retainIds: ReadonlySet<number>, protectSingleLog: boolean) => split.time('bank', () => depositFilteredUntimed(retainIds, protectSingleLog));
+    const depositFilteredUntimed = async (retainIds: ReadonlySet<number>, protectSingleLog: boolean) => {
         const keepLogSlot = protectSingleLog ? protectedLogSlot(inv(), true) : undefined;
         if (fastDirect) {
             const reqs: { id: number; amount: number }[] = [];
@@ -4797,7 +4837,7 @@ export async function runShiloFlyFishing(
                     ? { make1: componentId('skill_multi3:make1_a'), drop: false }
                     : undefined;
             try {
-                await runStagedFishing(shiloDriver, {
+                await split.time('fish', () => runStagedFishing(shiloDriver, {
                     method,
                     amount: tripAmount,
                     cap: remainingTicks,
@@ -4806,7 +4846,7 @@ export async function runShiloFlyFishing(
                     xpRate,
                     ...(untilLevel !== undefined ? { untilLevel } : {}),
                     knife,
-                });
+                }));
             } catch (fishErr) {
                 const msg = String(fishErr);
                 const packFull = /fishing pack capacity before next native roll/i.test(msg) && fishHeld() > 0;
@@ -4832,14 +4872,20 @@ export async function runShiloFlyFishing(
 
     const doneByLevel = untilLevel !== undefined ? fishingLevel() >= untilLevel : true;
     const ok = !failure && doneByLevel && banked > 0 && !sessionDied(firstPlayer, s.sdk.getState()?.player);
-    const line = `shilo_${method} ok=${ok} level=${fishingLevel()} banked=${banked} trout=${bankedByProduct[335] ?? 0} salmon=${bankedByProduct[331] ?? 0} target=${untilLevel ? `L${untilLevel}` : target} trips=${trips} ticks=${used()}${failure ? ` failure=${failure}` : ''}`;
+    const line = shiloResultLine({
+        method, ok, level: fishingLevel(), banked, bankedByProduct, target: untilLevel ? `L${untilLevel}` : target, trips, ticks: used(), split: split.ticks,
+        ...(failure ? { failure } : {}),
+    });
     return {
         ok,
         kind: ok ? 'completed' : sessionDied(firstPlayer, s.sdk.getState()?.player) ? 'died' : 'failed',
         detail: line,
         delta: { items: bankedByProduct, elapsedTicks: used() },
         recoverable: !ok,
-        summary: { method, level: fishingLevel(), banked, bankedByProduct, trips, ticks: used(), ...(failure ? { failure } : {}) },
+        summary: {
+            method, level: fishingLevel(), banked, bankedByProduct, trips, ticks: used(),
+            walkTicks: split.ticks.walk, bankTicks: split.ticks.bank, fishTicks: split.ticks.fish, ...(failure ? { failure } : {}),
+        },
         resultLine: line,
     };
 }

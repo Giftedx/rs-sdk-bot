@@ -305,10 +305,17 @@ export function mealPlan(
     return withdraw;
 }
 
+// Quests with no fight and no damage on the quest path: Sheep Shearer is the shears, the pen and Fred. The preset's meals
+// are optional, so a short meal count alone does not send the sweep to a bank (the walks have their own harm check,
+// walk/goto.ts routeHarm, which stages food for a dangerous route).
+export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep']);
+
+/** Whether the pack holds too little of the food plan. With `mealsOptional` only the non-meal rows (potions) count. */
 export function foodShort(
     food: ReadonlyMap<number, number>,
     pack: readonly Item[],
     need: ReadonlyMap<number, number> = new Map(),
+    mealsOptional = false,
 ): boolean {
     let meals = 0;
     let nonMeals: Map<number, number> | undefined;
@@ -326,7 +333,7 @@ export function foodShort(
         const s = countItems(pack, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
-    return held < meals || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
+    return (!mealsOptional && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
 // A tool that a gather uses and keeps (a pickaxe, an axe, a knife, a hammer, a chisel or a tinderbox) and that the quest

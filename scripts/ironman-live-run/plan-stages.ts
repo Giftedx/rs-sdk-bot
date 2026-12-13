@@ -48,6 +48,10 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
+    /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
+    needsFreeSlots?: number;
+    /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
+    needsPackClearOf?: readonly number[];
 }
 
 export type RowSpec =
@@ -155,6 +159,16 @@ export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutti
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
 };
+/** Sheep Shearer's finite wool order: 20 balls and the shears (foraging.ts runWool "finite wool target will not fit"). */
+export const SHEEP_WOOL_SLOTS = 21;
+/** Wool and ball of wool: runWool refuses a pack that holds either (foraging.ts "finite wool order needs an empty wool inventory"). */
+export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
+// Fishing Contest takes one garlic. The only free source is the cupboard upstairs in Morgan's house, Draynor (LOC_SOURCES
+// 1550, no limit a search); the greengrocers are on Miscellania and Etceteria. From Catherby a trip to that cupboard and
+// back costs about 590 ticks. qp-free-early ends Ernest the Chicken in Draynor Manor and then walks south past Morgan's
+// house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
+export const GARLIC = 1550;
+export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC] };
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -163,10 +177,10 @@ export const START_ROW = 'start';
 export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     [START_ROW]: { steps: [{ text: 'scripts/route/strict-start.ts' }], evidence: 'route ironman-strict 00-start' },
     'sheep-shearer': {
-        // The tutorial kit fills the pack: runWool needs a free slot for each of the 20 balls and the shears, so the kit
-        // goes to the Draynor bank first (the Cook segment's COOK_ROUTE_BANK_FIRST does the same in the guide order).
+        // runWool needs a free slot for each of the 20 balls and the shears (SHEEP_WOOL_SLOTS). A full pack (the tutorial
+        // kit, or a late-route kit) goes to the Draynor bank first; a pack with the room skips the bank walk.
         steps: [
-            { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Sheep Shearer' },
+            { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Sheep Shearer', needsFreeSlots: SHEEP_WOOL_SLOTS, needsPackClearOf: SHEEP_WOOL_IDS },
             { text: 'scripts/route/strict-wool.ts 20', quest: 'Sheep Shearer' },
             sweep('sheep', 'Sheep Shearer'),
         ],
@@ -297,6 +311,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
             sweep('demon', 'Demon Slayer'),
             sweep('haunted', 'Ernest the Chicken'),
+            GARLIC_STEP,
             { text: 'scripts/route/strict-wool.ts 3', quest: 'Prince Ali Rescue' },
             sweep('prince', 'Prince Ali Rescue'),
             sweep('cog', 'Clock Tower'),
