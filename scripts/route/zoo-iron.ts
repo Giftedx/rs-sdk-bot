@@ -1,7 +1,7 @@
 // Mining 99 for a strict account at the six Ardougne zoo iron rocks with the knife reset (planner row mine-zoo-iron).
 // Quest XP (Doric's Quest, Plague City) gives the Mining 64 the row starts from. The knife cut sets the swing delay
 // before the mining script reads the pickaxe rate (mining.rs2:76-79,200-204), so the bronze starter pickaxe mines as fast
-// as rune here (hosted run 47657537329: 240/243/243 ticks for 75 ore against 241/239/239). The worker drops each ore.
+// as rune here (hosted run 47657537329: 240/243/243 ticks for 75 ore against 241/239/239). BANK_IRON=1 keeps ore for Smithing.
 // The kit: a pickaxe, the knife (fletch-10-unlock takes it from its spawn) and one normal log, cut at a tree beside the
 // rocks with any axe. What the pack lacks comes from the Ardougne south bank, the zoo site's bank.
 // Usage: bun scripts/route/zoo-iron.ts <account> [level=99]
@@ -11,11 +11,11 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import { runBankedRotationMining, runMiningSession } from '../../packages/workers/src/gather/mining';
 import { MINING_SITES } from '../../packages/workers/src/gather/mining-rotation';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { AXES } from './fm-unlock';
-import { PICKAXES, walk } from './smith-unlock';
+import { IRON_ORE, PICKAXES, walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
 export const KNIFE = 946, NORMAL_LOG = 1511;
@@ -96,10 +96,19 @@ async function cutLog(s: Session) {
     if (dlg?.isOpen && !dlg.isWaiting) await s.direct({ type: 'closeModal', reason: 'SDK' });
 }
 
-export async function zooIron(s: Session, level = 99) {
+export async function zooIron(s: Session, level = 99, bankIron = false) {
     const start = s.tick(), xp0 = miningXp(s);
     const ores = oresFor(xp0, level);
     if (ores === 0) return { ok: true, mining: s.sdk.getSkill('Mining')?.baseLevel ?? 0, ores: 0, xp: 0, ticks: 0 };
+    if (bankIron) {
+        // bankedId excludes the opening deposit. Ore already in the pack
+        // on a restart has already paid its Mining XP.
+        const r = await runBankedRotationMining(s, {
+            siteKey: SITE.key, bankedId: IRON_ORE, targetOres: ores, cap: 800 + ores * 10, stop: () => false,
+        });
+        const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
+        return { ok: r.ok && mining >= level, mining, ores: r.mined, banked: r.banked, xp: miningXp(s) - xp0, ticks: s.tick() - start };
+    }
     await takeKit(s);
     await walk(s, ZOO_ROCKS, 'Ardougne zoo iron rocks');
     await cutLog(s);
@@ -118,7 +127,7 @@ if (import.meta.main) {
     if (!account) { console.log('RESULT fail usage: bun scripts/route/zoo-iron.ts <account> [level]'); process.exit(2); }
     const s = await openBot(account);
     try {
-        const r = await zooIron(s, Number(level));
+        const r = await zooIron(s, Number(level), process.env.BANK_IRON === '1');
         const ok = await settle([s], r.ok, `zoo-iron ${JSON.stringify(r)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} zoo-iron ${JSON.stringify(r)}`);
         if (!ok) process.exitCode = 1;

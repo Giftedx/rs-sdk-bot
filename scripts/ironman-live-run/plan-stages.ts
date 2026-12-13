@@ -80,7 +80,8 @@ export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 D
 // Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
 // tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
-const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
+const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, MINING_SKILL = 14, THIEVING_SKILL = 17;
+const IRON_ORE = 440;
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
@@ -302,7 +303,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The ship's 12 steel nails and the Elvarg fight's meals have no strict source: the account smiths and steals them.
     'dragon-slayer': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
+            { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
             { text: 'scripts/route/stall-cakes.ts 9', quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
@@ -457,7 +458,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-frem-ikov-misc': {
         fundingBank: [3092, 3243],
         steps: [
-            { text: 'scripts/route/steel-nails.ts 8 QUEST=horror', quest: 'Horror from the Deep' },
+            { text: 'scripts/route/steel-nails.ts 8 -- QUEST=horror', quest: 'Horror from the Deep' },
             sweep('horror', 'Horror from the Deep'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts sharks', quest: 'The Fremennik Trials' },
             sweep('viking', 'The Fremennik Trials'),
@@ -678,8 +679,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
-        steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
-        evidence: 'extra:mining-zoo-knife-99 (rune) and extra:mining-zoo-knife-bronze (hosted run 47657537329): the knife reset makes the bronze starter as fast',
+        steps: [{ text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=1', trains: { skill: 'Mining', level: 99 } }],
+        evidence: 'extra:zoo-iron-ore-long and smith-iron-furnace use the same banked knife rotation',
+        checkSaves: (before, after) => {
+            const gained = (after.skills[MINING_SKILL]?.xp ?? 0) - (before.skills[MINING_SKILL]?.xp ?? 0);
+            const banked = bankedCount(after, IRON_ORE) - bankedCount(before, IRON_ORE);
+            if (gained > 0 && banked <= 0) throw Error('mine-zoo-iron gained Mining XP without banking iron for Smithing');
+        },
     },
     'fire-talisman': {
         steps: [{ text: 'scripts/aio-fighter.ts dark_wizard BANK_PACK=1 MAX_KILLS=600 CAP=20000 "UNTIL_ITEM=fire talisman"' }],

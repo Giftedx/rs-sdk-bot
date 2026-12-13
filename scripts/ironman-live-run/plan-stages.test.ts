@@ -585,8 +585,11 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
     expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
     const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
-    expect(dragonNails.text).toBe('scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1');
-    expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
+    expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1']);
+    const horrorNails = stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
+    expect(parseStep(horrorNails.text).args).toEqual(['8', 'QUEST=horror']);
+    expect(parseStep(stepsOf('mine-zoo-iron')[0]!.text).env.BANK_IRON).toBe('1');
+    expect(order.indexOf('mine-zoo-iron')).toBeLessThan(order.indexOf('smith-iron-furnace'));
 });
 
 test('the quest sweep exits the Troll Stronghold before any surface bank or wool trip', () => {
