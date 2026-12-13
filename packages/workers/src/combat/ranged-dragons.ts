@@ -3,6 +3,7 @@ import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { XP_RATE } from '../../../core/src/content-facts';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
@@ -495,6 +496,15 @@ export function selectCampArrowPiles<T extends { id: number; x: number; z: numbe
 
 export const CAMP_ARROW_WALK_MIN = 30;
 
+// A dedicated pickup walk can leave the camp even during a respawn. Budget 40
+// per remaining kill (about 25 typical) above the 100 required for entry.
+// Recheck after each kill so lower XP or extra misses can restore pickups.
+export function needsCampArrowWalk(held: number, xpShort: number | undefined): boolean {
+    if (xpShort === undefined || !Number.isFinite(xpShort)) return true;
+    const kills = Math.ceil(Math.max(0, xpShort) / (BLUE_DRAGON.hp * 4 * XP_RATE));
+    return held < 100 + 40 * kills;
+}
+
 // Picks up own arrow piles, and stops at once when ready() turns true (a dragon to shoot).
 /** True for the error runRangedCamp throws when its entry check fails (see RANGED_CAMP_STAGING_ERROR). */
 export function isCampStagingError(e: unknown): boolean {
@@ -610,7 +620,7 @@ export function tripFailureContinues(trip: { banked: boolean; escaped: boolean }
 
 export async function campBlueDragonKills(
     s: CombatSession,
-    o: { kills: number; perKillCap: number; stop: () => boolean; hidesNeeded?: number; safe?: { x: number; z: number } },
+    o: { kills: number; perKillCap: number; stop: () => boolean; targetXp?: number; hidesNeeded?: number; safe?: { x: number; z: number } },
 ): Promise<{
     ok: boolean;
     failure: string;
@@ -713,9 +723,11 @@ export async function campBlueDragonKills(
             const ready = () => !!selectCampTarget(s.sdk.getState()?.nearbyNpcs ?? [], campProfile, own, shootable);
             // The respawn wait is idle: spend it on our arrow piles, and end it the moment a dragon is ready. With a
             // dragon ready, only CAMP_ARROW_WALK_MIN arrows in reach are worth the walk (about 8 ticks, 3 shots).
-            const idle = !ready();
+            const xpShort = o.targetXp === undefined ? undefined : o.targetXp - (s.sdk.getSkillXp('Ranged') ?? 0);
+            const needWalk = needsCampArrowWalk(quiver0()?.count ?? 0, xpShort);
+            const idle = needWalk && !ready();
             const ownGround = () => s.sdk.getGroundItems().filter(i => canSessionLootGroundItem(s, i));
-            const bigPile = !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, CAMP_ARROW_WALK_MIN).length > 0;
+            const bigPile = needWalk && !idle && selectCampArrowPiles(ownGround(), campProfile.safe, arrowId, 8, CAMP_ARROW_WALK_MIN).length > 0;
             if ((idle || bigPile) && !o.stop()) {
                 const got = await collectCampArrows(s, campProfile.safe, arrowId, o.stop, idle ? ready : () => false);
                 if (got > 0) {
@@ -1034,6 +1046,7 @@ export async function runRangedDragons(
                     kills: tripKillsCap,
                     perKillCap: Math.min(2500, Math.max(400, opts.tripCap - 350)),
                     stop: () => tripStop() || stop() || goalMet(),
+                    ...(bonesShort() || opts.explicitKillsPerTrip || opts.keepAllHides ? {} : { targetXp }),
                     ...(hidesNeeded !== undefined ? { hidesNeeded } : {}),
                     safe: BLUE_DRAGON_MULTI_SAFE,
                 });

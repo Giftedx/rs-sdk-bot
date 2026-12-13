@@ -19,6 +19,7 @@ import {
     tripFailureContinues,
     combineStock,
     computeTripArrowWithdraw,
+    needsCampArrowWalk,
     ensureRangedRapidStyle,
     findRecoverableDragonLoot,
     parseRangedDragonsOptions,
@@ -64,6 +65,15 @@ describe('ranged-dragons helpers', () => {
         expect(blueTripFoodLimit({ sharks: 2 })).toBe(10);
         expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true })).toBe(2);
         expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true })).toBe(6);
+    });
+
+    test('skip extra pickup walks only with enough stock for the XP goal and the entry reserve', () => {
+        expect(needsCampArrowWalk(650, 122058)).toBe(false);
+        expect(needsCampArrowWalk(580, 122058)).toBe(false);
+        expect(needsCampArrowWalk(579, 122058)).toBe(true);
+        expect(needsCampArrowWalk(140, 105 * 4 * XP_RATE + 1)).toBe(true);
+        expect(needsCampArrowWalk(140, 105 * 4 * XP_RATE)).toBe(false);
+        expect(needsCampArrowWalk(650, undefined)).toBe(true);
     });
 
     test('selectCampArrowPiles: own arrow piles near the safespot, nearest first, worth a walk', () => {
