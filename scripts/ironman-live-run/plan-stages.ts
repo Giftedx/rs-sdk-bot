@@ -261,8 +261,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // split it, and the Big Wolf danger check refuses its walk east (route run 47510138257).
         steps: [
             strictSweep('tree', 'Tree Gnome Village'),
-            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' },
+            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99' },
         ],
+        items: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
         evidence: 'route ironman-board-order 05-tree-gnome-village and extra:imp-catcher-ardougne-east',
     },
     'imp-catcher': {

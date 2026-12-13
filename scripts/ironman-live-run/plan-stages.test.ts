@@ -635,6 +635,12 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
 test('bank the beads before the tower and get glass buckets while already cooking beside Arhein', async () => {
     const steps = (id: string) => (PLAN_ROWS[id] as { steps: RowStep[] }).steps;
     expect(steps('tree-gnome-village').at(-1)!.text).toContain('STRICT_IMP_ATTACK=99');
+    expect(planStageForRow('tree-gnome-village')!.outputs).toMatchObject({
+        questsComplete: ['Tree Gnome Village'],
+        itemsHeld: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
+        skillsAt99: expect.arrayContaining(['Attack']),
+    });
+    expect(planStageForRow('imp-catcher')!.outputs.questsComplete).toEqual(['Imp Catcher']);
     expect(steps('imp-catcher').map(s => sweepQuestName(s.text))).toEqual(['imp']);
     const buckets = steps('cook-catherby')[1]!;
     expect(buckets.text).toContain('shop-buy data:arheinstore');
