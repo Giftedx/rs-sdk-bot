@@ -440,6 +440,22 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:ironman-mm-demon', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
       pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s) },
+    // The same fight with a shop weapon in place of the bronze sword: Zeke's mithril scimitar (Al Kharid, beside the
+    // Tourist Trap row) and the Varrock sword shop's adamant sword.
+    ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([weapon, id]) => ({
+      key: `extra:ironman-mm-demon-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
+      pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s),
+    }) as BenchCase),
+    // Digsite from the Al Kharid bank (the dig-site row after Tourist Trap) with the preset's items banked: with no rope
+    // the sweep fetches 2 ropes on its way; with 2 ropes banked it does not. The staged milestone gives the ticks to the
+    // quest start.
+    ...([['no-rope', false], ['ropes-banked', true]] as const).map(([mode, ropes]) => ({
+      key: `extra:dig-sweep-kharid-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
+        bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at .* ticks=\d+/m.test(s),
+    }) as BenchCase),
     // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
     // level 1): it packs no blood runes and no prayer potion (melee at
     // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.

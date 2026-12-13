@@ -763,6 +763,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     const s: Session = existingSession ?? (await openBot(account));
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): the staged items can be food. The hold has no release.
     holdSessionEater(s.sdk);
+    const sweepStart = s.tick();
     const fail = (why: string) => {
         if (existingSession) throw Error(`quest-sweep ${quest} ${why}`);
         return finish([s], false, `quest-sweep ${quest} ${why}`);
@@ -1813,7 +1814,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (wornKit.wear.some((i) => !s.sdk.getEquipment().some((e) => e.id === i.id && e.count > 0))) {
             return fail('worn kit missing before handover');
         }
-        console.log(`MILESTONE quest-sweep ${quest} staged at ${JSON.stringify(here())}`);
+        console.log(`MILESTONE quest-sweep ${quest} staged at ${JSON.stringify(here())} ticks=${s.tick() - sweepStart}`);
         observeQuestFlags(s);
         sustain.stop();
         handed = true;
