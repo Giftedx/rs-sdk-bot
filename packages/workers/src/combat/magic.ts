@@ -22,7 +22,7 @@ import { questFoodDefinitions, startQuestSustain } from '../../../core/src/susta
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
 import { knownBanks } from '../../../core/src/trip';
-import { openBankFast } from '../../../core/src/bank-fast';
+import { depositAllFast, openBankFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { goTo, sessionWalker, walkPath, type PathPoint } from '../../../core/src/walk';
 import { executeShopToolPurchase, reconcileBankTool, sessionToolHooks } from '../gather/tools';
 import {
@@ -410,6 +410,161 @@ export async function runNpcMagic(s: CombatSession, spell: NpcSpell, o: NpcMagic
     };
 }
 
+/**
+ * Cast sites of the banked NPC magic run. The Ardougne cow field tile is inside the fence: from the fence tile the
+ * magic-npc worker finds no cow in reach (skiller-bench-cases.ts extra:magic-bolt-cows-fire).
+ */
+export const NPC_MAGIC_SITES: Readonly<Record<string, { x: number; z: number; level: number }>> = {
+    'ardougne-cows': { x: 2663, z: 3347, level: 0 },
+};
+
+/** Casts to reach `level` at a mean XP a cast, rounded up; 0 at or above the level. */
+export function castsToLevel(xp: number, level: number, xpPerCast: number): number {
+    if (!(xpPerCast > 0)) throw Error('XP a cast must be positive');
+    return Math.max(0, Math.ceil((xpForLevel(level) - xp) / xpPerCast));
+}
+
+/**
+ * The casts the held runes pay for (pack and bank, at the spell's cost after the worn staff), at most `maxCasts`,
+ * and the bank withdrawals that put those runes in the pack.
+ */
+export function npcMagicRuneTake(
+    costs: Readonly<Record<number, number>>,
+    pack: Readonly<Record<number, number>>,
+    bank: Readonly<Record<number, number>>,
+    maxCasts: number,
+): { casts: number; take: { id: number; amount: number }[] } {
+    const paid = Object.entries(costs)
+        .map(([id, n]) => [Number(id), n] as const)
+        .filter(([, n]) => n > 0);
+    const casts = Math.max(0, Math.min(maxCasts, ...paid.map(([id, n]) => Math.floor(((pack[id] ?? 0) + (bank[id] ?? 0)) / n))));
+    const take = paid
+        .map(([id, n]) => ({ id, amount: Math.min(bank[id] ?? 0, Math.max(0, casts * n - (pack[id] ?? 0))) }))
+        .filter(t => t.amount > 0);
+    return { casts, take };
+}
+
+/**
+ * NPC magic from the bank to a Magic level: at the nearest bank, wield the best owned elemental staff for the spell's
+ * runes, take the spell's runes, walk to the site, and cast until the level, until the runes run out, or until
+ * maxCasts. A run that ends on spent runes is ok, so a later step can train the rest with another method.
+ */
+export async function runNpcMagicBanked(
+    s: CombatSession,
+    spell: NpcSpell,
+    o: {
+        npc: number;
+        untilLevel: number;
+        maxCasts: number;
+        cap: number;
+        site: { x: number; z: number; level: number };
+        members?: boolean;
+        hpFloor?: number;
+        targetWait?: number;
+        stop?: () => boolean;
+        castNpc?: typeof runNpcMagic;
+    },
+) {
+    const st = () => s.sdk.getState();
+    const inv = () => s.sdk.getInventory();
+    const level = () => s.sdk.getSkill('Magic')?.baseLevel ?? 0;
+    const xp = () => s.sdk.getSkillXp('Magic') ?? 0;
+    const hp = () => s.sdk.getSkill('Hitpoints')?.level ?? 0;
+    const members = o.members ?? false;
+    const castNpc = o.castNpc ?? runNpcMagic;
+    const start = s.tick();
+    const xp0 = xp();
+    let casts = 0;
+    let stop = '';
+    const result = () => ({ ok: level() >= o.untilLevel || stop === 'runes', level: level(), xp: xp() - xp0, casts, stop, ticks: s.tick() - start });
+    if (level() >= o.untilLevel) {
+        stop = 'already at target';
+        return result();
+    }
+    const over = () => !!o.stop?.() || s.tick() - start >= o.cap;
+    const tally = (items: readonly ItemCount[]) => {
+        const r: Record<number, number> = {};
+        for (const i of items) r[i.id] = (r[i.id] ?? 0) + i.count;
+        return r;
+    };
+    const costs = () =>
+        Object.fromEntries(Object.entries(spell.runes).map(([id, n]) => [id, elementalRuneCost(Number(id), n, s.sdk.getEquipment(), members)])) as Record<number, number>;
+    const castsHeld = () => npcMagicRuneTake(costs(), tally(inv()), {}, o.maxCasts - casts).casts;
+    const p0 = st()?.player;
+    if (!p0) throw Error('npc magic bank: position unknown');
+    const d = (a: { worldX: number; worldZ: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.worldX - b.x), Math.abs(a.worldZ - b.z));
+    const bank = knownBanks()
+        .filter(b => b.level === 0)
+        .sort((a, b) => d(p0, a) - d(p0, b))[0];
+    if (!bank) throw Error('npc magic bank: no known bank');
+    const toBank = await walkTargetPersist(s as never, bank);
+    if (!toBank.ok) throw Error(`npc magic bank: walk to ${bank.x},${bank.z} failed: ${toBank.reason ?? ''} ${toBank.detail ?? ''}`);
+    const runeIds = Object.entries(spell.runes).flatMap(([id, n]) => Array.from({ length: n }, () => Number(id)));
+    await prepareSplashStaffAtBank(s, { xp: xp(), target: o.untilLevel, runeIds, members, stop: over });
+    if (!st()?.bank?.isOpen) throw Error('npc magic bank: bank did not open');
+    const bankItems = () => s.bankObservation?.()?.items ?? st()?.bank?.items ?? [];
+    const spellRunes = new Set(Object.keys(spell.runes).map(Number));
+    const clutter = [...new Set(inv().map(i => i.id))].filter(id => !spellRunes.has(id));
+    if (clutter.length && !(await depositAllFast(s as never, clutter)).success) throw Error('npc magic bank: deposit failed');
+    const plan = npcMagicRuneTake(costs(), tally(inv()), tally(bankItems()), o.maxCasts);
+    if (plan.take.length) {
+        const before = tally(inv());
+        await withdrawManyFast(s as never, plan.take, { timeoutTicks: 10 });
+        const short = plan.take.find(t => countItems(inv(), t.id) < (before[t.id] ?? 0) + t.amount);
+        if (short && !(await waitUntil(s, () => plan.take.every(t => countItems(inv(), t.id) >= (before[t.id] ?? 0) + t.amount), { timeoutTicks: 10 }))) {
+            throw Error(`npc magic bank: withdraw ${short.amount}x${short.id} failed`);
+        }
+    }
+    await s.bot.closeBank();
+    await waitUntil(s, () => !st()?.bank?.isOpen, { timeoutTicks: 10 });
+    console.log('NPC_MAGIC_BANK ' + JSON.stringify({ bank, casts: plan.casts, take: plan.take, weapon: s.sdk.getEquipment().find(i => i.slot === 3)?.id ?? null }));
+    const toSite = async () => {
+        const there = await walkTargetPersist(s as never, o.site);
+        if (!there.ok) throw Error(`npc magic bank: walk to ${o.site.x},${o.site.z} failed: ${there.reason ?? ''} ${there.detail ?? ''}`);
+    };
+    const hpFloor = o.hpFloor ?? Math.max(10, Math.ceil(hp() / 2));
+    let idle = 0;
+    while (level() < o.untilLevel) {
+        if (over()) {
+            stop = o.stop?.() ? 'stopped' : 'cap';
+            break;
+        }
+        const n = Math.min(1000, castsHeld());
+        if (n < 1) {
+            stop = casts >= o.maxCasts ? 'max casts' : 'runes';
+            break;
+        }
+        if (hp() <= hpFloor) {
+            stop = `hitpoints ${hp()} at the floor ${hpFloor}`;
+            break;
+        }
+        const p = st()?.player;
+        if (!p || p.level !== o.site.level || d(p, o.site) > 5) await toSite();
+        const r = await castNpc(s, spell, {
+            npc: o.npc,
+            casts: n,
+            cap: Math.min(100000, Math.max(1, o.cap - (s.tick() - start))),
+            members,
+            hpFloor: Math.min(hpFloor, hp()),
+            targetWait: o.targetWait,
+            stop: () => over() || level() >= o.untilLevel,
+        });
+        casts += r.casts;
+        console.log('NPC_MAGIC_BATCH ' + JSON.stringify({ casts: r.casts, stop: r.stop, failure: r.failure, level: level(), tick: s.tick() - start }));
+        if (r.failure) {
+            stop = r.failure;
+            break;
+        }
+        if (r.stop === 'runes') continue;
+        idle = r.casts > 0 ? 0 : idle + 1;
+        if (idle >= 3) {
+            stop = r.stop;
+            break;
+        }
+    }
+    return result();
+}
+
 export async function runNpcMagicCli(
     args: readonly string[],
     env: Record<string, string | undefined>,
@@ -430,11 +585,30 @@ export async function runNpcMagicCli(
                 ? hooks.comboRecipe(env.COMBO_ALCH, env.ALCH_ITEM)
                 : combatMagicRecipe(env.COMBO_ALCH as 'low-alch' | 'high-alch', env.ALCH_ITEM!)
             : undefined;
+        // NPC_SITE runs the banked form: <casts> is then the most casts, and UNTIL_LEVEL (default 99) ends the run.
+        const site = env.NPC_SITE ? NPC_MAGIC_SITES[env.NPC_SITE] : undefined;
+        if (env.NPC_SITE && !site) throw Error(`NPC_SITE must be ${Object.keys(NPC_MAGIC_SITES).join(' or ')}, not ${env.NPC_SITE}`);
         s = await openBot(account, {
             onStop: async () => {
                 stopped = true;
             },
         });
+        if (site) {
+            const r = await runNpcMagicBanked(s, spell, {
+                npc: Number(npc),
+                untilLevel: Number(env.UNTIL_LEVEL ?? 99),
+                maxCasts: Number(casts ?? 1000),
+                cap: Number(cap ?? 20000),
+                site,
+                members: env.MEMBERS === '1',
+                ...(env.HP_FLOOR ? { hpFloor: Number(env.HP_FLOOR) } : {}),
+                ...(env.TARGET_WAIT ? { targetWait: Number(env.TARGET_WAIT) } : {}),
+                stop: () => magicStopRequested(account, stopped),
+            });
+            console.log('NPC_MAGIC_BANKED_RESULT ' + JSON.stringify(r));
+            await finish([s], r.ok, `mode=magic-npc-banked level=${r.level} xp=${r.xp} casts=${r.casts} ticks=${r.ticks} stop=${r.stop}`);
+            return;
+        }
         const r = await runNpcMagic(s, spell, {
             npc: Number(npc),
             casts: Number(casts ?? 1),
@@ -580,6 +754,8 @@ export async function prepareSplashStaffAtBank(
         bankSpot?: { x: number; z: number; level?: number };
         allowZaffShop?: boolean;
         members?: boolean;
+        /** Runes the staff should pay, one entry a rune a cast (default: the splash plan from xp to target). */
+        runeIds?: readonly number[];
         stop: () => boolean;
         walkTo?: (spot: { x: number; z: number; level?: number }) => Promise<boolean>;
     },
@@ -593,7 +769,7 @@ export async function prepareSplashStaffAtBank(
         waitUntil: (pred, timeoutTicks) => waitUntil(s, pred, { timeoutTicks }),
         stop: options.stop,
     });
-    const runeIds = selectSplashPriorityRunes(options.xp, options.target);
+    const runeIds = options.runeIds ?? selectSplashPriorityRunes(options.xp, options.target);
     const levels = readSkillLevels(n => s.sdk.getSkill(n));
     const members = options.members ?? true;
     const eq = () => s.sdk.getEquipment?.() ?? s.sdk.getState()?.equipment ?? [];

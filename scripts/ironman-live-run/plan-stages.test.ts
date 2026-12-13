@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { BODY, EARTH, WATER, splashPlan } from '../../packages/workers/src/combat/magic';
+import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
@@ -13,7 +13,7 @@ import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GIANT_PRAYER_XP_PER_TICK, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
     type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -166,6 +166,35 @@ describe('the optimized-order stage plan', () => {
         expect(splash!.trains).toEqual({ skill: 'Magic', level: 99 });
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:magic-curse-shop-99')!;
         expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text));
+    });
+
+    test('magic-firebolt-shop-99 buys the staff and the 66-99 Fire Bolt runes, casts them banked into the cow field, and own-curse trains the rest', () => {
+        expect(FIREBOLT_SHOP_CASTS).toBe(castsToLevel(xpForLevel(66), 99, FIREBOLT_COW_XP));
+        expect(FIREBOLT_SHOP_CASTS).toBe(1170);
+        // The superheat row's 794 nature runes cost 70,030 coins in a live run: the same span formula.
+        expect(magicGuildSpend(20, 794)).toBe(71_000);
+        const spec = PLAN_ROWS['magic-firebolt-shop-99'] as { steps: RowStep[] };
+        const [staff, chaos, air, cast, rest] = spec.steps;
+        expect(staff!.skipIfOwnedIds).toEqual([1387, 1393, 1401]);
+        for (const [step, item, n, shop] of [[staff!, 'Staff.of.fire', 1, 'magic_guild'], [chaos!, 'Chaos.rune', 1170, 'magic_guild_elemental'], [air!, 'Air.rune', 3510, 'magic_guild']] as const) {
+            const parsed = parseStep(step.text);
+            expect(parsed.env.ITEMS).toBe(`^${item}$`);
+            expect(parsed.env.STOCK_TARGET).toBe(String(n));
+            expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
+            expect(parsed.args.slice(0, 2)).toEqual(['shop-buy', shop]);
+        }
+        expect(parseStep(chaos!.text).env.MAX_SPEND).toBe('87000');
+        expect(parseStep(air!.text).env.MAX_SPEND).toBe('79000');
+        const castStep = parseStep(cast!.text);
+        expect(castStep.env.NPC_SITE).toBe('ardougne-cows');
+        expect(castStep.env.UNTIL_LEVEL).toBe('99');
+        // The staff buy skips on an owned fire battlestaff or mystic fire staff; the cast step needs MEMBERS=1 to wield them.
+        expect(castStep.env.MEMBERS).toBe('1');
+        expect(cast!.trains).toEqual({ skill: 'Magic', level: 99 });
+        expect(rest!.text).toBe('scripts/aio-skiller.ts magic own-curse 99 60000');
+        expect(rest!.trains).toEqual({ skill: 'Magic', level: 99 });
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:magic-firebolt-shop-99-cast')!;
+        expect(bench.scriptArgs).toEqual([FIREBOLT_CAST_STEP]);
     });
 
     test('--plan picks the optimized stage table; run-module finds a plan stage by its --row arguments', () => {
