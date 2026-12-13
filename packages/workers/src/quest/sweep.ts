@@ -84,6 +84,7 @@ import {
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
+    NO_FIGHT_QUESTS,
     emptyShopIds,
     gatherSeller,
     shopStockChance,
@@ -1065,7 +1066,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             fireKit([]).some((i) => !i.required && !s.sdk.getEquipment().some((e) => e.id === i.id)) ||
             heldMissing().length ||
             plan(need, pack(), []).missing.length ||
-            foodShort(food, pack(), need) ||
+            foodShort(food, pack(), need, NO_FIGHT_QUESTS.has(quest)) ||
             questSkillTraining(quest, skill)
         ) {
             const exit = await leaveStronghold(s);

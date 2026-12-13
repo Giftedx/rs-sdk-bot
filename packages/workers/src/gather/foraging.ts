@@ -5,7 +5,7 @@ import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
-import { gatherItems } from '../../../core/src/gather';
+import { gatherItems, LOC_SOURCES, PICK_SOURCES } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
@@ -1184,6 +1184,12 @@ export async function runFeathers(
 // ---------------------------------------------------------------------------
 // 4. Ground Spawns (`foraging:spawn`)
 // ---------------------------------------------------------------------------
+// The way foraging:spawn takes an item: a loc that hands it out (Morgan's garlic cupboard) or a plant picked for it when
+// the gather tables name one, else a ground spawn.
+export function spawnGatherHow(id: number): 'loc' | 'pick' | 'spawn' {
+    return LOC_SOURCES[id] ? 'loc' : PICK_SOURCES[id] ? 'pick' : 'spawn';
+}
+
 export function tripSize(left: number, stackable: boolean, freeSlots: number): number {
     return Math.max(0, Math.min(left, stackable ? left : freeSlots));
 }
@@ -1252,7 +1258,7 @@ export async function runSpawn(
                 || /rune$/i.test(stack?.name ?? '')
                 || [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566].includes(id);
             const n = tripSize(target - banked - held(), stackable, 28 - inv().length);
-            if (n > 0) last = (await gatherItems(s, world, [{ id, count: n, how: 'spawn' }], walkSpawn)) ?? '';
+            if (n > 0) last = (await gatherItems(s, world, [{ id, count: n, how: spawnGatherHow(id) }], walkSpawn)) ?? '';
             const got = held();
             if (!got) break;
             let deposited = false;

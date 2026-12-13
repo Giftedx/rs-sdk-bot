@@ -14,7 +14,8 @@ export const count = (rows: readonly Item[], id: number) => countById(rows, id);
 // The bucket is a pack item like any other: bank or shop.
 export const MILK = 1927, BUCKET = 1925, COW = 81;
 // Garlic: the cupboard upstairs in Morgan's house, Draynor (general_use/scripts/cupboards.rs2:34, loc 2612 shut,
-// 2613 open: Open, then Search). The only shops are the Greengrocers on Miscellania and in Rellekka.
+// 2613 open: Open, then Search). The only shops are the Greengrocers on Miscellania (2516,3864) and Etceteria
+// (2602,3876), both across the sea from Rellekka (knowledge/npcs.json misc_veg_monger, etc_veg_monger).
 export const LOC_SOURCES: Record<number, { tile: Tile; open: RegExp; take: RegExp }> = { 1550: { tile: { x: 3096, z: 3268, level: 1 }, open: /^open$/i, take: /^search$/i } };
 // A plant picked for its item: onions are loc 3366 with the Pick option (general_use/scripts/pickables.rs2:31-39; the
 // plant stands again 50 ticks after a pick).
