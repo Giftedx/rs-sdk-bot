@@ -1,3 +1,4 @@
+// Climb out of the jogre cave during Jungle Potion and Tai Bwo Wannai Trio.
 import type { openQuest } from './quest-lib';
 
 const HAND_HOLDS = { id: 2585, x: 2830, z: 9522 };
