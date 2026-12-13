@@ -431,11 +431,14 @@ export function planStrictHerbloreAction(ctx: {
             (sum, r) => sum + Math.min(ctx.stock[r.clean] ?? 0, effectiveSecondaryCount(r.sec, ctx.stock)),
             0,
         );
-        const readyXp = readyRecipes.reduce(
-            (sum, r) => sum + Math.min(ctx.stock[r.clean] ?? 0, effectiveSecondaryCount(r.sec, ctx.stock)) * (BREW_XP_25X[r.key] ?? 0),
-            0,
-        );
-        if (herbsReadyWithSec >= 6 && (ctx.targetXp - ctx.xp >= 45_000 || ctx.xp + readyXp >= ctx.targetXp)) {
+        // Even a single vial can finish the row. Count each herb and secondary
+        // once when checking whether one bank load can cover the remaining XP.
+        const remaining = ctx.targetXp - ctx.xp;
+        if (herbsReadyWithSec > 0 && remaining < 45_000
+            && readyStockBrewXp(ctx.level, { ...ctx.stock, [VIAL_WATER_ID]: 28 }, exclude) >= remaining) {
+            return { kind: 'gather_vials', want: vialsNeededForTargetXp(ctx.level, ctx.stock, remaining, exclude) };
+        }
+        if (herbsReadyWithSec >= 6 && remaining >= 45_000) {
             return { kind: 'gather_vials', want: Math.min(28, herbsReadyWithSec) };
         }
     }
@@ -529,44 +532,6 @@ export function readyStockBrewXp(level: number, stock: Stock, excludeKeys?: Read
         secLeft.set(r.sec, remSecAfterUnf - fromClean);
     }
     return total;
-}
-
-// A druid trip checks the finish (druidTripReadyXp) only when the Herblore XP left to the target is under this: one
-// trip cannot bring more.
-export const DRUID_FINISH_CHECK_XP = 45_000;
-
-/** The bank cache and the pack as one stock. */
-export function bankAndPackStock(bank: Stock, inventory: readonly { id: number; count: number }[]): Stock {
-    const out: Stock = { ...bank };
-    for (const item of inventory) {
-        if (item.count > 0) out[item.id] = (out[item.id] ?? 0) + item.count;
-    }
-    return out;
-}
-
-/**
- * The ready Herblore XP of the bank cache and the pack (readyStockBrewXp) when the XP left to the target is under
- * DRUID_FINISH_CHECK_XP, else null. A druid trip ends when `xp` plus this reaches the target: the identify and brew
- * steps at the bank then finish the row, and the rest of the trip would bring herbs that give no board progress.
- */
-export function druidTripReadyXp(o: {
-    xp: number;
-    targetXp: number;
-    bank: Stock;
-    inventory: readonly { id: number; count: number }[];
-    excludeKeys?: ReadonlySet<string>;
-}): number | null {
-    if (o.targetXp - o.xp >= DRUID_FINISH_CHECK_XP) return null;
-    return readyStockBrewXp(levelForXp(o.xp), bankAndPackStock(o.bank, o.inventory), o.excludeKeys);
-}
-
-/**
- * True when a druid trip that started with `startReadyXp` of ready XP can end now. The ready XP must have risen since
- * the start, so the trip ends only after a herb it took, never before its first kill.
- */
-export function druidTripCoversTarget(o: { xp: number; targetXp: number; readyXp: number | null; startReadyXp: number | null }): boolean {
-    if (o.readyXp === null) return false;
-    return o.readyXp > (o.startReadyXp ?? 0) && o.xp + o.readyXp >= o.targetXp;
 }
 
 /**
@@ -878,6 +843,28 @@ function currentStock(s: Session): Stock {
         if (row.count > 0) out[row.id] = (out[row.id] ?? 0) + row.count;
     }
     return out;
+}
+
+// A long Taverley trip can fill half the pack with low-XP herbs that lack
+// their secondaries. Near the finish even their identification XP can end it.
+export function taverleySkipHerbs(stock: Stock, remaining: number, dropGuams: boolean): number[] {
+    const skip: number[] = [];
+    if (dropGuams || (remaining >= 15_000 && !effectiveSecondaryCount(RECIPES.attack!.sec, stock))) skip.push(RECIPES.attack!.dirty);
+    if (remaining >= 15_000 && !effectiveSecondaryCount(RECIPES.antipoison!.sec, stock)) skip.push(RECIPES.antipoison!.dirty);
+    return skip;
+}
+
+// A combat trip may have banked several loads outside the artisan worker.
+// Read its latest bank observation in place of the departure snapshot.
+export function druidTripReady(s: Pick<Session, 'sdk' | 'bankObservation'>, targetXp: number, exclude?: ReadonlySet<string>): boolean {
+    const xp = s.sdk.getSkillXp('Herblore') ?? 0;
+    if (targetXp - xp >= 45_000) return false;
+    const bank = s.bankObservation?.()?.items;
+    const stock: Stock = bank ? {} : { ...CACHED_BANK_BY_SESSION.get(s.sdk) };
+    for (const item of [...(bank ?? []), ...s.sdk.getInventory()]) {
+        if (item.count > 0) stock[item.id] = (stock[item.id] ?? 0) + item.count;
+    }
+    return xp + readyStockBrewXp(levelForXp(xp), stock, exclude) >= targetXp;
 }
 
 async function refreshBankStock(
@@ -1711,7 +1698,7 @@ async function acquireLockpickFromRogues(s: Session, cap: number, stop: () => bo
 
 async function gatherArdyDruidsTrip(
     s: Session,
-    o: { cap: number; dropGuams: boolean; stop: () => boolean },
+    o: { cap: number; dropGuams: boolean; stop: () => boolean; returnAfterLoot?: () => boolean },
 ): Promise<{ herbs: number; vials: number }> {
     const start = s.tick();
     const localStop = () => o.stop() || s.tick() - start >= o.cap;
@@ -1779,6 +1766,7 @@ async function gatherArdyDruidsTrip(
     const failedLootUntil = new Map<string, number>();
     const unreachableNpcUntil = new Map<number, number>();
     const meleeProtect = protectSessionPrayer(s.sdk, PROTECT.melee);
+    let finishedOnLoot = false;
     try {
     while (s.sdk.getInventory().length < 27 && !localStop() && s.tick() - lastProgress < 140) {
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) {
@@ -1809,6 +1797,10 @@ async function gatherArdyDruidsTrip(
             const r = await s.bot.pickupItem(loot);
             if (!r.success || !(await waitUntil(s, () => held(s, loot.id) > beforeCount || localStop(), { timeoutTicks: 4 }))) {
                 failedLootUntil.set(`${loot.id}:${loot.x}:${loot.z}`, s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            } else if (o.returnAfterLoot?.()) {
+                // The bank and the pack cover the Herblore target: leave on this pickup (druidTripReady).
+                finishedOnLoot = true;
+                break;
             }
             continue;
         }
@@ -1842,7 +1834,7 @@ async function gatherArdyDruidsTrip(
 
     const herbs = Math.max(0, DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0) - herbsBefore);
     const vials = Math.max(0, held(s, VIAL_WATER_ID) - vialsBefore);
-    const endReason = s.sdk.getInventory().length >= 27 ? 'full' : localStop() ? 'stop' : s.tick() - lastProgress >= 140 ? 'no-loot-140' : 'no-food';
+    const endReason = finishedOnLoot ? 'target' : s.sdk.getInventory().length >= 27 ? 'full' : localStop() ? 'stop' : s.tick() - lastProgress >= 140 ? 'no-loot-140' : 'no-food';
     phase('fight-end', { reason: endReason, herbs, sinceLoot: s.tick() - lastProgress });
 
     // Exit tower door using direct loc interaction so pathfinder door-masking cannot trap the return walk.
@@ -2904,9 +2896,7 @@ async function runDruidRoomTrip(
             stop: () => localStop() || dangerNow(),
             onCycle: async () => {
                 if (opts.earlyLeave?.()) return 'done';
-                const curXp = s.sdk.getSkillXp('Herblore') ?? 0;
-                const readyXp = druidTripReadyXp({ xp: curXp, targetXp: opts.targetXp, bank: CACHED_BANK_BY_SESSION.get(s.sdk) ?? {}, inventory: s.sdk.getInventory() });
-                return druidTripCoversTarget({ xp: curXp, targetXp: opts.targetXp, readyXp, startReadyXp: null }) ? 'done' : 'continue';
+                return druidTripReady(s, opts.targetXp) ? 'done' : 'continue';
             },
         });
         if (danger) {
@@ -3118,6 +3108,8 @@ export async function runHerbloreDruids(
         let siteMemory: SiteMemory = siteMemoryFile ? loadSiteMemory(siteMemoryFile, { nowMs: Date.now(), tick: s.tick(), trip: druidTrips }) : {};
         if (siteMemoryFile && Object.keys(siteMemory).length) console.log('DRUID_SITE_MEMORY_LOADED ' + JSON.stringify(siteMemory));
         let lastSite: DruidSite | undefined;
+        let tripStartXp = currentXp();
+        let lastTripHerbs = 0;
         // Eggs the last Edgeville druid trip with an egg want picked up (eggsInDruidTrip).
         let lastTripEggs: number | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
@@ -3134,8 +3126,11 @@ export async function runHerbloreDruids(
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
             const activeBank = nearestHerbloreBank(s, hubBank);
+            // Include the previous trip's bank brews when estimating XP per harvested herb.
+            const gained = currentXp() - tripStartXp;
+            const herbsLeft = lastTripHerbs && gained > 0 ? Math.ceil((targetXp - currentXp()) * lastTripHerbs / gained) : undefined;
             const preferredSite = opts.sites
-                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite }) ?? opts.site
+                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite, herbsLeft }) ?? opts.site
                 : opts.site;
             const action = planStrictHerbloreAction({
                 level: currentLevel(),
@@ -3204,6 +3199,7 @@ export async function runHerbloreDruids(
                 console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: site, expected: expectedTicksPerHerb(site, siteMemory, trip, siteScope()), tick: s.tick() }));
             }
             lastSite = site;
+            tripStartXp = currentXp();
             // Each trip measures its site: the DRUID_TRIP line, and with a site list the switch decisions.
             const meter = attachDruidContestMeter(s as any, site);
             const forced = (sum: ReturnType<typeof meter['summary']>) => opts.forceContestSite === site ? forceContested(sum) : sum;
@@ -3221,26 +3217,9 @@ export async function runHerbloreDruids(
                 return leaving;
             };
             const tripStop = () => stop() || earlyLeave();
-            // The Ardougne and Taverley trips end when the bank and the pack cover the target (the Yanille and
-            // Edgeville room loop checks the same in its onCycle). The check runs once a tick.
-            const readyNow = () => druidTripReadyXp({ xp: currentXp(), targetXp, bank: CACHED_BANK_BY_SESSION.get(s.sdk) ?? {}, inventory: s.sdk.getInventory(), excludeKeys: reserveExclude });
-            const startReadyXp = readyNow();
-            let finished = false;
-            let finishCheckedTick = -1;
-            const finishStop = () => {
-                if (finished) return true;
-                if (s.tick() === finishCheckedTick) return false;
-                finishCheckedTick = s.tick();
-                const readyXp = readyNow();
-                if (!druidTripCoversTarget({ xp: currentXp(), targetXp, readyXp, startReadyXp })) return false;
-                finished = true;
-                console.log('HERBLORE_DRUIDS_TRIP_FINISH ' + JSON.stringify({ site, trip, xp: currentXp(), readyXp, targetXp, tick: s.tick() }));
-                return true;
-            };
-            const gatherStop = () => tripStop() || finishStop();
             try {
             if (site === 'ardougne') {
-                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop: gatherStop });
+                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop: tripStop, returnAfterLoot: () => druidTripReady(s, targetXp, reserveExclude) });
             } else if (site === 'yanille') {
                 if ((stock[LOCKPICK_ID] ?? 0) === 0) {
                     const gotKey = await acquireLockpickFromRogues(s, Math.min(2000, rem), stop);
@@ -3282,14 +3261,16 @@ export async function runHerbloreDruids(
                     maximum: 200,
                     protectIndex: PROTECT.melee,
                     includeGlobalLoot: false,
-                    ignoreLootIds: (opts.dropGuams || targetXp - currentXp() >= 150_000) ? [199] : undefined,
-                    stop: gatherStop,
+                    ignoreLootIds: taverleySkipHerbs(stock, targetXp - currentXp(), opts.dropGuams),
+                    returnAfterLoot: () => druidTripReady(s, targetXp, reserveExclude),
+                    stop: tripStop,
                 });
-                if (!dRes.ok && dRes.kills === 0 && !leaving && !finished) throw Error(`druid trip taverley_druid failed: ${dRes.detail}`);
+                if (!dRes.ok && dRes.kills === 0 && !leaving) throw Error(`druid trip taverley_druid failed: ${dRes.detail}`);
                 await refreshBankStock(s, nearestHerbloreBank(s, hubBank), stop);
             }
             } finally {
                 const sum = forced(meter.stop());
+                lastTripHerbs = sum.herbs;
                 console.log(formatDruidTrip(sum, trip, danger));
                 if (opts.sites) {
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());
