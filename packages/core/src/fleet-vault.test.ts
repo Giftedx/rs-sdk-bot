@@ -12,6 +12,15 @@ const writeEnv = (botsDir: string, name: string, text = ENV) => { mkdirSync(join
 describe('fleet vault', () => {
     const key = randomBytes(32);
 
+    test('an internal underscore keeps its own identity, without separator aliases', () => {
+        const entry = seal('Iron_Test', ENV, key);
+        expect(unseal(entry, key)).toBe(ENV);
+        expect(() => unseal({ ...entry, name: 'IronTest' }, key)).toThrow();
+        for (const invalid of ['_Haggis', 'Haggis_', 'Iron__Test', '../Test', 'Iron Test', '123456789_123']) {
+            expect(() => seal(invalid, ENV, key)).toThrow('invalid account name');
+        }
+    });
+
     test('seals and opens a bot.env, and the ciphertext holds no password text', () => {
         const e = seal('Fatstack', ENV, key, 1);
         expect(JSON.stringify(e)).not.toContain('abcDEF123');

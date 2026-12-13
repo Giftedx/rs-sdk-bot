@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
+import { isFleetAccountName } from './account-name';
 import { resolveFleetDataDir } from './practice-paths';
 
 const root = resolve(import.meta.dir, '..', '..', '..');
@@ -30,7 +31,7 @@ export function loadOwners(file = join(FLEET_DIR(), 'owners.json')): Map<string,
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { accounts?: Record<string, Owner> };
     const out = new Map<string, Owner>();
     for (const [name, o] of Object.entries(raw.accounts ?? {})) {
-        if (!/^[A-Za-z0-9]{1,12}$/.test(name) || typeof o?.side !== 'string' || !SIDE_NAME.test(o.side) || typeof o.server !== 'string') throw Error(`fleet owners: bad entry ${name}`);
+        if (!isFleetAccountName(name) || typeof o?.side !== 'string' || !SIDE_NAME.test(o.side) || typeof o.server !== 'string') throw Error(`fleet owners: bad entry ${name}`);
         out.set(name.toLowerCase(), { side: o.side, server: o.server.toLowerCase() });
     }
     return out;

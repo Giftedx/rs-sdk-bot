@@ -1,3 +1,4 @@
+import { isFleetAccountName } from '../../core/src/account-name';
 import { LIVE_BASE } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -18,7 +19,7 @@ export type ScoutArgs = { base: string; output?: string; freshAccounts: string[]
 export function parseScoutArgs(args: readonly string[]): ScoutArgs {
     const base = args.find(a => !a.startsWith('--')) ?? LIVE_BASE;
     const freshAccounts = [...new Set(args.filter(a => a.startsWith('--fresh-account=')).map(a => a.slice('--fresh-account='.length).toLowerCase()))];
-    if (freshAccounts.some(name => !/^[a-z0-9]{1,12}$/.test(name))) throw Error('invalid fresh account name');
+    if (freshAccounts.some(name => !isFleetAccountName(name))) throw Error('invalid fresh account name');
     const output = args.find(a => a.startsWith('--out='))?.slice('--out='.length);
     const dryRun = args.includes('--dry-run');
     const age = args.find(a => a.startsWith('--max-age-ms='))?.slice('--max-age-ms='.length);

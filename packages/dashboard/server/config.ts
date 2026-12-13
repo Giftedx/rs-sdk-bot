@@ -4,6 +4,7 @@ import { loadContentTable } from '../appearance';
 import { folderScan } from '../folder-scan';
 import { scanJsonlTail, tailJsonlFile } from '../jsonl-tail';
 import { type PriceIdentity } from '../item-prices';
+import { isFleetAccountName } from '../../core/src/account-name';
 import { SIDE_NAME } from '../../core/src/fleet';
 import { canonicalSnapshots, type OwnerOf } from '../../core/src/fleet-snapshots';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
@@ -302,7 +303,7 @@ function parseOwners(text: string): OwnerOf {
     const raw = JSON.parse(text) as { accounts?: Record<string, { side?: string; server?: string }> };
     const out = new Map<string, string>();
     for (const [name, o] of Object.entries(raw.accounts ?? {})) {
-        if (!/^[A-Za-z0-9]{1,12}$/.test(name) || typeof o?.side !== 'string' || !SIDE_NAME.test(o.side) || typeof o.server !== 'string') {
+        if (!isFleetAccountName(name) || typeof o?.side !== 'string' || !SIDE_NAME.test(o.side) || typeof o.server !== 'string') {
             throw Error(`fleet owners: bad entry ${name}`);
         }
         out.set(name.toLowerCase(), o.side);
@@ -318,7 +319,7 @@ export function fleetList(dir: string): any[] { return every(10_000, dir, () => 
 // One row per account: an account that changed side shows once, under the side that owns it (packages/core/src/fleet-snapshots.ts).
 export function snapshotFiles() { return canonicalSnapshots(fleetList(join(FILES.fleet, 'snapshots')).filter(s => typeof s?.side === 'string'), cachedOwnerOf(FILES.fleet)); }
 // A side's own published names also need ranks and nameplates when this container has no local credentials yet.
-export function remoteNames(): string[] { return snapshotFiles().flatMap(s => (s?.accounts ?? []).map((a: any) => String(a?.name ?? ''))).filter(n => /^[A-Za-z0-9]{1,12}$/.test(n)); }
+export function remoteNames(): string[] { return snapshotFiles().flatMap(s => (s?.accounts ?? []).map((a: any) => String(a?.name ?? ''))).filter(n => isFleetAccountName(n)); }
 
 // Named places on the food-chain route (scripts/foodcourier.ts), by box; null elsewhere.
 const PLACES: [string, number, number, number, number][] = [

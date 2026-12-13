@@ -8,6 +8,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { isFleetAccountName } from './account-name';
 import { writeAtomicFile } from './atomic-file';
 import { baseProcessEnv } from './base-env';
 import { FLEET_WORKTREE } from './fleet';
@@ -19,7 +20,7 @@ export const BOTS_DIR = join(root, 'vendor', 'rs-sdk', 'bots');
 // fleet/vault/ out of it; scripts/fleet-sync.ts adds the directory on the fleet-data branch by name.
 export const VAULT_DIR = join(FLEET_WORKTREE, 'fleet', 'vault');
 export const vaultDir = () => VAULT_DIR;
-const NAME = /^[A-Za-z0-9]{1,12}$/;
+
 const SERVER = /^[a-z0-9][a-z0-9.:-]{0,252}$/;
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
@@ -41,7 +42,7 @@ export const keyId = (key: Buffer) => createHash('sha256').update('rs-fleet-vaul
 const aad = (name: string, server: string) => Buffer.from(`rs-fleet-vault:v1:${server}:${name.toLowerCase()}`);
 
 function checkName(name: string) {
-    if (!NAME.test(name)) throw Error(`fleet vault: invalid account name ${name}`);
+    if (!isFleetAccountName(name)) throw Error(`fleet vault: invalid account name ${name}`);
     if (name.toLowerCase() === MAIN_ACCOUNT) throw Error('fleet vault: the main account is never sealed');
 }
 
@@ -139,7 +140,7 @@ export function restoreCredential(name: string, opts: { botsDir?: string; dir?: 
 
 // Whether this machine can log `name` in: a bot.env here, or a vault entry it holds the key for.
 export function hasCredential(name: string, opts: { botsDir?: string; dir?: string; key?: Buffer | null } = {}): boolean {
-    if (!NAME.test(name)) return false;
+    if (!isFleetAccountName(name)) return false;
     const botsDir = opts.botsDir ?? BOTS_DIR;
     if (name.toLowerCase() === MAIN_ACCOUNT) return existsSync(join(botsDir, name, 'bot.env'));
     if (existsSync(join(botsDir, name, 'bot.env'))) return true;
@@ -153,7 +154,7 @@ export function hasCredential(name: string, opts: { botsDir?: string; dir?: stri
 // openBot's hook: a missing bot.env is restored from the vault before the login reads it. Any failure leaves the
 // file missing, so the login fails with its usual "no bot.env" error rather than a vault one.
 export function ensureCredential(name: string): void {
-    if (!NAME.test(name) || name.toLowerCase() === MAIN_ACCOUNT || existsSync(join(BOTS_DIR, name, 'bot.env'))) return;
+    if (!isFleetAccountName(name) || name.toLowerCase() === MAIN_ACCOUNT || existsSync(join(BOTS_DIR, name, 'bot.env'))) return;
     try {
         const result = restoreCredential(name);
         if (result === 'restored') console.log(`FLEET vault restored the credential of ${name}`);

@@ -1,3 +1,4 @@
+import { isFleetAccountName } from './account-name';
 import { LIVE_SERVER } from './websocket-proxy';
 import {existsSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -41,7 +42,7 @@ function registryFrom(raw: string): Registry {
     const seen = new Set<string>();
     for (const [name, row] of Object.entries(registry.accounts)) {
         const lower = name.toLowerCase();
-        if (!/^[A-Za-z0-9]{1,12}$/.test(name) || seen.has(lower) || typeof row?.side !== 'string' || !SIDE_NAME.test(row.side)
+        if (!isFleetAccountName(name) || seen.has(lower) || typeof row?.side !== 'string' || !SIDE_NAME.test(row.side)
             || typeof row.server !== 'string' || (row.reservation !== undefined && typeof row.reservation !== 'string')
             || (row.home !== undefined && (typeof row.home !== 'string' || !SIDE_NAME.test(row.home)))) throw Error('invalid fleet owner registry');
         seen.add(lower);
@@ -190,7 +191,7 @@ export async function reserveFleetOwner(
     worktree = FLEET_WORKTREE, fleetDir = FLEET_DIR(),
 ): Promise<boolean> {
     const {account, side, server, reservation} = claim;
-    if (!/^[A-Za-z0-9]{1,12}$/.test(account) || !SIDE_NAME.test(side) || server !== LIVE_SERVER
+    if (!isFleetAccountName(account) || !SIDE_NAME.test(side) || server !== LIVE_SERVER
         || !/^task-[a-f0-9-]{36}$/.test(reservation)) throw Error('invalid fleet owner claim');
     if (resolve(fleetDir) !== resolve(worktree, 'fleet') || !existsSync(join(worktree, '.git')))
         throw Error('provisioning requires the synced fleet-data worktree');
