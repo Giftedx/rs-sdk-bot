@@ -308,7 +308,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'monkey-madness': {
         steps: [
             { ...MM_WOOL_STEP, quest: 'Monkey Madness' },
-            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' },
+            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')} MM_TRAVEL_RUNES=1`, quest: 'Monkey Madness' },
         ],
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
     },

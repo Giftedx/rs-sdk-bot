@@ -1,8 +1,7 @@
 // Monkey Madness from preset quest_mm (beside King Narnode, Grand Tree ground floor), at the planner's state for the
 // rival-mm row: The Grand Tree (varp 150 = 160) and Tree Gnome Village (varp 111 = 9) complete, Attack 99, Magic 99,
-// Prayer 43, Strength, Defence 1. Research and stage list: research/quest-plan.md section 1h. A pack with no fire runes
-// (a strict Ironman: other bot farms empty the rune shops) fights in melee (kiteDemon), buys gnome food (buyMeals) and
-// leaves the battle by Zooknock, Lumdo and Waydar (battleOnFoot).
+// Prayer 43, Strength, Defence 1. Research and stage list: research/quest-plan.md section 1h. A strict account can
+// fight in melee (kiteDemon), buy gnome food (buyMeals) and leave by Varrock Teleport or battleOnFoot.
 // Stages (MM_FROM=<n> starts later, from a debug preset with the quest varps set):
 //   10 Narnode starts the quest (%mm_main 1, the royal seal)       20 glider to Gandius, shipyard gate, Caranock
 //   30 glider back, Narnode's orders                               40 Daero (three topics, Leave), the hangar, Waydar
@@ -26,6 +25,8 @@ import {
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
+    tutabTravelBudget,
+    tutabTravelOrder,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -403,9 +404,10 @@ try {
     // took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
     // MEAL_SPARE_SLOTS stay free for the quest's items.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
+    let travelCoins = 0;
     const buyMeals = async (): Promise<void> => {
         const want = MEAL_TARGET - meals();
-        if (want <= 0 || q.cnt(995) < 212) return;
+        if (want <= 0 || q.cnt(995) - travelCoins < 212) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
         // no food for the atoll): two more tries.
@@ -417,7 +419,7 @@ try {
         }
         if (!o.success) { console.log(`WARN gnome waiter shop: ${o.message}`); return; }
         const coins0 = q.cnt(995), meals0 = meals();
-        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0, left = want, sent = 0;
+        let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - travelCoins, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
         for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
             for (const item of shelf) {
@@ -466,8 +468,12 @@ try {
             const w = await q.s.bot.withdrawItem(k.re, 1);
             if (!w.success) console.log(`WARN withdraw ${k.re.source}: ${w.message}`);
         }
-        if (coins) await q.s.bot.withdrawItem(/^coins$/i, coins);
+        const bankCoins = countById(q.st()?.bank?.items ?? [], 995);
+        const extra = process.env.MM_TRAVEL_RUNES === '1' ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        const take = Math.max(0, MEAL_COINS + extra - q.cnt(995));
+        if (take) await q.s.bot.withdrawItem(/^coins$/i, take);
         await q.waitTicks(1);
+        travelCoins = Math.min(extra, Math.max(0, q.cnt(995) - MEAL_COINS));
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
         const bankRows: Array<{ id: number; count: number }> = (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
         let foodFree = Math.max(0, Math.min(MEAL_TARGET - meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS));
@@ -2080,6 +2086,29 @@ try {
         await hangarToAtoll();
         await wearGreegree('atoll greegree');
         await throughGate('gate2');
+        // Tutab trades with a transformed player (mm_shopkeepers.rs2 opnpc3). This crossing already passes
+        // the shop. Empty shelves leave the quest's normal walk out of the battle zone available.
+        const order = travelCoins ? tutabTravelOrder(28 - q.inv().length, id => q.cnt(id)) : [];
+        if (order.length && greegree()) {
+            await walk('to Tutab', [{ x: 2757, z: 2770, tol: 3 }]);
+            const before = q.cnt(995);
+            if (greegree() && (await q.s.bot.openShop(/^tutab$/i)).success) {
+                try {
+                    for (const { id, count } of order) {
+                        if (id !== 563 && !q.cnt(563)) break;
+                        const shelf = q.st()?.shop?.shopItems?.find((item: { id: number }) => item.id === id);
+                        if (!shelf?.count || !shelf.buyPrice) continue;
+                        // Tutab's shop_delta is 1% of base value per unit. Allow the full increase for every unit.
+                        const unit = shelf.buyPrice + Math.ceil(count * (id === 563 ? 40 : 4) / 100);
+                        const amount = Math.min(count, shelf.count, Math.floor((travelCoins - before + q.cnt(995)) / unit));
+                        if (amount > 0) await q.s.bot.buyFromShop(shelf, amount);
+                    }
+                } finally {
+                    await q.s.bot.closeShop();
+                }
+            }
+            console.log(`MM_TRAVEL_RUNES spent=${before - q.cnt(995)} laws=${q.cnt(563)} air=${q.cnt(556)}`);
+        }
         await walk('to elder 2', [{ x: 2802, z: 2755, tol: 1 }]);
         await talk1('elder in', elder2, [/speak with awowogei again/i], () => inThrone() && !q.dialogOpen(), 30, ELDER, 4, true, 6, { postWait: 8 });
         // mm_awowogei.rs2:42-50,108: 2 'R' -> inv_del(backpackMonkey) + %mm_awowogei = ^awowogei_complete_mission; skip L109-115.
