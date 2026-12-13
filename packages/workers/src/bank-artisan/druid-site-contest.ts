@@ -205,9 +205,10 @@ export function expectedTicksPerHerb(site: ContestSite, memory: SiteMemory, trip
  * Trip ticks a herb at `to` with the walk of a switch from `from` spread over one trip there: a trip of H ticks at
  * rate r brings H / r herbs for H + W ticks.
  */
-export function withSwitchTravel(ticksPerHerb: number, from: ContestSite | undefined, to: ContestSite): number {
+export function withSwitchTravel(ticksPerHerb: number, from: ContestSite | undefined, to: ContestSite, herbsLeft?: number): number {
     if (!from || from === to) return ticksPerHerb;
-    return ticksPerHerb * (1 + SITE_SWITCH_TRAVEL_TICKS / SITE_TRIP_TICKS[to]);
+    const tripTicks = herbsLeft === undefined ? SITE_TRIP_TICKS[to] : Math.min(SITE_TRIP_TICKS[to], Math.max(1, herbsLeft) * ticksPerHerb);
+    return ticksPerHerb * (1 + SITE_SWITCH_TRAVEL_TICKS / tripTicks);
 }
 
 /**
@@ -263,6 +264,7 @@ export function chooseContestAwareSite(o: {
     trip: number;
     tick?: number;
     from?: ContestSite;
+    herbsLeft?: number;
 }): ContestSite | undefined {
     const sites = o.order.filter(site => o.eligible(site));
     const scope: SiteScope = { sites, tick: o.tick };
@@ -277,7 +279,9 @@ export function chooseContestAwareSite(o: {
     let best: ContestSite | undefined;
     let bestTicks = Infinity;
     for (const site of sites) {
-        const t = withSwitchTravel(expected(site), o.from, site);
+        // Charge the full walk to the remaining herbs of a short finishing trip.
+        // Keep the usual switch decision after any dangerous or contested trip.
+        const t = withSwitchTravel(expected(site), o.from, site, o.from && !o.memory[o.from] ? o.herbsLeft : undefined);
         if (t < bestTicks) {
             best = site;
             bestTicks = t;
