@@ -1186,6 +1186,15 @@ export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills
     to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
 
+// From Ardougne North the baker is on the eastbound leg to Catherby. Keep
+// the planned bread spawn if the nearby shop cannot supply the loaf immediately.
+export function merlinBaker(quest: string, at: Tile, gathers: readonly Gather[], buy: Buy | undefined, coins: number): Buy | undefined {
+    if (quest !== 'merlin' || at.level !== 0 || buy?.id !== 2309 || buy.npcId !== 571 || buy.count !== 1
+        || cheb(at, buy.tile) > 50 || coins < BOAT_FARES + 100
+        || !gathers.some(g => g.id === 2309 && g.how === 'spawn' && g.count === 1)) return;
+    return { ...buy, alts: [], atLeast: 0 };
+}
+
 // Tribal Totem ends in Brimhaven. A bank pass from there sails to Ardougne.
 // Take the missing cure before sailing so the shop leg needs no return voyage.
 export function scorpionShopBeforeBank(quest: string, at: Tile, pack: readonly Item[], shop: { buys: readonly Buy[]; coins: number }): boolean {
@@ -1723,13 +1732,20 @@ export function questGatherPlan(
     ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?, GatherArgs[10]?]
 ) {
     const kitSpawns = strictSources();
-    return gatherPlan(
+    const plan = gatherPlan(
         missing,
         at,
         (id, tile) => ((quest === 'hunt' && id === 1005) || (!kitSpawns && WORN_KIT[quest]?.some((i) => i.required && i.id === id)) ? [] : spawnsByDistance(id, tile)),
         seller,
         ...rest,
     );
+    // Collect Wyson's leaves on the way back from the goblin camp. All
+    // three dyes can then be made on the same visit to Aggie in Draynor.
+    if (quest === 'gobdip') {
+        const dye = (g: Gather) => Number([1763, 1765, 1767, 1769].includes(g.id));
+        plan.gathers.sort((a, b) => dye(a) - dye(b));
+    }
+    return plan;
 }
 
 export const MAGIC_GUILD = {

@@ -57,6 +57,7 @@ import {
     runVillageFishing,
     searchNativeCatherbyFishing,
     shiloNeededFeathers,
+    shiloCookingShort,
     settleSharkOrder,
     sharkAssetCheck,
     sharkAssets,
@@ -3496,6 +3497,14 @@ test('pickShiloFishSpot prefers south-bank Shilo spots (z <= 2973) over closer n
     );
     expect(spot?.index).toBe(2);
     expect(spot?.z).toBeLessThanOrEqual(2973);
+});
+
+test('early Shilo covers the remaining Cooking XP with both species and a burn reserve', () => {
+    expect(shiloCookingShort(9_450, 280, 237)).toBe(21);
+    expect(shiloCookingShort(9_450, 301, 237)).toBe(0);
+    expect(shiloCookingShort(9_450, 280, 254)).toBe(0);
+    expect(shiloCookingShort(998_458, 0, 0)).toBe(0);
+    expect(shiloCookingShort(998_457, 40, 0)).toBe(1);
 });
 
 test('shiloNeededFeathers calculates remaining feather count with safety margin', () => {

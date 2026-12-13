@@ -27,6 +27,16 @@ const splashPlanFor66 = () => {
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
 
 describe('the optimized-order stage plan', () => {
+    test('Jungle Potion opens Shilo before the long quest sweeps and supplies both early 99s', () => {
+        const order = rows();
+        const index = order.indexOf('shilo-village');
+        expect(order.slice(index, index + 3)).toEqual(['shilo-village', 'fish-3t-shilo', 'cook-catherby']);
+        expect(index).toBeGreaterThan(order.indexOf('sea-slug'));
+        expect(index + 2).toBeLessThan(order.indexOf('qp-free-early'));
+        const spec = PLAN_ROWS['fish-3t-shilo'] as { steps: RowStep[] };
+        expect(parseStep(spec.steps[0]!.text).env.FISH_COOK_99).toBe('1');
+        expect(stepDecision(spec.steps[0]!, view({ skills: { Fishing: XP_99 } })).run).toBe(true);
+    });
     test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
         let level = 41, open = true, held = 0, closes = 0;
         const session = {

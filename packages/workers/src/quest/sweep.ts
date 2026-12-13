@@ -131,6 +131,7 @@ import {
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
     scorpionShopBeforeBank,
+    merlinBaker,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
     stageQuestTeleRunes,
@@ -1745,6 +1746,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
             const buyOrder = buysAtStart(shop.buys, prepEnd, toolIds, gather.gathers.length);
+            if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
+                const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
+                if (loaf) {
+                    const before = countItems(pack(), loaf.id);
+                    await buyFromShops(s, world, [loaf], false, undefined, need, prepEnd);
+                    if (countItems(pack(), loaf.id) > before) gather.gathers = gather.gathers.filter(g => g.id !== loaf.id);
+                }
+            }
             if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
             if (buyOrder.early.length) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);

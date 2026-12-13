@@ -4,6 +4,25 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Merlin uses only the local baker with spare coins and a bread spawn fallback', async () => {
+    const { merlinBaker } = await sweep();
+    const at = { x: 2615, z: 3332, level: 0 };
+    const loaf = { id: 2309, count: 1, npcId: 571, npc: 'Baker', name: 'Bread', tile: { x: 2654, z: 3311, level: 0 } };
+    const spawns = [{ id: 2309, count: 1, how: 'spawn' as const }];
+    expect(merlinBaker('merlin', at, spawns, loaf, 200)).toMatchObject({ atLeast: 0, alts: [] });
+    expect(merlinBaker('merlin', at, spawns, loaf, 60)).toBeUndefined();
+    expect(merlinBaker('merlin', at, [], loaf, 200)).toBeUndefined();
+    expect(merlinBaker('merlin', { ...at, x: 3000 }, spawns, loaf, 200)).toBeUndefined();
+    expect(merlinBaker('death', at, spawns, loaf, 200)).toBeUndefined();
+});
+
+test('Goblin Diplomacy collects woad before the dye visit and keeps each recipe in order', async () => {
+    const { questGatherPlan } = await sweep();
+    const plan = questGatherPlan('gobdip', [1769, 1767].map(id => ({ id, count: 1 })),
+        { x: 2655, z: 3283, level: 0 }, id => id === 1951 ? 0 : Infinity);
+    expect(plan.gathers.map(g => g.id)).toEqual([1957, 1793, 1763, 1765, 1769, 1767]);
+});
+
 test('Scorpion Catcher buys the missing cure on the island before banking only with space and return fare', async () => {
     const { scorpionShopBeforeBank, JIMINUA, BOAT_FARES } = await sweep();
     const at = { x: 2792, z: 3183, level: 0 };

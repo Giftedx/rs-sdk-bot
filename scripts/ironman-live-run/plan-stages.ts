@@ -377,32 +377,35 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-early-xp': {
         steps: [
-            sweep('gobdip', 'Goblin Diplomacy'), sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
+            sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
             sweep('sheepherder', 'Sheep Herder'), sweep('fluffs', "Gertrude's Cat"), sweep('hunt', "Pirate's Treasure"),
-            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('blackknight', "Black Knight's Fortress"),
+            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'),
+            sweep('gobdip', 'Goblin Diplomacy'), sweep('blackknight', "Black Knight's Fortress"),
         ],
         evidence: 'quest benches of hosted run 47447197255 (the 9 quests of the row)',
     },
     'sea-slug': { steps: [sweep('seaslug', 'Sea Slug Quest')], evidence: 'haggis-boards.json rival-seaslug' },
     'qp-mid-skilling': {
         steps: [
+            sweep('zanaris', 'Lost City'),
             sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
-            sweep('scorpion', 'Scorpion Catcher'), sweep('zanaris', 'Lost City'),
+            sweep('scorpion', 'Scorpion Catcher'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
-            sweep('junglepotion', 'Jungle Potion'),
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
         ],
-        evidence: 'research/quest-points-board.md (the 7 quests of the row)',
+        evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
     'shilo-village': {
         steps: [
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
+            sweep('junglepotion', 'Jungle Potion'),
             sweep('zombiequeen', 'Shilo Village'),
         ],
         evidence: 'haggis-boards.json quests-long Shilo Village',
     },
     'fish-3t-shilo': {
-        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99', trains: { skill: 'Fishing', level: 99 } }],
+        // A resumed trip at Fishing 99 must still check the Cooking supply at the bank.
+        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1' }],
         evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
     },
     'cook-catherby': {

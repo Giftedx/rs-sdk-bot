@@ -1052,12 +1052,13 @@
     },
     {
       "id": "qp-mid-skilling",
-      "label": "Mid Skilling Quests (7: ElemWksp, Chompy, Totem, Scorpion, LostCity, Jungle, TBWT)",
+      "label": "Mid Skilling Quests (6: Lost City, Elemental Workshop, Chompy, Totem, Scorpion, TBWT)",
       "guideOrder": 30,
       "kind": "quest",
       "place": "karamja",
-      "qp": 11,
+      "qp": 10,
       "requires": [
+        "shilo-village",
         "druidic-ritual",
         "sea-slug",
         "fm-30-unlock",
@@ -1091,8 +1092,7 @@
         "cooking": 36750,
         "ranged": 18375,
         "thieving": 44375,
-        "strength": 165625,
-        "herblore": 19375
+        "strength": 165625
       },
       "lump": true,
       "ticks": {
@@ -1113,30 +1113,32 @@
     },
     {
       "id": "shilo-village",
-      "label": "Shilo Village",
+      "label": "Jungle Potion and Shilo Village",
       "guideOrder": 31,
       "kind": "quest",
       "place": "karamja",
       "endPlace": "shilo",
-      "qp": 2,
+      "qp": 3,
       "requires": [
-        "qp-mid-skilling"
+        "druidic-ritual"
       ],
       "minLevel": {
+        "herblore": 3,
         "agility": 32,
         "crafting": 20,
         "prayer": 43
       },
       "xp": {
+        "herblore": 19375,
         "crafting": 96875
       },
       "lump": true,
       "ticks": {
-        "floor": 2849,
-        "realistic": 2960
+        "floor": 3464,
+        "realistic": 3710
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 29-shilo-village hosted lockstep run 48184926601 (2960/2849/2890t, seeds 7/8/9) from a new account in plan order",
+      "source": "ironman-plan-stages 29-shilo-village run 48184926601 (2960/2849/2890t) plus Jungle Potion (615t staging and quest on seed 8 of run 49125270789, allowance 750t).",
       "strict": {
         "segment": "ironman-plan-stages 29-shilo-village",
         "run": "48184926601",
@@ -1568,6 +1570,7 @@
         "strength": 875000,
         "hitpoints": 875000,
         "attack": 500000,
+        "crafting": 5163,
         "defence": 500000
       },
       "lump": true,
@@ -1576,7 +1579,7 @@
         "realistic": 4371
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 27-monkey-madness hosted lockstep run 48184926601 (4040/4239/4371t, seeds 7/8/9) from a new account in plan order",
+      "source": "ironman-plan-stages 27-monkey-madness hosted lockstep run 48184926601 (4040/4239/4371t, seeds 7/8/9). Crafting 437 to 5600 in all three 19-monkey-madness saves of run 49125270789.",
       "strict": {
         "segment": "ironman-plan-stages 27-monkey-madness",
         "run": "48184926601",

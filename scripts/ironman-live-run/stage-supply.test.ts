@@ -63,6 +63,10 @@ test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', 
 test('a complete quest takes no part in the stage count', () => {
     const info = planRowInfo(planStageForRow('qp-mid-skilling')!.id);
     if (!info || 'gap' in info.spec) throw new Error('qp-mid-skilling has no row');
-    expect(openRowSweeps(info.spec.steps, view(0, 0))).toEqual(['elemental', 'chompybird', 'totem', 'scorpion', 'zanaris', 'junglepotion', 'tbwt']);
-    expect(openRowSweeps(info.spec.steps, view(0, 0, ['Elemental Workshop', 'Jungle Potion']))).toEqual(['chompybird', 'totem', 'scorpion', 'zanaris', 'tbwt']);
+    expect(openRowSweeps(info.spec.steps, view(0, 0))).toEqual(['zanaris', 'elemental', 'chompybird', 'totem', 'scorpion', 'tbwt']);
+    expect(openRowSweeps(info.spec.steps, view(0, 0, ['Elemental Workshop', 'Lost City']))).toEqual(['chompybird', 'totem', 'scorpion', 'tbwt']);
+    const shilo = planRowInfo(planStageForRow('shilo-village')!.id);
+    if (!shilo || 'gap' in shilo.spec) throw new Error('shilo-village has no row');
+    expect(openRowSweeps(shilo.spec.steps, view(0, 0))).toEqual(['junglepotion', 'zombiequeen']);
+    expect(openRowSweeps(shilo.spec.steps, view(0, 0, ['Jungle Potion']))).toEqual(['zombiequeen']);
 });
