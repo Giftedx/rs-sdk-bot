@@ -130,6 +130,7 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
+    scorpionShopBeforeBank,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
     stageQuestTeleRunes,
@@ -1636,6 +1637,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) {
                 const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
                 if (work) {
+                    if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
+                        const why = await buyFromShops(s, world, shop.buys, true, undefined, need, preset.position as Tile);
+                        console.log(`QUEST_SWEEP_BEFORE_BANK ${JSON.stringify({ quest, at: here(), why, held: countItems(pack(), 175) })}`);
+                        // The open bank pass replans from the observed pack, including a missed purchase.
+                    }
                     dropView(work);
                     continue bankPass;
                 }

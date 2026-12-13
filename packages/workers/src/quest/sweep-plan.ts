@@ -1186,6 +1186,15 @@ export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills
     to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
 
+// Tribal Totem ends in Brimhaven. A bank pass from there sails to Ardougne.
+// Take the missing cure before sailing so the shop leg needs no return voyage.
+export function scorpionShopBeforeBank(quest: string, at: Tile, pack: readonly Item[], shop: { buys: readonly Buy[]; coins: number }): boolean {
+    if (quest !== 'scorpion' || at.level !== 0 || cheb(at, JIMINUA) > PRESTAGE_REACH || pack.length >= 28) return false;
+    const buy = shop.buys[0];
+    return shop.buys.length === 1 && buy?.id === 175 && buy.count === 1 && buy.npcId === 560
+        && countItems(pack, COINS) >= shop.coins + BOAT_FARES;
+}
+
 export type Buy = {
     id: number;
     count: number;

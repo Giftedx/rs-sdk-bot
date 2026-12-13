@@ -4,6 +4,21 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Scorpion Catcher buys the missing cure on the island before banking only with space and return fare', async () => {
+    const { scorpionShopBeforeBank, JIMINUA, BOAT_FARES } = await sweep();
+    const at = { x: 2792, z: 3183, level: 0 };
+    const buy = { id: 175, count: 1, npc: 'Jiminua', npcId: 560, name: 'Antipoison(3)', tile: JIMINUA };
+    const shop = { buys: [buy], coins: 964 };
+    const pack = [{ id: 995, count: shop.coins + BOAT_FARES }];
+    expect(scorpionShopBeforeBank('scorpion', at, pack, shop)).toBe(true);
+    expect(scorpionShopBeforeBank('scorpion', at, [{ id: 995, count: shop.coins + BOAT_FARES - 1 }], shop)).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', at, [...pack, ...Array(27).fill({ id: 373, count: 1 })], shop)).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', { x: 2655, z: 3283, level: 0 }, pack, shop)).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', at, pack, { buys: [], coins: 0 })).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', at, pack, { ...shop, buys: [buy, buy] })).toBe(false);
+    expect(scorpionShopBeforeBank('crest', at, pack, shop)).toBe(false);
+});
+
 test('a corridor try the client rejected in place ends the corridor; a try that moved first gets another', async () => {
     const { walkCorridor } = await sweep();
     const rejected = 'no progress: walk rejected 3 times start=2496,3489,0 at=2496,3489,0 target=2490,3495';
