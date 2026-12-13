@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-function runPrinceAtCombat75(prayerGuard: '0' | '1') {
+function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
     const root = resolve(import.meta.dir, '../..');
     const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
     const script = pathToFileURL(resolve(root, 'scripts/generated/quest-prince.ts')).href;
@@ -10,6 +10,8 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1') {
     const events = [];
     let wx = 3128, wz = 3247, doorOpen = true, activeMelee = false, dlgOpen = false, lastNpc = '';
     const counts = { 1759: 3, 1765: 1, 1013: 1, 954: 1, 1761: 1, 2349: 1, 1917: 3, 2418: 0, 2419: 0, 2421: 0, 2423: 0, 2424: 0 };
+    let interrupted = ${interruptions};
+    counts[1917] += interrupted;
     const npcs = [
         { index: 1, name: 'Lady Keli', x: 3128, z: 3244, distance: 1, reachable: true },
         { index: 2, name: 'Joe', x: 3123, z: 3245, distance: 1, reachable: true },
@@ -58,7 +60,7 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1') {
         converse: async () => {
             if (lastNpc === 'Lady Keli') counts[2423] = 1;
             if (lastNpc === 'Leela') counts[2418] = 1;
-            if (lastNpc === 'Joe') counts[1917] = 0;
+            if (lastNpc === 'Joe') counts[1917] -= 2;
             dlgOpen = false;
         },
         teleport: async (_label, _comp, tx, tz) => { wx = tx; wz = tz; },
@@ -86,7 +88,18 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1') {
         opIndex: () => 1,
         npc: (re) => npcs.find((n) => re.test(n.name)) ?? null,
         talkTo: async (n) => { lastNpc = n?.name ?? ''; if (n) { wx = n.x; wz = n.z; } dlgOpen = true; return { success: true }; },
-        useOnNpc: async (item, n) => { lastNpc = n?.name ?? ''; if (item === 954) counts[954] = 0; if (item === 1917) { counts[1917] = 0; dlgOpen = true; } return { success: true }; },
+        useOnNpc: async (item, n) => {
+            lastNpc = n?.name ?? '';
+            if (item === 954) counts[954] = 0;
+            if (item === 1917) {
+                events.push({ type: 'offer', beers: counts[1917], doorOpen });
+                const hit = interrupted-- > 0;
+                counts[1917]--;
+                doorOpen = hit;
+                dlgOpen = !hit;
+            }
+            return { success: true };
+        },
         useOnLoc: async (item) => { if (item === 2418) { wx = 3123; wz = 3243; } return { success: true }; },
         useOnItem: async () => { counts[2419] = 1; },
         attackNpc: async () => {},
@@ -130,6 +143,12 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1') {
     if (!json) throw Error(err + out);
     return { code: res.exitCode, ...(JSON.parse(json) as { ok: boolean; msg: string; events: any[] }) };
 }
+
+test('Joe gets three beers in one conversation after two interrupted offers', () => {
+    const run = runPrinceAtCombat75('1', 2);
+    expect(run.ok).toBe(true);
+    expect(run.events.filter(e => e.type === 'offer')).toEqual([5, 4, 3].map(beers => ({ type: 'offer', beers, doorOpen: false })));
+});
 
 test('quest-prince shuts the jail door and protects above combat 52 (draynor jailguard aggressive_melee)', () => {
     const manual = runPrinceAtCombat75('0');
