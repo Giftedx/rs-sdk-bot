@@ -199,9 +199,10 @@ try {
         // Trading with Wydin can leave the player west of the employee door. Approach the public exit from the aisle.
         await leaveBack();
         if (room() === 'shop') {
-            await q.walk('Wydin aisle', [{ x: 3013, z: 3209, tol: 0 }]);
+            // The corridor walker can open the employee door again. A local click stays on the shop side.
+            await q.dash('Wydin aisle', 3013, 3209, 0, 8);
             await q.openDoor('Wydin north door', 3013, 3210);
-            await q.walk('leave Wydin', [{ x: 3013, z: 3211, tol: 0 }]);
+            await q.dash('leave Wydin', 3013, 3211, 0, 6);
         }
         await q.talk('redbeard 2', /^redbeard frank$/i, [/ok thanks, i'll go and get it/i], () => q.has(ITEM.key) && q.sawText(/with any luck his treasure/i), REDBEARD, 60, true);
         q.milestone(2);

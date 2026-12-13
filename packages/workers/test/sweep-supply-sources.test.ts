@@ -13,6 +13,25 @@ test('Lost City sources the disposable bronze axe when Tai Bwo Wannai leaves onl
     expect(withOwnedAxe(new Map([[946, 1]]), stock, 99, 'zanaris')).toEqual(new Map([[946, 1]]));
 });
 
+test('the telescope needs a fresh view after a missed constellation prompt and never repeats a completed reward', async () => {
+    const { awaitConstellation } = await import('../src/quest/helpers');
+    let views = 1, ready = false, done = false;
+    const seen: number[] = [];
+    const run = () => awaitConstellation({
+        views: () => views, ready: () => ready || done,
+        look: async before => { seen.push(before); views++; },
+        waitForChoice: async () => { ready = views === 3; },
+    });
+    expect(await run()).toBe(true);
+    expect(seen).toEqual([1, 2]);
+    ready = false; done = true;
+    expect(await run()).toBe(true);
+    expect(seen).toEqual([1, 2]);
+    done = false;
+    expect(await run()).toBe(false);
+    expect(seen).toEqual([1, 2, 3, 4, 5]);
+});
+
 test('the Pirate’s Treasure return leg clears both shop doors after the flour trade or a resume', async () => {
     const { wydinRoom } = await import('../src/quest/sweep-plan');
     expect(wydinRoom(3011, 3209)).toBe('storeroom');
