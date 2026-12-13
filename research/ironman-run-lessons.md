@@ -60,7 +60,10 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 
 1. **Open-board combat style.** A fight trains the open melee board with the latest projected finish, and Magic when every melee board is complete and the runes allow. This is in the shared combat workers, not per route. (Both runs; millions of XP.)
 2. **One supply plan per stage.** Before a stage starts, its law, death, fire and chaos runes, vials and food are counted against the bank, and a shortfall is bought or gathered first, from a fallback source when a shop reads 0. A shop the server restocks is not a fixed source: the engine adds 1 unit every `stockrate` server ticks, logged in or not (`vendor/rs-sdk/server/engine/src/engine/World.ts` restock loop), but other players on the public server can buy each unit as it returns. The Magic Guild law shelf (`stock16=lawrune,1000,300`) read 0 on every visit for more than 30 minutes of 300-second logouts. So a quest that uses runes only for a teleport shortcut keeps them optional (Eadgar's Ruse, `packages/workers/src/quest/sweep-needs.ts`). The drained-shelf memory (`packages/core/src/shop-memory.ts`) persists across restarts in `shop-drained.json`. (About 300k board-ticks in IronHaggis.)
-3. **Buy runes and vials from shops.** The strict rules allow it. Fire Bolt gives 112-118 Magic XP a tick against Curse's 41.35. Superheat gives 94 Smithing XP a tick against 37 at the furnace. The fleet's buying of those shelves pauses during the run. (Estimate: -37,400 board-ticks for Fire Bolt alone. An older comparison of all shop runes gave about -265k.)
+3. **Buy runes and vials from shops.** The strict rules allow it. The fleet's buying of those shelves pauses during the run.
+   - Fire Bolt is the playable candidate row `magic-firebolt-shop-99` (`scripts/ironman-live-run/plan-stages.ts` `PLAN_CANDIDATE_ROWS`). It buys a staff of fire, 1,170 chaos runes (Magic Guild elemental shop) and 3,510 air runes (Magic Guild), about 167,000 coins at the price rise of a draining shelf, and casts on the Ardougne cows to Magic 99, with own-rune Curse for any remainder. Hosted bench `extra:magic-firebolt-shop-99-cast` (run 49088185731, Magic 98 to 99 from the Yanille bank): 114.6, 111.0 and 100.3 Magic XP a tick, against 41.35 for Curse. The planner alone with this row: -50,656 board-ticks (2,602,331 to 2,551,675). The IronHaggis Magic Guild reads on the day of its Magic row held chaos 1,000, air 3,000, fire 3,000, nature 0 and law 0 (`.practice/live/shop-seen/magic-guild-store.jsonl`). The row joins the order only when the seed is written with it, after the coin supply at that stage is checked.
+   - Superheat gives 94 Smithing XP a tick against 37 at the furnace (`smith-superheat-shop-99`, planner -128,305 alone), but every live read of the Magic Guild nature shelf was 0, so it needs another nature source.
+   - An older comparison of all shop runes gave about -265k (estimate).
 4. **Play the planner's best order.** `scripts/ironman-live-run/plan-stages.ts` plays `ironman-seeds.json`. Before the first login, reprice the rows to the measured strict-run ticks, re-optimize, and write the seed with `--write-seed`. (Computed: -39,983 for the seed. Estimate: -68,492 for the reprice.)
 5. **Restarts resume, not repeat.** A per-stage provisioning receipt skips the provisioning a stage already holds. The same failure twice in a row stops the stage. Stall windows are shorter than 251-648 ticks.
 6. **Loot pre-checks see the session's guard, and a contested own kill keeps its drop.** The footprint rule already holds (`inNpcFootprint`). `canSessionLootGroundItem` finds the guard through a borrowed session Proxy by its shared client, so a farm loop skips a foreign pile without walking to it. A contested NPC that this bot engaged gives a pile that is new on the tick it disappears, or the tick after (`npc_death.rs2` holds the death up to 3 ticks, then `npc_del` and `obj_add` run together). A law hunt needs about 7/128 own drops a kill, so its tick budget must cover the expected kill count. A same-tick conflict or combat stagnation does not abort a stage that made progress in the last 60 ticks (`scripts/ironman-live-run/live-watch.ts` `shouldAbortForAnomalies`). A conflict count that jumps by 3 or more between checks still aborts at once.
@@ -71,6 +74,22 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 11. **Smaller levers:**
    - The rune-pickaxe row farms only the coin shortfall of its 32,000-coin cost (`plan-row-live.ts` `coinFarmStep`), not a fixed 35,000 knight coins. From the herb-druids end at Yanille with the planner's coins banked, the row takes 991/984/995 ticks against 2,670/2,851/3,005 with the farm (hosted run 48838424072, seeds 7/8/9): about 1,850 ticks at 2 open boards, -3,700 board-ticks. The planner row still prices the farm (2,961 ticks, strict proof run 48184926601) until a route-chain run of the segment reprices it.
    - Open: a stun relog while pickpocketing knights (estimate -8,190). Evidence is practice-only (+17% XP, `research/thieving-ladder.md`); the knight worker in `packages/workers/src/gather/thieving.ts` has no session swap, and `scripts/thieving-specialist.ts` `runArdougneStunRelogThieving` has one.
+
+## In master for the next run
+
+Each fix below has unit tests; the proof level names what else ran. None has run live.
+
+| Fix | Code | Board-tick estimate | Proof |
+|---|---|---|---|
+| Strict sweeps list mind and runes 560-566 as empty shelves; the stocked fire, water, air, earth and body shelves are left to the live shop record | `plan-stages.ts` `STRICT_SWEEP_EMPTY_IDS` | -8,400 (Waterfall earth rune walk) | unit |
+| The curse-kit row banks 2 thread from the Varrock fancy dress shop for the vambraces leg; Dommik's thread shelf can read 0 | `plan-stages.ts` `curse-kit`, `market/preflight.ts` `varrock_fancy_dress` | -7,500 (Curse at 107.5 instead of about 68 XP a tick) | unit |
+| Own-rune Curse mines for the unarmored plan while the armour is not owned, and after a failed vambraces leg plans again and crafts the shortfall before the Ardougne walk | `combat/magic-own-curse.ts` | about -13,500 | unit; bench `extra:magic-curse-99-own-prep-draynor` passes but does not reach the new path |
+| The druid trip drinks a banked prayer or super restore potion when prayer is under half | `bank-artisan/herblore-druids.ts` `druidTripPrayerWithdraw` | up to about -11,000 | unit |
+| The druid loop attacks the NPC that hit it on "I'm already under attack!", and only "Someone else is fighting that." counts as contention; Edgeville trips pick red spiders' eggs; no pickup beside an attack in one tick; a known threat is checked from a Wilderness-level-0 tile before re-entry | `bank-artisan/druid-loop-steps.ts`, `druid-site-contest.ts` | about -4,000 to -6,000 | bench `extra:herb-druids-edgeville` (run 49089913650): refusals 55 to 0 a run, 23.1 to 24.5 XP a tick |
+| A long walk searches 15 s before the ferries when the pack or bank holds a law rune or teleport jewellery; the plan cache key holds only route-opening bank items and keeps plans 60 minutes; the prewarm reads to the newest log with a 300 s budget | `logistics/walk.ts` `ferryProbeMs`, `core/src/plan-cache.ts`, `tools/route-prewarm.ts` | about -5,000 | unit; bench `extra:walk-draynor-ardougne` 241-244 ticks (no teleports in the preset) |
+| Knight's Sword talks to the squire before a prep that buys or gathers; a sweep follows a found route plan when it is shorter than the bank-hub walk; Horror from the Deep counts a cast rune with every seller drained as empty; Haunted Mine stages 40 Fire Wave casts | `quest/resume.ts`, `sweep-plan.ts` `plannedWalkFirst`, `sweep.ts` | about -15,000 | bench `extra:sweep-squire-pie` |
+| Sir Vyvin's cupboard is searched from the stand tile 2 or more tiles from Vyvin | `core/src/stand-away.ts`, `scripts/generated/quest-squire.ts` | a failed quest | bench `extra:sweep-squire-pie` 3 of 3 (run 49091342027) |
+| qp-free-early takes the Fishing Contest garlic from Morgan's cupboard after Ernest the Chicken; Sheep Shearer banks only without room or with wool held, and a no-fight sweep does not bank for meals; the Shilo RESULT splits walk, bank and fish ticks | `plan-stages.ts` `GARLIC_STEP`, `quest/sweep-plan.ts` `NO_FIGHT_QUESTS`, `gather/fishing.ts` | about -1,300 net (garlic), about -2,100 (sheep) | bench `extra:garlic-from-draynor-manor` 95 ticks; `extra:sheep-sweep-no-food` 45 against 172 |
 
 ## Checked, no gain
 
@@ -88,8 +107,14 @@ Each fix needs a unit test and, for gameplay, a 3-seed bench or route proof befo
 
 ## Gaps
 
+- The Ardougne druid tower idle streaks (34 and 109 ticks after `walkTo` at 2565,3356) have no tick trace that names a cause.
+- A druid row can stop brewing just under its XP target and run another kill trip (bench seed 8: about 2,150 ticks at 657,649 XP).
+- The druid contention limit (`CONTESTED_REFUSALS_PER_100` = 8) applies to the narrower count; its effect on site switching is not measured.
+- The route service plans a pair again in 2-10 s after a prewarm, where a fresh local process takes 0.7 s.
+- After a failed Draynor to Ardougne ferry probe the bot walked east to Lumbridge (3222,3237); the cause is not found.
+- Dig Site ropes and the Monkey Madness bronze sword have no fix: the ropes need a coin withdraw in a non-sweep row, the sword a weapon-buy plan and a melee bench.
+- Only Sheep Shearer is in `NO_FIGHT_QUESTS`.
 - The stage parser (`.practice/study/parse.py` of the `rs-sdk-bot-claude-goal` worktree) reads only `plan-*.log`. The manual and resume runs (`resume-claude*.out`, `manual-*.out`) are outside its table, so the per-stage table stops at stage 68.
-
 - smith-iron-furnace ran 1.39× its row with no per-leg log lines, so the cause is not found.
 - 1,475,250 Thieving XP in IronHaggis appears in no stage RESULT line.
 - The quest-reward share of IrnBru's after-99 Attack XP is not in its logs.
