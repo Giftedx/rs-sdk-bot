@@ -411,7 +411,12 @@ describe('the row runner rules', () => {
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
-    test('a fresh curse-kit session prices the missing staff and thread after checking its bank', () => {
+    test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
+        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
+        const price = (shop: string, name: string, baseCost: number) => {
+            const p = PROFILES[shop]!;
+            return unitBound({ name, baseCost }, undefined, undefined, shopRules(p.npc, p.npcSpot));
+        };
         expect(PLAN_ROWS['curse-kit']).toMatchObject({ fundingBank: [3185, 3436] });
         expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
         expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: [2612, 3093] });
@@ -419,10 +424,11 @@ describe('the row runner rules', () => {
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
         expect(v.bankObserved).toBe(true);
-        expect(coinFarmStep(purchaseCost('curse-kit', 1500, v), v)).toMatchObject({ short: 1486 });
+        expect(purchaseCost('curse-kit', 1500, v)).toBe(price('zaff', 'Staff of earth', 1500) + 2 * price('varrock_fancy_dress', 'Thread', 1));
+        expect(coinFarmStep(purchaseCost('curse-kit', 1500, v), v)).toMatchObject({ short: 1520 });
         v.ownedItems!.add('staff of earth');
         v.ownedCounts!.set(1734, 1);
-        expect(purchaseCost('curse-kit', 1500, v)).toBe(1);
+        expect(purchaseCost('curse-kit', 1500, v)).toBe(3);
         expect(purchaseCost('rune-pickaxe', 32000, v)).toBe(32000);
     });
 

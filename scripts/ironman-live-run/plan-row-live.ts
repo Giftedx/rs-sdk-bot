@@ -197,11 +197,12 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
 }
 
-/** The planner prices the staff. Each missing thread costs one coin at the fancy dress shop. */
+/** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
+ * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
     if (row !== 'curse-kit') return cost;
-    const staff = view?.ownedItems?.has('staff of earth') ? 0 : cost;
-    return staff + Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
+    const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
+    return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
 }
 
 /** The quests of a row's sweep steps that still run for this account view (stepDecision). */
