@@ -535,6 +535,16 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
 });
 
+test('the quest sweep exits the Troll Stronghold before any surface bank or wool trip', () => {
+    const order = rows();
+    const trolls = order.indexOf('qp-troll-chain');
+    expect(trolls).toBeGreaterThanOrEqual(0);
+    const next = order[trolls + 1]!;
+    const step = (PLAN_ROWS[next] as { steps: RowStep[] }).steps[0]!;
+    expect(sweepQuestName(step.text)).toBe('vampire');
+    expect(order.indexOf('qp-morytania-chain')).toBeLessThan(order.indexOf('sheep-shearer'));
+});
+
 test('family-crest picks the snape grass of Plague City and Legends prep at Falador, and its bench case plays the step', async () => {
     const { SNAPE_GRASS_STEP } = await import('./plan-stages');
     const order = rows();
