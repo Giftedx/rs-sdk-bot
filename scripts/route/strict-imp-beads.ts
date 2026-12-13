@@ -13,6 +13,9 @@ import { killSpawns, outsideWilderness } from '../../packages/core/src/gather';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { countById } from '../../packages/core/src/inventory-count';
+import type { Session } from '../../packages/core/src/inprocess';
+import { canFitGroundItem, canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { lootItemKey, selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 
 const BEADS = [1470, 1472, 1474, 1476];
 const IMP = 708;
@@ -36,6 +39,37 @@ const SEE = 20;
 // STRICT_IMP_ATTACK=<level>: the kills go on past the fourth bead until Attack reaches the level, so the Attack board
 // stamps its level-up here and not at a later fight.
 const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
+
+// The optimized row continues to the Wizards' Tower on the same session. Spend
+// the combat logout window walking north to the two boats (30 coins each).
+export function impExit(camp: { x: number; z: number }, target: number, coins: number) {
+    if (target !== 99 || camp.x !== 2625 || camp.z !== 3217) return;
+    return coins >= 60 ? { x: 2679, z: 3275, level: 0 } : { x: 2655, z: 3283, level: 0 };
+}
+
+export function nextBead(s: Session, needed: readonly number[], skipped: ReadonlyMap<string, number>) {
+    if (!needed.length) return;
+    const st = s.sdk.getState();
+    return selectCombatLootCandidate(st?.groundItems, /bead/i, skipped, s.tick(), false, {
+        includeGlobalLoot: false,
+        canLoot: item => needed.includes(item.id) && item.distance <= 12
+            && canFitGroundItem(st, item, false) && canSessionLootGroundItem(s, item),
+    });
+}
+
+// Let the normal session guard check the exact tile again on dispatch. A failed
+// pickup must not monopolize the loop while other imps or colours are in reach.
+export async function takeBead(s: Session, bead: NonNullable<ReturnType<typeof nextBead>>, skipped: Map<string, number>, deadline: number) {
+    const key = lootItemKey(bead);
+    const held = () => countById(s.sdk.getInventory(), bead.id) > 0;
+    if (held() || s.tick() >= deadline) return;
+    await s.direct({ type: 'pickupItem', itemId: bead.id, x: bead.x, z: bead.z, reason: 'SDK' });
+    const budget = Math.min(deadline - s.tick(), Math.ceil(bead.distance) + 3);
+    if (budget > 0) {
+        await waitUntil(s, st => held() || !st.groundItems?.some((g: typeof bead) => lootItemKey(g) === key), { timeoutTicks: budget });
+    }
+    if (!held()) skipped.set(key, s.tick() + 12);
+}
 
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
@@ -86,11 +120,7 @@ if (import.meta.main) {
         let kills = 0, fights = 0, walks = 0, stop = 0, justKilled = false;
         const skipNpc = new Map<number, number>();
         const skipGround = new Map<string, number>();
-        const groundKey = (i: { id: number; x: number; z: number }) => `${i.id}@${i.x},${i.z}`;
-        const lyingBead = () => {
-            const items = (st()?.groundItems ?? []).filter((i: any) => need().includes(i.id) && i.distance <= 12 && i.reachable !== false);
-            return (items.filter((i: any) => (skipGround.get(groundKey(i)) ?? 0) <= s.tick())[0] ?? items[0]);
-        };
+        const lyingBead = () => nextBead(s, need(), skipGround);
         const freeImp = () => (st()?.nearbyNpcs ?? [])
             .filter((n: any) => n.id === IMP && !n.inCombat && n.reachable !== false && n.distance <= SEE && (skipNpc.get(n.index) ?? 0) <= s.tick())
             .sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -107,13 +137,7 @@ if (import.meta.main) {
             const bead = lyingBead();
             if (bead) {
                 justKilled = false;
-                const was = need().length;
-                const pr: any = await s.bot.pickupItem(bead);
-                if (pr?.success === false && pr.reason === 'cant_reach') {
-                    skipGround.set(groundKey(bead), s.tick() + 12);
-                    continue;
-                }
-                if (need().length >= was) await waitUntil(s, () => need().length < was, { timeoutTicks: 8 });
+                await takeBead(s, bead, skipGround, t0 + cap);
                 continue;
             }
             const h = hp();
@@ -183,6 +207,11 @@ if (import.meta.main) {
         const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');
         // A cap that ends the kills short of STRICT_IMP_ATTACK fails the step, so the runner stops before the hand-in.
         const ok = have.every(n => n >= 1) && !attackLeft();
+        const exit = campAt && impExit(campAt, ATTACK_TARGET, held(995));
+        if (ok && exit && t0 + cap - s.tick() >= 100) {
+            const leg = await goTo(s, world, exit, accountOf(s), { legTimeoutTicks: 100 });
+            if (!leg.ok) console.log(`STRICT_IMP_EXIT ${leg.detail ?? leg.reason}`);
+        }
         await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}`);
     } catch (e) { await finish([s], false, `strict-imp-beads ${String(e)}`); }
 }
