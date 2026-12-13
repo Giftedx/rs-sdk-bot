@@ -463,17 +463,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at .* ticks=\d+/m.test(s),
     }) as BenchCase),
-    // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or a weapon step first
-    // (Zeke's mithril scimitar in Al Kharid, the Varrock sword shop's adamant sword). The weapon step's ticks plus the
-    // staged ticks against the sweep alone are the weapon's path cost.
-    ...([['none', ''], ['zeke', 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500'],
-      ['sword', 'scripts/aio-market.ts ITEMS=^Adamant.sword$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:swordshop 1500']] as const)
+    // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
+    // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
+    // ticks plus the staged ticks against the sweep alone are the weapon's path cost.
+    ...([['none', ''], ['zeke', 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500']] as const)
       .map(([weapon, step]) => ({
         key: `extra:dig-from-trap-end-${weapon}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
         scriptArgs: [...(step ? [step] : []), 'scripts/aio-quester.ts sweep dig'],
         presetConfig: { ...PRESETS.quest_dig!, position: { x: 3306, z: 3112, level: 0 }, inventory: [],
           bank: [...(PRESETS.quest_dig!.inventory ?? []), { id: 995, count: 25000 }] },
-        pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at .* ticks=\d+/.test(s),
+        pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at .* ticks=\d+/.test(s)
+          && (!step || /boughtTotal=1 bankedTotal=1 /.test(s)),
       }) as BenchCase),
     // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
     // level 1): it packs no blood runes and no prayer potion (melee at

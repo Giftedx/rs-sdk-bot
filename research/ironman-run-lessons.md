@@ -90,6 +90,9 @@ Each fix below has unit tests; the proof level names what else ran. None has run
 | Knight's Sword talks to the squire before a prep that buys or gathers; a sweep follows a found route plan when it is shorter than the bank-hub walk; Horror from the Deep counts a cast rune with every seller drained as empty; Haunted Mine stages 40 Fire Wave casts | `quest/resume.ts`, `sweep-plan.ts` `plannedWalkFirst`, `sweep.ts` | about -15,000 | bench `extra:sweep-squire-pie` |
 | Sir Vyvin's cupboard is searched from the stand tile 2 or more tiles from Vyvin | `core/src/stand-away.ts`, `scripts/generated/quest-squire.ts` | a failed quest | bench `extra:sweep-squire-pie` 3 of 3 (run 49091342027) |
 | qp-free-early takes the Fishing Contest garlic from Morgan's cupboard after Ernest the Chicken; Sheep Shearer banks only without room or with wool held, and a no-fight sweep does not bank for meals; the Shilo RESULT splits walk, bank and fish ticks | `plan-stages.ts` `GARLIC_STEP`, `quest/sweep-plan.ts` `NO_FIGHT_QUESTS`, `gather/fishing.ts` | about -1,300 net (garlic), about -2,100 (sheep) | bench `extra:garlic-from-draynor-manor` 95 ticks; `extra:sheep-sweep-no-food` 45 against 172 |
+| The thieve-knights row banks the 2 Digsite ropes from Aemad's shop; a row step can skip on an owned count (`skipIfOwnedMin`) | `plan-stages.ts` `DIG_ROPE_STEP`, `plan-row-live.ts` `stepDecision` | about 120 ticks before Digsite (estimate: about -2,000) | bench (run 49095359497, seeds 7/8/9): Digsite staged 372-375 ticks with no rope, 136-139 with 2 banked; the rope step 114-116 |
+| The tourist-trap row buys Zeke's mithril scimitar unless a weapon `fireMeleeWeapon` ranks as high is owned | `plan-stages.ts` `FIRE_MELEE_WEAPON_STEP` | about 130 ticks net (estimate: about -2,200) | bench (runs 49095359497, 49095658316): Grand Tree demon 506/357/346 to 326/269/230 ticks, MM demon 383/375/515 to 323/355/407; buy and Digsite approach +56 |
+| Doric's Quest, Imp Catcher, Romeo & Juliet and Plague City sweeps do not bank for optional meals | `quest/sweep-plan.ts` `NO_FIGHT_QUESTS` | not measured | unit |
 
 ## Checked, no gain
 
@@ -112,8 +115,8 @@ Each fix below has unit tests; the proof level names what else ran. None has run
 - The druid contention limit (`CONTESTED_REFUSALS_PER_100` = 8) applies to the narrower count; its effect on site switching is not measured.
 - The route service plans a pair again in 2-10 s after a prewarm, where a fresh local process takes 0.7 s.
 - After a failed Draynor to Ardougne ferry probe the bot walked east to Lumbridge (3222,3237); the cause is not found.
-- Dig Site ropes and the Monkey Madness bronze sword have no fix: the ropes need a coin withdraw in a non-sweep row, the sword a weapon-buy plan and a melee bench.
-- Only Sheep Shearer is in `NO_FIGHT_QUESTS`.
+- The Varrock sword shop's adamant sword took the MM demon in 271/247/290 ticks (`extra:ironman-mm-demon-adamant-sword`), but `shop-buy data:swordshop` bought none from the Tourist Trap end (run 49095658316, `stop=stock-wait`); the cause is not found.
+- Clock Tower, Gertrude's Cat, Goblin Diplomacy, Jungle Potion, Sea Slug and Elemental Workshop are not checked for `NO_FIGHT_QUESTS`.
 - The stage parser (`.practice/study/parse.py` of the `rs-sdk-bot-claude-goal` worktree) reads only `plan-*.log`. The manual and resume runs (`resume-claude*.out`, `manual-*.out`) are outside its table, so the per-stage table stops at stage 68.
 - smith-iron-furnace ran 1.39× its row with no per-leg log lines, so the cause is not found.
 - 1,475,250 Thieving XP in IronHaggis appears in no stage RESULT line.
