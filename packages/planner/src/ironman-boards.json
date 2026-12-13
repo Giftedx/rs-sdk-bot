@@ -1134,18 +1134,18 @@
       },
       "lump": true,
       "ticks": {
-        "floor": 3464,
-        "realistic": 3710
+        "floor": 3640,
+        "realistic": 3839
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 29-shilo-village run 48184926601 (2960/2849/2890t) plus Jungle Potion (615t staging and quest on seed 8 of run 49125270789, allowance 750t).",
+      "source": "ironman-plan-stages 28-shilo-village hosted lockstep run 49132215230 (3640/3824/3839 ticks, seeds 7/8/9), including bronze wire, Jungle Potion and Shilo Village.",
       "strict": {
-        "segment": "ironman-plan-stages 29-shilo-village",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 28-shilo-village",
+        "run": "49132215230",
         "ticks": [
-          2960,
-          2849,
-          2890
+          3640,
+          3824,
+          3839
         ]
       }
     },

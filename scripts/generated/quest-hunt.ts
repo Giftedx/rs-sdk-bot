@@ -10,6 +10,7 @@
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { wydinFlour } from '../../packages/workers/src/quest/sweep-plan';
 
 const REDBEARD = { x: 3053, z: 3250 };
 const WYDIN = { x: 3014, z: 3204 };
@@ -71,6 +72,16 @@ try {
         if (q.has(ITEM.rum)) await q.waitTicks(1); // p_delay(1) after inv_add(rum) in food_store.rs2:37
         if (strict && !q.has(ITEM.rum)) await q.fail('grocery crate');
         await q.step('out door', () => q.opLoc(q.locAt(WYDIN_DOOR.x, WYDIN_DOOR.z) ?? WYDIN_DOOR, 1), () => !inBack(), 8, 4);
+        const flour = wydinFlour(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.s.sdk.getInventory(), q.s.bankView?.());
+        if (flour && (await q.s.bot.openShop(/^wydin$/i)).success) {
+            try {
+                // One visit only. Murder Mystery checks actual stock again before leaving the bank.
+                await q.s.bot.buyFromShop(/^pot of flour$/i, flour);
+            } finally {
+                await q.s.bot.closeShop();
+            }
+            console.log(`HUNT_FLOUR requested=${flour} held=${q.cnt(1933)}`);
+        }
     };
 
     // opheld1 sets %hunt = 3 synchronously before @scroll_pirate_message (pirate_message.rs2:23-27).

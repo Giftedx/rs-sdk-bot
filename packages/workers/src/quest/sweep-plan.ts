@@ -1942,6 +1942,16 @@ export const PRESTAGE_REACH = 64;
 export const PRESTAGE_FAR = 2 * PRESTAGE_REACH;
 // Pack slots that a prestage leaves free beyond the current quest's own plan (prestageBankHubItems keeps 4).
 export const PRESTAGE_SPARE_SLOTS = 4;
+// The banana shipment frees ten slots at Wydin's. Only buy the shortfall
+// for the very next quest, keeping space for Redbeard's key and message.
+export function wydinFlour(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
+    if (next !== 'murder' || !bank || !countItems(pack, 431)) return 0;
+    const want = upcomingQuestNeeds(next, pack, bank).get(1933) ?? 0;
+    const short = want - countItems(pack, 1933) - countItems(bank, 1933);
+    return short > 0 && 28 - pack.length >= short + PRESTAGE_SPARE_SLOTS
+        && countItems(pack, COINS) >= 30 * short ? short : 0;
+}
+
 export type PrestageSeller = { npc: string; npcId: number; tile: Tile; stock?: number };
 
 /**

@@ -4,6 +4,20 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {
+    const { wydinFlour } = await import('../src/quest/sweep-plan');
+    const rum = { id: 431, count: 1 }, coins = { id: 995, count: 90 }, flour = { id: 1933, count: 1 };
+    const pack = [rum, coins];
+    expect(wydinFlour('murder', pack, [])).toBe(3);
+    expect(wydinFlour('murder', [...pack, flour], [flour])).toBe(1);
+    expect(wydinFlour('murder', pack, [{ ...flour, count: 3 }])).toBe(0);
+    expect(wydinFlour('murder', pack, null)).toBe(0);
+    expect(wydinFlour('murder', [coins], [])).toBe(0);
+    expect(wydinFlour('murder', [rum, { ...coins, count: 89 }], [])).toBe(0);
+    expect(wydinFlour('murder', [...pack, ...Array(20).fill({ id: 1963, count: 1 })], [])).toBe(0);
+    expect(wydinFlour('gobdip', pack, [])).toBe(0);
+});
+
 test('a missing Shilo rope uses Ned if shops cannot supply it, avoiding the Fishing Platform', async () => {
     const { questGatherPlan } = await sweep();
     const p = questGatherPlan('zombiequeen', [{ id: 954, count: 1 }], { x: 2655, z: 3283, level: 0 }, () => Infinity);
