@@ -723,10 +723,8 @@ export function yanilleTripFoodWithdraw<T extends { id: number; count: number }>
 // Prayer potion (1) to (4) and super restore (1) to (4). The trip takes the fewest doses, so the bank keeps whole potions.
 export const DRUID_PRAYER_POTIONS = [143, 141, 139, 2434, 3030, 3028, 3026, 3024] as const;
 /**
- * One prayer or super restore potion for the trip when prayer points are under half the Prayer level. The druid row
- * drains prayer and nothing in it restores points: across the six IronHaggis herb-druid runs the points fell 76, 71,
- * 66, 56, 0, and at 0 points the Edgeville runs idled 4,119 and 1,351 ticks hurt (hit, not hitting), against 7 of
- * 2,651 on the Prayer 99 bench (extra:herb-druids-edgeville, run 48937140341).
+ * One prayer or super restore potion for the trip when prayer points are under half the Prayer level. The druid
+ * guard drains prayer, and the trip bank step is the only place the row restores it.
  */
 export function druidTripPrayerWithdraw<T extends { id: number; count: number }>(
     points: number,
