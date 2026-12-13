@@ -433,6 +433,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...c.bank, { id: 995, count: 60 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && c.fight.test(s),
     }) as BenchCase),
+    // The Grand Tree black demon with a shop weapon banked in place of the bronze sword.
+    ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([weapon, id]) => ({
+      key: `extra:ironman-grandtree-melee-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], timeoutMs: 900_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 92, Strength: 83, Prayer: 47, Agility: 68, Hitpoints: 37 }, varps: { 111: 9 }, inventory: [],
+        equipment: [], bank: [{ id, count: 1 }, { id: 995, count: 60 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down at \d+ casts=0 melee=[1-9]/m.test(s),
+    }) as BenchCase),
     // The Monkey Madness jungle demon in melee (quest-mm.ts kiteDemon) at the strict state below the row's gates: The
     // Grand Tree's Attack 99, Agility 82 and Magic 61, Waterfall's Strength 83, Prayer 47, Hitpoints 37; the starter
     // bronze sword, the sigil and the Karamjan greegree, no runes, no prayer potions, no food. With no law rune the bot
@@ -456,6 +463,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at .* ticks=\d+/m.test(s),
     }) as BenchCase),
+    // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or a weapon step first
+    // (Zeke's mithril scimitar in Al Kharid, the Varrock sword shop's adamant sword). The weapon step's ticks plus the
+    // staged ticks against the sweep alone are the weapon's path cost.
+    ...([['none', ''], ['zeke', 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500'],
+      ['sword', 'scripts/aio-market.ts ITEMS=^Adamant.sword$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:swordshop 1500']] as const)
+      .map(([weapon, step]) => ({
+        key: `extra:dig-from-trap-end-${weapon}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
+        scriptArgs: [...(step ? [step] : []), 'scripts/aio-quester.ts sweep dig'],
+        presetConfig: { ...PRESETS.quest_dig!, position: { x: 3306, z: 3112, level: 0 }, inventory: [],
+          bank: [...(PRESETS.quest_dig!.inventory ?? []), { id: 995, count: 25000 }] },
+        pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at .* ticks=\d+/.test(s),
+      }) as BenchCase),
     // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
     // level 1): it packs no blood runes and no prayer potion (melee at
     // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.
