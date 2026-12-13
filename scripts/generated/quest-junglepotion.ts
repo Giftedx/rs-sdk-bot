@@ -5,10 +5,10 @@
 // (trufitus.rs2:361-397), which sets the next get stage; 11 after the Rogues purse; the last talk queues completion
 // (:421-423). The herbs cannot come from a helper: a herb picked before its stage leaves the stage unchanged.
 import { openQuest } from './quest-lib';
+import { leaveJogreCave } from './jogre-cave';
 
 const TRUFITUS = { x: 2809, z: 3086 };
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };            // pothole_cave_entrance, jump to 2830,9520
-const ROCKS_OUT = { id: 2585, x: 2830, z: 9522 };          // jp_caverocksout, jump to 2823,3120
 // [label, full loc id, a spot, unidentified id, clean id, Trufitus's "Greetings" line]
 const HERBS: Array<[string, number, { x: number; z: number }, number, number]> = [
     ['snake weed', 2575, { x: 2760, z: 3014 }, 1525, 1526],   // marshy jungle vine (maps/m43_47.jm2)
@@ -47,10 +47,7 @@ try {
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4);
         const unidSlot = q.slot(unid);
         if (unidSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: unidSlot, optionIndex: 1, reason: 'SDK' });
-        if (cave) {
-            await q.walk('to cave exit', [{ x: ROCKS_OUT.x + 1, z: ROCKS_OUT.z, tol: 1 }]);
-            await q.step('leave cave', () => q.opLoc(ROCKS_OUT, 1), () => z() < 9000, 10, 4);
-        }
+        if (cave) await leaveJogreCave(q);
         if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);
         q.milestone(2 * i + 2);
         // Trufitus: "Of course!" takes the clean herb and names the next one (trufitus.rs2:311-397).

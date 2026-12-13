@@ -18,7 +18,7 @@
 //  - Quest doors teleport (doors/scripts/open_and_close_doors.rs2:9-38): on the door tile you go to the far side, from
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest, readQuestJournalStage } from './quest-lib';
-import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { journalText } from '../../packages/core/src/quest-journal';
@@ -38,11 +38,7 @@ export function inIceQueenLair(pos: { worldX: number; worldZ: number } | undefin
     return !!pos && pos.worldZ > 6400 && pos.worldX >= 2810 && pos.worldX <= 2885 && pos.worldZ >= 9900 && pos.worldZ <= 9975;
 }
 
-export function isArdougneTeleportUnlocked(flags: ReadonlyArray<{ name: string; state: string }> | undefined): boolean {
-    const plague = flags?.find(f => f.name.toLowerCase() === 'plague city');
-    if (plague && (plague.state === 'not started' || plague.state === 'started')) return false;
-    return true;
-}
+export { isArdougneTeleportUnlocked };
 
 /** The first candidate NPC that no other nearby player targets, else the first candidate. */
 export function heroCastTarget<T extends { index: number }>(q: { st(): unknown }, candidates: readonly T[]): T | undefined {

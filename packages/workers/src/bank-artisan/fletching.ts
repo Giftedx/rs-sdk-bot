@@ -33,6 +33,11 @@ import { countById, countWhere } from '../../../core/src/inventory-count';
 export const WILLOW_LONGBOW_CUT_XP = 1037.5;
 export const WILLOW_LONGBOW_STRING_XP = 1037.5;
 
+// cut_logs.rs2 gives 5 tenths per shaft, 15 shafts per normal log at 25x XP.
+export function shaftLogsNeeded(xp: number, target: number, measuredXp = 0): number {
+    return Math.max(0, Math.ceil((target - xp) / (measuredXp > 0 ? measuredXp : 187.5)));
+}
+
 /** Willow logs still to cut and bank so cutting + stringing with banked bow strings reaches targetXp. */
 export function willowLogsForBankStrings(
     fxpNow: number,

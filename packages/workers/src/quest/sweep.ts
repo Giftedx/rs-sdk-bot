@@ -130,6 +130,8 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
+    scorpionShopBeforeBank,
+    merlinBaker,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
     stageQuestTeleRunes,
@@ -314,7 +316,10 @@ export function hauntedMineCastRunes(presetBlood: number, magic: number, owned: 
     const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price;
     const rune = magic >= 75 && can(565) ? 565 : magic >= 59 && can(560) ? 560 : magic >= 35 ? 562 : 558;
     const spec = HAUNTED_CASTS[rune]!;
-    const count = rune === 565 ? Math.max(spec.casts, presetBlood) : spec.casts;
+    // A reset at zero HP takes another round. Fill the same two rune
+    // stacks from spare stock without adding a shop trip.
+    const spare = Math.min(2 * spec.casts, owned(rune), Math.floor(owned(556) / spec.air));
+    const count = Math.max(spec.casts, rune === 565 ? presetBlood : 0, spare);
     return { rune, count, air: count * spec.air };
 }
 
@@ -1077,6 +1082,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // or a shop supplies gets nothing from the bank. Any work at the bank, a failure, or no view at all plans
             // again from the open bank (sweepBankView).
             let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
+            let bankApproach: Tile | undefined;
             const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
             const dropView = (why: string) => {
                 console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: false, why, at: here() })}`);
@@ -1097,7 +1103,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = nearestBanks(here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    const bank = nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    bankApproach = undefined;
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
                     console.log(`QUEST_SWEEP_BANK ${JSON.stringify({ from: here(), to: bank })}`);
@@ -1276,7 +1283,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             for (const i of questTravelItems(quest, here(), preset.position)) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
             const ownedAll = [...pack(), ...rows(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
             base = withOwnedPickaxe(base, ownedAll, baseLevel('Mining'));
-            base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'));
+            base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
@@ -1636,6 +1643,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) {
                 const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
                 if (work) {
+                    if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
+                        // Keep the bank on the Brimhaven exit route. From Jiminua the nearest
+                        // straight-line bank is Yanille, south of the boat and the next quest.
+                        bankApproach = here();
+                        const why = await buyFromShops(s, world, shop.buys, true, undefined, need, preset.position as Tile);
+                        console.log(`QUEST_SWEEP_BEFORE_BANK ${JSON.stringify({ quest, at: here(), why, held: countItems(pack(), 175) })}`);
+                        // The open bank pass replans from the observed pack, including a missed purchase.
+                    }
                     dropView(work);
                     continue bankPass;
                 }
@@ -1734,6 +1749,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
             }
             const buyOrder = buysAtStart(shop.buys, prepEnd, toolIds, gather.gathers.length);
+            if (quest === 'merlin' && !shop.buys.length && !knownEmpty(2309)) {
+                const loaf = merlinBaker(quest, here(), gather.gathers, shops([{ id: 2309, count: 1 }]).buys[0], countItems(pack(), COINS));
+                if (loaf) {
+                    const before = countItems(pack(), loaf.id);
+                    await buyFromShops(s, world, [loaf], false, undefined, need, prepEnd);
+                    if (countItems(pack(), loaf.id) > before) gather.gathers = gather.gathers.filter(g => g.id !== loaf.id);
+                }
+            }
             if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
             if (buyOrder.early.length) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);

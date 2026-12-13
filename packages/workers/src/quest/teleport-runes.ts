@@ -22,6 +22,12 @@ const load = () => {
 };
 const debugname = (id: number) => itemsById().get(id)?.debugname;
 
+// An unreadable journal leaves the spell's existing server refusal fallback in charge.
+export function isArdougneTeleportUnlocked(flags: ReadonlyArray<{ name: string; state: string }> | null | undefined): boolean {
+    const plague = flags?.find(f => f.name.toLowerCase() === 'plague city');
+    return plague?.state !== 'not started' && plague?.state !== 'started';
+}
+
 function findTeleport(comp: string, teleports?: readonly Tele[]): Tele | undefined {
     const trigger = `[if_button,${comp}]`;
     if (!teleports) {

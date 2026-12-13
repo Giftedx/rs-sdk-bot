@@ -9,6 +9,7 @@
 // professor within 7 tiles, ends the quest (:152-162,187-266). The observatory has no way in on foot: its ladder comes
 // up from the cavern (loc_2189, :20-22).
 import { openQuest, type PlanToken } from './quest-lib';
+import { awaitConstellation } from '../../packages/workers/src/quest/helpers';
 
 const PROF = { x: 2438, z: 3186 };
 const LADDER_RECEPTION = { id: 2187, x: 2444, z: 3191 };   // -> 0_37_147_52_51 = 2420,9459
@@ -100,14 +101,29 @@ try {
         { x: 2411, z: 9429, tol: 3 }, { x: UP_OBSERVATORY.x + 1, z: UP_OBSERVATORY.z - 1, tol: 3 },
     ]);
     await q.step('observatory ladder', () => q.opLoc(loc(UP_OBSERVATORY), 1), () => z() < 9000, 10, 4);
-    await q.step('telescope', () => q.opLoc(loc(TELESCOPE), 1), () => q.dialogOpen() || questDone || q.msgCount(/look through the telescope/i) > 0, 10, 4);
-    if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen() || q.msgCount(/look through the telescope/i) > 0 || questDone, 6, true, ['R']);
-    if (!questDone && q.msgCount(/look through the telescope/i) === 0) await q.waitUntil(() => q.msgCount(/look through the telescope/i) > 0 || questDone, 6);
-    if (!questDone && q.st()?.interface?.isOpen) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-    if (!questDone) {
-        await q.waitUntil(() => q.dialogOpen() || questDone, 6);
-        await q.converse([/i can see a constellation/i], () => questDone, 40, true, [2461, 'R', 'R', 'R', 'R']);
-    }
+    const views = () => q.msgCount(/look through the telescope/i);
+    const crafting = q.xp('Crafting');
+    // constellation_reward grants Crafting XP alongside the quest points before the final chat and completion queue.
+    const rewarded = () => questDone || q.xp('Crafting') > crafting;
+    const ready = () => q.dialogOpen();
+    const found = await awaitConstellation({
+        views, ready, rewarded,
+        look: async before => {
+            const viewed = () => rewarded() || views() > before;
+            await q.step('telescope', () => q.opLoc(loc(TELESCOPE), 1), () => q.dialogOpen() || viewed(), 10, 4);
+            if (q.dialogOpen() && !viewed()) await q.converse([], () => !q.dialogOpen() || viewed(), 6, true, ['R']);
+            if (!viewed()) await q.waitUntil(viewed, 6);
+        },
+        waitForChoice: async () => {
+            if (q.st()?.interface?.isOpen) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+            await q.waitUntil(() => ready() || rewarded(), 6);
+        },
+        answer: async () => {
+            await q.converse([/i can see a constellation/i], () => questDone, 16, false);
+        },
+    });
+    if (!found) await q.fail('telescope: no constellation reward');
+    if (!questDone) await q.converse([], () => questDone, 24, false);
     await q.waitUntil(() => questDone, 10);
     q.milestone(100);
     off();

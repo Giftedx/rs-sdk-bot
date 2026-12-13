@@ -805,6 +805,7 @@ export function planMorytaniaPrep(
     magicLevel: number,
     smithingLevel = 39,
     done?: ReadonlySet<string>,
+    canSupplySharks = false,
 ): MorytaniaPrepPlan {
     const natureDone = done?.has('nature spirit') ?? false;
     const morttonDone = done?.has('shades of mortton') ?? false;
@@ -856,7 +857,11 @@ export function planMorytaniaPrep(
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
     const needTarromin = !morttonDone && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
-    const needFallbackSharks = (((!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS && highMeals < TARGET_SHARKS))
+    // A faded Treus can force several rounds without a bank. Nineteen
+    // salmon fit the boss pack even if hundreds more are in the bank.
+    const bossFood = !hauntedDone && canSupplySharks;
+    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS;
+    const needFallbackSharks = ((bossFood || ordinaryShort) && highMeals < TARGET_SHARKS)
         || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
 
     return {
@@ -886,6 +891,7 @@ export async function morytaniaPrep(s: Session) {
         s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
         done,
+        (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
     );
     const {
         haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,

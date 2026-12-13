@@ -7,6 +7,10 @@ import { baseId } from './obj-pack';
 export type CountRow = { readonly id?: number; readonly count?: number; readonly baseId?: number };
 export type CountedRow = { readonly count?: number };
 
+// equip.rs2 converts the members' worn Boots of lightness back to their
+// inventory variant on removal. Compare pack, worn and bank totals by that id.
+export const carriedItemId = (id: number): number => id === 89 ? 88 : id;
+
 export type CountOptions = {
     /** The count of a row with no `count` field: 1 (one item in its slot, the default) or 0. */
     readonly missing?: 0 | 1;

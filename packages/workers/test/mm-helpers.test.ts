@@ -12,9 +12,26 @@ import {
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
+    tutabTravelBudget,
+    tutabTravelOrder,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('only spare cash above the meal and Dragon Slayer budgets funds travel', () => {
+        expect(tutabTravelBudget(2000, 19000)).toBe(2000);
+        expect(tutabTravelBudget(2000, 18999)).toBe(0);
+        expect(tutabTravelBudget(2000, 0)).toBe(0);
+    });
+
+    test('buy the missing teleport runes only with room for the sigil and quest rewards', () => {
+        const held = (id: number) => id === 556 ? 19 : 0;
+        expect(tutabTravelOrder(10, held)).toEqual([
+            { id: 563, count: 20 }, { id: 556, count: 81 }, { id: 554, count: 10 },
+            { id: 555, count: 10 }, { id: 557, count: 10 },
+        ]);
+        expect(tutabTravelOrder(9, held)).toEqual([]);
+        expect(tutabTravelOrder(15, () => 100)).toEqual([]);
+    });
     test('bridgeStagingWaypoints stages at walkable (2791,2747) >=11 tiles west of Dugopul', () => {
         const dug = { x: 2802, z: 2746 };
         const fromWh = bridgeStagingWaypoints({ x: 2764, z: 2763 });

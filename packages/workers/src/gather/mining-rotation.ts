@@ -280,6 +280,7 @@ export interface RotationOptions {
     idleTicks: number;
     knife: boolean;
     drop: boolean;
+    keepLastLoad?: boolean;
     keep?: readonly number[];
     make1: number;
     logId?: number;
@@ -497,7 +498,8 @@ export async function runRotationMining(
             knifeCuts++;
         };
         const drops = (most: number) => {
-            if (!o.drop) return;
+            // Recheck space on every roll. A gem can take the spare slot before the last ore.
+            if (!o.drop || (o.keepLastLoad && o.maximum - made < 28 - s.inventory.length)) return;
             for (const i of s.inventory
                 .filter(i => !keep.has(i.id) && (p.products.includes(i.id) || gems.includes(i.id)))
                 .filter(i => {

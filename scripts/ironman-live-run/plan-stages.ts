@@ -64,6 +64,8 @@ export type RowSpec =
         needsAlt?: boolean;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number];
+        /** Inspect the supplies of an earlier stage when the status has no bank. */
+        stockBank?: readonly [number, number];
         /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
         prayerBank?: readonly [number, number];
         items?: string[];
@@ -80,7 +82,10 @@ export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 D
 // Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
 // tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
-const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, THIEVING_SKILL = 17;
+const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, MINING_SKILL = 14, THIEVING_SKILL = 17;
+const IRON_ORE = 440;
+export const IRON_ARROW_GOAL = 1578;
+const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Horror and thirteen for the splash kit.
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
@@ -101,6 +106,10 @@ const FIRE_STAVES = [1387, 1393, 1401];
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
 export const CURSE_KIT_THREAD = 2;
+const threadOrder = (count: number): RowStep => ({
+    text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600`,
+    skipIfOwnedIds: [1734], skipIfOwnedMin: count,
+});
 /**
  * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
  * STAGE_STATE) to 99 with the 119 bars kept: planSmithFurnaceLoop gives 794 bars, one nature rune each.
@@ -163,6 +172,7 @@ export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAW
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
 // copy skips on the owned log.
 export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
+const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`, skipIfOwnedIds: [SNAPE_GRASS],
 };
@@ -180,11 +190,11 @@ export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spa
 // sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
 // (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
-// coins, banks the 2 ropes (extra:dig-ropes-from-knights, 114 to 116 ticks).
-export const ROPE = 954, DIG_ROPES = 2;
+// coins, banks both ropes and one for the Shilo Village fissure.
+export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1;
 export const DIG_ROPE_STEP: RowStep = {
-    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${DIG_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${DIG_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
-    skipIfOwnedIds: [ROPE], skipIfOwnedMin: DIG_ROPES,
+    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
+    skipIfOwnedIds: [ROPE], skipIfOwnedMin: QUEST_ROPES,
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
@@ -231,8 +241,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fight-arena': { steps: [strictSweep('arena', 'Fight Arena')], evidence: 'route ironman-board-order 04-fight-arena' },
     'knight-coins': {
-        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' }],
-        evidence: 'route ironman-plan-stages knight-coins: the knight worker stops after 1,500 picked coins (TARGET_COINS) with safe HP-floor retry',
+        // Keep the village quest separate. On the way to the knights finish Attack at the east Ardougne imp cluster,
+        // then bank the four beads during the same coin trip.
+        steps: [
+            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99' },
+            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' },
+        ],
+        items: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
+        evidence: 'extra:imp-catcher-ardougne-east and route ironman-plan-stages knight-coins (TARGET_COINS with safe HP-floor retry)',
         checkSaves: (before, after) => {
             const prev = savedCoins(before), coins = savedCoins(after);
             if (coins < KNIGHT_MIN_COINS || coins <= prev) {
@@ -253,10 +269,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
-        // The loop of the 4 spawns nearest the seven-imp cluster east of Ardougne: 23 ticks a kill against 74 at the
-        // Falador camp (hosted runs 47662817994, 47663269250). The camp south of Fight Arena is the reject: walls and doors
-        // split it, and the Big Wolf danger check refuses its walk east (route run 47510138257).
-        steps: [{ text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99', quest: 'Imp Catcher' }, noTollSweep('imp', 'Imp Catcher')],
+        // The rope trip banks the beads. The sweep takes all four colours on the way out of Ardougne.
+        steps: [noTollSweep('imp', 'Imp Catcher')],
         evidence: 'extra:imp-catcher-ardougne-east',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
@@ -287,13 +301,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [strictSweep('desertrescue', 'The Tourist Trap', ['TOURIST_TRAP_PICKS=agility,smithing']), FIRE_MELEE_WEAPON_STEP],
         evidence: 'route ironman-board-order 16-tourist-trap; extra:dig-from-trap-end-zeke',
     },
-    'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
+    // The Ardougne bank pass has room for the wool and gold bar. The next quest starts at this same tree.
+    'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree', ['QUEST_CHAIN_NEXT=mm'])], evidence: 'route ironman-board-order 17-grand-tree' },
     // Monkey Madness takes one ball of wool. fletch-10-unlock spins it beside the Lumbridge pen and wheel, and the MM
     // stage withdraws it from the bank (quest-mm.ts stageKit). The step here runs only when no row before made one.
     'monkey-madness': {
         steps: [
             { ...MM_WOOL_STEP, quest: 'Monkey Madness' },
-            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')}`, quest: 'Monkey Madness' },
+            { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')} MM_TRAVEL_RUNES=1`, quest: 'Monkey Madness' },
         ],
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
     },
@@ -302,7 +317,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The ship's 12 steel nails and the Elvarg fight's meals have no strict source: the account smiths and steals them.
     'dragon-slayer': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
+            { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
             { text: 'scripts/route/stall-cakes.ts 9', quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
@@ -352,6 +367,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('rj', 'Romeo & Juliet'),
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
             sweep('demon', 'Demon Slayer'),
+            // Ernest's bank is next to the shop. One thread repairs the Workshop bellows.
+            threadOrder(CURSE_KIT_THREAD + 1),
             sweep('haunted', 'Ernest the Chicken'),
             GARLIC_STEP,
             { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Prince Ali Rescue', needsFreeSlots: 4, needsPackClearOf: SHEEP_WOOL_IDS },
@@ -377,36 +394,45 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-early-xp': {
         steps: [
-            sweep('gobdip', 'Goblin Diplomacy'), sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
+            sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
             sweep('sheepherder', 'Sheep Herder'), sweep('fluffs', "Gertrude's Cat"), sweep('hunt', "Pirate's Treasure"),
-            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('blackknight', "Black Knight's Fortress"),
+            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'),
+            sweep('gobdip', 'Goblin Diplomacy'), sweep('blackknight', "Black Knight's Fortress"),
         ],
         evidence: 'quest benches of hosted run 47447197255 (the 9 quests of the row)',
     },
     'sea-slug': { steps: [sweep('seaslug', 'Sea Slug Quest')], evidence: 'haggis-boards.json rival-seaslug' },
     'qp-mid-skilling': {
         steps: [
+            // Entrana banks worn gear. Keep the current kit for the wolves in Feldip first.
             sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
-            sweep('scorpion', 'Scorpion Catcher'), sweep('zanaris', 'Lost City'),
+            sweep('scorpion', 'Scorpion Catcher'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
-            sweep('junglepotion', 'Jungle Potion'),
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
+            // Leave the Karamja crossing with the quest worker. Glass can bank near the Lumbridge swamp exit.
+            sweep('zanaris', 'Lost City'),
         ],
-        evidence: 'research/quest-points-board.md (the 7 quests of the row)',
+        evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
     'shilo-village': {
         steps: [
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
+            sweep('junglepotion', 'Jungle Potion'),
             sweep('zombiequeen', 'Shilo Village'),
         ],
         evidence: 'haggis-boards.json quests-long Shilo Village',
     },
     'fish-3t-shilo': {
-        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99', trains: { skill: 'Fishing', level: 99 } }],
+        // A resumed trip at Fishing 99 must still check the Cooking supply at the bank.
+        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1' }],
         evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
     },
     'cook-catherby': {
-        steps: [{ text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } }],
+        steps: [
+            { text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } },
+            // Arhein is beside the range. The glass worker can go straight from Draynor bank to the monks.
+            { text: 'scripts/aio-market.ts ITEMS=^Bucket$ STOCK_TARGET=10 STOP_AT_TARGET=1 MAX_ITEMS=10 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:arheinstore 600', skipIfOwnedIds: [1925, 1783], skipIfOwnedMin: 10 },
+        ],
         evidence: 'cooking:food Catherby range on banked Shilo fish (TARGET_LEVEL=99)',
     },
     'dig-site': {
@@ -425,12 +451,17 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
     'smith-iron-furnace': {
-        steps: [{ text: 'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000', trains: { skill: 'Smithing', level: 99 } }],
-        evidence: 'extra:smith-iron-furnace-99 (Ardougne zoo iron, Al Kharid furnace, Varrock anvil, keeping 119 iron bars)',
+        stockBank: [2655, 3283],
+        // Even at 99 the worker checks the tips and the remaining bar reserve on resume.
+        steps: [{ text: `scripts/route/smith-iron-furnace.ts 99 ${IRON_KIT_BARS} iron CAP=40000 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}` }],
+        evidence: 'extra:smith-iron-furnace-99 and arrows-own (Varrock arrowtips before platebodies)',
         checkSaves: (_before, after) => {
             const level = after.skills[SMITHING_SKILL]?.level ?? 0;
             const bars = bankedCount(after, IRON_BAR);
-            if (level < 99 || bars < 119) throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} iron bars banked`);
+            const tips = savedCount(after, IRON_TIPS) + savedCount(after, IRON_ARROW);
+            if (level < 99 || bars < IRON_KIT_BARS || tips < IRON_ARROW_GOAL) {
+                throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} bars banked and ${tips} tips or arrows`);
+            }
         },
     },
     // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
@@ -454,7 +485,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-frem-ikov-misc': {
         fundingBank: [3092, 3243],
         steps: [
-            { text: 'scripts/route/steel-nails.ts 8 QUEST=horror', quest: 'Horror from the Deep' },
+            { text: 'scripts/route/steel-nails.ts 8 -- QUEST=horror', quest: 'Horror from the Deep' },
             sweep('horror', 'Horror from the Deep'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts sharks', quest: 'The Fremennik Trials' },
             sweep('viking', 'The Fremennik Trials'),
@@ -490,23 +521,25 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fletch-willow': {
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
-            { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":1}', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_STRING_RESERVE=2 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":2}', trains: { skill: 'Fletching', level: 99 } },
         ],
         evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
     },
     'arrows-own': {
-        steps: [{ text: 'scripts/route/arrows-own.ts 1578 CAP=20000' }],
+        steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000` }],
         evidence: 'extra:arrows-own (Draynor normal-log shafts, Lumbridge feathers, own iron bars into 1,578 iron arrows)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
-            if (arrows < 1578) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= 1578`);
+            if (arrows < IRON_ARROW_GOAL) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_GOAL}`);
         },
     },
     'ranged-dragons': {
+        // Ikov ends north of Varrock. Check the stored log on the southbound leg.
+        stockBank: [3185, 3436],
         steps: [
             MAGIC_LOG_STEP,
-            { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] },
+            CUT_MAGIC_BOW_STEP,
             { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
         ],
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, and extra:ranged-blue-dragons-99',
@@ -573,6 +606,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             // Toban takes 1 dragon bone. A blue dragon gives one when the bank holds none.
             { text: WATCHTOWER_ARROW_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
+            // Ikov can finish Ranged before the camp. Reuse the arrow stock
+            // check's bank view and prepare only the missing bow inputs for Toban.
+            ...[MAGIC_LOG_STEP, CUT_MAGIC_BOW_STEP].map(({ text, skipIfOwnedIds }) => ({
+                text, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES, ...(skipIfOwnedIds ?? [])],
+            })),
             { text: WATCHTOWER_DRAGON_BONE_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
             { text: 'scripts/aio-quester.ts watchtower-prep CAP=4000', quest: 'Watch Tower' },
             { text: 'scripts/aio-quester.ts itwatchtower', quest: 'Watch Tower' },
@@ -614,7 +652,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: [3185, 3436],
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' },
-            { text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${CURSE_KIT_THREAD} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_KIT_THREAD} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600` },
+            threadOrder(CURSE_KIT_THREAD),
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
@@ -675,8 +713,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
     },
     'mine-zoo-iron': {
-        steps: [{ text: 'scripts/route/zoo-iron.ts 99', trains: { skill: 'Mining', level: 99 } }],
-        evidence: 'extra:mining-zoo-knife-99 (rune) and extra:mining-zoo-knife-bronze (hosted run 47657537329): the knife reset makes the bronze starter as fast',
+        steps: [{ text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=last', trains: { skill: 'Mining', level: 99 } }],
+        evidence: 'extra:mining-zoo-knife-bronze with the last load kept for Smithing',
+        checkSaves: (before, after) => {
+            const gained = (after.skills[MINING_SKILL]?.xp ?? 0) - (before.skills[MINING_SKILL]?.xp ?? 0);
+            const banked = bankedCount(after, IRON_ORE) - bankedCount(before, IRON_ORE);
+            if (gained > 0 && banked <= 0) throw Error('mine-zoo-iron gained Mining XP without banking iron for Smithing');
+        },
     },
     'fire-talisman': {
         steps: [{ text: 'scripts/aio-fighter.ts dark_wizard BANK_PACK=1 MAX_KILLS=600 CAP=20000 "UNTIL_ITEM=fire talisman"' }],
@@ -717,18 +760,19 @@ export const LEGENDS_PICK_XP = 191_250;
  */
 export const GIANT_PRAYER_XP_PER_TICK = 4.3;
 
-/**
- * The Prayer XP short of 99, after three Legends Prayer picks and the owned bones, above which the fourth pick is
- * Prayer. Prayer XP short at the giants costs (XP / GIANT_PRAYER_XP_PER_TICK) ticks at the open boards of pray-finish;
- * the pick's Herblore XP costs (LEGENDS_PICK_XP / herb-druids rate) ticks at the open boards of herb-druids (the
- * planner schedule of planOrder()).
- */
-export function legendsPrayerPickMinShortXp(): number {
+// Take Herblore only if it saves board ticks in both environments. The live
+// Edgeville rate is from research/ironman-run-lessons.md. For practice pair
+// the slowest giants (48753437453) with the fastest druids (49125270789,
+// seed 9, 359430 XP in 16035 ticks). The live burial steps cost about
+// 109 ticks for 53 bones. Charge two per bone plus a bank allowance.
+export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0): number {
     const order = planSchedule().order;
     const open = (id: string) => order.find(s => s.id === id)?.downstreamBoards ?? 0;
-    const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')?.train?.xpPerTick.realistic ?? 0;
-    if (open('pray-finish') <= 0 || open('herb-druids') <= 0 || herbRate <= 0) throw new Error('the plan has no pray-finish or herb-druids row');
-    return (LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish'));
+    const prayerBoards = open('pray-finish'), herbBoards = open('herb-druids');
+    if (!prayerBoards || !herbBoards) throw new Error('the plan has no pray-finish or herb-druids row');
+    const buryTicks = bones > 0 ? 10 + 2 * bones : 0;
+    const limit = (giants: number, druids: number) => (herbXp * herbBoards / (druids * prayerBoards) - buryTicks) * giants;
+    return Math.min(limit(GIANT_PRAYER_XP_PER_TICK, 10.5), limit(9.2, 359430 / 16035));
 }
 
 const RUN = 'scripts/ironman-live-run';

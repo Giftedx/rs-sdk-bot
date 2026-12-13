@@ -70,7 +70,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { xpForLevel } from '../../packages/planner/src/curve';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
+import { shaftLogsNeeded, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { reserveUserEvents } from '../../packages/workers/src/bank-artisan/burst';
 import {
     decomposeInstantBankAmounts,
@@ -116,7 +116,8 @@ const DROP_LOGS = /^(oak|willow|maple|yew|magic) logs$/i;
 type Pt = { x: number; z: number };
 type Site = { anchor: Pt; more?: Pt[]; box: { x0: number; x1: number; z0: number; z1: number }; bank?: Pt; avoid: (Pt & { r: number })[]; minCombat: number };
 const SITES: Record<string, Site> = {
-    lumbridge: { anchor: { x: 3226, z: 3237 }, box: { x0: 3214, x1: 3239, z0: 3226, z1: 3250 }, avoid: [], minCombat: 0 },
+    // Include the two trees at 3212,3232 and 3213,3238 on the way to the sheep pen (m50_50).
+    lumbridge: { anchor: { x: 3226, z: 3237 }, box: { x0: 3212, x1: 3239, z0: 3226, z1: 3250 }, avoid: [], minCombat: 0 },
     draynor: { anchor: { x: 3088, z: 3238 }, more: [{ x: 3072, z: 3254 }, { x: 3080, z: 3266 }], box: { x0: 3060, x1: 3110, z0: 3224, z1: 3274 }, bank: { x: 3092, z: 3243 }, avoid: [{ x: 3109, z: 3237, r: 12 }], minCombat: 15 },
 };
 const siteName = process.env.WC_SITE ?? 'lumbridge';
@@ -1000,15 +1001,11 @@ try {
     // A full pack: Make X on the kept logs (the server cuts one each 2 ticks), then drop the bows or tip the shafts.
     // PRODUCTION_FAST_MENU=0 keeps the menu waits.
     let fastMenu = process.env.PRODUCTION_FAST_MENU !== '0';
-    // Shafts stop at FLETCH_TARGET as soon as the logs held reach it, not at a full pack: Fletching 10 is about 6 logs, and
-    // a full-pack wait chopped 25 logs to Woodcutting 39 at TARGET=1 (hosted run 47492403410, 1,190-1,268 ticks). The
-    // XP a log is measured at each fletch; before the first, 125 (a low guess: 2,437 XP came from 13 logs) fletches a
-    // few logs more than needed.
-    const SHAFT_XP_GUESS = 125;
+    // Keep a log for the knife reset and cut as soon as the other logs cover the remaining XP.
     let shaftXpPerLog = 0;
     const normalHeld = () => ((s.sdk.getInventory() ?? []) as any[]).filter(i => NORMAL_LOGS.test(i.name)).length;
     const shaftLogsEnough = () => FLETCH === 'shafts' && fletchLeft() && lvl() >= TARGET && !prayerLeft() && !bankLogsLeft()
-        && (normalHeld() - KEEP_LOGS) * (shaftXpPerLog || SHAFT_XP_GUESS) >= xpForLevel(FLETCH_TARGET) - fxp();
+        && normalHeld() - KEEP_LOGS >= shaftLogsNeeded(fxp(), xpForLevel(FLETCH_TARGET), shaftXpPerLog);
     const willowLogsEnough = () => FLETCH === 'longbow' && FLETCH_USE_BANK_STRINGS && fletchLeft() && lvl() >= TARGET && !prayerLeft() && !bankLogsLeft()
         && betterHeld() > 0 && betterHeld() >= willowLogsNeeded();
     const fletchPack = async () => {

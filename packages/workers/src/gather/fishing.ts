@@ -4262,6 +4262,15 @@ export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amou
     return Math.max(1, amount);
 }
 
+// The early Shilo route starts Cooking before Gertrude and Chompy pay their XP.
+// Allow 40 failed trout cooks at the Catherby range. Count actual banked species
+// at each deposit, including stock on a resumed trip (cooking_generic.dbrow, 25x).
+export function shiloCookingShort(cookingXp: number, trout: number, salmon: number): number {
+    if (cookingXp >= xpForLevel(99)) return 0;
+    const remaining = xpForLevel(99) - cookingXp + 40 * 1750 - trout * 1750 - salmon * 2250;
+    return Math.max(0, Math.ceil(remaining / 1750));
+}
+
 /** Close an open bank via fast direct closeModal with BotActions.closeInterface/closeBank fallback. */
 async function closeSessionBank(s: Session, fastDirect: boolean, over: () => boolean): Promise<void> {
     if (!s.sdk.getState()?.bank?.isOpen) return;
@@ -4359,7 +4368,10 @@ export async function runShiloFlyFishing(
 
     await waitUntil(s, () => over() || (!!pos() && fishingLevel() > 0), { timeoutTicks: 20 });
     const startLevel = fishingLevel();
-    if (untilLevel !== undefined && startLevel >= untilLevel) {
+    const forCooking = method === 'fly' && untilLevel === 99 && resolveSetting(cfg, 'FISH_COOK_99') === '1';
+    let cookingShort = 0;
+    const reached = () => untilLevel !== undefined && fishingLevel() >= untilLevel && !cookingShort;
+    if (untilLevel !== undefined && startLevel >= untilLevel && !forCooking) {
         const msg = `refused: already at target Fishing ${startLevel}/${untilLevel}`;
         return { ok: true, kind: 'completed', detail: msg, delta: { elapsedTicks: used() }, recoverable: false, resultLine: msg };
     }
@@ -4509,6 +4521,7 @@ export async function runShiloFlyFishing(
         const beforeByProduct = new Map(profile.products.map(id => [id, held(id)]));
         try {
             await depositFiltered(retainIds, preserveKnifeReset);
+            if (forCooking) cookingShort = shiloCookingShort(s.sdk.getSkillXp('Cooking') ?? 0, bankCount(335), bankCount(331));
         } finally {
             for (const id of profile.products) {
                 const delta = Math.max(0, (beforeByProduct.get(id) ?? 0) - held(id));
@@ -4521,8 +4534,9 @@ export async function runShiloFlyFishing(
     };
 
     const ensureShiloKit = async () => {
-        const neededFeathers = shiloNeededFeathers(fishingXp(), untilLevel, target);
+        let neededFeathers = shiloNeededFeathers(fishingXp(), untilLevel, target);
         const readyInPack =
+            !(forCooking && startLevel >= 99) &&
             inShilo() &&
             held(profile.tool) >= 1 &&
             held(profile.bait) >= Math.min(1, neededFeathers) &&
@@ -4546,6 +4560,11 @@ export async function runShiloFlyFishing(
 
         const prepKeep = new Set<number>([...keepFishingSet, COINS_ID, ...SHILO_AXE_IDS]);
         await creditBankedDeposit(prepKeep);
+        if (forCooking && reached()) {
+            await closeBank();
+            return;
+        }
+        neededFeathers = Math.max(neededFeathers, cookingShort);
 
         const withdrawPlan: { id: number; amount: number }[] = [];
         if (held(profile.tool) < 1 && bankCount(profile.tool) >= 1) withdrawPlan.push({ id: profile.tool, amount: 1 });
@@ -4729,11 +4748,11 @@ export async function runShiloFlyFishing(
 
     try {
         await ensureShiloKit();
-        if (preserveKnifeReset && !hasKnifeAndLogs(inv())) {
+        if (!reached() && preserveKnifeReset && !hasKnifeAndLogs(inv())) {
             throw Error(`shilo ${method}: knife and normal log required for 3-tick reset`);
         }
-        if (held(profile.tool) < 1) throw Error(`next acquisition: tool ${profile.tool} required`);
-        if (held(profile.bait) < 1) throw Error(`next acquisition: bait ${profile.bait} required`);
+        if (!reached() && held(profile.tool) < 1) throw Error(`next acquisition: tool ${profile.tool} required`);
+        if (!reached() && held(profile.bait) < 1) throw Error(`next acquisition: bait ${profile.bait} required`);
 
         const baseDriver = createFishingDriver(s, over);
         const shiloDriver: FishDriver = {
@@ -4764,13 +4783,13 @@ export async function runShiloFlyFishing(
             },
         };
 
-        while (!over() && banked < target && !(untilLevel !== undefined && fishingLevel() >= untilLevel)) {
+        while (!over() && banked < target && !reached()) {
             if (freeSpace() < 1) {
                 await travel(SHILO_FISH_BANK, 'shilo bank');
                 await openShiloBank(SHILO_FISH_BANK);
                 await creditBankedDeposit();
                 trips++;
-                if (banked >= target || (untilLevel !== undefined && fishingLevel() >= untilLevel) || over()) {
+                if (banked >= target || reached() || over()) {
                     await closeBank();
                     break;
                 }
@@ -4782,7 +4801,7 @@ export async function runShiloFlyFishing(
                     await creditBankedDeposit();
                     trips++;
                 }
-                if (untilLevel !== undefined && fishingLevel() >= untilLevel) {
+                if (reached()) {
                     await closeBank();
                     break;
                 }
@@ -4796,7 +4815,7 @@ export async function runShiloFlyFishing(
                     if (held(profile.bait) < 1) throw Error(`shilo ${method}: fishing bait restock unobserved`);
                     continue;
                 }
-                const remFeathers = shiloNeededFeathers(fishingXp(), untilLevel, target - banked);
+                const remFeathers = Math.max(shiloNeededFeathers(fishingXp(), untilLevel, target - banked), cookingShort);
                 if (!s.sdk.getState()?.bank?.isOpen) await openShiloBank(SHILO_FISH_BANK);
                 if (held(COINS_ID) < 300 && bankCount(COINS_ID) > 0) {
                     await withdrawBatch([{ id: COINS_ID, amount: Math.min(400 - held(COINS_ID), bankCount(COINS_ID)) }]);
@@ -4816,7 +4835,9 @@ export async function runShiloFlyFishing(
             if (!curSpot || curSpot.z > 2973) {
                 await travel(SHILO_RIVER_SPOT, 'shilo river');
             }
-            const tripAmount = untilLevel !== undefined ? freeSpace() : Math.min(target - banked, freeSpace());
+            const topUp = forCooking && fishingLevel() >= 99;
+            const tripAmount = topUp ? Math.min(cookingShort, target - banked, freeSpace())
+                : untilLevel !== undefined ? freeSpace() : Math.min(target - banked, freeSpace());
             if (tripAmount < 1) continue;
             const remainingTicks = Math.max(1, cap - used());
             const knife =
@@ -4831,7 +4852,7 @@ export async function runShiloFlyFishing(
                     maxAttempts: Math.max(40, tripAmount * 4),
                     progressTicks,
                     xpRate,
-                    ...(untilLevel !== undefined ? { untilLevel } : {}),
+                    ...(untilLevel !== undefined && !topUp ? { untilLevel } : {}),
                     knife,
                 }));
             } catch (fishErr) {
@@ -4857,8 +4878,8 @@ export async function runShiloFlyFishing(
         failure = e instanceof Error ? e.message : String(e);
     }
 
-    const doneByLevel = untilLevel !== undefined ? fishingLevel() >= untilLevel : true;
-    const ok = !failure && doneByLevel && banked > 0 && !sessionDied(firstPlayer, s.sdk.getState()?.player);
+    const doneByLevel = untilLevel === undefined || reached();
+    const ok = !failure && doneByLevel && (banked > 0 || (forCooking && startLevel >= 99)) && !sessionDied(firstPlayer, s.sdk.getState()?.player);
     const line = shiloResultLine({
         method, ok, level: fishingLevel(), banked, bankedByProduct, target: untilLevel ? `L${untilLevel}` : target, trips, ticks: used(), split: split.ticks,
         ...(failure ? { failure } : {}),

@@ -7,6 +7,18 @@ export interface Point2D {
     tol?: number;
 }
 
+// Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
+export function tutabTravelBudget(meals: number, coins: number): number {
+    return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
+}
+
+// Tutab sells laws and all four elements. Allow up to five air runes per teleport.
+export function tutabTravelOrder(free: number, held: (id: number) => number): { id: number; count: number }[] {
+    const targets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
+    if (free < 6 + targets.filter(([id]) => !held(id)).length) return [];
+    return targets.map(([id, total]) => ({ id, count: total - held(id) })).filter(item => item.count > 0);
+}
+
 const SLEEPING_GUARD_BYPASS: readonly Point2D[] = [
     { x: 2749, z: 2800, tol: 1 },
     { x: 2751, z: 2787, tol: 1 },

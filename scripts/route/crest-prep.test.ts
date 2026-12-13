@@ -778,3 +778,13 @@ test('the Shilo ruby search keeps one of each gem Legends Quest still needs and 
     // Legends complete: every gem goes.
     expect(drops({}, true)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
 });
+
+test('the last mining slot is for the Family Crest ruby even when Legends needs the opal', () => {
+    const pack = Array.from({ length: 27 }, () => ({ id: 329 }));
+    const opal = { id: 1625 };
+    expect(shiloGemDrops([...pack, opal], () => 0, false)).toEqual([opal]);
+    expect(shiloGemDrops([...pack.slice(1), opal], () => 0, false)).toEqual([]);
+    const bycatch = { id: 341 };
+    expect(shiloGemDrops([...pack.slice(1), opal, bycatch], () => 0, false)).toEqual([bycatch]);
+    expect(shiloGemDrops([...pack.slice(1), opal, { id: 1619 }], () => 0, false)).toEqual([]);
+});

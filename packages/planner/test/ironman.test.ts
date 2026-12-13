@@ -367,7 +367,10 @@ test('calibrated ironman-boards.json skill rates match the strict route chain se
     expect(byId.get('fish-3t-shilo')?.train?.xpPerTick).toMatchObject({ floor: 243.11, realistic: 242.26, evidence: 'MEASURED' });
     // Thieving 57 to 99 on the strict route (880,935 XP) with a strict account's food, stalls and bank trips, under
     // the 722 XP/t of the Lv99 cold bench (PR #1757).
-    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 554.4, realistic: 527.19, evidence: 'MEASURED' });
+    expect(byId.get('thieve-knights')?.train?.xpPerTick).toMatchObject({ floor: 674.01, realistic: 654.32, evidence: 'MEASURED' });
+    expect(strictRate('thieve-knights', [880935, 880935, 880935])).toBe(654.32);
+    expect(byId.get('knight-coins')?.coins?.gain).toBe(1374);
+    expect(byId.get('knight-coins')?.coins?.perTick).toBeUndefined();
     expect(byId.get('thieve-knights')!.train!.xpPerTick.floor).toBeLessThan(722);
     // The furnace loop with the account's Mining 99: 1,247 ores, 599 smelts, 96 platebodies, 119 bars banked.
     const smith = byId.get('smith-iron-furnace')?.train;
@@ -590,6 +593,7 @@ test('a row with an end place moves the account: the next row travels from where
     expect(ends).toEqual({
         'fm-30-unlock': 'draynor', 'qp-free-early': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
         'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock', 'rune-mysteries': 'draynor',
+        'qp-mid-skilling': 'lumbridge',
     });
     for (const p of Object.values(ends)) expect(boards.places[p!]).toBeDefined();
     const snap = { takenAt: 'none', boards: new Map() };
@@ -598,14 +602,22 @@ test('a row with an end place moves the account: the next row travels from where
     const withEnd = run(activities);
     const placeOnly = run(activities.map(({ endPlace: _e, ...a }) => a));
     const step = (o: typeof withEnd, id: string) => o.find(s => s.id === id)!;
-    // knight-coins follows imp-catcher: priced as Ardougne to Ardougne without the end place, Draynor to Ardougne with it.
-    expect(order[order.indexOf('imp-catcher') + 1]).toBe('knight-coins');
+    // Collect the beads before the knights and leave Ardougne only after Thieving.
+    expect(order.slice(order.indexOf('tree-gnome-village'), order.indexOf('witchs-house')+1)).toEqual([
+        'tree-gnome-village', 'knight-coins', 'thieve-knights', 'imp-catcher', 'witchs-house',
+    ]);
     expect(step(placeOnly, 'knight-coins').travelTicks).toBe(0);
-    expect(step(withEnd, 'knight-coins').travelTicks).toBe(regionTravelTicks('draynor', 'ardougne', 'realistic', new Set(order.slice(0, order.indexOf('knight-coins')))));
+    expect(step(withEnd, 'knight-coins').travelTicks).toBe(0);
+    expect(step(placeOnly, 'witchs-house').travelTicks).toBe(regionTravelTicks('ardougne', 'falador', 'realistic', new Set(order.slice(0, order.indexOf('witchs-house')))));
+    expect(step(withEnd, 'witchs-house').travelTicks).toBe(regionTravelTicks('draynor', 'falador', 'realistic', new Set(order.slice(0, order.indexOf('witchs-house')))));
     // fish-3t-shilo follows shilo-village, which ends at Shilo: no walk.
     expect(order[order.indexOf('shilo-village') + 1]).toBe('fish-3t-shilo');
     expect(step(placeOnly, 'fish-3t-shilo').travelTicks).toBeGreaterThan(0);
     expect(step(withEnd, 'fish-3t-shilo').travelTicks).toBe(0);
+    // Lost City finishes in Lumbridge swamp. Price the glass bank from there, not from Karamja.
+    const glass = order.indexOf('craft-flax');
+    expect(order[glass - 1]).toBe('qp-mid-skilling');
+    expect(step(withEnd, 'craft-flax').travelTicks).toBe(regionTravelTicks('lumbridge', 'draynor', 'realistic', new Set(order.slice(0, glass))));
     // An end place needs a different place to leave.
     const imp = activities.find(a => a.id === 'imp-catcher')!;
     expect(() => validateIronmanActivities(activities.map(a => (a.id === imp.id ? { ...a, endPlace: a.place } : a)))).toThrow(/endPlace/);

@@ -26,6 +26,8 @@ import {
     yanilleTripFoodWithdraw,
     druidTripPrayerWithdraw,
     druidTripReady,
+    druidSupplyOrder,
+    druidDecantLoad,
     taverleySkipHerbs,
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
@@ -37,6 +39,30 @@ import {
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
+
+test('the long druid row tops up only the missing supply and leaves empty shelves after one tick', () => {
+    const stock = { 995: 10000, 227: 12, 221: 4 };
+    expect(druidSupplyOrder('ardy', stock, 87, 540000)).toMatchObject({
+        items: '^vial of water$', stockTarget: 135, maxItems: 123, noBuyTicks: 1, maxSpend: 1500,
+    });
+    expect(druidSupplyOrder('betty', stock, 87, 540000)).toMatchObject({
+        items: '^eye of newt$', stockTarget: 27, maxItems: 23, bankPack: true, noBuyTicks: 1, maxSpend: 500,
+    });
+    expect(druidSupplyOrder('betty', { ...stock, 221: 27 }, 87, 540000)).toBeUndefined();
+    expect(druidSupplyOrder('ardy', { ...stock, 995: 4499 }, 87, 540000)).toBeUndefined();
+    expect(druidSupplyOrder('betty', stock, 34, 540000)).toBeUndefined();
+    expect(druidSupplyOrder('ardy', { ...stock, 259: 4 }, 98, 69000)).toBeUndefined();
+    expect(druidSupplyOrder('ardy', stock, 98, 69000)).toMatchObject({ stockTarget: 28, maxItems: 16 });
+});
+
+test('vial recovery takes whole groups of four identical three-dose potions up to one pack', () => {
+    const stock = { 139: 11, 145: 7, 127: 15, 151: 21, 2434: 50, 141: 10 };
+    const load = (n: number) => druidDecantLoad(stock, n).map(({ family, amount }) => [family.dose3, amount]);
+    expect(load(28)).toEqual([[139, 8], [145, 4], [127, 12], [151, 4]]);
+    expect(load(3)).toEqual([[139, 8], [145, 4]]);
+    expect(load(0)).toEqual([]);
+    expect(druidDecantLoad({ 139: 3, 145: 3, 127: 3, 151: 3, 141: 6, 2434: 50 }, 10)).toEqual([]);
+});
 
 test('the unlock worker checks Digsite XP before travelling to Edgeville for herbs or law runes', async () => {
     const s = {

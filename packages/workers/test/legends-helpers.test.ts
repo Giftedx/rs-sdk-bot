@@ -4,6 +4,7 @@ import {
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
+    guildLawTarget,
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
@@ -88,6 +89,15 @@ describe('decideKharaziBeltStep', () => {
 });
 
 describe('missingLegendsSupplies & shiloSwapLoadout', () => {
+    test('the guild purchase covers the dungeon exit without spending the turn-in law', () => {
+        // Four banked after the exit leave none for Camelot after the gate, wall and altar.
+        expect(guildLawTarget(0, true)).toBe(8);
+        expect(guildLawTarget(1, true) - 2 + 1 - 1 - 2 - 1).toBeGreaterThanOrEqual(1);
+        expect(guildLawTarget(8, true)).toBe(2);
+        expect(guildLawTarget(3, false)).toBe(3);
+        expect(guildLawTarget(6, false)).toBe(0);
+    });
+
     test('the mapping trip and two teleports cannot spend the gate runes', () => {
         const id = LEGENDS_ITEMS.water;
         const stock = 30 + missingLegendsSupplies({ [id]: 30 }).needWater;
@@ -174,7 +184,11 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         const final = shiloSwapLoadout('E', fullBank);
         expect(slotsUsed(final)).toBe(27);
         expect(final).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 18 });
-        expect(slotsUsed(shiloSwapLoadout('E', { ...fullBank, 2434: 0 }))).toBe(26);
+        expect(slotsUsed(shiloSwapLoadout('E', { ...fullBank, 2434: 0 }))).toBe(27);
+        const boosted = shiloSwapLoadout('E', { ...fullBank, 161: 1, 2440: 1 });
+        expect(slotsUsed(boosted)).toBe(27);
+        expect(boosted).toContainEqual({ id: 161, amount: 1 });
+        expect(boosted).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 17 });
     });
 
     test('B_FIGHT takes the book, the pure-water bowl, the tools, every prayer potion and fills 27 slots with food', () => {

@@ -2825,6 +2825,9 @@ export async function runCannonballsCli(
 }
 
 export interface SmithFurnacePlanInput {
+    ironArrowTarget?: number;
+    ironTipsHave?: number;
+    ironArrowsHave?: number;
     xpNow: number;
     targetLevel?: number;
     barsHave: number;
@@ -2838,6 +2841,7 @@ export interface SmithFurnacePlanInput {
 }
 
 export interface SmithFurnacePlan {
+    tipBars: number;
     barType: 'iron' | 'steel';
     targetLevel: number;
     xpTarget: number;
@@ -2855,6 +2859,7 @@ const COAL_ID = 453;
 const IRON_BAR = 2351;
 const STEEL_BAR = 2353;
 const IRON_PLATEBODY = 1115;
+const IRON_ARROWHEADS = 40, IRON_ARROWS = 884;
 const STEEL_PLATEBODY = 1119;
 const ARDOUGNE_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
@@ -2870,12 +2875,18 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
     const xpTarget = xpForLevel(targetLevel);
     const xpLeft = Math.max(0, xpTarget - input.xpNow);
     const reserveIronBars = input.reserveIronBars ?? 119;
+    const arrowTarget = input.ironArrowTarget ?? 0;
+    if (!Number.isSafeInteger(arrowTarget) || arrowTarget < 0 || (arrowTarget && barType !== 'iron')) throw Error('invalid iron arrow target');
     if (barType === 'iron') {
+        // One bar yields 15 tips and the same 625 XP per bar as a platebody.
+        // Only unmade tips earn XP on resume.
+        const missing = Math.max(0, arrowTarget - (input.ironTipsHave ?? 0) - (input.ironArrowsHave ?? 0));
+        const tipBars = Math.ceil(missing / 15);
         let platesToSmith = 0;
         let ironBarsToSmelt = 0;
         for (;;) {
-            ironBarsToSmelt = Math.max(0, reserveIronBars + platesToSmith * 5 - input.barsHave);
-            const xpGain = ironBarsToSmelt * 312.5 + platesToSmith * 3125;
+            ironBarsToSmelt = Math.max(0, reserveIronBars + tipBars + platesToSmith * 5 - input.barsHave);
+            const xpGain = ironBarsToSmelt * 312.5 + tipBars * 625 + platesToSmith * 3125;
             if (xpGain >= xpLeft) break;
             platesToSmith++;
         }
@@ -2885,6 +2896,7 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
             xpTarget,
             xpLeft,
             reserveIronBars,
+            tipBars,
             ironBarsToSmelt,
             steelBarsToSmelt: 0,
             platesToSmith,
@@ -2911,6 +2923,7 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
         xpTarget,
         xpLeft,
         reserveIronBars,
+        tipBars: 0,
         ironBarsToSmelt,
         steelBarsToSmelt,
         platesToSmith,
@@ -2920,6 +2933,7 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
 }
 
 export interface SmithFurnaceLoopOptions {
+    ironArrowTarget?: number;
     targetLevel?: number;
     reserveIronBars?: number;
     barType?: 'iron' | 'steel';
@@ -2930,6 +2944,12 @@ export interface SmithFurnaceLoopOptions {
      * Needs Magic 43, a staff of fire and one nature rune a bar, worn, held or banked.
      */
     superheat?: boolean;
+}
+
+// Iron succeeds half the time. Include a variance allowance only when a mining trip is needed.
+export function ironOreTopUp(barsLeft: number, oreOwned: number): number {
+    const short = 2 * barsLeft - oreOwned;
+    return short <= 0 ? 0 : short + Math.max(12, Math.ceil(Math.sqrt(barsLeft) * 3));
 }
 
 /** One leg of the furnace loop in ticks (mine, walk, smelt, anvil), so a slow live run shows where the ticks went. */
@@ -3030,6 +3050,8 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         const bankItems = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const total = (id: number) => held(id) + countById(bankItems, id);
         const snap = {
+            ironTips: total(IRON_ARROWHEADS),
+            ironArrows: total(IRON_ARROWS),
             ironBars: total(IRON_BAR),
             steelBars: total(STEEL_BAR),
             ironOres: total(IRON_ORE),
@@ -3048,6 +3070,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     // Bank any woodcutting axe before mining/smelting so every inventory slot carries ore without touching mining.ts.
     const snap0 = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
     const plan = planSmithFurnaceLoop({
+        ironArrowTarget: opts.ironArrowTarget,
+        ironTipsHave: snap0.ironTips,
+        ironArrowsHave: snap0.ironArrows,
         xpNow: xp0,
         targetLevel,
         barsHave: barType === 'iron' ? snap0.ironBars : snap0.steelBars,
@@ -3059,13 +3084,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         superheat,
     });
     leg('start', 0);
-    if (plan.xpLeft <= 0 && snap0.ironBars >= reserveIronBars) {
+    if (plan.xpLeft <= 0 && snap0.ironBars >= reserveIronBars && !plan.tipBars) {
         return {
             ok: true,
             barType,
             smithingLevel: s.sdk.getSkill('Smithing')?.baseLevel ?? 0,
             smithingXp: xp0,
             ironBarsBanked: snap0.ironBars,
+            ironTipsBanked: snap0.ironTips,
             steelBarsBanked: snap0.steelBars,
             oresMined: 0,
             coalMined: 0,
@@ -3225,8 +3251,16 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             barsSmelted += res.made;
             smeltGoal = Math.max(0, smeltGoal - res.made);
             leg('smelt', res.made);
-            if (smeltGoal > 0 && !over()) {
-                const topUpOres = smeltGoal * 2 + Math.max(12, Math.ceil(Math.sqrt(smeltGoal) * 3));
+            if (smeltGoal > 0 && round < 3 && !over()) {
+                // An interrupted Shilo trip can leave nearly the whole supply untouched.
+                const remaining = await inspectTotals(shiloRound ? SHILO_BANK : AL_KHARID_BANK);
+                const topUpOres = ironOreTopUp(smeltGoal, remaining.ironOres);
+                console.log(`SMITH_FURNACE_SHORT ${JSON.stringify({ smeltGoal, ore: remaining.ironOres, topUpOres, stop: res.stop, failure: res.failure })}`);
+                if (!topUpOres) {
+                    await walkTo(AL_KHARID_BANK, 'Al Kharid furnace bank');
+                    leg('walk-furnace', 0);
+                    continue;
+                }
                 const topUp = await runBankedRotationMining(s, {
                     siteKey: 'varrock-east-iron',
                     targetOres: topUpOres,
@@ -3262,7 +3296,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     }
 
     let platesSmithed = 0;
-    if (plan.platesToSmith > 0 && !over()) {
+    if ((plan.platesToSmith > 0 || plan.tipBars > 0) && !over()) {
         // Walk directly to Varrock West bank before calling runSmithBatch so Prince Ali free-toll accounts avoid the toll guard dialog.
         const smithBank = CATALOG_SMITH_BANK ? { ...CATALOG_SMITH_BANK, level: 0 } : { x: 3185, z: 3436, level: 0 };
         // One walk from Ardougne finds no route inside its search (research/smith-magic-strict.md), so go by Draynor.
@@ -3289,24 +3323,25 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
         }
         const barReserve = barType === 'iron' ? reserveIronBars : 0;
-        const res = await split.time('smith', () => runSmithBatch(s, {
-            product,
-            cap: left(),
-            maximum: plan.platesToSmith,
-            reserve: barReserve,
-            stop: over,
-        }));
-        if (!res.ok || res.made < plan.platesToSmith) {
-            throw Error(`smith-furnace anvil failed: ${res.made}/${plan.platesToSmith} (${res.failure})`);
+        for (const [id, maximum] of [[IRON_ARROWHEADS, plan.tipBars], [product, plan.platesToSmith]] as const) {
+            if (!maximum || over()) continue;
+            const res = await split.time('smith', () => runSmithBatch(s, {
+                product: id, cap: left(), maximum, reserve: barReserve, stop: over,
+            }));
+            if (!res.ok || res.made < maximum) {
+                throw Error(`smith-furnace anvil ${id} failed: ${res.made}/${maximum} (${res.failure})`);
+            }
+            if (id === product) platesSmithed = res.made;
+            leg(id === product ? 'anvil' : 'arrowtips', res.made);
         }
-        platesSmithed = res.made;
-        leg('anvil', platesSmithed);
     }
 
     const cachedObs = platesSmithed > 0 && near({ ...CATALOG_SMITH_BANK, level: 0 }, 5) ? s.bankObservation?.() : null;
     const finalSnap = cachedObs
         ? {
               ironBars: held(IRON_BAR) + countById(cachedObs.items, IRON_BAR),
+              ironTips: held(IRON_ARROWHEADS) + countById(cachedObs.items, IRON_ARROWHEADS),
+              ironArrows: held(IRON_ARROWS) + countById(cachedObs.items, IRON_ARROWS),
               steelBars: held(STEEL_BAR) + countById(cachedObs.items, STEEL_BAR),
               ironOres: held(IRON_ORE) + countById(cachedObs.items, IRON_ORE),
               coal: held(COAL_ID) + countById(cachedObs.items, COAL_ID),
@@ -3315,6 +3350,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
           }
         : await inspectTotals({ ...CATALOG_SMITH_BANK, level: 0 });
     const finalLevel = s.sdk.getSkill('Smithing')?.baseLevel ?? 0;
+    if (finalSnap.ironTips + finalSnap.ironArrows < (opts.ironArrowTarget ?? 0)) {
+        throw Error(`smith-furnace missing arrow stock: ${finalSnap.ironTips} tips and ${finalSnap.ironArrows} arrows`);
+    }
     const finalXp = s.sdk.getSkillXp('Smithing') ?? 0;
     const ok = finalLevel >= targetLevel && finalSnap.ironBars >= reserveIronBars && !over();
     if (!ok) {
@@ -3326,6 +3364,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         smithingLevel: finalLevel,
         smithingXp: finalXp,
         ironBarsBanked: finalSnap.ironBars,
+        ironTipsBanked: finalSnap.ironTips,
         steelBarsBanked: finalSnap.steelBars,
         oresMined,
         coalMined,

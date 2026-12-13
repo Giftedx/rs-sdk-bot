@@ -57,6 +57,7 @@ import {
     runVillageFishing,
     searchNativeCatherbyFishing,
     shiloNeededFeathers,
+    shiloCookingShort,
     settleSharkOrder,
     sharkAssetCheck,
     sharkAssets,
@@ -3498,6 +3499,14 @@ test('pickShiloFishSpot prefers south-bank Shilo spots (z <= 2973) over closer n
     expect(spot?.z).toBeLessThanOrEqual(2973);
 });
 
+test('early Shilo covers the remaining Cooking XP with both species and a burn reserve', () => {
+    expect(shiloCookingShort(9_450, 280, 237)).toBe(21);
+    expect(shiloCookingShort(9_450, 301, 237)).toBe(0);
+    expect(shiloCookingShort(9_450, 280, 254)).toBe(0);
+    expect(shiloCookingShort(998_458, 0, 0)).toBe(0);
+    expect(shiloCookingShort(998_457, 40, 0)).toBe(1);
+});
+
 test('shiloNeededFeathers calculates remaining feather count with safety margin', () => {
     expect(shiloNeededFeathers(998_458, 99)).toBe(0);
     expect(shiloNeededFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1250) + 10);
@@ -3743,6 +3752,7 @@ test('runShiloFlyFishing runs 3t knife-reset and banks trout/salmon via Shilo ba
 
 async function runShiloFernaheiCase(opts: {
     invCoins: number;
+    cookingStock?: number;
     bankCoins?: number;
     count?: number;
     untilLevel?: number;
@@ -3763,6 +3773,7 @@ async function runShiloFernaheiCase(opts: {
     const bankItems: Array<{ id: number; name: string; count: number }> = opts.bankCoins
         ? [{ id: 995, name: 'Coins', count: opts.bankCoins }]
         : [];
+    if (opts.cookingStock) bankItems.push({ id: 335, name: 'Raw trout', count: opts.cookingStock });
     const shopItems = opts.shopItems ?? [{ slot: 4, id: 314, name: 'Feather', count: 800, buyPrice: 12 }];
     const inv: Array<{ slot: number; id: number; name: string; count: number }> = [
         { slot: 0, id: tool.id, name: tool.name, count: 1 },
@@ -3810,8 +3821,8 @@ async function runShiloFernaheiCase(opts: {
         for (let i = 0; i < 28; i++) if (!inv.some(r => r.slot === i)) return i;
         return -1;
     };
-    let xp = 180_000;
-    const level = 55;
+    let xp = opts.cookingStock ? 998_458 : 180_000;
+    const level = opts.cookingStock ? 99 : 55;
     let pendingCut = false;
     const s: any = {
         name: 'ShiloFernaheiFixture',
@@ -4007,7 +4018,8 @@ async function runShiloFernaheiCase(opts: {
                 method: 'staged',
                 handling: 'bank',
                 args: [method, String(count), '200', ...(opts.untilLevel ? [`until=${opts.untilLevel}`] : [])],
-                env: { FISH_BANK: 'shilo', FISH_KNIFE: '1', ...(opts.untilLevel ? { FISHING_TARGET: String(opts.untilLevel) } : {}) },
+                env: { FISH_BANK: 'shilo', FISH_KNIFE: '1', ...(opts.untilLevel ? { FISHING_TARGET: String(opts.untilLevel) } : {}),
+                    ...(opts.cookingStock ? { FISH_UNTIL_LEVEL: '99', FISH_COOK_99: '1' } : {}) },
                 target: { count, capTicks: 200 },
                 deps: {
                     walkTargetPersist: async (_sess: any, to: { x: number; z: number }) => {
@@ -4027,6 +4039,17 @@ async function runShiloFernaheiCase(opts: {
         clearInterval(timer);
     }
 }
+
+test('a Shilo restart at Fishing 99 only catches the missing Cooking stock', async () => {
+    const full = shiloCookingShort(0, 0, 0);
+    const done = await runShiloFernaheiCase({ invCoins: 380, cookingStock: full });
+    expect(done.res.ok, done.res.detail).toBe(true);
+    expect(done.opNpcCalls.some(c => c.npcIndex === 13 || c.npcIndex === 15)).toBe(false);
+    const partial = await runShiloFernaheiCase({ invCoins: 380, cookingStock: full - 3 });
+    expect(partial.res.ok, partial.res.detail).toBe(true);
+    expect(partial.bankItems.find(b => b.id === 335)?.count).toBe(full);
+    expect(partial.coinsRemaining).toBe(380 - 3 * 12);
+});
 
 test('runShiloFlyFishing buys missing feathers at Fernahei while preserving Shilo cart reserve', async () => {
     const { res, directCalls, opNpcCalls, bankItems, coinsRemaining } = await runShiloFernaheiCase({ invCoins: 380 });

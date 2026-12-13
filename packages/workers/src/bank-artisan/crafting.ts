@@ -2718,6 +2718,14 @@ export function entranaGlassProduct(level: number) {
     return { id: 1919, letter: 'a' as const, menu: 'skill_multi3:make1_a', blowXp: 437.5, totalXp: 937.5, level: 1 };
 }
 
+export function atGlassStop(
+    p: { worldX: number; worldZ: number; level: number } | null | undefined,
+    to: { x: number; z: number; level?: number },
+    tol: number,
+): boolean {
+    return !!p && p.level === (to.level ?? 0) && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
+}
+
 export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: () => boolean = () => false) {
     if (!o.members) throw Error('entrana glass refused: MEMBERS=1 required');
     const start = s.tick();
@@ -2758,14 +2766,13 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         check();
         return waitUntil(s, () => over() || test(), { timeoutTicks: Math.min(timeoutTicks, Math.max(1, o.cap - (s.tick() - start))), signal: ac.signal });
     };
-    const walkLocal = async (to: { x: number; z: number }, tol = 1) => {
+    const walkLocal = async (to: { x: number; z: number; level?: number }, tol = 1) => {
         check();
-        const p = s.sdk.getState()?.player;
-        if (p && p.level === 0 && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol) return;
+        if (atGlassStop(s.sdk.getState()?.player, to, tol)) return;
         const r = await walkPath(await walker(), [{ x: to.x, z: to.z, tol }], { maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))), stop: over });
         check();
         const after = s.sdk.getState()?.player;
-        if (!r.ok || !after || after.level !== 0 || Math.max(Math.abs(after.worldX - to.x), Math.abs(after.worldZ - to.z)) > Math.max(tol, 2)) {
+        if (!r.ok || !atGlassStop(after, to, Math.max(tol, 2))) {
             throw Error('entrana glass local walk failed ' + JSON.stringify({ to, r }));
         }
     };
@@ -2774,11 +2781,8 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         const goal = { x: to.x, z: to.z, level: to.level ?? 0 };
         const r = await goTo(s, await getWorld(), goal, accountOf(s), { signal: ac.signal });
         check();
-        if (!r.ok) {
-            const p = s.sdk.getState()?.player;
-            if (!p || p.level !== goal.level || Math.max(Math.abs(p.worldX - goal.x), Math.abs(p.worldZ - goal.z)) > tol + 1) {
-                throw Error('entrana glass goTo failed ' + JSON.stringify({ goal, r }));
-            }
+        if (!r.ok && !atGlassStop(s.sdk.getState()?.player, goal, tol + 1)) {
+            throw Error('entrana glass goTo failed ' + JSON.stringify({ goal, r }));
         }
         await walkLocal(goal, tol);
     };

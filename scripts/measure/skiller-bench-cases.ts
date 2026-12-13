@@ -1177,6 +1177,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Herblore: 55, Agility: 60, Thieving: 99, Magic: 66, Attack: 85, Strength: 85, Defence: 80, Hitpoints: 85, Prayer: 60 },
         bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }] },
     },
+    // No water, empty vials or shop supply. Four packs of three-dose restores yield the 28 vials for the irit.
+    {
+      key: 'extra:herb-reuse-vials', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=1600', 'DRUID_SITE=yanille', 'WIZARDS_VIALS=1', 'HERB_SHOP_SUPPLIES=0'],
+      pass: s => ok(s) && (s.match(/^DRUID_DECANT recovered=7 /gm) ?? []).length === 4
+        && /"level":99,.*"druidTrips":0,"vialsPicked":0,"vialsFilled":28/.test(s),
+      output: /herblore-druids herblore=98->99 .*ticks=(\d+)/, timeoutMs: 180_000,
+      presetConfig: { position: { x: 2612, z: 3093, level: 0 },
+        skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 28 }, { id: 221, count: 28 }] },
+    },
     // Druid site lists (druid-site-contest.ts) with an IronHaggis-like kit at Herblore 92, to Herblore 93: vials of
     // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
     // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts
@@ -1599,12 +1610,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /ok=1 failed=0/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Hitpoints: 99 }, bank: [{ id: 995, count: 3000 }] },
     },
-    // The thieve-knights row's Digsite ropes (plan-stages.ts DIG_ROPE_STEP) from Aemad's shop (adventurershop, 20 ropes),
+    // The thieve-knights row's Digsite and Shilo ropes (plan-stages.ts DIG_ROPE_STEP) from Aemad's shop (adventurershop, 20 ropes),
     // from the knights' spot with the row's coins banked.
     {
       key: 'extra:dig-ropes-from-knights', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
-      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=2 STOP_AT_TARGET=1 MAX_ITEMS=2 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
-      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=2 bankedTotal=2 /.test(s) && /ok=1 failed=0/.test(s),
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=3 STOP_AT_TARGET=1 MAX_ITEMS=3 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=3 bankedTotal=3 /.test(s) && /ok=1 failed=0/.test(s),
       presetConfig: { position: { x: 2653, z: 3302, level: 0 }, skills: { Attack: 99, Strength: 83, Thieving: 99, Hitpoints: 40 }, bank: [{ id: 995, count: 25000 }] },
     },
     // A mithril scimitar from Zeke (Al Kharid scimitarshop) from the Al Kharid bank: the Tourist Trap row's weapon for

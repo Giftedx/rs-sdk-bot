@@ -55,17 +55,22 @@ const JUNK_NET_DROPS = new Set([321, 353, 341, 401, 405, 407, 1059, 1061, 685]);
 const SHILO_GEM_JUNK = new Set([1625, 1627, 1629, 1623, 1621, 1617]);
 
 // The Shilo gems the ruby search drops: every SHILO_GEM_JUNK gem but, while Legends Quest is not complete, one of each
-// gem that Legends cuts (legends-helpers.ts LEGENDS_GEM_PAIRS) and that the bank holds neither cut nor uncut. The final
+// gem that Legends cuts and that the bank holds neither cut nor uncut, leaving a slot to mine the ruby. The final
 // bank pass banks the kept gems, and Legends' Shilo bank pass cuts them before it mines more (legends-prep.ts).
 export function shiloGemDrops<T extends { id: number }>(pack: readonly T[], banked: (id: number) => number, legendsDone: boolean): T[] {
     const kept = new Set<number>();
-    return pack.filter(it => {
+    const drops = pack.filter(it => {
         if (!SHILO_GEM_JUNK.has(it.id)) return false;
         const pair = LEGENDS_GEM_PAIRS.find(([, uncut]) => uncut === it.id);
         if (legendsDone || !pair || kept.has(it.id) || banked(pair[0]) + banked(pair[1]) > 0) return true;
         kept.add(it.id);
         return false;
     });
+    if (pack.length >= 28 && !drops.length && !pack.some(it => it.id === CREST_PREP_ITEMS.uncutRuby || it.id === CREST_PREP_ITEMS.ruby)) {
+        const spare = pack.find(it => JUNK_NET_DROPS.has(it.id)) ?? pack.find(it => kept.has(it.id));
+        if (spare) drops.push(spare);
+    }
+    return drops;
 }
 
 const CATHERBY_BANK = { x: 2809, z: 3441, level: 0 } as const;
@@ -480,6 +485,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
         await closeAnyDialog(q);
     }
     await q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]);
+    await dropJunk(q);
     const deadline = q.s.tick() + 3600;
     const legendsDone = questFlags(q.s.client)?.find(f => f.name === 'Legends Quest')?.state === 'complete';
     let miss = 0;
@@ -490,6 +496,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
             await q.s.bot.dropItem(it as any).catch(() => undefined);
             await q.waitTicks(1);
         }
+        if (q.inv().length >= 28) await q.fail('crest-prep no space to mine a ruby at Shilo');
         const rocks = (q.st()?.nearbyLocs ?? [])
             .filter((l: any) => l.id === 2111 && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
             .sort((a: any, b: any) => a.distance - b.distance);

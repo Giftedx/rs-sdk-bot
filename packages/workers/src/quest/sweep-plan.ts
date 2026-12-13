@@ -1186,6 +1186,24 @@ export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills
     to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
 
+// From Ardougne North the baker is on the eastbound leg to Catherby. Keep
+// the planned bread spawn if the nearby shop cannot supply the loaf immediately.
+export function merlinBaker(quest: string, at: Tile, gathers: readonly Gather[], buy: Buy | undefined, coins: number): Buy | undefined {
+    if (quest !== 'merlin' || at.level !== 0 || buy?.id !== 2309 || buy.npcId !== 571 || buy.count !== 1
+        || cheb(at, buy.tile) > 50 || coins < BOAT_FARES + 100
+        || !gathers.some(g => g.id === 2309 && g.how === 'spawn' && g.count === 1)) return;
+    return { ...buy, alts: [], atLeast: 0 };
+}
+
+// Tribal Totem ends in Brimhaven. A bank pass from there sails to Ardougne.
+// Take the missing cure before sailing so the shop leg needs no return voyage.
+export function scorpionShopBeforeBank(quest: string, at: Tile, pack: readonly Item[], shop: { buys: readonly Buy[]; coins: number }): boolean {
+    if (quest !== 'scorpion' || at.level !== 0 || cheb(at, JIMINUA) > PRESTAGE_REACH || pack.length >= 28) return false;
+    const buy = shop.buys[0];
+    return shop.buys.length === 1 && buy?.id === 175 && buy.count === 1 && buy.npcId === 560
+        && countItems(pack, COINS) >= shop.coins + BOAT_FARES;
+}
+
 export type Buy = {
     id: number;
     count: number;
@@ -1668,8 +1686,10 @@ function withOwnedTool(base: ReadonlyMap<number, number>, owned: readonly Item[]
 // pickaxe in the bank). With no usable pickaxe owned, the preset's stays.
 export const withOwnedPickaxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], mining: number): Map<number, number> =>
     withOwnedTool(base, owned, mining, PICKAXE_LEVEL);
-export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number): Map<number, number> =>
-    withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
+// Lost City drops only the bronze axe after Shamus. A substitute stays in
+// the pack and the monk refuses passage. Source a bronze axe when short.
+export const withOwnedAxe = (base: ReadonlyMap<number, number>, owned: readonly Item[], woodcutting: number, quest?: string): Map<number, number> =>
+    quest === 'zanaris' ? new Map(base) : withOwnedTool(base, owned, woodcutting, AXE_LEVEL);
 
 // The quest preset's tradeable melee weapon, when the account does not own it, gives way to the best melee weapon that
 // the account owns and can wield (fireMeleeWeapon). A strict account buys no rune scimitar for Holy Grail: hosted run
@@ -1714,13 +1734,26 @@ export function questGatherPlan(
     ...rest: [GatherArgs[4]?, GatherArgs[5]?, GatherArgs[6]?, GatherArgs[7]?, GatherArgs[8]?, GatherArgs[9]?, GatherArgs[10]?]
 ) {
     const kitSpawns = strictSources();
-    return gatherPlan(
+    const plan = gatherPlan(
         missing,
         at,
-        (id, tile) => ((quest === 'hunt' && id === 1005) || (!kitSpawns && WORN_KIT[quest]?.some((i) => i.required && i.id === id)) ? [] : spawnsByDistance(id, tile)),
+        (id, tile) => {
+            // The Fishing Platform rope has no walking exit to the bone
+            // sources or Shilo. A missing banked rope can come from Ned.
+            if ((quest === 'hunt' && id === 1005) || (quest === 'zombiequeen' && id === 954)) return [];
+            if (!kitSpawns && WORN_KIT[quest]?.some(i => i.required && i.id === id)) return [];
+            return spawnsByDistance(id, tile);
+        },
         seller,
         ...rest,
     );
+    // Collect Wyson's leaves on the way back from the goblin camp. All
+    // three dyes can then be made on the same visit to Aggie in Draynor.
+    if (quest === 'gobdip') {
+        const dye = (g: Gather) => Number([1763, 1765, 1767, 1769].includes(g.id));
+        plan.gathers.sort((a, b) => dye(a) - dye(b));
+    }
+    return plan;
 }
 
 export const MAGIC_GUILD = {
@@ -1911,6 +1944,22 @@ export const PRESTAGE_REACH = 64;
 export const PRESTAGE_FAR = 2 * PRESTAGE_REACH;
 // Pack slots that a prestage leaves free beyond the current quest's own plan (prestageBankHubItems keeps 4).
 export const PRESTAGE_SPARE_SLOTS = 4;
+
+// Port Sarim food store, m47_50.jm2. The employee door at 3012,3204 separates the crate from the public exit.
+export function wydinRoom(x: number, z: number): 'storeroom' | 'shop' | undefined {
+    if (z < 3203 || z > 3210 || x < 3009 || x > 3016) return undefined;
+    return x < 3012 ? 'storeroom' : 'shop';
+}
+// The banana shipment frees ten slots at Wydin's. Only buy the shortfall
+// for the very next quest, keeping space for Redbeard's key and message.
+export function wydinFlour(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
+    if (next !== 'murder' || !bank || !countItems(pack, 431)) return 0;
+    const want = upcomingQuestNeeds(next, pack, bank).get(1933) ?? 0;
+    const short = want - countItems(pack, 1933) - countItems(bank, 1933);
+    return short > 0 && 28 - pack.length >= short + PRESTAGE_SPARE_SLOTS
+        && countItems(pack, COINS) >= 30 * short ? short : 0;
+}
+
 export type PrestageSeller = { npc: string; npcId: number; tile: Tile; stock?: number };
 
 /**

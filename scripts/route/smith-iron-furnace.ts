@@ -1,23 +1,25 @@
 // End-to-end strict Smithing loop (planner row smith-iron-furnace):
 // 3-tick knife-reset iron mining at the Ardougne zoo rocks banked at Ardougne south -> Al Kharid furnace -> Varrock
-// west anvil iron platebodies to Smithing 99, leaving 119 iron bars banked (106 for arrows-own + 13 for magic-curse-99).
+// west anvil. IRON_ARROW_TARGET makes the tips for arrows-own before platebodies. The bar reserve stays unworked.
 // SUPERHEAT=1 (candidate row smith-superheat-shop-99): Superheat Item each trip's ore on the walk to the Ardougne south
 // bank in place of the furnace; needs Magic 43, a staff of fire and one nature rune a bar.
 // Usage: bun scripts/route/smith-iron-furnace.ts <account> [targetLevel=99] [reserveBars=119] [barType=iron|steel] [SUPERHEAT=1]
 import { openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
-import { runSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import { runSmithFurnaceLoop, type SmithFurnaceLoopOptions } from '../../packages/workers/src/bank-artisan/smithing';
 
 export async function smithIronFurnace(
     s: Session,
-    opts: { targetLevel?: number; reserveIronBars?: number; barType?: 'iron' | 'steel'; cap?: number; superheat?: boolean } = {},
+    opts: Partial<SmithFurnaceLoopOptions> = {},
 ) {
     return runSmithFurnaceLoop(s, {
         targetLevel: opts.targetLevel ?? 99,
         reserveIronBars: opts.reserveIronBars ?? 119,
+        ironArrowTarget: opts.ironArrowTarget ?? Number(process.env.IRON_ARROW_TARGET ?? 0),
         barType: opts.barType ?? 'iron',
         cap: opts.cap ?? Number(process.env.CAP ?? 40000),
         superheat: opts.superheat ?? process.env.SUPERHEAT === '1',
+        stop: opts.stop,
     });
 }
 
@@ -33,7 +35,7 @@ if (import.meta.main) {
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     try {
-        const r = await runSmithFurnaceLoop(s, {
+        const r = await smithIronFurnace(s, {
             targetLevel,
             reserveIronBars,
             barType,

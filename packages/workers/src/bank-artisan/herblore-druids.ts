@@ -5,6 +5,8 @@ import { ensureBankOpen } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { accountServer } from '../../../core/src/quest-complete';
+import { isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import type { ShopBuyConfig } from '../market/types';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { nativeTeleport } from '../../../core/src/magic-data';
@@ -26,17 +28,19 @@ import { createYanilleTravel, inYanilleDungeon, runGenericCombatSession } from '
 import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
 import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
-import { waypointChain } from './herblore';
+import { decantInventoryPotions, waypointChain } from './herblore';
 import { walkCloseBank } from './magic';
 import {
     BREW_XP_25X,
     GRINDABLE_SECONDARIES,
     HERB_CLEAN_SPECS,
     PESTLE_AND_MORTAR,
+    PVP_DECANT_FAMILIES,
     RECIPES,
     effectiveSecondaryCount,
     selectStrictBrewCandidate,
     type BrewRecipe,
+    type DecantFamily,
     type Stock,
 } from './herblore-recipes';
 import type { Session } from './types';
@@ -261,6 +265,7 @@ export type HerbloreDruidsOptions = {
     // player runs the switch path.
     forceContestSite?: DruidSite;
     useWizardsVials: boolean;
+    shopSupplies?: boolean;
     reserveHighHerbsFor34: boolean;
     dropGuams: boolean;
     maxDruidTrips: number;
@@ -695,6 +700,7 @@ export function parseHerbloreDruidsOptions(
         ...(siteList && siteList.length > 1 ? { sites: siteList } : {}),
         ...(forceContestSite ? { forceContestSite } : {}),
         useWizardsVials,
+        shopSupplies: env.HERB_SHOP_SUPPLIES === '1',
         reserveHighHerbsFor34,
         dropGuams,
         maxDruidTrips,
@@ -1393,9 +1399,61 @@ async function climbGuildStairs(
     if (p()?.level !== toLevel) throw Error(`Wizards' Guild stairs ${locId} did not move ${fromLevel}->${toLevel}`);
 }
 
+// Four 3-dose potions give three full potions and one empty vial. Only use
+// complete groups so each round frees space without losing a dose.
+const DRUID_DECANTS: readonly DecantFamily[] = [
+    ...PVP_DECANT_FAMILIES.filter(f => f.key === 'prayer' || f.key === 'super_attack'),
+    { key: 'restore', dose4: 2430, dose3: 127, dose2: 129, dose1: 131 },
+    { key: 'fishing', dose4: 2438, dose3: 151, dose2: 153, dose1: 155 },
+];
+
+export function druidDecantLoad(stock: Stock, missing: number) {
+    const load: { family: DecantFamily; amount: number }[] = [];
+    let groups = Math.min(7, missing);
+    for (const family of DRUID_DECANTS) {
+        const take = Math.min(groups, Math.floor((stock[family.dose3] ?? 0) / 4));
+        if (take <= 0) continue;
+        load.push({ family, amount: take * 4 });
+        groups -= take;
+    }
+    return load;
+}
+
+async function reuseDruidVials(s: Session, target: number, stop: () => boolean) {
+    if (!hasDirectChannel(s)) return;
+    // Called with the Yanille bank open. Bank the full bottles before taking
+    // the empties to the sink. The guild spawns cover any unfilled slots.
+    await depositPackFastOrBot(s, stop, new Set());
+    for (let trip = 0; trip < 4 && !stop(); trip++) {
+        const stock = captureOpenBank(s);
+        const empty = stock[VIAL_EMPTY_ID] ?? 0;
+        const load = druidDecantLoad(stock, target - empty);
+        if (!load.length) break;
+        const result = await withdrawItemsBatchFast(s, load.map(({ family, amount }) => ({
+            id: family.dose3, amount, fillAllIfFreeSlotsMatch: amount === 28,
+        })), { stop, timeoutTicks: 8 });
+        if (result.ok) {
+            await s.bot.closeBank();
+            for (const { family } of load) {
+                const doses = () => 4 * held(s, family.dose4) + 3 * held(s, family.dose3)
+                    + 2 * held(s, family.dose2) + held(s, family.dose1);
+                const before = doses();
+                await decantInventoryPotions(s, family, stop);
+                if (!stop() && doses() !== before) throw Error(`decant dose mismatch for ${family.key}`);
+            }
+            if (stop()) return;
+            await openBankAt(s, YANILLE_BANK, 'decant deposit', stop);
+        }
+        await depositPackFastOrBot(s, stop, new Set());
+        const recovered = (captureOpenBank(s)[VIAL_EMPTY_ID] ?? 0) - empty;
+        console.log(`DRUID_DECANT recovered=${recovered} target=${target} tick=${s.tick()}`);
+        if (recovered <= 0 || !result.ok) break;
+    }
+}
+
 export async function gatherWizardsGuildVials(
     s: Session,
-    o: { targetVials?: number; cap?: number; stop?: () => boolean; bankResult?: boolean } = {},
+    o: { targetVials?: number; cap?: number; stop?: () => boolean; bankResult?: boolean; reusePotions?: boolean } = {},
 ): Promise<WizardsVialsResult> {
     const start = s.tick();
     const targetVials = Math.min(28, Math.max(1, o.targetVials ?? 10));
@@ -1410,6 +1468,8 @@ export async function gatherWizardsGuildVials(
     let banked = 0;
     try {
         await openBankAt(s, YANILLE_BANK, 'Yanille bank vials start', stop);
+        if (o.reusePotions) await reuseDruidVials(s, targetVials, stop);
+        if (stop()) throw Error('stopped at Yanille vial bank');
         const emptyRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_EMPTY_ID && i.count > 0);
         const wantEmpty = planEmptyVialWithdraw(emptyRow?.count ?? 0, held(s, VIAL_EMPTY_ID));
         if (wantEmpty > 0) {
@@ -1967,6 +2027,56 @@ async function buyVarrockHerbloreGearIfNeeded(
         await castDirectTeleport('watchtower');
     }
     return true;
+}
+
+// On the long 99 row, buy up to five packs of water and one of eyes. Aemad is on the way
+// south from Dwarf Cannon. Visit Betty on the first Falador secondary trip. Keep cash for
+// gear and travel, and leave the last few potions to the normal gathering loop.
+export function druidSupplyOrder(
+    profile: 'ardy' | 'betty', stock: Stock, level: number, remaining: number,
+): ShopBuyConfig | undefined {
+    const water = profile === 'ardy';
+    const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
+    const neededXp = remaining - readyStockBrewXp(level, stock);
+    if (level < RECIPES.super_attack!.level || neededXp < 60_000) return;
+    // Budget one eye per five brews. Irit is only one of the herbs the druids drop.
+    const brews = Math.ceil(neededXp / BREW_XP_25X.super_attack!);
+    const target = water ? Math.min(135, brews) : Math.min(27, Math.ceil(brews / 5));
+    const missing = target - (stock[id] ?? 0);
+    const maxSpend = water ? 1500 : 500;
+    if (missing < 6 || (stock[995] ?? 0) < maxSpend + 3000) return;
+    return {
+        mode: 'shop-buy', profile, items: water ? '^vial of water$' : '^eye of newt$',
+        stockTarget: target, maxItems: missing, stopAtTarget: true, bankPack: true, bankAt: 0,
+        maxSpend, float: maxSpend, noBuyTicks: 1, cap: water ? 900 : 500,
+    };
+}
+
+async function stockDruidSupplies(s: Session, profile: 'ardy' | 'betty', targetXp: number, stop: () => boolean) {
+    if (stop()) return;
+    const water = profile === 'ardy';
+    const npc = water ? 'aemad' : 'betty';
+    const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
+    const xp = s.sdk.getSkillXp('Herblore') ?? 0;
+    const order = druidSupplyOrder(profile, currentStock(s), levelForXp(xp), targetXp - xp);
+    if (!order || isShopItemDrained(npc, id)) return;
+    const { runShopBuy } = await import('../market/shop-buy');
+    const result = await runShopBuy(s, {
+        ...order,
+        onShelf: (_, rows) => {
+            if (rows.some(r => r.id === id && r.count === 0)) markShopItemDrained(npc, id);
+        },
+    }, stop);
+    console.log(`DRUID_SUPPLY ${npc} ${result.summary}`);
+    if (stop()) return;
+    if (result.strandedOnDeck || result.stop === 'combat-blocked') throw Error(result.summary);
+    if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
+    // The market worker banks independently. Refresh even on a partial fill or empty shelf.
+    if (result.bankedTotal === result.boughtTotal && s.bankObservation?.()?.items) {
+        captureOpenBank(s);
+    } else {
+        await refreshBankStock(s, water ? ARDY_NORTH_BANK : { x: 3092, z: 3243, level: 0 }, stop);
+    }
 }
 
 async function prepareHerbloreCombatGear(
@@ -3044,6 +3154,12 @@ export async function runHerbloreDruids(
     try {
         await leaveYanilleDruidRoom(s, stop);
         const hubBank = defaultBank();
+        const supplyRun = opts.shopSupplies && opts.targetLevel === 99 && !opts.reserveHighHerbsFor34;
+        if (supplyRun && nearestHerbloreBank(s, hubBank) === ARDY_NORTH_BANK && targetXp - currentXp() >= 60_000) {
+            await refreshBankStock(s, ARDY_NORTH_BANK, stop);
+            await stockDruidSupplies(s, 'ardy', targetXp, stop);
+            if (stop()) throw Error('stopped during Herblore supply trip');
+        }
         if (opts.targetLevel <= 34 && !opts.site) {
             await prepareUnlockCombatGear(s, EDGEVILLE_BANK, stop);
             const unlockRes = await gatherEdgevilleUnlock34(s, targetXp, opts.cap, stop);
@@ -3059,6 +3175,7 @@ export async function runHerbloreDruids(
             ? new Set<string>(['prayer', 'super_attack', 'super_antipoison', 'fishing', 'super_str', 'weapon_poison', 'super_def', 'antifire', 'ranging', 'magic'])
             : undefined;
 
+        let checkedEyes = false;
         const runSecondaryGather = async (method: SecondarySourceKind, want: number): Promise<void> => {
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const remXp = Math.max(0, targetXp - currentXp());
@@ -3172,9 +3289,13 @@ export async function runHerbloreDruids(
             if (action.kind === 'gather_vials') {
                 const remXp = Math.max(0, targetXp - currentXp());
                 const targetVials = vialsNeededForTargetXp(currentLevel(), currentStock(s), remXp, reserveExclude);
-                const vRes = await gatherWizardsGuildVials(s, { targetVials, cap: Math.min(3500, opts.cap - (s.tick() - start)), stop });
+                const vRes = await gatherWizardsGuildVials(s, {
+                    targetVials, cap: Math.min(3500, opts.cap - (s.tick() - start)), stop,
+                    reusePotions: opts.targetLevel === 99 && !opts.reserveHighHerbsFor34,
+                });
                 vialsPicked += vRes.vialsEmptyPicked;
                 vialsFilled += vRes.vialsWaterBanked;
+                if (!vRes.ok && !vRes.vialsWaterBanked && !stop()) throw Error(`vial trip failed: ${vRes.failure}`);
                 continue;
             }
             // At Edgeville the eggs lie next to the druids: a druid trip picks them up (druid-loop-steps.ts).
@@ -3191,6 +3312,10 @@ export async function runHerbloreDruids(
                 if (chained && currentXp() < targetXp && !stop()) {
                     console.log('HERBLORE_DRUIDS_CHAIN ' + JSON.stringify({ after: action.method, method: chained.method, want: chained.want, tick: s.tick() }));
                     await runSecondaryGather(chained.method, chained.want);
+                }
+                if (supplyRun && !checkedEyes && (action.method === 'snape' || action.method === 'scales')) {
+                    checkedEyes = true;
+                    await stockDruidSupplies(s, 'betty', targetXp, stop);
                 }
                 continue;
             }

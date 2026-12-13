@@ -2,6 +2,18 @@ import{trioTinsayDoorExit,trioMonkeyApproach}from'./quest-tbwt-owned';
 import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
+import { leaveJogreCave } from './jogre-cave';
+
+test('the jogre cave climb needs the message and an observed surface position',async()=>{
+ let at:any={worldX:2830,worldZ:9522,level:0},climbs=0;
+ await leaveJogreCave({
+  pos:()=>at,
+  walk:async(_name,points)=>{expect(points).toEqual([{x:2831,z:9522,tol:0}]);at.worldX=2831;},
+  opLoc:async(loc,op)=>{expect([loc.id,op]).toEqual([2585,1]);climbs++;return {success:true} as any;},
+  converse:async(_choices,done)=>{expect(climbs).toBe(1);expect(done()).toBe(false);at=undefined;expect(done()).toBe(false);at={worldX:2823,worldZ:3120,level:0};return done();},
+  step:async(_name,send,done)=>{await send();expect(done()).toBe(true);},
+ });
+});
 import {trioPackEffect,trioAdmission,trioHuntReceipt,trioOwnedHandover,trioStopRequested,TRIO_ITEMS,TRIO_RECIPES,trioLogLoc,trioLogEffect,trioLogMessages,trioLogCrossing,trioLogHealth,trioHuntPoint} from './quest-tbwt-owned';
 import {productionEffect} from '../../packages/workers/src/bank-artisan';
 import {BotSDK} from '../../vendor/rs-sdk/sdk';

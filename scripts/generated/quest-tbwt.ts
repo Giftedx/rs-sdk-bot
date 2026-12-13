@@ -21,6 +21,7 @@
 //  - Karamja rum is untradeable and sold by Zambo (karamja.inv:10). The glory rubs to Karamja 2918,3176
 //    (amulet_of_glory.rs2, 0_45_49_38_40).
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
+import { leaveJogreCave } from './jogre-cave';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
 import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-karambwan';
@@ -63,7 +64,6 @@ const ITEM = {
 const SPEARS = [1239, 1241, 1243, 1245, 1247];
 const KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };
-const ROCKS_OUT = { id: 2585, x: 2830, z: 9522 };
 const GLORY = [1712, 1710, 1708, 1706];
 const LADDER = { id: 1747, x: 2782, z: 3087 };
 const LADDER_TOP = { id: 1746, x: 2782, z: 3087 };
@@ -418,8 +418,7 @@ try {
                 }
             }
             if (!q.has(ITEM.jogre)) await q.fail('missing jogre bones');
-            await q.walk('to tbwt cave out', [{ x: 2831, z: 9522, tol: 1 }]);
-            await q.step('leave tbwt cave', () => q.opLoc(ROCKS_OUT, 1), () => z() < 9000, 10, 4);
+            await leaveJogreCave(q);
         } finally {
             pfm.release();
         }

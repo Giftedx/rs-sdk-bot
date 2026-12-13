@@ -1851,6 +1851,11 @@ export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0
 /** A stall trip is due when food is still needed and the Hitpoints and food held are one stun above the eat line. */
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= knightEatAt(v.maxHp) + DMG;
+
+// A short order can be filled by a single loaf. Treating it as an empty shelf sends the next
+// refill to the stall and locks the thief out of the bakery for the following 1,520 ticks.
+export const knightShopBackoff = (bought: number, heldHeal: number, fillTo?: number) =>
+    bought <= 0 || (bought === 1 && (fillTo === undefined || heldHeal < fillTo));
 // A meal stolen and eaten during the same trip still replenished the thief.
 export const knightEmptyTrips = (prior: number, stolenOnTrip: number, foodGain: number) =>
     stolenOnTrip > 0 || foodGain > 0 ? 0 : prior + 1;
@@ -1863,6 +1868,31 @@ export const ownerSeesTile = (
     npcs: readonly { id: number; x: number; z: number; inCombat: boolean }[],
     sight: StallSight,
 ) => stallWatched({ ...recipe, guards: [] }, { worldX: tile.x, worldZ: tile.z, level }, npcs, sight);
+
+export type BakerNpc = { id: number; name: string; x: number; z: number; inCombat: boolean };
+
+/** True if any guard or owner sees `tile` now or after taking one 1-tile step toward `tile`. */
+export function tileWatchedNextTick(
+    tile: { x: number; z: number },
+    npcs: readonly BakerNpc[],
+    recipe: StallRecipe,
+    sight: StallSight,
+    level = 0,
+): boolean {
+    const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+    for (const n of npcs) {
+        const isGuard = (GUARD.test(n.name) || recipe.guards.includes(n.id)) && !n.inCombat;
+        const isOwner = recipe.owners.includes(n.id);
+        if (!isGuard && !isOwner) continue;
+        if (cheb(n, tile) > 6) continue;
+        if (cheb(n, tile) <= 5 && sight(n.x, n.z, tile.x, tile.z, level)) return true;
+        // Guard/owner can step 1 tile toward `tile` during the 1-tick interactLoc transit.
+        const sx = n.x + Math.sign(tile.x - n.x);
+        const sz = n.z + Math.sign(tile.z - n.z);
+        if (cheb({ x: sx, z: sz }, tile) <= 5 && sight(sx, sz, tile.x, tile.z, level)) return true;
+    }
+    return false;
+}
 
 export type KnightView = { inRange: boolean; reachable: boolean; banned: boolean; avoided: boolean };
 export type NoKnight = 'none' | 'far' | 'unreachable' | 'banned' | 'avoided';
@@ -3400,14 +3430,18 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     ];
                     for (const t of sides) {
                         if (blocked.has(key(t)) || (badUntil.get(key(t)) ?? 0) > clock()) continue;
-                        if (guards.some(g => d(g, t) <= GUARD_SAFE)) continue;
+                        // Keep the full radius for frail accounts or missing sight data. Otherwise a stall
+                        // between the thief and a guard can put this side out of view (stealing.rs2).
+                        const nearGuard = guards.some(g => d(g, t) <= GUARD_SAFE);
+                        if (nearGuard && (frail() || !w)) continue;
                         const sees = w ? ownerSeesTile(w.recipe, t, me.level ?? 0, npcs, w.sight) : null;
                         if (sees) {
                             ownerSees++;
                             continue;
                         }
+                        if (w && tileWatchedNextTick(t, npcs, w.recipe, w.sight, me.level ?? 0)) continue;
                         const bakerD = Math.min(99, ...bakers.map(b => d(b, t)));
-                        opts.push({ tile: t, loc: l, score: (sees === false || bakerD > 5 ? 0 : 100 - bakerD * 10) + d(t, here) });
+                        opts.push({ tile: t, loc: l, score: (sees === false || bakerD > 5 ? 0 : 100 - bakerD * 10) + d(t, here) + (nearGuard ? 4 : 0) });
                     }
                 }
                 if (opts.length === 0 && ownerSees > 0) stallOwnerWaits++;
@@ -3513,7 +3547,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             await s.direct({ type: 'closeShop', reason: 'SDK' } as any);
             const got = food() - before;
             bought += Math.max(0, got);
-            if (got < 2) shopRetryAt = clock() + 100;
+            if (knightShopBackoff(got, heldHeal(), fillTo)) shopRetryAt = clock() + 100;
         } finally {
             shopTicks += clock() - q0;
             console.log(`SHOP trip=${shopTrips} food=${food()} bought=${bought} t=${now()}`);

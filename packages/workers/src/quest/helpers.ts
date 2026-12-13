@@ -2,6 +2,24 @@ import type { Session } from '../../../core/src/inprocess';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
 
+// The queued constellation dialogue checks the professor's range a second time. A view or an open
+// page can disappear without a reward. Once the reward lands, never use the telescope again.
+export async function awaitConstellation(io: {
+    views(): number;
+    ready(): boolean;
+    look(before: number): Promise<void>;
+    waitForChoice(): Promise<void>;
+    answer(): Promise<void>;
+    rewarded(): boolean;
+}): Promise<boolean> {
+    for (let attempt = 0; attempt < 3 && !io.rewarded(); attempt++) {
+        if (!io.ready()) await io.look(io.views());
+        if (!io.rewarded() && !io.ready()) await io.waitForChoice();
+        if (!io.rewarded() && io.ready()) await io.answer();
+    }
+    return io.rewarded();
+}
+
 export function retainedGhostSkull(
     state: string,
     pack: readonly { id: number; count: number }[],

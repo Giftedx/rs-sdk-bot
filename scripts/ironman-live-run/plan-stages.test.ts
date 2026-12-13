@@ -27,6 +27,17 @@ const splashPlanFor66 = () => {
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
 
 describe('the optimized-order stage plan', () => {
+    test('Jungle Potion opens Shilo before the long quest sweeps and supplies both early 99s', () => {
+        const order = rows();
+        const index = order.indexOf('shilo-village');
+        expect(order.slice(index, index + 4)).toEqual(['shilo-village', 'fish-3t-shilo', 'cook-catherby', 'flax-bowstrings']);
+        expect(order[order.indexOf('qp-mid-skilling') + 1]).toBe('craft-flax');
+        expect(index).toBeGreaterThan(order.indexOf('sea-slug'));
+        expect(index + 2).toBeLessThan(order.indexOf('qp-free-early'));
+        const spec = PLAN_ROWS['fish-3t-shilo'] as { steps: RowStep[] };
+        expect(parseStep(spec.steps[0]!.text).env.FISH_COOK_99).toBe('1');
+        expect(stepDecision(spec.steps[0]!, view({ skills: { Fishing: XP_99 } })).run).toBe(true);
+    });
     test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
         let level = 41, open = true, held = 0, closes = 0;
         const session = {
@@ -130,7 +141,7 @@ describe('the optimized-order stage plan', () => {
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
         expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
-        expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
+        expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[1]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
 
@@ -157,7 +168,7 @@ describe('the optimized-order stage plan', () => {
         }
         for (const row of ['knight-coins', 'thieve-knights']) {
             const spec = PLAN_ROWS[row] as { steps: { text: string }[]; checkSaves?: unknown };
-            expect(parseStep(spec.steps[0]!.text).script).toBe('scripts/route/retry-safe-stop.ts');
+            expect(parseStep(spec.steps[row === 'knight-coins' ? 1 : 0]!.text).script).toBe('scripts/route/retry-safe-stop.ts');
             expect(typeof spec.checkSaves).toBe('function');
         }
         for (const row of ['smith-15-unlock', 'fm-30-unlock', 'wc-3t-draynor', 'fm-willows', 'dragon-slayer']) {
@@ -298,6 +309,7 @@ describe('the row runner rules', () => {
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
+        expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3185, 3436] });
         const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
@@ -341,19 +353,28 @@ describe('the row runner rules', () => {
             const start = schedule.order.find(s => s.id === id)!.start;
             return schedule.boards.filter(b => b.finish === null || b.finish > start).length;
         };
-        const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')!.train!.xpPerTick.realistic;
         const min = legendsPrayerPickMinShortXp();
-        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish')), 6);
+        const budget = LEGENDS_PICK_XP * open('herb-druids') / open('pray-finish');
+        expect(min).toBeCloseTo(Math.min(budget * GIANT_PRAYER_XP_PER_TICK / 10.5, budget * 9.2 * 16035 / 359430), 6);
+        expect(legendsPrayerPickMinShortXp(LEGENDS_PICK_XP, 53)).toBeCloseTo(
+            Math.min((budget / 10.5 - 116) * 4.3, (budget * 16035 / 359430 - 116) * 9.2), 6);
         const at = (prayer: number, dragon: number, big: number) => parseStatusView({
             name: 'Iron', skills: [{ name: 'Prayer', xp: prayer }],
             bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: big }],
         }, 'Iron');
         // The live IronHaggis entry: Prayer 341,262 XP with 16 dragon and 37 big bones; Watch Tower keeps one dragon bone,
         // so 42,571 XP is left for the giants. With Watch Tower complete all 16 are buried.
-        expect(legendsFourthPick(at(341_262, 16, 37))).toEqual({ pick: 'Prayer', shortXp: 42_571 });
+        const mixedRates = budget * GIANT_PRAYER_XP_PER_TICK / 15.29;
+        expect(legendsFourthPick(at(341_262, 16, 37), mixedRates)).toEqual({ pick: 'Prayer', shortXp: 42_571 });
+        expect(legendsFourthPick(at(341_262, 16, 37))).toEqual({ pick: 'Herblore', shortXp: 42_571 });
         expect(legendsFourthPick({ ...at(341_262, 16, 37)!, completeQuests: new Set(['watch tower']) }).shortXp).toBe(40_771);
-        expect(stepDecision(herb!, at(341_262, 16, 37)).run).toBe(false);
-        expect(stepDecision(pray!, at(341_262, 16, 37)).run).toBe(true);
+        expect(stepDecision(herb!, at(341_262, 16, 37)).run).toBe(true);
+        expect(stepDecision(pray!, at(341_262, 16, 37)).run).toBe(false);
+        expect(stepDecision(herb!, at(341_262, 10, 37)).run).toBe(false);
+        expect(stepDecision(pray!, at(341_262, 10, 37)).run).toBe(true);
+        const closeHerb = { ...at(341_262, 16, 37)!, skills: { Prayer: 341_262, Herblore: XP_99 - 5_000 } };
+        expect(legendsFourthPick(closeHerb).pick).toBe('Prayer');
+        expect(legendsFourthPick({ ...closeHerb, skills: { Prayer: XP_99, Herblore: XP_99 - 1 } }).pick).toBe('Herblore');
         // The strict route chain banks the ranged-dragons bones: 47 dragon bones cover the rest.
         expect(legendsFourthPick(at(341_262, 47, 0)).pick).toBe('Herblore');
         expect(stepDecision(herb!, at(341_262, 47, 0)).run).toBe(true);
@@ -377,6 +398,10 @@ describe('the row runner rules', () => {
         expect(fletch.at(-1)).toEqual(MM_WOOL_STEP);
         expect(fletch.at(-1)!.quest).toBeUndefined();
         expect(mm[0]).toEqual({ ...MM_WOOL_STEP, quest: 'Monkey Madness' });
+        const tree = (PLAN_ROWS['grand-tree'] as { steps: RowStep[] }).steps[0]!;
+        expect(parseStep(tree.text).env.QUEST_CHAIN_NEXT).toBe('mm');
+        const carried = parseStatusView({ name: 'Iron', inventory: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
+        expect(stepDecision(mm[0]!, carried).run).toBe(false);
         const wool = parseStatusView({ name: 'Iron', bank: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
         expect(stepDecision(mm[0]!, wool)).toEqual({ run: false, why: `item ${BALL_OF_WOOL} already owned` });
         expect(stepDecision(mm[0]!, view()).run).toBe(true);
@@ -426,6 +451,22 @@ describe('the row runner rules', () => {
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+
+    test('the furnace visit funds just the missing feather stock and makes arrowtips before 99', () => {
+        const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
+        expect(spec).toMatchObject({ stockBank: [2655, 3283] });
+        expect(parseStep(spec.steps[0]!.text).env.IRON_ARROW_TARGET).toBe('1578');
+        expect(stepDecision(spec.steps[0]!, view({ skills: { Smithing: XP_99 } })).run).toBe(true);
+        const cost = (v: AccountView | null) => purchaseCost('smith-iron-furnace', 0, v);
+        expect(cost(null)).toBe(0);
+        const v = parseStatusView({ name: 'Solo', bank: [{ id: 314, name: 'Feather', count: 72 }] }, 'Solo')!;
+        expect(cost(v)).toBe(1518 * 12 + 2000);
+        v.ownedCounts!.set(884, 150);
+        v.ownedCounts!.set(53, 30);
+        expect(cost(v)).toBe(1338 * 12 + 2000);
+        v.ownedCounts!.set(314, 1410);
+        expect(cost(v)).toBe(0);
     });
 
     test('a coin cost farms only the shortfall, and only with Thieving at 99', () => {
@@ -514,9 +555,17 @@ test('pray-finish keeps a dragon bone only until Watch Tower is complete', async
     type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
     const wt = PLAN_ROWS.watchtower as Steps;
     expect(wt.steps[0]!.text).toBe(WATCHTOWER_ARROW_STEP);
-    expect(wt.steps[1]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
+    expect(wt.steps[3]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
     expect(wt.steps[0]!.skipIfOwnedIds).toEqual([536]);
-    expect(wt.steps[1]!.skipIfOwnedIds).toEqual([536]);
+    expect(wt.steps[3]!.skipIfOwnedIds).toEqual([536]);
+    const rangeDone = (id: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Ranged', xp: 1047400 }], bank: [{ id, count: 1 }] }, 'Iron');
+    const prep = (id: number) => wt.steps.slice(0, 4).filter(s => stepDecision(s, rangeDone(id)).run).map(s => s.text);
+    const ranged = (PLAN_ROWS['ranged-dragons'] as Steps).steps;
+    expect(prep(536)).toEqual([]);
+    expect(prep(861)).toEqual([WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP]);
+    expect(prep(72)).toEqual(prep(861));
+    expect(prep(1513)).toEqual([WATCHTOWER_ARROW_STEP, ranged[1]!.text, WATCHTOWER_DRAGON_BONE_STEP]);
+    expect(prep(995)).toEqual([WATCHTOWER_ARROW_STEP, ranged[0]!.text, ranged[1]!.text, WATCHTOWER_DRAGON_BONE_STEP]);
     const bury = (PLAN_ROWS['pray-finish'] as Steps).steps.find((s) => s.text.includes('BONE_ID=536'))!;
     expect(bury.text).toContain('BONE_RESERVE=1');
     // A restart that owns only the reserved bone skips the bury step: BURY_HELD fails with nothing above the reserve.
@@ -575,8 +624,11 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
     expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
     const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
-    expect(dragonNails.text).toBe('scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1');
-    expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
+    expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1']);
+    const horrorNails = stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
+    expect(parseStep(horrorNails.text).args).toEqual(['8', 'QUEST=horror']);
+    expect(parseStep(stepsOf('mine-zoo-iron')[0]!.text).env.BANK_IRON).toBe('last');
+    expect(order.indexOf('mine-zoo-iron')).toBeLessThan(order.indexOf('smith-iron-furnace'));
 });
 
 test('the quest sweep exits the Troll Stronghold before any surface bank or wool trip', () => {
@@ -598,6 +650,41 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
     expect(parseStep(SNAPE_GRASS_STEP.text).args.slice(0, 4)).toEqual(['foraging', 'spawn', '231', '3']);
     const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:snape-grass-from-falador')!;
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
+});
+
+test('bank the beads before the tower and get glass buckets while already cooking beside Arhein', async () => {
+    const steps = (id: string) => (PLAN_ROWS[id] as { steps: RowStep[] }).steps;
+    expect(steps('knight-coins')[0]!.text).toContain('STRICT_IMP_ATTACK=99');
+    expect(planStageForRow('tree-gnome-village')!.outputs.questsComplete).toEqual(['Tree Gnome Village']);
+    expect(planStageForRow('knight-coins')!.outputs).toMatchObject({
+        itemsHeld: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
+        skillsAt99: expect.arrayContaining(['Attack']),
+    });
+    expect(planStageForRow('imp-catcher')!.outputs.questsComplete).toEqual(['Imp Catcher']);
+    expect(steps('imp-catcher').map(s => sweepQuestName(s.text))).toEqual(['imp']);
+    const buckets = steps('cook-catherby')[1]!;
+    expect(buckets.text).toContain('shop-buy data:arheinstore');
+    const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
+    expect(derivedProfile('arheinstore')!.items.some(i => i.re.test('Bucket'))).toBe(true);
+    expect(stepDecision(buckets, view()).run).toBe(true);
+    expect(stepDecision(buckets, parseStatusView({ name: 'Iron', bank: [{id: 1925, name: 'Bucket', count: 10}] }, 'Iron')).run).toBe(false);
+});
+
+test('finish Fletching before the long quest sweep and leave strings for Ikov and Ranged', async () => {
+    const order = rows();
+    expect(order.indexOf('fletch-banked-willows')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
+    expect(order.indexOf('fletch-banked-willows')).toBeLessThan(order.indexOf('fletch-willow'));
+    expect(order.indexOf('fletch-willow')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
+    expect(order.indexOf('fletch-willow')).toBeLessThan(order.indexOf('ranged-dragons'));
+    const { willowLogsForBankStrings } = await import('../../packages/workers/src/bank-artisan/fletching');
+    // Seed 8 after the banked bows, then the two guaranteed quest rewards. One string each for Ikov and Ranged.
+    const before = 318000;
+    expect(before).toBeGreaterThanOrEqual(xpForLevel(65));
+    const remaining = (xp: number) => willowLogsForBankStrings(xp, XP_99, 348 - 2, 145);
+    expect(remaining(before + 70310 + 200000)).toBeLessThan(remaining(before));
+    const [chop, string] = (PLAN_ROWS['fletch-willow'] as { steps: RowStep[] }).steps;
+    expect(chop!.text).toContain('FLETCH_STRING_RESERVE=2');
+    expect(string!.text).toContain('INPUT_RESERVES={"1777":2}');
 });
 
 test('the magic log is chopped on the Ikov prep Seers visit; ranged-dragons keeps the step and skips on the owned log', async () => {
@@ -634,6 +721,12 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
     expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+    const beforeErnest = early[early.findIndex(s => s.quest === 'Ernest the Chicken') - 1]!;
+    expect(beforeErnest.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
+    const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');
+    expect(stepDecision(beforeErnest, owned).run).toBe(true);
+    expect(stepDecision(thread, owned).run).toBe(false);
     expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
     expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });
@@ -690,22 +783,24 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(GARLIC_STEP.text);
 });
 
-test('the thieve-knights row banks the 2 Digsite ropes from Aemad; the step skips at 2 ropes owned', async () => {
-    const { DIG_ROPE_STEP, DIG_ROPES, ROPE } = await import('./plan-stages');
+test('the knight stop covers both Digsite ropes and the Shilo rope', async () => {
+    const { DIG_ROPE_STEP, DIG_ROPES, QUEST_ROPES, ROPE } = await import('./plan-stages');
     const order = rows();
     expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
     const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
     expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
     expect(DIG_ROPE_STEP.quest).toBeUndefined();
-    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${DIG_ROPES}`);
+    expect(QUEST_ROPES).toBe(DIG_ROPES + 1);
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${QUEST_ROPES}`);
     expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
     const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
     expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);
     const ropes = (n: number) => parseStatusView({ name: 'Iron', bank: n ? [{ id: ROPE, name: 'Rope', count: n }] : [] }, 'Iron');
     expect(stepDecision(DIG_ROPE_STEP, ropes(0)).run).toBe(true);
     expect(stepDecision(DIG_ROPE_STEP, ropes(1)).run).toBe(true);
-    expect(stepDecision(DIG_ROPE_STEP, ropes(2))).toEqual({ run: false, why: `items ${ROPE} owned 2 >= 2` });
-    expect(stepDecision(DIG_ROPE_STEP, parseStatusView({ name: 'Iron', inventory: [{ id: ROPE, name: 'Rope', count: 1 }], bank: [{ id: ROPE, name: 'Rope', count: 1 }] }, 'Iron')).run).toBe(false);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(2)).run).toBe(true);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(3))).toEqual({ run: false, why: `items ${ROPE} owned 3 >= 3` });
+    expect(stepDecision(DIG_ROPE_STEP, parseStatusView({ name: 'Iron', inventory: [{ id: ROPE, name: 'Rope', count: 1 }], bank: [{ id: ROPE, name: 'Rope', count: 2 }] }, 'Iron')).run).toBe(false);
     expect(stepDecision(DIG_ROPE_STEP, view()).run).toBe(true);
     // A step with no count keeps the any-owned skip.
     expect(stepDecision(GARLIC_STEP, parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron')).run).toBe(false);

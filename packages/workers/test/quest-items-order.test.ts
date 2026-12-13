@@ -214,6 +214,32 @@ test('funded HP10 western entry takes the two bounded fares before its first ban
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();path.mockRestore();}
 });
 
+test('Hetty from Seers replans the glider route before moving and checks the replacement legs',async()=>{
+ const state:any={inventory:[{id:329,count:1}],player:{level:0,worldX:2724,worldZ:3493,hp:99}};
+ const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,onTick:()=>()=>{},ended:new Promise(()=>{}),bot:{openBank:async()=>({success:false})}};
+ const actor={skills:{hitpoints:99},varps:{grandtree:160},questStages:{grandtree:160},items:[],unlocks:['grandtree-glider','complete:grandtree','complete:tree']};
+ const account=spyOn(sessionOwner,'accountOf').mockReturnValue(actor);
+ const bad={kind:'travel',travel:{kind:'glider',coins:0},to:{x:2464,z:3501,level:3}};
+ let blocked=true;
+ const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to,a)=>({
+  cost:608,legs:to.x===3092 && (blocked||_from.x===2724)?[bad]:[{kind:'walk',to}],
+ }) as any);
+ const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls)=>{
+  state.player={...state.player,worldX:ls[0]!.to.x,worldZ:ls[0]!.to.z};return {ok:true,ticks:1} as any;
+ });
+ try{
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('unsupported route');
+  expect(route).not.toHaveBeenCalled();
+  blocked=false;
+  await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
+  expect(route).toHaveBeenCalledTimes(2);
+  expect(plan.mock.calls[4]![1]).toEqual({x:2894,z:3430,level:0});
+  expect(plan.mock.calls[5]![2]).toEqual({...actor,coins:0});
+  expect(actor.questStages.grandtree).toBe(160);
+  expect(actor.varps.grandtree).toBe(160);
+ }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}
+});
+
 test('Hetty allows zero-coin ground shortcut legs on level 0 without recording a travel debit',async()=>{
  const state:any={inventory:[{id:995,count:4}],player:{level:0,worldX:2945,worldZ:3368,hp:50}};
  const s:any={client:{ingame:true,ifType:()=>({colour:0xf80000})},sdk:{getState:()=>state},tick:()=>0,

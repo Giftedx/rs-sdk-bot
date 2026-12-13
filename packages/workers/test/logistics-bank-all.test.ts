@@ -22,6 +22,14 @@ test('totals sums stacks of one id across pack and worn rows', () => {
     expect([...totals([{ id: 995, count: 10 }, { id: 1, count: 1 }, { id: 995, count: 5 }])]).toEqual([[995, 15], [1, 1]]);
 });
 
+test('bank-all preserves the Ikov boots through the worn-to-pack conversion and detects a missing pair', () => {
+    const worn = { id: 89, count: 1 }, carried = { id: 88, count: 1 };
+    expect(totals([worn])).toEqual(totals([carried]));
+    expect(totals([worn, carried]).get(88)).toBe(2);
+    expect(totals([worn, carried])).not.toEqual(totals([carried]));
+    expect(totals([worn])).not.toEqual(totals([{ id: 90, count: 1 }]));
+});
+
 test('bank-all is a walk role of aio-logistics and resolves to a step', () => {
     expect(findLogisticsRole('bank-all')?.operation).toBe('walk');
     const step = resolveLogisticsStep('bank-all', []);

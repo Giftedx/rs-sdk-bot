@@ -77,6 +77,14 @@ export const LEGENDS_ITEMS = {
 export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
 export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
+export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
+
+// Two laws open the wall. The gate, altar visits and final Camelot trip share four more.
+const LEGENDS_LAWS = 6;
+export function guildLawTarget(leftInBank: number, exitYanille: boolean): number {
+    const exit = exitYanille ? 2 : 0;
+    return Math.max(0, LEGENDS_LAWS - leftInBank) + exit;
+}
 
 export const LEGENDS_GEM_PAIRS: ReadonlyArray<readonly [cutId: number, uncutId: number]> = [
     [1611, 1627], // jade
@@ -313,7 +321,7 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
         // (two each) and the five carried on the mapping trip.
         needWater: Math.max(0, 39 - cnt(LEGENDS_ITEMS.water)),
         needCosmic: Math.max(0, 3 - cnt(LEGENDS_ITEMS.cosmic)),
-        needLaw: Math.max(0, 6 - cnt(LEGENDS_ITEMS.law)),
+        needLaw: guildLawTarget(cnt(LEGENDS_ITEMS.law), false),
         needAir: Math.max(0, 15 - cnt(LEGENDS_ITEMS.air)),
         missingGems,
         foodCount,
@@ -452,9 +460,11 @@ export function shiloSwapLoadout(
     addIfAvail(out, bank, LEGENDS_ITEMS.air, 30);
     addIfAvail(out, bank, LEGENDS_ITEMS.coins, 200);
     addPrayerPot(out, bank, 1);
-    // Eight equipment/stack slots and at most one potion. Leave a slot
-    // free for quest items even if no food is eaten.
-    addFood(out, bank, 18);
+    // Spend an existing dose on the final summon. Count rune stacks as
+    // one slot and leave room for the gift even before eating.
+    const boost = LEGENDS_SUPER_STRENGTH.find(id => (bank[id] ?? 0) > 0);
+    if (boost) addIfAvail(out, bank, boost, 1);
+    addFood(out, bank, 27 - out.length);
     return out;
 }
 

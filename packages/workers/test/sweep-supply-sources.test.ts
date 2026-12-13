@@ -4,6 +4,116 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Lost City sources the disposable bronze axe when Tai Bwo Wannai leaves only mithril', async () => {
+    const { withOwnedAxe } = await import('../src/quest/sweep-plan');
+    const tools = new Map([[946, 1], [1351, 1]]);
+    const stock = [{ id: 1355, count: 1 }];
+    expect(withOwnedAxe(tools, stock, 99, 'zanaris')).toEqual(tools);
+    expect(withOwnedAxe(tools, stock, 99, 'viking')).toEqual(new Map([[946, 1], [1355, 1]]));
+    expect(withOwnedAxe(new Map([[946, 1]]), stock, 99, 'zanaris')).toEqual(new Map([[946, 1]]));
+});
+
+test('the telescope needs a fresh view after a missed constellation prompt and never repeats a completed reward', async () => {
+    const { awaitConstellation } = await import('../src/quest/helpers');
+    let views = 1, ready = false, done = false;
+    const seen: number[] = [];
+    const run = () => awaitConstellation({
+        views: () => views, ready: () => ready, rewarded: () => done,
+        answer: async () => { done = true; },
+        look: async before => { seen.push(before); views++; },
+        waitForChoice: async () => { ready = views === 3; },
+    });
+    expect(await run()).toBe(true);
+    expect(seen).toEqual([1, 2]);
+    expect(done).toBe(true);
+    ready = false;
+    expect(await run()).toBe(true);
+    expect(seen).toEqual([1, 2]);
+    done = false;
+    expect(await run()).toBe(false);
+    expect(seen).toEqual([1, 2, 3, 4, 5]);
+});
+
+test('an interrupted constellation answer retries but an XP reward before the completion message stops retries', async () => {
+    const { awaitConstellation } = await import('../src/quest/helpers');
+    let views = 0, open = false, answers = 0;
+    const result = await awaitConstellation({
+        views: () => views, ready: () => open, rewarded: () => answers === 2,
+        look: async () => { views++; },
+        waitForChoice: async () => { open = true; },
+        answer: async () => { open = false; answers++; },
+    });
+    expect(result).toBe(true);
+    expect(views).toBe(2);
+    expect(answers).toBe(2);
+});
+
+test('the Pirate’s Treasure return leg clears both shop doors after the flour trade or a resume', async () => {
+    const { wydinRoom } = await import('../src/quest/sweep-plan');
+    expect(wydinRoom(3011, 3209)).toBe('storeroom');
+    expect(wydinRoom(3011, 3204)).toBe('storeroom');
+    expect(wydinRoom(3012, 3204)).toBe('shop');
+    expect(wydinRoom(3013, 3210)).toBe('shop');
+    expect(wydinRoom(3013, 3211)).toBeUndefined();
+    expect(wydinRoom(3053, 3250)).toBeUndefined();
+    expect(wydinRoom(3008, 3204)).toBeUndefined();
+});
+
+test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {
+    const { wydinFlour } = await import('../src/quest/sweep-plan');
+    const rum = { id: 431, count: 1 }, coins = { id: 995, count: 90 }, flour = { id: 1933, count: 1 };
+    const pack = [rum, coins];
+    expect(wydinFlour('murder', pack, [])).toBe(3);
+    expect(wydinFlour('murder', [...pack, flour], [flour])).toBe(1);
+    expect(wydinFlour('murder', pack, [{ ...flour, count: 3 }])).toBe(0);
+    expect(wydinFlour('murder', pack, null)).toBe(0);
+    expect(wydinFlour('murder', [coins], [])).toBe(0);
+    expect(wydinFlour('murder', [rum, { ...coins, count: 89 }], [])).toBe(0);
+    expect(wydinFlour('murder', [...pack, ...Array(20).fill({ id: 1963, count: 1 })], [])).toBe(0);
+    expect(wydinFlour('gobdip', pack, [])).toBe(0);
+});
+
+test('a missing Shilo rope uses Ned if shops cannot supply it, avoiding the Fishing Platform', async () => {
+    const { questGatherPlan } = await sweep();
+    const p = questGatherPlan('zombiequeen', [{ id: 954, count: 1 }], { x: 2655, z: 3283, level: 0 }, () => Infinity);
+    expect(p.gathers).toEqual([{ id: 954, how: 'npc', count: 1 }]);
+    expect(p.coins).toBe(15);
+});
+
+test('Merlin uses only the local baker with spare coins and a bread spawn fallback', async () => {
+    const { merlinBaker } = await sweep();
+    const at = { x: 2615, z: 3332, level: 0 };
+    const loaf = { id: 2309, count: 1, npcId: 571, npc: 'Baker', name: 'Bread', tile: { x: 2654, z: 3311, level: 0 } };
+    const spawns = [{ id: 2309, count: 1, how: 'spawn' as const }];
+    expect(merlinBaker('merlin', at, spawns, loaf, 200)).toMatchObject({ atLeast: 0, alts: [] });
+    expect(merlinBaker('merlin', at, spawns, loaf, 60)).toBeUndefined();
+    expect(merlinBaker('merlin', at, [], loaf, 200)).toBeUndefined();
+    expect(merlinBaker('merlin', { ...at, x: 3000 }, spawns, loaf, 200)).toBeUndefined();
+    expect(merlinBaker('death', at, spawns, loaf, 200)).toBeUndefined();
+});
+
+test('Goblin Diplomacy collects woad before the dye visit and keeps each recipe in order', async () => {
+    const { questGatherPlan } = await sweep();
+    const plan = questGatherPlan('gobdip', [1769, 1767].map(id => ({ id, count: 1 })),
+        { x: 2655, z: 3283, level: 0 }, id => id === 1951 ? 0 : Infinity);
+    expect(plan.gathers.map(g => g.id)).toEqual([1957, 1793, 1763, 1765, 1769, 1767]);
+});
+
+test('Scorpion Catcher buys the missing cure on the island before banking only with space and return fare', async () => {
+    const { scorpionShopBeforeBank, JIMINUA, BOAT_FARES } = await sweep();
+    const at = { x: 2792, z: 3183, level: 0 };
+    const buy = { id: 175, count: 1, npc: 'Jiminua', npcId: 560, name: 'Antipoison(3)', tile: JIMINUA };
+    const shop = { buys: [buy], coins: 964 };
+    const pack = [{ id: 995, count: shop.coins + BOAT_FARES }];
+    expect(scorpionShopBeforeBank('scorpion', at, pack, shop)).toBe(true);
+    expect(scorpionShopBeforeBank('scorpion', at, [{ id: 995, count: shop.coins + BOAT_FARES - 1 }], shop)).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', at, [...pack, ...Array(27).fill({ id: 373, count: 1 })], shop)).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', { x: 2655, z: 3283, level: 0 }, pack, shop)).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', at, pack, { buys: [], coins: 0 })).toBe(false);
+    expect(scorpionShopBeforeBank('scorpion', at, pack, { ...shop, buys: [buy, buy] })).toBe(false);
+    expect(scorpionShopBeforeBank('crest', at, pack, shop)).toBe(false);
+});
+
 test('a corridor try the client rejected in place ends the corridor; a try that moved first gets another', async () => {
     const { walkCorridor } = await sweep();
     const rejected = 'no progress: walk rejected 3 times start=2496,3489,0 at=2496,3489,0 target=2490,3495';
@@ -108,6 +218,14 @@ test('the bank pass takes the next row quest\'s kit when the slots allow: Nature
     expect(taken).toEqual(bank);
     // Too few free slots: nothing.
     expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
+});
+
+test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {
+    const { prestageBankHubItems } = await sweep();
+    const bank = [{ id: 2357, count: 4 }, { id: 1759, count: 1 }];
+    const take = (free: number) => prestageBankHubItems('grandtree', ['mm'], { x: 2655, z: 3283, level: 0 }, [], bank, [], free);
+    expect(take(6)).toEqual([{ id: 2357, count: 1 }, { id: 1759, count: 1 }]);
+    expect(take(5)).toEqual([]);
 });
 
 test('worn arrows that the quest needs in the pack come off at the bank, so the plan buys no second stack: Underground Pass', async () => {

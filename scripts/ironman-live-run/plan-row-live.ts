@@ -42,7 +42,7 @@ import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, IRON_ARROW_GOAL, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -148,13 +148,18 @@ export function prayerBonesShort(view: AccountView): number {
  * after three Prayer picks and burying the owned dragon and big bones is above the threshold. pray-finish keeps one
  * dragon bone for Watch Tower until that quest is complete. Herblore with no bank observed, as the planner prices the row.
  */
-export function legendsFourthPick(view: AccountView | null, minShortXp = legendsPrayerPickMinShortXp()): { pick: 'Prayer' | 'Herblore'; shortXp: number } {
+export function legendsFourthPick(view: AccountView | null, minShortXp?: number): { pick: 'Prayer' | 'Herblore'; shortXp: number } {
     if (!view?.ownedCounts) return { pick: 'Herblore', shortXp: 0 };
     const kept = view.completeQuests.has('watch tower') ? 0 : 1;
     const dragon = Math.max(0, (view.ownedCounts.get(DRAGON_BONES) ?? 0) - kept);
-    const bones = dragon * DRAGON_BONE_XP + (view.ownedCounts.get(BIG_BONES) ?? 0) * BIG_BONE_XP;
-    const shortXp = Math.max(0, XP_99 - (view.skills.Prayer ?? 0) - 3 * LEGENDS_PICK_XP - bones);
-    return { pick: Math.min(shortXp, LEGENDS_PICK_XP) > minShortXp ? 'Prayer' : 'Herblore', shortXp };
+    const remaining = Math.max(0, XP_99 - (view.skills.Prayer ?? 0) - 3 * LEGENDS_PICK_XP);
+    const dragons = Math.min(dragon, Math.ceil(remaining / DRAGON_BONE_XP));
+    const afterDragon = Math.max(0, remaining - dragons * DRAGON_BONE_XP);
+    const big = Math.min(view.ownedCounts.get(BIG_BONES) ?? 0, Math.ceil(afterDragon / BIG_BONE_XP));
+    const shortXp = Math.max(0, afterDragon - big * BIG_BONE_XP);
+    const herbXp = Math.max(0, Math.min(LEGENDS_PICK_XP, XP_99 - (view.skills.Herblore ?? 0)));
+    const limit = minShortXp ?? legendsPrayerPickMinShortXp(herbXp, dragons + big);
+    return { pick: remaining > 0 && Math.min(shortXp, LEGENDS_PICK_XP) > limit ? 'Prayer' : 'Herblore', shortXp };
 }
 
 /** Closing the bank clears the session window. Keep the inspected stock from
@@ -229,6 +234,14 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
+    if (row === 'smith-iron-furnace' && view?.bankObserved) {
+        // Price only missing feathers at the 12 gp cap. Keep the arrows-own reserve
+        // and the Shilo furnace fares separate from the later quest kit.
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
+        const feathers = Math.max(0, batch - have(53) - have(314));
+        return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
+    }
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
@@ -1186,17 +1199,19 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (!session) return null;
         const bank = session.bankObservation?.();
         return parseStatusView({
-            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
+            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer', 'Herblore'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
             quests: questFlags((session as { client?: unknown }).client),
-            inventory: session.sdk.getInventory(), bank: bank?.items,
+            inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
         }, ctx.account);
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = view();
-    const { fundingBank, prayerBank } = info.spec;
+    const { fundingBank, prayerBank, stockBank } = info.spec;
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
-    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood) {
+    // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
+    const checkWool = row === 'monkey-madness' && stepDecision(info.spec.steps[0]!, curView).run;
+    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood || checkWool) {
         if (!activeSession || activeEnded) {
             abortIfFlagged();
             activeEnded = false;
@@ -1209,7 +1224,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         curView = sessionView() ?? curView;
     }
-    const checkBank = prayerBank ?? fundingBank;
+    const checkBank = prayerBank ?? stockBank ?? fundingBank;
     const needBank = prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
@@ -1219,15 +1234,19 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
     }
     const cost = purchaseCost(row, info.coinCost, curView);
-    const itemOnlySatisfied = (row !== 'curse-kit' || cost === 0)
+    // Holding the four beads does not satisfy the coin gain required by the knight trip.
+    const itemOnlySatisfied = row !== 'knight-coins' && (row !== 'curse-kit' || cost === 0)
         && info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
-    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(info.spec.steps, curView);
+    const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
+    const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
+    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : info.spec.steps, curView);
     // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
     // The Fremennik quests can otherwise use the last coins before Zaff.
-    const batch = row === 'qp-frem-ikov-misc' && sweeps.includes('viking');
+    const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
     const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
     const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
     if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
+    if (prepay && supply) supply.coins.floor += cost;
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
     const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
@@ -1244,7 +1263,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = prayerBank ? observedView() : view();
+            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
