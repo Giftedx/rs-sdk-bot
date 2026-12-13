@@ -791,6 +791,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Doric row ends: the cheese spawn in Draynor and the bank 18 tiles from it.
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1985', '1', 'TICKS=800'], { presetConfig: { position: { x: 2952, z: 3451, level: 0 } } }), key: 'extra:witch-cheese-from-doric' },
     // family-crest picks the snape grass of Plague City and Legends prep from the Falador West bank it starts at.
+    // qp-free-early's garlic step (plan-stages.ts GARLIC_STEP) from the Draynor Manor door, where Ernest the Chicken
+    // ends: Morgan's cupboard upstairs (a loc source), then the Draynor bank.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1550', '1', 'TICKS=400'], { presetConfig: { position: { x: 3109, z: 3353, level: 0 } } }), key: 'extra:garlic-from-draynor-manor' },
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '3', 'TICKS=800'], { presetConfig: { position: { x: 2945, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Ranged: 99, Prayer: 70, Magic: 81 } } }), key: 'extra:snape-grass-from-falador' },
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),

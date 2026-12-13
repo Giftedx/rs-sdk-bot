@@ -58,6 +58,8 @@ export interface AccountView {
     ownedIds?: Set<number>;
     /** Counts by item id in inventory, the last observed bank, and equipment. */
     ownedCounts?: Map<number, number>;
+    /** Pack slots in use in the status row (one inventory row a slot); absent when the row has no inventory list. */
+    packUsed?: number;
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -96,7 +98,7 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
             if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) ownedCounts.set(it.id, (ownedCounts.get(it.id) ?? 0) + it.count);
         }
     }
-    return { skills, completeQuests, coins, ownedItems, ownedIds, ownedCounts };
+    return { skills, completeQuests, coins, ownedItems, ownedIds, ownedCounts, ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -161,6 +163,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     }
     const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
     if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
+    if (step.needsFreeSlots !== undefined && view.packUsed !== undefined && 28 - view.packUsed >= step.needsFreeSlots) {
+        return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
+    }
     return { run: true, why: 'outputs not met' };
 }
 

@@ -166,6 +166,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s)
         && /^LEDGER .*\bxpGain=3750\b/m.test(s),
     },
+    // Sheep Shearer at Fred with the 20 balls and no food (the sheep-shearer row after its bank-all): a no-fight quest
+    // (sweep-plan.ts NO_FIGHT_QUESTS) walks to no bank for the preset's meals.
+    { key: 'extra:sheep-sweep-no-food', script: 'scripts/aio-quester.ts', preset: 'quest_sheep', scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
+      presetConfig: { ...PRESETS.quest_sheep!, inventory: (PRESETS.quest_sheep!.inventory ?? []).filter(i => i.id === 1759) },
+      pass: s => ok(s) && !/^QUEST_SWEEP_BANK /m.test(s) && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s) },
     // Strict Imp Catcher after Waterfall (+343,750 Attack and Strength: Attack 83, Strength 83): a non-lethal hit
     // teleports an imp one time in ten (npc/scripts/imp.rs2:10-12), so one-hit kills keep the imps in place. The camp of
     // three imps south-west of Falador, the starter bronze sword and shield, then the quest sweep's hand-in.
