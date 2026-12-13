@@ -524,9 +524,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
     // The own-rune Curse rows splash at 107.5 Magic XP a tick in blue d'hide vambraces and a mean 71.1 without them
-    // (magic-own-curse.ts). The vambraces leg buys its thread at Dommik, whose thread shelf read 0 at both IronHaggis
-    // visits (plan-66 log, SHOP_SEEN dommiks-crafting-store), so the account cast without them at about 68 XP a tick.
-    // The leg plans from banked thread (crafting-production.ts planFor), so this row banks the thread it needs
+    // (magic-own-curse.ts). The vambraces leg buys missing thread at Dommik, whose thread shelf can read 0, and it plans
+    // from banked thread (crafting-production.ts planFor). So this row banks the thread the leg needs
     // (VAMBRACES_THREAD_NEED) from the Varrock fancy dress shop, a short walk from Zaff.
     'curse-kit': {
         steps: [
