@@ -147,6 +147,13 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
     });
 
+    test('Haunted Mine makes room before taking the key and cutting the shard', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-hauntedmine.ts'), 'utf8');
+        expect(src).toMatch(/await makeRewardSpace\(\);\s+const k = keyNpc\(\);/);
+        expect(src).toMatch(/await makeRewardSpace\(\);\s+const crystal =/);
+        expect(src).toContain("if (q.inv().length >= 28) await q.fail('no room for mine reward')");
+    });
+
     test('Chompy uses a partial bait load when the pack fills', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-chompybird.ts'), 'utf8');
         expect(src).toMatch(/while \(q.cnt\(ITEM.toad\) < 3\)[^}]*if \(q.inv\(\).length >= 28\) \{\s+if \(q.has\(ITEM.toad\)\) return;/);
