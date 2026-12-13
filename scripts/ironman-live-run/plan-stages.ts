@@ -39,6 +39,9 @@ export interface RowStep {
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
     skipIfOwnedIds?: number[];
+    /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
+     *  (bank, pack and gear counts of the last status; default 1). */
+    skipIfOwnedMin?: number;
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
@@ -169,6 +172,34 @@ export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
 // house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
 export const GARLIC = 1550;
 export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC] };
+// Digsite takes 2 ropes (presets-data.json quest_dig). Its row comes after Tourist Trap, and with no rope banked the
+// sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
+// banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
+// (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
+// coins, banks the 2 ropes (extra:dig-ropes-from-knights, 114 to 116 ticks).
+export const ROPE = 954, DIG_ROPES = 2;
+export const DIG_ROPE_STEP: RowStep = {
+    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${DIG_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${DIG_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
+    skipIfOwnedIds: [ROPE], skipIfOwnedMin: DIG_ROPES,
+};
+// The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
+// sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
+// against 506, 357 and 346 (extra:ironman-grandtree-melee-mithril-scimitar against extra:ironman-grandtree-melee, seeds
+// 7, 8, 9), and the Monkey Madness jungle demon in 323, 355 and 407 against 383, 375 and 515 (extra:ironman-mm-demon-
+// mithril-scimitar). Tourist Trap, which both quests need, ends below the Shantay Pass: the buy and the Digsite sweep
+// from there staged at 208, 205 and 213 ticks against 152, 152 and 149 for the sweep alone (extra:dig-from-trap-end-zeke
+// and -none). The Varrock sword shop's adamant sword was faster at the MM demon (271, 247, 290, extra:ironman-mm-demon-
+// adamant-sword), but a shop-buy data:swordshop step bought none (hosted run 49095658316: boughtTotal=0, stop=stock-wait).
+export const MITHRIL_SCIMITAR = 1329;
+/** Melee weapons that fireMeleeWeapon ranks at or above the mithril scimitar (held equal by a test). */
+export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
+    MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1249, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
+    3100, 3101, 3176, 3202, 3204, 3757,
+];
+export const FIRE_MELEE_WEAPON_STEP: RowStep = {
+    text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
+    skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS],
+};
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -206,8 +237,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'thieve-knights': {
-        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=20000"', trains: { skill: 'Thieving', level: 99 } }],
-        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99 and safe HP-floor retry: the worker stops at Thieving 99',
+        steps: [
+            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=20000"', trains: { skill: 'Thieving', level: 99 } },
+            DIG_ROPE_STEP,
+        ],
+        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99 and safe HP-floor retry: the worker stops at Thieving 99; extra:dig-ropes-from-knights',
         checkSaves: (_before, after) => {
             const level = after.skills[THIEVING_SKILL]?.level ?? 0;
             if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);
@@ -244,7 +278,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
-    'tourist-trap': { steps: [strictSweep('desertrescue', 'The Tourist Trap')], evidence: 'route ironman-board-order 16-tourist-trap' },
+    'tourist-trap': {
+        steps: [strictSweep('desertrescue', 'The Tourist Trap'), FIRE_MELEE_WEAPON_STEP],
+        evidence: 'route ironman-board-order 16-tourist-trap; extra:dig-from-trap-end-zeke',
+    },
     'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },
     // Monkey Madness takes one ball of wool. fletch-10-unlock spins it beside the Lumbridge pen and wheel, and the MM
     // stage withdraws it from the bank (quest-mm.ts stageKit). The step here runs only when no row before made one.

@@ -168,8 +168,14 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
-    const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
-    if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
+    if (step.skipIfOwnedIds?.length && (step.skipIfOwnedMin ?? 1) > 1) {
+        const min = step.skipIfOwnedMin!;
+        const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
+        if (have >= min) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
+    } else {
+        const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
+        if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
+    }
     const packBlocked = step.needsPackClearOf?.some(id => view.packIds?.has(id)) ?? false;
     if (step.needsFreeSlots !== undefined && view.packUsed !== undefined && !packBlocked && 28 - view.packUsed >= step.needsFreeSlots) {
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };

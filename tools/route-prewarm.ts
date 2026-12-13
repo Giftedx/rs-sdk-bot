@@ -247,17 +247,25 @@ export function defaultIronmanSeedAccount(): Account {
     };
 }
 
-// An account for the route search from a bot's status row: its levels and pack (door-policy.ts accountFromState).
+// An account for the route search from a bot's status row, as the live walk builds it (door-policy.ts accountForSdk):
+// levels, combat level, pack and worn items, the guild facts, and the `complete:<varp>` unlock of each quest the quest
+// list shows complete. The route service keeps a plan under the account's route rights (plan-cache.ts planCacheKey),
+// so a prewarm with fewer unlocks plans a trip that the live walk never asks for.
 export async function statusAccount(bot: string, dirs: readonly string[]) {
-    const { accountFromState } = await import('../packages/core/src/door-policy');
+    const [{ accountFromState }, { questListUnlocks }] = await Promise.all([
+        import('../packages/core/src/door-policy'), import('../packages/core/src/guild-facts'),
+    ]);
     for (const dir of dirs) {
         try {
             const st = JSON.parse(readFileSync(join(dir, `${bot}.json`), 'utf8'));
             const skills = (st.skills ?? []).map((s: { name: string; level: number; currentLevel?: number }) => ({ name: s.name, level: s.currentLevel ?? s.level, baseLevel: s.level }));
-            const acct = accountFromState({ skills, inventory: st.inventory ?? [], equipment: Array.isArray(st.equipment) ? st.equipment : undefined });
+            const equipment = Array.isArray(st.equipment) && st.equipmentObserved !== false ? st.equipment : undefined;
+            const player = Number.isSafeInteger(st.combat) ? { combatLevel: st.combat } : undefined;
+            const acct = accountFromState({ skills, inventory: st.inventory ?? [], equipment, player });
             // The quest stages, varps and unlocks the session observed (status.ts guildFacts, as accountForSdk adds them).
             const facts = st.guildFacts && typeof st.guildFacts === 'object' ? st.guildFacts : {};
-            return { ...acct, ...facts, unlocks: Array.isArray(facts.unlocks) ? facts.unlocks : [] };
+            const unlocks = [...(Array.isArray(facts.unlocks) ? facts.unlocks : []), ...questListUnlocks(Array.isArray(st.quests) ? st.quests : [])];
+            return { ...acct, ...facts, unlocks };
         } catch { /* the next status directory */ }
     }
     return null;
