@@ -13,6 +13,7 @@
 // a small chance; the bot repeats the action.
 // TT_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, type PlanToken } from './quest-lib';
+import { nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
 
 const ITEM = {
     scimitar: 1333, dShirt: 1833, dRobe: 1835, dBoots: 1837, sShirt: 1844, sRobe: 1845, sBoots: 1846, hammer: 2347,
@@ -460,23 +461,26 @@ try {
             () => q.sawText(/jump in the cart then/i), { x: 3287, z: 3022 }, 80);
         await locTalk('ride out', () => { const c = loc(CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, i'll get on/i], () => q.has(ITEM.ana) && x() < 3270, 4, 40, true);
         q.milestone(26);
-        // 20. Irena (27) -> Ana (key + p_delay(2)) -> Irena 2x Agility picks (irena.rs2:22-24,73-102; ana.rs2:3-17).
+        // 20. Irena (27) -> Ana (key + p_delay(2)) -> Irena's two skill picks, TOURIST_TRAP_PICKS (Agility twice when
+        // unset; irena.rs2:22-24,73-102; ana.rs2:3-17).
         await q.walk('to irena', [{ x: IRENA.x, z: IRENA.z - 1, tol: 2 }]);
+        const advanced0 = q.msgCount(/you advance your stat in/i);
+        const pick = nextPickMatcher(touristTrapPicks(process.env), () => q.msgCount(/you advance your stat in/i) - advanced0);
         const irenaNpc = q.npc(/^irena$/i);
         if (irenaNpc && q.has(ITEM.ana)) {
             await q.talkTo(irenaNpc);
             await q.waitUntil(() => q.dialogOpen() || questDone, 15);
             if (!questDone && q.dialogOpen()) {
-                await q.converse([/^agility/i], () => !q.dialogOpen() || questDone, 25);
+                await q.converse([pick], () => !q.dialogOpen() || questDone, 25);
             }
             await q.waitUntil(() => q.dialogOpen() || questDone, 15);
             if (!questDone && q.dialogOpen()) {
-                await q.converse([/^agility/i], () => questDone, 25);
+                await q.converse([pick], () => questDone, 25);
             }
         }
         if (!questDone) {
-            await q.talk('irena end', /^irena$/i, [/^agility/i], () => questDone, IRENA, 80);
-            await q.converse([/^agility/i], () => questDone, 20);
+            await q.talk('irena end', /^irena$/i, [pick], () => questDone, IRENA, 80);
+            await q.converse([pick], () => questDone, 20);
         }
     }
     await q.waitUntil(() => questDone, 10);
