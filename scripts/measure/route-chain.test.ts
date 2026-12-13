@@ -101,6 +101,7 @@ describe('route chain', () => {
 describe('trace diff', () => {
   test('names are replaced by their order of appearance', () => {
     expect(normalizeNames(['t=1 aiobfxab1 in X', 't=2 aiobfxcd2 act', 't=3 aiobfxab1 out'])).toEqual(['t=1 P0 in X', 't=2 P1 act', 't=3 P0 out']);
+    expect(normalizeNames(['aiobf_123a1 aiobf_123a1p aiobf_123a1'])).toEqual(['P0 P1 P0']);
   });
   test('the first differing line and its ticks', () => {
     expect(firstDifference(['t=1 a', 't=2 b'], ['t=1 a', 't=2 b'])).toBeNull();

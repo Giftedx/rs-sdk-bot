@@ -1,6 +1,5 @@
 // Cook's Assistant & Witch's Potion end-to-end job orchestration using gatherQuestItems + completeCook / completeHetty.
-import { isFleetAccountName } from '../../../core/src/account-name';
-import { playerNameForms } from '../../../../vendor/rs-sdk/sdk/action-quantity';
+import { isFleetAccountName, matchesLogin } from '../../../core/src/account-name';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -173,7 +172,6 @@ export function parseCookJobArgs(args: string[], budget = process.env.CAP ?? '24
 }
 
 const flag = (s: Session, key = 'cook') => questFlags(s.client)?.find((q) => q.name === questSpec(key).label)?.state ?? 'unknown';
-const matchesLogin = (display: string, login: string) => playerNameForms(display).includes(login.toLowerCase());
 const equipmentReady = (s: Session) => !!s.client && typeof s.client === 'object' && equipmentObserved(s.client);
 const qp = (s: Session) => Number((s.client as any).varServ?.[questSpec('cook').qpVarpId]);
 

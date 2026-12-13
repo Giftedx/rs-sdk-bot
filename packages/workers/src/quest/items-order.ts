@@ -1,4 +1,5 @@
 // Acquires and banks quest prerequisite items for supported orders (cook, hetty).
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { existsSync } from 'node:fs';
 import { accountOf, getWorld, openBot, settle } from '../../../core/src/bot';
 import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
@@ -886,7 +887,7 @@ export async function probeQuestFlourBin(s: Session, observe: Observe) {
 
 export async function runQuestItemsOrder(name: string, key: string, options: { save?: string; cap: number; session?: Session }) {
     itemRecipe(key);
-    if (!/^[A-Za-z0-9]{1,12}$/.test(name) || !Number.isSafeInteger(options.cap) || options.cap < 1) {
+    if (!isFleetAccountName(name) || !Number.isSafeInteger(options.cap) || options.cap < 1) {
         throw Error('invalid account or CAP');
     }
     const existingSession = options.session;

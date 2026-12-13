@@ -1,3 +1,4 @@
+import { isFleetAccountName } from '../../core/src/account-name';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -57,7 +58,7 @@ export function verifyOutcome(kind: PracticeOutcome, bot: string, before: SaveSn
 }
 
 export async function snapshotPracticeSave(bot: string, phase: 'before' | 'after', ready?: (snapshot: SaveSnapshot) => boolean): Promise<SaveSnapshot> {
-    if (!/^[a-z0-9]{1,12}$/i.test(bot)) throw new Error('invalid generated proof account');
+    if (!isFleetAccountName(bot)) throw new Error('invalid generated proof account');
     const sourcePath = join(rsSdkRoot(), 'server/engine/data/players/main', `${bot.toLowerCase()}.sav`);
     const dir = join(practiceDir(), 'proofs/inprocess', bot);
     mkdirSync(dir, { recursive: true });

@@ -1,4 +1,5 @@
 // Consolidated woodcutting module: Seers yews / Draynor oak & normal, Edgeville oaks, Lumbridge supply logs->shafts, and basic chop loop.
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { existsSync } from 'node:fs';
 import { accountOf, countItems, finish, getWorld, openBot, settle } from '../../../core/src/bot';
 import {
@@ -2846,7 +2847,7 @@ export async function runWoodcuttingSession(
 
 export async function runWoodcuttingCli(account: string, cfg: NormalizedGatherConfig): Promise<number> {
     if (cfg.method === 'edgeville') {
-        if (!/^[a-z0-9]{1,12}$/i.test(account)) {
+        if (!isFleetAccountName(account)) {
             throw Error('Usage: edgeville woodcutting requires valid <account>');
         }
         const stopped = () => isStopFilePresent(account);

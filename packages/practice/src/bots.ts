@@ -1,3 +1,4 @@
+import { isFleetAccountName } from '../../core/src/account-name';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { practiceBotsRoot, rsSdkRoot } from './paths';
@@ -26,8 +27,8 @@ export async function createBot(
     name: string,
     opts: { legacyVendorDir?: boolean; botsDir?: string } = {},
 ): Promise<{ name: string; envPath: string }> {
-    if (!/^[a-zA-Z0-9]{1,12}$/.test(name)) {
-        throw new Error(`invalid bot username ${name}: must be 1-12 alphanumeric chars`);
+    if (!isFleetAccountName(name)) {
+        throw new Error(`invalid bot username ${name}: expected 1-12 letters or digits with optional interior underscores`);
     }
     if (opts.legacyVendorDir) {
         const root = rsSdkRoot();

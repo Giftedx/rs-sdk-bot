@@ -1,3 +1,4 @@
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -2392,7 +2393,7 @@ export async function runMagicOrderCli(account: string, env: Record<string, stri
     let s: CombatSession | undefined;
     let stopped = false;
     try {
-        if (!account || !/^[a-z0-9]{1,12}$/i.test(account)) throw Error('usage: magic-order <account>');
+        if (!account || !isFleetAccountName(account)) throw Error('usage: magic-order <account>');
         const o = magicOptions(env);
         s = await openBot(account, {
             onStop: async () => {

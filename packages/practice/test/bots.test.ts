@@ -5,7 +5,7 @@ import { createBot } from '../src/bots';
 import { applyPreset, PRESETS } from '../src/presets';
 import { practiceBotsRoot, practiceDir } from '../src/paths';
 
-const NAME = 'tenvfix';
+const NAME = 'tenv_fix';
 const settings = (env: string) => env.split(/\r?\n/).filter(line => /^(SERVER|GATEWAY_URL|TELEMETRY|SHOW_CHAT)=/.test(line));
 
 afterAll(() => {

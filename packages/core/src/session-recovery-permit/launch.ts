@@ -1,4 +1,5 @@
 // Recovery child execution, completion verification, state preservation checks, and run confirmation lookup.
+import { matchesLogin } from '../account-name';
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -90,7 +91,7 @@ export function finishRecoveryPermit(r: ControlledRecoveryRequest, exitCode: num
         || receipt.runnerSha256 !== p.runnerSha256 || !Number.isFinite(receipt.startedAt) || receipt.startedAt < p.issuedAt
         || !Number.isFinite(receipt.endedAt) || receipt.endedAt < receipt.startedAt || receipt.endedAt > (options.now ?? Date.now)()
         || receipt.scope?.gameplay !== false || receipt.scope.production !== 0 || receipt.scope.repairsFailure !== false || receipt.scope.qualifiesScript !== false
-        || !same(receipt.before?.player?.name, r.account) || !recoveryStatePreserved(receipt.before, receipt.after)) throw Error('recovery child did not confirm preserved cleanup');
+        || !matchesLogin(receipt.before?.player?.name, r.account) || !recoveryStatePreserved(receipt.before, receipt.after)) throw Error('recovery child did not confirm preserved cleanup');
     const root = recoveryLifecycleRoot(r.server, base, r.account), proof = readLogoutProof(r.account, r.server, { root });
     const attempt = listAttempts(r.account, r.server, { root }).find(a => a.attemptId === receipt.attemptId);
     if (proof.state !== 'confirmed' || proof.attemptId !== receipt.attemptId || proof.receiptSha256 !== receipt.lifecycleSha256 || attempt?.sha256 !== proof.receiptSha256
