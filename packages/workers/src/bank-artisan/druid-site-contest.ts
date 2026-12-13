@@ -32,9 +32,13 @@ export const DRUID_SITE_BOUNDS: Readonly<Record<ContestSite, { minX: number; max
     edgeville: { minX: 3102, maxX: 3117, minZ: 9923, maxZ: 9945 },
 };
 
-// A switch needs contention, not only a slow sample: refusals at or above this count a 100 site ticks. The live crowded
-// Yanille room (6.4 other players a tick) gave 24.7; a site with no other player gives none.
-export const CONTESTED_REFUSALS_PER_100 = 8;
+// A switch needs contention, not only a slow sample: "Someone else is fighting that." refusals at or above this count a
+// 100 site ticks. A site with no other player gives 0: hosted bench extra:herb-druids-edgeville seeds 7, 8, 9 (run
+// 49089913650), 12 trips. The live trip counts held both refusal messages; the account's own "already under attack"
+// window alone gave 2.7 to 6.4 a 100 site ticks on the bench with no other players (run 48937140341), so the crowded
+// live Yanille (18.7 to 34.3), Taverley (29.0, 30.7) and Ardougne (14.8, 19.5) trips hold at least 8.4 of the other
+// refusal. 4 keeps those above the line by about 2 times and lets a site with a stray refusal or two stay.
+export const CONTESTED_REFUSALS_PER_100 = 4;
 // The earliest switch inside a trip comes after this many ticks at the site (about 8 herbs at an empty Yanille).
 export const CONTEST_SAMPLE_SITE_TICKS = 300;
 // A whole trip with fewer ticks at the site than this is too short to call the site contested.

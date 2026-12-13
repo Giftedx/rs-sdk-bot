@@ -24,6 +24,9 @@ import {
     secondaryGatherProducedNothing,
     yanilleTripFoodWithdraw,
     druidTripPrayerWithdraw,
+    druidTripCoversTarget,
+    druidTripReadyXp,
+    DRUID_FINISH_CHECK_XP,
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
@@ -33,6 +36,7 @@ import {
     vialsNeededForTargetXp,
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
+import { xpForLevel } from '../../core/src/xp-curve';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
 
 describe('herblore-recipes strict extensions', () => {
@@ -345,5 +349,47 @@ describe('druid trip prayer restore', () => {
         expect(druidDrinkPrayerDose(2434, 69, 99)).toBe(false);
         expect(druidDrinkPrayerDose(3024, 67, 99)).toBe(true); // 67 + 32 = 99
         expect(druidDrinkPrayerDose(3024, 68, 99)).toBe(false);
+    });
+});
+
+describe('druid trip finish', () => {
+    // Bench extra:herb-druids-edgeville-switch seed 8: the brew steps ended 1,132 XP under the Herblore 93 target with
+    // no herb left, and the Taverley kill trip ran its whole 2,155 ticks for 33 herbs.
+    const targetXp = xpForLevel(93);
+    const xp = targetXp - 1_132;
+    const KWUARM_DIRTY = 213; // 282.5 XP to identify
+
+    test('ends the trip on the herb that covers the target, not before', () => {
+        const startReadyXp = druidTripReadyXp({ xp, targetXp, bank: {}, inventory: [] });
+        expect(startReadyXp).toBe(0);
+        const at = (n: number) => {
+            const readyXp = druidTripReadyXp({ xp, targetXp, bank: {}, inventory: [{ id: KWUARM_DIRTY, count: n }] });
+            return druidTripCoversTarget({ xp, targetXp, readyXp, startReadyXp });
+        };
+        expect(at(0)).toBe(false);
+        expect(at(4)).toBe(false); // 1,130 XP
+        expect(at(5)).toBe(true); // 1,412.5 XP
+    });
+
+    test('counts banked secondaries and vials with the herbs in the pack', () => {
+        // One dirty kwuarm in the pack, with a vial and a limpwurt root in the bank: identify, then super strength.
+        const bank = { [VIAL_WATER_ID]: 1, [LIMPWURT_ROOT_ID]: 1 };
+        const oneHerb = 282.5 + BREW_XP_25X.super_str!;
+        const near = targetXp - oneHerb + 1;
+        const startReadyXp = druidTripReadyXp({ xp: near, targetXp, bank, inventory: [] });
+        const withBank = druidTripReadyXp({ xp: near, targetXp, bank, inventory: [{ id: KWUARM_DIRTY, count: 1 }] });
+        expect(withBank).toBe(oneHerb);
+        expect(druidTripCoversTarget({ xp: near, targetXp, readyXp: withBank, startReadyXp })).toBe(true);
+        const packOnly = druidTripReadyXp({ xp: near, targetXp, bank: {}, inventory: [{ id: KWUARM_DIRTY, count: 1 }] });
+        expect(druidTripCoversTarget({ xp: near, targetXp, readyXp: packOnly, startReadyXp: 0 })).toBe(false);
+    });
+
+    test('never ends a trip before its first herb, and skips the check far from the target', () => {
+        const bank = { [KWUARM_DIRTY]: 10 };
+        const readyXp = druidTripReadyXp({ xp, targetXp, bank, inventory: [] });
+        // The stock covers the target already at the start: the trip still needs a herb of its own to end.
+        expect(druidTripCoversTarget({ xp, targetXp, readyXp, startReadyXp: readyXp })).toBe(false);
+        expect(druidTripReadyXp({ xp: targetXp - DRUID_FINISH_CHECK_XP, targetXp, bank, inventory: [] })).toBeNull();
+        expect(druidTripCoversTarget({ xp: targetXp - DRUID_FINISH_CHECK_XP, targetXp, readyXp: null, startReadyXp: null })).toBe(false);
     });
 });
