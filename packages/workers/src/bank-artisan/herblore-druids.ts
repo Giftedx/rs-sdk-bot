@@ -841,6 +841,15 @@ function currentStock(s: Session): Stock {
     return out;
 }
 
+// A long Taverley trip can fill half the pack with low-XP herbs that lack
+// their secondaries. Near the finish even their identification XP can end it.
+export function taverleySkipHerbs(stock: Stock, remaining: number, dropGuams: boolean): number[] {
+    const skip: number[] = [];
+    if (dropGuams || (remaining >= 15_000 && !effectiveSecondaryCount(RECIPES.attack!.sec, stock))) skip.push(RECIPES.attack!.dirty);
+    if (remaining >= 15_000 && !effectiveSecondaryCount(RECIPES.antipoison!.sec, stock)) skip.push(RECIPES.antipoison!.dirty);
+    return skip;
+}
+
 // A combat trip may have banked several loads outside the artisan worker.
 // Read its latest bank observation in place of the departure snapshot.
 export function druidTripReady(s: Pick<Session, 'sdk' | 'bankObservation'>, targetXp: number, exclude?: ReadonlySet<string>): boolean {
@@ -3213,7 +3222,7 @@ export async function runHerbloreDruids(
                     maximum: 200,
                     protectIndex: PROTECT.melee,
                     includeGlobalLoot: false,
-                    ignoreLootIds: (opts.dropGuams || targetXp - currentXp() >= 150_000) ? [199] : undefined,
+                    ignoreLootIds: taverleySkipHerbs(stock, targetXp - currentXp(), opts.dropGuams),
                     returnAfterLoot: () => druidTripReady(s, targetXp, reserveExclude),
                     stop: tripStop,
                 });

@@ -25,6 +25,7 @@ import {
     yanilleTripFoodWithdraw,
     druidTripPrayerWithdraw,
     druidTripReady,
+    taverleySkipHerbs,
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
@@ -70,6 +71,13 @@ describe('herblore-druids planner & site selection', () => {
     test('cleanableDirtyIds respects current Herblore level', () => {
         expect(cleanableDirtyIds(22, { 199: 3, 205: 2, 207: 4, 209: 1 })).toEqual([199, 205]);
         expect(cleanableDirtyIds(54, { 199: 3, 207: 4, 209: 1, 213: 2, 215: 1 })).toEqual([199, 207, 209, 213]);
+    });
+
+    test('save pack space on long Taverley trips without stranding a short finish or banked secondaries', () => {
+        expect(taverleySkipHerbs({}, 44000, false)).toEqual([199, 201]);
+        expect(taverleySkipHerbs({ 221: 1, 235: 1 }, 44000, false)).toEqual([]);
+        expect(taverleySkipHerbs({}, 973, false)).toEqual([]);
+        expect(taverleySkipHerbs({}, 973, true)).toEqual([199]);
     });
 
     test('the last 973 XP need a single vial when a restore is ready, no fresh druid trip', () => {
