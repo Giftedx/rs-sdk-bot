@@ -176,6 +176,13 @@ describe('sheep shearer resume', () => {
 });
 
 describe('dig site resume', () => {
+    test('keep a cut opal or a spare uncut gem until the third exam handoff', () => {
+        for (const stage of [2, 3, 4]) {
+            expect(digHeld(stage)).toContain(1609);
+            expect(digHeld(stage)).toContain(1625);
+        }
+        expect(digHeld(5)).not.toContain(1609);
+    });
     const F = 'quest_itexam/scripts/itexam_journal.rs2';
     test('each %itexamlevel journal names its stage', () => {
         const pre = journal(F, '@str@I should speak to the Examiner');

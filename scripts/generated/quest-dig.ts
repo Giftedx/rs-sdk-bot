@@ -183,6 +183,51 @@ try {
     // A resumed run before the cave needs the jar for the specimen tray and the talisman dig.
     if (resumed && !at('') && at('talisman') && !q.has(ITEM.jar)) await specimenJar();
 
+    const panForOpal = async (needSample: boolean) => {
+        // Pan and search until rock sample 2: 3 in 40 a search (area_digsite.rs2:40-69).
+        // The next action is sent as soon as the tray changes; the objbox is clicked only when that action is dropped.
+        let pans = 0, dropped = 0;
+        // The panning point's only op is op1 "Look" (all.loc), which runs [oploc1,panning_point].
+        const pan = () => q.findLoc(l => PAN.some(t => t.x === l.x && t.z === l.z) && /panning point/i.test(l.name)) ?? q.findLoc(l => /panning point/i.test(l.name));
+        for (let i = 0; i < 400; i++) {
+            await q.guard('panning');
+            const haveSample = !needSample || q.has(ITEM.s2);
+            if (haveSample && q.has(ITEM.opal)) break;
+            if (haveSample && q.has(ITEM.uncutOpal)) {
+                if (!q.has(ITEM.chisel)) await q.fail('no chisel for uncut opal');
+                // A failed cut consumes the gem (uncut_gem.rs2). Cut beside the panning point
+                // and search for a replacement only when no cut or uncut opal remains.
+                const before = q.cnt(ITEM.uncutOpal);
+                await closeDialog();
+                await q.step('cut opal', () => q.useOnItem(ITEM.chisel, ITEM.uncutOpal),
+                    () => q.has(ITEM.opal) || q.cnt(ITEM.uncutOpal) < before, 6, 4);
+                await closeDialog();
+                if (!q.has(ITEM.opal)) console.log('PANS opal crushed');
+                continue;
+            }
+            if (!q.has(ITEM.tray) && !q.has(ITEM.trayMud)) {
+                await q.walk('to tray', [{ x: 3369, z: 3378, tol: 1 }]);
+                await pickup('tray', ITEM.tray);
+            }
+            await dropJunk(3);
+            if (q.has(ITEM.trayMud)) {
+                await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.trayMud)!, optionIndex: 2, reason: 'SDK' });
+                await q.waitUntil(() => q.has(ITEM.tray), 4);
+                if (!q.has(ITEM.tray)) { dropped++; await closeDialog(); }
+                continue;
+            }
+            const p = pan();
+            if (!p) { console.log(`WARN no panning point near ${x()},${z()}`); await q.walk('to pan', [{ x: 3377, z: 3374, tol: 1 }]); continue; }
+            pans++;
+            await q.opLoc(p, 1);
+            await q.waitUntil(() => q.has(ITEM.trayMud), 10);
+            if (!q.has(ITEM.trayMud)) { dropped++; await closeDialog(); }
+        }
+        if (needSample && !q.has(ITEM.s2)) await q.fail('rock sample 2');
+        if (!q.has(ITEM.opal)) await q.fail('opal');
+        console.log(`PANS ${pans} dropped=${dropped} FINDS ${tally(/within the mud|rock sample|plain mud/i)}`);
+    };
+
     // 2. Exam 1 errands: rock sample 3 (bush), 2 (panning), 1 (pickpocket); the brush too.
     if (at('errands')) {
         if (!q.has(ITEM.s3)) {
@@ -198,30 +243,7 @@ try {
         if (q.has(ITEM.tea)) await talkId('panning guide', NPC.guide, [/how do i become invited/i], () => !q.has(ITEM.tea) || (q.sawText(/here to teach you how to pan for gold/i) && !q.dialogOpen()), GUIDE, 40);
         if (!q.has(ITEM.tray) && !q.has(ITEM.trayMud)) await pickup('tray', ITEM.tray);
         q.milestone('tea');
-        // Pan and search until rock sample 2: 3 in 40 a search (area_digsite.rs2:40-69).
-        // The next action is sent as soon as the tray changes; the objbox is clicked only when that action is dropped.
-        let pans = 0, dropped = 0;
-        // The panning point's only op is op1 "Look" (all.loc), which runs [oploc1,panning_point].
-        const pan = () => q.findLoc(l => PAN.some(t => t.x === l.x && t.z === l.z) && /panning point/i.test(l.name)) ?? q.findLoc(l => /panning point/i.test(l.name));
-        for (let i = 0; i < 400 && !(q.has(ITEM.s2) && (q.has(ITEM.opal) || q.has(ITEM.uncutOpal))); i++) {
-            await q.guard('panning');
-            await dropJunk(3);
-            if (q.has(ITEM.trayMud)) {
-                await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.trayMud)!, optionIndex: 2, reason: 'SDK' });
-                await q.waitUntil(() => q.has(ITEM.tray), 4);
-                if (!q.has(ITEM.tray)) { dropped++; await closeDialog(); }
-                continue;
-            }
-            const p = pan();
-            if (!p) { console.log(`WARN no panning point near ${x()},${z()}`); await q.walk('to pan', [{ x: 3377, z: 3374, tol: 1 }]); continue; }
-            pans++;
-            await q.opLoc(p, 1);
-            await q.waitUntil(() => q.has(ITEM.trayMud), 10);
-            if (!q.has(ITEM.trayMud)) { dropped++; await closeDialog(); }
-        }
-        if (!q.has(ITEM.s2)) await q.fail('rock sample 2');
-        if (!q.has(ITEM.opal) && !q.has(ITEM.uncutOpal)) await q.fail('opal');
-        console.log(`PANS ${pans} dropped=${dropped} FINDS ${tally(/within the mud|rock sample|plain mud/i)}`);
+        await panForOpal(true);
         q.milestone('s2');
         // Pickpocket a workman until rock sample 1 and a specimen brush (digsite_workman.rs2:48-116).
         let picks = 0;
@@ -274,11 +296,7 @@ try {
 
     // 4. Exam 3: student 2 wants an opal (student2.rs2:253-283).
     if (at('e3')) {
-        if (!q.has(ITEM.opal) && q.has(ITEM.uncutOpal)) {
-            if (!q.has(ITEM.chisel)) await q.fail('no chisel for uncut opal');
-            await q.step('cut opal', () => q.useOnItem(ITEM.chisel, ITEM.uncutOpal), () => q.has(ITEM.opal), 6, 4);
-            await closeDialog();
-        }
+        if (!q.has(ITEM.opal) && q.has(ITEM.uncutOpal)) await panForOpal(false);
         // The tip comes with the opal (student3.rs2:96-102); a resumed stage 4 where she has it already gives the tip on
         // the first talk.
         const opalTip = () => q.sawText(/samples cleaned and carried only in specimen jars/i);
