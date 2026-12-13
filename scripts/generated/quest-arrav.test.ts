@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_SPOTS, onceStart, runQuestArrav } from './quest-arrav';
+import { ARRAV_SPOTS, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 
 describe('Shield of Arrav quest script', () => {
+    test('the helper sees the exact login in its displayed form', () => {
+        expect(seesPartner([{ name: 'Iron Test' }], 'Iron_Test')).toBe(true);
+        expect(seesPartner([{ name: 'IronTest' }, { name: 'Iron Test2' }], 'Iron_Test')).toBe(false);
+    });
     test('importing quest-arrav is side-effect free outside main or QUEST_SESSION', () => {
         expect(typeof runQuestArrav).toBe('function');
         const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');

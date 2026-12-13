@@ -19,6 +19,7 @@
 // finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The RESULT `mainTicks` stops at the main's quest
 // complete message; the certificate trade comes after it.
 import { openQuest } from './quest-lib';
+import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 
 const MAIN = process.argv[2]!;
@@ -47,6 +48,10 @@ const LOC = {
 };
 const CROSSBOWS = [{ x: 3243, z: 3383 }, { x: 3245, z: 3385 }];  // level 1 obj spawns (maps/m50_52.jm2)
 const exact = (n: string) => new RegExp(`^${n}$`, 'i');
+export function seesPartner(players: readonly { name: string }[], login: string): boolean {
+    const target = exact(login);
+    return players.some(p => matchesPlayerName(target, p.name));
+}
 
 export const ARRAV_SPOTS = [
     ...Object.values(AT),
@@ -234,7 +239,7 @@ try {
     const q = await mainReady();
     const mainDone = done(q), helperDone = done(h);
     let mainTicks = -1;
-    const sees = (a: Q, name: string) => (a.st()?.nearbyPlayers ?? []).some((p: any) => p.name.toLowerCase() === name.toLowerCase());
+    const sees = (a: Q, name: string) => seesPartner(a.st()?.nearbyPlayers ?? [], name);
     const helperPrep = h.T();
     if (!h.has(ITEM.half1) || h.cnt(ITEM.crossbow) < 2) await h.fail('helper not ready');
     console.log(`MILESTONE helper-ready ${helperPrep}`);

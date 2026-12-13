@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { join, resolve } from 'node:path';
+import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { writeAtomicFile } from './atomic-file';
 import { listedAccounts } from './fleet';
 import { simBotsDir, simStatusDir, statusReadDirs } from './practice-paths';
@@ -211,5 +212,6 @@ export function tradeRefusal(action: any, state: any, owned: ReadonlySet<string>
     } else if (['clickComponent', 'clickComponentWithOption'].includes(action.type) && [3420, 3546].includes(action.componentId)) {
         partner = state?.trade?.partner;
     } else return null;
-    return partner && owned.has(partner.toLowerCase()) ? null : 'trade refused: partner is not a known owned account';
+    return partner && playerNameForms(partner.toLowerCase()).some(name => owned.has(name))
+        ? null : 'trade refused: partner is not a known owned account';
 }

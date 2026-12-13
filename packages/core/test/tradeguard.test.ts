@@ -7,6 +7,21 @@ import { ownedAccounts, tradeRefusal } from '../src/tradeguard';
 
 const owned = new Set(['our mule']);
 const state = (name: string | null) => ({ nearbyPlayers: [{ index: 7, name }], trade: { partner: name } });
+test('a displayed space maps to one owned underscore on requests and both accept screens', () => {
+    for (const action of [
+        { type: 'interactPlayer', optionIndex: 4, playerIndex: 7 },
+        { type: 'clickComponent', componentId: 3420 },
+        { type: 'clickComponentWithOption', componentId: 3546 },
+    ]) {
+        for (const name of ['Iron Test', 'Iron_Test']) {
+            expect(tradeRefusal(action, state(name), new Set(['iron_test']))).toBeNull();
+            expect(tradeRefusal(action, state(name), new Set(['irontest']))).toContain('owned');
+        }
+        for (const name of ['IronTest', 'Iron  Test', 'Iron-Test', 'Iron Test2']) {
+            expect(tradeRefusal(action, state(name), new Set(['iron_test']))).toContain('owned');
+        }
+    }
+});
 test('trade requests require a currently visible owned account', () => {
     expect(tradeRefusal({ type: 'interactPlayer', optionIndex: 4, playerIndex: 7 }, state('Our Mule'), owned)).toBeNull();
     expect(tradeRefusal({ type: 'interactPlayer', optionIndex: 4, playerIndex: 7 }, state('Stranger'), owned)).toContain('owned');
