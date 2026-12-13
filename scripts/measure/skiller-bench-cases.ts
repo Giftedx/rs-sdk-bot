@@ -1599,6 +1599,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /ok=1 failed=0/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Hitpoints: 99 }, bank: [{ id: 995, count: 3000 }] },
     },
+    // The thieve-knights row's Digsite ropes (plan-stages.ts DIG_ROPE_STEP) from Aemad's shop (adventurershop, 20 ropes),
+    // from the knights' spot with the row's coins banked.
+    {
+      key: 'extra:dig-ropes-from-knights', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=2 STOP_AT_TARGET=1 MAX_ITEMS=2 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=2 bankedTotal=2 /.test(s) && /ok=1 failed=0/.test(s),
+      presetConfig: { position: { x: 2653, z: 3302, level: 0 }, skills: { Attack: 99, Strength: 83, Thieving: 99, Hitpoints: 40 }, bank: [{ id: 995, count: 25000 }] },
+    },
+    // A mithril scimitar from Zeke (Al Kharid scimitarshop) from the Al Kharid bank: the Tourist Trap row's weapon for
+    // the fire-quest demons (sweep-plan.ts fireMeleeWeapon).
+    {
+      key: 'extra:zeke-mithril-scimitar', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: ['scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500'],
+      pass: (s: string) => /^RESULT ok(?: |$)/m.test(s) && /boughtTotal=1 bankedTotal=1 /.test(s) && /ok=1 failed=0/.test(s),
+      presetConfig: { position: { x: 3269, z: 3167, level: 0 }, skills: { Attack: 99, Strength: 83, Hitpoints: 40 }, bank: [{ id: 995, count: 25000 }] },
+    },
     // Curse over the Ardougne fence with the staff of earth worn and only body and water runes banked.
     { ...skiller('magic', 'splash', 'fresh_lumbridge', ['66', '3000'], { presetConfig: { position: { x: 2615, z: 3332, level: 0 }, skills: { Magic: 61, Hitpoints: 99 }, bank: [{ id: 1385, count: 1 }, { id: 559, count: 70 }, { id: 555, count: 210 }] } }),
       key: 'extra:magic-curse-staff-earth', timeoutMs: 900_000 },
