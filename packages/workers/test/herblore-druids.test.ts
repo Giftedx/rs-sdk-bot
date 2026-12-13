@@ -27,6 +27,7 @@ import {
     druidTripPrayerWithdraw,
     druidTripReady,
     druidSupplyOrder,
+    druidDecantLoad,
     taverleySkipHerbs,
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
@@ -52,6 +53,15 @@ test('the long druid row tops up only the missing supply and leaves empty shelve
     expect(druidSupplyOrder('betty', stock, 34, 540000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', { ...stock, 259: 4 }, 98, 69000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', stock, 98, 69000)).toMatchObject({ stockTarget: 28, maxItems: 16 });
+});
+
+test('vial recovery takes whole groups of four identical three-dose potions up to one pack', () => {
+    const stock = { 139: 11, 145: 7, 127: 15, 151: 21, 2434: 50, 141: 10 };
+    const load = (n: number) => druidDecantLoad(stock, n).map(({ family, amount }) => [family.dose3, amount]);
+    expect(load(28)).toEqual([[139, 8], [145, 4], [127, 12], [151, 4]]);
+    expect(load(3)).toEqual([[139, 8], [145, 4]]);
+    expect(load(0)).toEqual([]);
+    expect(druidDecantLoad({ 139: 3, 145: 3, 127: 3, 151: 3, 141: 6, 2434: 50 }, 10)).toEqual([]);
 });
 
 test('the unlock worker checks Digsite XP before travelling to Edgeville for herbs or law runes', async () => {

@@ -1177,6 +1177,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Herblore: 55, Agility: 60, Thieving: 99, Magic: 66, Attack: 85, Strength: 85, Defence: 80, Hitpoints: 85, Prayer: 60 },
         bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }] },
     },
+    // No water, empty vials or shop supply. Four packs of three-dose restores yield the 28 vials for the irit.
+    {
+      key: 'extra:herb-reuse-vials', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=1600', 'DRUID_SITE=yanille', 'WIZARDS_VIALS=1', 'HERB_SHOP_SUPPLIES=0'],
+      pass: s => ok(s) && (s.match(/^DRUID_DECANT recovered=7 /gm) ?? []).length === 4
+        && /"level":99,.*"druidTrips":0,"vialsPicked":0,"vialsFilled":28/.test(s),
+      output: /herblore-druids herblore=98->99 .*ticks=(\d+)/, timeoutMs: 180_000,
+      presetConfig: { position: { x: 2612, z: 3093, level: 0 },
+        skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 28 }, { id: 221, count: 28 }] },
+    },
     // Druid site lists (druid-site-contest.ts) with an IronHaggis-like kit at Herblore 92, to Herblore 93: vials of
     // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
     // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts
