@@ -1052,10 +1052,11 @@
     },
     {
       "id": "qp-mid-skilling",
-      "label": "Mid Skilling Quests (6: Elemental Workshop, Chompy, Totem, Scorpion, Lost City, TBWT)",
+      "label": "Mid Skilling Quests (6: Elemental Workshop, Chompy, Totem, Scorpion, TBWT, Lost City)",
       "guideOrder": 30,
       "kind": "quest",
       "place": "karamja",
+      "endPlace": "lumbridge",
       "qp": 10,
       "requires": [
         "shilo-village",

@@ -30,7 +30,8 @@ describe('the optimized-order stage plan', () => {
     test('Jungle Potion opens Shilo before the long quest sweeps and supplies both early 99s', () => {
         const order = rows();
         const index = order.indexOf('shilo-village');
-        expect(order.slice(index, index + 3)).toEqual(['shilo-village', 'fish-3t-shilo', 'cook-catherby']);
+        expect(order.slice(index, index + 4)).toEqual(['shilo-village', 'fish-3t-shilo', 'cook-catherby', 'flax-bowstrings']);
+        expect(order[order.indexOf('qp-mid-skilling') + 1]).toBe('craft-flax');
         expect(index).toBeGreaterThan(order.indexOf('sea-slug'));
         expect(index + 2).toBeLessThan(order.indexOf('qp-free-early'));
         const spec = PLAN_ROWS['fish-3t-shilo'] as { steps: RowStep[] };

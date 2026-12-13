@@ -393,9 +393,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             // Entrana banks worn gear. Keep the current kit for the wolves in Feldip first.
             sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
             sweep('scorpion', 'Scorpion Catcher'),
-            sweep('zanaris', 'Lost City'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
+            // Leave the Karamja crossing with the quest worker. Glass can bank near the Lumbridge swamp exit.
+            sweep('zanaris', 'Lost City'),
         ],
         evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
