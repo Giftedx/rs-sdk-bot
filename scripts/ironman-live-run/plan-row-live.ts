@@ -1249,7 +1249,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = prayerBank || stockBank ? observedView() : view();
+            const stepView = prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)

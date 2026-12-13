@@ -535,9 +535,17 @@ test('pray-finish keeps a dragon bone only until Watch Tower is complete', async
     type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
     const wt = PLAN_ROWS.watchtower as Steps;
     expect(wt.steps[0]!.text).toBe(WATCHTOWER_ARROW_STEP);
-    expect(wt.steps[1]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
+    expect(wt.steps[3]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
     expect(wt.steps[0]!.skipIfOwnedIds).toEqual([536]);
-    expect(wt.steps[1]!.skipIfOwnedIds).toEqual([536]);
+    expect(wt.steps[3]!.skipIfOwnedIds).toEqual([536]);
+    const rangeDone = (id: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Ranged', xp: 1047400 }], bank: [{ id, count: 1 }] }, 'Iron');
+    const prep = (id: number) => wt.steps.slice(0, 4).filter(s => stepDecision(s, rangeDone(id)).run).map(s => s.text);
+    const ranged = (PLAN_ROWS['ranged-dragons'] as Steps).steps;
+    expect(prep(536)).toEqual([]);
+    expect(prep(861)).toEqual([WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP]);
+    expect(prep(72)).toEqual(prep(861));
+    expect(prep(1513)).toEqual([WATCHTOWER_ARROW_STEP, ranged[1]!.text, WATCHTOWER_DRAGON_BONE_STEP]);
+    expect(prep(995)).toEqual([WATCHTOWER_ARROW_STEP, ranged[0]!.text, ranged[1]!.text, WATCHTOWER_DRAGON_BONE_STEP]);
     const bury = (PLAN_ROWS['pray-finish'] as Steps).steps.find((s) => s.text.includes('BONE_ID=536'))!;
     expect(bury.text).toContain('BONE_RESERVE=1');
     // A restart that owns only the reserved bone skips the bury step: BURY_HELD fails with nothing above the reserve.
