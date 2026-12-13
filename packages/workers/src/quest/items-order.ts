@@ -349,7 +349,21 @@ export async function gatherQuestItems(
             const from = { x: p.worldX, z: p.worldZ, level };
             const to = { x, z, level };
             const remaining = 60 - travel.reduce((n, d) => n + d.coins, 0);
-            const plan = await planTripOffThread(from, to, { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 });
+            const actor = { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
+            let plan = await planTripOffThread(from, to, actor);
+            check();
+            // From Seers the planner can prefer two gliders via the Grand Tree upper
+            // floor. Hetty verifies surface travel only. Replan before walking, with
+            // the glider unlock omitted from this search and the same fare limit.
+            if (key === 'hetty' && plan?.legs.some(l => l.kind === 'travel' && l.travel.kind === 'glider')) {
+                const varps = { ...actor.varps }, questStages = { ...actor.questStages };
+                delete varps.grandtree;
+                delete questStages.grandtree;
+                plan = await planTripOffThread(from, to, {
+                    ...actor, varps, questStages,
+                    unlocks: actor.unlocks?.filter(u => u !== 'grandtree-glider' && u !== 'complete:grandtree'),
+                });
+            }
             check();
             if (!plan) throw Error(`route: no funded HP-safe route ${from.x},${from.z} -> ${x},${z}`);
             if (plan.bank || (key === 'hetty' ? !hettyRouteAllowed(plan.legs) : plan.legs.some((l) => l.kind === 'travel'))) {

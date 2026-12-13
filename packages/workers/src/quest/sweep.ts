@@ -1078,6 +1078,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // or a shop supplies gets nothing from the bank. Any work at the bank, a failure, or no view at all plans
             // again from the open bank (sweepBankView).
             let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
+            let bankApproach: Tile | undefined;
             const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
             const dropView = (why: string) => {
                 console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: false, why, at: here() })}`);
@@ -1098,7 +1099,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = nearestBanks(here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    const bank = nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    bankApproach = undefined;
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
                     console.log(`QUEST_SWEEP_BANK ${JSON.stringify({ from: here(), to: bank })}`);
@@ -1638,6 +1640,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
                 if (work) {
                     if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
+                        // Keep the bank on the Brimhaven exit route. From Jiminua the nearest
+                        // straight-line bank is Yanille, south of the boat and the next quest.
+                        bankApproach = here();
                         const why = await buyFromShops(s, world, shop.buys, true, undefined, need, preset.position as Tile);
                         console.log(`QUEST_SWEEP_BEFORE_BANK ${JSON.stringify({ quest, at: here(), why, held: countItems(pack(), 175) })}`);
                         // The open bank pass replans from the observed pack, including a missed purchase.
