@@ -109,6 +109,10 @@ function ironHaggisLike(o: { magicXp?: number; body?: number; water?: number } =
             depositItem: async (item: any) => {
                 const idx = inv.indexOf(item);
                 if (idx >= 0) inv.splice(idx, 1);
+                const row = bank.find(r => r.id === item.id);
+                if (row) row.count += item.count;
+                else bank.push({ id: item.id, name: item.name, count: item.count });
+                gen++;
                 return { success: true };
             },
         },
@@ -132,6 +136,7 @@ const twoRoundSplash = (skill: { magic: number; mXp: number }) => {
 
 const prepLines = () => logs.filter(l => l.startsWith('OWN_CURSE_PREP ')).map(l => JSON.parse(l.slice('OWN_CURSE_PREP '.length)));
 const planLines = () => logs.filter(l => l.startsWith('OWN_CURSE_PLAN ')).map(l => JSON.parse(l.slice('OWN_CURSE_PLAN '.length)));
+const replanLines = () => logs.filter(l => l.startsWith('OWN_CURSE_REPLAN ')).map(l => JSON.parse(l.slice('OWN_CURSE_REPLAN '.length)));
 
 test('runOwnRuneCurse tries a failed vambraces leg once, not again in the next round', async () => {
     const { s, skill, stop } = ironHaggisLike();
@@ -158,8 +163,113 @@ test('runOwnRuneCurse tries a failed vambraces leg once, not again in the next r
             expect.objectContaining({ round: 0, result: 'failed', detail: 'dommik: needle=1 thread=0 of 2' }),
             { round: 1, leg: 'vambraces', result: 'skipped', ticks: 0, detail: 'failed-earlier' },
         ]);
-        // Round 1 plans for the armour it has: no vambraces.
-        expect(planLines().map(p => p.unarmored)).toEqual([false, true]);
+        // Round 0 crafts for the vambraces the leg is expected to make; the runes held cover any margin, so the
+        // round mines nothing. The failed leg replans as unarmored at once, and round 1 plans for the armour it has.
+        expect(planLines().map(p => ({ unarmored: p.unarmored, mineUnarmored: p.mineUnarmored, mineNeeded: p.mineNeeded }))).toEqual([
+            { unarmored: false, mineUnarmored: false, mineNeeded: 0 },
+            { unarmored: true, mineUnarmored: false, mineNeeded: 0 },
+        ]);
+        expect(replanLines()).toEqual([expect.objectContaining({ round: 0, unarmored: true, craft: false, phases: [] })]);
+    } finally {
+        stop();
+    }
+});
+
+// A bank with no Curse runes: the round must mine and craft. The craft mock turns essence into runes at the Runecraft
+// 99 multipliers that the plan uses (Water 6x, Body 3x).
+function craftingBank(skill: { magic: number; mXp: number }, s: any) {
+    const bank: any[] = s.sdk.getState().bank.items;
+    for (const id of [555, 559]) bank.find((r: any) => r.id === id).count = 0;
+    bank.push({ id: 1436, name: 'Rune essence', count: 0 });
+    const row = (id: number) => bank.find((r: any) => r.id === id);
+    const events: string[] = [];
+    let mined = 0;
+    const deps = {
+        shelfEmpty: () => false,
+        travel: async () => ({ ok: true }),
+        gatherEssence: (async (_s: any, o: { bankAt: number; maxTrips: number }) => {
+            const n = o.bankAt * o.maxTrips;
+            row(1436).count += n;
+            mined += n;
+            events.push(`mine:${n}`);
+            return { ok: true, totalMined: n, totalBanked: n };
+        }) as any,
+        craftBank: async (_s: any, _t: any, o: any) => {
+            const ess = o.essenceTarget as number;
+            if (row(1436).count < ess) return { ok: false, level: 99, consumed: 0, crafted: 0, trips: 0, failure: 'no essence' };
+            row(1436).count -= ess;
+            const made = ess * (o.altar === 'water' ? 6 : 3);
+            row(o.altar === 'water' ? 555 : 559).count += made;
+            events.push(`craft:${o.altar}:${ess}`);
+            return { ok: true, level: 99, consumed: ess, crafted: made, trips: 1, xp: 0 };
+        },
+        splash: async () => {
+            events.push('splash');
+            skill.magic = 99;
+            skill.mXp = xpForLevel(99);
+            return { ok: true, level: 99, gained: 5, xp: 1, casts: 10, refused: 0, missed: 0, waited: 0, stop: '', quiet: '', hpMin: 99, ticks: 100 };
+        },
+    };
+    return { deps, events, essence: () => row(1436).count, mined: () => mined, runes: () => ({ water: row(555).count, body: row(559).count }) };
+}
+
+test('runOwnRuneCurse mines the unarmored margin before the vambraces leg and crafts it after a failed leg, in one round', async () => {
+    const { s, skill, stop } = ironHaggisLike();
+    const m = craftingBank(skill, s);
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 20_000,
+            deps: {
+                ...m.deps,
+                craftDhide: async () => {
+                    m.events.push('vambraces');
+                    return { ok: false, produced: 0, ticks: 190, summary: 'x', failure: 'x' };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        const [plan] = planLines();
+        expect(planLines()).toHaveLength(1);
+        expect(plan).toMatchObject({ round: 0, unarmored: false, mineUnarmored: true });
+        const unarmoredPlan = planOwnRuneCurseEssence({ magicXp: xpForLevel(94), targetLevel: 99, rcXp: xpForLevel(99), ownedBody: 0, ownedWater: 0, ownedEssence: 0, magicLevel: 94, unarmored: true });
+        expect(plan.mineNeeded).toBe(unarmoredPlan.mineNeeded);
+        expect(m.mined()).toBe(unarmoredPlan.mineNeeded);
+        // Armoured crafts, the failed leg, the shortfall crafts, then one splash: no second mine or round.
+        const vambAt = m.events.indexOf('vambraces');
+        expect(m.events.slice(0, vambAt).filter(e => e.startsWith('mine:')).length).toBeGreaterThan(0);
+        expect(m.events.slice(vambAt + 1).some(e => e.startsWith('craft:'))).toBe(true);
+        expect(m.events.slice(vambAt + 1).some(e => e.startsWith('mine:'))).toBe(false);
+        expect(m.events.at(-1)).toBe('splash');
+        expect(m.events.filter(e => e === 'splash')).toHaveLength(1);
+        expect(replanLines()).toEqual([expect.objectContaining({ round: 0, craft: true, mineNeeded: 0 })]);
+        expect(m.runes().body).toBeGreaterThanOrEqual(unarmoredPlan.bodyNeeded);
+        expect(m.runes().water).toBeGreaterThanOrEqual(unarmoredPlan.waterNeeded);
+    } finally {
+        stop();
+    }
+});
+
+test('runOwnRuneCurse keeps the spare essence banked when the vambraces leg makes its item', async () => {
+    const { s, skill, stop } = ironHaggisLike();
+    const m = craftingBank(skill, s);
+    try {
+        const res = await runOwnRuneCurse(s, {
+            target: 99,
+            cap: 20_000,
+            deps: {
+                ...m.deps,
+                craftDhide: async () => {
+                    s.sdk.getState().bank.items.push({ id: 2487, name: "Blue d'hide vambraces", count: 1 });
+                    return { ok: true, produced: 1, ticks: 600, summary: '' };
+                },
+            },
+        });
+        expect(res.ok).toBe(true);
+        expect(replanLines()).toEqual([]);
+        const armoured = planOwnRuneCurseEssence({ magicXp: xpForLevel(94), targetLevel: 99, rcXp: xpForLevel(99), ownedBody: 0, ownedWater: 0, ownedEssence: 0, magicLevel: 94 });
+        expect(m.essence()).toBe(m.mined() - armoured.totalEssenceNeeded);
+        expect(m.essence()).toBeGreaterThan(0);
     } finally {
         stop();
     }
