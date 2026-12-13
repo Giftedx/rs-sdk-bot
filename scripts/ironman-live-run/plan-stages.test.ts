@@ -15,8 +15,7 @@ import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/sm
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GIANT_PRAYER_XP_PER_TICK, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
-    type RowStep,
-} from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -502,4 +501,15 @@ test('family-crest banks Lundail laws for its own and Biohazard teleports after 
     expect(steps[law - 1]).toBe('scripts/route/crest-prep.ts');
     expect(steps[law + 1]).toContain('crest');
     expect(rows().indexOf('family-crest')).toBeLessThan(rows().indexOf('biohazard'));
+});
+
+test('the curse-kit row banks the vambraces thread from the Varrock fancy dress shop', async () => {
+    const { VAMBRACES_THREAD_NEED } = await import('../../packages/workers/src/combat/magic-own-curse');
+    const { PROFILES } = await import('../../packages/workers/src/market/preflight');
+    expect(CURSE_KIT_THREAD).toBe(VAMBRACES_THREAD_NEED);
+    const steps = (PLAN_ROWS['curse-kit'] as { steps: RowStep[] }).steps;
+    const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
+    expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
+    expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });
