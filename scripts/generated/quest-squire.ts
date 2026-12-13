@@ -9,6 +9,7 @@
 // second visit hands in the portrait and gets the sword.
 // SQUIRE_FROM=<%squire> starts at that stage. On a started journal the quest sweep reads the stage from the journal
 // (packages/workers/src/quest/resume.ts squireJournalStage) and the script starts there from the start tile.
+import { chebyshev, chooseStandAway } from '../../packages/core/src/stand-away';
 import { openQuest } from './quest-lib';
 
 const SQUIRE = { x: 2977, z: 3342 };
@@ -19,6 +20,14 @@ const BLURITE = [{ x: 3049, z: 9566 }, { x: 3059, z: 9564 }, { x: 3067, z: 9581 
 const TOWER_LADDER = { x: 2994, z: 3341 };                 // ladder 1747 (level 0 -> 1)
 const VYVIN_STAIRS = { x: 2984, z: 3337 };                 // stairs 1722 on level 1
 const CUPBOARD = { x: 2984, z: 3336 };                     // vyvincupboardshut 2271 / vyvincupboardopen on level 2
+// The cupboard is 2x1 at angle 1 with forceapproach=east, so only its south side reaches it (cupboards.loc,
+// engine routefinder/Rotation.ts). The room behind the shut door is 12 tiles (sdk/collision-data.json); Vyvin spawns
+// on 2983,3335 (maps/m46_52.jm2), 1 tile from the west stand tile and 2 from the east one.
+const CUPBOARD_STANDS = [{ x: 2984, z: 3335 }, { x: 2985, z: 3335 }];
+const VYVIN_ROOM = [
+    [2981, 3334], [2981, 3335], [2981, 3336], [2982, 3334], [2982, 3335], [2982, 3336],
+    [2983, 3334], [2983, 3335], [2983, 3336], [2984, 3334], [2984, 3335], [2985, 3335],
+].map(([x, z]) => ({ x: x!, z: z! }));
 const ITEM = { pie: 2325, bar: 2351, portrait: 666, sword: 667, blurite: 668 };
 const TO_THURGO = [{ x: 3007, z: 3320, tol: 3 }, { x: 3007, z: 3220, tol: 3 }, { x: 3002, z: 3160, tol: 3 }, { x: THURGO.x + 1, z: THURGO.z + 1, tol: 2 }];
 
@@ -98,20 +107,35 @@ try {
         // Vyvin's room is south of the stairs behind the door loc_1530 at 2982,3337 (maps/m46_52.jm2); shut, the search gets
         // "I can't reach that!".
         await q.openDoor('vyvin door', 2982, 3337);
-        // Sir Vyvin wanders; searching checks distance <= 1 (cupboards.rs2:25), while opening the shut cupboard never checks Vyvin.
+        // Sir Vyvin wanders; the search refuses while he stands within 1 tile of the player (quest_squire.rs2:209-217),
+        // while opening the shut cupboard never checks him. The search works from either stand tile, so the bot
+        // searches from the one 2+ tiles from him, or waits on the room tile farthest from him (stand-away.ts).
+        let vyvinAt = '';
         for (let i = 0; i < 200 && !q.has(ITEM.portrait); i++) {
             await q.guard('cupboard');
             if (q.dialogOpen()) { await q.converse([], () => !q.dialogOpen(), 6); continue; }
             const c = q.findLoc(l => l.x === CUPBOARD.x && l.z === CUPBOARD.z && /cupboard/i.test(l.name));
             if (!c) { await q.waitTicks(1); continue; }
             const search = (c.optionsWithIndex ?? []).some((o: any) => /search/i.test(o.text));
-            const v = q.npc(/^sir vyvin$/i);
-            if (search && v && q.cheb(v.x, v.z) <= 1) { await q.waitTicks(1); continue; }
+            if (search) {
+                const v = q.npc(/^sir vyvin$/i), p = q.pos();
+                const me = { x: p?.worldX ?? CUPBOARD_STANDS[0]!.x, z: p?.worldZ ?? CUPBOARD_STANDS[0]!.z };
+                const pick = chooseStandAway(CUPBOARD_STANDS, v ? { x: v.x, z: v.z } : null, me, VYVIN_ROOM);
+                if (v) vyvinAt = `${v.x},${v.z}`;
+                // Both stands clear: the search walks to the nearer one by itself.
+                const allClear = !v || CUPBOARD_STANDS.every(t => chebyshev(t, v) >= 2);
+                if (!allClear && pick && (pick.tile.x !== me.x || pick.tile.z !== me.z)) {
+                    await q.s.sdk.sendWalk(pick.tile.x, pick.tile.z);
+                    await q.waitUntil(() => q.cheb(pick.tile.x, pick.tile.z) === 0, 4);
+                    continue;
+                }
+                if (pick?.kind === 'wait') { await q.waitTicks(1); continue; }
+            }
             await q.opLoc(c, q.opIndex(c, search ? /search/i : /open/i));
             await q.waitUntil(() => q.has(ITEM.portrait) || q.dialogOpen(), 6);
         }
         await q.converse([], () => !q.dialogOpen(), 6);
-        if (!q.has(ITEM.portrait)) await q.fail('no portrait');
+        if (!q.has(ITEM.portrait)) await q.fail(`no portrait: Sir Vyvin within 1 tile of both cupboard stand tiles (last seen ${vyvinAt || 'never'})`);
         q.milestone('portrait');
         await q.openDoor('vyvin door out', 2982, 3337);
         await q.climb('vyvin stairs down', () => q.findLoc(l => /stair/i.test(l.name) && l.distance <= 6), /climb-down|climb down|^climb$/i, () => q.lvl() === 1);
