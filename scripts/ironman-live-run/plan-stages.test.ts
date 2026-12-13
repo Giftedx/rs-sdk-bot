@@ -13,10 +13,9 @@ import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
-    type RowStep,
-} from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -106,6 +105,13 @@ describe('the optimized-order stage plan', () => {
         expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
+    });
+
+    test("strict sweeps leave the stocked elemental and body rune shelves to the shop record; mind, chaos and death stay empty", () => {
+        for (const id of [554, 555, 556, 557, 559]) expect(STRICT_SWEEP_EMPTY_IDS).not.toContain(id);
+        for (const id of [558, 560, 561, 562, 563, 564, 565, 566, 313, 314, 229, 227, 221, 882]) expect(STRICT_SWEEP_EMPTY_IDS).toContain(id);
+        const waterfall = (PLAN_ROWS.waterfall as { steps: { text: string }[] }).steps.find(s => /aio-quester\.ts sweep waterfall\b/.test(s.text))!;
+        expect(parseStep(waterfall.text).env.QUEST_SWEEP_EMPTY_SHOPS!.split(',').map(Number)).not.toContain(557);
     });
 
     test("strict sweep rows use STRICT_SWEEP_ENV and knight rows wrap retry-safe-stop with save checks", () => {
@@ -531,4 +537,16 @@ test('family-crest banks Lundail laws for its own and Biohazard teleports after 
     expect(steps[law - 1]).toBe('scripts/route/crest-prep.ts');
     expect(steps[law + 1]).toContain('crest');
     expect(rows().indexOf('family-crest')).toBeLessThan(rows().indexOf('biohazard'));
+});
+
+test('the curse-kit row banks the vambraces thread from the Varrock fancy dress shop', async () => {
+    const { VAMBRACES_THREAD_NEED } = await import('../../packages/workers/src/combat/magic-own-curse');
+    const { PROFILES } = await import('../../packages/workers/src/market/preflight');
+    expect(CURSE_KIT_THREAD).toBe(VAMBRACES_THREAD_NEED);
+    const steps = (PLAN_ROWS['curse-kit'] as { steps: RowStep[] }).steps;
+    const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
+    expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
+    expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
+    expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });

@@ -88,6 +88,8 @@ export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81
 const FIRE_STAVES = [1387, 1393, 1401];
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
+/** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
+export const CURSE_KIT_THREAD = 2;
 /**
  * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
  * STAGE_STATE) to 99 with the 119 bars kept: planSmithFurnaceLoop gives 794 bars, one nature rune each.
@@ -103,11 +105,15 @@ const savedCount = (save: PracticeSave, id: number) =>
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
-// Strict sweep environment: shelves the plan prices as empty (runes 554-566, bait 313, feathers 314, vials 229 and
-// 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that buy only
-// items with no strict source.
+// Strict sweep environment: shelves the plan prices as empty (mind 558 and the runes 560-566, bait 313, feathers 314,
+// vials 229 and 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that
+// buy only items with no strict source. The fire, water, air, earth and body runes (554-557, 559) are not in the list:
+// every IronHaggis open of Betty (10) and Aubury (15) listed them in stock (Betty 1,000 earth; Aubury 72 to 2,000
+// each; .practice/live/shop-seen/), while mind, chaos and death read 0. For those runes the shop-open record of the live
+// world (core/src/shop-seen.ts shopStockChance, 6-hour window, 3 opens) decides whether a seller beats the spawn.
+export const STRICT_SWEEP_EMPTY_IDS: readonly number[] = [558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882];
 export const STRICT_SWEEP_ENV = [
-    `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
+    `QUEST_SWEEP_EMPTY_SHOPS=${STRICT_SWEEP_EMPTY_IDS.join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
 const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>
@@ -532,9 +538,16 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
+    // The own-rune Curse rows splash at 107.5 Magic XP a tick in blue d'hide vambraces and a mean 71.1 without them
+    // (magic-own-curse.ts). The vambraces leg buys missing thread at Dommik, whose thread shelf can read 0, and it plans
+    // from banked thread (crafting-production.ts planFor). So this row banks the thread the leg needs
+    // (VAMBRACES_THREAD_NEED) from the Varrock fancy dress shop, a short walk from Zaff.
     'curse-kit': {
-        steps: [{ text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' }],
-        items: ['Staff of earth'], evidence: 'extra:zaff-staff-earth',
+        steps: [
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' },
+            { text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${CURSE_KIT_THREAD} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_KIT_THREAD} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600` },
+        ],
+        items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
     'body-talisman': {
         steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"' }], items: ['Body talisman'],
