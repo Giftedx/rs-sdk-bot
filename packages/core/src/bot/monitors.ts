@@ -29,6 +29,9 @@ export const sessionLogs = new WeakMap<Session, (line: string) => void>();
 export function setSessionLog(s: Session, log: (line: string) => void): void { sessionLogs.set(s, log); }
 // Makes `led` the ledger of `s`: settle() and closeWithin() then print it (openBot attaches each session's ledger here).
 export function attachLedger(s: Session, led: ReturnType<typeof startLedger>): void { ledgers.set(s, led); }
+// The session ledger's idle ticks by reason so far, or undefined for a session with no ledger. A worker reads it at the
+// start and end of a leg and reports the difference (ledger.ts idleByDelta).
+export function ledgerIdleByOf(s: Session): Record<string, number> | undefined { return ledgers.get(s)?.idleBy?.(); }
 export const settling = new WeakSet<Session>();
 export const settlements = new WeakMap<Session, Promise<boolean>>();
 

@@ -1,0 +1,16 @@
+/** The skills Irena offers after The Tourist Trap (irena.rs2 irena_xpreward), two picks of 46,500 XP each. */
+export const TOURIST_TRAP_SKILLS = ['fletching', 'agility', 'smithing', 'thieving'] as const;
+
+/** The two picks from TOURIST_TRAP_PICKS=<skill>,<skill>; Agility twice when unset. */
+export function touristTrapPicks(env: Record<string, string | undefined>): [string, string] {
+    const picks = (env.TOURIST_TRAP_PICKS ?? 'agility,agility').split(',').map(v => v.trim().toLowerCase());
+    if (picks.length !== 2 || !picks.every(p => (TOURIST_TRAP_SKILLS as readonly string[]).includes(p))) {
+        throw Error(`TOURIST_TRAP_PICKS must name two of ${TOURIST_TRAP_SKILLS.join(', ')}: ${env.TOURIST_TRAP_PICKS}`);
+    }
+    return [picks[0]!, picks[1]!];
+}
+
+/** A dialog matcher for the next pick: `made` is the count of picks the server confirmed ("You advance your stat in"). */
+export function nextPickMatcher(picks: readonly [string, string], made: () => number): RegExp {
+    return { test: (t: string) => new RegExp(`^${picks[Math.min(made(), 1)]}`, 'i').test(t) } as unknown as RegExp;
+}

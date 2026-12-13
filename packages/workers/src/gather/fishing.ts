@@ -1,5 +1,6 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
+import { tickSplit } from '../../../core/src/tick-split';
 import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -4287,26 +4288,12 @@ export async function searchShiloFishing(s: Session, method: FishMethod, pass: n
 
 /**
  * The ticks of a Shilo fishing run split by what the account did: walks (travel), bank work (open, deposit,
- * withdraw, close) and the fishing loop. A timed call inside another timed call counts only for the outer one, so
- * no tick counts twice. The rest of the run (kit, feathers) is `ticks` less the three parts.
+ * withdraw, close) and the fishing loop (packages/core/src/tick-split.ts). The rest of the run (kit, feathers) is
+ * `ticks` less the three parts.
  */
 export type ShiloTickPart = 'walk' | 'bank' | 'fish';
 export function shiloTickSplit(clock: () => number) {
-    const ticks: Record<ShiloTickPart, number> = { walk: 0, bank: 0, fish: 0 };
-    let depth = 0;
-    return {
-        ticks,
-        async time<T>(part: ShiloTickPart, run: () => Promise<T>): Promise<T> {
-            const from = clock();
-            depth++;
-            try {
-                return await run();
-            } finally {
-                depth--;
-                if (depth === 0) ticks[part] += clock() - from;
-            }
-        },
-    };
+    return tickSplit<ShiloTickPart>(['walk', 'bank', 'fish'], clock);
 }
 
 /** The RESULT text of a Shilo fishing run: the walk, bank and fish ticks show where a trip's ticks went. */

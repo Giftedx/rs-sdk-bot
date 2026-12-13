@@ -4183,7 +4183,17 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         return !!p && p.level === t.level && Math.max(Math.abs(p.worldX - t.x), Math.abs(p.worldZ - t.z)) <= tol;
     };
     const isSurfaceWalk = site.key.startsWith('ardougne-zoo-iron');
+    // Ticks inside walkToTile: the setup bank stop's walk (from where the loop starts to the site bank) counts as walk.
+    let walkedTicks = 0;
     const walkToTile = async (to: { x: number; z: number; level: number }, tol = 2) => {
+        const from = s.tick();
+        try {
+            await walkToTileUntimed(to, tol);
+        } finally {
+            walkedTicks += s.tick() - from;
+        }
+    };
+    const walkToTileUntimed = async (to: { x: number; z: number; level: number }, tol: number) => {
         if (isSurfaceWalk) {
             const p = s.sdk.getState()?.player;
             if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) < 90) {
@@ -4246,7 +4256,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
 
     const xp0 = s.sdk.getSkillXp('Mining') ?? 0;
     if (opts.targetOres === 0) {
-        return { ok: true, banked: 0, mined: 0, trips: 0, xpGain: 0, ticks: 0 };
+        return { ok: true, banked: 0, mined: 0, trips: 0, xpGain: 0, ticks: 0, legTicks: { walk: 0, mine: 0, bank: 0 } };
     }
     await equipUsablePickaxeInPack(s);
     await openSiteBank();
@@ -4297,6 +4307,10 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     const rocks = siteTiles(profile, site);
     let mined = 0;
     let trips = 0;
+    // The walk, mine and bank ticks of every trip (the MINE_TRIP lines added up), plus the setup bank stop: its walk to
+    // the site bank as walk, the rest (deposit, kit withdraw, pickaxe) as bank.
+    const setupTicks = s.tick() - start;
+    const legTicks = { walk: walkedTicks, mine: 0, bank: Math.max(0, setupTicks - walkedTicks) };
     while (banked < opts.targetOres && !over()) {
         const tripStart = s.tick();
         if (!near(site.center, 6)) await walkToTile(site.center, 2);
@@ -4347,7 +4361,11 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         }
         const tripBanked = await depositMined(true);
         banked += tripBanked;
-        console.log(mineTripLine({ site: site.key, trip: trips, walk: mineStart - tripStart, mine: bankStart - mineStart, bank: s.tick() - bankStart, mined: res.made, banked: tripBanked }));
+        const leg = { site: site.key, trip: trips, walk: mineStart - tripStart, mine: bankStart - mineStart, bank: s.tick() - bankStart, mined: res.made, banked: tripBanked };
+        legTicks.walk += leg.walk;
+        legTicks.mine += leg.mine;
+        legTicks.bank += leg.bank;
+        console.log(mineTripLine(leg));
         if (banked < opts.targetOres && !over()) {
             await s.bot.closeBank().catch(() => undefined);
         }
@@ -4360,6 +4378,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         trips,
         xpGain: (s.sdk.getSkillXp('Mining') ?? 0) - xp0,
         ticks: s.tick() - start,
+        legTicks,
     };
 }
 

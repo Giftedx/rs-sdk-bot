@@ -280,8 +280,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
+    // The planner row takes one Agility and one Smithing pick (ironman-boards.json tourist-trap).
     'tourist-trap': {
-        steps: [strictSweep('desertrescue', 'The Tourist Trap'), FIRE_MELEE_WEAPON_STEP],
+        steps: [strictSweep('desertrescue', 'The Tourist Trap', ['TOURIST_TRAP_PICKS=agility,smithing']), FIRE_MELEE_WEAPON_STEP],
         evidence: 'route ironman-board-order 16-tourist-trap; extra:dig-from-trap-end-zeke',
     },
     'grand-tree': { steps: [strictSweep('grandtree', 'The Grand Tree')], evidence: 'route ironman-board-order 17-grand-tree' },

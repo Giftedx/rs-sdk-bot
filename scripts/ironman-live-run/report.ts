@@ -4,6 +4,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadKeyedState } from './stage-receipt';
+import { formatStageTable, readStageFiles, stageTable } from './stage-table';
 
 // Runtime output of the live run (state, logs, telemetry) stays under the ignored .practice tree.
 const LIVE_DIR = resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run');
@@ -358,6 +359,10 @@ function buildReport(): string {
     for (const d of dedupDetails.values()) {
         out.push(`- **[S${d.sweep} detail]** \`${d.step}\`: ${d.observed}`);
     }
+    out.push('');
+    // Section 1 reads the runner's stage logs only; this table also reads the manual and resume outputs (*.out).
+    out.push('## 6. Ticks, XP and Board-Ticks per Stage (stage logs and manual or resume outputs)');
+    out.push(formatStageTable(stageTable(readStageFiles(LOGS_DIR), { account: state.account ?? ACCOUNT })));
 
     return out.join('\n') + '\n';
 }

@@ -20,6 +20,7 @@ export {
     closeWithin,
     deathRecoveryOf,
     finishHooks,
+    ledgerIdleByOf,
     logoutAdapter,
     logoutSession,
     openHooks,
