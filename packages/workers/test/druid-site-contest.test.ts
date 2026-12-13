@@ -76,6 +76,14 @@ describe('druid site contention', () => {
         expect(sum.ticksPerHerb).toBe(2);
     });
 
+    test('"already under attack" is the account\'s own combat window, not another player on the druid', () => {
+        const c = createDruidContestCounter('yanille', 100);
+        c.observe({ tick: 100, player: ROOM, selfRef: ME, npcs: [], messages: [], inventory: [] });
+        c.observe({ tick: 101, player: ROOM, selfRef: ME, npcs: [druid(1, -1, false)], messages: [{ text: "I'm already under attack!", observationId: 1 }], inventory: [] });
+        c.observe({ tick: 102, player: ROOM, selfRef: ME, npcs: [druid(1, -1, false)], messages: [{ text: 'Someone else is fighting that.', observationId: 2 }], inventory: [] });
+        expect(c.summary().refusals).toBe(1);
+    });
+
     test('a crowded Yanille sample is contested; an empty one with a slow start is not', () => {
         const crowded = summaryOf('yanille', crowdedTicks(CONTEST_SAMPLE_SITE_TICKS));
         expect(crowded.refusalsPer100).toBeCloseTo(25, 0);

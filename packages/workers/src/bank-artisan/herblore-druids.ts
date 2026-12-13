@@ -8,7 +8,8 @@ import { accountServer } from '../../../core/src/quest-complete';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { nativeTeleport } from '../../../core/src/magic-data';
-import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { PROTECT, guardAttackSentAt, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { postDelayActionInTick } from '../../../core/src/sustain';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
@@ -58,6 +59,16 @@ import {
     type SiteMemory,
 } from './druid-site-contest';
 import { liveCensusSiteOrder } from './druid-site-census';
+import {
+    EDGEVILLE_GATE_NORTH,
+    classifyDruidRefusal,
+    druidRefusalStep,
+    druidTripEggDistance,
+    edgevilleReentryStep,
+    eggsInDruidTrip,
+    targetInputClash,
+    type DruidRefusal,
+} from './druid-loop-steps';
 import { liveSiteMemoryFile, loadSiteMemory, storeSiteTrip } from './druid-site-memory-store';
 
 export const VIAL_WATER_ID = 227;
@@ -1991,8 +2002,10 @@ async function runFastDruidRoomLoop(
         dropJunk: boolean;
         stop: () => boolean;
         onCycle?: () => Promise<'continue' | 'done'>;
+        // Red spiders' eggs the trip picks up on the way (Edgeville); 0 or absent picks none.
+        eggWant?: number;
     },
-): Promise<{ kills: number; identified: number }> {
+): Promise<{ kills: number; identified: number; eggs: number }> {
     const start = s.tick();
     const localStop = () => opts.stop() || s.tick() - start >= opts.cap || (s.sdk.getSkillXp('Herblore') ?? 0) >= opts.targetXp;
     const prevBotAttack = s.bot.attack;
@@ -2007,6 +2020,13 @@ async function runFastDruidRoomLoop(
     const myTargetRef = selfSlot !== undefined && Number.isSafeInteger(selfSlot) ? 32768 + selfSlot : -1;
     let kills = 0;
     let identified = 0;
+    let eggs = 0;
+    const eggWant = opts.eggWant ?? 0;
+    // The ticks of the loop's own last OpNpc and OpObj, and the end of the account's combat window after an
+    // "already under attack" refusal with no attacker in view.
+    let npcInputTick = -1;
+    let pickupTick = -1;
+    let underAttackUntil = -1;
 
     const latestMsgCursor = () => {
         let best = -1;
@@ -2043,45 +2063,6 @@ async function runFastDruidRoomLoop(
             if (localStop() || s.sdk.getInventory().length >= 27) break;
 
             const now = s.tick();
-            const loot = (s.sdk.getState()?.groundItems ?? [])
-                .filter(g => g.distance <= 10 && isWantedLoot(g, now) && canSessionLootGroundItem(s, g))
-                .sort((a, b) => a.distance - b.distance)[0];
-            if (loot) {
-                const beforeLen = s.sdk.getInventory().length;
-                const beforeCount = held(s, loot.id);
-                let ok = false;
-                let msg = '';
-                if (hasDirectChannel(s)) {
-                    const reply = (await s.direct({ type: 'pickupItem', itemId: loot.id, x: loot.x, z: loot.z, reason: 'SDK' })) as
-                        | { success?: boolean; reason?: string; message?: string }
-                        | undefined;
-                    if (reply && reply.success === false) {
-                        msg = `${reply.reason ?? ''} ${reply.message ?? ''}`;
-                    } else {
-                        ok = await waitUntil(
-                            s,
-                            () =>
-                                localStop()
-                                || s.sdk.getInventory().length > beforeLen
-                                || held(s, loot.id) > beforeCount
-                                || !(s.sdk.getState()?.groundItems ?? []).some(g => g.id === loot.id && g.x === loot.x && g.z === loot.z),
-                            { timeoutTicks: Math.min(8, Math.max(2, loot.distance + 2)) },
-                        );
-                    }
-                } else {
-                    const r = await s.bot.pickupItem(loot);
-                    ok = !!r.success;
-                    msg = `${r.reason ?? ''} ${r.message ?? ''}`;
-                }
-                if (!ok || (s.sdk.getInventory().length === beforeLen && held(s, loot.id) === beforeCount)) {
-                    const blockedOwn = /OwnKillLootGuard|own_kill_loot_guard/i.test(msg);
-                    failedLootUntil.set(`${loot.id}:${loot.x}:${loot.z}`, s.tick() + (blockedOwn ? 300 : 10));
-                } else {
-                    identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, minBatch: cleanBatch, stop: localStop });
-                }
-                continue;
-            }
-
             const nearby = s.sdk.getState()?.nearbyNpcs ?? [];
             const attacker = myTargetRef >= 0
                 ? nearby
@@ -2105,6 +2086,68 @@ async function runFastDruidRoomLoop(
                     && n.z <= opts.roomBounds.maxZ,
                 )
                 .sort((a, b) => a.distance - b.distance)[0];
+            const groundNow = s.sdk.getState()?.groundItems ?? [];
+            const eggDistance = attacker ? -1 : druidTripEggDistance({ eggsHeld: eggs, eggWant, freeDruid: !!druid });
+            const loot = groundNow
+                .filter(g => g.distance <= 10 && isWantedLoot(g, now) && canSessionLootGroundItem(s, g))
+                .sort((a, b) => a.distance - b.distance)[0]
+                ?? groundNow
+                    .filter(g =>
+                        g.id === RED_SPIDERS_EGGS_ID
+                        && g.distance <= eggDistance
+                        && g.reachable !== false
+                        && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= now
+                        && canSessionLootGroundItem(s, g),
+                    )
+                    .sort((a, b) => a.distance - b.distance)[0];
+            if (loot && targetInputClash('pickup', now, { npcInputTick, guardAttackTick: guardAttackSentAt(s.sdk), postDelayInTick: postDelayActionInTick(s, now) })) {
+                await waitTicks(s, 1);
+                continue;
+            }
+            if (loot) {
+                pickupTick = s.tick();
+                const beforeLen = s.sdk.getInventory().length;
+                const beforeCount = held(s, loot.id);
+                let ok = false;
+                let msg = '';
+                if (hasDirectChannel(s)) {
+                    const reply = (await s.direct({ type: 'pickupItem', itemId: loot.id, x: loot.x, z: loot.z, reason: 'SDK' })) as
+                        | { success?: boolean; reason?: string; message?: string }
+                        | undefined;
+                    if (reply && reply.success === false) {
+                        msg = `${reply.reason ?? ''} ${reply.message ?? ''}`;
+                    } else {
+                        ok = await waitUntil(
+                            s,
+                            () =>
+                                localStop()
+                                || s.sdk.getInventory().length > beforeLen
+                                || held(s, loot.id) > beforeCount
+                                || !(s.sdk.getState()?.groundItems ?? []).some(g => g.id === loot.id && g.x === loot.x && g.z === loot.z),
+                            { timeoutTicks: Math.min(loot.id === RED_SPIDERS_EGGS_ID ? 14 : 8, Math.max(2, loot.distance + 2)) },
+                        );
+                    }
+                } else {
+                    const r = await s.bot.pickupItem(loot);
+                    ok = !!r.success;
+                    msg = `${r.reason ?? ''} ${r.message ?? ''}`;
+                }
+                if (!ok || (s.sdk.getInventory().length === beforeLen && held(s, loot.id) === beforeCount)) {
+                    const blockedOwn = /OwnKillLootGuard|own_kill_loot_guard/i.test(msg);
+                    failedLootUntil.set(`${loot.id}:${loot.x}:${loot.z}`, s.tick() + (blockedOwn ? 300 : 10));
+                } else if (loot.id === RED_SPIDERS_EGGS_ID) {
+                    eggs += Math.max(0, held(s, loot.id) - beforeCount);
+                } else {
+                    identified += await cleanAndManagePackHerbs(s, opts.targetXp, { dropJunk: opts.dropJunk, minBatch: cleanBatch, stop: localStop });
+                }
+                continue;
+            }
+
+            // The account's combat window refuses every other druid; the NPC that hit it is fought above.
+            if (!attacker && now < underAttackUntil) {
+                await waitTicks(s, 1);
+                continue;
+            }
             if (!druid) {
                 const p = s.sdk.getState()?.player;
                 if (p && Math.max(Math.abs(p.worldX - opts.spot.x), Math.abs(p.worldZ - opts.spot.z)) > 4) {
@@ -2114,8 +2157,10 @@ async function runFastDruidRoomLoop(
                 continue;
             }
 
+            if (targetInputClash('attack', s.tick(), { pickupTick })) await waitTicks(s, 1);
             let msgCursor = latestMsgCursor();
             const startCbtXp = combatTotalXp(s);
+            npcInputTick = s.tick();
             const atk = await attackNpcNonBlocking(s as any, druid, { xp: () => combatTotalXp(s), stop: localStop });
             if (!atk.success) {
                 unreachableNpcUntil.set(druid.index, s.tick() + 15);
@@ -2132,18 +2177,26 @@ async function runFastDruidRoomLoop(
                 if (st?.dialog?.isOpen || st?.modalOpen) {
                     await s.bot.dismissBlockingUI?.().catch(() => undefined);
                 }
-                let refused = false;
+                let refusal: DruidRefusal | null = null;
                 for (const m of st?.gameMessages ?? []) {
                     const c = m.observationId ?? m.tick ?? -1;
                     if (c > msgCursor) {
                         msgCursor = c;
-                        if (/already under attack|someone else is fighting|can't reach|cannot reach/i.test(m.text ?? '')) {
-                            refused = true;
-                        }
+                        refusal = classifyDruidRefusal(m.text) ?? refusal;
                     }
                 }
-                if (refused) {
-                    unreachableNpcUntil.set(druid.index, s.tick() + 8);
+                if (refusal) {
+                    const hitBy = myTargetRef >= 0
+                        ? st?.nearbyNpcs.find(n => n.index !== druid.index && n.targetIndex === myTargetRef && (n.hp === null || n.hp === undefined || n.hp > 0))
+                        : undefined;
+                    const step = druidRefusalStep(refusal, {
+                        attackerIndex: hitBy?.index,
+                        stateTick: st?.tick ?? 0,
+                        lastDamageTick: st?.player?.combat?.lastDamageTick ?? -1,
+                    });
+                    if (step.kind === 'block') unreachableNpcUntil.set(druid.index, s.tick() + step.ticks);
+                    else if (step.kind === 'wait') underAttackUntil = s.tick() + step.ticks;
+                    else unreachableNpcUntil.delete(step.npcIndex);
                     break;
                 }
                 const npc = st?.nearbyNpcs.find(n => n.index === druid.index);
@@ -2208,7 +2261,7 @@ async function runFastDruidRoomLoop(
         swingTracker.dispose();
         s.bot.attack = prevBotAttack;
     }
-    return { kills, identified };
+    return { kills, identified, eggs };
 }
 
 async function withdrawSpareUnlockFood(
@@ -2613,18 +2666,19 @@ async function gatherEdgevilleUnlock34(
                 if (st?.dialog?.isOpen || st?.modalOpen) {
                     await s.bot.dismissBlockingUI?.().catch(() => undefined);
                 }
-                let refused = false;
+                let refusal: DruidRefusal | null = null;
                 for (const m of st?.gameMessages ?? []) {
                     const c = m.observationId ?? m.tick ?? -1;
                     if (c > msgCursor) {
                         msgCursor = c;
-                        if (/already under attack|someone else is fighting|can't reach|cannot reach/i.test(m.text ?? '')) {
-                            refused = true;
-                        }
+                        refusal = classifyDruidRefusal(m.text) ?? refusal;
                     }
                 }
-                if (refused) {
-                    unreachableNpcUntil.set(druid.index, s.tick() + 8);
+                if (refusal) {
+                    // An NPC that targets the account is the next pick of the loop above; the clicked druid stays free.
+                    const step = druidRefusalStep(refusal, { stateTick: st?.tick ?? 0, lastDamageTick: st?.player?.combat?.lastDamageTick ?? -1 });
+                    if (step.kind === 'block') unreachableNpcUntil.set(druid.index, s.tick() + step.ticks);
+                    else if (step.kind === 'wait' && !(myTargetRef >= 0 && st?.nearbyNpcs.some(n => n.targetIndex === myTargetRef))) await waitTicks(s, step.ticks);
                     break;
                 }
                 const npc = st?.nearbyNpcs.find(n => n.index === druid.index);
@@ -2677,7 +2731,8 @@ type DruidRoomTrip = {
     lockpick: boolean;
     spot: { x: number; z: number; level: number };
     roomBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
-    walkIn: (moveGround: (x: number, z: number, tol?: number) => Promise<boolean>, stop: () => boolean) => Promise<unknown>;
+    // A string is a reason not to enter the site (a player who can attack the account there): the trip goes back.
+    walkIn: (moveGround: (x: number, z: number, tol?: number) => Promise<boolean>, stop: () => boolean) => Promise<string | void>;
     walkOut: (moveGround: (x: number, z: number, tol?: number) => Promise<boolean>) => Promise<unknown>;
     // A reason to leave the site now (a player who can attack the account); the walk back starts at once.
     danger?: () => string | null;
@@ -2687,8 +2742,8 @@ type DruidRoomTrip = {
 async function runDruidRoomTrip(
     s: Session,
     trip: DruidRoomTrip,
-    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
-): Promise<{ kills: number; identified: number; danger: string | null }> {
+    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean; eggWant?: number },
+): Promise<{ kills: number; identified: number; eggs: number; danger: string | null }> {
     const start = s.tick();
     const localStop = () => opts.stop() || s.tick() - start >= opts.cap || (s.sdk.getSkillXp('Herblore') ?? 0) >= opts.targetXp;
     try {
@@ -2753,9 +2808,10 @@ async function runDruidRoomTrip(
             if (danger === null && trip.danger) danger = trip.danger();
             return danger !== null;
         };
-        await trip.walkIn(moveGround, localStop);
+        const refused = await trip.walkIn(moveGround, localStop);
+        if (typeof refused === 'string') danger = refused;
         const ignoreSet = new Set(opts.ignoreGuams ? [199, 561] : [561]);
-        const res = await runFastDruidRoomLoop(s, {
+        const res = danger !== null ? { kills: 0, identified: 0, eggs: 0 } : await runFastDruidRoomLoop(s, {
             spot: trip.spot,
             roomBounds: trip.roomBounds,
             protectIndex: undefined,
@@ -2771,6 +2827,7 @@ async function runDruidRoomTrip(
             targetXp: opts.targetXp,
             cap: Math.max(200, opts.cap - (s.tick() - start)),
             dropJunk: true,
+            eggWant: opts.eggWant,
             // The danger check runs in each tick of the loop, the combat ticks included.
             stop: () => localStop() || dangerNow(),
             onCycle: async () => {
@@ -2803,7 +2860,7 @@ async function runDruidRoomTrip(
 async function gatherYanilleDruidsFast(
     s: Session,
     opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
-): Promise<{ kills: number; identified: number }> {
+): Promise<{ kills: number; identified: number; eggs: number }> {
     const travel = createYanilleTravel();
     const spot = { x: 2613, z: 9485, level: 0 };
     return runDruidRoomTrip(s, {
@@ -2812,7 +2869,7 @@ async function gatherYanilleDruidsFast(
         lockpick: true,
         spot,
         roomBounds: DRUID_SITE_BOUNDS.yanille,
-        walkIn: (moveGround, stop) => travel.walk(s as any, 'yanille_druid', spot, moveGround, stop, 2),
+        walkIn: async (moveGround, stop) => { await travel.walk(s as any, 'yanille_druid', spot, moveGround, stop, 2); },
         walkOut: moveGround => travel.walk(s as any, 'yanille_druid', YANILLE_BANK, moveGround, () => false, 3),
     }, opts);
 }
@@ -2852,17 +2909,34 @@ export function edgevilleDruidThreat(
 
 async function gatherEdgevilleDruidsTrip(
     s: Session,
-    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean },
-): Promise<{ kills: number; identified: number; danger: string | null }> {
+    opts: { cap: number; targetXp: number; ignoreGuams: boolean; stop: () => boolean; earlyLeave?: () => boolean; eggWant?: number; siteList: boolean },
+): Promise<{ kills: number; identified: number; eggs: number; danger: string | null }> {
     const travel = createEdgevilleTravel(s as any, true);
     const ours = fleetNames();
+    // A player at the druids who could attack the account there, seen from the gate (Wilderness level 0).
+    const threatAtSpot = () => {
+        const st = s.sdk.getState();
+        const me = st?.player;
+        return me ? edgevilleDruidThreat({ worldX: EDGEVILLE_DRUID_SPOT.x, worldZ: EDGEVILLE_DRUID_SPOT.z, combatLevel: me.combatLevel }, st?.nearbyPlayers ?? [], ours) : null;
+    };
     return runDruidRoomTrip(s, {
         bank: EDGEVILLE_BANK,
         label: 'Edgeville',
         lockpick: false,
         spot: EDGEVILLE_DRUID_SPOT,
         roomBounds: DRUID_SITE_BOUNDS.edgeville,
-        walkIn: (moveGround, stop) => travel.walk(s as any, 'druid', EDGEVILLE_DRUID_SPOT, moveGround, stop, 2),
+        walkIn: async (moveGround, stop) => {
+            await travel.walk(s as any, 'druid', EDGEVILLE_GATE_NORTH, moveGround, stop, 1);
+            for (let waited = 0; !stop(); waited++) {
+                const t = threatAtSpot();
+                const step = edgevilleReentryStep({ threat: !!t, waited, siteList: opts.siteList });
+                if (step === 'enter') break;
+                if (step === 'leave') return `attackable player ${t!.name} (combat ${t!.combatLevel}) at ${t!.x},${t!.z} seen from the gate`;
+                await waitTicks(s, 1);
+            }
+            if (stop()) return;
+            await travel.walk(s as any, 'druid', EDGEVILLE_DRUID_SPOT, moveGround, stop, 2);
+        },
         // The route back goes south through the Wilderness gate first: the escape from a player who can attack.
         walkOut: moveGround => travel.walk(s as any, 'druid', EDGEVILLE_BANK, moveGround, () => false, 3),
         danger: () => {
@@ -2977,6 +3051,8 @@ export async function runHerbloreDruids(
         let siteMemory: SiteMemory = siteMemoryFile ? loadSiteMemory(siteMemoryFile, { nowMs: Date.now(), tick: s.tick(), trip: druidTrips }) : {};
         if (siteMemoryFile && Object.keys(siteMemory).length) console.log('DRUID_SITE_MEMORY_LOADED ' + JSON.stringify(siteMemory));
         let lastSite: DruidSite | undefined;
+        // Eggs the last Edgeville druid trip with an egg want picked up (eggsInDruidTrip).
+        let lastTripEggs: number | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
         // Ardougne's tower door Thieving 46, Taverley and Edgeville none.
         const siteEligible = (site: DruidSite) => {
@@ -3030,7 +3106,12 @@ export async function runHerbloreDruids(
                 vialsFilled += vRes.vialsWaterBanked;
                 continue;
             }
-            if (action.kind === 'gather_secondary') {
+            // At Edgeville the eggs lie next to the druids: a druid trip picks them up (druid-loop-steps.ts).
+            const eggWant = action.kind === 'gather_secondary' && siteEligible('edgeville')
+                && eggsInDruidTrip({ method: action.method, site: preferredSite, lastTripEggs })
+                ? action.want
+                : 0;
+            if (action.kind === 'gather_secondary' && eggWant === 0) {
                 await runSecondaryGather(action.method, action.want);
                 // Snape grass and blue dragon scales both bank at Falador west: take the other one while there
                 // instead of a second Yanille-Falador round trip later.
@@ -3050,13 +3131,15 @@ export async function runHerbloreDruids(
             druidTrips++;
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const trip = druidTrips;
-            if (opts.sites && lastSite !== undefined && lastSite !== action.site) {
-                console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: action.site, expected: expectedTicksPerHerb(action.site, siteMemory, trip, siteScope()), tick: s.tick() }));
+            const site: DruidSite = action.kind === 'gather_druids' ? action.site : 'edgeville';
+            if (eggWant > 0) console.log('HERBLORE_DRUIDS_EGGS_IN_TRIP ' + JSON.stringify({ want: eggWant, trip, tick: s.tick() }));
+            if (opts.sites && lastSite !== undefined && lastSite !== site) {
+                console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: site, expected: expectedTicksPerHerb(site, siteMemory, trip, siteScope()), tick: s.tick() }));
             }
-            lastSite = action.site;
+            lastSite = site;
             // Each trip measures its site: the DRUID_TRIP line, and with a site list the switch decisions.
-            const meter = attachDruidContestMeter(s as any, action.site);
-            const forced = (sum: ReturnType<typeof meter['summary']>) => opts.forceContestSite === action.site ? forceContested(sum) : sum;
+            const meter = attachDruidContestMeter(s as any, site);
+            const forced = (sum: ReturnType<typeof meter['summary']>) => opts.forceContestSite === site ? forceContested(sum) : sum;
             let leaving = false;
             let danger: string | null = null;
             const earlyLeave = () => {
@@ -3066,15 +3149,15 @@ export async function runHerbloreDruids(
                 const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick() });
                 if (d.leave) {
                     leaving = true;
-                    console.log(formatSiteSwitch({ reason: 'early', from: action.site, to: d.to!, sum, expected: d.altTicksPerHerb!, tick: s.tick() }));
+                    console.log(formatSiteSwitch({ reason: 'early', from: site, to: d.to!, sum, expected: d.altTicksPerHerb!, tick: s.tick() }));
                 }
                 return leaving;
             };
             const tripStop = () => stop() || earlyLeave();
             try {
-            if (action.site === 'ardougne') {
+            if (site === 'ardougne') {
                 await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop: tripStop });
-            } else if (action.site === 'yanille') {
+            } else if (site === 'yanille') {
                 if ((stock[LOCKPICK_ID] ?? 0) === 0) {
                     const gotKey = await acquireLockpickFromRogues(s, Math.min(2000, rem), stop);
                     if (!gotKey) throw Error('failed to acquire lockpick (1523) for Yanille druids');
@@ -3092,16 +3175,22 @@ export async function runHerbloreDruids(
                     earlyLeave,
                 });
                 identified += yRes.identified;
-            } else if (action.site === 'edgeville') {
+            } else if (site === 'edgeville') {
                 const eRes = await gatherEdgevilleDruidsTrip(s, {
                     cap: Math.min(SITE_TRIP_TICKS.edgeville, rem),
                     targetXp,
                     ignoreGuams: (targetXp - currentXp()) >= 15_000,
                     stop,
                     earlyLeave,
+                    eggWant,
+                    siteList: !!opts.sites,
                 });
                 identified += eRes.identified;
                 danger = eRes.danger;
+                if (eggWant > 0) {
+                    lastTripEggs = eRes.eggs;
+                    secondariesGathered += eRes.eggs;
+                }
             } else {
                 const dRes = await runGenericCombatSession(s as any, {
                     target: 'taverley_druid',
@@ -3121,15 +3210,15 @@ export async function runHerbloreDruids(
                 if (opts.sites) {
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());
                     // A player who could attack the account ended the trip: the site counts as contested.
-                    if (danger) siteMemory = rememberSiteDanger(siteMemory, action.site, trip, s.tick());
+                    if (danger) siteMemory = rememberSiteDanger(siteMemory, site, trip, s.tick());
                     if (siteMemoryFile && sum.siteTicks > 0) {
-                        const kept = siteMemory[action.site];
-                        storeSiteTrip(siteMemoryFile, { site: action.site, ticksPerHerb: kept?.ticksPerHerb ?? sum.ticksPerHerb, contested: !!kept }, { nowMs: Date.now(), tick: s.tick() });
+                        const kept = siteMemory[site];
+                        storeSiteTrip(siteMemoryFile, { site: site, ticksPerHerb: kept?.ticksPerHerb ?? sum.ticksPerHerb, contested: !!kept }, { nowMs: Date.now(), tick: s.tick() });
                     }
                     // A trip cut short logged its decision already; a whole trip logs a contested site.
                     if (!leaving && (danger || isSiteContested(sum, TRIP_END_MIN_SITE_TICKS))) {
-                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: action.site }) ?? action.site;
-                        console.log(formatSiteSwitch({ reason: 'trip-end', from: action.site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip, siteScope()), tick: s.tick() }));
+                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: site }) ?? site;
+                        console.log(formatSiteSwitch({ reason: 'trip-end', from: site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip, siteScope()), tick: s.tick() }));
                     }
                 }
             }
