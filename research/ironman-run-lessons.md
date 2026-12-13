@@ -96,6 +96,7 @@ Each fix below has unit tests; the proof level names what else ran. None has run
 | The thieve-knights row banks the 2 Digsite ropes from Aemad's shop; a row step can skip on an owned count (`skipIfOwnedMin`) | `plan-stages.ts` `DIG_ROPE_STEP`, `plan-row-live.ts` `stepDecision` | about 120 ticks before Digsite (estimate: about -2,000) | bench (run 49095359497, seeds 7/8/9): Digsite staged 372-375 ticks with no rope, 136-139 with 2 banked; the rope step 114-116 |
 | The tourist-trap row buys Zeke's mithril scimitar unless a weapon `fireMeleeWeapon` ranks as high is owned | `plan-stages.ts` `FIRE_MELEE_WEAPON_STEP` | about 130 ticks net (estimate: about -2,200) | bench (runs 49095359497, 49095658316): Grand Tree demon 506/357/346 to 326/269/230 ticks, MM demon 383/375/515 to 323/355/407; buy and Digsite approach +56 |
 | Doric's Quest, Imp Catcher, Romeo & Juliet and Plague City sweeps do not bank for optional meals | `quest/sweep-plan.ts` `NO_FIGHT_QUESTS` | not measured | unit |
+| The tourist-trap row picks Agility and Smithing at Irena, as its planner row models; other routes keep Agility twice | `quest/tourist-trap-picks.ts`, `plan-stages.ts` tourist-trap | about 2,916 ticks of smith-iron-furnace (estimate) | bench 49096840426 |
 
 ## Checked, no gain
 
@@ -105,7 +106,7 @@ Each fix below has unit tests; the proof level names what else ran. None has run
 - Nails in one Make-X click: in the route (`scripts/route/steel-nails.ts` `smithBatchClickOption`); IronHaggis plan-19 smithed 12 nails with one Make 5 and one Make 1 click.
 - Both talismans from the dark wizards: a bearded dark wizard drops each at 2/128 (`dark_wizard.rs2:66-70`), so both take about 96 kills at the water-talisman row (5 open boards) against 43 wizard kills there (water 3/128, `wizard.rs2:55-56`) and 64 dark wizard kills at fire-talisman (2 open boards). It pays only below 2.4 open boards.
 - The Legends' Quest picks: 3 Prayer + 1 Herblore stays (`radimus_erkle.rs2` offers no Runecraft).
-- The Tourist Trap picks: the planner keeps Agility + Smithing; the quest script picks Agility twice (Gaps).
+- The Tourist Trap picks: the planner keeps Agility + Smithing, and the Ironman row passes `TOURIST_TRAP_PICKS=agility,smithing` to the quest script.
 - Camelot Teleport on the druids' law runes.
 - Moving qp-frem-ikov-misc or fishing-contest earlier.
 - No tested move of the 5.08M quest XP that lands in finished skills pays.
@@ -118,7 +119,6 @@ Each fix below has unit tests; the proof level names what else ran. None has run
 - The route service keeps plans in its own process only, and it stops after 15 minutes idle (`route-service.ts` `DEFAULT_IDLE_MS`) or on a route code change. The four prewarm plans of Draynor to the fence (2.3-10.3 s) went to new service processes: `.practice/route-service/service.log` shows pids 12084, 29580 and 7720 each stopped on `idle` with `planCacheHits` 0. A live run that starts more than 15 minutes after its prewarm keeps the leg store but not the plans.
 - The Varrock sword shop's adamant sword took the MM demon in 271/247/290 ticks (`extra:ironman-mm-demon-adamant-sword`), but `shop-buy data:swordshop` bought none from the Tourist Trap end (run 49095658316, `stop=stock-wait`); the cause is not found.
 - Clock Tower, Gertrude's Cat, Goblin Diplomacy, Jungle Potion, Sea Slug and Elemental Workshop are not checked for `NO_FIGHT_QUESTS`.
-- The quest sweep script picks Agility twice at Irena (`scripts/generated/quest-desertrescue.ts`, both `converse([/^agility/i])`), but the Ironman planner models The Tourist Trap as 1 Agility + 1 Smithing pick (`packages/planner/src/ironman-boards.json` `tourist-trap` xp `agility: 116250, smithing: 116250`; the Haggis model has `agility: 232500`). Either the script picks Smithing second for the Ironman row, or the Ironman model gives 2 Agility picks and the seed is optimized again.
 - The rune-pickaxe purchase of IronHaggis (knight coin farm and the Nurmof shop trip) ran outside every stage log, so its logged-in ticks are not measured (estimate: 35,000 / 11.95 coins a tick = about 2,930 ticks of pickpocketing at 9 open boards).
 - After the Tourist Trap pick and the reprice, IronHaggis's smith-iron-furnace is still 733 ticks (3.4%) over its current price; the next run's `SMITH_FURNACE_LEG`, `MINE_TRIP` and RESULT split name that part.
 - The stage table counts a session that ends with no LEDGER line by its RESULT ticks only (a lower bound): 42 of the 68 IronHaggis stages in the table, among them stages 03-16 and 23, have no LEDGER line in their logs. A sweep session that logs out with no LEDGER line and no `START` login line is not told apart from the next session, so the next LEDGER is divided over both (an undercount, never a double count).
