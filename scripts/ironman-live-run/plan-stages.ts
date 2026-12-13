@@ -39,6 +39,9 @@ export interface RowStep {
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
     skipIfOwnedIds?: number[];
+    /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
+     *  (bank, pack and gear counts of the last status; default 1). */
+    skipIfOwnedMin?: number;
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
@@ -169,6 +172,16 @@ export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
 // house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
 export const GARLIC = 1550;
 export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC] };
+// Digsite takes 2 ropes (presets-data.json quest_dig). Its row comes after Tourist Trap, and with no rope banked the
+// sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
+// banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
+// (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
+// coins, banks the 2 ropes (extra:dig-ropes-from-knights, 114 to 116 ticks).
+export const ROPE = 954, DIG_ROPES = 2;
+export const DIG_ROPE_STEP: RowStep = {
+    text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${DIG_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${DIG_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
+    skipIfOwnedIds: [ROPE], skipIfOwnedMin: DIG_ROPES,
+};
 
 /** The start stage: a new account skips the tutorial (scripts/route/strict-start.ts). */
 export const START_ROW = 'start';
@@ -206,8 +219,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'thieve-knights': {
-        steps: [{ text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=20000"', trains: { skill: 'Thieving', level: 99 } }],
-        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99 and safe HP-floor retry: the worker stops at Thieving 99',
+        steps: [
+            { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_LEVEL=99 TICKS=20000"', trains: { skill: 'Thieving', level: 99 } },
+            DIG_ROPE_STEP,
+        ],
+        evidence: 'skiller:thieving:knights with TARGET_LEVEL=99 and safe HP-floor retry: the worker stops at Thieving 99; extra:dig-ropes-from-knights',
         checkSaves: (_before, after) => {
             const level = after.skills[THIEVING_SKILL]?.level ?? 0;
             if (level < 99) throw Error(`thieve-knights ended at Thieving ${level}, not 99`);

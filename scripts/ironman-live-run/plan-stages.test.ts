@@ -585,3 +585,30 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
     const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:garlic-from-draynor-manor')!;
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(GARLIC_STEP.text);
 });
+
+test('the thieve-knights row banks the 2 Digsite ropes from Aemad; the step skips at 2 ropes owned', async () => {
+    const { DIG_ROPE_STEP, DIG_ROPES, ROPE } = await import('./plan-stages');
+    const order = rows();
+    expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
+    const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
+    expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
+    expect(DIG_ROPE_STEP.quest).toBeUndefined();
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${DIG_ROPES}`);
+    expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
+    const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
+    expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);
+    const ropes = (n: number) => parseStatusView({ name: 'Iron', bank: n ? [{ id: ROPE, name: 'Rope', count: n }] : [] }, 'Iron');
+    expect(stepDecision(DIG_ROPE_STEP, ropes(0)).run).toBe(true);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(1)).run).toBe(true);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(2))).toEqual({ run: false, why: `items ${ROPE} owned 2 >= 2` });
+    expect(stepDecision(DIG_ROPE_STEP, parseStatusView({ name: 'Iron', inventory: [{ id: ROPE, name: 'Rope', count: 1 }], bank: [{ id: ROPE, name: 'Rope', count: 1 }] }, 'Iron')).run).toBe(false);
+    expect(stepDecision(DIG_ROPE_STEP, view()).run).toBe(true);
+    // A step with no count keeps the any-owned skip.
+    expect(stepDecision(GARLIC_STEP, parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron')).run).toBe(false);
+});
+
+test('the bench case buys the thieve-knights row rope step', () => {
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:dig-ropes-from-knights')!;
+    const step = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps.at(-1)!;
+    expect(c.scriptArgs).toEqual([step.text]);
+});
