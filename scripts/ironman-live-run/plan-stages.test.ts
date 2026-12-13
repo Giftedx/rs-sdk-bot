@@ -623,6 +623,20 @@ test('family-crest picks the snape grass of Plague City and Legends prep at Fala
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(SNAPE_GRASS_STEP.text);
 });
 
+test('Ikov uses the banked willow XP before the final Draynor order and leaves a magic bow string', async () => {
+    const order = rows();
+    expect(order.indexOf('fletch-banked-willows')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
+    expect(order.indexOf('qp-frem-ikov-misc')).toBeLessThan(order.indexOf('fletch-willow'));
+    expect(order.indexOf('fletch-willow')).toBeLessThan(order.indexOf('ranged-dragons'));
+    const { willowLogsForBankStrings } = await import('../../packages/workers/src/bank-artisan/fletching');
+    // Seed 8 after the banked bows, then the two guaranteed quest rewards. One string each for Ikov and Ranged.
+    const before = 318000;
+    expect(before).toBeGreaterThanOrEqual(xpForLevel(65));
+    const remaining = (xp: number) => willowLogsForBankStrings(xp, XP_99, 348 - 2, 145);
+    expect(remaining(before + 70310 + 200000)).toBeLessThan(remaining(before));
+    expect((PLAN_ROWS['fletch-willow'] as { steps: RowStep[] }).steps[1]!.text).toContain('INPUT_RESERVES={"1777":1}');
+});
+
 test('the magic log is chopped on the Ikov prep Seers visit; ranged-dragons keeps the step and skips on the owned log', async () => {
     const { MAGIC_LOG_STEP } = await import('./plan-stages');
     const ikov = (PLAN_ROWS['qp-frem-ikov-misc'] as { steps: RowStep[] }).steps;
