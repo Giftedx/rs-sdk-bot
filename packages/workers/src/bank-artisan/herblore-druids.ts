@@ -67,7 +67,11 @@ import {
     edgevilleReentryStep,
     eggsInDruidTrip,
     targetInputClash,
+    ARDY_PICK_LOCK_TICKS,
+    messageCursor,
+    pickLockOutcome,
     type DruidRefusal,
+    type PickLockOutcome,
 } from './druid-loop-steps';
 import { liveSiteMemoryFile, loadSiteMemory, storeSiteTrip } from './druid-site-memory-store';
 
@@ -1694,7 +1698,7 @@ async function acquireLockpickFromRogues(s: Session, cap: number, stop: () => bo
 
 async function gatherArdyDruidsTrip(
     s: Session,
-    o: { cap: number; dropGuams: boolean; stop: () => boolean },
+    o: { cap: number; dropGuams: boolean; stop: () => boolean; returnAfterLoot?: () => boolean },
 ): Promise<{ herbs: number; vials: number }> {
     const start = s.tick();
     const localStop = () => o.stop() || s.tick() - start >= o.cap;
@@ -1715,17 +1719,41 @@ async function gatherArdyDruidsTrip(
         if (invWep) await s.bot.equipItem(invWep);
     }
 
-    await walkToTile(s, { x: 2566, z: 3356, level: 0 }, 'Ardy druid door', localStop, 1);
-    for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 9999) > 2564 && !localStop(); i++) {
+    // The bank-to-door and door-to-bank legs are about 60 tiles on one level: the minimap path stepper plans them in the
+    // scene, without the trip planner (walkToTile, goTo), whose search from the door tile took 2.6 to 14.4 s live.
+    const walker = await sessionWalker(s as any);
+    const ardyGround = async (to: { x: number; z: number; level: number }, tol: number, label: string, stopWalk: () => boolean) => {
+        const r = await walkPath(walker, [{ x: to.x, z: to.z, tol }], { maxTicks: 150, stop: stopWalk });
+        const p = s.sdk.getState()?.player;
+        if (stopWalk() || r.ok || (p && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= Math.max(tol, 2))) return;
+        await walkToTile(s, to, label, stopWalk, tol);
+    };
+    const phase = (name: string, extra: Record<string, unknown> = {}) => {
+        const p = s.sdk.getState()?.player;
+        console.log('ARDY_DRUID_PHASE ' + JSON.stringify({ phase: name, tick: s.tick(), tripTicks: s.tick() - start, x: p?.worldX, z: p?.worldZ, ...extra }));
+    };
+    await ardyGround({ x: 2566, z: 3356, level: 0 }, 1, 'Ardy druid door', localStop);
+    phase('door-in');
+    const pickStart = s.tick();
+    let picks = 0;
+    while ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564 && !localStop() && s.tick() - pickStart < ARDY_PICK_LOCK_TICKS) {
         const door = s.sdk.getState()?.nearbyLocs.find(l => l.id === 2554 || (/door/i.test(l.name) && l.x === 2565 && l.z === 3356));
+        const cursor = messageCursor(s.sdk.getState()?.gameMessages ?? []);
         if (door) {
             const pickOpt = door.optionsWithIndex?.find(o => /pick[- ]?lock/i.test(o.text))?.opIndex ?? 2;
             await s.sdk.sendInteractLoc(door.x, door.z, door.id, pickOpt);
+            picks++;
         } else {
             await s.direct({ type: 'walkTo', x: 2563, z: 3356, running: true, reason: 'SDK' });
         }
-        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 9999) <= 2564 || localStop(), { timeoutTicks: 5 });
+        let outcome: PickLockOutcome = null;
+        await waitUntil(s, () => {
+            outcome = pickLockOutcome(s.sdk.getState()?.gameMessages ?? [], cursor);
+            return outcome !== null || (s.sdk.getState()?.player?.worldX ?? 9999) <= 2564 || localStop();
+        }, { timeoutTicks: 5 });
+        if (outcome === 'blocked') throw Error('Ardy druid tower door: Pick Lock needs Thieving 46');
     }
+    phase('inside', { picks, pickTicks: s.tick() - pickStart });
     if ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564) throw Error('Ardy druid tower door stayed shut');
 
     await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
@@ -1738,6 +1766,7 @@ async function gatherArdyDruidsTrip(
     const failedLootUntil = new Map<string, number>();
     const unreachableNpcUntil = new Map<number, number>();
     const meleeProtect = protectSessionPrayer(s.sdk, PROTECT.melee);
+    let finishedOnLoot = false;
     try {
     while (s.sdk.getInventory().length < 27 && !localStop() && s.tick() - lastProgress < 140) {
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 99) < 20) {
@@ -1768,6 +1797,10 @@ async function gatherArdyDruidsTrip(
             const r = await s.bot.pickupItem(loot);
             if (!r.success || !(await waitUntil(s, () => held(s, loot.id) > beforeCount || localStop(), { timeoutTicks: 4 }))) {
                 failedLootUntil.set(`${loot.id}:${loot.x}:${loot.z}`, s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
+            } else if (o.returnAfterLoot?.()) {
+                // The bank and the pack cover the Herblore target: leave on this pickup (druidTripReady).
+                finishedOnLoot = true;
+                break;
             }
             continue;
         }
@@ -1801,6 +1834,8 @@ async function gatherArdyDruidsTrip(
 
     const herbs = Math.max(0, DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0) - herbsBefore);
     const vials = Math.max(0, held(s, VIAL_WATER_ID) - vialsBefore);
+    const endReason = finishedOnLoot ? 'target' : s.sdk.getInventory().length >= 27 ? 'full' : localStop() ? 'stop' : s.tick() - lastProgress >= 140 ? 'no-loot-140' : 'no-food';
+    phase('fight-end', { reason: endReason, herbs, sinceLoot: s.tick() - lastProgress });
 
     // Exit tower door using direct loc interaction so pathfinder door-masking cannot trap the return walk.
     if ((s.sdk.getState()?.player?.worldX ?? 9999) <= 2564) {
@@ -1818,10 +1853,14 @@ async function gatherArdyDruidsTrip(
         }
         if ((s.sdk.getState()?.player?.worldX ?? 0) < 2565) throw Error('Ardy druid tower exit door stayed shut');
     }
+    phase('door-out');
+    await ardyGround(ARDY_NORTH_BANK, 3, 'Ardy bank deposit', () => false);
+    phase('at-bank');
     await openBankAt(s, ARDY_NORTH_BANK, 'Ardy bank deposit', () => false);
     await depositPack(s);
     captureOpenBank(s);
     await s.bot.closeBank();
+    phase('banked');
     return { herbs, vials };
 }
 
@@ -3180,7 +3219,7 @@ export async function runHerbloreDruids(
             const tripStop = () => stop() || earlyLeave();
             try {
             if (site === 'ardougne') {
-                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop: tripStop });
+                await gatherArdyDruidsTrip(s, { cap: Math.min(1500, rem), dropGuams: opts.dropGuams, stop: tripStop, returnAfterLoot: () => druidTripReady(s, targetXp, reserveExclude) });
             } else if (site === 'yanille') {
                 if ((stock[LOCKPICK_ID] ?? 0) === 0) {
                     const gotKey = await acquireLockpickFromRogues(s, Math.min(2000, rem), stop);
