@@ -34,13 +34,25 @@ test('practice selection cannot open or retain the live-only 3D viewer',async()=
  update();expect(reasons).toHaveLength(2);
 });
 
-function squareHarness(){
+function squareHarness(fetch?:()=>Promise<Response>){
  const code=shell.slice(shell.indexOf('  const squares=new Map()'),shell.indexOf('  // The 2D camera'));
  const images:any[]=[];let time=100;
  class Tile {complete=false;naturalWidth=0;src='';onload=()=>{};onerror=()=>{};constructor(){images.push(this);}}
- const api=new Function('window','Image','Date','minimap','drawMap',code+';return window.atlasSquare;')({},Tile,{now:()=>time},()=>{},()=>{});
+ const api=new Function('window','Image','Date','minimap','drawMap','fetch',code+';return window.atlasSquare;')({},Tile,{now:()=>time},()=>{},()=>{},fetch);
  return {api,images,advance:()=>time+=30001};
 }
+test('only request exported map squares and fall back if the index fails',async()=>{
+ const h=squareHarness(async()=>Response.json(['51_154']));
+ h.api(51,153);
+ await Bun.sleep(0);
+ h.api(51,153);h.api(51,154);
+ expect(h.images.map(img=>img.src)).toEqual(['/map-squares/51_154.png']);
+ const offline=squareHarness(async()=>new Response(null,{status:503}));
+ offline.api(51,154);
+ await Bun.sleep(0);
+ offline.api(51,154);
+ expect(offline.images.map(img=>img.src)).toEqual(['/map-squares/51_154.png']);
+});
 test('a missing first map square does not disable other squares',()=>{
  const h=squareHarness();h.api(1,1);h.images[0].onerror();h.api(2,2);
  expect(h.images).toHaveLength(2);h.images[1].complete=true;h.images[1].naturalWidth=256;h.images[1].onload();

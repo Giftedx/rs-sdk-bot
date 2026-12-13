@@ -2389,12 +2389,19 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   document.addEventListener('visibilitychange',()=>{if(document.hidden||!S)return;screens();runHudTick();if(depletedNow.list.length){if(selectedPlugin==='world'&&body.dataset.plugin==='world')refreshWorld();overlaySync();}});
   // Map squares (map-squares/<mx>_<mz>.png, 4 px a tile): loaded as the view needs them, drawn when ready.
   const squares=new Map(),squareRetryAt=new Map(),SQUARE_CACHE_MAX=128,SQUARE_RETRY_MAX=256;
+  const squareRoot='/map-squares/';
+  let squareIndex=null,indexPending=typeof fetch==='function';
+  if(indexPending)fetch(squareRoot+'index.json',{signal:AbortSignal.timeout(5000)})
+    .then(r=>r.ok?r.json():null)
+    .then(keys=>{if(Array.isArray(keys)&&keys.length&&keys.every(k=>typeof k==='string'&&/^\d{1,3}_\d{1,3}$/.test(k)))squareIndex=new Set(keys);})
+    .catch(()=>{}) // A missing index keeps the per-image retry path.
+    .finally(()=>{indexPending=false;if(typeof drawMap==='function')drawMap();if(typeof minimapSoon==='function')minimapSoon();else minimap();});
   window.atlasSquare=(mx,mz)=>{
-    const key=mx+'_'+mz;if(Date.now()<(squareRetryAt.get(key)||0))return null;let img=squares.get(key);
+    const key=mx+'_'+mz;if(indexPending||(squareIndex&&!squareIndex.has(key))||Date.now()<(squareRetryAt.get(key)||0))return null;let img=squares.get(key);
     if(img){squares.delete(key);squares.set(key,img);}
     else{
       while(squares.size>=SQUARE_CACHE_MAX)squares.delete(squares.keys().next().value);
-      img=new Image();img.onload=()=>{squareRetryAt.delete(key);if(typeof drawMap==='function')drawMap();if(typeof minimapSoon==='function')minimapSoon();else minimap();};img.onerror=()=>{squares.delete(key);while(squareRetryAt.size>=SQUARE_RETRY_MAX)squareRetryAt.delete(squareRetryAt.keys().next().value);squareRetryAt.set(key,Date.now()+(mz>57?600000:30000));/* North of the surface export most missing files mean no map data, so those retry rarely. */};img.src='/map-squares/'+key+'.png';squares.set(key,img);
+      img=new Image();img.onload=()=>{squareRetryAt.delete(key);if(typeof drawMap==='function')drawMap();if(typeof minimapSoon==='function')minimapSoon();else minimap();};img.onerror=()=>{squares.delete(key);while(squareRetryAt.size>=SQUARE_RETRY_MAX)squareRetryAt.delete(squareRetryAt.keys().next().value);squareRetryAt.set(key,Date.now()+(mz>57?600000:30000));/* North of the surface export most missing files mean no map data, so those retry rarely. */};img.src=squareRoot+key+'.png';squares.set(key,img);
     }
     return img.complete&&img.naturalWidth?img:null;
   };
