@@ -222,7 +222,7 @@ test('Hetty from Seers replans the glider route before moving and checks the rep
  const bad={kind:'travel',travel:{kind:'glider',coins:0},to:{x:2464,z:3501,level:3}};
  let blocked=true;
  const plan=spyOn(routePlan,'planTripOffThread').mockImplementation(async(_from,to,a)=>({
-  cost:608,legs:blocked||a.varps.grandtree?[bad]:[{kind:'walk',to}],
+  cost:608,legs:to.x===3092 && (blocked||_from.x===2724)?[bad]:[{kind:'walk',to}],
  }) as any);
  const route=spyOn(walking,'walkRoute').mockImplementation(async(_s,ls)=>{
   state.player={...state.player,worldX:ls[0]!.to.x,worldZ:ls[0]!.to.z};return {ok:true,ticks:1} as any;
@@ -232,8 +232,9 @@ test('Hetty from Seers replans the glider route before moving and checks the rep
   expect(route).not.toHaveBeenCalled();
   blocked=false;
   await expect(gatherQuestItems(s,'hetty',null,6000)).rejects.toThrow('bank refused');
-  expect(route).toHaveBeenCalledTimes(1);
-  expect(plan.mock.calls[3]![2]).toEqual({skills:actor.skills,coins:0,items:[],unlocks:['complete:tree'],varps:{},questStages:{}});
+  expect(route).toHaveBeenCalledTimes(2);
+  expect(plan.mock.calls[4]![1]).toEqual({x:2894,z:3430,level:0});
+  expect(plan.mock.calls[5]![2]).toEqual({...actor,coins:0});
   expect(actor.questStages.grandtree).toBe(160);
   expect(actor.varps.grandtree).toBe(160);
  }finally{account.mockRestore();plan.mockRestore();route.mockRestore();}

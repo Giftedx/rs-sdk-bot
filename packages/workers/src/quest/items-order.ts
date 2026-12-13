@@ -352,17 +352,17 @@ export async function gatherQuestItems(
             const actor = { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
             let plan = await planTripOffThread(from, to, actor);
             check();
-            // From Seers the planner can prefer two gliders via the Grand Tree upper
-            // floor. Hetty verifies surface travel only. Replan before walking, with
-            // the glider unlock omitted from this search and the same fare limit.
-            if (key === 'hetty' && plan?.legs.some(l => l.kind === 'travel' && l.travel.kind === 'glider')) {
-                const varps = { ...actor.varps }, questStages = { ...actor.questStages };
-                delete varps.grandtree;
-                delete questStages.grandtree;
-                plan = await planTripOffThread(from, to, {
-                    ...actor, varps, questStages,
-                    unlocks: actor.unlocks?.filter(u => u !== 'grandtree-glider' && u !== 'complete:grandtree'),
-                });
+            // The Seers to Draynor plan can include a glider or gated shortcut.
+            // Split at Taverley and check the entire replacement before taking a step.
+            if (key === 'hetty' && from.x < 2850 && from.z >= 3400 && x === 3092 && z === 3243
+                && plan && !plan.bank && !hettyRouteAllowed(plan.legs)) {
+                const via = { x: 2894, z: 3430, level: 0 };
+                const west = await planTripOffThread(from, via, actor);
+                check();
+                const east = west && !west.bank ? await planTripOffThread(via, to, actor) : null;
+                if (west && east && !east.bank) {
+                    plan = { cost: west.cost + east.cost, legs: [...west.legs, ...east.legs] };
+                }
             }
             check();
             if (!plan) throw Error(`route: no funded HP-safe route ${from.x},${from.z} -> ${x},${z}`);
