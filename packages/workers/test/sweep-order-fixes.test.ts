@@ -10,7 +10,7 @@ test('a long walk follows its route plan when the plan is shorter than the bank-
     const hops = hopsTo(from, to);
     expect(hops.map((h) => `${h.x},${h.z}`)).toEqual(['3094,3491']);
     expect(hopRouteLength(from, to, hops)).toBe(276);
-    // The old rule took the plan only 20 tiles under the 243-tile straight line; a 260-tile plan now wins over 276.
+    // A 260-tile plan is shorter than the 276-tile bank-hub walk; a 280-tile plan is not.
     expect(plannedWalkFirst(260, false, from, to, hops)).toBe(true);
     expect(plannedWalkFirst(280, false, from, to, hops)).toBe(false);
     // Under MAX_HOP there are no hops, and the straight-line rule stands.

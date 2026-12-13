@@ -932,8 +932,8 @@ export function hopRouteLength(from: Tile, to: Tile, hops: readonly Tile[]): num
 /**
  * Whether a long surface walk follows its route plan (`planCost` tiles) in place of the ground walk. A plan with a
  * travel edge, or 20 tiles shorter than the straight line, wins. Past MAX_HOP the ground walk goes through bank hubs
- * (hopsTo), and a plan shorter than that hub route wins too: The Knight's Sword went Varrock palace -> Edgeville bank
- * -> Falador castle, 276 tiles against 243 straight (plan-11 QUEST_SWEEP_HOP), and Druidic Ritual 307 against 271.
+ * (hopsTo), and a plan shorter than that hub route wins too. The hub walk Varrock palace -> Edgeville bank -> Falador
+ * castle is 276 tiles against 243 straight (plan-11 QUEST_SWEEP_HOP); Druidic Ritual's is 307 against 271 (plan-24).
  */
 export function plannedWalkFirst(planCost: number, travel: boolean, from: Tile, to: Tile, hops: readonly Tile[]): boolean {
     if (travel || planCost + 20 < cheb(from, to)) return true;

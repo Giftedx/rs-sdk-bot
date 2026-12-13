@@ -1088,8 +1088,8 @@ export function resumeStart(resume: QuestResume, name: string, stage: number): Q
 // (packages/practice/src/supervise.ts isNamedRefusal). An unknown quest point total does not refuse.
 /**
  * The opener that the sweep takes before its prep, or undefined. Only a quest not started, whose prep leaves the
- * start for buys or gathers: The Knight's Sword staged at the squire after a Varrock pie walked Varrock -> Falador ->
- * Varrock for Reldo (plan-11 `walkTicks=1060` of `ticks=1145`). With nothing to fetch the sweep goes to the start.
+ * start for buys or gathers. A Knight's Sword sweep that stages at the squire after a Varrock pie walks Varrock ->
+ * Falador -> Varrock for Reldo (plan-11 `walkTicks=1060` of `ticks=1145`). With nothing to fetch the sweep goes to the start.
  */
 export function openerFirst(slug: string, state: QuestJournalState, prep: { readonly buys: number; readonly gathers: number }): QuestResume | undefined {
     const resume = QUEST_RESUME[slug];
