@@ -199,6 +199,12 @@ try {
         await q.walk('to bubbles', [{ x: BUBBLES.x, z: BUBBLES.z, tol: 3 }]);
         while (q.cnt(ITEM.toad) < 3) {
             await q.guard('toads');
+            // Rantz's bow can displace the shield into the last slot. One or
+            // two toads still work, and placing them frees the slots again.
+            if (q.inv().length >= 28) {
+                if (q.has(ITEM.toad)) return;
+                await q.fail('no free slot for a bloated toad');
+            }
             // Some bubbles sit in the swamp out of reach (trial 1: "I can't reach that!"); reachable ones first.
             for (const b of q.locs().filter((l: any) => /swamp bubbles/i.test(l.name)).sort((a: any, b: any) => Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance).slice(0, 4)) {
                 if (bellows()) break;

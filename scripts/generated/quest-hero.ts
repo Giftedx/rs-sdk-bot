@@ -105,6 +105,12 @@ export function buildPhoenixAssistWithdraw(
     };
 }
 
+const BRONZE_PICKAXE = 1265;
+export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefined, ids: number[]): Set<number> | undefined {
+    if (!blackArm || smithing === undefined || smithing >= 99 || !ids.includes(BRONZE_PICKAXE)) return;
+    return new Set(ids.filter(id => id !== BRONZE_PICKAXE));
+}
+
 export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
 const HELPER = process.argv[3] ?? `${MAIN}p`;
@@ -113,7 +119,7 @@ const CAP = Number(process.env.HERO_CAP ?? 7000);
 const ITEM = {
     gloves: 1580, feather: 1583, eel: 2149, rawEel: 2148, armband: 1579, candle: 1577, miscKey: 1586, gripKeys: 1588, papers: 1584,
     slime: 1581, oil: 1582, oilyRod: 1585, rod: 307, harra: 97, logs: 1511, tinderbox: 590, vial: 229, jailKey: 1591, dusty: 1590,
-    pickaxe: 1265, helm: 1165, body: 1125, legs: 1077,
+    pickaxe: BRONZE_PICKAXE, helm: 1165, body: 1125, legs: 1077,
 };
 const BLACK = [ITEM.helm, ITEM.body, ITEM.legs];
 const GLORY = [1712, 1710, 1708, 1706];
@@ -535,7 +541,7 @@ async function eel(q: Q): Promise<void> {
     q.milestone('eel');
 }
 
-async function toBrimhaven(q: Q): Promise<void> {
+async function toBrimhaven(q: Q, blackArm = false): Promise<void> {
     if (!(await teleIfCastable(q, 'ardougne teleport', 'magic:ardougne_teleport'))) {
         const wantCamelot = under(q) || (q.cnt(563) >= 5 && q.cheb(AT.barnaby.x, AT.barnaby.z) > 300);
         if (!wantCamelot || !(await teleIfCastable(q, 'camelot teleport (brimhaven)', 'magic:camelot_teleport'))) {
@@ -545,7 +551,19 @@ async function toBrimhaven(q: Q): Promise<void> {
             }
         }
     }
-    if (q.has(ITEM.pickaxe)) await dropIds(q, [ITEM.pickaxe]);
+    // Entrana forbids the pickaxe. On the strict furnace route the same pick
+    // mines the iron after Heroes, so put it away beside Barnaby's jetty.
+    const keep = heroPickaxeDeposit(blackArm, q.s.sdk.getSkill('Smithing')?.baseLevel, q.inv().map((i: { id: number }) => i.id));
+    if (keep) {
+        const handle = prepHandle(q);
+        const bank = await openBankChecked(handle, 'Ardougne pickaxe', { x: 2655, z: 3283, level: 0 });
+        await depositAllExcept(handle, keep);
+        const before = bank[ITEM.pickaxe] ?? 0;
+        if (!await q.waitUntil(() => !q.has(ITEM.pickaxe) && (bankCounts(q.s)[ITEM.pickaxe] ?? 0) > before, 6)) {
+            await q.fail('Ardougne pickaxe deposit unconfirmed');
+        }
+        await closeBankChecked(handle);
+    } else if (q.has(ITEM.pickaxe)) await dropIds(q, [ITEM.pickaxe]);
     await q.walk('to barnaby', [{ ...AT.barnaby, tol: 3 }]);
     await q.talk('barnaby', /^captain barnaby$/i, [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), AT.barnaby, 40, true);
     await disembark(q, 'brimhaven gangplank');
@@ -639,19 +657,23 @@ async function phoenix(q: Q, done: () => boolean): Promise<void> {
     await finish(q, done);
 }
 
-// ---- Phoenix assist mode (started or complete Phoenix helper; logs out cleanly right after Grip) ----
-async function phoenixAssist(q: Q): Promise<void> {
-    blockQuestDoors(q);
-    const stage = await readQuestJournalStage(q, 'hero', /Hero(?:'s|es') Quest/i, heroPhoenixStage);
-    if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
-    console.log(`NOTE phoenixAssist journal stage=${stage}`);
-    const handle: QuestPrepHandle = {
+function prepHandle(q: Q): QuestPrepHandle {
+    return {
         ...q,
         near: (px, pz, tol = 2) => q.near(px, pz, tol),
         opLoc: (loc, op = 1) => q.opLoc(loc, op),
         waitTicks: (ticks = 1) => q.waitTicks(ticks),
         waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
     };
+}
+
+// ---- Phoenix assist mode (started or complete Phoenix helper; logs out cleanly right after Grip) ----
+async function phoenixAssist(q: Q): Promise<void> {
+    blockQuestDoors(q);
+    const stage = await readQuestJournalStage(q, 'hero', /Hero(?:'s|es') Quest/i, heroPhoenixStage);
+    if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
+    console.log(`NOTE phoenixAssist journal stage=${stage}`);
+    const handle = prepHandle(q);
     const varrockBank = { x: 3185, z: 3436, level: 0 } as const;
     if (under(q)) await tele(q, 'assist surface tele', 'magic:varrock_teleport');
     await openBankChecked(handle, 'phoenix assist stage', varrockBank);
@@ -751,7 +773,7 @@ async function blackarm(q: Q, done: () => boolean, isAssist: boolean): Promise<v
     q.milestone('katrine');
     await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
     await iceQueen(q);
-    await toBrimhaven(q);
+    await toBrimhaven(q, true);
     // Grubor's door: the HQ is east of it. Before the password the op talks to Grubor through it.
     const inHq = () => (x(q) >= 2811 && x(q) <= 2815 && z(q) >= 3167 && z(q) <= 3178) || (x(q) >= 2805 && x(q) <= 2810 && z(q) >= 3171 && z(q) <= 3178);
     await q.walk('grubor door', [{ x: 2810, z: 3170, tol: 0 }]);

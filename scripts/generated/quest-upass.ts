@@ -13,6 +13,7 @@ import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
 import { bridgeBow } from '../../packages/workers/src/quest/upass-bow';
+import { passGrid } from '../../packages/workers/src/quest/upass-grid';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -342,6 +343,7 @@ try {
         const out: Array<[number, number]> = [[2466, r3]];
         for (let zz = r3 - 1; zz >= 9673; zz--) out.push([2466, zz]);
         if (await tread(out)) await q.fail('grid exit fell');
+        passGrid(q.s)?.save(path);
         q.milestone('grid');
         // The lever lifts the portcullis and moves the bot to 2464,9677 (upass_bridge.rs2:81-123).
         await q.step('lever', () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => x() <= 2464, 15, 3);

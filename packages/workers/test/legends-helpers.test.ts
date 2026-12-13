@@ -88,6 +88,23 @@ describe('decideKharaziBeltStep', () => {
 });
 
 describe('missingLegendsSupplies & shiloSwapLoadout', () => {
+    test('the mapping trip and two teleports cannot spend the gate runes', () => {
+        const id = LEGENDS_ITEMS.water;
+        const stock = 30 + missingLegendsSupplies({ [id]: 30 }).needWater;
+        const mapping = shiloSwapLoadout('A', { [id]: stock }).find(i => i.id === id)!.amount;
+        const atGate = stock - mapping - 2 * 2;
+        expect(shiloSwapLoadout('C', { [id]: atGate }).find(i => i.id === id)?.amount).toBe(30);
+    });
+
+    test('the Shilo fight restock keeps an evaporated blessed bowl for the refill at the pool', () => {
+        const bank = { 730: 1, 722: 1, 715: 1, 716: 1, 975: 1, 1359: 1, 329: 130 };
+        const out = shiloSwapLoadout('B_FIGHT', bank);
+        expect(out).toContainEqual({ id: LEGENDS_ITEMS.bowlBless, amount: 1 });
+        expect(out).toContainEqual({ id: LEGENDS_ITEMS.book, amount: 1 });
+        expect(out.find(i => i.id === 329)!.amount).toBeGreaterThanOrEqual(10);
+        expect(out.reduce((n, it) => n + it.amount, 0)).toBe(27);
+    });
+
     test('identifies missing supplies cleanly and keeps Shilo loadouts under 28 slots', () => {
         const fullBank: Record<number, number> = {
             [LEGENDS_ITEMS.coins]: 56_434,
@@ -150,7 +167,14 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         expect(slotsUsed(shiloSwapLoadout('B', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('B_SOLO', fullBank))).toBeLessThanOrEqual(27);
         expect(slotsUsed(shiloSwapLoadout('C', fullBank))).toBeLessThanOrEqual(27);
-        expect(slotsUsed(shiloSwapLoadout('E', fullBank))).toBeLessThanOrEqual(26);
+        expect(shiloSwapLoadout('C', fullBank)).toContainEqual({ id: 2434, amount: 1 });
+        const last = { ...fullBank, 2434: 0, 141: 1 };
+        expect(shiloSwapLoadout('C', last).some(i => i.id === 141)).toBe(false);
+        expect(shiloSwapLoadout('E', last)).toContainEqual({ id: 141, amount: 1 });
+        const final = shiloSwapLoadout('E', fullBank);
+        expect(slotsUsed(final)).toBe(27);
+        expect(final).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 18 });
+        expect(slotsUsed(shiloSwapLoadout('E', { ...fullBank, 2434: 0 }))).toBe(26);
     });
 
     test('B_FIGHT takes the book, the pure-water bowl, the tools, every prayer potion and fills 27 slots with food', () => {
@@ -450,9 +474,10 @@ describe('inArdyDruidTower', () => {
 });
 
 describe('farmRanarrFor', () => {
-    test('a Prayer 70+ account farms no ranarr; a lower one farms up to two potions worth', () => {
-        expect(farmRanarrFor(0, 0, 83)).toBe(0);
-        expect(farmRanarrFor(0, 0, 70)).toBe(0);
+    test('a Prayer 70+ account needs one potion for the summons and can recharge between them', () => {
+        expect(farmRanarrFor(0, 0, 83)).toBe(1);
+        expect(farmRanarrFor(0, 0, 70)).toBe(1);
+        expect(farmRanarrFor(0, 1, 70)).toBe(0);
         expect(farmRanarrFor(0, 0, 69)).toBe(2);
         expect(farmRanarrFor(1, 0, 43)).toBe(1);
         expect(farmRanarrFor(1, 1, 43)).toBe(0);

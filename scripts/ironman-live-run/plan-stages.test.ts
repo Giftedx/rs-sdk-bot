@@ -10,11 +10,11 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
-    parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
+    parseStagePlan, planGaps, planRowInfo, planSchedule, planStageForRow, planStages, stageTable,
     type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -27,6 +27,33 @@ const splashPlanFor66 = () => {
 const view = (o: Partial<AccountView> = {}): AccountView => ({ skills: {}, completeQuests: new Set(), coins: 0, ...o });
 
 describe('the optimized-order stage plan', () => {
+    test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
+        let level = 41, open = true, held = 0, closes = 0;
+        const session = {
+            sdk: {
+                getSkill: () => ({ level, baseLevel: 99 }),
+                getInventory: () => held ? [{ id: 329, count: held }] : [],
+                getState: () => ({ bank: { isOpen: open, items: [{ id: 329, name: 'Salmon', count: 21, slot: 0 }] } }),
+                sendInteractNpc: () => { throw Error('no banker in range'); },
+            },
+            bot: {
+                withdrawItem: async (_row: unknown, amount: number) => { held += amount; return { success: true }; },
+                closeBank: async () => { closes++; },
+            },
+        } as unknown as Parameters<typeof restockForFireTalisman>[0];
+        await restockForFireTalisman(session);
+        expect(held).toBe(0);
+        level = 37;
+        open = false;
+        await restockForFireTalisman(session);
+        expect(held).toBe(0);
+        open = true;
+        await restockForFireTalisman(session);
+        expect(held).toBe(16);
+        await restockForFireTalisman(session);
+        expect(closes).toBe(1);
+    });
+
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
         expect(order.length).toBe(70);
@@ -271,7 +298,7 @@ describe('the row runner rules', () => {
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
-        const [chop, cut, camp] = (planRowInfo('plan-46-ranged-dragons')!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
+        const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
         expect(stepDecision(cut, bow).run).toBe(false);
@@ -283,7 +310,7 @@ describe('the row runner rules', () => {
     });
 
     test('pray-finish buries the owned bones, then giant big bones to Prayer 99, and skips each step at 99', () => {
-        const steps = (planRowInfo('plan-52-pray-finish')!.spec as { steps: any[] }).steps;
+        const steps = (planRowInfo(planStageForRow('pray-finish')!.id)!.spec as { steps: any[] }).steps;
         expect(steps[0].text).toContain('prayer bury BONE_ID=536 BURY_HELD=1');
         expect(steps[1].text).toContain('prayer bury BONE_ID=532 BURY_HELD=1');
         const giants = steps.filter(st => st.text.startsWith('scripts/aio-fighter.ts giant '));
@@ -308,11 +335,15 @@ describe('the row runner rules', () => {
         expect(herb!.text).toContain('LEG_TRAIN=Prayer,Prayer,Prayer,Herblore');
         expect(pray!.text).toContain('LEG_TRAIN=Prayer,Prayer,Prayer,Prayer');
         expect([herb!.legendsPick, pray!.legendsPick]).toEqual(['Herblore', 'Prayer']);
-        // The planner's open boards: 7 at pray-finish, 3 at herb-druids (herb, rc, overall); the herb-druids rate is the
-        // planner's realistic rate.
+        // Count unfinished boards independently of the optimizer's downstreamBoards field.
+        const schedule = planSchedule();
+        const open = (id: string) => {
+            const start = schedule.order.find(s => s.id === id)!.start;
+            return schedule.boards.filter(b => b.finish === null || b.finish > start).length;
+        };
         const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')!.train!.xpPerTick.realistic;
         const min = legendsPrayerPickMinShortXp();
-        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * 3) / (herbRate * 7), 6);
+        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish')), 6);
         const at = (prayer: number, dragon: number, big: number) => parseStatusView({
             name: 'Iron', skills: [{ name: 'Prayer', xp: prayer }],
             bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: big }],
@@ -404,7 +435,28 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 600 }))).toBeNull();
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
-        expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(6000 / KNIGHT_COINS_PER_TICK)}` });
+        expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+
+    test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
+        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
+        const price = (shop: string, name: string, baseCost: number) => {
+            const p = PROFILES[shop]!;
+            return unitBound({ name, baseCost }, undefined, undefined, shopRules(p.npc, p.npcSpot));
+        };
+        expect(PLAN_ROWS['curse-kit']).toMatchObject({ fundingBank: [3185, 3436] });
+        expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
+        expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: [2612, 3093] });
+        const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
+        expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
+        const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
+        expect(v.bankObserved).toBe(true);
+        expect(purchaseCost('curse-kit', 1500, v)).toBe(price('zaff', 'Staff of earth', 1500) + 2 * price('varrock_fancy_dress', 'Thread', 1));
+        expect(coinFarmStep(purchaseCost('curse-kit', 1500, v), v)).toMatchObject({ short: 1520 });
+        v.ownedItems!.add('staff of earth');
+        v.ownedCounts!.set(1734, 1);
+        expect(purchaseCost('curse-kit', 1500, v)).toBe(3);
+        expect(purchaseCost('rune-pickaxe', 32000, v)).toBe(32000);
     });
 
     test('rune-pickaxe farms no knight coins when the account holds the pickaxe price', () => {
@@ -439,7 +491,25 @@ test('Priest in Peril essence stops on the 50-essence bank count, not on a trip 
     expect(readFileSync(join(ROOT, 'scripts/generated/quest-priestperil.ts'), 'utf8')).toContain('10-60 one per rune essence');
 });
 
-test('Watch Tower gets a dragon bone first when none is owned, and pray-finish keeps one', async () => {
+test('a closed bank retains the observed stock and live Prayer XP for Legends and the burial steps', async () => {
+    const { observedAccountView, prayerBuryStep } = await import('./plan-row-live');
+    expect(PLAN_ROWS['legends-quest']).toMatchObject({ prayerBank: [3092, 3243] });
+    expect(PLAN_ROWS['pray-finish']).toMatchObject({ prayerBank: [2615, 3332] });
+    const stock = parseStatusView({ name: 'Iron', bank: [{ id: 536, count: 1 }, { id: 532, count: 35 }] }, 'Iron');
+    const closed = (xp: number) => parseStatusView({
+        name: 'Iron', skills: [{ name: 'Prayer', xp }], quests: [{ name: 'Watch Tower', state: 'complete' }],
+    }, 'Iron');
+    const before = observedAccountView(closed(341_262), stock);
+    expect(legendsFourthPick(before).pick).toBe('Prayer');
+    const bury = (PLAN_ROWS['pray-finish'] as { steps: RowStep[] }).steps[0]!;
+    expect(stepDecision(prayerBuryStep(bury, before), before).run).toBe(true);
+    expect(stepDecision(bury, observedAccountView(closed(1_106_262), stock)).run).toBe(false);
+    expect(observedAccountView(stock, closed(0))).toBe(stock);
+    expect(observedAccountView(null, stock)).toBe(stock);
+});
+
+test('pray-finish keeps a dragon bone only until Watch Tower is complete', async () => {
+    const { prayerBuryStep } = await import('./plan-row-live');
     const { PLAN_ROWS, WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
     type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
     const wt = PLAN_ROWS.watchtower as Steps;
@@ -454,6 +524,13 @@ test('Watch Tower gets a dragon bone first when none is owned, and pray-finish k
     expect(stepDecision(bury, owning(1))).toEqual({ run: false, why: 'item 536 owned 1 < 2' });
     expect(stepDecision(bury, owning(0))).toEqual({ run: false, why: 'item 536 not owned' });
     expect(stepDecision(bury, owning(16)).run).toBe(true);
+    const complete = { ...owning(1), completeQuests: new Set(['watch tower']) };
+    const released = prayerBuryStep(bury, complete);
+    expect(released.text).toContain('BONE_RESERVE=0');
+    expect(stepDecision(released, complete).run).toBe(true);
+    expect(stepDecision(released, owning(0)).run).toBe(false);
+    expect(prayerBuryStep(bury, owning(1)).text).toContain('BONE_RESERVE=1');
+    expect(prayerBuryStep(bury, null)).toBe(bury);
     const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
     const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-dragon-bone')!;
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP);
@@ -500,6 +577,16 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
     expect(dragonNails.text).toBe('scripts/route/steel-nails.ts 12 QUEST=dragon MITHRIL_AXE=1');
     expect(stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!.text).toBe('scripts/route/steel-nails.ts 8 QUEST=horror');
+});
+
+test('the quest sweep exits the Troll Stronghold before any surface bank or wool trip', () => {
+    const order = rows();
+    const trolls = order.indexOf('qp-troll-chain');
+    expect(trolls).toBeGreaterThanOrEqual(0);
+    const next = order[trolls + 1]!;
+    const step = (PLAN_ROWS[next] as { steps: RowStep[] }).steps[0]!;
+    expect(sweepQuestName(step.text)).toBe('vampire');
+    expect(order.indexOf('qp-morytania-chain')).toBeLessThan(order.indexOf('sheep-shearer'));
 });
 
 test('family-crest picks the snape grass of Plague City and Legends prep at Falador, and its bench case plays the step', async () => {
@@ -558,12 +645,29 @@ test("qp-free-early banks Fishing Contest's garlic from Morgan's cupboard; the r
     const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
     const at = steps.indexOf(GARLIC_STEP);
     expect(steps[at - 1]!.quest).toBe('Ernest the Chicken');
-    expect(steps[at + 1]!.text).toBe('scripts/route/strict-wool.ts 3');
+    const bank = steps[at + 1]!;
+    expect(bank.text).toContain('bank-all');
+    expect(steps[at + 2]!.text).toBe('scripts/route/strict-wool.ts 3');
+    expect(stepDecision(bank, parseStatusView({ name: 'Iron', inventory: [] }, 'Iron')).run).toBe(false);
+    for (const id of [1737, BALL_OF_WOOL]) {
+        expect(stepDecision(bank, parseStatusView({ name: 'Iron', inventory: [{ id, count: 1 }] }, 'Iron')).run).toBe(true);
+    }
     expect(GARLIC_STEP.quest).toBeUndefined();
     expect(parseStep(GARLIC_STEP.text).args.slice(0, 4)).toEqual(['foraging', 'spawn', String(GARLIC), '1']);
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron');
     expect(stepDecision(GARLIC_STEP, owned)).toEqual({ run: false, why: `item ${GARLIC} already owned` });
     expect(stepDecision(GARLIC_STEP, view()).run).toBe(true);
+});
+
+test('bank the Tourist Trap hammer and MM wool before the Digsite junk drops, only when carried', () => {
+    const [bank, dig] = (PLAN_ROWS['dig-site'] as { steps: RowStep[] }).steps;
+    expect(bank!.text).toContain('bank-all 3269 3167');
+    expect(dig!.quest).toBe('Digsite Quest');
+    for (const id of [2347, BALL_OF_WOOL]) {
+        const tools = [{ id, count: 1 }];
+        expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: tools }, 'Iron')).run).toBe(true);
+        expect(stepDecision(bank!, parseStatusView({ name: 'Iron', inventory: [], bank: tools }, 'Iron')).run).toBe(false);
+    }
 });
 
 test('the Sheep Shearer bank-all runs only when the pack lacks room for 20 balls and the shears', () => {

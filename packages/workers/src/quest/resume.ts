@@ -511,7 +511,7 @@ const RG = { summons: 3206, pendant: 3208, sulphur: 3209, sulphurDust: 3215, bar
 // The furnace, the still and the bomb take the pestle, pot, limestone and wool items at stage 11 -> 12; the second pass
 // and the Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
 export function regicideSpent(stage: number): readonly number[] {
-    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 2532, 841, 590, 952, 954];
+    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 884, 841, 590, 952, 954];
     if (stage >= 12) return [RG.summons, 233, 1931, 3211, 1759];
     return stage >= 1 ? [RG.summons] : [];
 }
@@ -702,13 +702,12 @@ export function digFrom(stage: number): number | undefined {
     return stage >= 1 && stage <= 5 ? stage - 1 : undefined;
 }
 const DIG = { letter: 682, stamped: 683, jar: 669, brush: 670, trowel: 676, talisman: 681, cert1: 691, cert2: 692, cert3: 693,
-    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625 };
+    invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702, nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709, uncutOpal: 1625, opal: 1609 };
 // Student 2 takes the opal at 4 -> 5 (student2.rs2:253-283); the opal is not staged, so nothing is spent before 5.
 export function digHeld(stage: number): readonly number[] {
     if (stage === 1) return [DIG.letter, DIG.stamped, DIG.jar];
-    if (stage === 2) return [DIG.jar, DIG.brush];
-    if (stage === 3) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground];
-    if (stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal];
+    if (stage === 2) return [DIG.jar, DIG.brush, DIG.opal, DIG.uncutOpal];
+    if (stage === 3 || stage === 4) return [DIG.jar, DIG.brush, DIG.trowel, DIG.liquid, DIG.nitro, DIG.ground, DIG.uncutOpal, DIG.opal];
     if (stage === 5) return [DIG.jar, DIG.brush, DIG.trowel, DIG.talisman, DIG.invite, DIG.liquid, DIG.nitro, DIG.ground];
     return [];
 }

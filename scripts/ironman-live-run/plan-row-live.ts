@@ -16,6 +16,7 @@ import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
+import { tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
     setRelogHook, settle, type OpenBotOptions,
@@ -41,7 +42,7 @@ import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -52,6 +53,7 @@ export interface AccountView {
     completeQuests: Set<string>;
     /** Coins in the pack and in the last observed bank. */
     coins: number;
+    bankObserved?: boolean;
     /** Lower-cased item names held in inventory, bank, or equipment. */
     ownedItems?: Set<string>;
     /** Item ids held in inventory, the last observed bank, or equipment. */
@@ -99,7 +101,7 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
             if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) ownedCounts.set(it.id, (ownedCounts.get(it.id) ?? 0) + it.count);
         }
     }
-    return { skills, completeQuests, coins, ownedItems, ownedIds, ownedCounts, ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
+    return { skills, completeQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -116,6 +118,23 @@ export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, res
     /^RESULT ok(?: |$)/.test(result)
     || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result))
     || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
+
+// The knight farm can end below the combat eat threshold. The essence trip
+// deposits the remaining food and ends at a banker. Restock there without a
+// walk. The fighter still checks the actual pack before leaving for the tower.
+export async function restockForFireTalisman(s: Session): Promise<void> {
+    const { CONFIGS, combatFoodWanted, combatFoodHeld, combatEntryNoFood, withdrawCombatFood } =
+        await import('../../packages/workers/src/combat/melee-gather');
+    const hp = s.sdk.getSkill('Hitpoints');
+    const want = combatFoodWanted(CONFIGS.dark_wizard!);
+    if (!hp || !combatEntryNoFood('dark_wizard', hp.level, hp.baseLevel, combatFoodHeld(s.sdk.getInventory()), want)) return;
+    if (!await tryOpenBankerNpc(s, { maxDistance: 2, timeoutTicks: 4, requireObservation: true })) return;
+    try {
+        await withdrawCombatFood(s, want);
+    } finally {
+        await s.bot.closeBank();
+    }
+}
 
 /** Dragon bones still short for Prayer 99 (core/src/prayer-bones.ts), from the account view; 0 with no bank observed. */
 export function prayerBonesShort(view: AccountView): number {
@@ -136,6 +155,23 @@ export function legendsFourthPick(view: AccountView | null, minShortXp = legends
     const bones = dragon * DRAGON_BONE_XP + (view.ownedCounts.get(BIG_BONES) ?? 0) * BIG_BONE_XP;
     const shortXp = Math.max(0, XP_99 - (view.skills.Prayer ?? 0) - 3 * LEGENDS_PICK_XP - bones);
     return { pick: Math.min(shortXp, LEGENDS_PICK_XP) > minShortXp ? 'Prayer' : 'Herblore', shortXp };
+}
+
+/** Closing the bank clears the session window. Keep the inspected stock from
+ * bank-all while taking the latest skill XP and completed quests from the session. */
+export function observedAccountView(current: AccountView | null, status: AccountView | null): AccountView | null {
+    if (!current || current.bankObserved || !status?.bankObserved) return current ?? status;
+    return {
+        ...status,
+        skills: { ...status.skills, ...current.skills },
+        completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
+    };
+}
+
+/** Keep Toban's bone until the journal confirms Watch Tower, including on a resumed row. */
+export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep {
+    if (step.needsOwnedId !== DRAGON_BONES || !view?.completeQuests.has('watch tower')) return step;
+    return { ...step, needsOwnedMin: 1, text: step.text.replace(/\bBONE_RESERVE=1\b/, 'BONE_RESERVE=0') };
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
@@ -178,17 +214,24 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
 }
 
 /**
- * The knight-farm step for a row's coin cost, or null when the account holds enough. It runs for the shortfall at the
- * planner's rate, rounded up, and only with Thieving at 99, so the farm trains no Thieving and stops at the need.
- * With no status view the balance is unknown, so no farm runs and the row's own steps check their coins: an account
- * with no status file yet (a route chain segment logs in under a new bench name) is not an account with no coins.
+ * Only farm a known shortfall with Thieving 99. Travel, banking and stuns count against the tick cap,
+ * so leave room for them and stop on actual coins earned.
  */
 export function coinFarmStep(cost: number, view: AccountView | null): { text: string; short: number } | { error: string } | null {
     if (cost <= 0 || !view) return null;
     const short = cost - view.coins;
     if (short <= 0) return null;
     if ((view.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
-    return { text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(short / KNIGHT_COINS_PER_TICK)}`, short };
+    const cap = 1000 + Math.ceil(2 * short / KNIGHT_COINS_PER_TICK);
+    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
+}
+
+/** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
+ * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
+export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
+    if (row !== 'curse-kit') return cost;
+    const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
+    return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
 }
 
 /** The quests of a row's sweep steps that still run for this account view (stepDecision). */
@@ -1138,15 +1181,58 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
-    const curView = view();
-    const itemOnlySatisfied = info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
+    const sessionView = (): AccountView | null => {
+        const session = activeEnded ? null : activeSession;
+        if (!session) return null;
+        const bank = session.bankObservation?.();
+        return parseStatusView({
+            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
+            quests: questFlags((session as { client?: unknown }).client),
+            inventory: session.sdk.getInventory(), bank: bank?.items,
+        }, ctx.account);
+    };
+    const observedView = () => observedAccountView(sessionView(), view());
+    let curView = view();
+    const { fundingBank, prayerBank } = info.spec;
+    const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
+    // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
+    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood) {
+        if (!activeSession || activeEnded) {
+            abortIfFlagged();
+            activeEnded = false;
+            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            watchSessionEnd(activeSession);
+        }
+        if (prepareFood) {
+            abortIfFlagged();
+            await restockForFireTalisman(activeSession);
+        }
+        curView = sessionView() ?? curView;
+    }
+    const checkBank = prayerBank ?? fundingBank;
+    const needBank = prayerBank
+        ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
+        : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
+    if (checkBank && !curView?.bankObserved && needBank) {
+        await runStep(`scripts/aio-logistics.ts bank-all ${checkBank.join(' ')} 0`);
+        curView = observedView();
+        if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
+    }
+    const cost = purchaseCost(row, info.coinCost, curView);
+    const itemOnlySatisfied = (row !== 'curse-kit' || cost === 0)
+        && info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
     const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(info.spec.steps, curView);
-    const supply = sweeps.length && curView ? stageSupply(sweeps, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+    // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
+    // The Fremennik quests can otherwise use the last coins before Zaff.
+    const batch = row === 'qp-frem-ikov-misc' && sweeps.includes('viking');
+    const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
+    const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+    if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
-    const farm = itemOnlySatisfied ? null : rowCoinFarm(info.coinCost, supply?.coins.floor ?? 0, curView);
+    const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
-        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;
@@ -1158,7 +1244,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const step = info.spec.steps[i]!;
+            const stepView = prayerBank ? observedView() : view();
+            const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
                     ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
@@ -1168,7 +1255,6 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     continue;
                 }
             }
-            const stepView = view();
             const d = stepDecision(step, stepView);
             if (!d.run) {
                 skipped++;

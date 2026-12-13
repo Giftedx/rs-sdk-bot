@@ -30,6 +30,7 @@ const BRACKET = { id: 86, x: 2671, z: 9804 };
 const GATE_S = { id: 89, x: 2662, z: 9803 };              // ikov_mendedleverdoorl
 // Uniform 6-chest cycle starting at [2719,9838] (closest to south gate) so no chest gets half frequency.
 const CHESTS: Array<[number, number]> = [[2719, 9838], [2710, 9850], [2729, 9850], [2747, 9848], [2738, 9835], [2745, 9821]];
+const ICE_ARROW_TARGET = 16;
 const TRAP_LEVER = { id: 91, x: 2665, z: 9855 };
 const TRAP_DOOR = { id: 92, x: 2648, z: 9857 };
 const FW_DOOR = { id: 93, x: 2646, z: 9870 };
@@ -139,7 +140,7 @@ try {
         if (!q.has(ITEM.pendantL) && !worn(ITEM.pendantL)) await lucien('lucien pendant', []);
         if (q.has(ITEM.pendantL)) await wear(ITEM.pendantL);
         await toTemple();
-        if (FROM === 'arrows' && arrowsHeld() < 10) {
+        if (FROM === 'arrows' && arrowsHeld() < ICE_ARROW_TARGET) {
             // 20-30: the chests lie south of the mended-lever gate; the lever bit is perm (quest_ikov.varp), and the
             // script pulls the lever before it searches the trap lever (20).
             await q.walk('to south gate', [{ x: GATE_S.x, z: GATE_S.z, tol: 0 }]);
@@ -227,26 +228,28 @@ try {
         await door('south gate', GATE_S, () => z() <= 9802);
     }
     if (from('arrows')) {
-        // 6. Ice arrows: one of 6 chests holds 1-5 (random per find; the chest moves after each find,
-        // quest_ikov.rs2:9-17, ikov_dungeon.rs2:112-131). Fire Warrior has 59 HP; 10+ arrows covers 1/5 break RNG with pickup.
-        for (let i = 0; i < 100 && q.cnt(ITEM.arrow) < 10; i++) {
+        // Each find rolls all six locations, including this chest (quest_ikov.rs2:9-17). Search it
+        // again before walking away. Leave a margin for unrecoverable drops in the next room.
+        let chest = 0;
+        for (let i = 0; i < 100 && arrowsHeld() < ICE_ARROW_TARGET; i++) {
             await q.guard('ice arrows');
-            const [cx, cz] = CHESTS[i % CHESTS.length]!;
+            const [cx, cz] = CHESTS[chest]!;
             if (!q.near(cx, cz, 12)) await q.walk(`to chest ${cx},${cz}`, [{ x: cx, z: cz, tol: 3 }]);
             const shut = () => q.findLoc((k: any) => k.id === 103 && k.x === cx && k.z === cz);
             const open = () => q.findLoc((k: any) => k.id === 104 && k.x === cx && k.z === cz);
             if (!open()) await q.step(`open chest ${cx},${cz}`, () => q.opLoc(shut() ?? { id: 103, x: cx, z: cz }, 1), () => !!open(), 10, 3);
             const a0 = q.cnt(ITEM.arrow), t0 = q.s.tick();
             await q.opLoc(open() ?? { id: 104, x: cx, z: cz }, 1);
-            await q.waitUntil(() => q.cnt(ITEM.arrow) > a0 || (q.st()?.gameMessages ?? []).some((m: any) => m.tick >= t0 && /find nothing/i.test(m.text)), 10);
+            await q.waitUntil(() => q.cnt(ITEM.arrow) > a0 || (q.st()?.gameMessages ?? []).some((m: any) => m.tick > t0 && /find nothing/i.test(m.text)), 10);
             if (q.dialogOpen()) await closeDlg();
             if (q.cnt(ITEM.arrow) > a0) console.log(`MILESTONE arrows ${q.cnt(ITEM.arrow)} at chest ${cx},${cz} ${q.T()}`);
+            else chest = (chest + 1) % CHESTS.length;
         }
-        if (q.cnt(ITEM.arrow) < 10) await q.fail(`ice arrows ${q.cnt(ITEM.arrow)}`);
+        if (arrowsHeld() < ICE_ARROW_TARGET) await q.fail(`ice arrows ${arrowsHeld()}`);
         await wear(ITEM.arrow);
         q.milestone('arrows');
         // 7. Back north; the trap lever: Search (Thieving 42) sets 20, Pull sets 30; its door (ikov_dungeon.rs2:133-175).
-        // A resume at 20-30 with 10 arrows in the pack stays north of the gate. At 20 and 30 the search still shows its
+        // A resume at 20-30 with enough arrows stays north of the gate. At 20 and 30 the search still shows its
         // message and the pull sets 30 with no trap (:134,141-143,158-163).
         if (z() <= 9802) {
             await q.walk('to south gate back', [{ x: GATE_S.x, z: GATE_S.z - 1, tol: 0 }]);

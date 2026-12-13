@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gridTrials, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
@@ -24,6 +26,38 @@ describe('Regicide cooked rabbit', () => {
 });
 
 describe('Regicide spike grid replay helper', () => {
+    test('all 35 legal grids can be discovered in at most six falls without a record', () => {
+        let total = 0, worst = 0;
+        for (let a = 1; a <= 5; a++) for (let b = 1; b <= 5; b++) for (let c = 1; c <= 5; c++) {
+            if (Math.abs(b - a) > 1 || Math.abs(c - b) > 1) continue;
+            const misses = [gridTrials(0).indexOf(a), gridTrials(1, a).indexOf(b), gridTrials(2, b).indexOf(c)];
+            expect(Math.min(...misses)).toBeGreaterThanOrEqual(0);
+            worst = Math.max(worst, misses.reduce((n, v) => n + v, 0));
+            total++;
+        }
+        expect(total).toBe(35);
+        expect(worst).toBe(6);
+    });
+
+    test('observations stay on one character and server and invalid paths fall back to search', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'upass-'));
+        try {
+            const grid = (name: string, server = 'world.example') => passGrid({ name, lifecycle: { server } }, dir);
+            expect(grid('One', '127.0.0.1:43594')).toBeUndefined();
+            expect(passGrid({ name: 'One' }, dir)).toBeUndefined();
+            grid('One')!.save([5, 4, 5]);
+            expect(grid('one')!.read()).toEqual([5, 4, 5]);
+            expect(grid('Two')!.read()).toBeNull();
+            expect(grid('One', 'other.example')!.read()).toBeNull();
+            for (const value of ['[2,4,3]', '[0,1,2]', '[1,2]', '{']) {
+                writeFileSync(join(dir, readdirSync(dir)[0]!), value);
+                expect(grid('One')!.read()).toBeNull();
+            }
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('maps straight paths across all three columns using exact server band z-coords', () => {
         expect(spikeGridBandZ(1)).toBe(9673);
         expect(spikeGridBandZ(5)).toBe(9681);
@@ -54,7 +88,9 @@ describe('Regicide spike grid replay helper', () => {
     test('guards top-level execution and persists savedGridPath across pass(1) and pass(2)', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
         expect(src).toContain('if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION)');
-        expect(src).toContain('let savedGridPath: number[] | null = null;');
+        expect(src).toContain('let savedGridPath = grid?.read() ?? null;');
+        expect(src).toContain('grid?.save(path);');
+        expect(src).toContain('savedGridPath = null;');
         expect(src).toContain('buildSpikeGridReplayTiles(savedGridPath)');
     });
 });

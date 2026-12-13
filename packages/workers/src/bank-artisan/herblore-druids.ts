@@ -3013,6 +3013,15 @@ export async function runHerbloreDruids(
     const startXp = s.sdk.getSkillXp('Herblore') ?? 0;
     const startLevel = levelForXp(startXp);
     const targetXp = xpForLevel(opts.targetLevel);
+    // Digsite can satisfy the unlock before the row runner has a status file. The Edgeville
+    // trip also hunts law runes, so its own stop condition is stricter than the skill gate.
+    if (opts.targetLevel <= 34 && !opts.site && startXp >= targetXp && startLevel >= opts.targetLevel) {
+        return {
+            ok: true, startLevel, level: startLevel, targetLevel: opts.targetLevel, xpGain: 0,
+            identified: 0, brewed: 0, druidTrips: 0, vialsPicked: 0, vialsFilled: 0,
+            secondariesGathered: 0, ticks: s.tick() - start, failure: '',
+        };
+    }
     const stop = () => !!opts.stop?.() || s.tick() - start >= opts.cap;
     const currentXp = () => s.sdk.getSkillXp('Herblore') ?? 0;
     const currentLevel = () => levelForXp(currentXp());

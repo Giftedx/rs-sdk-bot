@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } from './plan-row-live';
-import { planRowInfo } from './plan-stages';
+import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 
 // Skill XP of an account with melee and Thieving at 99.
@@ -48,7 +48,7 @@ const view = (coins: number, thieving: number, complete: string[] = []): Account
 
 test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', () => {
     expect(rowCoinFarm(0, 5000, view(3171, 2985027))).toEqual({
-        text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(1829 / KNIGHT_COINS_PER_TICK)}`, short: 1829,
+        text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=1829 TICKS=${1000 + Math.ceil(3658 / KNIGHT_COINS_PER_TICK)}`, short: 1829,
     });
     expect(rowCoinFarm(0, 5000, view(3171, 500000))).toBeNull();
     expect(rowCoinFarm(0, 3000, view(3171, 2985027))).toBeNull();
@@ -61,8 +61,8 @@ test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', 
 });
 
 test('a complete quest takes no part in the stage count', () => {
-    const info = planRowInfo('plan-34-qp-mid-skilling');
-    if (!info || 'gap' in info.spec) throw new Error('plan-34 has no row');
+    const info = planRowInfo(planStageForRow('qp-mid-skilling')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-mid-skilling has no row');
     expect(openRowSweeps(info.spec.steps, view(0, 0))).toEqual(['elemental', 'chompybird', 'totem', 'scorpion', 'zanaris', 'junglepotion', 'tbwt']);
     expect(openRowSweeps(info.spec.steps, view(0, 0, ['Elemental Workshop', 'Jungle Potion']))).toEqual(['chompybird', 'totem', 'scorpion', 'zanaris', 'tbwt']);
 });

@@ -26,7 +26,7 @@ const BOOK = { id: 2222, x: 2885, z: 9317 };             // secretrubblebook: th
 const SACKS = { id: 2223, x: 2939, z: 9285 };            // zqsacks: the crumpled scroll (:882-892)
 const GALLOWS = { id: 2224, x: 2934, z: 9325 };          // zqgallows: Zadimus' remains (:922-943)
 const FALLS = { id: 2225, x: 2940, z: 9349 };            // zqwaterfallrocks: out to 2929,2947 (:977-1055)
-const CLIMB = { id: 2231, x: 2794, z: 2979 };            // zqclimbingrocks: from the east, 2 tiles west (:519-559)
+const CLIMB = { id: 2231, x: 2794, z: 2979 };            // zqclimbingrocks: two forced moves of 2 tiles (:519-559)
 const CAIRN = { id: 2234, x: 2762, z: 2990 };            // zqrocks: crawl to 2760,9389 (:613-649)
 const DOLMEN = { id: 2235, x: 2766, z: 9364 };           // zqdolmen 2x2 (:1079-1143)
 const HOLDS = { id: 2236, x: 2765, z: 9376 };            // zqhandholds: out to 2764,2976 (:1313-1332)
@@ -191,7 +191,9 @@ try {
                 const lx = x() > 2794 ? 2794 : 2792;
                 const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx && l.z === z()) ?? q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx) ?? { id: CLIMB.id, x: lx, z: CLIMB.z };
                 await q.opLoc(r, 1);
-                await q.waitUntil(() => x() <= lx - 1 || msgSince(/fall and hurt/i, t0), 12);
+                // At 2793 the player is halfway up. Clicking the second rock during the
+                // forced move can send the player straight back down from 2791.
+                await q.waitUntil(() => x() === 2791 || msgSince(/fall and hurt/i, t0 + 1), 12);
             }
             if (x() > 2791) await q.fail('cairn climb');
             crossed = await crossBridge(2770, 2979, 1);

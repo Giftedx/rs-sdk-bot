@@ -2,14 +2,14 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { planRowInfo } from './plan-stages';
+import { planRowInfo, planStageForRow } from './plan-stages';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 
 const VIAL_OF_WATER = 227, AIR = 556, DEATH = 560, NAILS = 1539, SICKLE = 2961;
 
-test('plan-32: the prep and exit steps are provisioning; the essence step (its own skip rule) and the sweeps are not', () => {
-    const info = planRowInfo('plan-32-qp-morytania-chain');
-    if (!info || 'gap' in info.spec) throw new Error('plan-32 has no row');
+test('Morytania prep and exit are provisioning steps, excluding essence and sweeps', () => {
+    const info = planRowInfo(planStageForRow('qp-morytania-chain')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('qp-morytania-chain has no row');
     const prov = info.spec.steps.filter(isProvisionStep).map(s => s.text);
     expect(prov).toEqual(['scripts/route/morytania-prep.ts', 'scripts/route/morytania-prep.ts exit']);
 });

@@ -158,6 +158,11 @@ export function stockWaitStatus(now: number, since: number | undefined, limit: n
 export const offlineWaitAsk = (ticks: number, stop: string, targetMet: boolean): string =>
     ticks > 0 && stop === 'stock-wait' && !targetMet ? ` ${waitOfflineText(ticks)}` : '';
 
+/** Restocking cannot help when every requested item is on display but outside the available budget. */
+export function unaffordableShelf<T extends ShopStock>(needed: readonly { name: string }[], shelf: readonly T[], budget: number, price: (i: T) => number = i => i.buyPrice): boolean {
+    return needed.length > 0 && needed.every(n => shelf.some(i => i.name === n.name && i.count > 0 && price(i) > budget));
+}
+
 export const BLIND_SETTLE_TICKS = 2;
 
 export function blindBuyNow(o: {
@@ -856,6 +861,9 @@ export async function runShopBuy(
     await enterRealm();
     if (!preFundedStackable || needsPackClear) {
         await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear });
+        // A nearby map bank may have no booth or banker (Shantay chest). Fall back to the
+        // shop's bank before treating the coins left in the pack as the entire budget.
+        if (nearStartBank && bankTrips === 0 && !over()) await bank(true, { clearPack: needsPackClear });
     }
 
     let approachFails = 0;
@@ -1086,6 +1094,13 @@ export async function runShopBuy(
                 break;
             }
             const shelves = s.sdk.getState()?.shop;
+            if (OFFLINE_WAIT > 0 && unaffordableShelf(
+                needed, shelves?.shopItems ?? [], Math.min(coins() - COIN_RESERVE, MAX_SPEND - spentTotal),
+                i => guarded ? unitBound(i, shelves?.shopConfig, shelfOf(i.name), priceRules) : i.buyPrice,
+            )) {
+                stopReason = 'bounded-purchase-unaffordable';
+                break;
+            }
             if (guarded && needed.length && needed.every(n => {
                 const item = shelves?.shopItems.find(i => i.name === n.name);
                 return shelfOf(n.name) !== undefined && !!item && coins() - COIN_RESERVE < unitBound(item, shelves?.shopConfig, shelfOf(n.name), priceRules);

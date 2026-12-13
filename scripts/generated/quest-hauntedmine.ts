@@ -63,7 +63,8 @@ const COM: Record<number, [string, boolean]> = {
 };
 const ITEM = { liftKey: 4078, rewardKey: 4077, fungus: 4075, chisel: 1755, shard: 4082 };
 
-const q = await openQuest({ cap: 4500, eatAt: 55, food: [385, 379, 373, 361, 329, 333, 315], burst: true });
+const food = [385, 379, 373, 361, 329, 333, 315];
+const q = await openQuest({ cap: 4500, eatAt: 55, food, burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/completed a quest|quest complete/i) > 0) questDone = true; });
@@ -72,6 +73,23 @@ try {
     const sq = () => `${x() >> 6}_${z() >> 6}`;
     const client: any = (q.s as any).client;
     const shut = () => q.converse([], () => !q.dialogOpen(), 12);
+    // The Take operation despawns the key even if inv_add has no free slot.
+    // Verify the slot before either reward. At full HP food cannot be eaten.
+    const makeRewardSpace = async () => {
+        for (let i = 0; i < 3 && q.inv().length >= 28; i++) {
+            await q.guard('reward space');
+            const meals = q.inv().filter(it => food.includes(it.id));
+            const meal = meals[0];
+            if (!meal || q.inv().length < 28) break;
+            if (q.hp() < (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? Infinity)) {
+                await q.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'make room for reward' });
+            } else if (meals.length > 1) {
+                await q.s.direct({ type: 'dropItem', slot: meal.slot, reason: 'make room for reward at full HP' });
+            } else break;
+            await q.waitUntil(() => q.inv().length < 28, 4);
+        }
+        if (q.inv().length >= 28) await q.fail('no room for mine reward');
+    };
     const at = (l: L) => q.findLoc(k => k.id === l.id && k.x === l.x && k.z === l.z) ?? l;
     const go = async (label: string, l: L, arrived: () => boolean, stand?: { x: number; z: number }) => {
         if (stand) await q.walk(`to ${label}`, [{ x: stand.x, z: stand.z, tol: 1 }]);
@@ -483,6 +501,7 @@ try {
         await shut();
         await exitToCenter();
         await q.walk('to key', [{ x: 2788, z: 4454, tol: 0 }]);
+        await makeRewardSpace();
         const k = keyNpc();
         if (k) await q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' });
         await q.waitUntil(() => q.has(ITEM.rewardKey) || !!boss(), 15);
@@ -509,13 +528,7 @@ try {
     await q.walk('to reward door', [{ x: 2772, z: 4451, tol: 0 }]);
     await q.climb('reward door', () => at(LOC.rewardR!), /open/i, () => z() < 4450, 5);
     q.milestone(10);
-    if (q.inv().length >= 28) {
-        const meal = q.inv().find((i: any) => [385, 379, 373, 361, 329, 333, 315].includes(i.id));
-        if (meal) {
-            await q.s.direct({ type: 'useInventoryItem', slot: meal.slot, optionIndex: 1, reason: 'SDK' });
-            await q.waitUntil(() => q.inv().length < 28, 6);
-        }
-    }
+    await makeRewardSpace();
     const crystal = () => q.findLoc(l => l.id === 4928);
     await q.step('crystal', () => { const c = crystal(); return c ? q.opLoc(c, q.opIndex(c, /cut|chip|mine/i)) : q.walk('to crystals', [{ x: 2789, z: 4430, tol: 2 }]); },
         () => questDone || q.has(ITEM.shard), 40, 4);

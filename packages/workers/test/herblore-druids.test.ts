@@ -20,6 +20,7 @@ import {
     faladorChainedSecondary,
     herbloreDruidsCliArgs,
     parseHerbloreDruidsOptions,
+    runHerbloreDruids,
     planEmptyVialWithdraw,
     secondaryGatherProducedNothing,
     yanilleTripFoodWithdraw,
@@ -36,6 +37,16 @@ import {
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
+
+test('the unlock worker checks Digsite XP before travelling to Edgeville for herbs or law runes', async () => {
+    const s = {
+        tick: () => 123,
+        sdk: { getSkillXp: (skill: string) => skill === 'Herblore' ? 50_000 : 0 },
+    } as Parameters<typeof runHerbloreDruids>[0];
+    const result = await runHerbloreDruids(s, parseHerbloreDruidsOptions(['34'], {}));
+    expect(result).toMatchObject({ ok: true, targetLevel: 34, ticks: 0, druidTrips: 0, xpGain: 0, brewed: 0 });
+    expect(result.level).toBeGreaterThan(34);
+});
 
 describe('herblore-recipes strict extensions', () => {
     test('includes restore, agility, and antifire recipes with exact XP and IDs', () => {

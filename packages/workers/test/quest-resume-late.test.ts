@@ -70,7 +70,7 @@ describe('regicide resume', () => {
         for (let s = 2; s <= 14; s++) expect(REGICIDE_STAGES[regicideFrom(s)!] as string).toBe(`j${s}`);
         expect(regicideFrom(15)).toBeUndefined();
         expect([0, 1, 11, 12, 13].map(regicideSpent)).toEqual([[], [3206], [3206], [3206, 233, 1931, 3211, 1759],
-            [3206, 233, 1931, 3211, 1759, 2532, 841, 590, 952, 954]]);
+            [3206, 233, 1931, 3211, 1759, 884, 841, 590, 952, 954]]);
         expect([3, 4, 5, 9, 11, 12, 13].map(regicideHeld)).toEqual([[], [3216, 3224], [3216, 3224, 3208],
             [3216, 3220, 3224, 3209, 3215], [3220, 3215, 3224, 3226, 3228], [], [3207]]);
         expect(resumeStart(QUEST_RESUME.regicide!, 'Regicide', 1)).toEqual({ kind: 'resume', from: 0, spent: [3206], held: [], extra: [] });
@@ -176,6 +176,13 @@ describe('sheep shearer resume', () => {
 });
 
 describe('dig site resume', () => {
+    test('keep a cut opal or a spare uncut gem until the third exam handoff', () => {
+        for (const stage of [2, 3, 4]) {
+            expect(digHeld(stage)).toContain(1609);
+            expect(digHeld(stage)).toContain(1625);
+        }
+        expect(digHeld(5)).not.toContain(1609);
+    });
     const F = 'quest_itexam/scripts/itexam_journal.rs2';
     test('each %itexamlevel journal names its stage', () => {
         const pre = journal(F, '@str@I should speak to the Examiner');

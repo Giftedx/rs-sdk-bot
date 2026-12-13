@@ -52,6 +52,9 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
         // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
         ...(quest === 'arena' ? { coins: 5 } : {}),
+        // Joe drinks one beer before asking for the other two (joe_guard.rs2). Allow two
+        // interrupted conversations without leaving Draynor for another supply trip.
+        ...(quest === 'prince' ? { inventory: [...(inventory ?? []), { id: 1917, count: 1 }, { id: 1917, count: 1 }] } : {}),
         // Shades of Mort'ton buys ~8 temple sets (~200 gp each) and olive oil (~20 gp); the preset's 30,000 coins
         // exhausts a strict account's bank before adding shop buy coins for vials/tinderbox.
         ...(quest === 'mortton' ? { coins: 4000 } : {}),
@@ -221,6 +224,17 @@ export function wornKitPlan(
         (i) => i.required || countItems(bank, i.id) > 0 || countItems(pack, i.id) > 0 || countItems(equipment, i.id) > 0,
     );
     const need = new Map(base);
+    // Regicide crosses the bridge twice. Use any finished supplies before taking
+    // the raw items that Koftik's cloth converts on the way through the pass.
+    if (quest === 'regicide' && need.has(884)) {
+        const raw = need.get(884)!;
+        const ready = Math.min(raw, countItems(pack, 2532) + countItems(bank, 2532));
+        if (ready > 0) {
+            need.set(2532, ready);
+            if (ready === raw) need.delete(884);
+            else need.set(884, raw - ready);
+        }
+    }
     for (const i of wear) if (!countItems(equipment, i.id)) need.set(i.id, Math.max(1, need.get(i.id) ?? 0));
     return { need, wear };
 }

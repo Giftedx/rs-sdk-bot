@@ -107,6 +107,7 @@ import {
     knightEatAt,
     knightFoodNeed,
     knightStallDue,
+    knightEmptyTrips,
     knightSuccessesLeft,
     parseGoldfarmTargetLevel,
     stallStealXp,
@@ -668,6 +669,20 @@ test('a trade-only thief never goes to the shop or the stall, also while it is u
     expect(foodTripDue({ ...due, rested: false })).toBe(false);
     expect(foodTripDue({ ...due, emptyTrips: 3 })).toBe(false);
     expect(foodTripDue({ ...due, emptyTrips: 3, shopOk: true })).toBe(true);
+});
+
+test('the baker remains available after buying enough for another knight pass', () => {
+    const low = { hp: 7, heldHeal: 0, maxHp: 48, need: 80 };
+    expect(knightStallDue(low)).toBe(true);
+    expect(knightStallDue({ ...low, heldHeal: 24, need: 56 })).toBe(false);
+    expect(knightStallDue({ ...low, heldHeal: 1, need: 79 })).toBe(true);
+});
+
+test('a stall steal consumed while picking resets the count of empty trips', () => {
+    expect(knightEmptyTrips(2, 2, 0)).toBe(0);
+    expect(knightEmptyTrips(2, 1, -1)).toBe(0);
+    expect(knightEmptyTrips(2, 0, 1)).toBe(0);
+    expect(knightEmptyTrips(2, 0, 0)).toBe(3);
 });
 
 test('the knight farm eats one stun above its floor, not 12 under its maximum', () => {

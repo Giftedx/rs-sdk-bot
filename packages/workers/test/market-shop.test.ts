@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { supervise } from '../../practice/src/supervise';
 import type { Session } from '../../core/src/inprocess';
+import { unaffordableShelf } from '../src/market/shop-buy';
 import { expandPath } from '../../core/src/walk';
 import {
     BLIND_SETTLE_TICKS,
@@ -50,6 +51,17 @@ import {
     type ShopSaleOptions,
     type ShopTripJob,
 } from '../src/market';
+
+test('a stocked staff outside the coin budget cannot be fixed by waiting for restock', () => {
+    const need = [{ name: 'Staff of earth' }];
+    const staff = { ...need[0]!, count: 2, buyPrice: 1500 };
+    expect(unaffordableShelf(need, [staff], 16)).toBe(true);
+    expect(unaffordableShelf(need, [staff], 1500)).toBe(false);
+    expect(unaffordableShelf(need, [staff], 1516, () => 1530)).toBe(true);
+    expect(unaffordableShelf(need, [{ ...staff, count: 0 }], 16)).toBe(false);
+    expect(unaffordableShelf([], [staff], 16)).toBe(false);
+    expect(unaffordableShelf([...need, { name: 'Thread' }], [staff, { name: 'Thread', count: 5, buyPrice: 1 }], 16)).toBe(false);
+});
 
 const target = (name: string, buyPerTick: number) => ({ re: new RegExp(`^${name}$`, 'i'), buyPerTick });
 const item = (name: string, count = 100, buyPrice = 1) => ({ name, count, buyPrice });

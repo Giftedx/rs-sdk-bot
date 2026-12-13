@@ -62,6 +62,10 @@ export type RowSpec =
         steps: RowStep[];
         evidence: string;
         needsAlt?: boolean;
+        /** Bank on the way to a purchase when the account has no observed balance yet. */
+        fundingBank?: readonly [number, number];
+        /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
+        prayerBank?: readonly [number, number];
         items?: string[];
         checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     }
@@ -350,6 +354,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('demon', 'Demon Slayer'),
             sweep('haunted', 'Ernest the Chicken'),
             GARLIC_STEP,
+            { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Prince Ali Rescue', needsFreeSlots: 4, needsPackClearOf: SHEEP_WOOL_IDS },
             { text: 'scripts/route/strict-wool.ts 3', quest: 'Prince Ali Rescue' },
             sweep('prince', 'Prince Ali Rescue'),
             sweep('cog', 'Clock Tower'),
@@ -404,7 +409,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } }],
         evidence: 'cooking:food Catherby range on banked Shilo fish (TARGET_LEVEL=99)',
     },
-    'dig-site': { steps: [sweep('dig', 'Digsite Quest')], evidence: 'research/quest-points-board.md Digsite' },
+    'dig-site': {
+        steps: [
+            // Digsite drops other items when the pack fills. Al Kharid is on the walk north from the desert.
+            { text: 'scripts/aio-logistics.ts bank-all 3269 3167 0', quest: 'Digsite Quest', needsFreeSlots: 0, needsPackClearOf: [2347, BALL_OF_WOOL] },
+            sweep('dig', 'Digsite Quest'),
+        ],
+        evidence: 'research/quest-points-board.md Digsite',
+    },
     'heroes-quest': {
         steps: [
             { text: 'scripts/route/hero-prep.ts', quest: "Hero's Quest" },
@@ -440,6 +452,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'qp-frem-ikov-misc': {
+        fundingBank: [3092, 3243],
         steps: [
             { text: 'scripts/route/steel-nails.ts 8 QUEST=horror', quest: 'Horror from the Deep' },
             sweep('horror', 'Horror from the Deep'),
@@ -516,14 +529,16 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     biohazard: { steps: [sweep('biohazard', 'Biohazard')], evidence: 'research/quest-points-board.md Biohazard' },
     'underground-pass': { steps: [sweep('upass', 'Underground Pass')], evidence: 'haggis-boards.json quests-long Underground Pass' },
     // Three Prayer picks, and a fourth pick that the row runner chooses from the account (plan-row-live.ts
-    // legendsFourthPick): Herblore with no status row.
+    // legendsFourthPick). Draynor is on the way west from the sheep.
     'legends-quest': {
+        prayerBank: [3092, 3243],
         steps: (['Herblore', 'Prayer'] as const).map(pick => ({
             text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,${pick}`, quest: 'Legends Quest', legendsPick: pick,
         })),
         evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards)',
     },
     'pray-finish': {
+        prayerBank: [2615, 3332],
         steps: [
             // The owned dragon and big bones first, then Edgeville dungeon hill giants with melee, each big bone buried where
             // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the
@@ -596,6 +611,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // from banked thread (crafting-production.ts planFor). So this row banks the thread the leg needs
     // (VAMBRACES_THREAD_NEED) from the Varrock fancy dress shop, a short walk from Zaff.
     'curse-kit': {
+        fundingBank: [3185, 3436],
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' },
             { text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${CURSE_KIT_THREAD} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_KIT_THREAD} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600` },
@@ -653,6 +669,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
+        fundingBank: [2612, 3093],
         steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }],
         items: ['Rune pickaxe'],
         evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',

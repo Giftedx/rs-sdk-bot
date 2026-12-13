@@ -1851,6 +1851,9 @@ export const stallStealXp = (tripXp: number, knightPickXp: number) => Math.max(0
 /** A stall trip is due when food is still needed and the Hitpoints and food held are one stun above the eat line. */
 export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number; need: number }) =>
     v.need > 0 && v.hp + v.heldHeal <= knightEatAt(v.maxHp) + DMG;
+// A meal stolen and eaten during the same trip still replenished the thief.
+export const knightEmptyTrips = (prior: number, stolenOnTrip: number, foodGain: number) =>
+    stolenOnTrip > 0 || foodGain > 0 ? 0 : prior + 1;
 const STALL_REST = 200;
 
 export const ownerSeesTile = (
@@ -3318,6 +3321,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const stallTrip = async (fillTo?: number) => {
         stallTrips++;
         const f0 = food();
+        const stolenAtStart = stolen;
         const xpAt = xpOf();
         let knightXpInTrip = 0;
         await walk(STALL_SPOT, 2);
@@ -3347,7 +3351,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         };
         try {
             while (food() < STALL_FILL && (fillTo === undefined || heldHeal() < fillTo) && 28 - inv().length > 0 && clock() - s0 < 400 && !died && now() < TICKS) {
-                if (stopFilePresent() || stop()) return;
+                if (stopFilePresent() || stop() || targetReached()) return;
                 const hurt = guardHit(seen, hp(), picked);
                 seen = hp();
                 picked = false;
@@ -3458,8 +3462,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         } finally {
             stallTicks += clock() - s0 - (stallPickTicks - pick0);
             stallXp += stallStealXp(xpOf() - xpAt, knightXpInTrip);
-            if (food() <= f0) stallEmptyTrips++;
-            else stallEmptyTrips = 0;
+            stallEmptyTrips = knightEmptyTrips(stallEmptyTrips, stolen - stolenAtStart, food() - f0);
             console.log(`STALL trip=${stallTrips} food=${food()} heal=${heldHeal()} fillTo=${fillTo ?? '-'} stolen=${stolen} refused=${refused} t=${now()}`);
         }
     };
@@ -3579,9 +3582,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                         if (food() < reserve()) await stallTrip();
                     } else {
                         const need = foodNeed();
-                        if (need > 0) await stallTrip(heldHeal() + need);
+                        // Stealing locks out the baker for 1,520 ticks. Use the shop supply while it lasts.
+                        if (knightStallDue({ hp: hp(), heldHeal: heldHeal(), maxHp: maxHp(), need })) await stallTrip(heldHeal() + need);
                     }
                 }
+                if (targetReached() && !stallFled) break;
                 if (stallFled || !canSkipKnightReturnWalk(s, randomEventsOf(s)?.avoid().npcs, banned, spot)) {
                     await walk(stallFled ? BANK_SPOT : spot, 3);
                 }

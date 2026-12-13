@@ -3,9 +3,18 @@ import {
     buildPhoenixAssistWithdraw,
     heroCastTarget,
     heroPhoenixStage,
+    heroPickaxeDeposit,
     inIceQueenLair,
     isArdougneTeleportUnlocked,
 } from './quest-hero';
+
+test('before the furnace, Black Arm banks only the bronze pickaxe and keeps the ship fare and quest kit', () => {
+    const kit = [995, 1265, 1165, 1125, 1077, 563];
+    expect(heroPickaxeDeposit(true, 91, kit)).toEqual(new Set([995, 1165, 1125, 1077, 563]));
+    expect(heroPickaxeDeposit(false, 91, kit)).toBeUndefined();
+    expect(heroPickaxeDeposit(true, 99, kit)).toBeUndefined();
+    expect(heroPickaxeDeposit(true, 91, [995])).toBeUndefined();
+});
 
 describe('heroCastTarget', () => {
     test('skips an NPC that another nearby player targets, read from the world state, not the session', () => {

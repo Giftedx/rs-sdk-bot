@@ -813,7 +813,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(rowItemsSatisfied(['Staff of earth'], view)).toBe(true);
         expect(rowItemsSatisfied(['Fire talisman'], view)).toBe(false);
 
-        const runePickStage = planRowInfo('plan-68-rune-pickaxe')!;
+        const runePickStage = planRowInfo(planStageForRow('rune-pickaxe')!.id)!;
         if (!('steps' in runePickStage.spec)) throw Error('expected steps');
         expect(runePickStage.spec.steps.every(s => !s.quest && !s.trains)).toBe(true);
         expect(rowItemsSatisfied(runePickStage.spec.items, view)).toBe(true);
