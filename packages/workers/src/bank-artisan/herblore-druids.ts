@@ -1723,9 +1723,9 @@ async function gatherArdyDruidsTrip(
     // scene, without the trip planner (walkToTile, goTo), whose search from the door tile took 2.6 to 14.4 s live.
     const walker = await sessionWalker(s as any);
     const ardyGround = async (to: { x: number; z: number; level: number }, tol: number, label: string, stopWalk: () => boolean) => {
-        const r = await walkPath(walker, [{ x: to.x, z: to.z, tol }], { maxTicks: 150 });
+        const r = await walkPath(walker, [{ x: to.x, z: to.z, tol }], { maxTicks: 150, stop: stopWalk });
         const p = s.sdk.getState()?.player;
-        if (r.ok || (p && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= Math.max(tol, 2))) return;
+        if (stopWalk() || r.ok || (p && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= Math.max(tol, 2))) return;
         await walkToTile(s, to, label, stopWalk, tol);
     };
     const phase = (name: string, extra: Record<string, unknown> = {}) => {
