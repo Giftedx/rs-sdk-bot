@@ -20,7 +20,7 @@ import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { questEntry, resumeStart, type QuestResume } from './resume';
+import { openerFirst, questEntry, resumeStart, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -152,6 +152,8 @@ import {
     fetchManorFishFood,
     finishBlackKnight,
     handOver,
+    drainedSellersWait,
+    talkOpener,
     heckelIO,
     inputSlots,
     leaveFortress,
@@ -296,6 +298,29 @@ export function trimUnder66TeleRunes(
     }
 }
 
+// Haunted Mine's boss fight (quest-hauntedmine.ts spellFor): the casts staged for each fire spell's rune and its air
+// runes a cast. The preset's 40 blood runes (Fire Wave, max hit 20) passed the proof runs (presets-medium.ts
+// hauntedmine). Live Fire Blast (max hit 16) spent 29 death runes on a fight with a second round and banked 31 of 60
+// (plan-32 `"Death rune","amount":31`), so death runes take 40 x 20 / 16 = 50. Chaos and mind keep their floors.
+export const HAUNTED_CASTS: Readonly<Record<number, { casts: number; air: number; price: number }>> = {
+    565: { casts: 40, air: 5, price: 500 },
+    560: { casts: 50, air: 4, price: 225 },
+    562: { casts: 75, air: 3, price: 0 },
+    558: { casts: 100, air: 2, price: 0 },
+};
+/** The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count. */
+export function hauntedMineCastRunes(presetBlood: number, magic: number, owned: (id: number) => number, coins: number): { rune: number; count: number; air: number } {
+    const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price;
+    const rune = magic >= 75 && can(565) ? 565 : magic >= 59 && can(560) ? 560 : magic >= 35 ? 562 : 558;
+    const spec = HAUNTED_CASTS[rune]!;
+    const count = rune === 565 ? Math.max(spec.casts, presetBlood) : spec.casts;
+    return { rune, count, air: count * spec.air };
+}
+
+// The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
+// stock that has run down. The Magic Guild sold 40 chaos for 758 coins live (plan-45 `"coinsBefore":5368,"coins":4610`).
+export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
+
 /**
  * Resolves Horror from the Deep's cast rune (Blood 565 / Death 560 / Chaos 562 / Mind 558) once the bank is open,
  * avoiding depleted live Death/Blood rune shelves and preserving Death runes needed by Family Crest (24) and
@@ -330,7 +355,7 @@ export function resolveHorrorCastRunes(
     out.delete(castKey);
     const chaosNeed = Math.max(50, baseCount);
     const mindNeed = Math.max(80, baseCount);
-    const canAffordChaos = opts.coins === undefined || opts.coins >= 8000;
+    const canAffordChaos = opts.coins === undefined || opts.coins >= horrorChaosCoins(chaosNeed);
 
     if (magicLevel >= 75 && have(565) >= baseCount) {
         out.set(565, baseCount);
@@ -745,6 +770,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     // Quest items of a resumed stage that the script needs (packages/workers/src/quest/resume.ts QuestResume.held).
     let held: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
+    let entryJournal: QuestJournalState | undefined;
     try {
         const st = () => s.sdk.getState();
         if (!(await waitUntil(s, () => !!st()?.player, { timeoutTicks: 20 }))) return fail('entry state unavailable');
@@ -766,6 +792,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // %qp (varp 101) reaches the client; varServ holds only server-sent values (packages/core/src/guild-facts.ts).
             const qp = (s.client as { varServ?: Record<number, unknown> } | undefined)?.varServ?.[101];
             const questPoints = Number.isSafeInteger(qp) ? Number(qp) : undefined;
+            entryJournal = journal() as QuestJournalState;
             const entry = questEntry(quest, questName, journal(), questPoints);
             console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, journal: journal(), questPoints: questPoints ?? 'unknown', entry: entry.kind })}`);
             if (entry.kind === 'refuse') return fail(entry.reason);
@@ -1254,28 +1281,28 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
-                const magic = baseLevel('Magic');
-                const coins = countItems(pack(), COINS) + countItems(rows(), COINS);
-                const rune = magic >= 75 && (countItems(ownedAll, 565) >= 60 || coins >= 30000) ? 565
-                    : magic >= 59 && (countItems(ownedAll, 560) >= 60 || coins >= 13500) ? 560
-                    : magic >= 35 ? 562 : 558;
-                const castNeed = rune === 558 ? 100 : rune === 562 ? 75 : Math.max(60, n);
-                if (rune !== 565) {
-                    base.delete(565);
-                    base.set(rune, (base.get(rune) ?? 0) + castNeed);
-                } else if (castNeed > n) {
-                    base.set(565, castNeed);
-                }
-                base.set(556, Math.max(base.get(556) ?? 0, 240));
+                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS));
+                base.delete(565);
+                base.set(cast.rune, (base.get(cast.rune) ?? 0) + cast.count);
+                base.set(556, Math.max(base.get(556) ?? 0, cast.air));
             }
             if (quest === 'horror') {
                 const qFlags = questFlags(s.client);
                 const crestDone = qFlags?.find((f) => f.name === QUEST_NAMES.crest)?.state === 'complete';
                 const watchtowerDone = qFlags?.find((f) => f.name === QUEST_NAMES.itwatchtower)?.state === 'complete';
                 const liveServer = !!s.lifecycle?.server && !isLocalServer(s.lifecycle.server);
+                // A cast rune whose every seller the shop memory marks drained (sweep-travel.ts drainedSellersWait) counts
+                // as an empty shelf: live, the death shelves of Betty, the Magic Guild and Aubury read 0 while the Magic
+                // Guild sold chaos (plan-45 `bought 0 of 9 Death rune from 3 sellers`, then 40 chaos at the guild).
+                const drainedCast = [565, 560].filter((id) => {
+                    const it = catalogItem(id);
+                    const sellers = it ? sellersByDistance(it.debugname, here()) : [];
+                    return sellers.length > 0 && drainedSellersWait(sellers, id) > 0;
+                });
+                if (drainedCast.length) console.log(`QUEST_SWEEP_CAST_DRAINED ${JSON.stringify({ quest, runes: drainedCast })}`);
                 base = resolveHorrorCastRunes(base, ownedAll, baseLevel('Magic'), {
                     liveServer,
-                    emptyShops: empty,
+                    emptyShops: new Set([...empty, ...drainedCast]),
                     reserveDeaths: (crestDone ? 0 : 24) + (watchtowerDone ? 0 : 1),
                     coins: countItems(pack(), COINS) + countItems(rows(), COINS),
                 });
@@ -1692,10 +1719,22 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             await s.bot.closeBank();
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
-            const buyOrder = buysAtStart(shop.buys, preset.position as Tile, toolIds, gather.gathers.length);
+            // A quest whose first talk is on the prep route takes it now, and the prep ends where the script goes next.
+            const opener = openerFirst(quest, entryJournal ?? 'unknown', { buys: shop.buys.length, gathers: gather.gathers.length });
+            let prepEnd = preset.position as Tile;
+            if (opener && questName) {
+                const at = here();
+                const why = await talkOpener(s, world, opener.opener!, questName, need);
+                console.log(`QUEST_SWEEP_OPENER ${JSON.stringify({ quest, from: at, at: here(), stage: opener.opener!.stage, ok: !why, why })}`);
+                if (why) return fail(why);
+                resumed = { resume: opener, stage: opener.opener!.stage };
+                (s as { questFrom?: number }).questFrom = opener.opener!.stage;
+                prepEnd = opener.start!(opener.opener!.stage, () => 0) as Tile;
+            }
+            const buyOrder = buysAtStart(shop.buys, prepEnd, toolIds, gather.gathers.length);
             if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
             if (buyOrder.early.length) {
-                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, preset.position as Tile);
+                const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);
                 if (why) return fail(why);
             }
             if (heckelDust) {
@@ -1708,7 +1747,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             let lateBuys = buyOrder.late;
             if (gather.gathers.length) {
-                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: preset.position as Tile });
+                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: prepEnd });
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
@@ -1718,15 +1757,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
-                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, preset.position as Tile) : null;
+                        const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, prepEnd) : null;
                         if (!unbought) lateBuys = lessBought(lateBuys, reshop.buys);
-                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: preset.position as Tile }) : null);
+                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: prepEnd }) : null);
                     }
                 }
                 if (why) return fail(why);
             }
             if (lateBuys.length) {
-                const why = await buyFromShops(s, world, lateBuys,quest === 'scorpion', undefined, need, preset.position as Tile);
+                const why = await buyFromShops(s, world, lateBuys,quest === 'scorpion', undefined, need, prepEnd);
                 if (why) return fail(why);
             }
             if (training) {
@@ -1740,7 +1779,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
                 const taken = carryGathers(carry, owned, here(), 28 - pack().length);
                 const why = taken.gathers.length
-                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: preset.position as Tile }).catch((e) => String(e))
+                    ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: prepEnd }).catch((e) => String(e))
                     : null;
                 console.log(`QUEST_SWEEP_CARRY ${JSON.stringify({ gathers: taken.gathers, skipped: taken.skipped, held: carry.map((c) => ({ id: c.id, count: owned(c.id) })), why })}`);
             }

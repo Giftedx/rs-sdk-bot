@@ -919,6 +919,27 @@ export function hopsTo(from: Tile, to: Tile, hubs: readonly Tile[] = [...BANKS, 
     return out;
 }
 
+/** The Chebyshev length of the walk through `hops` to `to`: a lower bound on the tiles of that ground walk. */
+export function hopRouteLength(from: Tile, to: Tile, hops: readonly Tile[]): number {
+    let at = from, n = 0;
+    for (const h of hops) {
+        n += cheb(at, h);
+        at = h;
+    }
+    return n + cheb(at, to);
+}
+
+/**
+ * Whether a long surface walk follows its route plan (`planCost` tiles) in place of the ground walk. A plan with a
+ * travel edge, or 20 tiles shorter than the straight line, wins. Past MAX_HOP the ground walk goes through bank hubs
+ * (hopsTo), and a plan shorter than that hub route wins too: The Knight's Sword went Varrock palace -> Edgeville bank
+ * -> Falador castle, 276 tiles against 243 straight (plan-11 QUEST_SWEEP_HOP), and Druidic Ritual 307 against 271.
+ */
+export function plannedWalkFirst(planCost: number, travel: boolean, from: Tile, to: Tile, hops: readonly Tile[]): boolean {
+    if (travel || planCost + 20 < cheb(from, to)) return true;
+    return hops.length > 0 && planCost < hopRouteLength(from, to, hops);
+}
+
 export const UNDERGROUND = 6400;
 export const surfaceOf = (t: Tile): Tile => (t.z >= UNDERGROUND ? { ...t, z: t.z - UNDERGROUND } : t);
 

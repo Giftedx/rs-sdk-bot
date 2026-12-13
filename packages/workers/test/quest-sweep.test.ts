@@ -3292,12 +3292,12 @@ test('resolveHorrorCastRunes avoids depleted live Death/Blood shelves and preser
     );
     expect(Object.fromEntries(liveMind)).toEqual({ 556: 200, 558: 80, 554: 120, 555: 100, 557: 100 });
 
-    // Live server, Magic 72, low coins (< 8000) and < 50 Chaos -> falls back to 558:80 instead of overspending on Chaos.
+    // Live server, Magic 72, coins under the 50-chaos budget (horrorChaosCoins: 2,350) and < 50 Chaos -> 558:80.
     const lowCoinsMind = resolveHorrorCastRunes(
         new Map([[560, 40], [556, 200]]),
         [{ id: 560, count: 31 }, { id: 562, count: 10 }, { id: 558, count: 157 }],
         72,
-        { liveServer: true, reserveDeaths: 25, coins: 5695 },
+        { liveServer: true, reserveDeaths: 25, coins: 2000 },
     );
     expect(Object.fromEntries(lowCoinsMind)).toEqual({ 556: 200, 558: 80, 554: 120, 555: 100, 557: 100 });
 

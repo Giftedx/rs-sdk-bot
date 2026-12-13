@@ -38,6 +38,8 @@ import {
     generalStores,
     HECKEL_DUST,
     hopsTo,
+    hopRouteLength,
+    plannedWalkFirst,
     inElenaHouse,
     inMagicGuild,
     inWestArdougne,
@@ -1382,8 +1384,9 @@ async function walkFarLegs(
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
         const { plan, noRoute } = await sweepPlanOutcome(world, curPos, to, acct);
         const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
-        const significantShortcut = !!plan && (!!fastEdge || plan.cost + 20 < straight);
-        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(noRoute ? { noRoute } : {}) })}`);
+        const hops = to.z < UNDERGROUND ? hopsTo(curPos, to) : [];
+        const significantShortcut = !!plan && plannedWalkFirst(plan.cost, !!fastEdge, curPos, to, hops);
+        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, to, hops) } : {}), ...(noRoute ? { noRoute } : {}) })}`);
         if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
         // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
         // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
@@ -2423,6 +2426,51 @@ export async function trainFishing(s: Session, world: World, level: number): Pro
     }
     console.log(`QUEST_SWEEP_TRAIN ${JSON.stringify({ skill: 'Fishing', from, to: lvl(), target: level, casts, caught: caught(), ticks: s.tick() - t0 })}`);
     return lvl() >= level ? null : `Fishing ${lvl()} of ${level} after ${s.tick() - t0} ticks`;
+}
+
+/**
+ * The quest's first talk before the sweep's buys and gathers (resume.ts QuestOpener): walk to the NPC, take the
+ * choices in order and continue the other pages until the journal of `questName` reads started. Null on success, else
+ * the failure text.
+ */
+export async function talkOpener(
+    s: Session,
+    world: World,
+    opener: { readonly npc: RegExp; readonly tile: Tile; readonly choices: readonly RegExp[] },
+    questName: string,
+    reserve?: ReadonlyMap<number, number>,
+): Promise<string | null> {
+    const st = () => s.sdk.getState() as any;
+    const started = () => {
+        const state = questFlags(s.client)?.find((f) => f.name === questName)?.state;
+        return state === 'started' || state === 'complete';
+    };
+    const walked = await walkFar(s, world, opener.tile, 100, { reserve });
+    if (!walked.ok) return `opener walk failed: ${walked.reason ?? ''} ${walked.detail ?? ''}`.trim();
+    const npc = (st()?.nearbyNpcs ?? []).filter((n: any) => opener.npc.test(n.name ?? '')).sort((a: any, b: any) => a.distance - b.distance)[0];
+    if (!npc) return `opener ${opener.npc.source} not in sight at ${opener.tile.x},${opener.tile.z}`;
+    const t: any = await s.bot.talkTo(npc);
+    if (!t?.success) return `opener ${npc.name} did not talk: ${t?.message ?? ''}`;
+    for (let i = 0, next = 0; i < 60 && !started(); i++) {
+        const dlg: any = s.sdk.getDialog();
+        if (dlg?.isOpen && !dlg.isWaiting) {
+            const opts: any[] = dlg.options ?? [];
+            const idx = [next, ...Array.from({ length: next }, (_, k) => next - 1 - k)].find((k) => k < opener.choices.length && opts.some((o) => opener.choices[k]!.test(o.text)));
+            if (idx !== undefined) {
+                await s.sdk.clickDialogByText(opener.choices[idx]!);
+                next = idx + 1;
+            } else {
+                await s.sdk.sendClickDialog(0);
+            }
+        }
+        await waitTicks(s, 1);
+    }
+    // The last page can stay open after the varp is set: it closes before the prep walks on.
+    for (let i = 0; i < 10 && s.sdk.getDialog()?.isOpen; i++) {
+        await s.sdk.sendClickDialog(0);
+        await waitTicks(s, 1);
+    }
+    return started() ? null : `opener ${npc.name}: journal not started after the talk`;
 }
 
 let handoff: Promise<void> = Promise.resolve();
