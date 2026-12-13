@@ -1814,7 +1814,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (wornKit.wear.some((i) => !s.sdk.getEquipment().some((e) => e.id === i.id && e.count > 0))) {
             return fail('worn kit missing before handover');
         }
-        console.log(`MILESTONE quest-sweep ${quest} staged at ${JSON.stringify(here())} ticks=${s.tick() - sweepStart}`);
+        console.log(`MILESTONE quest-sweep ${quest} staged at ${JSON.stringify({ ...here(), ticks: s.tick() - sweepStart })}`);
         observeQuestFlags(s);
         sustain.stop();
         handed = true;

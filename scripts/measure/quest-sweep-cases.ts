@@ -461,7 +461,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:dig-sweep-kharid-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
-      pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at .* ticks=\d+/m.test(s),
+      pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/m.test(s),
     }) as BenchCase),
     // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
     // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
@@ -472,7 +472,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         scriptArgs: [...(step ? [step] : []), 'scripts/aio-quester.ts sweep dig'],
         presetConfig: { ...PRESETS.quest_dig!, position: { x: 3306, z: 3112, level: 0 }, inventory: [],
           bank: [...(PRESETS.quest_dig!.inventory ?? []), { id: 995, count: 25000 }] },
-        pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at .* ticks=\d+/.test(s)
+        pass: (s: string) => new RegExp(`ok=${step ? 2 : 1} failed=0`).test(s) && /MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/.test(s)
           && (!step || /boughtTotal=1 bankedTotal=1 /.test(s)),
       }) as BenchCase),
     // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
