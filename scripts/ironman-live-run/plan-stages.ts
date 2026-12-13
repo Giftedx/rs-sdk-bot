@@ -11,7 +11,8 @@
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanActivities, loadIronmanSeeds, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -74,7 +75,17 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'smith-superheat-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+/**
+ * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
+ * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
+ */
+export const FIREBOLT_COW_XP = 767.8;
+export const FIREBOLT_SHOP_CASTS = Math.ceil((xpForLevel(99) - xpForLevel(66)) / FIREBOLT_COW_XP);
+/** Coins for `units` bought from a full Magic Guild shelf (shop.rs2 calc_shop_value, delta 10), rounded up to 1,000. */
+export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(shelfCostSpan(unitCost, 0, units) / 1000) * 1000;
+export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120`;
+const FIRE_STAVES = [1387, 1393, 1401];
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
 /**
@@ -550,6 +561,24 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } },
         ],
         evidence: 'magic_guild_elemental body and water runes, then magic:own-curse to Magic 99 (no runecrafting with the runes held)',
+    },
+    // Fire Bolt on the Ardougne cows with a staff of fire on Magic Guild runes: 114.9 XP a tick against 41 for own-rune
+    // Curse (ironman-candidates.json magic-firebolt-shop-99). The Magic Guild store (magic_guild.inv) holds 1,000 chaos and
+    // 3,000 air at base stock (live shelf reads .practice/live/shop-seen/magic-guild-store.jsonl), against 1,170 chaos and
+    // 3,510 air for the casts. Stock targets count the pack and bank, so a rerun buys only the rest; an empty shelf ends the
+    // buy with wait_offline=1000 (core/src/wait-offline.ts: chaos restocks 1 each 100 world ticks, air 1 each 18), and the
+    // runner waits logged out and reruns it. MAX_SPEND is the full-shelf price span (magicGuildSpend). The cast step
+    // (combat/magic.ts runNpcMagicBanked) banks at the nearest bank, wields the staff, takes the runes, walks into the
+    // cow field and casts to Magic 99 or to the last rune; own-curse trains any rest.
+    'magic-firebolt-shop-99': {
+        steps: [
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
+            { text: `scripts/aio-market.ts ITEMS=^Chaos.rune$ STOCK_TARGET=${FIREBOLT_SHOP_CASTS} STOP_AT_TARGET=1 MAX_ITEMS=${FIREBOLT_SHOP_CASTS} MAX_SPEND=${magicGuildSpend(15, FIREBOLT_SHOP_CASTS)} FLOAT=${magicGuildSpend(15, FIREBOLT_SHOP_CASTS)} COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild_elemental 3000` },
+            { text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${FIREBOLT_SHOP_CASTS * 3} STOP_AT_TARGET=1 MAX_ITEMS=${FIREBOLT_SHOP_CASTS * 3} MAX_SPEND=${magicGuildSpend(4, FIREBOLT_SHOP_CASTS * 3)} FLOAT=${magicGuildSpend(4, FIREBOLT_SHOP_CASTS * 3)} COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000` },
+            { text: FIREBOLT_CAST_STEP, trains: { skill: 'Magic', level: 99 } },
+            { text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } },
+        ],
+        evidence: 'magic_guild staff of fire, chaos and air runes, then magic npc fire_bolt banked into the Ardougne cow field (extra:magic-firebolt-shop-99-cast), then magic:own-curse for any rest',
     },
     'herb-druids': {
         steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille,edgeville,taverley,ardougne WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],

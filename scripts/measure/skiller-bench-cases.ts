@@ -1717,6 +1717,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => /ok=3 failed=0/.test(s) && /level=99 /.test(s) && !/OWN_CURSE_PLAN .*"mineNeeded":[1-9]/.test(s),
     },
+    // The cast step of the candidate row magic-firebolt-shop-99 (plan-stages.ts FIREBOLT_CAST_STEP; plan-stages.test.ts
+    // holds the step equal) from the Yanille bank, where the row's Magic Guild buys end: staff of fire and runes banked,
+    // so the step banks, wields the staff, walks into the Ardougne cow field and casts. Magic 98 keeps the case short:
+    // 66,883 XP is about 88 casts at 767.8 XP; 120 chaos and 360 air pay for 120.
+    {
+      key: 'extra:magic-firebolt-shop-99-cast',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120'],
+      timeoutMs: 900_000,
+      presetConfig: {
+        position: { x: 2612, z: 3093, level: 0 },
+        skills: { Magic: 98, Hitpoints: 60, Attack: 40, Defence: 40, Ranged: 50 },
+        bank: [{ id: 1387, count: 1 }, { id: 562, count: 120 }, { id: 556, count: 360 }, { id: 995, count: 100 }],
+      },
+      output: /mode=magic-npc-banked .* ticks=(\d+)/,
+      pass: s => /ok=1 failed=0/.test(s) && /mode=magic-npc-banked level=99 /.test(s),
+    },
     // The IronHaggis stage 66 round 1 state: runes made, iron splash armour owned, one blue hide and a needle but no
     // thread, at Draynor bank. The splash armour prep runs before the walk to the Ardougne fence.
     skiller('magic', 'own-curse', 'fresh_lumbridge', ['99', '6000'], {
