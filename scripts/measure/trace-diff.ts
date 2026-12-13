@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 export function normalizeNames(lines: string[]): string[] {
   const names = new Map<string, string>();
-  return lines.map(line => line.replace(/\b(aiob[a-z0-9]+)\b/gi, m => {
+  return lines.map(line => line.replace(/\b(aiob[a-z0-9]+(?:_[a-z0-9]+)?)\b/gi, m => {
     const k = m.toLowerCase();
     if (!names.has(k)) names.set(k, `P${names.size}`);
     return names.get(k)!;

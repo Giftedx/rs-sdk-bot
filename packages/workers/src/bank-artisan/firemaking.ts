@@ -1,5 +1,6 @@
 // Unified firemaking workers: line firemaking order, multi-helper line drops, and Varrock GE regular-fire loop.
 // Supports banked normal logs ladder method.
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
@@ -1379,7 +1380,7 @@ export async function runFiremakingCli(
     if (method === 'order') {
         let s: Session | undefined;
         try {
-            if (!account || !/^[a-z0-9]{1,12}$/i.test(account)) throw Error('usage: firemaking:order <account>');
+            if (!account || !isFleetAccountName(account)) throw Error('usage: firemaking:order <account>');
             const o = firemakingOptions(env);
             let stopped = false;
             s = await openBot(account, { onStop: async () => { stopped = true; } });
@@ -1393,7 +1394,7 @@ export async function runFiremakingCli(
         }
     }
     if (method === 'ge') {
-        if (!account || !/^[a-z0-9]{1,12}$/i.test(account)) throw Error('usage: firemaking:ge <actor> (LOG/MAX_LOGS/CAP)');
+        if (!account || !isFleetAccountName(account)) throw Error('usage: firemaking:ge <actor> (LOG/MAX_LOGS/CAP)');
         const o = geFiremakingOptions(env);
         let stop = false;
         const s = await openBot(account);

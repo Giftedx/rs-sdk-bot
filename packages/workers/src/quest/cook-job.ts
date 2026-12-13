@@ -1,5 +1,5 @@
 // Cook's Assistant & Witch's Potion end-to-end job orchestration using gatherQuestItems + completeCook / completeHetty.
-import { isFleetAccountName } from '../../../core/src/account-name';
+import { isFleetAccountName, matchesLogin } from '../../../core/src/account-name';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { accountOf, openBot, settle } from '../../../core/src/bot';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -400,7 +400,7 @@ export async function runQuestCookJob(
         const p = s.sdk.getState()!.player!;
         life = p.lifeId;
         respawns = p.respawnCount;
-        if (p.name.toLowerCase() !== name.toLowerCase()) throw Error('Cook account identity mismatch');
+        if (!matchesLogin(p.name, name)) throw Error('Cook account identity mismatch');
         if (p.hp < 10 || p.isDead) throw Error('Cook entry needs at least 10 HP');
         if (flag(s) === 'complete') throw Error('quest already complete');
         const entry = observeCookJobSnapshot(s, false);
@@ -882,7 +882,7 @@ export async function runQuestHettyJob(
         const start = s.sdk.getState()!.player!;
         life = start.lifeId;
         respawns = start.respawnCount;
-        if (start.name.toLowerCase() !== name.toLowerCase()) throw Error('Hetty identity mismatch');
+        if (!matchesLogin(start.name, name)) throw Error('Hetty identity mismatch');
         await leaveRuneStarter(s, stopped);
         guard();
         await observe(() => {
@@ -896,7 +896,7 @@ export async function runQuestHettyJob(
         const entry = observeCookJobSnapshot(s, false, 'hetty');
         life = entry.lifeId;
         respawns = entry.respawns;
-        if (entry.account.toLowerCase() !== name.toLowerCase()) throw Error('Hetty identity mismatch');
+        if (!matchesLogin(entry.account, name)) throw Error('Hetty identity mismatch');
         if (entry.hp < 10) throw Error('Hetty entry needs at least 10 HP');
         if (entry.quest === 'complete') throw Error('quest already complete');
         if (routeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Hetty route checkpoint needs a practice session');

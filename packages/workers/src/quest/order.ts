@@ -5,6 +5,7 @@
 // The atomic <save>.quest-order.json retains the original baseline and child result. Only that pending order
 // can resume banking for a complete quest. Settled orders refuse. Unknown completion/logout requires reconciliation.
 // Stages: preflight -> generated quest child (it owns its session and logout) -> bank session -> saved-state check.
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { openBot, serverFromEnv, settle } from '../../../core/src/bot';
@@ -352,7 +353,7 @@ export async function runQuestOrder(
     const spec = questSpec(key);
     const stages: Record<string, unknown> = {};
     const report = (ok: boolean, extra: Record<string, unknown>) => ({ ok, quest: spec.key, account: name, ...extra, stages });
-    if (!/^[A-Za-z0-9]{1,12}$/.test(name)) throw Error('quest order: invalid account');
+    if (!isFleetAccountName(name)) throw Error('quest order: invalid account');
     if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1000) throw Error('quest order: invalid timeout');
     if (!options.save) return report(false, { refused: 'save required', login: false });
     if (!existsSync(options.save)) return report(false, { refused: 'save not found', login: false });

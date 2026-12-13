@@ -6,6 +6,7 @@
 // Usage: bun packages/practice/src/save-library.ts list
 //        bun packages/practice/src/save-library.ts snapshot <account> <name> --segment <text> [--port 8899]
 //        bun packages/practice/src/save-library.ts load <name> <account> [--port 8899]
+import { isFleetAccountName } from '../../core/src/account-name';
 import {Database} from 'bun:sqlite';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -120,7 +121,7 @@ export async function endpointTick(port = DEFAULT_SAVE_PORT): Promise<number> {
 }
 
 export function playerSavePath(account: string, root = rsSdkRoot()): string {
-    if (!/^[a-z0-9]{1,12}$/i.test(account)) throw new Error(`invalid practice account ${account}`);
+    if (!isFleetAccountName(account)) throw new Error(`invalid practice account ${account}`);
     return join(root, 'server/engine/data/players/main', `${account.toLowerCase()}.sav`);
 }
 

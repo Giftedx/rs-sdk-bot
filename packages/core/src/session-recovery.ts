@@ -1,3 +1,4 @@
+import { matchesLogin } from './account-name';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -233,7 +234,7 @@ export async function recoverSession(request:RecoveryRequest,deps:RecoveryDeps){
   session=await deps.connect();phase='ready';
   if(!await deps.ready(session))throw Error('not ready');
   phase='snapshot';before=recoverySnapshot(session.sdk.getState());phase='identity';
-  if(before.player.name.toLowerCase()!==request.account.toLowerCase()||session.name.toLowerCase()!==request.account.toLowerCase())throw Error('identity mismatch');
+  if(!matchesLogin(before.player.name,request.account)||session.name.toLowerCase()!==request.account.toLowerCase())throw Error('identity mismatch');
   if(!session.lifecycle||session.lifecycle.account.toLowerCase()!==request.account.toLowerCase()||session.lifecycle.server!==request.server)throw Error('producer identity mismatch');
   if(!session.lifecycle.record('ready','authenticated recovery observation'))throw Error('ready receipt not persisted');
   log('RECOVERY_SESSION '+JSON.stringify({account:request.account,server:request.server,attemptId:session.lifecycle.attemptId,runId:request.runId,pid:process.pid,source:request.source}));

@@ -101,6 +101,15 @@ function fixture(){
   closeModal:async()=>{state.modalOpen=false;return true;},logout:async()=>{loggedOut++;lifecycle.record('ended','logged-out');lifecycle.record('logout','logged-out');return'logged-out';},close:async()=>{closed++;lifecycle.record('closed');}};
  return{root,request,deps,session,lines,state,counts:()=>({connected,loggedOut,closed})};
 }
+test('recovery accepts the displayed space but keeps a different login distinct',async()=>{
+ for(const display of ['Recover Me','Recoverme']){
+  const f=fixture();
+  f.session.name=f.request.account='Recover_Me';
+  f.state.player.name=display;
+  const result=await recoverSession(f.request,f.deps);
+  expect(result.state==='confirmed').toBe(display==='Recover Me');
+ }
+});
 test('recovery confirms one exact producer attempt and makes no gameplay or failure-clear claim',async()=>{
  const f=fixture(),r=await recoverSession(f.request,f.deps);
  expect(r.state).toBe('confirmed');expect(r.attemptId).toBe(f.session.lifecycle.attemptId);expect(r.lifecycleSha256).toHaveLength(64);

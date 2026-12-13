@@ -167,6 +167,12 @@ test('in-process mode passes extra script arguments after the bot name', async (
     expect(seen).toEqual(['oaks', '600']);
 });
 
+test('route fixtures keep the separator and leave a place for the co-op suffix', () => {
+    const bot = runBotName('aiobf', 1, '_');
+    expect(bot).toMatch(/^aiobf_[a-z0-9]{4}1$/);
+    expect(bot + 'p').toHaveLength(12);
+});
+
 test('runBotName gives a new name on each call, whatever the clock', () => {
     const names = new Set(Array.from({ length: 200 }, () => runBotName('aiobf', 1)));
     expect(names.size).toBeGreaterThan(195);

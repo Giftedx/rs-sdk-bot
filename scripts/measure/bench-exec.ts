@@ -495,6 +495,8 @@ export async function runBenchCase(
   const r = await proveInProcess(
     {
       bot, script: c.script, runs: opts.runs, preset: presetName, scriptArgs: c.scriptArgs, pass: c.pass, timeoutMs: c.timeoutMs ?? opts.timeout,
+      // Exercise the login/display boundary on every stage and its co-op partners.
+      nameSeparator: c.key.startsWith('extra:route:ironman-plan-stages:') ? '_' : 'x',
       ...(c.companions ? { companions: c.companions.map(k => ({ suffix: k.suffix, preset: k.preset })) } : {}),
     },
     {

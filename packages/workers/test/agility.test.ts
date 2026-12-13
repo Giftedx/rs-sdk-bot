@@ -968,7 +968,7 @@ test('agilityEstimate, toAgilityWorkerOutcome, agilityWorker.run, and runAgility
     const fCli = fixture({ level: 1 });
     try {
         const cliCode = await runAgilityCli(
-            ['AgiCli', 'gnome', '2', '--save=agicli.sav'],
+            ['Agi_Cli', 'gnome', '2', '--save=agi_cli.sav'],
             {},
             {
                 readSave: () => ({ vars: { 77: 2 }, skills: [] }),
@@ -980,6 +980,7 @@ test('agilityEstimate, toAgilityWorkerOutcome, agilityWorker.run, and runAgility
         expect(logs[0]).toContain('true:agility-order gnome level=2');
     } finally { fCli.stop(); }
     await expect(runAgilityCli(['AgiCli', 'gnome', '10', '--save=other.sav'], {}, { readSave: () => ({ vars: {}, skills: [] }) })).rejects.toThrow('save must belong to account');
+    await expect(runAgilityCli(['Agi_Cli', 'gnome', '10', '--save=agicli.sav'], {}, {})).rejects.toThrow('save must belong to account');
 
     // CAP/MAX_LAPS fallbacks and shared lowercase/global reserve/escrow checks
     const capOpts = agilityOptions('gnome', '50', { CAP: '4200', MAX_LAPS: '12' });

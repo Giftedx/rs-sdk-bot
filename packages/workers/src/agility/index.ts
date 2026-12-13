@@ -1,4 +1,5 @@
 // Unified WorkerModule<AgilityConfig> entrypoint, CLI wrapper, and preserved compatibility exports.
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { basename } from 'node:path';
 import { finish as defaultFinish, openBot as defaultOpenBot } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
@@ -59,7 +60,7 @@ export async function runAgilityCli(
     const [name, rawCourse, rawTarget] = positionals;
     const courseArg = rawCourse ?? env.AGI_COURSE ?? env.COURSE;
     const targetArg = rawTarget ?? env.TARGET_LEVEL ?? env.TARGET;
-    if (!name || !courseArg || !targetArg || !/^[a-z0-9]{1,12}$/i.test(name)) {
+    if (!name || !courseArg || !targetArg || !isFleetAccountName(name)) {
         throw Error('usage: agility-order.ts <account> <course> <target> [--save=<own-save>]');
     }
     const o = agilityOptions(courseArg, targetArg, env);

@@ -1,3 +1,4 @@
+import { isFleetAccountName } from '../../../core/src/account-name';
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
@@ -3119,7 +3120,7 @@ export async function runRangedStarterCli(
     account: string,
     leaveStarter?: (s: CombatSession, stop: () => boolean) => Promise<void>,
 ) {
-    if (!account || !/^[a-z0-9]{1,12}$/i.test(account)) throw Error('starter requires one account name');
+    if (!account || !isFleetAccountName(account)) throw Error('starter requires one account name');
     const root = resolve(import.meta.dir, '../../../..');
     const envPath = resolveBotEnvPath(account, root);
     const server = existsSync(envPath) ? serverFromEnv(readFileSync(envPath, 'utf8')) : 'localhost:8888';
