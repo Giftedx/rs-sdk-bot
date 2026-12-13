@@ -585,3 +585,58 @@ test('the bench case runs the garlic step from Draynor Manor', async () => {
     const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:garlic-from-draynor-manor')!;
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(GARLIC_STEP.text);
 });
+
+test('the thieve-knights row banks the 2 Digsite ropes from Aemad; the step skips at 2 ropes owned', async () => {
+    const { DIG_ROPE_STEP, DIG_ROPES, ROPE } = await import('./plan-stages');
+    const order = rows();
+    expect(order.indexOf('thieve-knights')).toBeLessThan(order.indexOf('dig-site'));
+    const steps = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps;
+    expect(steps.at(-1)).toBe(DIG_ROPE_STEP);
+    expect(DIG_ROPE_STEP.quest).toBeUndefined();
+    expect(DIG_ROPE_STEP.text).toContain(`STOCK_TARGET=${DIG_ROPES}`);
+    expect(DIG_ROPE_STEP.text).toContain('shop-buy data:adventurershop');
+    const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
+    expect(derivedProfile('adventurershop')!.items.some(i => i.re.test('Rope'))).toBe(true);
+    const ropes = (n: number) => parseStatusView({ name: 'Iron', bank: n ? [{ id: ROPE, name: 'Rope', count: n }] : [] }, 'Iron');
+    expect(stepDecision(DIG_ROPE_STEP, ropes(0)).run).toBe(true);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(1)).run).toBe(true);
+    expect(stepDecision(DIG_ROPE_STEP, ropes(2))).toEqual({ run: false, why: `items ${ROPE} owned 2 >= 2` });
+    expect(stepDecision(DIG_ROPE_STEP, parseStatusView({ name: 'Iron', inventory: [{ id: ROPE, name: 'Rope', count: 1 }], bank: [{ id: ROPE, name: 'Rope', count: 1 }] }, 'Iron')).run).toBe(false);
+    expect(stepDecision(DIG_ROPE_STEP, view()).run).toBe(true);
+    // A step with no count keeps the any-owned skip.
+    expect(stepDecision(GARLIC_STEP, parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron')).run).toBe(false);
+});
+
+test('the bench case buys the thieve-knights row rope step', () => {
+    const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:dig-ropes-from-knights')!;
+    const step = (PLAN_ROWS['thieve-knights'] as { steps: RowStep[] }).steps.at(-1)!;
+    expect(c.scriptArgs).toEqual([step.text]);
+});
+
+test('the tourist-trap row buys the mithril scimitar unless a weapon fireMeleeWeapon ranks as high is owned', async () => {
+    const { FIRE_MELEE_WEAPON_IDS, FIRE_MELEE_WEAPON_STEP, MITHRIL_SCIMITAR } = await import('./plan-stages');
+    const { fireMeleeWeapon } = await import('../../packages/workers/src/quest/sweep-plan');
+    const { loadGear } = await import('../../packages/knowledge/src/gear-query');
+    const order = rows();
+    for (const q of ['grand-tree', 'monkey-madness']) expect(order.indexOf('tourist-trap')).toBeLessThan(order.indexOf(q));
+    const steps = (PLAN_ROWS['tourist-trap'] as { steps: RowStep[] }).steps;
+    expect(steps[0]!.quest).toBe('The Tourist Trap');
+    expect(steps[1]).toBe(FIRE_MELEE_WEAPON_STEP);
+    expect(FIRE_MELEE_WEAPON_STEP.quest).toBeUndefined();
+    expect(FIRE_MELEE_WEAPON_STEP.text).toContain('shop-buy zeke');
+    const level = () => 99;
+    const atLeast = loadGear().map(g => g.id).filter(id => id === MITHRIL_SCIMITAR || fireMeleeWeapon([{ id: MITHRIL_SCIMITAR, count: 1 }, { id, count: 1 }], level) === id);
+    expect([...FIRE_MELEE_WEAPON_IDS].sort((a, b) => a - b)).toEqual([...new Set(atLeast)].sort((a, b) => a - b));
+    expect(fireMeleeWeapon([{ id: 1277, count: 1 }, { id: MITHRIL_SCIMITAR, count: 1 }], level)).toBe(MITHRIL_SCIMITAR);
+    const owns = (id: number) => parseStatusView({ name: 'Iron', bank: [{ id, name: 'Weapon', count: 1 }] }, 'Iron');
+    expect(stepDecision(FIRE_MELEE_WEAPON_STEP, owns(1277)).run).toBe(true);
+    expect(stepDecision(FIRE_MELEE_WEAPON_STEP, owns(MITHRIL_SCIMITAR)).run).toBe(false);
+    expect(stepDecision(FIRE_MELEE_WEAPON_STEP, owns(1333)).run).toBe(false);
+});
+
+test('the bench case runs the tourist-trap weapon step before the Digsite sweep', async () => {
+    const { FIRE_MELEE_WEAPON_STEP } = await import('./plan-stages');
+    const { buildQuestSweepCases } = await import('../measure/quest-sweep-cases');
+    const c = buildQuestSweepCases().find((x) => x.key === 'extra:dig-from-trap-end-zeke')!;
+    expect(c.scriptArgs![0]).toBe(FIRE_MELEE_WEAPON_STEP.text);
+});

@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { spawnGatherHow } from '../src/gather/foraging';
-import { foodShort, NO_FIGHT_QUESTS } from '../src/quest/sweep-plan';
+import { foodShort, NO_FIGHT_QUESTS, QUEST_FIGHT_DAMAGE } from '../src/quest/sweep-plan';
+import { REPO_ROOT } from '../src/quest/types';
 
 const pack = (rows: [number, number][]) => rows.map(([id, count]) => ({ id, count }));
 const LOBSTER = 379, SALMON = 329, PRAYER_POTION = 2434;
@@ -17,6 +20,19 @@ describe('a no-fight quest walks to no bank for optional meals alone', () => {
     test('Sheep Shearer is a no-fight quest; quests with a scripted fight are not', () => {
         expect(NO_FIGHT_QUESTS.has('sheep')).toBe(true);
         for (const q of ['dragon', 'biohazard', 'priestperil', 'troll', 'demon']) expect(NO_FIGHT_QUESTS.has(q)).toBe(false);
+    });
+
+    test("Doric's Quest, Imp Catcher, Romeo & Juliet and Plague City are no-fight quests; hostile paths are not", () => {
+        expect([...NO_FIGHT_QUESTS].sort()).toEqual(['doric', 'elena', 'imp', 'rj', 'sheep']);
+        for (const q of ['drunkmonk', 'arrav', 'priest', 'squire', 'druid', 'mortton', 'itgronigen', 'barcrawl']) expect(NO_FIGHT_QUESTS.has(q)).toBe(false);
+    });
+
+    test('a no-fight quest script has no fight call and no scripted damage', () => {
+        for (const q of NO_FIGHT_QUESTS) {
+            expect(QUEST_FIGHT_DAMAGE[q]).toBeUndefined();
+            const src = readFileSync(resolve(REPO_ROOT, 'scripts', 'generated', `quest-${q}.ts`), 'utf8');
+            expect(src).not.toMatch(/attackNpc|\.attack\(|\bkill\(|\bfight|['"]attack['"]|Attack-/i);
+        }
     });
 
     test('with meals optional, a pack with no meals is not short; a missing potion still is', () => {

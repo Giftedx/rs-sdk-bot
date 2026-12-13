@@ -305,10 +305,22 @@ export function mealPlan(
     return withdraw;
 }
 
-// Quests with no fight and no damage on the quest path: Sheep Shearer is the shears, the pen and Fred. The preset's meals
-// are optional, so a short meal count alone does not send the sweep to a bank (the walks have their own harm check,
-// walk/goto.ts routeHarm, which stages food for a dangerous route).
-export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep']);
+// Quests with no fight and no damage on the quest path. The preset's meals are optional, so a short meal count alone
+// does not send the sweep to a bank (the walks have their own harm check, walk/goto.ts routeHarm, which stages food for
+// a dangerous route). Each script has no attack or kill call and no QUEST_FIGHT_DAMAGE row:
+// - sheep: the shears, the pen and Fred.
+// - doric: Doric's house north of Falador, the ore hand-in.
+// - imp: Wizard Mizgog in the Wizards' Tower, the bead hand-in (strict-imp-beads.ts kills the imps before the sweep).
+// - rj: Romeo, Juliet, Father Lawrence and the Apothecary in Varrock.
+// - elena: Plague City, East and West Ardougne, the sewer under Edmond's house and Elena's cell (Edmond and Elena are
+//   the only NPCs below ground, knowledge/npcs.json).
+// Quests with a script fight, a hit or a hostile area stay out: drunkmonk (thieves, hobgoblins and ogres hunt in the
+// thieves' den, danger loadHunters), arrav (the weaponsmaster kill), priest (the skeleton
+// at the coffin), squire (the Asgarnian Ice Dungeon), druid (the suits of armour at the prison door), mortton (the
+// shades), itgronigen (the goblin keep under the observatory), barcrawl (drinks that hit, damage_self in the bartender
+// scripts). cog, fluffs, gobdip, junglepotion, seaslug and elemental are not checked against a live log, so they stay
+// out too.
+export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep', 'doric', 'imp', 'rj', 'elena']);
 
 /** Whether the pack holds too little of the food plan. With `mealsOptional` only the non-meal rows (potions) count. */
 export function foodShort(
