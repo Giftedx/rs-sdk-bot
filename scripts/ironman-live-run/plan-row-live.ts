@@ -135,6 +135,12 @@ export function legendsFourthPick(view: AccountView | null, minShortXp = legends
     return { pick: Math.min(shortXp, LEGENDS_PICK_XP) > minShortXp ? 'Prayer' : 'Herblore', shortXp };
 }
 
+/** Keep Toban's bone until the journal confirms Watch Tower, including on a resumed row. */
+export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep {
+    if (step.needsOwnedId !== DRAGON_BONES || !view?.completeQuests.has('watch tower')) return step;
+    return { ...step, needsOwnedMin: 1, text: step.text.replace(/\bBONE_RESERVE=1\b/, 'BONE_RESERVE=0') };
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.legendsPick) {
@@ -1145,7 +1151,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const step = info.spec.steps[i]!;
+            const stepView = view();
+            const step = prayerBuryStep(info.spec.steps[i]!, stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
                     ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
@@ -1155,7 +1162,6 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     continue;
                 }
             }
-            const stepView = view();
             const d = stepDecision(step, stepView);
             if (!d.run) {
                 skipped++;

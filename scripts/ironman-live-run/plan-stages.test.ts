@@ -14,7 +14,7 @@ import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, par
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
-    parseStagePlan, planGaps, planRowInfo, planStageForRow, planStages, stageTable,
+    parseStagePlan, planGaps, planRowInfo, planSchedule, planStageForRow, planStages, stageTable,
     type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -271,7 +271,7 @@ describe('the row runner rules', () => {
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
-        const [chop, cut, camp] = (planRowInfo('plan-46-ranged-dragons')!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
+        const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
         expect(stepDecision(cut, bow).run).toBe(false);
@@ -283,7 +283,7 @@ describe('the row runner rules', () => {
     });
 
     test('pray-finish buries the owned bones, then giant big bones to Prayer 99, and skips each step at 99', () => {
-        const steps = (planRowInfo('plan-52-pray-finish')!.spec as { steps: any[] }).steps;
+        const steps = (planRowInfo(planStageForRow('pray-finish')!.id)!.spec as { steps: any[] }).steps;
         expect(steps[0].text).toContain('prayer bury BONE_ID=536 BURY_HELD=1');
         expect(steps[1].text).toContain('prayer bury BONE_ID=532 BURY_HELD=1');
         const giants = steps.filter(st => st.text.startsWith('scripts/aio-fighter.ts giant '));
@@ -308,11 +308,15 @@ describe('the row runner rules', () => {
         expect(herb!.text).toContain('LEG_TRAIN=Prayer,Prayer,Prayer,Herblore');
         expect(pray!.text).toContain('LEG_TRAIN=Prayer,Prayer,Prayer,Prayer');
         expect([herb!.legendsPick, pray!.legendsPick]).toEqual(['Herblore', 'Prayer']);
-        // The planner's open boards: 7 at pray-finish, 3 at herb-druids (herb, rc, overall); the herb-druids rate is the
-        // planner's realistic rate.
+        // Count unfinished boards independently of the optimizer's downstreamBoards field.
+        const schedule = planSchedule();
+        const open = (id: string) => {
+            const start = schedule.order.find(s => s.id === id)!.start;
+            return schedule.boards.filter(b => b.finish === null || b.finish > start).length;
+        };
         const herbRate = loadIronmanActivities().find(a => a.id === 'herb-druids')!.train!.xpPerTick.realistic;
         const min = legendsPrayerPickMinShortXp();
-        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * 3) / (herbRate * 7), 6);
+        expect(min).toBeCloseTo((LEGENDS_PICK_XP * GIANT_PRAYER_XP_PER_TICK * open('herb-druids')) / (herbRate * open('pray-finish')), 6);
         const at = (prayer: number, dragon: number, big: number) => parseStatusView({
             name: 'Iron', skills: [{ name: 'Prayer', xp: prayer }],
             bank: [{ id: 536, name: 'Dragon bones', count: dragon }, { id: 532, name: 'Big bones', count: big }],
@@ -439,7 +443,8 @@ test('Priest in Peril essence stops on the 50-essence bank count, not on a trip 
     expect(readFileSync(join(ROOT, 'scripts/generated/quest-priestperil.ts'), 'utf8')).toContain('10-60 one per rune essence');
 });
 
-test('Watch Tower gets a dragon bone first when none is owned, and pray-finish keeps one', async () => {
+test('pray-finish keeps a dragon bone only until Watch Tower is complete', async () => {
+    const { prayerBuryStep } = await import('./plan-row-live');
     const { PLAN_ROWS, WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP } = await import('./plan-stages');
     type Steps = { steps: { text: string; skipIfOwnedIds?: number[] }[] };
     const wt = PLAN_ROWS.watchtower as Steps;
@@ -454,6 +459,13 @@ test('Watch Tower gets a dragon bone first when none is owned, and pray-finish k
     expect(stepDecision(bury, owning(1))).toEqual({ run: false, why: 'item 536 owned 1 < 2' });
     expect(stepDecision(bury, owning(0))).toEqual({ run: false, why: 'item 536 not owned' });
     expect(stepDecision(bury, owning(16)).run).toBe(true);
+    const complete = { ...owning(1), completeQuests: new Set(['watch tower']) };
+    const released = prayerBuryStep(bury, complete);
+    expect(released.text).toContain('BONE_RESERVE=0');
+    expect(stepDecision(released, complete).run).toBe(true);
+    expect(stepDecision(released, owning(0)).run).toBe(false);
+    expect(prayerBuryStep(bury, owning(1)).text).toContain('BONE_RESERVE=1');
+    expect(prayerBuryStep(bury, null)).toBe(bury);
     const { buildSkillerAndWorkerCases } = await import('../measure/skiller-bench-cases');
     const c = buildSkillerAndWorkerCases().find((x) => x.key === 'extra:watchtower-dragon-bone')!;
     expect([c.script, ...c.scriptArgs!].join(' ')).toBe(WATCHTOWER_DRAGON_BONE_STEP);
