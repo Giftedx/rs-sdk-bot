@@ -3060,6 +3060,8 @@ export async function runHerbloreDruids(
         let siteMemory: SiteMemory = siteMemoryFile ? loadSiteMemory(siteMemoryFile, { nowMs: Date.now(), tick: s.tick(), trip: druidTrips }) : {};
         if (siteMemoryFile && Object.keys(siteMemory).length) console.log('DRUID_SITE_MEMORY_LOADED ' + JSON.stringify(siteMemory));
         let lastSite: DruidSite | undefined;
+        let tripStartXp = currentXp();
+        let lastTripHerbs = 0;
         // Eggs the last Edgeville druid trip with an egg want picked up (eggsInDruidTrip).
         let lastTripEggs: number | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
@@ -3076,8 +3078,11 @@ export async function runHerbloreDruids(
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
             const activeBank = nearestHerbloreBank(s, hubBank);
+            // Include the previous trip's bank brews when estimating XP per harvested herb.
+            const gained = currentXp() - tripStartXp;
+            const herbsLeft = lastTripHerbs && gained > 0 ? Math.ceil((targetXp - currentXp()) * lastTripHerbs / gained) : undefined;
             const preferredSite = opts.sites
-                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite }) ?? opts.site
+                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite, herbsLeft }) ?? opts.site
                 : opts.site;
             const action = planStrictHerbloreAction({
                 level: currentLevel(),
@@ -3146,6 +3151,7 @@ export async function runHerbloreDruids(
                 console.log(formatSiteSwitch({ reason: 'choose', from: lastSite, to: site, expected: expectedTicksPerHerb(site, siteMemory, trip, siteScope()), tick: s.tick() }));
             }
             lastSite = site;
+            tripStartXp = currentXp();
             // Each trip measures its site: the DRUID_TRIP line, and with a site list the switch decisions.
             const meter = attachDruidContestMeter(s as any, site);
             const forced = (sum: ReturnType<typeof meter['summary']>) => opts.forceContestSite === site ? forceContested(sum) : sum;
@@ -3216,6 +3222,7 @@ export async function runHerbloreDruids(
             }
             } finally {
                 const sum = forced(meter.stop());
+                lastTripHerbs = sum.herbs;
                 console.log(formatDruidTrip(sum, trip, danger));
                 if (opts.sites) {
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());

@@ -189,6 +189,15 @@ describe('druid site contention', () => {
         expect(chooseContestAwareSite({ order, eligible: () => true, memory, trip: 2, tick: 410, from: 'yanille' })).toBe('yanille');
     });
 
+    test('the fixed walk outweighs a faster site for two herbs unless the current site is contested', () => {
+        const trip = { order: ['taverley', 'yanille'] as const, from: 'taverley' as const, eligible: () => true, trip: 2, memory: {} };
+        expect(withSwitchTravel(39, 'taverley', 'yanille', 2)).toBeCloseTo(39 + SITE_SWITCH_TRAVEL_TICKS / 2);
+        expect(chooseContestAwareSite({ ...trip, herbsLeft: 2 })).toBe('taverley');
+        expect(chooseContestAwareSite({ ...trip, herbsLeft: 30 })).toBe('yanille');
+        const memory = rememberSiteTrip({}, live('taverley', 130), 1);
+        expect(chooseContestAwareSite({ ...trip, memory, herbsLeft: 2 })).toBe('yanille');
+    });
+
     test('a forced contest makes an empty practice site crowded and slow', () => {
         const empty = summaryOf('yanille', crowdedTicks(CONTEST_SAMPLE_SITE_TICKS).map(t => ({ ...t, messages: [] })));
         const forced = forceContested(empty);
