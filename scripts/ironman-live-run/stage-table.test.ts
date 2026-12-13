@@ -6,53 +6,44 @@ const receipt = (stage: string, finishedAt: string, at99: number, qp = 10) =>
     `STAGE_RECEIPT ${JSON.stringify({ stage, account: 'IronHaggis', finishedAt, state: { qp, skills: skills(at99) } })}`;
 const ledger = (ticks: number, xpGain: number, at: number, bot = 'IronHaggis') =>
     `LEDGER ticks=${ticks} xp=1 inventory=0 move=0 anim=0 dialog=0 stun=0 idle=${Math.floor(ticks / 4)} idlePct=25.0 xpGain=${xpGain} longestIdle= idleBy=none:1 standStill=1 standStillPct=1.0 maxStandStill=0 script=x at=${at} bot=${bot}`;
-
-// Stage 23 is a runner log with two attempts; the manual output of stage 67 has no header; a resume output names its
-// stage with PLAN_ROW_START.
-const t0 = Date.parse('2026-12-09T13:00:00Z');
-const planLog = [
-    '=== [2026-12-09T13:00:00.000Z] START plan-23-smith-iron-furnace account=IronHaggis release=a ===',
-    ledger(100, 0, t0 + 60_000),
-    '=== [2026-12-09T13:10:00.000Z] START plan-23-smith-iron-furnace account=IronHaggis release=a ===',
-    ledger(22_407, 670_000, t0 + 9_000_000),
-    receipt('plan-23-smith-iron-furnace', '2026-12-09T15:31:00.000Z', 5),
-].join('\n');
-const manualOut = ['START 2617 3332 0', 'HERBLORE_DRUIDS_RESULT {"ok":false}', ledger(27_102, 1_996_903, t0 + 20_000_000), 'RESULT fail stop file'].join('\n');
-const resumeOut = [
-    'PLAN_ROW_START {"stage":"plan-68-rune-pickaxe","row":"rune-pickaxe","steps":1}',
-    'START 2602 9484 0',
-    ledger(16, 0, t0 + 30_000_000),
-    ledger(50, 0, t0 + 30_000_100, 'IrnBru'),
-].join('\n');
+const header = (time: string, stage: string) => `=== [${time}] START ${stage} account=IronHaggis release=a ===`;
+const ms = (iso: string) => Date.parse(iso);
 
 describe('stage table', () => {
-    test('a stage log names each session by its header; an output with no header by its PLAN_ROW_START or its file', () => {
-        expect(parseStageFile('plan-23-smith-iron-furnace.log', planLog).sessions.map(s => [s.stage, s.ticks])).toEqual([
-            ['plan-23-smith-iron-furnace', 100],
-            ['plan-23-smith-iron-furnace', 22_407],
+    test('segments: a header names a runner attempt; PLAN_ROW_START or the file name names an output stage', () => {
+        const planLog = [header('2026-12-09T13:00:00.000Z', 'plan-23-smith'), 'START 1 2 0', 'RESULT ok smith {"ticks":90}', 'RESULT ok smith {"ticks":90}', ledger(100, 0, ms('2026-12-09T13:01:00Z'))].join('\n');
+        const segs = parseStageFile('plan-23-smith.log', planLog);
+        expect(segs.map(s => [s.stage, s.account, s.events.map(e => e.kind)])).toEqual([['plan-23-smith', 'IronHaggis', ['login', 'result', 'ledger']]]);
+        const out = ['START 2617 3332 0', ledger(27_102, 1_996_903, ms('2026-12-12T10:00:00Z'))].join('\n');
+        expect(parseStageFile('manual-67-herb-edge.out', out).map(s => s.stage)).toEqual(['manual-67-herb-edge']);
+        const resume = ['PLAN_ROW_START {"stage":"plan-63-watchtower"}', 'START 1 2 0', 'RESULT ok qp=4  xp= ticks=50', 'PLAN_ROW_START {"stage":"plan-64-body"}', 'RESULT ok body ticks=30', ledger(90, 0, ms('2026-12-12T11:00:00Z'))].join('\n');
+        expect(parseStageFile('resume-claude.out', resume).map(s => s.stage)).toEqual(['plan-63-watchtower', 'plan-64-body']);
+    });
+
+    test('a session carried across stages counts once: its LEDGER divides by the stages\' RESULT ticks (10 + 20, LEDGER 30)', () => {
+        const a = [header('2026-12-09T10:00:00.000Z', 'plan-01-a'), 'START 1 2 0', 'RESULT ok a ticks=10'].join('\n');
+        const b = [header('2026-12-09T10:01:00.000Z', 'plan-02-b'), 'RESULT ok b ticks=20', ledger(30, 300, ms('2026-12-09T10:02:00Z'))].join('\n');
+        const rows = stageTable([{ file: 'plan-01-a.log', text: a }, { file: 'plan-02-b.log', text: b }]);
+        expect(rows.map(r => [r.stage, r.sessions, r.ticks, r.xpGain, r.resultTicks])).toEqual([
+            ['plan-01-a', 1, 10, 100, 0],
+            ['plan-02-b', 1, 20, 200, 0],
         ]);
-        expect(parseStageFile('manual-67-herb-edge.out', manualOut).sessions.map(s => [s.stage, s.ticks, s.xpGain])).toEqual([['manual-67-herb-edge', 27_102, 1_996_903]]);
-        expect(parseStageFile('resume-claude7.out', resumeOut).sessions.map(s => [s.stage, s.bot])).toEqual([
-            ['plan-68-rune-pickaxe', 'IronHaggis'],
-            ['plan-68-rune-pickaxe', 'IrnBru'],
+        expect(formatStageTable(rows)).toContain('| **total** | | 30 |');
+    });
+
+    test('a session that ends at a new login with no LEDGER line counts its RESULT ticks', () => {
+        const a = [header('2026-12-09T10:00:00.000Z', 'plan-01-a'), 'START 1 2 0', 'RESULT ok a {"ticks":22407}', 'RESULT ok a {"ticks":22407}'].join('\n');
+        const b = [header('2026-12-09T17:00:00.000Z', 'plan-02-b'), 'START 1 2 0', 'RESULT ok b ticks=181', ledger(587, 6_647, ms('2026-12-09T17:10:00Z'))].join('\n');
+        const rows = stageTable([{ file: 'plan-01-a.log', text: a }, { file: 'plan-02-b.log', text: b }]);
+        expect(rows.map(r => [r.stage, r.ticks, r.resultTicks])).toEqual([
+            ['plan-01-a', 22_407, 22_407],
+            ['plan-02-b', 587, 0],
         ]);
     });
 
-    test('a runner attempt with no LEDGER line counts its distinct RESULT ticks', () => {
-        const log = [
-            '=== [2026-12-09T13:00:58.005Z] START plan-23-smith-iron-furnace account=IronHaggis release=b ===',
-            'RESULT ok smith-iron-furnace {"ok":true,"ticks":22407}',
-            'RESULT ok smith-iron-furnace {"ok":true,"ticks":22407}',
-            'PLAN_ROW_STEP {"result":"RESULT ok smith-iron-furnace {\\"ticks\\":22407}"}',
-            '=== [2026-12-09T16:00:00.000Z] START plan-24-druidic-ritual account=IronHaggis release=b ===',
-            'RESULT ok qp=4  xp= at=1,2,0 ticks=181 hpMin=99',
-            ledger(587, 6_647, Date.parse('2026-12-09T16:10:00Z')),
-        ].join('\n');
-        const s = parseStageFile('plan-23.log', log).sessions;
-        expect(s.map(x => [x.stage, x.ticks, x.source, x.bot])).toEqual([
-            ['plan-23-smith-iron-furnace', 22_407, 'result', 'IronHaggis'],
-            ['plan-24-druidic-ritual', 587, 'ledger', 'IronHaggis'],
-        ]);
+    test('a RESULT line after the LEDGER line reports the settled session and adds no ticks', () => {
+        const out = ['START 1 2 0', ledger(647, 0, ms('2026-12-12T10:00:00Z')), 'RESULT fail mode=splash level=98 ticks=647 stop=stopped'].join('\n');
+        expect(stageTable([{ file: 'finish-magic99.out', text: out }]).map(r => [r.stage, r.ticks, r.resultTicks])).toEqual([['finish-magic99', 647, 0]]);
     });
 
     test('open boards: 19 skills below 99, Overall until all 19 are 99, Quest Points below the cap', () => {
@@ -62,20 +53,21 @@ describe('stage table', () => {
         expect(openBoards({ skills: skills(19), qp: 145 })).toBe(0);
     });
 
-    test('board-ticks use the boards open at each session from the last receipt before it; one account counts', () => {
-        const rows = stageTable(
-            [
-                { file: 'manual-67-herb-edge.out', text: manualOut },
-                { file: 'plan-23-smith-iron-furnace.log', text: planLog },
-                { file: 'resume-claude7.out', text: resumeOut },
-            ],
-            { account: 'IronHaggis' },
-        );
-        expect(rows.map(r => [r.stage, r.sessions, r.ticks, r.openAtStart, r.boardTicks])).toEqual([
-            ['plan-23-smith-iron-furnace', 2, 22_507, 21, 22_507 * 21],
-            ['manual-67-herb-edge', 1, 27_102, 16, 27_102 * 16],
-            ['plan-68-rune-pickaxe', 1, 16, 16, 16 * 16],
+    test('a stage that completes a board counts its ticks at the boards open before it, not after its receipt', () => {
+        // Stage 1 leaves 5 skills at 99 (16 open). Stage 2 takes the last 14 skills and the Quest Points to the end, and
+        // its receipt (0 open) comes before its LEDGER line.
+        const one = [header('2026-12-09T10:00:00.000Z', 'plan-01-a'), 'START 1 2 0', ledger(100, 0, ms('2026-12-09T10:01:00Z')), receipt('plan-01-a', '2026-12-09T10:01:01.000Z', 5)].join('\n');
+        const two = [header('2026-12-09T11:00:00.000Z', 'plan-02-last'), 'START 1 2 0', receipt('plan-02-last', '2026-12-09T11:05:00.000Z', 19, 145), ledger(1_000, 0, ms('2026-12-09T11:05:01Z'))].join('\n');
+        const rows = stageTable([{ file: 'plan-01-a.log', text: one }, { file: 'plan-02-last.log', text: two }], { account: 'IronHaggis' });
+        expect(rows.map(r => [r.stage, r.openBefore, r.boardTicks])).toEqual([
+            ['plan-01-a', 21, 2_100],
+            ['plan-02-last', 16, 16_000],
         ]);
-        expect(formatStageTable(rows)).toContain('| **total** | | 49625 |');
+    });
+
+    test('with an account, another account\'s LEDGER lines do not count', () => {
+        const out = ['PLAN_ROW_START {"stage":"plan-68-rune-pickaxe"}', 'START 1 2 0', ledger(16, 0, ms('2026-12-12T10:00:00Z')), 'START 1 2 0', ledger(50, 0, ms('2026-12-12T10:01:00Z'), 'IrnBru')].join('\n');
+        const rows = stageTable([{ file: 'resume-claude7.out', text: out }], { account: 'IronHaggis' });
+        expect(rows.map(r => [r.stage, r.ticks])).toEqual([['plan-68-rune-pickaxe', 16]]);
     });
 });
