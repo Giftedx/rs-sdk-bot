@@ -155,6 +155,8 @@ LOGOUT logged-out
  const record={id:'elena-heckel-dust',exit:0,timedOut:false,saveMatched:true,seconds:223};
  const check=(text=log):Record<string,boolean>=>questSweepChecks(record.id,before,after,text,record);
  expect(Object.entries(check()).filter(([,ok])=>!ok)).toEqual([]);
+ // sweep.ts writes the staged milestone with its ticks inside the JSON; the proof's lines() parses the whole suffix.
+ expect(Object.entries(check(log.replace('staged at {"x":2572,"z":3333,"level":0}','staged at {"x":2572,"z":3333,"level":0,"ticks":412}'))).filter(([,ok])=>!ok)).toEqual([]);
  expect(check(log.replace(/^QUEST_SWEEP_DOWN .*\n/m,''))).toMatchObject({descent:false});
  expect(check(log.replace('"from":{"x":2809,"z":3441','"from":{"x":2529,"z":3162'))).toMatchObject({approach:false});
  expect(check(log.replace('"at":"2461,3385,0"','"at":"2461,3384,0"'))).toMatchObject({gate:false});
@@ -620,15 +622,4 @@ test('burst page recorder joins multi-line chat pages across components, resets 
  // Switching chat layers also starts a fresh page.
  record(4889,4887,'Another chat root line');
  expect(pages[pages.length-1]).toBe('Another chat root line');
-});
-
-test('the staged milestone with its ticks parses through the proof lines()', async () => {
- const {lines}=await import('../src/quest-sweep-proof/assets');
- const row={x:2572,z:3333,level:0,ticks:412};
- const log=`MILESTONE quest-sweep elena staged at ${JSON.stringify(row)}\nRESULT ok\n`;
- const staged=lines(log,'MILESTONE quest-sweep elena staged at');
- expect(staged).toEqual([row]);
- expect(log.indexOf('MILESTONE quest-sweep elena staged at '+JSON.stringify(staged[0]))).toBe(0);
- const src=readFileSync(join(import.meta.dir,'..','..','workers','src','quest','sweep.ts'),'utf8');
- expect(src).toContain('staged at ${JSON.stringify({ ...here(), ticks: s.tick() - sweepStart })}`');
 });
