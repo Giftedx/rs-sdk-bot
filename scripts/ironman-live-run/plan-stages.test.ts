@@ -511,5 +511,6 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
     expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
     expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });
