@@ -18,18 +18,34 @@ test('the telescope needs a fresh view after a missed constellation prompt and n
     let views = 1, ready = false, done = false;
     const seen: number[] = [];
     const run = () => awaitConstellation({
-        views: () => views, ready: () => ready || done,
+        views: () => views, ready: () => ready, rewarded: () => done,
+        answer: async () => { done = true; },
         look: async before => { seen.push(before); views++; },
         waitForChoice: async () => { ready = views === 3; },
     });
     expect(await run()).toBe(true);
     expect(seen).toEqual([1, 2]);
-    ready = false; done = true;
+    expect(done).toBe(true);
+    ready = false;
     expect(await run()).toBe(true);
     expect(seen).toEqual([1, 2]);
     done = false;
     expect(await run()).toBe(false);
     expect(seen).toEqual([1, 2, 3, 4, 5]);
+});
+
+test('an interrupted constellation answer retries but an XP reward before the completion message stops retries', async () => {
+    const { awaitConstellation } = await import('../src/quest/helpers');
+    let views = 0, open = false, answers = 0;
+    const result = await awaitConstellation({
+        views: () => views, ready: () => open, rewarded: () => answers === 2,
+        look: async () => { views++; },
+        waitForChoice: async () => { open = true; },
+        answer: async () => { open = false; answers++; },
+    });
+    expect(result).toBe(true);
+    expect(views).toBe(2);
+    expect(answers).toBe(2);
 });
 
 test('the Pirate’s Treasure return leg clears both shop doors after the flour trade or a resume', async () => {
