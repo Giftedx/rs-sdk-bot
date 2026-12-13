@@ -52,6 +52,9 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // Fight Arena spends coins only on the Khali brew, 5 coins (khazard_barman.rs2:31-36); the preset's 20 left a
         // strict account with 10 coins sent to a coin spawn (hosted run 47478349800).
         ...(quest === 'arena' ? { coins: 5 } : {}),
+        // Joe drinks one beer before asking for the other two (joe_guard.rs2). Allow two
+        // interrupted conversations without leaving Draynor for another supply trip.
+        ...(quest === 'prince' ? { inventory: [...(inventory ?? []), { id: 1917, count: 1 }, { id: 1917, count: 1 }] } : {}),
         // Shades of Mort'ton buys ~8 temple sets (~200 gp each) and olive oil (~20 gp); the preset's 30,000 coins
         // exhausts a strict account's bank before adding shop buy coins for vials/tinderbox.
         ...(quest === 'mortton' ? { coins: 4000 } : {}),

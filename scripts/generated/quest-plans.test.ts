@@ -141,6 +141,17 @@ describe('talk-plans.json integrity', () => {
         expect(prince['hassan 2']).toEqual(['R']);
     });
 
+    test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);
+        expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
+    });
+
+    test('Cairn waits past the first two tiles of the four-tile forced climb', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-zombiequeen.ts'), 'utf8');
+        expect(src).toContain('x() === 2791 || msgSince(/fall and hurt/i, t0 + 1)');
+    });
+
     test('quest-mm glide requires glidermap (802) open and waydar island does not collide with glider dialogue', async () => {
         const { componentId } = await import('../../packages/core/src/logout');
         expect(componentId('glidermap')).toBe(802);

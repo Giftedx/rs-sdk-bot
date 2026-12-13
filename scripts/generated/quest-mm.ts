@@ -1097,6 +1097,15 @@ try {
         }
         if (must && !ok()) await q.fail(`talk ${label}`);
     };
+    // Both returns use the same two-option menu and three pages (mm_waydar.rs2:43-60).
+    // A scorpion can close the menu even at zero damage, so check the area on each fresh talk.
+    const returnWithWaydar = async () => {
+        await q.waitTicks(1); // mm_lumdo.rs2:13 delays after the teleport
+        for (let i = 0; i < 4 && !q.near(2393, 3466, 10); i++) {
+            await crashClear();
+            await talk1('waydar home', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 40, { x: 2897, z: 2727 }, 1, i === 3, 6, { postWait: 8 });
+        }
+    };
     // A loc on a named tile: op it, burst verified plan on try 0 (else converse1), until ok().
     class Jailed extends Error {}
     const locOp = async (
@@ -2029,14 +2038,10 @@ try {
         await leaveThrone();
         await toLanding('zoo');
         await talk1('lumdo out', /^lumdo$/i, [], () => (q.pos()?.worldX ?? 0) > 2880, 20, { x: 2803, z: 2707 }, 4, true, 6, { postWait: 8 });
-        await q.waitTicks(1);   // mm_lumdo.rs2:13: p_delay(0) after p_teleport
         // A prayer click closes the open talk (auto toggled at a scorpion 4 tiles off, the menu shut 3 tries running), so
         // the prayer stays fixed on for it, and nearby scorpions are cleared first to avoid 0-damage if_close interrupts.
         want = PFM;
-        for (let i = 0; i < 4 && !q.near(2393, 3466, 10); i++) {
-            await crashClear();
-            await talk1('waydar home', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 40, { x: 2897, z: 2727 }, 1, i === 3, 6, { postWait: 8 });
-        }
+        await returnWithWaydar();
         want = 'auto';
         await spirit('stronghold tree', { x: 2461, z: 3444 }, [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
         // Round the locked door of the Khazard building (2567-2569,3237-3239) that the SDK plans through.
@@ -2342,8 +2347,7 @@ try {
         const crashPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
             await talk1('lumdo exit', /^lumdo$/i, [], () => q.near(CRASH_ISLAND.x, CRASH_ISLAND.z, 8), 20, { x: 2803, z: 2709 }, 4, true, 6, { postWait: 8 });
-            await crashClear();
-            await talk1('waydar exit', /^waydar$/i, [/return to your kingdom/i], () => q.near(2393, 3466, 10), 30, { x: 2896, z: 2726 }, 4, true, 6, { postWait: 8 });
+            await returnWithWaydar();
         } finally {
             crashPfm?.release();
         }

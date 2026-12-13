@@ -54,10 +54,11 @@ try {
         }
     };
     // A talk that waits for the dialog to open (up to 15 ticks) beside the NPC before counting shut ticks.
-    const talkWait = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80, useItem?: number, plan?: readonly PlanToken[]): Promise<void> => {
+    const talkWait = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80, useItem?: number, beforeAttempt?: () => void): Promise<void> => {
         for (let i = 0; i < 4 && !ok(); i++) {
             await q.guard(label);
             if (i > 0) q.stats.retries++;
+            if (i > 0 && useItem === ITEM.beer) await shutJail([re]);
             await clearGuards();
             let n = q.npc(re);
             if (!n) { await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
@@ -68,7 +69,8 @@ try {
                 n = q.npc(re);
                 if (!n) continue;
             }
-            const usingItem = i === 0 && useItem !== undefined && q.has(useItem);
+            beforeAttempt?.();
+            const usingItem = useItem !== undefined && q.has(useItem);
             const tr: any = usingItem ? await q.useOnNpc(useItem!, n) : await q.talkTo(n);
             if (tr && tr.success === false) console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
             // Wait for the NPC's own dialog: open, and the bot beside the NPC.
@@ -77,7 +79,7 @@ try {
             if (ok()) return;
             if (q.dialogOpen() && !close()) { const d: any = q.s.sdk.getDialog(); console.log(`WARN ${label} far dialog: ${(d?.text ?? '').slice(0, 60)} opts=${(d?.options ?? []).map((o: any) => o.text).join('|').slice(0, 80)}`); }
             if (!q.dialogOpen()) { const m: any = q.npc(re); console.log(`WARN ${label} no dialog: npc ${m?.x},${m?.z} me ${x()},${z()} t=${q.T()} op=${JSON.stringify(q.st()?.opFeedback ?? {})}`); continue; }
-            const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
+            const planned = i === 0 || usingItem ? q.planFor(label) : undefined;
             let shut = 0;
             await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return ok() || shut >= 3; }, maxTicks, true, planned);
             if (!ok()) console.log(`WARN ${label} talk ended t=${q.T()} last pages: ${q.st()?.recentDialogs?.slice(-2).map((d: any) => (d.text ?? []).join(' ').slice(0, 60)).join(' | ')}`);
@@ -220,13 +222,18 @@ try {
     await protectMelee(true);
     await jailDoor();
     await shutJail([/^lady keli$/i, /^joe$/i]);
-    const beers0 = q.cnt(ITEM.beer);
-    await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3, JOE, 60, ITEM.beer);
+    // Only the second handoff advances the quest. Three interrupted first handoffs also
+    // consume three beers, so measure each conversation separately.
+    let beers0 = q.cnt(ITEM.beer);
+    await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3,
+        JOE, 60, ITEM.beer, () => { beers0 = q.cnt(ITEM.beer); });
     q.milestone(40);
     // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
     // 8: six ropes refused at the open door under guard hits).
     await shutJail([/^lady keli$/i]);
-    for (let i = 0; i < 6 && q.has(ITEM.rope); i++) {
+    const ropes = q.cnt(ITEM.rope);
+    const tied = () => q.cnt(ITEM.rope) < ropes;
+    for (let i = 0; i < 6 && !tied(); i++) {
         await clearGuards();
         const k = q.npc(/^lady keli$/i);
         if (!k) { console.log('WARN no keli in view'); await q.walk('keli approach', [{ x: KELI.x, z: KELI.z, tol: 2 }]); continue; }
@@ -237,11 +244,12 @@ try {
         const r0 = q.st()?.opFeedback?.opRejectedCount ?? 0;
         await q.useOnNpc(ITEM.rope, q.npc(/^lady keli$/i) ?? k);
         // The mesbox comes before the rope leaves the pack (quest_prince.rs2:27-32), so its page is clicked.
-        await q.waitUntil(() => q.dialogOpen() || !q.has(ITEM.rope), 12);
-        await q.converse([], () => !q.has(ITEM.rope), 6, true, ['R']);
+        await q.waitUntil(() => q.dialogOpen() || tied(), 12);
+        await q.converse([], tied, 6, true, ['R']);
+        if (tied()) break;
         if (q.has(ITEM.rope)) console.log(`WARN rope ${i}: keli ${k.x},${k.z} d=${k.distance} me ${x()},${z()} rejected+${(q.st()?.opFeedback?.opRejectedCount ?? 0) - r0} msgs=${(q.st()?.gameMessages ?? []).slice(-2).map((m: any) => m.text).join(' / ')}`);
     }
-    if (q.has(ITEM.rope)) await q.fail('rope keli');
+    if (!tied()) await q.fail('rope keli');
     if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(50);
     // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).

@@ -1,8 +1,12 @@
 import { expect, test } from 'bun:test';
-import { hopRouteLength, hopsTo, plannedWalkFirst } from '../src/quest/sweep-plan';
+import { countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor } from '../src/quest/sweep-plan';
 import { HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes } from '../src/quest/sweep';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
+
+test('Prince Ali carries enough for a full dialogue after two interrupted first handoffs', () => {
+    expect(countItems(presetFor('prince').inventory ?? [], 1917)).toBe(5);
+});
 
 test('a long walk follows its route plan when the plan is shorter than the bank-hub walk', () => {
     // plan-11 QUEST_SWEEP_HOP: Varrock palace range -> Edgeville Bank -> Falador castle.
