@@ -183,7 +183,7 @@ export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spa
 // sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
 // (adventurershop, 20 ropes) is about 45 tiles from the knights, so the thieve-knights row, which ends there with the
-// coins, banks both ropes and one for the Shilo Village waterfall.
+// coins, banks both ropes and one for the Shilo Village fissure.
 export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1;
 export const DIG_ROPE_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
@@ -390,9 +390,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'sea-slug': { steps: [sweep('seaslug', 'Sea Slug Quest')], evidence: 'haggis-boards.json rival-seaslug' },
     'qp-mid-skilling': {
         steps: [
-            sweep('zanaris', 'Lost City'),
+            // Entrana banks worn gear. Keep the current kit for the wolves in Feldip first.
             sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
             sweep('scorpion', 'Scorpion Catcher'),
+            sweep('zanaris', 'Lost City'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
         ],

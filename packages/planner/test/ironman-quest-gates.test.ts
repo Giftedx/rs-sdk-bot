@@ -18,7 +18,7 @@ const ROW_QUESTS: Readonly<Record<string, readonly string[]>> = {
     'knights-sword': ['squire'], 'vampire-slayer': ['vampire'], 'tourist-trap': ['desertrescue'], 'witchs-house': ['ball'],
     'sea-slug': ['seaslug'], 'fishing-contest': ['fishingcompo'], 'dwarf-cannon': ['dwarfcannon'], 'grand-tree': ['grandtree'],
     watchtower: ['itwatchtower'], biohazard: ['biohazard'], 'merlins-crystal': ['merlin'], 'holy-grail': ['grail'],
-    'qp-mid-skilling': ['zanaris', 'elemental', 'chompybird', 'totem', 'scorpion', 'tbwt'],
+    'qp-mid-skilling': ['elemental', 'chompybird', 'totem', 'scorpion', 'zanaris', 'tbwt'],
     'shilo-village': ['junglepotion', 'zombiequeen'], 'dragon-slayer': ['dragon'], 'heroes-quest': ['hero'], 'dig-site': ['dig'],
     'family-crest': ['crest'], 'underground-pass': ['upass'],
     'qp-morytania-chain': ['priestperil', 'druidspirit', 'mortton', 'routequest', 'hauntedmine'],

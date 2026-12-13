@@ -1052,7 +1052,7 @@
     },
     {
       "id": "qp-mid-skilling",
-      "label": "Mid Skilling Quests (6: Lost City, Elemental Workshop, Chompy, Totem, Scorpion, TBWT)",
+      "label": "Mid Skilling Quests (6: Elemental Workshop, Chompy, Totem, Scorpion, Lost City, TBWT)",
       "guideOrder": 30,
       "kind": "quest",
       "place": "karamja",
