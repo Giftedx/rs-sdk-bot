@@ -31,6 +31,10 @@ const HARRY_SHOP = { x: 2834, z: 3445, level: 0 };
 const CATHERBY_SHARKS = { x: 2837, z: 3431, level: 0 };
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
 const EDGEVILLE_GIANT_SPOT = { x: 3108, z: 9836, level: 0 };
+/** Picking up the last bones can leave the player just south of the mapped exit route. */
+export function ikovSouthWall(p: { worldX: number; worldZ: number; level: number } | undefined | null): boolean {
+    return !!p && p.level === 0 && p.worldX >= 3094 && p.worldX <= 3126 && p.worldZ >= 9826 && p.worldZ < 9830;
+}
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 };
 const VARROCK_SWORDSHOP = { x: 3204, z: 3400, level: 0 };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
@@ -647,20 +651,11 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     const r = await walkPath(walker, [{ x, z, tol }]);
                     return r.ok;
                 };
-                if (!toSpot) {
-                    const pNow = s.sdk.getState()?.player;
-                    // edgevilleRoute requires z >= 9830 when exiting; Hill Giants along the south wall can reach z < 9830.
-                    if (pNow && pNow.z >= 9000 && pNow.z < 9832) {
-                        await s.direct({ type: 'walkTo', x: job.spotTile.x, z: job.spotTile.z + 2, running: true, reason: 'SDK' });
-                        await waitUntil(
-                            s,
-                            () => {
-                                const cur = s.sdk.getState()?.player;
-                                return !cur || cur.z >= 9832 || s.tick() >= deadlineTick || died();
-                            },
-                            { timeoutTicks: 10 },
-                        );
-                    }
+                if (!toSpot && ikovSouthWall(s.sdk.getState()?.player)) {
+                    const r = await walkPath(walker, [{ x: job.spotTile.x, z: job.spotTile.z, tol: 2 }], {
+                        stop: () => s.tick() >= deadlineTick || died(),
+                    });
+                    if (!r.ok || ikovSouthWall(s.sdk.getState()?.player)) throw Error('ikov-giants could not return from south wall');
                 }
                 const ok = await travel.walk(s as any, 'giant', toSpot ? job.spotTile : job.bankTile, ground, () => s.tick() >= deadlineTick || died(), 2);
                 if (!ok) throw Error(`${job.label} dungeon transit failed`);
