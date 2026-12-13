@@ -169,7 +169,8 @@ test('actual owner retains both children, checks observed effects and settles on
    expect(ok).toBe(!failure||failure==='logout');return true;
   });
   try{
-   const result=await runQuestCookJob('helper1',2400,undefined,checkpoint);
+   if(!outcome){s.name='Iron_Test';state.player.name='Iron Test';}
+   const result=await runQuestCookJob(s.name,2400,undefined,checkpoint);
    expect(result.ok).toBe(failure==='');expect(settlements).toBe(1);
    if(!failure)expect(result).toMatchObject({gather:{ok:true},quest:{ok:true},logout:true});
    // The retained-stock walk is one planned leg to the Draynor bank tile from the Lumbridge kitchen, with no fare.
@@ -337,7 +338,8 @@ test('Hetty session leaves Tutorial Island with the bounded starter helper befor
    return true;
   });
   try{
-   const result=await runQuestHettyJob('helper1',6000,undefined,checkpoint);
+   if(!outcome){s.name='Iron_Test';state.player.name='Iron Test';}
+   const result=await runQuestHettyJob(s.name,6000,undefined,checkpoint);
    expect(settlements).toBe(1);expect(result.logout).toBe(true);
    if(!failure){
     expect(result.ok).toBe(true);expect(calls).toEqual(['starter','gather','quest']);
