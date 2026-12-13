@@ -79,6 +79,13 @@ export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as con
 export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
 
+// Two laws open the wall. The gate, altar visits and final Camelot trip share four more.
+const LEGENDS_LAWS = 6;
+export function guildLawTarget(leftInBank: number, exitYanille: boolean): number {
+    const exit = exitYanille ? 2 : 0;
+    return Math.max(0, LEGENDS_LAWS - leftInBank) + exit;
+}
+
 export const LEGENDS_GEM_PAIRS: ReadonlyArray<readonly [cutId: number, uncutId: number]> = [
     [1611, 1627], // jade
     [1609, 1625], // opal
@@ -314,7 +321,7 @@ export function missingLegendsSupplies(owned: Readonly<Record<number, number>>):
         // (two each) and the five carried on the mapping trip.
         needWater: Math.max(0, 39 - cnt(LEGENDS_ITEMS.water)),
         needCosmic: Math.max(0, 3 - cnt(LEGENDS_ITEMS.cosmic)),
-        needLaw: Math.max(0, 6 - cnt(LEGENDS_ITEMS.law)),
+        needLaw: guildLawTarget(cnt(LEGENDS_ITEMS.law), false),
         needAir: Math.max(0, 15 - cnt(LEGENDS_ITEMS.air)),
         missingGems,
         foodCount,

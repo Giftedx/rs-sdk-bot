@@ -4,6 +4,7 @@ import {
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
+    guildLawTarget,
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
@@ -88,6 +89,15 @@ describe('decideKharaziBeltStep', () => {
 });
 
 describe('missingLegendsSupplies & shiloSwapLoadout', () => {
+    test('the guild purchase covers the dungeon exit without spending the turn-in law', () => {
+        // Four banked after the exit leave none for Camelot after the gate, wall and altar.
+        expect(guildLawTarget(0, true)).toBe(8);
+        expect(guildLawTarget(1, true) - 2 + 1 - 1 - 2 - 1).toBeGreaterThanOrEqual(1);
+        expect(guildLawTarget(8, true)).toBe(2);
+        expect(guildLawTarget(3, false)).toBe(3);
+        expect(guildLawTarget(6, false)).toBe(0);
+    });
+
     test('the mapping trip and two teleports cannot spend the gate runes', () => {
         const id = LEGENDS_ITEMS.water;
         const stock = 30 + missingLegendsSupplies({ [id]: 30 }).needWater;

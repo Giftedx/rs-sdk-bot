@@ -12,6 +12,7 @@ import {
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
+    guildLawTarget,
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from './legends-helpers';
@@ -283,14 +284,14 @@ async function acquireLockpickAndMagicGuild(
     needWater: number,
     needMind: number,
     needEarth: number,
-    needLaw: number,
+    lawTarget: number,
     needAir: number,
     needLockpick: boolean,
     knifeId?: number,
 ): Promise<void> {
     const requestedRuneIds: number[] = [
         ...(needSoul > 0 ? [LEGENDS_ITEMS.soul] : []),
-        ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [LEGENDS_ITEMS.law] : []),
+        ...(q.cnt(LEGENDS_ITEMS.law) < lawTarget ? [LEGENDS_ITEMS.law] : []),
         ...(needWater > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.water) < 2) ? [LEGENDS_ITEMS.water] : []),
         ...(needMind > 0 ? [LEGENDS_ITEMS.mind] : []),
         ...(needEarth > 0 ? [LEGENDS_ITEMS.earth] : []),
@@ -320,7 +321,7 @@ async function acquireLockpickAndMagicGuild(
         await q.walk('to magic store owner', [{ x: 2595, z: 3087, tol: 2 }]);
         await buyFromNpcShop(q, /magic store owner/i, [
             ...(needSoul > 0 ? [{ id: LEGENDS_ITEMS.soul, pattern: /^soul rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.soul) + needSoul }] : []),
-            ...(needLaw > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.law) < 2) ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.law) + needLaw, needLockpick ? 2 : 0) }] : []),
+            ...(q.cnt(LEGENDS_ITEMS.law) < lawTarget ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lawTarget }] : []),
             ...(needWater > 0 || (needLockpick && q.cnt(LEGENDS_ITEMS.water) < 2) ? [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: Math.max(q.cnt(LEGENDS_ITEMS.water) + needWater, needLockpick ? 2 : 0) }] : []),
             ...(needMind > 0 ? [{ id: LEGENDS_ITEMS.mind, pattern: /^mind rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.mind) + needMind }] : []),
             ...(needEarth > 0 ? [{ id: LEGENDS_ITEMS.earth, pattern: /^earth rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.earth) + needEarth }] : []),
@@ -1216,7 +1217,8 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             miss.needWater + (needExitTele && takeWater < 2 ? 2 - takeWater : 0),
             miss.needMind,
             miss.needEarth,
-            miss.needLaw + (needExitTele && takeLaw < 2 ? 2 - takeLaw : 0),
+            // Carried laws can pay for the trip to Yanille. Only those left in the bank are guaranteed.
+            guildLawTarget((bank[LEGENDS_ITEMS.law] ?? 0) - takeLaw, needExitTele),
             miss.needAir + (needExitTele && takeAir < 6 ? 6 - takeAir : 0),
             miss.needLockpick,
             slashId === 946 ? 946 : undefined,

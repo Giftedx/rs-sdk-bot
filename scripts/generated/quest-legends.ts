@@ -830,8 +830,9 @@ try {
     const segE = async () => {
         if (!q.has(ITEM.gift) || !q.has(ITEM.comp)) await q.fail('E needs the gilded totem and the map');
         if (attackers().length) await fightOff('E');
-        const x0 = x(), z0 = z();
-        await q.step('camelot teleport', () => q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'SDK' }), () => q.cheb(x0, z0) > 40, 8, 4);
+        // The altar trip can consume the last law on an empty shop shelf. Clear the jungle before routing overland.
+        if (!q.canCast('magic:camelot_teleport') && z() < 2940) await beltNorth('out for guild');
+        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478, { walkTo: { x: 2728, z: 3348 } });
         await walk('guild gate', { x: 2728, z: 3348 }, 0);
         await opUntil('guild gate', LOC.gate, 1, () => z() >= 3350 && !open(), [], 40, 6);
         await walk('study', { x: 2725, z: 3369 }, 1);
