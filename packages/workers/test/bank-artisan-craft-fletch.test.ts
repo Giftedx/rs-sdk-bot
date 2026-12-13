@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { atGlassStop } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
     entranaGlassOptions,
@@ -24,6 +25,19 @@ test('willowLogsForBankStrings credits banked bow strings and existing unstrung 
     expect(uncutOnly - with348).toBe(348);
     // Mixed: 100 strings, 50 unstrung already banked -> 50 guaranteed string XP + 50 spare double-XP pairs + rest cut-only.
     expect(willowLogsForBankStrings(0, 50 * 1037.5 + 50 * 2075 + 10 * 1037.5, 100, 50)).toBe(60);
+});
+
+test('glass takes the upstairs Gnome bank handoff but requires ground level for island stops', () => {
+    const bank = { x: 2445, z: 3425, level: 1 };
+    const upstairs = { worldX: 2445, worldZ: 3424, level: 1 };
+    expect(atGlassStop(upstairs, bank, 2)).toBe(true);
+    expect(atGlassStop({ ...upstairs, level: 0 }, bank, 2)).toBe(false);
+    expect(atGlassStop(upstairs, bank, 0)).toBe(false);
+    const pipe = { x: 2830, z: 3330 };
+    const tile = { worldX: pipe.x, worldZ: pipe.z, level: 0 };
+    expect(atGlassStop(tile, pipe, 0)).toBe(true);
+    expect(atGlassStop({ ...tile, level: 1 }, pipe, 0)).toBe(false);
+    expect(atGlassStop(undefined, pipe, 2)).toBe(false);
 });
 
 test('entranaGlassOptions and entranaGlassProduct validate bounds and select highest unlocked glass product', () => {
