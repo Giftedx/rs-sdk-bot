@@ -97,8 +97,7 @@ const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-
 // buy only items with no strict source. The fire, water, air, earth and body runes (554-557, 559) are not in the list:
 // every IronHaggis open of Betty (10) and Aubury (15) listed them in stock (Betty 1,000 earth; Aubury 72 to 2,000
 // each; .practice/live/shop-seen/), while mind, chaos and death read 0. For those runes the shop-open record of the live
-// world (core/src/shop-seen.ts shopStockChance, 6-hour window, 3 opens) decides whether a seller beats the spawn: the
-// Waterfall sweep walked 460 ticks to the earth rune spawn north of Varrock.
+// world (core/src/shop-seen.ts shopStockChance, 6-hour window, 3 opens) decides whether a seller beats the spawn.
 export const STRICT_SWEEP_EMPTY_IDS: readonly number[] = [558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882];
 export const STRICT_SWEEP_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${STRICT_SWEEP_EMPTY_IDS.join(',')}`,
