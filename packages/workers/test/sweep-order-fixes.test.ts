@@ -1,8 +1,21 @@
 import { expect, test } from 'bun:test';
-import { countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor } from '../src/quest/sweep-plan';
+import { countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
+import { needs } from '../src/quest/sweep-needs';
 import { HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes } from '../src/quest/sweep';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
+
+test('Regicide accepts both prepped and raw supplies for its two bridge crossings', () => {
+    const base = needs(presetFor('regicide'), false, 'regicide');
+    const plan = (pack: number, bank: number) => {
+        const { need } = wornKitPlan('regicide', base, [{ id: 2532, count: pack }], [{ id: 2532, count: bank }], []);
+        return [need.get(884), need.get(2532)];
+    };
+    expect(plan(0, 0)).toEqual([2, undefined]);
+    expect(plan(0, 1)).toEqual([1, 1]);
+    expect(plan(1, 3)).toEqual([undefined, 2]);
+    expect(plan(0, 0)).toEqual([2, undefined]);
+});
 
 test('Prince Ali carries enough for a full dialogue after two interrupted first handoffs', () => {
     expect(countItems(presetFor('prince').inventory ?? [], 1917)).toBe(5);

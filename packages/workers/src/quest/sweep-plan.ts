@@ -224,6 +224,17 @@ export function wornKitPlan(
         (i) => i.required || countItems(bank, i.id) > 0 || countItems(pack, i.id) > 0 || countItems(equipment, i.id) > 0,
     );
     const need = new Map(base);
+    // Regicide crosses the bridge twice. Use any finished supplies before taking
+    // the raw items that Koftik's cloth converts on the way through the pass.
+    if (quest === 'regicide' && need.has(884)) {
+        const raw = need.get(884)!;
+        const ready = Math.min(raw, countItems(pack, 2532) + countItems(bank, 2532));
+        if (ready > 0) {
+            need.set(2532, ready);
+            if (ready === raw) need.delete(884);
+            else need.set(884, raw - ready);
+        }
+    }
     for (const i of wear) if (!countItems(equipment, i.id)) need.set(i.id, Math.max(1, need.get(i.id) ?? 0));
     return { need, wear };
 }

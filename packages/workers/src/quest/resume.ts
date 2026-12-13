@@ -511,7 +511,7 @@ const RG = { summons: 3206, pendant: 3208, sulphur: 3209, sulphurDust: 3215, bar
 // The furnace, the still and the bomb take the pestle, pot, limestone and wool items at stage 11 -> 12; the second pass
 // and the Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
 export function regicideSpent(stage: number): readonly number[] {
-    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 2532, 841, 590, 952, 954];
+    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 884, 841, 590, 952, 954];
     if (stage >= 12) return [RG.summons, 233, 1931, 3211, 1759];
     return stage >= 1 ? [RG.summons] : [];
 }
