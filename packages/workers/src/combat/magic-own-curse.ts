@@ -145,6 +145,8 @@ export function planOwnRuneCurseEssence(opts: {
     magicLevel?: number;
     xpRate?: number;
     unarmored?: boolean;
+    /** Apply the unarmored margin also when the runes held cover the Curse casts (a craft trip is due anyway). */
+    forceMargin?: boolean;
     siteOverride?: EssenceSite;
 }): OwnRuneCursePlan {
     const rate = opts.xpRate ?? RUNE_BANK_XP_RATE;
@@ -156,7 +158,7 @@ export function planOwnRuneCurseEssence(opts: {
     // Without -65 armor, Curse can land and fall back to Weaken/Confuse (3 water + 1 body, lower XP). The margin for
     // that mix applies only when a craft trip is needed anyway: runes that cover the Curse casts start no trip.
     const curseCovered = opts.ownedBody >= rawBodyNeeded && opts.ownedWater >= rawWaterNeeded;
-    const margin = !!opts.unarmored && !curseCovered;
+    const margin = !!opts.unarmored && (!curseCovered || !!opts.forceMargin);
     const bodyNeeded = margin ? Math.ceil(rawBodyNeeded * 1.25) : rawBodyNeeded;
     const waterNeeded = margin ? Math.ceil(Math.max(rawWaterNeeded, bodyNeeded * 2.6)) : rawWaterNeeded;
     const mindNeeded = sp.runes[MIND] ?? 0;
@@ -533,17 +535,41 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
         }
     }
 
+    const splashArmorHeld = () => SPLASH_ARMOR_IDS.every(id => totalOwned(id) >= 1);
+    const craftPhases = async (phases: readonly OwnRuneCursePhase[]) => {
+        for (const phase of phases) {
+            if (stop()) break;
+            if (phase.targetLevel && rcLevel() >= phase.targetLevel) continue;
+            const bankTile = nearestBankForAltar(phase.altar);
+            if (pos() && cheb(pos()!, bankTile) > 80) {
+                const tr = await travel(s, bankTile);
+                if (!tr.ok) throw Error(`route refusal ${phase.altar} bank: ${tr.detail ?? 'walk failed'}`);
+            }
+            const craftRes = await craft(s as Session, phase.targetLevel ?? 99, {
+                altar: phase.altar,
+                essenceTarget: phase.essence,
+                cap: remainingCap(),
+                stop,
+                deps: { getWorld: getWorldFn, accountOf: accountOfFn },
+            });
+            if (!craftRes.ok && (!phase.targetLevel || rcLevel() < phase.targetLevel)) {
+                throw Error('failure' in craftRes && craftRes.failure ? String(craftRes.failure) : `own-curse ${phase.altar} craft failed`);
+            }
+        }
+    };
+
     for (let round = 0; round < 6 && magicLevel() < targetLevel && !stop(); round++) {
         const missingIronBarsNeeded = SPLASH_IRON_ARMOR
             .filter(p => totalOwned(p.id) < 1)
             .reduce((n, p) => (smithLevel() >= p.smithLevel ? n + p.bars : Infinity), 0);
         const availIronBars = totalOwned(IRON_BAR_ID) + (smithLevel() >= 15 ? Math.floor(totalOwned(IRON_ORE_ID) * 0.45) : 0);
         const vambLegGoes = splashPlan(magicXp(), targetLevel, new Set([EARTH])).casts >= VAMBRACES_LEG_MIN_CASTS;
+        // Runes are crafted for the armour that the prep legs of this round are expected to make.
         const hasFullSplashArmor =
             missingIronBarsNeeded <= availIronBars &&
             (missingIronBarsNeeded === 0 || !failedPrepLegs.has('smith-iron')) &&
             (totalOwned(BLUE_VAMBRACES_ID) >= 1 || (vambLegGoes && vambracesBlock() === null));
-        const plan = planOwnRuneCurseEssence({
+        const planFor = (unarmored: boolean, forceMargin = false) => planOwnRuneCurseEssence({
             magicXp: magicXp(),
             targetLevel,
             rcXp: rcXp(),
@@ -554,12 +580,19 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             ownedEssence: invCount(ESSENCE) + bankCount(ESSENCE),
             magicLevel: magicLevel(),
             xpRate: options.xpRate,
-            unarmored: !hasFullSplashArmor,
+            unarmored,
+            forceMargin,
             siteOverride: options.site,
         });
-        console.log('OWN_CURSE_PLAN ' + JSON.stringify({ round, magicLevel: magicLevel(), rcLevel: rcLevel(), unarmored: !hasFullSplashArmor, ...plan }));
+        const plan = planFor(!hasFullSplashArmor);
+        // Essence is mined for the armour held. When a prep leg must still make a piece, the mine trip also covers
+        // the unarmored margin: a failed leg then costs an altar trip (craftArmorShortfall), not a return to the
+        // essence mine. Essence that a made piece leaves spare stays banked for the Runecraft rows.
+        const mineUnarmored = hasFullSplashArmor && !splashArmorHeld() && plan.mineNeeded > 0;
+        const mineNeeded = mineUnarmored ? Math.max(plan.mineNeeded, planFor(true).mineNeeded) : plan.mineNeeded;
+        console.log('OWN_CURSE_PLAN ' + JSON.stringify({ round, magicLevel: magicLevel(), rcLevel: rcLevel(), unarmored: !hasFullSplashArmor, mineUnarmored, ...plan, mineNeeded }));
 
-        if (plan.mineNeeded > 0) {
+        if (mineNeeded > 0) {
             const weapon = eq().find(e => e.slot === 3);
             if (weapon && !(MINING_PICKAXES_DESC as readonly number[]).includes(weapon.id)) {
                 await s.bot.unequipItem(weapon).catch(() => undefined);
@@ -595,8 +628,8 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             const perTrip = useKnifeCap ? 26 : 28;
             let essBanked = 0;
             let failStreak = 0;
-            while (essBanked < plan.mineNeeded && !stop()) {
-                const rem = plan.mineNeeded - essBanked;
+            while (essBanked < mineNeeded && !stop()) {
+                const rem = mineNeeded - essBanked;
                 const fullTrips = Math.floor(rem / perTrip);
                 const maxTrips = Math.max(1, fullTrips);
                 const bankAt = fullTrips > 0 ? perTrip : rem;
@@ -632,25 +665,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             }
         }
 
-        for (const phase of plan.phases) {
-            if (stop()) break;
-            if (phase.targetLevel && rcLevel() >= phase.targetLevel) continue;
-            const bankTile = nearestBankForAltar(phase.altar);
-            if (pos() && cheb(pos()!, bankTile) > 80) {
-                const tr = await travel(s, bankTile);
-                if (!tr.ok) throw Error(`route refusal ${phase.altar} bank: ${tr.detail ?? 'walk failed'}`);
-            }
-            const craftRes = await craft(s as Session, phase.targetLevel ?? 99, {
-                altar: phase.altar,
-                essenceTarget: phase.essence,
-                cap: remainingCap(),
-                stop,
-                deps: { getWorld: getWorldFn, accountOf: accountOfFn },
-            });
-            if (!craftRes.ok && (!phase.targetLevel || rcLevel() < phase.targetLevel)) {
-                throw Error('failure' in craftRes && craftRes.failure ? String(craftRes.failure) : `own-curse ${phase.altar} craft failed`);
-            }
-        }
+        await craftPhases(plan.phases);
 
         // Prepare -65 splash armor when materials/levels exist (before walking to Ardougne cow fence).
         const missingIron = SPLASH_IRON_ARMOR.filter(p => totalOwned(p.id) < 1 && smithLevel() >= p.smithLevel);
@@ -811,6 +826,16 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             });
         }
 
+        // A prep leg that did not make its piece leaves the account unarmored: craft the unarmored margin from the
+        // banked essence before the walk to Ardougne. With too little essence, the next round mines it.
+        const armoredNow = splashArmorHeld();
+        if (hasFullSplashArmor && !armoredNow && !stop()) {
+            const shortfall = planFor(true, true);
+            const craftNow = shortfall.phases.length > 0 && shortfall.mineNeeded === 0;
+            console.log('OWN_CURSE_REPLAN ' + JSON.stringify({ round, unarmored: true, craft: craftNow, ...shortfall }));
+            if (craftNow) await craftPhases(shortfall.phases);
+        }
+
         // When already in Al Kharid, craft our Ring of dueling(8) & teleport to Castle Wars so we skip the long walk to Ardougne
         // and leave Ring of dueling(7) in bank for 70-rc-fire-yanille.
         if (!pos() || cheb(pos()!, AL_KHARID_BANK_TILE) > 20) {
@@ -852,7 +877,7 @@ export async function runOwnRuneCurse(s: CombatSession, options: OwnRuneCurseOpt
             ...(preloadStaffId !== undefined ? [preloadStaffId] : []),
             ...preloadRuneIds,
         ]);
-        const runeTarget = (need: number) => (hasFullSplashArmor ? need : Math.ceil(need * 1.4));
+        const runeTarget = (need: number) => (armoredNow ? need : Math.ceil(need * 1.4));
         const needsPreloadBank = Boolean(
             preloadPlan && (
                 (preloadStaffId !== undefined && eqCount(preloadStaffId) < 1 && invCount(preloadStaffId) < 1 && bankCount(preloadStaffId) > 0)
