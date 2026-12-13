@@ -92,11 +92,16 @@ const savedCount = (save: PracticeSave, id: number) =>
 
 const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
-// Strict sweep environment: shelves the plan prices as empty (runes 554-566, bait 313, feathers 314, vials 229 and
-// 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that buy only
-// items with no strict source.
+// Strict sweep environment: shelves the plan prices as empty (mind 558 and the runes 560-566, bait 313, feathers 314,
+// vials 229 and 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that
+// buy only items with no strict source. The fire, water, air, earth and body runes (554-557, 559) are not in the list:
+// every IronHaggis open of Betty (10) and Aubury (15) listed them in stock (Betty 1,000 earth; Aubury 72 to 2,000
+// each; .practice/live/shop-seen/), while mind, chaos and death read 0. For those runes the shop-open record of the live
+// world (core/src/shop-seen.ts shopStockChance, 6-hour window, 3 opens) decides whether a seller beats the spawn: the
+// Waterfall sweep walked 460 ticks to the earth rune spawn north of Varrock.
+export const STRICT_SWEEP_EMPTY_IDS: readonly number[] = [558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882];
 export const STRICT_SWEEP_ENV = [
-    `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
+    `QUEST_SWEEP_EMPTY_SHOPS=${STRICT_SWEEP_EMPTY_IDS.join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
 const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>

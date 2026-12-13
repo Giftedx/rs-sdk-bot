@@ -16,7 +16,7 @@ export const RANGED_PACK = 600;
 // Thieving 1 the lock held the bot past its 240 tries in 4 of 12 hosted runs (47459396058).
 // The strict route's sweep environment (scripts/ironman-live-run/plan-stages.ts STRICT_SWEEP_ENV, held equal by its test).
 export const STRICT_SWEEP_CASE_ENV = [
-    `QUEST_SWEEP_EMPTY_SHOPS=${[...Array.from({ length: 13 }, (_, i) => 554 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
+    `QUEST_SWEEP_EMPTY_SHOPS=${[558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
