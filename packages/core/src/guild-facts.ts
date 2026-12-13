@@ -23,8 +23,13 @@ const questKeys = () => keys ??= new Map(questDefinitions().map(q => [q.id, q.ke
 // They stay out of guildActorFacts, which the status file publishes.
 export function completedQuestUnlocks(client: any): string[] {
     if (!client || client.ingame !== true) return [];
+    return questListUnlocks(questFlags(client) ?? []);
+}
+// The same unlocks from a saved quest list (the status row's `quests`, which status.ts writes from questFlags).
+export function questListUnlocks(quests: readonly { id?: unknown; state?: unknown }[]): string[] {
     const out: string[] = [];
-    for (const q of questFlags(client) ?? []) {
+    for (const q of quests) {
+        if (!q || typeof q.id !== 'number') continue;
         const key = q.state === 'complete' ? questKeys().get(q.id) : undefined;
         const final = key && key !== 'grandtree' ? questFinals().get(questFolder(key)) : undefined;
         if (final) out.push(`complete:${final.varp}`);
