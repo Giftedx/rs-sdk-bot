@@ -10,7 +10,7 @@ import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
@@ -408,7 +408,22 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 600 }))).toBeNull();
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
-        expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(6000 / KNIGHT_COINS_PER_TICK)}` });
+        expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+
+    test('a fresh curse-kit session prices the missing staff and thread after checking its bank', () => {
+        expect(PLAN_ROWS['curse-kit']).toMatchObject({ fundingBank: [3185, 3436] });
+        expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
+        expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: [2612, 3093] });
+        const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
+        expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
+        const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
+        expect(v.bankObserved).toBe(true);
+        expect(coinFarmStep(purchaseCost('curse-kit', 1500, v), v)).toMatchObject({ short: 1486 });
+        v.ownedItems!.add('staff of earth');
+        v.ownedCounts!.set(1734, 1);
+        expect(purchaseCost('curse-kit', 1500, v)).toBe(1);
+        expect(purchaseCost('rune-pickaxe', 32000, v)).toBe(32000);
     });
 
     test('rune-pickaxe farms no knight coins when the account holds the pickaxe price', () => {

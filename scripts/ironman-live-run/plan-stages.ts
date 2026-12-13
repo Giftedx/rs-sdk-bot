@@ -62,6 +62,8 @@ export type RowSpec =
         steps: RowStep[];
         evidence: string;
         needsAlt?: boolean;
+        /** Bank on the way to a purchase when the account has no observed balance yet. */
+        fundingBank?: readonly [number, number];
         items?: string[];
         checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     }
@@ -447,6 +449,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     'qp-frem-ikov-misc': {
+        fundingBank: [3092, 3243],
         steps: [
             { text: 'scripts/route/steel-nails.ts 8 QUEST=horror', quest: 'Horror from the Deep' },
             sweep('horror', 'Horror from the Deep'),
@@ -603,6 +606,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // from banked thread (crafting-production.ts planFor). So this row banks the thread the leg needs
     // (VAMBRACES_THREAD_NEED) from the Varrock fancy dress shop, a short walk from Zaff.
     'curse-kit': {
+        fundingBank: [3185, 3436],
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' },
             { text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${CURSE_KIT_THREAD} STOP_AT_TARGET=1 MAX_ITEMS=${CURSE_KIT_THREAD} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600` },
@@ -660,6 +664,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
+        fundingBank: [2612, 3093],
         steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }],
         items: ['Rune pickaxe'],
         evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',

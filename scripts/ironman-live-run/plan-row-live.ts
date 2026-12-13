@@ -41,7 +41,7 @@ import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -52,6 +52,7 @@ export interface AccountView {
     completeQuests: Set<string>;
     /** Coins in the pack and in the last observed bank. */
     coins: number;
+    bankObserved?: boolean;
     /** Lower-cased item names held in inventory, bank, or equipment. */
     ownedItems?: Set<string>;
     /** Item ids held in inventory, the last observed bank, or equipment. */
@@ -99,7 +100,7 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
             if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) ownedCounts.set(it.id, (ownedCounts.get(it.id) ?? 0) + it.count);
         }
     }
-    return { skills, completeQuests, coins, ownedItems, ownedIds, ownedCounts, ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
+    return { skills, completeQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -184,17 +185,23 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
 }
 
 /**
- * The knight-farm step for a row's coin cost, or null when the account holds enough. It runs for the shortfall at the
- * planner's rate, rounded up, and only with Thieving at 99, so the farm trains no Thieving and stops at the need.
- * With no status view the balance is unknown, so no farm runs and the row's own steps check their coins: an account
- * with no status file yet (a route chain segment logs in under a new bench name) is not an account with no coins.
+ * Only farm a known shortfall with Thieving 99. Travel, banking and stuns count against the tick cap,
+ * so leave room for them and stop on actual coins earned.
  */
 export function coinFarmStep(cost: number, view: AccountView | null): { text: string; short: number } | { error: string } | null {
     if (cost <= 0 || !view) return null;
     const short = cost - view.coins;
     if (short <= 0) return null;
     if ((view.skills.Thieving ?? 0) < XP_99) return { error: `row needs ${short} more coins and Thieving is below 99` };
-    return { text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(short / KNIGHT_COINS_PER_TICK)}`, short };
+    const cap = 1000 + Math.ceil(2 * short / KNIGHT_COINS_PER_TICK);
+    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
+}
+
+/** The planner prices the staff. Each missing thread costs one coin at the fancy dress shop. */
+export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
+    if (row !== 'curse-kit') return cost;
+    const staff = view?.ownedItems?.has('staff of earth') ? 0 : cost;
+    return staff + Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
 }
 
 /** The quests of a row's sweep steps that still run for this account view (stepDecision). */
@@ -1144,15 +1151,34 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
-    const curView = view();
-    const itemOnlySatisfied = info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
+    let curView = view();
+    const fundingBank = info.spec.fundingBank;
+    if (fundingBank && !curView?.bankObserved && (!curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView))) {
+        await runStep(`scripts/aio-logistics.ts bank-all ${fundingBank.join(' ')} 0`);
+        const session = activeSession;
+        const bank = session?.bankObservation?.();
+        curView = session && bank ? parseStatusView({
+            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
+            quests: questFlags((session as { client?: unknown }).client),
+            inventory: session.sdk.getInventory(), bank: bank.items,
+        }, ctx.account) : view();
+        if (!curView?.bankObserved) throw new Error(`PLAN_ROW_COINS ${stage.id}: no bank observation after deposit`);
+    }
+    const cost = purchaseCost(row, info.coinCost, curView);
+    const itemOnlySatisfied = (row !== 'curse-kit' || cost === 0)
+        && info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
     const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(info.spec.steps, curView);
-    const supply = sweeps.length && curView ? stageSupply(sweeps, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+    // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
+    // The Fremennik quests can otherwise use the last coins before Zaff.
+    const batch = row === 'qp-frem-ikov-misc' && sweeps.includes('viking');
+    const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
+    const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+    if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
-    const farm = itemOnlySatisfied ? null : rowCoinFarm(info.coinCost, supply?.coins.floor ?? 0, curView);
+    const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
-        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: info.coinCost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;

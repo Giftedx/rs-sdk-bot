@@ -158,6 +158,11 @@ export function stockWaitStatus(now: number, since: number | undefined, limit: n
 export const offlineWaitAsk = (ticks: number, stop: string, targetMet: boolean): string =>
     ticks > 0 && stop === 'stock-wait' && !targetMet ? ` ${waitOfflineText(ticks)}` : '';
 
+/** Restocking cannot help when every requested item is on display but outside the available budget. */
+export function unaffordableShelf(needed: readonly { name: string }[], shelf: readonly ShopStock[], budget: number): boolean {
+    return needed.length > 0 && needed.every(n => shelf.some(i => i.name === n.name && i.count > 0 && i.buyPrice > budget));
+}
+
 export const BLIND_SETTLE_TICKS = 2;
 
 export function blindBuyNow(o: {
@@ -1086,6 +1091,10 @@ export async function runShopBuy(
                 break;
             }
             const shelves = s.sdk.getState()?.shop;
+            if (OFFLINE_WAIT > 0 && unaffordableShelf(needed, shelves?.shopItems ?? [], Math.min(coins() - COIN_RESERVE, MAX_SPEND - spentTotal))) {
+                stopReason = 'bounded-purchase-unaffordable';
+                break;
+            }
             if (guarded && needed.length && needed.every(n => {
                 const item = shelves?.shopItems.find(i => i.name === n.name);
                 return shelfOf(n.name) !== undefined && !!item && coins() - COIN_RESERVE < unitBound(item, shelves?.shopConfig, shelfOf(n.name), priceRules);

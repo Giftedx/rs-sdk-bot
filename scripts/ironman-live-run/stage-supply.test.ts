@@ -48,7 +48,7 @@ const view = (coins: number, thieving: number, complete: string[] = []): Account
 
 test('the knight farm covers the sweeps\' coin floor only with Thieving at 99', () => {
     expect(rowCoinFarm(0, 5000, view(3171, 2985027))).toEqual({
-        text: `scripts/aio-skiller.ts thieving knights TICKS=${Math.ceil(1829 / KNIGHT_COINS_PER_TICK)}`, short: 1829,
+        text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=1829 TICKS=${1000 + Math.ceil(3658 / KNIGHT_COINS_PER_TICK)}`, short: 1829,
     });
     expect(rowCoinFarm(0, 5000, view(3171, 500000))).toBeNull();
     expect(rowCoinFarm(0, 3000, view(3171, 2985027))).toBeNull();
