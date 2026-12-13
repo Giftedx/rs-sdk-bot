@@ -1944,6 +1944,12 @@ export const PRESTAGE_REACH = 64;
 export const PRESTAGE_FAR = 2 * PRESTAGE_REACH;
 // Pack slots that a prestage leaves free beyond the current quest's own plan (prestageBankHubItems keeps 4).
 export const PRESTAGE_SPARE_SLOTS = 4;
+
+// Port Sarim food store, m47_50.jm2. The employee door at 3012,3204 separates the crate from the public exit.
+export function wydinRoom(x: number, z: number): 'storeroom' | 'shop' | undefined {
+    if (z < 3203 || z > 3210 || x < 3009 || x > 3016) return undefined;
+    return x < 3012 ? 'storeroom' : 'shop';
+}
 // The banana shipment frees ten slots at Wydin's. Only buy the shortfall
 // for the very next quest, keeping space for Redbeard's key and message.
 export function wydinFlour(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {

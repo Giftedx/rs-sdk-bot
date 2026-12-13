@@ -10,7 +10,7 @@
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { openQuest, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { wydinFlour } from '../../packages/workers/src/quest/sweep-plan';
+import { wydinFlour, wydinRoom } from '../../packages/workers/src/quest/sweep-plan';
 
 const REDBEARD = { x: 3053, z: 3250 };
 const WYDIN = { x: 3014, z: 3204 };
@@ -57,7 +57,14 @@ try {
 
     // Wydin's back room: the apron worn (wydin_apron_required, food_store.rs2:1-14), the crate gives the rum
     // (food_store.rs2:29-37) right before p_delay(1) + banana prompt; break once rum is held.
-    const inBack = () => (q.pos()?.worldX ?? 9999) < WYDIN_DOOR.x;
+    const room = () => {
+        const p = q.pos();
+        return p?.level === 0 ? wydinRoom(p.worldX, p.worldZ) : undefined;
+    };
+    const inBack = () => room() === 'storeroom';
+    const leaveBack = async () => {
+        if (inBack()) await q.step('out door', () => q.opLoc(q.locAt(WYDIN_DOOR.x, WYDIN_DOOR.z) ?? WYDIN_DOOR, 1), () => room() === 'shop', 8, 4);
+    };
     const backRoomRum = async (strict: boolean): Promise<void> => {
         await wearApron();
         await q.walk('to back door', [{ x: WYDIN_DOOR.x, z: WYDIN_DOOR.z, tol: 0 }]);
@@ -71,7 +78,7 @@ try {
         }
         if (q.has(ITEM.rum)) await q.waitTicks(1); // p_delay(1) after inv_add(rum) in food_store.rs2:37
         if (strict && !q.has(ITEM.rum)) await q.fail('grocery crate');
-        await q.step('out door', () => q.opLoc(q.locAt(WYDIN_DOOR.x, WYDIN_DOOR.z) ?? WYDIN_DOOR, 1), () => !inBack(), 8, 4);
+        await leaveBack();
         const flour = wydinFlour(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.s.sdk.getInventory(), q.s.bankView?.());
         if (flour && (await q.s.bot.openShop(/^wydin$/i)).success) {
             try {
@@ -189,6 +196,13 @@ try {
 
     if (stage === 'start' || stage === 'rum') {
         // 5. Redbeard takes the rum and gives the chest key: 2 (redbeard_frank.rs2:41-48 sets varp + gives key before choice).
+        // Trading with Wydin can leave the player west of the employee door. Approach the public exit from the aisle.
+        await leaveBack();
+        if (room() === 'shop') {
+            await q.walk('Wydin aisle', [{ x: 3013, z: 3209, tol: 0 }]);
+            await q.openDoor('Wydin north door', 3013, 3210);
+            await q.walk('leave Wydin', [{ x: 3013, z: 3211, tol: 0 }]);
+        }
         await q.talk('redbeard 2', /^redbeard frank$/i, [/ok thanks, i'll go and get it/i], () => q.has(ITEM.key) && q.sawText(/with any luck his treasure/i), REDBEARD, 60, true);
         q.milestone(2);
     }

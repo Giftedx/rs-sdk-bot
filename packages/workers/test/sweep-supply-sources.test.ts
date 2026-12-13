@@ -13,6 +13,17 @@ test('Lost City sources the disposable bronze axe when Tai Bwo Wannai leaves onl
     expect(withOwnedAxe(new Map([[946, 1]]), stock, 99, 'zanaris')).toEqual(new Map([[946, 1]]));
 });
 
+test('the Pirate’s Treasure return leg clears both shop doors after the flour trade or a resume', async () => {
+    const { wydinRoom } = await import('../src/quest/sweep-plan');
+    expect(wydinRoom(3011, 3209)).toBe('storeroom');
+    expect(wydinRoom(3011, 3204)).toBe('storeroom');
+    expect(wydinRoom(3012, 3204)).toBe('shop');
+    expect(wydinRoom(3013, 3210)).toBe('shop');
+    expect(wydinRoom(3013, 3211)).toBeUndefined();
+    expect(wydinRoom(3053, 3250)).toBeUndefined();
+    expect(wydinRoom(3008, 3204)).toBeUndefined();
+});
+
 test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {
     const { wydinFlour } = await import('../src/quest/sweep-plan');
     const rum = { id: 431, count: 1 }, coins = { id: 995, count: 90 }, flour = { id: 1933, count: 1 };
