@@ -5,8 +5,6 @@
 // With --wait-max-min=N it takes a census every --interval-s seconds until a site of --sites is free in --consecutive
 // censuses in a row (exit 0, `DRUID_SITE_FREE {...}`) or N minutes pass (exit 3). A feed failure exits 2.
 import { appendFileSync } from 'node:fs';
-import { RosterFeed, type RosterRow } from '../packages/core/src/roster-feed';
-import { gameDialAddress, installGameWebSocketProxy } from '../packages/core/src/websocket-proxy';
 import {
     censusDruidSites,
     CENSUS_SITES,
@@ -14,10 +12,9 @@ import {
     FREE_MAX_OTHERS,
     freeSites,
     parseCensusSites,
+    readWorldRoster,
     type DruidCensus,
 } from '../packages/workers/src/bank-artisan/druid-site-census';
-
-const FEED = 'wss://rs-sdk-demo.fly.dev/worldfeed';
 
 export type CensusArgs = {
     sites: ReturnType<typeof parseCensusSites>;
@@ -50,29 +47,12 @@ export function parseCensusArgs(argv: readonly string[]): CensusArgs {
     };
 }
 
-/** One full roster from the world feed, or an error after `timeoutMs`. */
-export function readRoster(timeoutMs = 30_000): Promise<RosterRow[]> {
-    return new Promise((resolve, reject) => {
-        const feed = new RosterFeed();
-        const ws = new WebSocket(gameDialAddress(FEED));
-        const done = (f: () => void) => { clearTimeout(timer); try { ws.close(); } catch { /* closed */ } f(); };
-        const timer = setTimeout(() => done(() => reject(Error('world feed: no roster'))), timeoutMs);
-        ws.onopen = () => ws.send(JSON.stringify({ t: 'roster', on: true }));
-        ws.onmessage = e => {
-            const m = feed.expand(JSON.parse(String(e.data))) as { t?: string; p?: RosterRow[] };
-            if (m.t === 'roster' && Array.isArray(m.p)) done(() => resolve(m.p as RosterRow[]));
-        };
-        ws.onerror = () => done(() => reject(Error('world feed: socket error')));
-    });
-}
-
 async function main() {
-    installGameWebSocketProxy();
     const args = parseCensusArgs(process.argv.slice(2));
     const history: DruidCensus[] = [];
     const deadline = Date.now() + args.waitMaxMin * 60_000;
     for (;;) {
-        const census = censusDruidSites(await readRoster(), args.exclude);
+        const census = censusDruidSites(await readWorldRoster(30_000), args.exclude);
         history.push(census);
         const free = freeSites(history, args.sites, args.maxOthers, args.waitMaxMin > 0 ? args.consecutive : 1);
         const line = JSON.stringify({

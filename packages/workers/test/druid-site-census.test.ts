@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../../core/src/roster-feed';
 import { CONTEST_SITES, DRUID_SITE_BOUNDS } from '../src/bank-artisan/druid-site-contest';
-import { censusDruidSites, CENSUS_SITES, DRUID_CENSUS_SITES, freeSites, parseCensusSites, type DruidCensus } from '../src/bank-artisan/druid-site-census';
+import { censusDruidSites, CENSUS_SITES, DRUID_CENSUS_SITES, freeSites, liveCensusSiteOrder, orderSitesByCensus, parseCensusSites, type DruidCensus } from '../src/bank-artisan/druid-site-census';
+import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [0, name, x, z, level, 100];
 
@@ -48,4 +49,26 @@ test('site list parsing', () => {
     expect(parseCensusSites('all')).toEqual(CENSUS_SITES);
     expect(parseCensusSites('edgeville, yanille,edgeville')).toEqual(['edgeville', 'yanille']);
     expect(() => parseCensusSites('lumbridge')).toThrow('invalid census site lumbridge');
+});
+
+test('a census orders the sites by fewest other players; equal counts keep the list order', () => {
+    const census = { yanille: ['a', 'b', 'c'], 'yanille-north': [], taverley: ['a', 'b', 'c'], ardougne: ['a'], edgeville: ['a'] } as DruidCensus;
+    expect(orderSitesByCensus(['yanille', 'edgeville', 'taverley', 'ardougne'], census)).toEqual(['edgeville', 'ardougne', 'yanille', 'taverley']);
+});
+
+test('the live site order reads the census before login; practice, one site and a feed failure keep the list', async () => {
+    const lines: string[] = [];
+    const rows = [row('Steve051', 2612, 9485), row('Bennettsw14', 2613, 9486), row('IronHaggis', 3110, 9930), row('Steve004', 3112, 9933)];
+    const read = async () => rows;
+    const sites = ['yanille', 'edgeville', 'taverley'] as const;
+    expect(await liveCensusSiteOrder('IronHaggis', sites, LIVE_SERVER, read, l => lines.push(l))).toEqual(['taverley', 'edgeville', 'yanille']);
+    expect(lines[0]).toContain('"others":{"yanille":2,"edgeville":1,"taverley":0}');
+    let reads = 0;
+    const counted = async () => { reads++; return rows; };
+    expect(await liveCensusSiteOrder('IronHaggis', sites, 'localhost:43594', counted, () => {})).toEqual([...sites]);
+    expect(await liveCensusSiteOrder('IronHaggis', ['yanille'], LIVE_SERVER, counted, () => {})).toEqual(['yanille']);
+    expect(reads).toBe(0);
+    const failed: string[] = [];
+    expect(await liveCensusSiteOrder('IronHaggis', sites, LIVE_SERVER, async () => { throw Error('world feed: no roster'); }, l => failed.push(l))).toEqual([...sites]);
+    expect(failed[0]).toContain('world feed: no roster');
 });
