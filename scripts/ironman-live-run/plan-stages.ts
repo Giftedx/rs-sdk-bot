@@ -84,7 +84,7 @@ export const FIREBOLT_COW_XP = 767.8;
 export const FIREBOLT_SHOP_CASTS = Math.ceil((xpForLevel(99) - xpForLevel(66)) / FIREBOLT_COW_XP);
 /** Coins for `units` bought from a full Magic Guild shelf (shop.rs2 calc_shop_value, delta 10), rounded up to 1,000. */
 export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(shelfCostSpan(unitCost, 0, units) / 1000) * 1000;
-export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120`;
+export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 const FIRE_STAVES = [1387, 1393, 1401];
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;

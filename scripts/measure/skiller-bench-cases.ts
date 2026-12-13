@@ -1726,7 +1726,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
-      scriptArgs: ['scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120'],
+      scriptArgs: ['scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1'],
       timeoutMs: 900_000,
       presetConfig: {
         position: { x: 2612, z: 3093, level: 0 },

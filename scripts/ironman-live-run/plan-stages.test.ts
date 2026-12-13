@@ -182,6 +182,8 @@ describe('the optimized-order stage plan', () => {
         const castStep = parseStep(cast!.text);
         expect(castStep.env.NPC_SITE).toBe('ardougne-cows');
         expect(castStep.env.UNTIL_LEVEL).toBe('99');
+        // The staff buy skips on an owned fire battlestaff or mystic fire staff; the cast step needs MEMBERS=1 to wield them.
+        expect(castStep.env.MEMBERS).toBe('1');
         expect(cast!.trains).toEqual({ skill: 'Magic', level: 99 });
         expect(rest!.text).toBe('scripts/aio-skiller.ts magic own-curse 99 60000');
         expect(rest!.trains).toEqual({ skill: 'Magic', level: 99 });
