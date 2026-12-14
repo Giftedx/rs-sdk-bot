@@ -86,14 +86,18 @@ try {
     // 2. Ogre arrows made by the bot set the made_arrows bit; Rantz takes 6 (10). His first question sets 15.
     const arrowEquip = (): number => (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.arrow)?.count ?? 0;
     const chopAcheyLog = async (): Promise<void> => {
-        for (let t = 0; t < 80 && !q.has(ITEM.log) && !q.stats.died; t++) {
+        const missed = new Set<string>();
+        for (let t = 0; t < 4 && !q.has(ITEM.log) && !q.stats.died; t++) {
             await q.guard('achey');
+            if (q.inv().length >= 28) await q.fail('achey log needs a free slot');
             await closeDlg();
-            const tree = q.locs().filter((l: any) => /achey tree/i.test(l.name) && (l.optionsWithIndex ?? []).some((o: any) => /chop/i.test(o.text)))
+            const tree = q.locs().filter((l: any) => !missed.has(`${l.x},${l.z}`) && l.reachable !== false &&
+                /achey tree/i.test(l.name) && (l.optionsWithIndex ?? []).some((o: any) => /chop/i.test(o.text)))
                 .sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
             if (!tree) { await q.walk('to achey', [{ x: ACHEY.x, z: ACHEY.z, tol: 2 }]); await q.waitTicks(2); continue; }
             await q.opLoc(tree, q.opIndex(tree, /chop/i));
             await q.waitUntil(() => q.has(ITEM.log) || !q.locAt(tree.x, tree.z), 16);
+            if (!q.has(ITEM.log)) missed.add(`${tree.x},${tree.z}`);
         }
         if (!q.has(ITEM.log)) await q.fail('achey logs');
     };
@@ -206,6 +210,9 @@ try {
                 if (q.has(ITEM.toad)) return;
                 await q.fail('no free slot for a bloated toad');
             }
+            // A bird can arrive before bait is placed. Keep room to pick up
+            // the catch or replace spent arrows even with two toads still held.
+            if (worn(ITEM.bow) && q.has(ITEM.toad) && q.inv().length >= 25) return;
             if (!bellows()) {
                 await q.walk('south bubble bank', [{x:SOUTH_BUBBLE.x, z:SOUTH_BUBBLE.z-1, tol:0}]);
                 await closeDlg();

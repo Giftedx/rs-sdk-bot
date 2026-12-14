@@ -2417,6 +2417,18 @@ test('Elena saved proof requires bought dust, exact coins/assets, completion, XP
  expect(verify(log+log.split('\n').find(l=>l.startsWith('QUEST_SWEEP_HECKEL '))+'\n')).toMatchObject({bought:false});
 });
 
+test('Chompy leaves room to remake arrows after Elemental Workshop, even with bait and both hands full',async()=>{
+ const {QUEST_PICKUPS,slotsFor,slotNeed,depositPlan}=await import('../src/quest/sweep-plan');
+ const prior=[279,2402,284,2888,2886,2887,278];
+ const kit=[946,557,1351,1942,1957,2128,329,563,995,1965,1982,329,1755,554,314,1573];
+ const pack=[...kit,...prior].map(id=>({id,count:1}));
+ const slots=slotNeed(slotsFor(QUEST_PICKUPS.chompybird!,pack),kit.length);
+ const deps=depositPlan(pack,slots,()=>true,id=>prior.includes(id));
+ const free=28-pack.filter(i=>!deps.some(d=>d.id===i.id)).length;
+ expect(free).toBeGreaterThanOrEqual(11);
+ expect(deps.every(d=>prior.includes(d.id))).toBe(true);
+});
+
 test('a dungeon departure never takes a surface corridor on a failed exit search',async()=>{
  const player={worldX:2936,worldZ:9851,level:0};
  const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0};

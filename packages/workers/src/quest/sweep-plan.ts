@@ -790,6 +790,14 @@ export const KEEP_FOOD = 8;
 export const QUEST_PICKUP_SLOTS = 8;
 export const MIN_PICKUP_SLOTS = 2;
 export const QUEST_PICKUPS: Record<string, Item[]> = {
+    // Three baits and the bellows stay in the pack while the bow displaces both
+    // hands. Allow the shaft, headless, bone, tip and arrow stacks on a refill.
+    chompybird: [
+        { id: 2875, count: 3 }, { id: 2871, count: 1 },
+        { id: 2883, count: 1 }, { id: 1540, count: 1 },
+        { id: 2864, count: 1 }, { id: 2865, count: 1 }, { id: 2859, count: 1 },
+        { id: 2861, count: 1 }, { id: 2866, count: 1 },
+    ],
     // Reserve six repair sets, one paste stack and olive oil before staging Myreque.
     // Single-set trips can outlast all six doses of serum before Ulsquire's final talk.
     mortton: [
