@@ -4,6 +4,31 @@ import {gameDialAddress} from '../core/src/websocket-proxy';
 import {allocation,latestGain,nextAction,workMetric} from './client-vm';
 const html=readFileSync(process.env.DASH_PAGE || new URL('./index.html',import.meta.url),'utf8');
 
+test('a hosted release or a fallback snapshot keeps the current page and accepts the next frame',()=>{
+ const start=html.indexOf("if(STATIC)fetch('/api/state')");
+ const code=html.slice(start,html.indexOf('</script>',start));
+ let stream:any,reloads=0;const seen:number[]=[];
+ const env={STATIC:false,window:{FleetShim:{}},location:{reload:()=>reloads++},setInterval:()=>{},connectionState:()=>{},
+  EventSource:class{constructor(){stream=this;}},receive:(s:any)=>seen.push(s.now)};
+ new Function(...Object.keys(env),code)(...Object.values(env));
+ for(const [i,pageVersion] of ['release-a','release-b',null,'release-b'].entries())
+  stream.onmessage({data:JSON.stringify({now:i,pageVersion})});
+ expect(reloads).toBe(0);expect(seen).toEqual([0,1,2,3]);
+ stream.onstate({now:4,pageVersion:'release-c'});
+ expect(seen.at(-1)).toBe(4);
+});
+
+test('unchanged live rows reuse the expanded journal without mutating packed transport data',()=>{
+ const code=html.match(/function expandQuests\(state\)\{[\s\S]*?\n\}\n/)![0];
+ const expand=new Function(code+';return expandQuests;')();
+ const row={name:'A',questsDone:[1]},questList=[{id:1,name:'First'}],bots=[row];
+ const first=expand({bots,questList}).bots[0];
+ expect(row).toEqual({name:'A',questsDone:[1]});expect(bots[0]).toBe(row);
+ expect(expand({bots,questList}).bots[0].quests).toBe(first.quests);
+ expect(expand({bots:[{...row,questsDone:[]}],questList}).bots[0].quests[0].state).toBe('not started');
+ expect(expand({bots,questList:[{id:1,name:'New'}]}).bots[0].quests[0].name).toBe('New');
+});
+
 test('a returned fleet account gets one display-name follow through the full camera render',()=>{
  const sync=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('// Ground items:'));
  const feed=html.slice(html.indexOf('function liveRosterIn('),html.indexOf('window.atlasRosterIn='));

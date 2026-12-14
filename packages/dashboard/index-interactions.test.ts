@@ -5,13 +5,26 @@ const html=readFileSync(process.env.DASH_PAGE||new URL('./index.html',import.met
 
 function rosterPage(){
  const code=html.slice(html.indexOf('const LIVE_ROSTER_MS='),html.indexOf('// A published state can hold'));
- const expiry=html.split('\n').find(line=>line.includes('setInterval(')&&line.includes('SNAPSHOT&&LIVE_ROSTER'))!;
+ const expiry=html.slice(html.indexOf("document.addEventListener('visibilitychange',()=>{",html.indexOf('function receive(j)')),html.indexOf("if(STATIC)fetch('/api/state')"));
+ let show=()=>{};
+ const document={hidden:false,addEventListener:(_event:string,fn:()=>void)=>{show=fn;}};
  const snapshot={now:1000,hostedAge:600000,hosted:{at:1000},world:{connected:false,players:1},roster:[['Old',1,2,0,3]],bots:[{name:'Worker',inWorld:false,operation:'offline',at:900,hp:{now:12,max:20},hpAt:800}]};
  let now=10000,renders=0;const timers:Array<()=>void>=[],window:any={};
- const run=new Function('snapshot','window','Date','setInterval','render',`let S=snapshot,connected=false,lastReceived=123,rswFor=null,sel=null;const STATIC=false,mode='2d',VIEWER={};${code}\nSNAPSHOT=snapshot;${expiry};return {feed:liveRosterIn,state:()=>({S,SNAPSHOT,connected,lastReceived})};`)
-  (snapshot,window,{now:()=>now},(fn:()=>void)=>timers.push(fn),()=>renders++);
- return {...run,snapshot,timers,renders:()=>renders,advance:(ms:number)=>{now+=ms;}};
+ const run=new Function('snapshot','window','Date','setInterval','render','document',`let S=snapshot,connected=false,lastReceived=123,rswFor=null,sel=null;const STATIC=false,mode='2d',VIEWER={};${code}\nSNAPSHOT=snapshot;${expiry};return {feed:liveRosterIn,state:()=>({S,SNAPSHOT,connected,lastReceived})};`)
+  (snapshot,window,{now:()=>now},(fn:()=>void)=>timers.push(fn),()=>renders++,document);
+ return {...run,snapshot,timers,document,show,renders:()=>renders,advance:(ms:number)=>{now+=ms;}};
 }
+
+test('hidden tabs hold roster updates without a render or a new timestamp on return',()=>{
+ const page=rosterPage();
+ page.document.hidden=true;
+ page.feed({players:[['Worker',1,2,0,3]]});
+ page.advance(20_000);expect(page.renders()).toBe(0);
+ page.document.hidden=false;page.show();
+ expect(page.state().S.bots[0].inWorld).toBe(true);
+ page.advance(11_000);page.timers[0]!();
+ expect(page.state().S.bots[0].inWorld).toBe(false);
+});
 
 test('fresh rosters update the retained snapshot during a failed non-static snapshot stream',()=>{
  const page=rosterPage(),players=[['Worker',3200,3210,1,50],['Visitor',3201,3211,1,20]];
