@@ -1,5 +1,6 @@
 import { PLAIN_FOOD } from '../eat-guard';
-import { npcMaxHitEstimate } from '../hp-floor';
+import { protectedFromMelee } from '../danger';
+import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
 import {
@@ -110,8 +111,8 @@ export const FLEE_HITS = 2;
 export { npcMaxHitEstimate };
 
 /** The Hitpoints at or below which the flee guard runs: the larger of the `frac` share of `max` and FLEE_HITS hits. */
-export function fleeHpLine(max: number, frac: number, attackerCombat: number | null | undefined): number {
-    return Math.max(max * frac, FLEE_HITS * npcMaxHitEstimate(attackerCombat));
+export function fleeHpLine(max: number, frac: number, attackerCombat: number | null | undefined, hit = npcMaxHitEstimate(attackerCombat)): number {
+    return Math.max(max * frac, FLEE_HITS * hit);
 }
 
 /** Sends to one destination with no position change before the flee job refuses that tile and picks another. */
@@ -264,8 +265,9 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x, selfSlot) && canAttack(x));
         if (attackers.length === 0) return;
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
-        const strongest = Math.max(...attackers.map((x: any) => (typeof x.combatLevel === 'number' ? x.combatLevel : -1)));
-        if (hp > fleeHpLine(max, fleeOpt.hp, strongest >= 0 ? strongest : null)) return;
+        const protectedMelee = protectedFromMelee(st);
+        const strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
+        if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
         // Only food that the eat guard eats (PLAIN_FOOD) turns the flee off: the guard never eats cake, bread or a pie.
         if (invOf(st).some(i => i && PLAIN_FOOD.includes(i.id))) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];

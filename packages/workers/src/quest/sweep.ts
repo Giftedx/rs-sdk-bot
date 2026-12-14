@@ -1818,7 +1818,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (worn) return fail(worn);
         if (retained()) return await returnSkull();
         const holds = [...pack(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
-        const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id));
+        const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id), here());
         if (resumeTile) console.log(`QUEST_SWEEP_RESUME_START ${JSON.stringify({ quest, stage: resumed!.stage, at: resumeTile })}`);
         const start = resumeTile ?? preset.position;
         const exit = await leaveStronghold(s);

@@ -29,6 +29,35 @@ function fake(opts: { hp: number; maxHp: number; combatLevel?: number; events?: 
     return { s, st, sent, safe, lines, w, step, walks };
 }
 
+test('flee guard: Giant 117 hits four, with the full two-hit margin and only active protection credited', async () => {
+    const f = fake({ hp: 10, maxHp: 10, combatLevel: 28 });
+    Object.assign(f.st.nearbyNpcs[0], { id: 117, name: 'Giant' });
+    await f.step();
+    expect(f.w.busy()).toBe(false);
+    f.st.player.hp = 8;
+    f.st.prayers = { activePrayers: { 14: true }, prayerPoints: 45 };
+    await f.step();
+    expect(f.w.busy()).toBe(false);
+    f.st.player.hp = 2;
+    await f.step();
+    expect(f.w.busy()).toBe(false);
+    f.st.player.hp = 8;
+    f.st.prayers.prayerPoints = 0;
+    await f.step();
+    expect(f.w.busy()).toBe(true);
+    f.w.stop();
+});
+
+test('flee guard: melee prayer cannot hide an unknown attacker alongside the Giant', async () => {
+    const f = fake({ hp: 8, maxHp: 10, combatLevel: 28 });
+    Object.assign(f.st.nearbyNpcs[0], { id: 117, name: 'Giant' });
+    f.st.nearbyNpcs.push({ ...wizard(8, 28), id: 999999 });
+    f.st.prayers = { activePrayers: { 14: true }, prayerPoints: 45 };
+    await f.step();
+    expect(f.w.busy()).toBe(true);
+    f.w.stop();
+});
+
 test('flee guard: 4 of 11 Hitpoints against a level 9 Wizard starts the flee (two of its hits, not 30%)', async () => {
     const f = fake({ hp: 4, maxHp: 11, combatLevel: 9 });
     await f.step();
