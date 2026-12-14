@@ -1582,6 +1582,20 @@ test('Scorpion Catcher stages a magic shortbow account\'s owned arrows for the J
  expect(jailerBowKit('scorpion',[{id:861,count:1}],99,65,false)).toBeNull();
 });
 
+test('Underground Pass reserves all four orbs even if no meal is eaten', async () => {
+ const {slotsFor,slotNeed}=await import('../src/quest/sweep');
+ // Three carried slots, six supplies and fourteen meals. Reserve the orbs once,
+ // including the two slots already kept by the default sweep.
+ for (const meals of [[{id:361,count:2},{id:329,count:12}], [{id:329,count:14}]]) {
+  const supplies=[{id:884,count:5},...[590,1925,952,861,954].map(id=>({id,count:1})),...meals];
+  const slots=slotsFor(supplies,[]);
+  expect(slots).toBe(20);
+  expect(slotNeed(slots,3,'upass')).toBe(24);
+  expect(slotNeed(slots,3,'horror')).toBe(22);
+  expect(slotNeed(slots+1,3,'upass')).toBe(25);
+ }
+});
+
 test("Pirate's Treasure needs no bananas from the sweep: the script picks them on Karamja, and the bank pass keeps their slots",async()=>{
  const {QUEST_PICKUPS,slotsFor}=await import('../src/quest/sweep');
  expect(slotsFor(QUEST_PICKUPS.mortton!,[])).toBe(14);

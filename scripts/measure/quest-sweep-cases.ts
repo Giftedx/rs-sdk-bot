@@ -620,6 +620,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...preset, equipment: [], inventory, skills: hallyQuestSkills(quest) },
       };
     }),
+    // Underground Pass with both hands occupied, a retained bow and low-tier food.
+    // The four orbs and the three amulets must fit without relying on trap damage.
+    { key: 'extra:sweep-upass-salmon', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: ok, timeoutMs: 60_000,
+      presetConfig: {
+        ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 },
+        skills: { ...PRESETS.quest_upass!.skills, Prayer: 77, Agility: 86, Herblore: 68, Runecraft: 63 },
+        equipment: [[1153, 0], [426, 4], [428, 7], [2487, 9], [1385, 3], [1191, 5]].map(([id, slot]) => ({ id, slot, count: 1 })),
+        inventory: [[995, 600], [555, 2], [423, 1], [1067, 1], [1115, 1], [373, 1], [373, 1], [373, 1], [430, 1], [425, 1]].map(([id, count]) => ({ id, count })),
+        bank: [[884, 386], [590, 1], [1925, 14], [952, 1], [861, 1], [361, 2], [329, 200]].map(([id, count]) => ({ id, count })),
+      } },
     { key: 'extra:sweep-upass-pure-hally', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: questKeepsBuild('pure-hally', levelsBeforeRoute('pure-hally')), timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 }, equipment: kitItems('pure-hally').equipment, inventory: [], skills: hallyQuestSkills('upass'),
         bank: [...(PRESETS.quest_upass!.inventory ?? []).filter(i => i.id !== 385), { id: 385, count: 12 }, { id: 892, count: RANGED_PACK }, { id: 2434, count: 2 }] } },

@@ -1,4 +1,5 @@
 // Pure planning helpers, tables, item catalogs, routing geometry, and bank/shop/skill-training calculators for quest sweep.
+import { PASS_ORBS } from './upass-bow';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
@@ -892,9 +893,12 @@ export const questSkillTraining = (
 export const staysCount = (pack: readonly Item[], keep: (id: number) => boolean) =>
     pack.filter((i) => i.id === COINS || keep(i.id) || (STACKS.has(i.id) && isEdible(i.id))).length;
 
-export function slotNeed(supplies: number, stays: number): number {
+export function slotNeed(supplies: number, stays: number, quest?: string): number {
     const room = 28 - supplies - stays;
-    const reserve = Math.max(MIN_PICKUP_SLOTS, Math.min(QUEST_PICKUP_SLOTS, room - KEEP_FOOD));
+    // The trap requires a free slot for the final orb (upass_obstacles.rs2).
+    // All four stay in the pack until the furnace, even on a damage-free crossing.
+    const minimum = quest === 'upass' ? PASS_ORBS.length : MIN_PICKUP_SLOTS;
+    const reserve = Math.max(minimum, Math.min(QUEST_PICKUP_SLOTS, room - KEEP_FOOD));
     return Math.min(28 - stays, supplies + reserve);
 }
 

@@ -1625,7 +1625,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(QUEST_PICKUPS[quest] ?? []),
                 ...(training?.pickups ?? []),
             ];
-            let curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+            const requiredSlots = () => slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays, quest);
+            let curSlots = requiredSlots();
             let lowFoodFiller = false;
             if ((quest === 'upass' || quest === 'horror') && 28 - stays - curSlots > 1) {
                 const highMeals = [385, 373, 379, 365].reduce((n, id) => n + countItems(pack(), id) + countItems(rows(), id), 0);
@@ -1644,7 +1645,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         else p.withdraw.push({ id: mid, count: take });
                         wantExtra -= take;
                     }
-                    curSlots = slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays);
+                    curSlots = requiredSlots();
                 }
             }
             if (quest === 'chompybird') {
@@ -1658,7 +1659,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw.push(...hubBank);
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
-            const slots = hubBank.length ? slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays) : curSlots;
+            const slots = hubBank.length ? requiredSlots() : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });

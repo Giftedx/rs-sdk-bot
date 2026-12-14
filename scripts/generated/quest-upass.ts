@@ -12,7 +12,7 @@ import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/sr
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
-import { bridgeBow, ibanCollapse, templeSpace } from '../../packages/workers/src/quest/upass-bow';
+import { bridgeBow, ibanCollapse, PASS_ORBS, templeSpace } from '../../packages/workers/src/quest/upass-bow';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
@@ -203,7 +203,7 @@ try {
         await q.openDoor('lathas door', 2575, 3293);
         await q.climb('castle stairs', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
         const foodInPack = () => q.inv().reduce((n, i: any) => n + (FOOD_IDS.includes(i.id) ? (i.count ?? 1) : 0), 0);
-        const maxStartSlots = FIGHT_ARROWS.some(id => q.cnt(id) >= RANGED_ARROWS) ? 24 : 26;
+        const maxStartSlots = 28 - PASS_ORBS.length;
         if (foodInPack() < 14 && q.inv().length < maxStartSlots) {
             await q.walk('to food bank', [{ x: 2616, z: 3333, tol: 2 }]);
             if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 10))) {
@@ -248,6 +248,7 @@ try {
         await q.step('light arrow', () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
         // The best held bow the Ranged level allows (the sweep stages an owned bow in place of the shop shortbow).
         const bow = bridgeBow(id => q.has(id), q.s.sdk.getSkill('Ranged')?.baseLevel ?? 1) ?? ITEM.bow;
+        const hands = q.s.sdk.getEquipment().filter(e => e.slot === 3 || e.slot === 5);
         await wield('bow', bow);
         await wield('lit arrow', ITEM.lit);
         await q.walk('to shot', [{ x: 2447, z: 9722, tol: 0 }]);
@@ -261,11 +262,16 @@ try {
             await wield('arrows', arrows);
             await q.styleOnly('bow', 'Ranged');
         } else {
+            const previous = hands.find(e => e.slot === 3);
             if (q.has(ITEM.scimitar)) {
                 await wield('scimitar', ITEM.scimitar);
+            } else if (previous && previous.id !== bow && q.has(previous.id)) {
+                await wield('restore bridge weapon', previous.id);
             } else if (q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === bow)) {
                 await q.step('unwield bow', () => q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' } as any), () => !q.s.sdk.getEquipment().some((e: any) => e?.slot === 3 && e.id === bow), 4, 3);
             }
+            const shield = hands.find(e => e.slot === 5);
+            if (shield && q.has(shield.id)) await wield('restore bridge shield', shield.id);
             // Only the shop shortbow is dropped; an owned better bow stays in the pack.
             await drop('bow', [ITEM.bow, ITEM.arrow]);
         }
@@ -321,7 +327,7 @@ try {
         await crossPassTraps(q.walk, 'east');
         await q.walk('to furnace', [{ x: 2454, z: 9683, tol: 2 }]);
         const FURNACE = { id: 3294, x: 2454, z: 9682 };
-        for (const o of [ITEM.orb1, ITEM.orb2, ITEM.orb3, ITEM.orb4]) {
+        for (const o of PASS_ORBS) {
             await q.step(`furnace ${o}`, () => q.useOnLoc(o, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => !q.has(o), 10, 3);
         }
         await crossPassTraps(q.walk, 'west');
@@ -413,6 +419,7 @@ try {
         // opens from 2158,4566 into the room (2155-2157,4565-4566).
         await q.walk('back to witch door', [{ x: 2158, z: 4566, tol: 0 }]);
         await cross('witch door', 2158, 4566, 3270, /open/i, () => x() <= 2157 && z() <= 4566, 12);
+        if (q.has(ITEM.railing)) await drop('spent railing', [ITEM.railing]);
         await q.step('witch chest', () => q.dialogOpen() ? q.converse([], () => q.has(ITEM.doll), 3) : q.opLoc(q.findLoc((l: any) => l.id === 3272 || l.id === 3273) ?? { id: 3272, x: 2157, z: 4564 }, 1), () => q.has(ITEM.doll), 12, 4);
         await q.converse([], () => !q.dialogOpen(), 6);
         await drop('journal', [1494, 127, 145]);
@@ -520,17 +527,32 @@ try {
         for (const id of [ITEM.railing, ITEM.bucket]) {
             if (short() && q.has(id)) await drop('temple space', [id]);
         }
+        const spare = () => worn().find(w => w.id !== ITEM.robeTop && w.id !== ITEM.robeBottom);
+        const removeOne = async () => {
+            const w = spare();
+            if (!w || q.inv().length >= 28) return false;
+            await q.step('remove temple gear', () => q.s.direct({ type: 'useEquipmentItem', slot: w.slot, optionIndex: 1, reason: 'SDK' }),
+                () => !worn().some(e => e.slot === w.slot), 4, 3);
+            return true;
+        };
+        // consume.rs2 refuses a second fish until the third tick. Use those ticks to remove
+        // gear. A first bite of a pie or pizza leaves the inventory slot occupied.
+        let nextMeal = 0;
         for (let i = 0; short() && i < 6; i++) {
-            const food = q.inv().find(f => FOOD_IDS.includes(f.id));
+            const food = q.inv().find(f => FOOD_IDS.includes(f.id) && f.id !== 2327 && f.id !== 2293);
             if (!food) break;
+            while (q.T() < nextMeal) {
+                if (!await removeOne()) await q.waitTicks(nextMeal - q.T());
+            }
             const before = q.inv().length;
-            await q.step('temple meal', () => use(food.id, 1), () => q.inv().length < before, 4, 2);
+            await q.step('temple meal', () => {
+                nextMeal = q.T() + 3;
+                return use(food.id, 1);
+            }, () => q.inv().length < before, 4, 2);
         }
         if (short()) await q.fail('temple reward space');
         for (const w of worn()) {
-            if (w.id === ITEM.robeTop || w.id === ITEM.robeBottom) continue;
-            await q.step('remove temple gear', () => q.s.direct({ type: 'useEquipmentItem', slot: w.slot, optionIndex: 1, reason: 'SDK' }),
-                () => !worn().some(e => e.slot === w.slot), 4, 3);
+            if (w.id !== ITEM.robeTop && w.id !== ITEM.robeBottom) await removeOne();
         }
         if (worn().length !== 2 || ![ITEM.robeTop, ITEM.robeBottom].every(id => worn().some(e => e.id === id))) await q.fail('temple robes');
         await q.walk('to temple door', [{ x: 2145, z: 4647, tol: 1 }]);
