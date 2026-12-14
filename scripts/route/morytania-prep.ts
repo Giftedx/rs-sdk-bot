@@ -219,6 +219,21 @@ async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number
     return bankCount(s, CLEAN_TARROMIN) >= TARGET_TARROMIN;
 }
 
+export function tarrominTrip(s: Session, remaining: number, initialBanked: number) {
+    // Allow a full descent and fight in addition to the combat worker's 200-tick return reserve.
+    if (remaining < 350) return;
+    return {
+        cap: remaining,
+        onlyLootId: GRIMY_TARROMIN,
+        includeGlobalLoot: false,
+        returnAfterLoot: () => {
+            const bank = s.bankObservation?.()?.items;
+            const stored = bank ? countById(bank, CLEAN_TARROMIN) + countById(bank, GRIMY_TARROMIN) : initialBanked;
+            return stored + held(s, CLEAN_TARROMIN) + held(s, GRIMY_TARROMIN) >= TARGET_TARROMIN;
+        },
+    };
+}
+
 async function ensureTarromin(s: Session, alreadyReady: boolean): Promise<void> {
     if (alreadyReady) return;
     await walk(s, EDGEVILLE_BANK, 'Edgeville bank tarromin check');
@@ -233,14 +248,13 @@ async function ensureTarromin(s: Session, alreadyReady: boolean): Promise<void> 
 
     const deadlineTick = s.tick() + 1800;
     while (!ready && s.tick() < deadlineTick) {
-        const rem = Math.max(250, deadlineTick - s.tick());
-        const baseTarromin = bankedTarromin;
+        const trip = tarrominTrip(s, deadlineTick - s.tick(), bankedTarromin);
+        if (!trip) break;
         const res = await runGenericCombatSession(s as any, {
             target: 'edgeville_druid',
-            cap: rem,
+            ...trip,
             maximum: 80,
             env: { ALLOW_WILDERNESS: '1', RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
-            stop: () => baseTarromin + held(s, CLEAN_TARROMIN) + held(s, GRIMY_TARROMIN) >= TARGET_TARROMIN,
         });
         await walk(s, EDGEVILLE_BANK, 'Edgeville bank deposit tarromin');
         if (!(await ensureBankOpen(s as any, { targetBank: EDGEVILLE_BANK, boundsRadius: 4 })).ok) {

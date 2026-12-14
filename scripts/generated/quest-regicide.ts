@@ -142,6 +142,11 @@ export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp
     return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
 }
 
+// idris.rs2 releases the player and deletes both scouts together, after the last page closes.
+export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean): boolean {
+    return npcs.some(n => finalPage ? n.id === 1187 || n.id === 1188 : n.id === 1186);
+}
+
 export async function runQuestRegicide(): Promise<void> {
 // RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
 // REGICIDE_STAGES) is jN, in King Lathas's room with %regicide_quest N: the run goes through the debug blocks from
@@ -237,15 +242,21 @@ try {
         await q.fail(`kill ${label}`);
     };
     // A dialog page (Idris's ambush, Arianwyn) is clicked through; the walk goes on after it closes.
-    // Idris's queue needs the bot beside him (idris.rs2:37-41), so nothing is sent while he is here before his last line.
-    const idrisWait = () => !!q.npc(/^idris$/i) && !q.sawText(/north west of the forest/i);
+    const lastPage = () => q.sawText(/north west of the forest/i);
+    const idrisWait = () => ambushBusy(q.st()?.nearbyNpcs ?? [], lastPage());
     const dialogs = async () => {
         if (!q.dialogOpen() && !idrisWait()) return;
-        let shut = 0;
+        let shut = 0, escaping = false;
         for (let i = 0; i < 150 && shut < 4; i++) {
-            if (q.dialogOpen()) { shut = 0; await q.converse([], () => !q.dialogOpen(), 1); } else if (!idrisWait()) shut++;
+            if (lastPage() && idrisWait()) escaping = true;
+            if (q.dialogOpen()) { shut = 0; await q.converse([], () => !q.dialogOpen(), 1); }
+            else if (!idrisWait()) {
+                if (escaping) return;
+                shut++;
+            }
             await q.waitTicks(1);
         }
+        if (idrisWait()) await q.fail('Idris ambush did not release movement');
     };
     const goTo = async (label: string, tx: number, tz: number, running = true, tol = 0) => {
         const nearTarget = () => tol === 0 ? at(tx, tz) : Math.max(Math.abs(x() - tx), Math.abs(z() - tz)) <= tol;

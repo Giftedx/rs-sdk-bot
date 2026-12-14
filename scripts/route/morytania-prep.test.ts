@@ -1,6 +1,19 @@
 import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod } from './morytania-prep';
+import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, tarrominTrip } from './morytania-prep';
+import { selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
+
+test('tarromin hunts match herb IDs, see internal deposits and reserve the bank return', () => {
+    const items: {id:number;count:number}[] = [];
+    const s:any = { sdk:{getInventory:()=>[{id:203,count:1}]}, bankObservation:()=>({items}) };
+    expect(tarrominTrip(s, 250, 1)).toBeUndefined();
+    const trip = tarrominTrip(s, 1800, 0)!;
+    const drops = [199,203].map((id,i)=>({id,name:'Unidentified herb',x:3100,z:9934,distance:i+1}));
+    expect(selectCombatLootCandidate(drops, /herb/i, new Map(), 1, false, trip)?.id).toBe(203);
+    expect(trip.returnAfterLoot()).toBe(false);
+    items.push({id:203,count:1});
+    expect(trip.returnAfterLoot()).toBe(true);
+});
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
     const stock = (sharks: number) => (id: number) => id === 329 ? 163 : id === 385 ? sharks : 0;

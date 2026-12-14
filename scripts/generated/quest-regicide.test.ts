@@ -6,6 +6,14 @@ import { gridTrials, passGrid, withPracticeGrid } from '../../packages/workers/s
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, returnMeals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
+import { ambushBusy } from './quest-regicide';
+
+test('Idris movement stays blocked through the escape delay after closing the final page', () => {
+    expect(ambushBusy([{ id: 1186 }], false)).toBe(true);
+    expect(ambushBusy([{ id: 1187 }, { id: 1188 }], true)).toBe(true);
+    expect(ambushBusy([{ id: 1188 }], true)).toBe(true);
+    expect(ambushBusy([{ id: 1192 }], true)).toBe(false);
+});
 
 describe('Regicide cooked rabbit', () => {
     test('a 29 HP arrival needs three salmon before the furnace and keeps the rabbit', async () => {

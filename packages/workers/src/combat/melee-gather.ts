@@ -2284,7 +2284,7 @@ export function selectCombatLootCandidate<T extends { id: number; name: string; 
     cooldowns: ReadonlyMap<string, number>,
     tick: number,
     telegrab = false,
-    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean; ignoreIds?: ReadonlySet<number>; canLoot?: (item: T) => boolean } = {},
+    opts: { inventory?: readonly { id: number; count: number }[]; includeGlobalLoot?: boolean; ignoreIds?: ReadonlySet<number>; onlyLootId?: number; canLoot?: (item: T) => boolean } = {},
 ): T | undefined {
     if (!groundItems?.length) return undefined;
     const includeGlobalLoot = opts.includeGlobalLoot ?? drops.source !== '$^';
@@ -2295,6 +2295,7 @@ export function selectCombatLootCandidate<T extends { id: number; name: string; 
     for (let i = 0; i < groundItems.length; i++) {
         const item = groundItems[i]!;
         if (opts.ignoreIds?.has(item.id)) continue;
+        if (opts.onlyLootId !== undefined && item.id !== opts.onlyLootId) continue;
         if (opts.canLoot && !opts.canLoot(item)) continue;
         if (!telegrab && (item.reachable === false || item.distance > LOOT_MAX_MELEE_DIST)) continue;
         if ((cooldowns.get(lootItemKey(item)) ?? 0) > tick) continue;
@@ -2889,6 +2890,7 @@ async function engageGenericCombatTarget(
         drops: RegExp;
         includeGlobalLoot: boolean;
         ignoreLootIds?: ReadonlySet<number>;
+        onlyLootId?: number;
     },
 ): Promise<{ dead: boolean; leaveFight: boolean }> {
     const startXp = combatTotalXp(s);
@@ -2965,6 +2967,7 @@ async function engageGenericCombatTarget(
                 allowLoot: s.sdk.getInventory().length < 27,
                 lootFilter: g =>
                     !ctx.ignoreLootIds?.has(g.id)
+                    && (ctx.onlyLootId === undefined || g.id === ctx.onlyLootId)
                     && (ctx.drops.test(g.name) || (ctx.includeGlobalLoot && GLOBAL_COMBAT_LOOT_IDS.has(g.id))),
                 maxLootDistance: 0,
                 cooldownState: ctx.cooldownState,
@@ -3006,6 +3009,7 @@ export async function runGenericCombatSession(
         protectIndex?: number;
         includeGlobalLoot?: boolean;
         ignoreLootIds?: readonly number[];
+        onlyLootId?: number;
     },
 ): Promise<{ ok: boolean; kills: number; itemsLooted: number; bankTrips: number; walkTicks: number; detail: string; untilHeld?: boolean }> {
     const TARGET_KEY = opts.target.toLowerCase();
@@ -3306,6 +3310,7 @@ export async function runGenericCombatSession(
                     inventory: s.sdk.getInventory(),
                     includeGlobalLoot,
                     ignoreIds: ignoreLootIds,
+                    onlyLootId: opts.onlyLootId,
                     canLoot: item => canSessionLootGroundItem(s, item),
                 });
                 const beforePickupTick = s.tick();
@@ -3381,6 +3386,7 @@ export async function runGenericCombatSession(
                 drops: lootDrops,
                 includeGlobalLoot,
                 ignoreLootIds,
+                onlyLootId: opts.onlyLootId,
             });
             if (res.dead) kills++;
             if (res.leaveFight) await bankUntil();
