@@ -1,5 +1,4 @@
-import { isThrowerTroll } from '../danger/threat';
-import { wildernessLevel } from '../danger';
+import { isThrowerTroll, wildernessLevel } from '../danger';
 import type { Action, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
 
 const PROTECT_MELEE = 14;
