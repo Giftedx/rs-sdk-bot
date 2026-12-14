@@ -1349,6 +1349,27 @@ test('stale level-up entry in recentDialogs does not let prayer-guard flick duri
     g3.stop();
 });
 
+test('walking to an altar with no prayer active sends only the original interaction', () => {
+    const { w, s, client, advance } = world({ level: 45, points: 45, prayers: [] });
+    const inputs: string[] = [];
+    const execute = client.executeBotAction;
+    client.executeBotAction = (a: any) => { inputs.push(a.type); return execute(a); };
+    const guard = startPrayerGuard(s);
+    try {
+        advance(2);
+        client.executeBotAction({ type: 'interactLoc', x: 3210, z: 3200, locId: 200, optionIndex: 1 });
+        for (let i = 0; i < 9; i++) {
+            w.x++;
+            advance(1);
+        }
+        expect(inputs).toEqual(['interactLoc']);
+        expect(guard.stats()).toMatchObject({ flicks: 0, resends: 0 });
+        expect(w.interaction).toBe('interactLoc:200');
+    } finally {
+        guard.stop();
+    }
+});
+
 test('distant non-pickup interactLoc flicks and resends while walking idle; animated adjacent loc does not resend', () => {
     const { w, s, client, advance } = world({ level: 45, points: 45, prayers: [PROTECT.melee] });
     w.npcs = [cow(32768 + 7)];
@@ -1361,6 +1382,7 @@ test('distant non-pickup interactLoc flicks and resends while walking idle; anim
         advance(1);
     }
     expect(guard.stats().flicks).toBeGreaterThan(flicksBefore + 1);
+    expect(guard.stats().resends).toBeGreaterThan(0);
     expect(w.cleared).toBeGreaterThan(0);
     expect(w.drains).toBe(0);
     expect(w.interaction).toBe('interactLoc:200');
