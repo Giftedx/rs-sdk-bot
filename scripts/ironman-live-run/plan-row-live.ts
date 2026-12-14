@@ -771,10 +771,6 @@ function installStepHost(): Map<string, StepHostInstance> {
     if (stepHostInstalled) return registry;
     stepHostInstalled = true;
 
-    const currentEnvSource = () => {
-        const inst = currentStepHostInstance();
-        return inst ? inst.env : RAW_PROCESS_ENV;
-    };
     if (!(RAW_PROCESS_ENV as Record<symbol, unknown>)[Symbol.for('rsbot.stepEnvProxy')]) {
         const sym = Symbol.for('rsbot.stepEnvProxy');
         const baseSnapshot = { ...RAW_PROCESS_ENV };
@@ -795,7 +791,7 @@ function installStepHost(): Map<string, StepHostInstance> {
                 return Reflect.has(target, prop);
             },
             ownKeys(target) {
-                return Reflect.ownKeys(currentEnvSource());
+                return Reflect.ownKeys(currentStepHostInstance()?.env ?? target);
             },
             getOwnPropertyDescriptor(target, prop) {
                 if (typeof prop === 'string') {

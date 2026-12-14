@@ -31,6 +31,7 @@ import {
     pickTarget,
     rangedAmmo,
     rangedCredit,
+    rangedReload,
     reclaimAssetsValid,
     reclaimInputs,
     reloadDue,
@@ -88,6 +89,13 @@ test('finite Ranged refusal is blocked after one login, not twenty repeats',asyn
 });
 test('owned interruption remains stopped with its target unmet',async()=>{
  const r=await supervise({run:async()=>({exitCode:1,stdout:'RESULT fail stop file {"ok":false,"targetMet":false}'}),stopped:()=>false,pause:async()=>{},maxRestarts:20});expect(r).toEqual({reason:'stopped',runs:1});
+});
+
+test('ranged training reloads recovered ammunition and stops firing on an empty slot',()=>{
+ expect(rangedReload(1,0,0)).toBe('ready');
+ expect(rangedReload(0,2,0)).toBe('equip');
+ expect(rangedReload(0,0,3)).toBe('settle');
+ expect(rangedReload(0,0,4)).toBe('restock');
 });
 
 test('regen credit is bounded: own3HP beats every other contributor within180ticks',()=>{expect(rangedCredit(true,400,1,1,170)).toBe(true);expect(rangedCredit(true,500,1,1,180)).toBe(true);expect(rangedCredit(true,300,1,1,181)).toBe(false);expect(rangedCredit(true,200,1,1,50)).toBe(false);});

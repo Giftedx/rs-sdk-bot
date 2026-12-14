@@ -5,6 +5,7 @@ import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
+import { openBankOrChest } from '../../../core/src/bank-trip';
 import { gatherItems, LOC_SOURCES, PICK_SOURCES } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -1264,7 +1265,12 @@ export async function runSpawn(
             let deposited = false;
             for (const bank of nonWildernessBanks(defaultNearestBanks(here(), opts.deps), allowWilderness).slice(0, 4)) {
                 if (!(await goTo(s, world, bank, accountOf(s), { legTimeoutTicks: 100 })).ok) continue;
-                if (!(await s.bot.openBank()).success || !(await waitUntil(s, () => !!s.bankObservation?.(), { timeoutTicks: 20 }))) continue;
+                const stopped = () => !!opts.stop?.() || s.tick() - start >= TICKS;
+                if (stopped()) break;
+                const generation = s.bankObservation?.()?.generation ?? -1;
+                if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => stopped() ||
+                    (!!s.sdk.getState()?.bank?.isOpen && (s.bankObservation?.()?.generation ?? -1) > generation), { timeoutTicks: 6 }))) continue;
+                if (stopped()) break;
                 const item = inv().find(i => i.id === id);
                 const credited = item ? await depositObserved(s, item) : 0;
                 if (credited > 0) {

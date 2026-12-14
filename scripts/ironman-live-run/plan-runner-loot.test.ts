@@ -333,6 +333,16 @@ describe('Track 2B: runStepInProcess', () => {
             });
             expect(r1.code).toBe(0);
 
+            // A row adds this key after installing the step host. The next step copies enumerable keys.
+            const previous = process.env.QUEST_CHAIN_NEXT;
+            try {
+                process.env.QUEST_CHAIN_NEXT = 'zombiequeen';
+                expect(Object.fromEntries(Object.entries(process.env)).QUEST_CHAIN_NEXT).toBe('zombiequeen');
+            } finally {
+                if (previous === undefined) delete process.env.QUEST_CHAIN_NEXT;
+                else process.env.QUEST_CHAIN_NEXT = previous;
+            }
+
             const r2 = await runStepInProcess({
                 account: 'IrnBru',
                 step: { script: 'exit-zero.ts', args: [], env: {} },

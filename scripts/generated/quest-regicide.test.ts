@@ -14,6 +14,9 @@ describe('Regicide cooked rabbit', () => {
         expect(returnMeals(25, pack, bank).requests).toEqual([{ id: 329, amount: 11 }]);
         expect(returnMeals(99, [...pack, ...Array(8).fill({id:329, count:1})], bank).requests).toEqual([]);
         expect(returnMeals(99, [{id:3228,count:1}], bank).supply).toBe(99);
+        const fish = Array.from({length: 4}, () => ({id:329, count:1}));
+        expect(returnMeals(54, [...pack,...fish], bank).requests).toEqual([{id:329,amount:7}]);
+        expect(returnMeals(64, [...pack,...fish.slice(1)], bank).requests).toEqual([{id:329,amount:8}]);
     });
     const item = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
     // The rabbit cooked from a Tirannwn kill sits in a slot before the Falador sharks; hitpoints 34 of 93 at eatAt 45.

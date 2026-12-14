@@ -687,6 +687,13 @@ try {
         await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
         if (returnMeals(q.hp(), q.inv(), {}).supply < 165) {
             await q.walk('return provisions', [{ x: 2655, z: 3283, tol: 1 }]);
+            // Use a meal before banking so its slot can carry another fish through the pass.
+            const meal = selectQuestFood(q.st(), { food: [...REGICIDE_FOOD], eatAt: 79, reserved: REGICIDE_RESERVED_FOOD });
+            if (meal) {
+                const before = q.hp();
+                await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
+                await q.waitUntil(() => q.hp() > before, 3);
+            }
             const handle = prepHandle(q);
             const bank = await openBankChecked(handle, 'return provisions');
             const { requests } = returnMeals(q.hp(), q.inv(), bank);
