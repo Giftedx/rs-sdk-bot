@@ -110,6 +110,16 @@ export function arenaFrom(stage: number): number | undefined {
     return undefined;
 }
 
+// The arena floor has its own resume. The key and both pieces of the disguise
+// prove the entry kit. A start beside Lady Servil still refuses the ogre stage.
+export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2581 && p.worldX <= 2606 && p.worldZ >= 3151 && p.worldZ <= 3171;
+}
+
+export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[], prayerReady: boolean): boolean {
+    return stage === 6 && onFloor && prayerReady && [74, 75, 76].every(id => held.some(i => i.id === id));
+}
+
 // Family Crest: %crestquest (varp 148), quests/quest_crest/configs/quest_crest.constant:1-11 and quest.constant:13
 // (complete 11). The journal reads no other varp; the fish lines at 2 and the jewellery lines at 7 read the pack
 // (crest_journal.rs2:37-41, 73-74). Each stage's own active line of crest_journal.rs2, from the highest stage down.

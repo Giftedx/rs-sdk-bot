@@ -11,6 +11,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { productionStopRequested } from '../../../core/src/production-life';
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
+import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import { holdSessionEater, questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
@@ -21,7 +22,7 @@ import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { openerFirst, questEntry, resumeStart, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -779,9 +780,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     let held: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
     let entryJournal: QuestJournalState | undefined;
+    let arenaCover: { release(): void } | undefined;
     try {
         const st = () => s.sdk.getState();
         if (!(await waitUntil(s, () => !!st()?.player, { timeoutTicks: 20 }))) return fail('entry state unavailable');
+        if (quest === 'arena' && arenaFloor(st()?.player) && process.env.PRAYER_GUARD !== '0') {
+            arenaCover = protectSessionPrayer(s.sdk, PROTECT.melee);
+            if (!await waitUntil(s, () => st()?.prayers?.activePrayers?.[PROTECT.melee] === true, { timeoutTicks: 4 })) {
+                return fail('arena resume needs active melee protection');
+            }
+        }
         if (quest === 'scorpion') {
             const flag = () => questFlags(s.client)?.find((f) => f.name === QUEST_NAMES.scorpion)?.state ?? 'unknown';
             await waitUntil(s, () => flag() !== 'unknown', { timeoutTicks: 20 });
@@ -807,6 +815,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (entry.kind === 'resume') {
                 const r = entry.resume;
                 const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+                if (arenaCover && canResumeArenaOgre(stage, arenaFloor(st()?.player),
+                    [...(st()?.inventory ?? []), ...s.sdk.getEquipment()], prayerCovers('arena', st()?.prayers?.prayerPoints ?? 0, true, true))) {
+                    console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, stage, from: stage, inArena: true })}`);
+                    (s as { questFrom?: number }).questFrom = stage;
+                    observeQuestFlags(s);
+                    handed = true;
+                    await applyOpenBoardStyle(s.sdk, 'quest arena');
+                    await handOver(s, script, fresh);
+                    return;
+                }
                 const start = resumeStart(r, questName, stage);
                 const logged = start.kind === 'resume'
                     ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra }
@@ -1850,6 +1868,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     } catch (error) {
         if (handed) throw error;
         return fail(String(error));
+    } finally {
+        arenaCover?.release();
     }
 }
 
