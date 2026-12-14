@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { questFoodDefinitions, startQuestSustain } from '../../packages/core/src/sustain';
-import { stoneInputLocked } from '../../packages/core/src/walk/karamja-stones';
+import { stoneInputLocked } from '../../packages/core/src/walk';
 import { ZQ_FOOD } from './zombiequeen-food';
 
 test('a slip holds cake inputs through the swim and releases on wash-up, including a repeated crossing', async () => {

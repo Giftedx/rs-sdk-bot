@@ -11,7 +11,7 @@
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
-import { stoneInputLocked } from '../../packages/core/src/walk/karamja-stones';
+import { stoneInputLocked } from '../../packages/core/src/walk';
 import { ZQ_FOOD } from '../route/zombiequeen-food';
 
 const ITEM = { belt: 625, spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, zbones: 610,
