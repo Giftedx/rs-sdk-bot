@@ -11,6 +11,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import { priestPerilJournalStage } from '../../packages/core/src/guild-facts';
 import { countById } from '../../packages/core/src/inventory-count';
 import { runEssenceGatherer } from '../../packages/workers/src/gather';
+import { descendTrapdoor, northTrapdoor as NORTH_TRAPDOOR } from '../../packages/workers/src/quest/paterdomus';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 
 const ROALD = { x: 3222, z: 3475 };                        // he spawns in the throne room (3222,3476) east of door 3219,3472
@@ -57,7 +58,6 @@ export function essenceTrip(need: number | undefined, banked: number): { mine: n
     const owed = need ?? PRIEST_ESSENCE;
     return { mine: Math.max(0, owed - banked), take: Math.min(28, owed) };
 }
-const NORTH_TRAPDOOR = { id: 1568, x: 3405, z: 3507 };     // trapdoor north of the temple -> dog corridor
 const DOG = { x: 3405, z: 9902 };
 const CELLAR_LADDER = { id: 1755, x: 3405, z: 9907 };
 const GATE1 = { id: 3444, x: 3405, z: 9895 };              // pip_underground_door1, opens at 5 (gates.rs2:1-2)
@@ -136,7 +136,9 @@ try {
         if (under()) return;
         await leaveTemple(label);
         await q.walk(`${label} to trapdoor`, [...(x() < 3290 ? EAST : []), { x: NORTH_TRAPDOOR.x, z: NORTH_TRAPDOOR.z - 1, tol: 1 }]);
-        await q.climb(`${label} trapdoor`, () => q.locAt(NORTH_TRAPDOOR.x, NORTH_TRAPDOOR.z) ?? NORTH_TRAPDOOR, /climb-down|^open$/i, under, 6);
+        const step = `${label} trapdoor`;
+        if (!await descendTrapdoor(q.s, NORTH_TRAPDOOR, under, 6, () => q.guard(step))) await q.fail(step);
+        await q.guard(step);
     };
     const upCellar = async (label: string): Promise<void> => {
         if (!under()) return;

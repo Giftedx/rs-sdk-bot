@@ -1,5 +1,39 @@
 import {test,expect,beforeAll} from 'bun:test';
 
+test('Paterdomus descends on the first open frame and requires the cellar landing',async()=>{
+ const {northTrapdoor,eastTrapdoor,descendTrapdoor}=await import('../src/quest/paterdomus');
+ for(const door of [northTrapdoor,eastTrapdoor]){
+  for(const mode of ['closed','open','blocked','landed']){
+   let tick=0,landed=mode==='landed',open=mode==='open';
+   const sent:number[][]=[];
+   const s={
+    sdk:{getState:()=>({nearbyLocs:[
+     {x:door.x+1,z:door.z,id:door.open},
+     {x:door.x,z:door.z,id:open?door.open:door.closed},
+    ]})},
+    tick:()=>tick,
+    onTick:(cb:()=>void)=>{
+     let active=true;
+     const next=()=>{
+      if(!active)return;
+      tick++;
+      if(mode!=='blocked'){
+       if(sent.at(-1)?.[1]===door.open)landed=true;
+       else if(tick>=2)open=true;
+      }
+      cb();if(active)queueMicrotask(next);
+     };
+     queueMicrotask(next);return ()=>{active=false;};
+    },
+    direct:async(a:{locId:number})=>{sent.push([tick,a.locId]);},
+   };
+   expect(await descendTrapdoor(s as any,door,()=>landed,2)).toBe(mode!=='blocked');
+   expect(sent).toEqual(mode==='closed'?[[0,door.closed],[2,door.open]]:mode==='open'?[[0,door.open]]:
+    mode==='landed'?[]:[[0,door.closed],[12,door.closed]]);
+  }
+ }
+});
+
 test('Sir Amik upstairs can fund the next row in Falador while the Grand Tree keeps its own bank',async()=>{
  const {nearestBanks}=await import('../src/quest/sweep-plan');
  for (const level of [1,2]) expect(nearestBanks({x:2959,z:3338,level})[0]).toMatchObject({x:2947,z:3368,level:0});

@@ -726,10 +726,11 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
 }
 
 const SPAWN_WAIT_TICKS = 100;
-async function stepSpawn(ctx: GatherCtx, g: Gather, offlineRespawn: boolean, onArrival: number): Promise<StepOutcome> {
+async function stepSpawn(ctx: GatherCtx, g: Gather, offlineRespawn: boolean, onArrival: number, rotate: boolean): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= 10);
+    if (rotate && ctx.held(g.id) > onArrival && !available()) return 'break';
     if (offlineRespawn && ctx.held(g.id) > onArrival && !available()) {
         const ask = offlineRespawnAsk({ waitTicks: SPAWN_WAIT_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
         if (ask) return { error: `spawn depleted item=${g.id} held=${ctx.held(g.id)} ${ask}` };
@@ -815,6 +816,12 @@ export async function gatherItems(
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
         let noRoute = noRouteBySession.get(s);
         sources = noRouteLast(sources, noRoute);
+        // The southern snape grass is a single spawn. Collect the pair on the
+        // way north to Falador, keeping the first spot as a fallback.
+        const first = sources[0];
+        const rotate = g.how === 'spawn' && g.id === 231 && g.count > 1 &&
+            first?.x === 2917 && first.z === 3274 && sources.some(t => t.z === 3295 || t.z === 3297);
+        if (rotate) sources = [...sources, first];
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
@@ -855,7 +862,7 @@ export async function gatherItems(
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)
                         : g.how === 'loc' ? await stepLoc(ctx, g)
-                        : await stepSpawn(ctx, g, !!opts.offlineRespawn, onArrival);
+                        : await stepSpawn(ctx, g, !!opts.offlineRespawn, onArrival, rotate && walks === 1);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }

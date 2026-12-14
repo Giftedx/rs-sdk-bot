@@ -13,6 +13,7 @@ import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
 import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
@@ -2019,8 +2020,8 @@ async function enterMorytania(
     if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
         const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
         if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
-        const down = await morytaniaLocStep(s, 'north trapdoor down', [1568], 3405, 3507, /climb-down|^open$/i, () => !!pos() && inPaterdomusCellar(pos()!));
-        if (!down.ok) return down;
+        if (!await descendTrapdoor(s, northTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
+            return { ok: false, detail: 'Morytania step failed: north trapdoor down' };
     }
     if (pos() && inPaterdomusCellar(pos()!)) {
         if ((pos()?.worldZ ?? 0) >= 9895) {
@@ -2186,8 +2187,8 @@ export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?
         }
         const wt = await morytaniaWalk(s, [{ x: 3423, z: 3485, tol: 1 }]);
         if (!wt.ok) return wt;
-        const td = await morytaniaLocStep(s, 'pipe east trapdoor', [3432, 3433], 3422, 3485, /climb-down|^open$/i, () => !!pos() && inPaterdomusCellar(pos()!));
-        if (!td.ok) return td;
+        if (!await descendTrapdoor(s, eastTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
+            return { ok: false, detail: 'Morytania step failed: pipe east trapdoor' };
     }
     if (pos() && inPaterdomusCellar(pos()!)) {
         if ((pos()?.worldX ?? 0) > 3431) {

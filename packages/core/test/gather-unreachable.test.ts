@@ -27,6 +27,38 @@ function spawnSession(reply: { success: boolean; reason?: string; message?: stri
     return { session, walk, counts: () => ({ pickups, walks }) };
 }
 
+test('a snape grass trip takes the northern pair on the way back instead of waiting for two respawns', async () => {
+    for (const blocked of [false, true]) {
+        const { session, walk } = spawnSession({ success: true });
+        const inv: { id: number; count: number }[] = [];
+        const spots = [{x:2917,z:3274},{x:2907,z:3295},{x:2906,z:3297}];
+        const state = session.sdk.getState.bind(session.sdk);
+        session.sdk.getState = (() => {
+            const { player } = state()!;
+            const groundItems = spots.map(p => ({...p,id:231,reachable:true,
+                distance: Math.max(Math.abs(p.x-player!.worldX),Math.abs(p.z-player!.worldZ))})).filter(i => i.distance <= 10);
+            return { ...state(), player, inventory: inv, groundItems };
+        }) as any;
+        session.bot.pickupItem = (async (p: {x:number}) => {
+            spots.splice(spots.findIndex(t=>t.x===p.x),1);
+            inv.push({ id:231, count:1 });
+            return {success:true};
+        }) as any;
+        const visits:number[]=[];
+        const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+            [{id:231,count:3,how:'spawn'}],async to=>{
+                visits.push(to.x);
+                if(blocked && to.x!==2917) return {ok:false,detail:'blocked'};
+                if(blocked && visits.length>1) spots.push({x:2917,z:3274},{x:2917,z:3274});
+                return walk(to);
+            });
+        expect(why).toBeNull();
+        expect(visits).toEqual(blocked?[2917,2907,2917]:[2917,2907]);
+        expect(inv).toHaveLength(3);
+        expect(session.tick()).toBeLessThan(6);
+    }
+});
+
 test('a wheat click without grain moves to another stalk before the next harvest', async () => {
     const {session,walk}=spawnSession({success:true});
     const state=session.sdk.getState.bind(session.sdk);
