@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
 import { campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR } from '../src/combat/ranged';
-import { stagingFoodPlan, validateCombatKit } from '../src/combat/trip-kit';
+import { combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
     ANTIDRAGON_SHIELD_ID,
@@ -32,6 +32,23 @@ import {
 } from '../src/combat/ranged-dragons';
 
 describe('ranged-dragons helpers', () => {
+    test('trip audit counts confirmed mixed meals once and still rejects unexplained losses', () => {
+        const inventory = [{id:329, name:'Salmon', count:6}, {id:373, name:'Swordfish', count:2}];
+        const gameMessages = [{tick:0, type:0, text:'You eat the salmon.'}];
+        const meals = tripMeals(() => ({ inventory: structuredClone(inventory), gameMessages }));
+        for (let tick = 1; tick <= 7; tick++) {
+            const food = inventory[tick < 7 ? 0 : 1]!;
+            food.count--;
+            gameMessages.push({tick, type:0, text:'You eat the ' + food.name.toLowerCase() + '.'});
+            meals.observe();
+            meals.observe();
+        }
+        gameMessages.push({tick:8,type:2,text:'You eat the swordfish.'});
+        inventory[1]!.count--;
+        meals.observe();
+        expect(meals.delta).toEqual({329:-6,373:-1});
+        expect(combatAssetIssues({329:6,373:2}, {}, meals.delta)).toEqual([{id:373,actual:-2,expected:-1}]);
+    });
     test('campOccupied ignores the account itself and flags any other player', () => {
         expect(campOccupied(undefined, 'IronHaggis')).toBe(false);
         expect(campOccupied([], 'IronHaggis')).toBe(false);

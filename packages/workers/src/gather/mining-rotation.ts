@@ -280,6 +280,7 @@ export interface RotationOptions {
     idleTicks: number;
     knife: boolean;
     drop: boolean;
+    bankWhenFull?: boolean;
     keepLastLoad?: boolean;
     keep?: readonly number[];
     make1: number;
@@ -513,7 +514,12 @@ export async function runRotationMining(
                 else pend.set(i.slot, { id: i.id, count: i.count, tick: n });
             }
         };
-        if (!o.drop && s.inventory.length >= 28) throw Error('mining pack full; retain ore for owned bank route');
+        if (!o.drop && s.inventory.length >= 28) {
+            // Incidental gems can consume more than the spare slot. Only the
+            // bank loop can settle this partial load and request the remainder.
+            if (o.bankWhenFull && made + sideGems > 0) break;
+            throw Error('mining pack full; retain ore for owned bank route');
+        }
         if (active && !locAt(active.rock)) active = undefined;
         const modal = !!(s.dialog?.isOpen || s.interface?.isOpen || (s as any).modalOpen);
         if (active && ((modal && n >= active.sent) || (active.arrival === undefined && n >= active.sent + 8))) active = undefined;

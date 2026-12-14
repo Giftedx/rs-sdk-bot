@@ -618,6 +618,28 @@ try {
         await walk('Ardougne to Almera', [[2522,3494,2]]);
     }
     const resume = inFalls();
+    const onIsland = () => inBox(2510, 3476, 2514, 3481);
+    // Off the island: rope on the rock, rope on the dead tree to the ledge, then the barrel washes the bot to 2527,3413.
+    const onTreeIsland = () => inBox(2512, 3465, 2513, 3475);
+    const onLedge = () => inBox(2510, 3462, 2513, 3464);
+    const ropeAcross = async (label: string): Promise<void> => {
+        await walkPt(2512, 3477, 0);
+        await step(`${label} rope rock`, async () => {
+            const roped = findLoc(l => l.id === 1997 && l.x === LOC.rock.x && l.z === LOC.rock.z);
+            if (roped) { await waitTicks(s, 3); return; }
+            await useOnLoc(ITEM.rope, LOC.rock);
+        }, () => near(LOC.rock.x + 1, LOC.rock.z, 0), 18, 5);
+        // The rope script ends with two forcemoves to 2513,3468; a click during them can be dropped.
+        await waitTicks(s, 1);
+        if (!onTreeIsland()) await fail(`${label} not on the tree island after the rope`);
+        await step(`${label} rope tree`, () => useOnLoc(ITEM.rope, LOC.tree), onLedge, 15, 4);
+    };
+    const enterFalls = async () => {
+        await walk('raft 2', [[2511, 3494, 1]]);
+        await step('raft 2', () => opLoc(LOC.raft), onIsland, 20);
+        await ropeAcross('trip 2');
+        await step('ledge door', () => opLoc(LOC.ledgeDoor), inFalls, 12, 3);
+    };
     if (resume) console.log(`MILESTONE resume-falls ${T()}`);
     const PFM = 14;
     const pfmOn = () => !!st()?.prayers?.activePrayers?.[PFM];
@@ -633,22 +655,6 @@ try {
             const missing = waterfallPreRaftMissing(inv());
             if (missing.length > 0) await fail(`Waterfall pre-raft missing required items: ${missing.join(', ')}`);
         }
-        const onIsland = () => inBox(2510, 3476, 2514, 3481);
-        // Off the island: rope on the rock, rope on the dead tree to the ledge, then the barrel washes the bot to 2527,3413.
-        const onTreeIsland = () => inBox(2512, 3465, 2513, 3475);
-        const onLedge = () => inBox(2510, 3462, 2513, 3464);
-        const ropeAcross = async (label: string): Promise<void> => {
-            await walkPt(2512, 3477, 0);
-            await step(`${label} rope rock`, async () => {
-                const roped = findLoc(l => l.id === 1997 && l.x === LOC.rock.x && l.z === LOC.rock.z);
-                if (roped) { await waitTicks(s, 3); return; }
-                await useOnLoc(ITEM.rope, LOC.rock);
-            }, () => near(LOC.rock.x + 1, LOC.rock.z, 0), 18, 5);
-            // The rope script ends with two forcemoves to 2513,3468; a click during them can be dropped.
-            await waitTicks(s, 1);
-            if (!onTreeIsland()) await fail(`${label} not on the tree island after the rope`);
-            await step(`${label} rope tree`, () => useOnLoc(ITEM.rope, LOC.tree), onLedge, 15, 4);
-        };
         const fromBook = (s as { questFrom?: number }).questFrom === 3;
         if (!fromBook) {
             // 1. Almera: "How can I help?" sets %waterfall_quest = 1 (almera.rs2:14).
@@ -850,16 +856,15 @@ try {
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);
 
         // 5. Raft again, rope across, the ledge door with the amulet sets 5 (quest_waterfall.rs2:270).
-        await walk('raft 2', [[2511, 3494, 1]]);
-        await step('raft 2', () => opLoc(LOC.raft), onIsland, 20);
-        await ropeAcross('trip 2');
-        await step('ledge door', () => opLoc(LOC.ledgeDoor), inFalls, 12, 3);
+        await enterFalls();
         milestone(5);
     }
 
     // 6. Key from the crate in the east room, through the fire giant room, key on the puzzle-room door sets 6.
-    await dash('falls crate', [[2574, 9873], [2584, 9876], [2589, 9887]]);
-    await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
+    if (!has(ITEM.baxKey)) {
+        await dash('falls crate', [[2574, 9873], [2584, 9876], [2589, 9887]]);
+        await step('falls crate', () => opLoc(LOC.baxCrate), () => has(ITEM.baxKey), 12, 3);
+    }
     // Cause of the 8 failed runs (MEASURED practice, quest_waterfall_falls preset): the fire giant room is
     // shut by a closed large double door (loc 1516/1519 at 2564-2565,9881, maps/m40_154.jm2). The SDK collision masks
     // doors, so bot.walkTo plans through it, but the client route stops at it: a key use from the south room gets
@@ -892,14 +897,24 @@ try {
         giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
     };
-    const requireReserve = async () => {
-        if (process.env.IRONMAN_LIVE_STAGE === '1' && (!canPfm() || (st()?.prayers?.prayerPoints ?? 0) < 8)) {
+    const reserveLow = () => process.env.IRONMAN_LIVE_STAGE === '1' && (!canPfm() || (st()?.prayers?.prayerPoints ?? 0) < 8);
+    const approachDoor: [number, number] = [DOUBLE_DOOR.x, DOUBLE_DOOR.z - 1];
+    await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
+    if (reserveLow()) {
+        // Keep the key and return directly to the door, skipping the spider-lined crate trip.
+        await leaveHall();
+        if (!has(ITEM.baxKey) || !has(ITEM.rope) || (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43) await fail('cannot restore crossing kit');
+        await walk('East Ardougne altar', [[2617,3308,1]]);
+        await step('restore crossing prayer', () => opLoc({id:409,x:2617,z:3309}),
+            () => (st()?.prayers?.prayerPoints ?? 0) >= 43, 8, 2);
+        console.log(`WATERFALL_RECHARGE points=${st()?.prayers?.prayerPoints} tick=${T()}`);
+        await enterFalls();
+        await dash('return with key', [approachDoor]);
+        if (reserveLow()) {
             await leaveHall();
-            await fail('insufficient prayer before the giant room');
+            await fail('insufficient prayer after altar');
         }
-    };
-    await dash('double door', [[2584, 9876], [DOUBLE_DOOR.x, DOUBLE_DOOR.z - 1]]);
-    await requireReserve();
+    }
     await step('open double door', async () => {
         const d = findLoc(l => (l.id === 1516 || l.id === 1519) && l.z === DOUBLE_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
         if (d) await opLoc({ id: d.id, x: d.x, z: d.z }, opIndex(d, /^open$/i));
@@ -913,7 +928,10 @@ try {
     const giantIdx = () => new Set(giants().map(g => g.index));
     const shieldHit = (): boolean => (st()?.combatEvents ?? []).some((e: any) => e.type === 'damage_taken' && e.sourceType === 'npc'
         && !giantIdx().has(e.sourceIndex) && e.tick >= s.tick() - 1);
-    await requireReserve();
+    if (reserveLow()) {
+        await leaveHall();
+        await fail('insufficient prayer before the giant room');
+    }
     const usePfm = (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 8;
     // A giant can still target the player through the puzzle door. Keep the
     // guard focused on melee through both crossings until the falls exit.

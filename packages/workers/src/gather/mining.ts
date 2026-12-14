@@ -4353,6 +4353,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
             rotation: {
                 knife: hasKnifeAndLogs(inv()),
                 drop: false,
+                bankWhenFull: true,
                 make1: componentId('skill_multi3:make1_a'),
                 keep: [...MINING_PICKAXES_DESC, KNIFE, NORMAL_LOGS, ...keepExtra],
                 rocks,

@@ -16,6 +16,8 @@ import {
 } from './tick-combat';
 import type { CombatSession } from './types';
 import { carriedItemId, countById } from '../../../core/src/inventory-count';
+import { gameText, messageCursor, type MessageLike } from '../../../core/src/game-messages';
+import { questFoodDefinitions } from '../../../core/src/sustain';
 
 export { combatTeleportAllowed };
 
@@ -319,6 +321,30 @@ export function stagingFoodPlan(bank: readonly { id: number; count: number }[], 
     return out;
 }
 
+// Both the session HP guard and the worker can eat. Match new game messages
+// against pack changes so an unreported loss or deposit cannot count as a meal.
+export function tripMeals(read: () => { inventory: readonly { id: number; name: string; count: number }[]; gameMessages?: readonly MessageLike[] }) {
+    const initial = read(), cursor = messageCursor(initial.gameMessages);
+    const foods = questFoodDefinitions();
+    let before = initial.inventory;
+    const delta: Record<number, number> = {};
+    const observe = () => {
+        const { inventory, gameMessages } = read();
+        for (const msg of gameText(cursor.next(gameMessages))) {
+            if (!/^You eat /i.test(msg.text ?? '')) continue;
+            const meal = before.find(i => foods.has(i.id) && countById(before, i.id) > countById(inventory, i.id)
+                && (msg.text?.toLowerCase().endsWith(i.name.toLowerCase() + '.') ||
+                    ([1891,1893,1895].includes(i.id) && /cake\.$/i.test(msg.text!))));
+            if (!meal) continue;
+            delta[meal.id] = (delta[meal.id] ?? 0) - 1;
+            const next = foods.get(meal.id)?.next;
+            if (next !== undefined) delta[next] = (delta[next] ?? 0) + 1;
+        }
+        before = inventory;
+    };
+    return { observe, delta };
+}
+
 export async function combatTrip(
     s: CombatSession,
     kind: 'blue' | 'kbd' | 'black',
@@ -359,12 +385,11 @@ export async function combatTrip(
         trace.push(event);
         console.log('COMBAT_TRIP ' + JSON.stringify(event));
     };
-    let routeFoods = 0;
+    let meals: ReturnType<typeof tripMeals> | undefined;
+    let stopMeals: (() => void) | undefined;
     const walk = async (x: number, z: number, cleanup = false, until?: () => boolean) => {
         if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) <= 70) {
-            const n = held(385);
             await eatBetweenCasts(s, { food: [385], eatAt: 70, timeoutTicks: 5, attempts: 2 });
-            routeFoods += n - held(385);
         }
         mark('walk ' + x + ',' + z);
         const r = await walkPath(await sessionWalker(sess), [{ x, z, tol: 1 }], {
@@ -545,6 +570,8 @@ export async function combatTrip(
             }
         }
         mark('staged');
+        meals = tripMeals(() => ({ inventory: s.sdk.getInventory(), gameMessages: state()?.gameMessages }));
+        stopMeals = s.onTick(meals.observe);
         if (kind === 'blue') {
             if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
                 await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'blue-dragon-trip' });
@@ -690,14 +717,14 @@ export async function combatTrip(
             }
         }
     }
-    const delta: Record<number, number> = {};
-    const detail = result as { ammo?: number; ammoUsed?: number; foods?: number; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
+    stopMeals?.();
+    const delta: Record<number, number> = { ...meals?.delta };
+    const detail = result as { ammo?: number; ammoUsed?: number; escaped?: boolean; drops?: Record<number, number>; potions?: Record<number, number> } | undefined;
     // The trip's own teleport home reads the home's runes; a fight that escaped by itself read a Varrock teleport.
     if (escaped || detail?.escaped) {
         for (const [rune, n] of Object.entries(escaped ? home.runes : TRIP_HOMES.varrock.runes)) delta[kitItem(rune).id] = -n;
     }
     if (detail?.ammoUsed) delta[detail.ammo ?? 877] = -detail.ammoUsed;
-    if (routeFoods || detail?.foods) delta[385] = -routeFoods - (detail?.foods ?? 0);
     if (detail?.drops) for (const [id, n] of Object.entries(detail.drops)) delta[canonical(Number(id))] = (delta[canonical(Number(id))] ?? 0) + n;
     if (kind === 'kbd') for (const [id, n] of Object.entries(detail?.potions ?? {})) delta[Number(id)] = (delta[Number(id)] ?? 0) + n;
     const assets = initial && final ? combatAssetIssues(initial, final, delta) : [];
