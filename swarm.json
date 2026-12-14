@@ -62,7 +62,7 @@
     },
     {
       "account": "Iron_Haggis",
-      "script": "",
+      "script": "scripts/ironman-live-run/live-runner.ts",
       "role": "rehearsal",
       "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account Iron_Haggis --plan optimized",
       "enabled": false,
