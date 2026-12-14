@@ -840,6 +840,7 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
  const interactTicks: number[] = [];
  let dialogIsOpen = false;
  let achieved = false;
+ let acknowledgedAt = -1;
  let modalId = -1;
  const session: any = {
   name: 'TalkTightBot',
@@ -867,7 +868,7 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
     nearbyNpcs: [{ index: 1, name: 'Duke Horacio', x: 3211, z: 3221, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] }],
     nearbyLocs: [],
     recentDialogs: [],
-    gameMessages: [],
+    gameMessages: acknowledgedAt < 0 ? [] : [{type: 0, text: 'Looks up', tick: acknowledgedAt}],
    }),
    getInventory: () => [],
    getEquipment: () => [],
@@ -881,7 +882,9 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
    if (action?.type === 'interactNpc') {
     interactTicks.push(tick);
     // 1st click stalls (no dialog); 2nd click opens dialog for plan (which closes without ok); 3rd click opens dialog and completes.
-    if (interactTicks.length >= 2) {
+    if (interactTicks.length === 4) {
+     acknowledgedAt = tick;
+    } else if (interactTicks.length >= 2) {
      dialogIsOpen = true;
      modalId = root;
     }
@@ -891,12 +894,19 @@ test('talk detects a stalled approach in 2 ticks and skips idle converse waits w
  };
 
  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
- const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ const timer = setInterval(() => { tick++;
+  if (acknowledgedAt >= 0 && tick === acknowledgedAt + 3) achieved = true;
+  for (const cb of callbacks) cb(); }, 1);
  try {
   await q.talk('duke', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, ['R', 'R']);
   expect(achieved).toBe(true);
   // Click 1 at t=1 stalls for exactly 2 ticks -> click 2 at t=3 -> plan drains 1 tick (t=4) and closes without ok -> skips 3-tick shut wait -> click 3 at t=4!
   expect(interactTicks).toEqual([1, 3, 4]);
+  // Acknowledgement before a delayed page must suppress the two-tick retry.
+  achieved = false;
+  await q.talk('duke', /^duke horacio$/i, [], () => achieved, { x: 3212, z: 3220 }, 15, false, undefined, /Looks up/);
+  expect(achieved).toBe(true);
+  expect(interactTicks).toHaveLength(4);
   await q.dispose();
  } finally {
   clearInterval(timer);

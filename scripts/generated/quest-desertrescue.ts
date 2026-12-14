@@ -58,7 +58,11 @@ try {
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
-    const msgSince = (re: RegExp, t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && re.test(m.text));
+    const exitTent = async () => {
+        await q.step('tent out', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
+        // bedabin_nomad_guard.rs2 teleports before p_delay(3). Movement resumes on the fourth tick.
+        await q.waitTicks(4);
+    };
     // A close, not continue clicks: a Talk-to queued before a Rowdy Guard's fight opens the slave's talk during it, and
     // continues lead to his choice page (mining_slave.rs2:32), which refuses a continue. closeModal ends the suspended
     // dialogue on any page (engine Player.closeModal, PAUSEBUTTON); campTalk starts the talk again after the fight.
@@ -105,8 +109,13 @@ try {
             if (done()) return;
             const planned = i === 0 ? (plan ?? q.planFor(label)) : undefined;
             if (q.dialogOpen() || !done()) {
-                let shut = 0;
-                await q.converse(pats, () => { shut = q.dialogOpen() ? 0 : shut + 1; return done() || shut >= 3 || !!rowdy(); }, ticks, !stopOpen, planned);
+                // Polls can share a tick. The ride closes the page before p_delay(1) and the teleport.
+                let closedAt: number | undefined;
+                await q.converse(pats, () => {
+                    if (q.dialogOpen()) closedAt = undefined;
+                    else closedAt ??= q.s.tick();
+                    return done() || !!rowdy() || (closedAt !== undefined && q.s.tick() - closedAt >= 2);
+                }, ticks, !stopOpen, planned);
             }
             // A try that a Rowdy Guard ended does not count (4 such at most).
             if (!ok() && rowdy() && cut++ < 4) i--;
@@ -137,6 +146,8 @@ try {
     // The exit door op from anywhere near: the server routes to it. (Trial 1: a walkPath to the tile south of the door
     // opened the door itself, landed on the surface and then walked off toward the underground goal.)
     const mineOut = async () => {
+        // Cross the bend by walk click. A door interaction from the cave competes with the prayer guard's movement.
+        await q.dash('mine bend', 3277, 9458, 1, 35);
         await q.step('mine exit', () => q.opLoc(loc(MINE_OUT), 1), () => z() < 4000, 25, 4);
     };
     // Rowdy Guards (desertrescue.npc:364-400, huntmode=cowardly, huntrange=1) attack a player within 1 tile; three
@@ -168,11 +179,11 @@ try {
         await q.waitTicks(1);
     };
     // A talk in the camp or the mine: a Rowdy Guard's fight ends the talk, and the talk starts again after the fight.
-    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5) => {
+    const campTalk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, ticks: number, before?: () => Promise<unknown>, tries = 5, startedMessage?: RegExp) => {
         for (let k = 0; k < tries && !ok(); k++) {
             if (rowdy()) await fightRowdy(label);
             await before?.();
-            await q.talk(label, re, pats, () => ok() || !!rowdy(), home, ticks);
+            await q.talk(label, re, pats, () => ok() || !!rowdy(), home, ticks, false, undefined, startedMessage);
         }
         if (!ok()) await q.fail(`talk ${label}`);
     };
@@ -265,9 +276,9 @@ try {
         await q.dash('to ladder', LADDER.x, LADDER.z - 1, 1, 12);
         await q.climb('ladder up', () => q.locAt(LADDER.x, LADDER.z) ?? LADDER, /climb-up|^climb/i, () => q.lvl() === 1);
         await q.walk('to bookcase', [{ x: 3285, z: 3032, tol: 0 }]);
-        await locTalk('bookcase', () => { const b = loc(BOOKCASE); return q.opLoc(b, q.opIndex(b, /search/i) === 1 ? 2 : q.opIndex(b, /search/i)); }, [], () => q.sawText(/subject of sailing/i), 4, 20, true);
+        await locTalk('bookcase', () => { const b = loc(BOOKCASE); return q.opLoc(b, q.opIndex(b, /search/i) === 1 ? 2 : q.opIndex(b, /search/i)); }, [], () => q.sawText(/subject of sailing/i), 4, 20);
         for (let i = 0; i < 4 && !q.has(ITEM.plans); i++) {
-            await campTalk('siad', /^captain siad$/i, [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], () => q.sawText(/looks quite distracted/i), { x: 3291, z: 3032 }, 80);
+            await campTalk('siad', /^captain siad$/i, [/wanted to have a chat/i, /you seem to have a lot of books/i, /interested in sailing/i, /cut of your jib/i], () => q.sawText(/looks quite distracted/i), { x: 3291, z: 3032 }, 80, undefined, 5, /captain looks up from his work/i);
             await locTalk('chest', () => { const c = loc(CHEST); return q.opLoc(c, q.opIndex(c, /open/i)); }, [], () => q.has(ITEM.plans) || q.sawText(/spots you before you manage/i), 2);
         }
         if (!q.has(ITEM.plans)) await q.fail('no plans');
@@ -298,7 +309,7 @@ try {
         // the tick the next try starts, which ended tries 2-5 with no click (hosted run 47490625856 seed 9).
         const passLoc = () => q.findLoc((l: any) => /shantay pass/i.test(l.name ?? '')) ?? { id: 2693, x: 3304, z: 3116 };
         const shantayRestock = async (itemId: number, want: number, shopPat?: RegExp, gatherNorth?: () => Promise<void>) => {
-            await q.step('tent out restock', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
+            await exitTent();
             await q.walk('to shantay pass north', [{ x: 3304, z: 3115, tol: 1 }]);
             await q.step('pass north', () => q.opLoc(passLoc(), 1), () => z() >= 3118, 12, 4);
             await q.walk('to shantay restock', [{ x: 3306, z: 3121, tol: 2 }]);
@@ -328,13 +339,16 @@ try {
         };
         const forgeTip = async () => {
             for (let i = 0; i < 12 && !q.has(ITEM.tip) && q.has(ITEM.bar); i++) {
-                const t0 = q.s.tick(), bars0 = q.cnt(ITEM.bar);
-                const rolled = () => q.has(ITEM.tip) || (q.cnt(ITEM.bar) < bars0 && msgSince(/waste the bronze bar/i, t0));
+                const wasted = () => q.msgCount(/waste the bronze bar/i);
+                const failures = wasted(), bars0 = q.cnt(ITEM.bar);
+                const rolled = () => q.has(ITEM.tip) || (q.cnt(ITEM.bar) < bars0 && wasted() > failures);
                 await q.guard('anvil');
                 await q.useOnLoc(ITEM.bar, loc(ANVIL));
                 await q.waitUntil(() => q.dialogOpen() || rolled(), 15);
                 if (q.dialogOpen()) await q.converse([/yes, i'd like to try/i], () => !q.dialogOpen(), 20, true, ['R', 2461]);
-                await q.waitUntil(rolled, 16);
+                // Six p_delay(2) calls precede the tip. Losing the bar alone does not mean failure.
+                await q.waitUntil(rolled, 19);
+                if (q.has(ITEM.tip) && q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4);
                 console.log(`NOTE anvil try ${i + 1}: tip=${q.has(ITEM.tip)} bars=${q.cnt(ITEM.bar)}`);
             }
         };
@@ -353,7 +367,8 @@ try {
                 const f0 = q.cnt(ITEM.feather);
                 await (i % 2 === 0 ? q.useOnItem(ITEM.tip, ITEM.feather) : q.useOnItem(ITEM.feather, ITEM.tip));
                 await q.waitUntil(() => q.dialogOpen() || q.has(ITEM.dart), 6);
-                if (q.dialogOpen()) await q.converse([], () => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0 || !q.dialogOpen(), 20, true, ['R', 'R', 'R']);
+                // A failed roll has two pages. Only a successful roll opens the third.
+                if (q.dialogOpen()) await q.converse([], () => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0 || !q.dialogOpen(), 20, true, ['R', 'R']);
                 await q.waitUntil(() => q.has(ITEM.dart) || q.cnt(ITEM.feather) < f0, 5);
                 console.log(`NOTE fletch try ${i + 1}: dart=${q.has(ITEM.dart)} feathers=${q.cnt(ITEM.feather)}`);
             }
@@ -384,7 +399,7 @@ try {
         }
         if (!q.has(ITEM.dart)) await q.fail('no dart');
         q.milestone(15);
-        await q.step('tent out', () => q.opLoc(loc(TENT_DOOR), 1), () => z() <= 3045, 10, 4);
+        await exitTent();
         // 11. Al Shabim takes the dart and plans via [opnpcu,al_shabim] (al_shabim.rs2:35-75), skipping 2 greeting pages
         // and the post-pineapple objbox (L74), split across the L55 p_delay(2).
         let shabimNpc = q.npc(/^al shabim$/i);
@@ -434,10 +449,12 @@ try {
         }
         if (!q.has(ITEM.ana)) await q.fail('step ana barrel');
         q.milestone(19);
+        // ana.rs2 adds the barrel before p_delay(1). The next chat page marks the end of the delay.
+        await q.waitUntil(() => q.dialogOpen(), 2);
         // 16. Ana in the cart (20); the cart back; the barrel by the lower cart (21).
         await q.walk('to ana cart', [{ x: 3319, z: 9431, tol: 1 }]);
         await q.step('ana in cart', () => q.useOnLoc(ITEM.ana, loc(ANA_CART)), () => !q.has(ITEM.ana), 12, 3);
-        await locTalk('cart back', () => { const c = loc(ANA_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() <= 9420, CART_TRIES, 40, true);
+        await locTalk('cart back', () => { const c = loc(ANA_CART); return q.opLoc(c, q.opIndex(c, /search/i) === 1 ? 2 : q.opIndex(c, /search/i)); }, [/yes, of course/i], () => z() <= 9420, CART_TRIES, 40);
         await locTalk('ana barrel 2', () => { const b = q.findLoc((l: any) => l.id === 2681 && Math.abs(l.x - 3303) <= 3 && Math.abs(l.z - 9417) <= 3) ?? LOW_BARREL; return q.opLoc(b, q.opIndex(b, /search|take/i) === 1 ? 2 : q.opIndex(b, /search|take/i)); }, [], () => q.has(ITEM.ana));
         q.milestone(21);
         // 17. The barrel on the lift; the guard helps (22, camp_guard.rs2:177-206).
@@ -455,7 +472,7 @@ try {
         q.milestone(24);
         // 19. Ana on the cart (25, inv_del runs before L397 mesbox); the driver's riot story; the ride out (26).
         await q.walk('to cart', [{ x: CART.x - 1, z: CART.z, tol: 1 }]);
-        await locTalk('ana on cart', () => q.useOnLoc(ITEM.ana, loc(CART)), [], () => !q.has(ITEM.ana), 4, 20, true);
+        await locTalk('ana on cart', () => q.useOnLoc(ITEM.ana, loc(CART)), [], () => !q.has(ITEM.ana), 4, 20);
         q.milestone(25);
         await campTalk('driver', /^mine cart driver$/i, [/^nice cart/i, /one wagon wheel/i, /one good turn/i, /fired\.\.\. no, shot/i, /in for a penny/i, /it's like this/i, /prison riot/i, /you can't leave me here/i],
             () => q.sawText(/jump in the cart then/i), { x: 3287, z: 3022 }, 80);
