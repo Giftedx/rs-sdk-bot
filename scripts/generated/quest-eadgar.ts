@@ -14,6 +14,7 @@
 // EA_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { expandPath, sessionWalker, walkPath } from '../../packages/core/src/walk';
+import { storeroomLanding } from '../../packages/workers/src/quest/eadgar-store';
 
 const SGUARDS = new Set([1142, 1143, 1144, 1145, 1146, 1147, 1148, 1149]);
 
@@ -416,13 +417,13 @@ try {
             await op('store door', STORE_DOOR, () => msgSince(/you unlock the door/i, t0) || z() >= STORE_DOOR.z);
             q.milestone(100);
             // The patrolling guards throw a club at a player on or ahead of their path; the knock-out puts the bot at
-            // 2849,10080 (quest_eadgar.rs2:510-590), so the walk and the crate are tried again from there.
+            // 2865,10088 (quest_eadgar.rs2:510-590), so the walk and the crate are tried again from there.
             // After a knock-out the SDK walker can leave by this door and stop at 2856,10070, south of the crate's wall,
             // where neither walk reaches the crate. The door opens freely once unlocked (quest_eadgar.rs2:492-493).
             const outsideStore = () => z() < 10074 || (x() >= 2867 && z() < STORE_DOOR.z);
             const crateTile = { x: CRATE.x, z: CRATE.z + 1 };
             const guardWalker = await sessionWalker(q.s as any);
-            const heading = new Map<number, { x: number; z: number; dx: number; dz: number }>();
+            const heading = new Map<number, { id: number; x: number; z: number; dx: number; dz: number }>();
             const offGuards = q.s.onTick(() => {
                 for (const n of (q.st()?.nearbyNpcs ?? []) as any[]) {
                     if (!SGUARDS.has(n.id)) continue;
@@ -430,7 +431,7 @@ try {
                     const h = heading.get(n.index);
                     const mx = h ? nx - h.x : 0, mz = h ? nz - h.z : 0;
                     const ew = Math.abs(mx) >= Math.abs(mz);
-                    heading.set(n.index, mx || mz ? { x: nx, z: nz, dx: ew ? Math.sign(mx) : 0, dz: ew ? 0 : Math.sign(mz) } : { x: nx, z: nz, dx: h?.dx ?? 0, dz: h?.dz ?? 0 });
+                    heading.set(n.index, { id: n.id, x: nx, z: nz, dx: mx || mz ? (ew ? Math.sign(mx) : 0) : h?.dx ?? 0, dz: mx || mz ? (ew ? 0 : Math.sign(mz)) : h?.dz ?? 0 });
                 }
             });
             const guardDanger = () => {
@@ -464,6 +465,18 @@ try {
                         await q.opLoc(shut, q.opIndex(shut, /^open$/i));
                         await q.waitUntil(() => !q.findLoc((l: any) => l.x === shut.x && l.z === shut.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text))), 4);
                         continue;
+                    }
+                    if (heading.size && blocked < 4) {
+                        const path = expandPath(p, guardWalker.plan(0, p, crateTile, []));
+                        const landing = storeroomLanding(p, path, heading.values());
+                        if (landing) {
+                            const hold = landing.x === p.x && landing.z === p.z;
+                            if (!hold || !stood) await guardWalker.walk(landing.x, landing.z);
+                            stood = hold ? `${p.x},${p.z}` : '';
+                            blocked = hold ? blocked + 1 : 0;
+                            await q.waitTicks(1);
+                            continue;
+                        }
                     }
                     const avoid = blocked >= 4 ? [] : guardDanger().filter(t => !(t.x === p.x && t.z === p.z) && !(t.x === crateTile.x && t.z === crateTile.z));
                     let corners: { x: number; z: number }[] = [];

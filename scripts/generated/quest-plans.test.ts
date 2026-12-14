@@ -167,6 +167,16 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/while \(q.cnt\(ITEM.toad\) < 3\)[^}]*if \(q.inv\(\).length >= 28\) \{\s+if \(q.has\(ITEM.toad\)\) return;/);
     });
 
+    test('the storeroom route accounts for the guard moving before the next landing check', async () => {
+        const { storeroomLanding } = await import('../../packages/workers/src/quest/eadgar-store');
+        const here = { x: 2853, z: 10094 };
+        const path = [10093, 10092, 10091, 10090].map(z => ({ x: here.x, z }));
+        const east = { id: 1142, x: 2850, z: 10092, dx: 1, dz: 0 };
+        expect(storeroomLanding(here, path, [])).toEqual(path[1]);
+        expect(storeroomLanding(here, path, [east])).toEqual(path[0]);
+        expect(storeroomLanding(path[0]!, path.slice(1), [{ ...east, x: 2851 }])).toEqual(path[2]);
+    });
+
     test('the goutweed click cannot cancel the walk from two tiles east', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-eadgar.ts'), 'utf8');
         expect(src).toMatch(/if \(x\(\) === crateTile.x && z\(\) === crateTile.z\) \{\s*await q.opLoc\(loc\(CRATE\), 1\)/);
