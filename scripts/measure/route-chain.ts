@@ -31,7 +31,7 @@ import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { planStages } from '../ironman-live-run/plan-stages';
-import { ROUTES, routeForSessions, segmentKey, type Route } from './route-cases';
+import { ROUTES, routeCases, routeForSessions, segmentKey, type Route } from './route-cases';
 import { buildRouteManifest, canHydrateSegment, normalizeSets, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -180,9 +180,9 @@ async function chainTools(seed: number, sets: readonly string[]) {
     benchHarnessFiles, caseClosureFiles, entryClosureFiles, isHashableEnvKey, resolveCaseEntries,
     sdkAndPatchesFiles, vendorWorkingTreeDigest,
   } = await import('./bench-exec');
-  const { benchCases } = await import('./aio-bench-cases');
-  const cases = new Map(benchCases().map(c => [c.key, c]));
-  type Case = NonNullable<ReturnType<typeof cases.get>>;
+  // The route catalogue is the same source the bench appends to its full suite.
+  const cases = new Map(routeCases().map(c => [c.key, c]));
+  type Case = BenchCase;
   const computeDeps = (c: Case, modules: string): { deps: Deps; depSource: DepSource } => {
     const recorded = existsSync(modules) ? JSON.parse(readFileSync(modules, 'utf8')) as string[] : null;
     const d = segmentDeps(
@@ -783,6 +783,15 @@ export function probeStart(dir: string, seed: number, id: string): string {
   return file;
 }
 
+// The independent trace never reads or writes a cache entry. Start its child before the
+// parent hashes the SDK. Drain the child even if hashing fails so the engine can shut down.
+export async function joinProbeHash<T>(child: Promise<T>, hash: () => string) {
+  const [result, digest] = await Promise.allSettled([child, Promise.resolve().then(hash)]);
+  if (result.status === 'rejected') throw result.reason;
+  if (digest.status === 'rejected') throw digest.reason;
+  return { run: result.value, caseHash: digest.value };
+}
+
 async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const audit = opts.sets.includes('IRONMAN_AUDIT_SAVES=1');
   if (audit && (opts.cache || !opts.trace || !opts.hydrateFrom || route.name !== 'ironman-plan-stages' ||
@@ -817,9 +826,9 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       if (!c) throw new Error(`no bench case ${key}`);
       const from = fingerprintOf(start);
       // The case settings without its import closure: the stored variant's file digests stand in for the closure.
-      const caseHash = tools.caseHashOf(c);
-      const entryDir = join(CACHE_DIR, cacheKey(caseHash, from.fingerprint, opts.sets));
-      const entry = audit ? null : findVariant(root, entryDir, ['row.json', 'end.sav']);
+      const precomputed = audit ? null : tools.caseHashOf(c);
+      const entryDir = precomputed === null ? null : join(CACHE_DIR, cacheKey(precomputed, from.fingerprint, opts.sets));
+      const entry = entryDir === null ? null : findVariant(root, entryDir, ['row.json', 'end.sav']);
       const name = `${String(i).padStart(2, '0')}-${seg.id}`;
       const endSave = join(dir, `${name}.sav`), log = join(dir, `${name}.log`), modules = join(dir, `${name}.modules.json`);
       const t0 = Date.now();
@@ -844,11 +853,14 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
           endFingerprint: ok ? cached.endFingerprint : null, wallMs: Date.now() - t0,
         };
       } else {
-        const run = await pool.runSegment({
+        const pending = pool.runSegment({
           c, key, sets: opts.sets, traceDir: opts.trace ? join(dir, 'trace', name) : null, start, endSave, modules,
           outDir: join(dir, 'output'), benchOut: join(dir, `${name}.json`), benchLog: join(dir, `${name}.bench.log`),
           slot: chainSlot,
         });
+        const { run, caseHash } = precomputed === null
+          ? await joinProbeHash(pending, () => tools.caseHashOf(c))
+          : { run: await pending, caseHash: precomputed };
         for (const m of run.out.matchAll(/^AIO_BENCH_(?:PROFILE|TIMING) .*$/gm)) console.log(m[0]);
         const { r, text } = run;
         writeFileSync(log, text);
@@ -860,7 +872,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         };
         // Read before the store: a rerun with the same file digests replaces this very variant.
         const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
-        if (ok && opts.cache) {
+        if (ok && opts.cache && entryDir !== null) {
           const stored = tools.store(entryDir, c, endSave, text, modules, row);
           segDeps = { deps: stored.deps, depSource: stored.depSource };
         }
@@ -873,7 +885,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
           id: seg.id,
           key,
           signature: segmentSignature(seg),
-          caseHash,
+          caseHash: row.caseHash,
           startFingerprint: from.fingerprint,
           endFingerprint: row.endFingerprint,
           ticks: row.ticks,
