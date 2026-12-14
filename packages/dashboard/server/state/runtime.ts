@@ -1,12 +1,17 @@
 import { MAP } from '../config';
 import { publicView } from '../../publish-relay';
 import { buildState } from './build';
+import { localFrame } from './local-frame';
 import { clients, refreshPrs, sampleCpu, scanProcs, setBuildMs } from './host';
 import { runGate } from './plans';
 
 // One state for everyone: built every 2 s only while a client watches, serialized once, sent to each SSE client.
 let latest = { at: 0, json: '', tag: '' };
 const sseTags = new WeakMap<ReadableStreamDefaultController, string>();
+const deltaClients = new WeakSet<ReadableStreamDefaultController>();
+const stalled = new WeakMap<ReadableStreamDefaultController, number>();
+let localIndex: ReturnType<typeof localFrame>['index'] | undefined;
+let patch = '', patchBase = '';
 let lastGcAt = 0;
 let gcScheduled = false;
 const STATE_GC_INTERVAL_MS = 60_000;
@@ -21,6 +26,7 @@ function current() {
             // Serialize in a separate frame so the temporary state object graph can be reclaimed before GC.
             const t0 = performance.now();
             const json = serializeState();
+            publicCache = null;
             setBuildMs(Math.round(performance.now() - t0));
             const now = Date.now();
             latest = { at: now, json, tag: `W/"${Bun.hash(json.replace(/"now":\d+/, '"now":0')).toString(36)}"` };
@@ -30,6 +36,8 @@ function current() {
                 setTimeout(() => { gcScheduled = false; Bun.gc(true); }, 0);
             }
         } catch (e) {
+            localIndex = undefined;
+            patch = '';
             // A malformed status file or a transient read failure must not stop the dashboard for every client.
             // Keep the last good state, and expose the failure so the page can show it.
             console.error(`state build failed: ${String(e)}`);
@@ -58,7 +66,18 @@ function current() {
     return latest.json;
 }
 function serializeState() {
-    return JSON.stringify(buildState());
+    const state = buildState();
+    for (const c of clients) {
+        if (!deltaClients.has(c) || ssePublic.has(c)) continue;
+        const frame = localFrame(state, localIndex);
+        localIndex = frame.index;
+        patchBase = latest.tag;
+        patch = frame.patch;
+        return frame.index.json;
+    }
+    localIndex = undefined;
+    patch = '';
+    return JSON.stringify(state);
 }
 // ---------- SSE broadcast ----------
 const ssePublic = new WeakSet<ReadableStreamDefaultController>();
@@ -82,15 +101,22 @@ function toPublicState(sourceJson: string): { json: string; tag: string } {
     return { json, tag };
 }
 
-function broadcastSseTick(body: string, tag: string) {
+function broadcastSseTick(body: string, tag: string, change = patch, base = patchBase) {
     let fullMsg: string | null = null;
+    let patchMsg: string | null = null;
     let pingMsg: string | null = null;
     let pub: { json: string; tag: string } | null | undefined;
     let pubFullMsg: string | null = null;
     let pubPingMsg: string | null = null;
     for (const c of clients) {
-        // A client that holds the socket open and does not read would queue each state without limit.
-        if ((c.desiredSize ?? 1) < -64) { clients.delete(c); try { c.close(); } catch { /* closed */ } continue; }
+        // One queued snapshot is enough. A reader that catches up gets a full state if it missed the base.
+        if ((c.desiredSize ?? 1) <= 0) {
+            const ticks = (stalled.get(c) ?? 0) + 1;
+            stalled.set(c, ticks);
+            if (ticks >= 15) { clients.delete(c); try { c.close(); } catch { /* closed */ } }
+            continue;
+        }
+        stalled.delete(c);
         if (ssePublic.has(c)) {
             if (pub === undefined) {
                 try { pub = toPublicState(body); } catch { pub = null; }
@@ -114,6 +140,10 @@ function broadcastSseTick(body: string, tag: string) {
             if (unchanged) {
                 pingMsg ??= `data: ${JSON.stringify({ unchanged: true, now: Date.now(), tag })}\n\n`;
                 c.enqueue(pingMsg);
+            } else if (change && base && tag && deltaClients.has(c) && sseTags.get(c) === base) {
+                patchMsg ??= `data: ${change}\n\n`;
+                c.enqueue(patchMsg);
+                sseTags.set(c, tag);
             } else {
                 fullMsg ??= `data: ${body}\n\n`;
                 c.enqueue(fullMsg);
@@ -127,6 +157,7 @@ function getLatest() {
     return {
         ...latest,
         tags: sseTags,
+        deltaClients,
         publicClients: ssePublic,
         publicState: (json?: string) => toPublicState(json ?? current()),
         broadcast: broadcastSseTick,
@@ -139,6 +170,8 @@ function startStateBackground() {
         // Release stale multi-MB serialized state when no browser client is connected.
         if (!clients.size && latest.json && Date.now() - latest.at >= FIRST_STATE_MAX_AGE_MS) {
             latest = { at: 0, json: '', tag: '' };
+            localIndex = undefined;
+            patch = '';
             publicCache = null;
             Bun.gc(true);
         }
