@@ -10,6 +10,7 @@ export const ibanCollapse: QuestInputLock = ({ player, gameMessages }, tick) =>
 // weapon_bow (upass_bridge.rs2 oldbridge_guiderope), and the hit roll uses only the Ranged level, so an owned bow does the
 // job of the bought shortbow (841).
 export const SHOP_BOW = 841;
+export const PASS_ORBS = [1481, 1482, 1483, 1484] as const;
 
 // The two robes stay worn. The doll becomes the staff and the altar adds two rune stacks.
 export function templeSpace(pack: readonly { id: number }[], equipped: number): number {
