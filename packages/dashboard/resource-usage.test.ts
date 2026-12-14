@@ -23,7 +23,7 @@ test('only a loopback opt-in client receives a patch and a slow reader gets a co
     const state = { now: 1, bots: [], requests: ['private'] };
     const json = JSON.stringify(state);
     const handler = createFetchHandler({current: () => json, getLatest: () => ({...current, at: Date.now(), json, tag: 'a'}), scanProcs: async () => {}});
-    for (const [ip, path, delta] of [['127.0.0.1','/events?delta=1',true],['127.0.0.1','/events',false],['192.168.1.2','/events?delta=1',false]] as const) {
+    for (const [ip, path, delta] of [['127.0.0.1','/events?delta=2',true],['127.0.0.1','/events?delta=1',false],['127.0.0.1','/events',false],['192.168.1.2','/events?delta=2',false]] as const) {
         const response = await handler(new Request('http://127.0.0.1:3100' + path), {requestIP: () => ({address: ip})});
         const reader = response.body!.getReader();
         const read = async () => JSON.parse(String((await reader.read()).value).slice(6));
@@ -61,7 +61,7 @@ test('local streams stop when hidden and resume with fresh data, without accepti
     new Function(...Object.keys(env),'let connected=true;'+code)(...Object.values(env));
     const send=(s:any,j:any)=>s.onmessage({data:JSON.stringify(j)});
     const first=sources[0];
-    expect(first.url).toBe('/events?delta=1');
+    expect(first.url).toBe('/events?delta=2');
     send(first,{now:1,bots:[1],old:true});
     send(first,{patch:{now:2},remove:['old']});
     expect(seen[1].old).toBeUndefined();
@@ -72,6 +72,28 @@ test('local streams stop when hidden and resume with fresh data, without accepti
     expect(sources.length).toBe(2);
     send(sources[1],{now:4,bots:[2]});
     expect(seen.map(s=>s.now)).toEqual([1,2,4]);
+    const large = {name:'A',bank:['a'.repeat(1000)]};
+    const state = {now:6,bots:[large,{name:'B',goal:'X'}],vault:{holders:[{name:'A',age:4,items:[9]},{name:'B',age:null,items:[]}]}};
+    let current = localFrame(state);
+    send(sources[1],JSON.parse(current.index.json));
+    const apply = (next:unknown)=>{
+        current=localFrame(next as Record<string,unknown>,current.index);
+        expect(current.index.json).toBe(JSON.stringify(next));
+        const packet=JSON.parse(current.patch||current.index.json);
+        send(sources[1],packet);
+        expect(seen.at(-1)).toEqual(next);
+        return packet;
+    };
+    const tick={now:8,bots:[large,{name:'B',goal:'Y'}],vault:{holders:[{name:'A',age:6,items:[9]},{name:'B',age:null,items:[]}]}};
+    const packet=apply(tick);
+    expect(packet.rows).toEqual([[1,tick.bots[1]]]);
+    expect(packet.ages).toEqual([6,null]);
+    expect(packet.patch.vault).toBeUndefined();
+    expect(seen.at(-2)).toEqual(state);
+    expect(apply({...tick,vault:{holders:[...tick.vault.holders].reverse()}}).patch.vault).toBeDefined();
+    apply({...tick,bots:[...tick.bots].reverse()});
+    apply({...tick,bots:[large],vault:null});
+    apply({...state,bots:[]});
 });
 
 test('a covered viewer slows only after readiness and restores its normal limit on reveal',()=>{

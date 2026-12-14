@@ -222,7 +222,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
                 start(c) {
                     me = c;
                     if (!local) active.publicClients.add(c);
-                    else if (url.searchParams.get('delta') === '1') active.deltaClients.add(c);
+                    else if (url.searchParams.get('delta') === '2') active.deltaClients.add(c);
                     stateClients.add(c);
                     if (local && stateClients.size === 1) void triggerProcs();
                     c.enqueue(`data: ${initialBody}\n\n`);
