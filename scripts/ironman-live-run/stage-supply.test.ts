@@ -3,7 +3,20 @@ import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } f
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
-import { releaseBeforeStep, withOfflineTrip } from './plan-row-live';
+import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
+
+test('a partner row can contain solo travel after Arrav and before Heroes without replaying the handoff', async () => {
+    for (const [text, partner] of [
+        ['scripts/aio-quester.ts arrav', true],
+        ['scripts/aio-quester.ts hero', true],
+        ['scripts/aio-quester.ts sweep haunted', false],
+        ['scripts/route/hero-prep.ts', false],
+    ] as const) {
+        const step = await resolveInProcessStep(text, 'partner');
+        expect(step.args.includes('partner')).toBe(partner);
+        expect(partnerStep(step.script)).toBe(partner);
+    }
+});
 
 test('an offline plan belongs to one identical request and cannot survive a supply or position change', () => {
     const from = {x:2717,z:3302,level:0}, to = {x:3185,z:3436,level:0}, acct = {skills:{},varps:{},items:[],coins:30};

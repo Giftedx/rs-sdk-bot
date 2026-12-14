@@ -714,7 +714,7 @@ export async function resolveInProcessStep(text: string, alt?: string): Promise<
             resolved = { script: target.script, args: target.args, env: { ...target.env, ...st.env } };
         }
     }
-    if (alt && (resolved.script === 'scripts/generated/quest-arrav.ts' || resolved.script === 'scripts/generated/quest-hero.ts') && resolved.args.length === 0) {
+    if (alt && partnerStep(resolved.script) && resolved.args.length === 0) {
         resolved = { ...resolved, args: [alt] };
     }
     return resolved;
@@ -1112,6 +1112,12 @@ export function releaseBeforeStep(script: string, helperReady: boolean): boolean
         (script === 'scripts/generated/quest-arrav.ts' && !helperReady);
 }
 
+// Only the steps that use a partner own a live handoff. A later solo sweep in
+// the same row can prepare its route after the main session settles.
+export function partnerStep(script: string): boolean {
+    return script === 'scripts/generated/quest-arrav.ts' || script === 'scripts/generated/quest-hero.ts';
+}
+
 export async function withOfflineTrip(
     run: () => Promise<string>, logout: (trip: ColdTrip) => Promise<boolean>, emit: (line: string) => void,
 ): Promise<string> {
@@ -1180,6 +1186,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
+        const tripRequest = coldTripScope.getStore();
+        if (tripRequest && partnerStep(step.script)) tripRequest.unsafe = true;
         // Arrav opens the main at the helper's rendezvous. A pooled login spends the helper's entire prep on the clock.
         if (releaseBeforeStep(step.script, process.env.ARRAV_HELPER_READY === '1') && activeSession && !activeEnded) {
             await settleForOfflineWait(ctx, activeSession, stage.id);
@@ -1203,7 +1211,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         };
         try {
             const pooledOpen: typeof openBot = async (name, openOpts) => {
-                if (name.toLowerCase() !== accountKey) return callRealOpenBot(name, openOpts);
+                if (name.toLowerCase() !== accountKey) {
+                    if (tripRequest) tripRequest.unsafe = true;
+                    return callRealOpenBot(name, openOpts);
+                }
                 if (!activeSession || activeEnded) {
                     activeEnded = false;
                     activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
@@ -1248,7 +1259,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
 
     const recoverTrip = (run: () => Promise<string>) => withOfflineTrip(run, async trip => {
         abortIfFlagged();
-        if (!activeSession || activeEnded || stage.needsAlt) return false;
+        if (!activeSession || activeEnded) return false;
         const p = activeSession.sdk.getState()?.player;
         if (!p || p.isDead || !trip.key.startsWith(`${p.worldX},${p.worldZ},${p.level},`)) return false;
         await settleForOfflineWait(ctx, activeSession, stage.id);
