@@ -112,10 +112,12 @@ export async function checkoutSdk(opts: {
   }
   const tInst = performance.now();
   if (opts.install) {
+    // Check jobs import client source directly. Bundling and linting belong to the SDK build.
+    const runtimeInstall = ['bun', 'install', '--frozen-lockfile', '--production'];
     await Promise.all([
       rootInstall,
-      runAsync(vendorDir, ['bun', 'install', '--frozen-lockfile', '--production']),
-      runAsync(join(vendorDir, 'server', 'webclient'), ['bun', 'install', '--frozen-lockfile']),
+      runAsync(vendorDir, runtimeInstall),
+      runAsync(join(vendorDir, 'server', 'webclient'), runtimeInstall),
     ]);
   }
   const tEnd = performance.now();
