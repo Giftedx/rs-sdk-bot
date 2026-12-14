@@ -1,7 +1,7 @@
 // Strict self-mined Fire Altar Runecraft loop: Distentor (Magic 66+) or Aubury essence -> Air (1..14) -> Fire (14..target).
-import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { BANK_BATCH_MAX, depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
-import { depositObserved } from '../../../core/src/deposit';
+import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
@@ -9,6 +9,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
+import { canUseFastBankDirect, canUseFastUnequipDirect, unequipBatchFastOrBot } from '../combat/tick-combat';
 import { ESSENCE_SITES, type EssenceSite, parseEssenceSite, runEssenceGatherer } from '../gather/mining';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isStopFilePresent } from '../stop';
@@ -501,6 +502,16 @@ export async function runStrictFireRunecraft(
     const depositAll = async (stage: string) => {
         if (!s.sdk.getInventory().length) return;
         await openBankChecked(stage);
+        // Keep the stop check between batches and require both the pack debit and bank credit.
+        if (canUseFastBankDirect(s)) {
+            const ids = [...new Set(s.sdk.getInventory().map(item => item.id))];
+            for (let i = 0; i < ids.length; i += BANK_BATCH_MAX) {
+                const group = ids.slice(i, i + BANK_BATCH_MAX);
+                await depositPack(s, item => !group.includes(item.id));
+                check(stage);
+            }
+            return;
+        }
         for (const item of [...s.sdk.getInventory()]) {
             if (!s.sdk.getInventory().some(i => i.id === item.id)) continue;
             await depositObserved(s, item);
@@ -509,9 +520,14 @@ export async function runStrictFireRunecraft(
     };
 
     const unequipAll = async (stage: string) => {
-        const worn = [...(s.sdk.getState()?.equipment ?? [])];
+        const worn = (s.sdk.getState()?.equipment ?? []).filter(eq => eq?.id);
+        if (worn.length > 1 && canUseFastUnequipDirect(s)) {
+            const done = await unequipBatchFastOrBot(s, worn, { stop });
+            check(stage);
+            if (!done) throw Error(`gear removal unobserved at ${stage}`);
+            return;
+        }
         for (const eq of worn) {
-            if (!eq?.id) continue;
             await s.bot.unequipItem(eq).catch(() => undefined);
             check(stage);
         }
