@@ -6,7 +6,27 @@ import { gridTrials, passGrid, withPracticeGrid } from '../../packages/workers/s
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, returnMeals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
-import { ambushBusy } from './quest-regicide';
+import { ambushBusy, crossingRecoveryTicks, shouldStepOverWire } from './quest-regicide';
+
+test('tripwire step-over protects the food threshold plus direct hits and a poison reserve', () => {
+    expect(shouldStepOverWire(66)).toBe(false);
+    expect(shouldStepOverWire(65)).toBe(true);
+    expect(shouldStepOverWire(45)).toBe(true);
+});
+
+test('Tirannwn crossings resume on the first open input tick, including delayed observations', () => {
+    // Cross-over accepted at 1129. The client shows the far side at 1130
+    // but the engine still refuses input at 1133.
+    expect(crossingRecoveryTicks('C', 1129, 1130)).toBe(4);
+    expect(crossingRecoveryTicks('C', 1129, 1133)).toBe(1);
+    expect(crossingRecoveryTicks('C', 1129, 1134)).toBe(0);
+    expect(crossingRecoveryTicks('C', 1129, 1136)).toBe(0);
+    expect(crossingRecoveryTicks('J', 801, 802)).toBe(2);
+    expect(crossingRecoveryTicks('L', 820, 827)).toBe(1);
+    expect(crossingRecoveryTicks('P', 780, 784)).toBe(1);
+    expect(crossingRecoveryTicks('P', 780, 787)).toBe(0);
+    expect(crossingRecoveryTicks('C', undefined, 1130)).toBe(0);
+});
 
 test('Idris movement stays blocked through the escape delay after closing the final page', () => {
     expect(ambushBusy([{ id: 1186 }], false)).toBe(true);

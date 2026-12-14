@@ -54,8 +54,7 @@ const CATAPULT = { id: 3976, x: 2185, z: 3183 };
 
 // Tirannwn legs (scratchpad up/tir.ts): "x,z" walk (every shortest path off trap tiles), "K:loc:from>to" a loc op:
 // C cross_over (Agility 56, %regicide_quest >= 8, quest_regicide.rs2:388-477), L log balance (:341-386), J pit jump
-// (:237-281), P woodspring pass (:31-77), W the tripwire walked onto (it pushes the bot 2 tiles on, 10 damage and
-// poison: :171-188, regicide_zones.rs2:59-62).
+// (:237-281), P woodspring pass (:31-77), W the tripwire (step over or walk through, :136-226).
 const LEG = {
     E_IDRIS: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2266,3198',
     IDRIS_I: '2257,3186 2243,3182 2238,3181 P:2235,3181:2238,3181>2234,3181 2221,3184 2211,3198 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
@@ -147,6 +146,23 @@ export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean):
     return npcs.some(n => finalPage ? n.id === 1187 || n.id === 1188 : n.id === 1186);
 }
 
+const EAT_AT = 45;
+// Walking guarantees two hits of 5 and queues poison with strength 10.
+// Step-over can still fail its Agility roll. Keep the normal food guard active.
+export function shouldStepOverWire(hp: number): boolean {
+    return hp <= EAT_AT + 10 + 10;
+}
+
+// quest_regicide.rs2 uses p_delay(3) for cross-over and agility_exactmove
+// with delay 1 for pit jumps. Input precedes script resumption by one tick.
+// The six-tile log also has a mid-crossing pause.
+export function crossingRecoveryTicks(kind: string, sent: number | undefined, now: number): number {
+    if (sent === undefined) return 0;
+    const duration = kind === 'C' ? 5 : kind === 'J' ? 3 : kind === 'L' ? 8 : kind === 'P' ? 6 : 0;
+    const remaining = Math.max(0, sent + duration - now);
+    return kind === 'L' || kind === 'P' ? Math.min(1, remaining) : remaining;
+}
+
 export async function runQuestRegicide(): Promise<void> {
 // RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
 // REGICIDE_STAGES) is jN, in King Lathas's room with %regicide_quest N: the run goes through the debug blocks from
@@ -155,7 +171,7 @@ const STAGES = ['start', 'tir1', 't8', 'falador', 'up2', 'tir2', 'home',
     'j2', 'j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12', 'j13', 'j14'];
 const RESUME_BLOCK = (r: number): string => (r <= 10 ? 'start' : r === 11 ? 'falador' : 'home');
 
-const q = await openQuest({ cap: 12000, eatAt: 45, food: [...REGICIDE_FOOD], reservedFood: REGICIDE_RESERVED_FOOD, burst: true });
+const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...REGICIDE_FOOD], reservedFood: REGICIDE_RESERVED_FOOD, burst: true });
 const START = q.stageName('RG_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
@@ -198,7 +214,7 @@ try {
     const slide = async (label: string, lx: number, lz: number) => {
         const t0 = q.s.tick();
         await q.step(label, () => q.opLoc(q.locAt(lx, lz) ?? { id: 3309, x: lx, z: lz }, 1), () => msgSince(/step down the other side/i, t0), 20, 4);
-        await q.waitTicks(2);
+        await q.waitTicks(3);
     };
     const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15) => {
         await q.step(label, () => { const l = q.locAt(lx, lz) ?? q.findLoc((k: any) => k.id === id && Math.abs(k.x - lx) <= 1 && Math.abs(k.z - lz) <= 1) ?? { id, x: lx, z: lz }; return q.opLoc(l, q.opIndex(l, op)); }, done, ticks, 4);
@@ -290,15 +306,30 @@ try {
             }
             const [k, lx, lz, fx, fz, dx, dz] = [m[1]!, ...m.slice(2).map(Number)] as [string, number, number, number, number, number, number];
             await goTo(label, fx, fz);
-            if (k === 'W') { await goTo(`${label} wire`, dx, dz, false); continue; }
+            if (k === 'W') {
+                const stepOver = shouldStepOverWire(q.hp());
+                if (stepOver) {
+                    await q.step(`${label} wire`, () => q.opLoc({ id: 3921, x: lx, z: lz }, 1), () => at(dx, dz), 14, 3);
+                } else {
+                    await goTo(`${label} wire`, dx, dz, false);
+                }
+                await q.waitTicks(stepOver ? 4 : 1);
+                continue;
+            }
+            let sent: number | undefined;
             await q.step(`${label} ${tok}`, async () => {
                 await dialogs();
                 if (at(dx, dz)) return;
                 const l = q.findLoc((o: any) => o.x === lx && o.z === lz && (LOC_IDS[k] ?? []).includes(o.id)) ?? { id: LOC_IDS[k]![0]!, x: lx, z: lz };
+                sent = q.T();
                 return q.opLoc(l, 1);
             // The woodspring trap rolls stat_random(agility, 30, 155) on 256 (quest_regicide.rs2:32): 46 in 100 at
             // Agility 69 and 60 in 100 at 99, so four tries fail 1 run in 12. A failed try leaves the bot on its tile.
             }, () => at(dx, dz), k === 'P' ? 5 : 14, k === 'P' ? 12 : 4);
+            if (i + 1 < toks.length) {
+                const remaining = crossingRecoveryTicks(k, sent, q.T());
+                if (remaining) await q.waitTicks(remaining);
+            }
         }
         q.stats.walkTicks += q.T() - t1;
     };
@@ -446,11 +477,18 @@ try {
             if (attempt >= LEDGE_ATTEMPTS) await q.fail(`ledge rat pit ${n}`);
         }
         await q.walk(`to cage door 1.${n}`, [{ x: 2379, z: 9619, tol: 0 }]);
+        const firstLock = q.xp('Thieving');
         await cross(`cage door 1.${n}`, 2380, 9619, 3268, /pick|open/i, () => x() >= 2381);
+        await q.waitUntil(() => q.xp('Thieving') > firstLock, 2);
         await q.walk(`to cage door 2.${n}`, [{ x: 2403, z: 9620, tol: 0 }]);
+        const secondLock = q.xp('Thieving');
         await cross(`cage door 2.${n}`, 2404, 9620, 3268, /pick|open/i, () => x() >= 2404);
+        await q.waitUntil(() => q.xp('Thieving') > secondLock, 2);
         await q.walk(`to pipe ${n}`, [{ x: 2419, z: 9605, tol: 0 }]);
+        const pipeXp = q.xp('Agility');
         await cross(`pipe ${n}`, 2417, 9605, 3237, /.*/, () => x() <= 2413, 25);
+        // upass_pipe6 awards Agility after the last squeeze and its trailing delay.
+        await q.waitUntil(() => q.xp('Agility') > pipeXp, 6);
         // The pipe ends at 2390,9605 by the unicorn's cage; its door (upass_unicorn_doorl 2375,9611, angle south) puts
         // the bot at 2371,9666 once the unicorn is dead (quest_upass.rs2:318-327).
         await q.walk(`to unicorn door ${n}`, [{ x: 2375, z: 9610, tol: 1 }]);
@@ -571,8 +609,9 @@ try {
             await tw('to tyras camp', LEG.G_CAMP);
             await q.step('camp crossing', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3168), 14, 4);
             q.milestone(10);
-            await q.waitTicks(1);
+            await q.waitTicks(4);
             await q.step('camp crossing back', () => q.opLoc(q.findLoc((l: any) => l.id === 3998 && l.x === 2187 && l.z === 3169) ?? { id: 3998, x: 2187, z: 3169 }, 1), () => at(2188, 3171), 14, 4);
+            await q.waitTicks(4);
             await tw('camp to iorwerth', LEG.CAMP_I);
         } else {
             // CAMP_I from the old camp crossing, where TAR_G ends.
