@@ -27,6 +27,24 @@ function spawnSession(reply: { success: boolean; reason?: string; message?: stri
     return { session, walk, counts: () => ({ pickups, walks }) };
 }
 
+test('a depleted repeat spawn requests an offline wait only after a confirmed pickup', async () => {
+    for (const stocked of [false, true]) {
+        const { session, walk } = spawnSession({ success: true });
+        const state = session.sdk.getState.bind(session.sdk);
+        let held = 0;
+        session.sdk.getState = (() => {
+            const s = state()!;
+            return { ...s, inventory: held ? [{ id: COINS, count: held }] : [], groundItems: stocked || !held ? s.groundItems : [] };
+        }) as typeof session.sdk.getState;
+        session.bot.pickupItem = async () => { held++; return { success: true, message: 'picked up' }; };
+        const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+            [{ id: COINS, count: 2, how: 'spawn' }], walk, { offlineRespawn: true });
+        expect(held).toBe(stocked ? 2 : 1);
+        if (stocked) expect(result).toBeNull();
+        else expect(result).toContain('wait_offline=102');
+    }
+});
+
 function killSession() {
     let tick = 0, attacks = 0, at = { x: 3198, z: 3355 };
     const session = {

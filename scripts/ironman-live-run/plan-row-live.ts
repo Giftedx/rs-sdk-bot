@@ -284,7 +284,13 @@ export function stopFilesFor(account: string): string[] {
     return [isLocalServer(server) ? simStopFile(account) : liveStopFile(account)];
 }
 
-/** Waits `ms` with no login; an abort ends the wait early (checked each second). */
+export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, session: Session, stage: string): Promise<void> {
+    if (!await ctx.settle([session], true, `wait-offline logout (${stage})`)) {
+        throw new Error(`PLAN_ROW_WAIT_LOGOUT_UNCONFIRMED ${stage}`);
+    }
+}
+
+/** Waits logged out and checks for an abort each second. */
 export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 1000): Promise<void> {
     const end = Date.now() + ms;
     while (Date.now() < end && !aborted()) await Bun.sleep(Math.min(stepMs, end - Date.now()));
@@ -1178,7 +1184,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns, previous)) {
             abortIfFlagged();
             if (activeSession && !activeEnded) {
-                await ctx.settle([activeSession], true, `wait-offline logout (${stage.id})`).catch(() => {});
+                await settleForOfflineWait(ctx, activeSession, stage.id);
                 activeSession = null;
                 activeEnded = false;
             }
