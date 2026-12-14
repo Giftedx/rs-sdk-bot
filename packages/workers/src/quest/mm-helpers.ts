@@ -23,6 +23,26 @@ export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:num
 // Allow fifteen meals on the first crossing and keep the optional rune money
 // out of the balance used to decide whether a return visit needs the bank.
 export const MM_MEAL_COINS = 2800;
+
+// The demon can hit 32 in melee before the first move to range three.
+export function sigilEntryHp(maxHp: number, melee: boolean): number {
+    return melee ? Math.max(33, maxHp - 8) : maxHp - 8;
+}
+
+// The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
+// the same clicks changes which tiles get sampled. Each leg ends on an
+// exact tile to align the next run, even on the return trip without runes.
+const dungeonPaths = {
+    inward: '2766,9102 2780,9108 2771,9118 2785,9118 2799,9105 2809,9114 2799,9128 2785,9126 2771,9131 2757,9132 2743,9135 2729,9137 2728,9128 2726,9116 2712,9111 2726,9106 2734,9093 2720,9097 2706,9092 2693,9102 2692,9116 2696,9130 2706,9144 2720,9147 2734,9145 2747,9143 2761,9143 2775,9143 2789,9140 2803,9145',
+    outward: '2789,9140 2775,9143 2761,9143 2747,9143 2734,9145 2720,9147 2706,9144 2692,9136 2694,9122 2693,9108 2700,9094 2714,9093 2727,9097 2734,9105 2720,9107 2722,9117 2732,9128 2725,9137 2739,9136 2753,9132 2767,9131 2781,9127 2795,9129 2809,9116 2799,9103 2796,9117 2782,9117 2769,9110 2777,9099 2763,9104',
+};
+
+export function dungeonStops(direction: keyof typeof dungeonPaths) {
+    return dungeonPaths[direction].split(' ').map(point => {
+        const [x, z] = point.split(',').map(Number);
+        return { x: x!, z: z!, tol: 0 };
+    });
+}
 export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number) {
     // The demon fight follows the zoo trip. The waiter sells the best meals first,
     // but plan for 10 HP each and check actual healing before wearing the sigil.

@@ -15,6 +15,8 @@ import { solvePanel, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
     bridgeStagingWaypoints,
+    dungeonStops,
+    sigilEntryHp,
     auntGardenExitTicks,
     auntTicksToGarden,
     jailDashBranch,
@@ -1254,11 +1256,10 @@ try {
     }
     // The village to the landing: the bridge ladder (2803,2734) up to level 2, the end of the bridge (2803,2727) drops
     // to 2803,2724 (quest_mm.rs2:1022-1043); then the dungeon ladder (2763,2703) down to 2763,9103.
-    // The dungeon route (about 535 tiles), every 4th corner of the SDK path from the entrance ladder to Zooknock; a
-    // single far goal sent the walker into a dead end (2786,9090) on a retry.
-    const DUNGEON_IN = '2773,9102 2785,9103 2774,9108 2764,9120 2788,9118 2803,9098 2809,9125 2778,9129 2761,9131 2741,9135 2725,9137 2716,9134 2735,9129 2737,9124 2729,9122 2710,9119 2712,9112 2718,9110 2724,9108 2739,9104 2739,9095 2713,9094 2700,9094 2694,9105 2694,9121 2696,9127 2715,9146 2725,9146 2775,9144 2792,9141 2803,9145'
-        .split(' ').map(s => { const [x, zz] = s.split(',').map(Number); return { x: x!, z: zz!, tol: 2 }; });
-    const DUNGEON_OUT = [...DUNGEON_IN].reverse().slice(1).concat([{ x: 2763, z: 9104, tol: 1 }]);
+    const dungeonWalk = async (label: string, direction: 'inward' | 'outward') => {
+        // The walker can skip intermediate points in a batched walk.
+        for (const stop of dungeonStops(direction)) await walk(label, [stop]);
+    };
     const toDungeon = async (label: string, tries = 0): Promise<void> => {
         if (inCell()) await knockout(`${label} jail`);
         // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
@@ -1324,7 +1325,7 @@ try {
         // Protect from Melee for the whole human pass: the auto toggle came a tick late for the zombies (practice run 1:
         // 80 damage from 22 zombie hits, death on the next pass with the food gone).
         const w0 = want; if (!greegree()) want = PFM;
-        await walk(`${label} to zooknock`, DUNGEON_IN.slice(0, -1).concat([{ x: 2803, z: 9145, tol: 1 }]));
+        await dungeonWalk(`${label} to zooknock`, 'inward');
         want = w0;
     };
     const ZOOKNOCK = { x: 2804, z: 9145 };
@@ -1538,7 +1539,7 @@ try {
             await returnToAtollViaVarrock('zooknock1');
         } else if (z() > 6400) {
             want = PFM;
-            await walk('to dungeon exit', DUNGEON_OUT);
+            await dungeonWalk('to dungeon exit', 'outward');
             want = 'auto';
             await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
         }
@@ -2032,7 +2033,7 @@ try {
             q.milestone('monkey');
             if (z() > 6400) {
                 want = PFM;   // the zombies attack a monkey too (practice: death on this pass with the prayer off)
-                await walk('to dungeon exit 2', DUNGEON_OUT);
+                await dungeonWalk('to dungeon exit 2', 'outward');
                 want = 'auto';
                 await locOp('dungeon up 2', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
             }
@@ -2214,9 +2215,6 @@ try {
         let lastAtk = -99, cad = 4, prevAnim = -1, lastToggle = -99, seenDead = 0;
         let blows = 0, waves = 0, demonMelee = 0, inRange = 0, flicks = 0, hpMin = q.hp();
         const toggle = () => { if (!q.prayerGuardOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }); };
-        // The session HP floor counts the demon's melee max (32) against Hitpoints 37 and would walk the bot out of its
-        // pattern at the first hit; the zone has no exit on foot and the pattern keeps the bot out of melee range.
-        q.planLowHp(true);
         for (let t = 0; t < 3000; t++) {
             await q.guard('demon');
             const dl: any = q.s.sdk.getDialog();
@@ -2260,7 +2258,6 @@ try {
             if (!pmOn() && points() > 0 && now - lastToggle >= 2) { toggle(); lastToggle = now; }
             await q.waitTicks(1);
         }
-        q.planLowHp(false);
         return { blows, waves, demonMelee, inRange, flicks, hpMin };
     };
     if (FROM < 140) {
@@ -2269,17 +2266,25 @@ try {
         // An open page (Garkor's objbox) stops the sigil's normal timer (Player.ts processTimers, canAccess).
         if (q.dialogOpen()) await shutDialog();
         const maxHp = q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
-        for (let e = 0; e < 8 && q.hp() < maxHp - 8; e++) {
+        const entryHp = sigilEntryHp(maxHp, meleeFight);
+        for (let e = 0; e < 8 && q.hp() < entryHp; e++) {
             const c = selectQuestFood(q.st(), { food: MEALS, eatAt: maxHp - 1 });
             if (!c) break;
             await q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
-        if (q.hp() < maxHp - 8) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
+        if (q.hp() < entryHp) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
             if (q.prayerGuardOn()) await q.waitUntil(() => pmOn(), 5);
+            if (meleeFight && !q.prayerGuardOn() && !pmOn()) {
+                await q.step('protect before sigil', () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' }), pmOn, 3, 3);
+            }
+            if (meleeFight && !pmOn()) await q.fail('no magic protection before sigil');
             await q.step('wear sigil', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.sigil)!, optionIndex: 2, reason: 'SDK' }), () => inBattle(), 40, 2);
+            // The demon targets us during the opening dialogue. The arena has
+            // no walking exit. The existing kite must own movement on arrival.
+            if (meleeFight) q.planLowHp(true);
             q.milestone('battle');
             const demon = () => q.npc(/^jungle demon$/i);
             // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
@@ -2353,6 +2358,7 @@ try {
             }
             if (!q.prayerGuardOn() && pmOn()) await q.s.direct({ type: 'togglePrayer', prayerIndex: PFMAGIC, reason: 'SDK' });
         } finally {
+            if (meleeFight) q.planLowHp(false);
             junglePfm?.release();
         }
         await ms(140);
