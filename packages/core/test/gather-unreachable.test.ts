@@ -45,6 +45,68 @@ test('a depleted repeat spawn requests an offline wait only after a confirmed pi
     }
 });
 
+test('a window arriving during a same-tile pickup allows an immediate guarded retry after it closes', async () => {
+    for (const delayedGain of [false, true]) {
+        const { session, walk } = spawnSession({ success: false });
+        const state = session.sdk.getState.bind(session.sdk);
+        let sent = 0, closed = 0, held = 0;
+        session.sdk.getState = (() => {
+            const s = state()!;
+            return { ...s, groundItems: s.groundItems.map(i => ({ ...i, distance: 0 })), inventory: held ? [{ id: COINS, count: held }] : [],
+                interface: { isOpen: sent === 1 && session.tick() >= 1 && !closed } };
+        }) as typeof session.sdk.getState;
+        session.bot.dismissBlockingUI = async () => {
+            if (session.sdk.getState()!.interface?.isOpen) {
+                closed++;
+                if (delayedGain) held++;
+            }
+        };
+        session.sdk.sendPickup = async () => {
+            if (++sent === 2) held++;
+            return { success: true, message: 'sent' };
+        };
+        session.bot.pickupItem = async () => { throw Error('long pickup wait'); };
+        const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+            [{ id: COINS, count: 1, how: 'spawn' }], walk, { offlineRespawn: true });
+        expect(result).toBeNull();
+        expect([closed, sent, held, session.tick()]).toEqual([1, delayedGain ? 1 : 2, 1, 1]);
+    }
+});
+
+test('same-tile pickups respect service windows and require a confirmed gain within bounded attempts', async () => {
+    for (const service of [true, false]) {
+        const { session, walk } = spawnSession({ success: false });
+        const state = session.sdk.getState.bind(session.sdk);
+        let sent = 0;
+        session.sdk.getState = (() => {
+            const s = state()!;
+            return { ...s, groundItems: s.groundItems.map(i => ({ ...i, distance: 0 })),
+                bank: { isOpen: service }, inventory: sent === 2 ? [{ id: COINS, count: 1 }] : [] };
+        }) as typeof session.sdk.getState;
+        session.bot.dismissBlockingUI = async () => { expect(service).toBe(false); };
+        session.sdk.sendPickup = async () => { sent++; return { success: true, message: 'sent' }; };
+        const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+            [{ id: COINS, count: 1, how: 'spawn' }], walk, { offlineRespawn: true });
+        if (service) expect(result).toContain('service window');
+        else expect(result).toBeNull();
+        expect([sent, session.tick()]).toEqual(service ? [0, 0] : [2, 4]);
+    }
+});
+
+test('a pickup timeout consumes no second inventory wait', async () => {
+    const { session, walk } = spawnSession({ success: false });
+    const state = session.sdk.getState.bind(session.sdk);
+    let attempts = 0;
+    session.sdk.getState = (() => ({ ...state(), inventory: attempts > 1 ? [{ id: COINS, count: 1 }] : [] })) as typeof session.sdk.getState;
+    session.bot.pickupItem = async () => ++attempts === 1
+        ? { success: false, reason: 'timeout', message: 'Timed out waiting for pickup' }
+        : { success: true, message: 'picked up' };
+    const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+        [{ id: COINS, count: 1, how: 'spawn' }], walk);
+    expect(result).toBeNull();
+    expect([attempts, session.tick()]).toEqual([2, 0]);
+});
+
 function killSession() {
     let tick = 0, attacks = 0, at = { x: 3198, z: 3355 };
     const session = {
