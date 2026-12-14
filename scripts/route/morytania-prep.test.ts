@@ -87,6 +87,7 @@ test('a completed smithing kit leaves vial collection to the two spawns at the d
 test('selectFallbackMealMethod selects sharks, lobsters, tuna, or net shrimp by Fishing/Cooking levels and tools', () => {
     const empty = () => 0;
     expect(selectFallbackMealMethod(76, 80, empty)?.kind).toBe('shark');
+    expect(selectFallbackMealMethod(76, 80, empty)?.targetMeals).toBe(22);
     expect(selectFallbackMealMethod(74, 55, empty)?.kind).toBe('lobster');
     expect(selectFallbackMealMethod(40, 40, empty)?.kind).toBe('lobster');
     expect(selectFallbackMealMethod(35, 30, empty)?.kind).toBe('tuna');

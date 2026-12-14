@@ -155,6 +155,18 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
     });
 
+    test('Treus reserves the door run and cannot restart at 43 HP with no food', async () => {
+        const { beyondTreusDoor, treusReserve } = await import('../../packages/workers/src/quest/treus');
+        expect(treusReserve(43, [], true).leave).toBe(true);
+        expect(treusReserve(43, [], false).leave).toBe(true);
+        const remaining = [{ id: 385, count: 3 }];
+        expect(treusReserve(45, remaining, true).leave).toBe(true);
+        expect(treusReserve(45, remaining, false).leave).toBe(false);
+        expect(treusReserve(60, [{ id: 385, count: 5 }], true).leave).toBe(false);
+        expect(beyondTreusDoor(2807, 4453)).toBe(false);
+        expect(beyondTreusDoor(2808, 4453)).toBe(true);
+    });
+
     test('Haunted Mine makes room before taking the key and cutting the shard', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-hauntedmine.ts'), 'utf8');
         expect(src).toMatch(/await makeRewardSpace\(\);\s+const k = keyNpc\(\);/);

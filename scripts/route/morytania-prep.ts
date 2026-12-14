@@ -609,7 +609,9 @@ export function selectFallbackMealMethod(
             spotOp: /^harpoon$/i,
             useSharkSpot: true,
             highMealOnly: true,
-            targetMeals: TARGET_SHARKS,
+            // Fill the fishing trip. Earlier Morytania quests spend part of
+            // this supply before the ghost can force another round.
+            targetMeals: 22,
             extraCatch: 2,
         };
     }
