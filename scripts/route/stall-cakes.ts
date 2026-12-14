@@ -116,9 +116,8 @@ async function questCakes(s: Session, want: number) {
     }
     if (count) {
         if (s.sdk.getInventory().length + count > 28) throw Error('insufficient pack space for quest cakes');
-        const error = await buyFromShops(s, await getWorld(), [{
-            id:CAKE, name:'Cake', count, npcId:571, npc:'Baker', tile:{x:2654,z:3311,level:0},
-        }]);
+        const baker = { npcId: 571, npc: 'Baker', tile: { x: 2654, z: 3311, level: 0 } };
+        const error = await buyFromShops(s, await getWorld(), [{ id: CAKE, name: 'Cake', count, ...baker }]);
         if (error) throw Error(error);
         if (order().count) throw Error('quest cake purchase unobserved');
     }

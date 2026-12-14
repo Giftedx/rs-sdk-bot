@@ -911,6 +911,16 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
  }finally{clearInterval(timer);}
 });
 
+test('the Grand Tree bar exit verifies both the ladder approach and the landing',async()=>{
+ const {descendGrandTree}=await import('../src/quest/sweep-travel');
+ let tile={x:2480,z:3487,level:1};
+ const io={pos:()=>tile,walk:async()=>({ok:true}),climb:async()=>{},wait:async(ok:()=>boolean)=>ok()};
+ expect((await descendGrandTree(io)).ok).toBe(false);
+ tile={x:2466,z:3494,level:1};
+ expect((await descendGrandTree(io)).ok).toBe(false);
+ expect((await descendGrandTree({...io,climb:async()=>{tile={x:2467,z:3495,level:0};}})).ok).toBe(true);
+});
+
 test('western jungle approaches take Barnaby only from the mainland',async()=>{
  const {needsJungleBoat}=await import('../src/quest/sweep-travel');
  const shilo={x:2884,z:2951,level:0};

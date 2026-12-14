@@ -1173,9 +1173,19 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     }
     if (!got) return fail(`inventory credit unobserved: ${before} -> ${io.held()}`);
     if (!paid) return fail('coin debit unobserved');
-    if (!(await io.walk({ ...landing, level: 1 })).ok || !at({ ...landing, level: 1 }, 0)) return fail('ladder return 2466,3494,1 unobserved');
+    const exit = await descendGrandTree(io);
+    return exit.ok ? exit : fail(exit.detail!);
+}
+
+export async function descendGrandTree(io: Pick<HeckelIO, 'walk' | 'climb' | 'wait' | 'pos'>) {
+    const top = { x: 2466, z: 3494, level: 1 };
+    const near = (level: number, tol: number) => {
+        const p = io.pos();
+        return !!p && p.level === level && Math.max(Math.abs(p.x - top.x), Math.abs(p.z - top.z)) <= tol;
+    };
+    if (!(await io.walk(top)).ok || !near(1, 0)) return { ok: false, detail: 'ladder return 2466,3494,1 unobserved' };
     await io.climb(false);
-    if (!(await io.wait(() => at(landing), 20))) return fail('ladder down 2466,3495,0 unobserved');
+    if (!(await io.wait(() => near(0, 2), 20))) return { ok: false, detail: 'ladder down 2466,3495,0 unobserved' };
     return { ok: true };
 }
 
@@ -2237,6 +2247,16 @@ export async function buyFromShops(
                     if (openNpcId !== null) {
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
                         openNpcId = null;
+                    }
+                    // The Grand Tree bar is upstairs behind the trunk door. Leave through
+                    // the ladder and gate before routing to a distant mainland seller.
+                    const at = here();
+                    if (at.level === 1 && at.x >= 2460 && at.x <= 2493 && at.z >= 3480 && at.z <= 3508 &&
+                        c.tile.level === 0 && c.tile.z < 3385) {
+                        const down = await descendGrandTree(heckelIO(s, world, reserve));
+                        if (!down.ok) return down.detail!;
+                        const outside = await leaveStronghold(s);
+                        if (!outside.ok) return outside.detail!;
                     }
                     let cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
                     const exit = observeScorpionTravel && !cure ? scorpionCureExit(here()) : null;

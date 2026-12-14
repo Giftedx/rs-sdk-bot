@@ -25,6 +25,8 @@ import { leaveJogreCave } from './jogre-cave';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
 import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-karambwan';
+import { loadTravel } from '../../packages/core/src/travel';
+import { walkRoute } from '../../packages/core/src/walk';
 
 /** Picks the nearest reachable, uncontested NPC matching `pred` (keeping our active combat target). */
 export function selectUncontestedTbwtNpc<T extends { index: number; distance?: number; reachable?: boolean; inCombat?: boolean }>(
@@ -428,7 +430,19 @@ try {
         // Crafting Guild Peninsula (2908,3290) holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
         const usePeninsula = q.cnt(ITEM.coins) >= 60;
         const hobSpot = usePeninsula ? { x: 2908, z: 3290 } : { x: 2791, z: 3013 };
-        if (usePeninsula) await q.travel('to crafting guild peninsula hobgoblins', { ...hobSpot, tol: 3 });
+        const cross = async (outbound: boolean) => {
+            const id = outbound ? 'npc:customs_officer:port-sarim@2953,3147' : 'npc:captain_tobias:karamja-musa-point@3028,3216';
+            const boat = loadTravel().find(t => t.id === id);
+            if (!boat?.from || boat.coins !== 30 || q.cnt(ITEM.coins) < boat.coins) throw Error('peninsula crossing unavailable');
+            await q.walk(outbound ? 'to Musa Point pier' : 'to Port Sarim pier', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
+            const before = q.cnt(ITEM.coins);
+            const r = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
+            if (!r.ok || !q.near(boat.to.x, boat.to.z, 8) || q.cnt(ITEM.coins) !== before - boat.coins) throw Error('peninsula crossing unobserved');
+        };
+        if (usePeninsula) {
+            if (z() < 3200 && x() < 2980 && process.env.IRONMAN_LIVE_STAGE === '1') await cross(true);
+            await q.travel('to crafting guild peninsula hobgoblins', { ...hobSpot, tol: 3 });
+        }
         else await q.walk('to holy lake hobgoblins', [{ ...hobSpot, tol: 2 }]);
         const loggedDrops = new Set<string>();
         const skipH = new Set<number>();
@@ -506,7 +520,10 @@ try {
             await q.waitTicks(1);
         }
         if (!heldSpear()) await q.fail('hobgoblins missing non-bronze spear');
-        if (usePeninsula) await q.travel('return to karamja banana', { ...T.banana, tol: 3 });
+        if (usePeninsula) {
+            if (process.env.IRONMAN_LIVE_STAGE === '1') await cross(false);
+            await q.travel('return to karamja banana', { ...T.banana, tol: 3 });
+        }
     }
 
     // 1c. Banana + Zambo rum if not pre-staged.

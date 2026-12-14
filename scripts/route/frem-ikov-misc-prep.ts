@@ -641,7 +641,16 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
 
         const enterAndExit = async (toSpot: boolean) => {
             if (!job.useEdgevilleTravel) {
-                await walk(s, toSpot ? job.spotTile : job.bankTile, `${job.label} walk`);
+                const target = toSpot ? job.spotTile : job.bankTile;
+                const p = s.sdk.getState()?.player;
+                if (job.label === 'ikov-hobgoblins' && p?.level === 0 && p.worldX >= 2890 && p.worldX <= 2970 && p.worldZ >= 3260 && p.worldZ <= 3390) {
+                    const local = await walkPath(await sessionWalker(s), [{ x: target.x, z: target.z, tol: 2 }], {
+                        stop: () => s.tick() >= deadlineTick || died(),
+                    });
+                    if (local.ok) return;
+                    if (died() || s.tick() >= deadlineTick) throw Error('ikov peninsula walk stopped');
+                }
+                await walk(s, target, `${job.label} walk`);
                 return;
             }
             const travel = createEdgevilleTravel(s as any);
@@ -898,7 +907,10 @@ export function ikovBowStringReserve(magicShortbowOwned: number): number {
 async function prepIkov(s: Session, deadlineTick: number) {
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
     // then Varrock Teleport (saving ~350t vs walking Miscellania -> Varrock -> Seers -> Varrock).
-    await openBankAt(s, SEERS_BANK, 'Seers bank');
+    const p = s.sdk.getState()?.player;
+    const resumed = p?.level === 0 && [FALADOR_WEST_BANK, EDGEVILLE_BANK, VARROCK_WEST_BANK].find(
+        b => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) <= 6);
+    await openBankAt(s, resumed || SEERS_BANK, resumed ? 'Ikov resume bank' : 'Seers bank');
     let bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     let hasCandle = held(s, LIT_CANDLE) + banked(s, LIT_CANDLE) > 0 || (banked(s, UNLIT_CANDLE) > 0 && banked(s, TINDERBOX) > 0);
     let laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);

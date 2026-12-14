@@ -51,6 +51,12 @@ const MIN_BANK_PLATES_KEEP = 10;
 // iron rock there. The two coal rocks west of Falador gave 4 coal and the gather then walked off to a rock with no route
 // (hosted run 47512202808). Coal rocks grow back, so a short gather tries again from the same place.
 export const DWARVEN_MINE_IRON = { x: 3044, z: 9769, level: 0 };
+// Break the cross-mountain search at the Mining Guild surface entrance. Only a miner
+// with guild access and no law rune needs this leg. The router owns the ladder.
+export function guildApproach(x: number, z: number, level: number, mining: number, laws: number) {
+    return level === 0 && x < 2850 && z < 3520 && mining >= 60 && laws === 0
+        ? { x: 3019, z: 3341, level: 0 } : undefined;
+}
 const MINE_ROUNDS = 4;
 const NAILS = smithRecipe(STEEL_NAILS);
 // Steel bars for a nail count: the anvil makes NAILS.amount (2) a bar.
@@ -316,6 +322,9 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     if (need > 0 || axe) {
         const goals: [number, number][] = [[IRON_ORE, need], [COAL, need * 2 + (axe ? MITHRIL_BAR_COAL : 0)], ...(axe ? [[MITHRIL_ORE, 1] as [number, number]] : [])];
         if (goals.some(([id, goal]) => held(s, id) < goal)) {
+            const p = s.sdk.getState()?.player;
+            const approach = p && guildApproach(p.worldX, p.worldZ, p.level, s.sdk.getSkill('Mining')?.level ?? 0, held(s, 563));
+            if (approach) await walk(s, approach, 'Mining Guild entrance');
             await walk(s, DWARVEN_MINE_IRON, 'dwarven mine');
             for (const [id, goal] of goals) {
                 if (held(s, id) >= goal) continue;
