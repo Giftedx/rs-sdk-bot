@@ -6,7 +6,22 @@ import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeStart, speculationPlan, verifyLine } from './route-chain';
+import { auditStart, cacheKey, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeStart, speculationPlan, verifyLine } from './route-chain';
+
+test('an uncached probe hashes during the run and drains the child even when hashing fails', async () => {
+  const order: string[] = [];
+  let finish!: () => void;
+  const child = new Promise<void>(resolve => { finish = resolve; }).then(() => { order.push('stopped'); });
+  const failed = joinProbeHash(child, () => { order.push('hash'); throw Error('missing SDK'); })
+    .catch((error: Error) => { order.push(error.message); });
+  await Promise.resolve();
+  expect(order).toEqual(['hash']);
+  finish();
+  await failed;
+  expect(order).toEqual(['hash', 'stopped', 'missing SDK']);
+  expect(await joinProbeHash(Promise.resolve(256), () => 'digest')).toEqual({ run: 256, caseHash: 'digest' });
+  await expect(joinProbeHash(Promise.reject(Error('bench failed')), () => 'digest')).rejects.toThrow('bench failed');
+});
 
 test('Ironman sessions pin every simulated clock before creating engines or hashing cases', () => {
   const sets = ['IRONMAN_SESSION_CHAIN=1', 'SIM_TICK_MS=400'];
