@@ -27,6 +27,8 @@ test('bullroarer avoids animals inside the inclusive ten-tile retaliation radius
     expect(quietBullroarerSpot([])).toEqual({ x: 2815, z: 2935 });
     expect(quietBullroarerSpot([{ x: 2821, z: 2927 }]).x).toBe(2810);
     expect(quietBullroarerSpot([{ x: 2800, z: 2933 }]).x).toBe(2815);
+    expect(quietBullroarerSpot([{ x: 2821, z: 2927, hp: 0 }]).x).toBe(2815);
+    expect(quietBullroarerSpot([{ x: 2826, z: 2927, tileX: 2821 }]).x).toBe(2810);
 });
 
 test('a funded Shilo recharge casts before trying a cross-island walk and checks the landing', async () => {

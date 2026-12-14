@@ -472,10 +472,10 @@ export const LEGENDS_BLESS_MAX_PRAYER = 57;
 
 // bullroarer.rs2 rolls retaliation separately for every animal within 10 tiles.
 // Stay on the open north edge of kharazi_jungle beside the chopped passage.
-export function quietBullroarerSpot(animals: readonly { x: number; z: number }[]) {
+export function quietBullroarerSpot(animals: readonly { x: number; z: number; tileX?: number; tileZ?: number; hp?: number | null }[]) {
     let best = 2815, least = Infinity;
     for (let x = best; x >= 2810; x--) {
-        const risk = animals.filter(n => Math.max(Math.abs(n.x - x), Math.abs(n.z - 2935)) <= 10).length;
+        const risk = animals.filter(n => n.hp !== 0 && Math.max(Math.abs((n.tileX ?? n.x) - x), Math.abs((n.tileZ ?? n.z) - 2935)) <= 10).length;
         if (risk < least) { least = risk; best = x; }
         if (!risk) break;
     }
