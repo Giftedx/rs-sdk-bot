@@ -299,15 +299,21 @@ export async function pickBestAltarAsync(
 
     // Each search's status and time, printed when no altar is found.
     const tries: { altar: string; status: string; ms: number }[] = [];
+    let compareUntil: number | undefined;
     for (let i = 0; i < ranked.length; i++) {
         const remainingMs = deadline - performance.now();
         if (remainingMs <= 0) break;
         if (best && suffixMinLb[i]! >= bestCost) break;
-        const { altar, lb } = ranked[i]!;
+        const { altar, lb, est } = ranked[i]!;
         if (best && lb >= bestCost) continue;
 
         const t0 = performance.now();
-        const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, altarShareMs(remainingMs));
+        // Once a safe plan beats the remaining estimates, spend at most a quarter tick
+        // comparing cached alternatives. Searching for the first route keeps its full budget.
+        if (best && est >= bestCost && process.env.IRONMAN_LIVE_STAGE === '1') compareUntil ??= t0 + 100;
+        const timeoutMs = compareUntil === undefined ? undefined : Math.floor(compareUntil - t0);
+        if (timeoutMs !== undefined && timeoutMs <= 0) break;
+        const out = await planTripOffThreadOutcome(from, altar.stand, acct, undefined, altarShareMs(remainingMs), 0, { timeoutMs });
         tries.push({ altar: altar.name, status: out.status, ms: Math.round(performance.now() - t0) });
         if (out.status === 'ok' && out.plan.cost < bestCost) {
             bestCost = out.plan.cost;

@@ -201,11 +201,18 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
         import { mock } from 'bun:test';
         import { resolve } from 'node:path';
         let mode = 'no_route';
+        let comparisons = 0;
         const server = Bun.serve({
             hostname: '127.0.0.1',
             port: 0,
             fetch: async () => {
                 if (mode === 'slow') await Bun.sleep(150);
+                if (mode === 'altar' || mode === 'cached-altar') {
+                    comparisons++;
+                    if (comparisons === 1) return Response.json({ plan: { cost: 67, legs: [] } });
+                    if (mode === 'altar') await Bun.sleep(900);
+                    return Response.json({ plan: { cost: 66, legs: [] } });
+                }
                 if (mode === 'cold') await Bun.sleep(3000);
                 if (mode === 'warm') return Response.json({ plan: { cost: 239, legs: [] }, timing: { cached: true } });
                 if (mode === 'bad_json') return new Response('not-json', { status: 500 });
@@ -240,7 +247,20 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
         assert.ok(performance.now() - start < 2800);
         mode = 'warm';
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: { cost: 239, legs: [] }, status: 'ok', timing: { cached: true } });
+        mode = 'altar';
+        const { pickBestAltarAsync, PRAYER_ALTARS } = await import('./packages/core/src/altar-catalog');
+        const altars = PRAYER_ALTARS.filter(a => ['East Ardougne Church Altar', 'Lumbridge Church Altar'].includes(a.name));
+        const pick = () => pickBestAltarAsync({ offThread: true }, { x: 2615, z: 3332, level: 0 }, { skills: {}, items: [], varps: {} }, { altars });
+        assert.equal((await pick())?.plan.cost, 67);
+        assert.equal(comparisons, 2);
+        mode = 'cached-altar';
+        comparisons = 0;
+        assert.equal((await pick())?.plan.cost, 66);
+        mode = 'altar';
         delete process.env.IRONMAN_LIVE_STAGE;
+        comparisons = 0;
+        assert.equal((await pick())?.plan.cost, 66);
+        assert.equal(comparisons, 2);
         mode = 'bad_json';
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 1000, 0, { timeoutMs: 1000 }), { plan: null, status: 'unavailable' });
         server.stop(true);

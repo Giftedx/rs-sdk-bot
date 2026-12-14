@@ -101,14 +101,15 @@ export async function planTripOffThreadOutcome(
         return requestPlan(from, to, acct, stock, budgetMs, opts, signal);
     }
     const limit = new AbortController();
+    const waitMs = Math.min(LIVE_PLAN_WAIT_MS, opts.timeoutMs ?? LIVE_PLAN_WAIT_MS);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<PlanTripOutcome>(resolve => {
         timer = setTimeout(() => {
-            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: LIVE_PLAN_WAIT_MS, budgetMs, reason: 'live wait limit' })}`);
+            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit' })}`);
             resolve({ status: 'timeout', plan: null });
             limit.abort();
-        }, LIVE_PLAN_WAIT_MS);
+        }, waitMs);
     });
     try {
         const result = await Promise.race([requestPlan(from, to, acct, stock, budgetMs, opts, bounded), deadline]);
