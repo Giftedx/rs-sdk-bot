@@ -26,6 +26,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join, relative, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { ROUTES, routeForSessions, segmentKey, type Route } from './route-cases';
@@ -895,6 +896,16 @@ function table(rows: SegmentRow[]): string {
   return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n');
 }
 
+// Accelerate wall time only. The engine, lite client and SDK waits must agree on the duration of a game tick.
+export function pinIronmanClock(sets: string[]): void {
+  if (!sets.includes('IRONMAN_SESSION_CHAIN=1')) return;
+  for (const key of ['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS']) {
+    const expected = key + '=' + LIVE_TICK_MS;
+    if (sets.some(s => s.startsWith(key + '=') && s !== expected)) throw Error('Ironman sessions require ' + expected);
+    if (!sets.includes(expected)) sets.push(expected);
+  }
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
@@ -912,6 +923,7 @@ if (import.meta.main) {
   const base = ROUTES[name];
   if (!base) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
   const carry = sets.includes('IRONMAN_SESSION_CHAIN=1');
+  pinIronmanClock(sets);
   if (carry && (!trace || !noCache || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
   const route = routeForSessions(base, carry, carry || sets.includes('IRONMAN_AUDIT_SAVES=1'));
   if (seeds) {

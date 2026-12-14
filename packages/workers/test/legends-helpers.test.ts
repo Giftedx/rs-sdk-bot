@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     LEGENDS_ITEMS,
     quietBullroarerSpot,
+    legendsGateLanding,
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
@@ -29,6 +30,13 @@ test('bullroarer avoids animals inside the inclusive ten-tile retaliation radius
     expect(quietBullroarerSpot([{ x: 2800, z: 2933 }]).x).toBe(2815);
     expect(quietBullroarerSpot([{ x: 2821, z: 2927, hp: 0 }]).x).toBe(2815);
     expect(quietBullroarerSpot([{ x: 2826, z: 2927, tileX: 2821 }]).x).toBe(2810);
+});
+
+test('Legends entry requires a gate landing even when the guard wanders north', () => {
+    expect(legendsGateLanding(2732, 3350)).toBe(false);
+    expect(legendsGateLanding(2729, 3348)).toBe(false);
+    expect(legendsGateLanding(2728, 3350)).toBe(true);
+    expect(legendsGateLanding(2729, 3350)).toBe(true);
 });
 
 test('a funded Shilo recharge casts before trying a cross-island walk and checks the landing', async () => {

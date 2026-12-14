@@ -546,6 +546,13 @@ if (import.meta.main) {
                     process.env.SHOP_MEMORY_FILE = join(ROOT, '.practice', 'sim', 'shops', `bench-${process.pid}-${Date.now()}.json`);
                 } else process.env.SHOP_MEMORY_FILE ??= join(ROOT, '.practice', 'sim', 'shop-drained.json');
                 console.log('IRONMAN_GAMEPLAY ' + JSON.stringify(gameplay));
+                if (process.env.IRONMAN_SESSION_CHAIN === '1' && process.env.SIM_LOCKSTEP === '1') {
+                    const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
+                    const { BENCH_TICK_MS, SIM_TICK_MS, SIM_WAIT_TICK_MS } = process.env;
+                    const clocks = { BENCH_TICK_MS, SIM_TICK_MS, SIM_WAIT_TICK_MS };
+                    console.log('IRONMAN_CLOCK ' + JSON.stringify(clocks));
+                    if (Object.values(clocks).some(v => v !== String(LIVE_TICK_MS))) throw Error('Practice clock differs from live');
+                }
             }
             Object.assign(process.env, STAGE_GUARDS);
             assertStageGuards(process.env);

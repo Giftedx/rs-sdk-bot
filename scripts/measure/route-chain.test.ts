@@ -5,7 +5,20 @@ import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
+import { auditStart, cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, speculationPlan, verifyLine } from './route-chain';
+
+test('Ironman sessions pin every simulated clock before creating engines or hashing cases', () => {
+  const sets = ['IRONMAN_SESSION_CHAIN=1', 'SIM_TICK_MS=400'];
+  pinIronmanClock(sets);
+  pinIronmanClock(sets);
+  expect(sets).toEqual(['IRONMAN_SESSION_CHAIN=1', 'SIM_TICK_MS=400', 'BENCH_TICK_MS=400', 'SIM_WAIT_TICK_MS=400']);
+  for (const key of ['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS']) {
+    expect(() => pinIronmanClock([...sets, key + '=300'])).toThrow(key);
+    const other = [key + '=300'];
+    pinIronmanClock(other);
+    expect(other).toEqual([key + '=300']);
+  }
+});
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
 import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';

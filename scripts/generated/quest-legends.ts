@@ -22,6 +22,7 @@ import {
     createTrainingPicker,
     decideKharaziBeltStep,
     quietBullroarerSpot,
+    legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
 } from '../../packages/workers/src/quest/legends-helpers';
 
@@ -319,7 +320,7 @@ try {
         }
         if (PREP_ONLY) return;
         if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
-            () => z() >= 3350 && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
+            () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('gate');
         await walk('study', { x: 2725, z: 3369 }, 1);
         await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
@@ -838,7 +839,7 @@ try {
         if (!q.canCast('magic:camelot_teleport') && z() < 2940) await beltNorth('out for guild');
         await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478, { walkTo: { x: 2728, z: 3348 } });
         await walk('guild gate', { x: 2728, z: 3348 }, 0);
-        await opUntil('guild gate', LOC.gate, 1, () => z() >= 3350 && !open(), [], 40, 6);
+        await opUntil('guild gate', LOC.gate, 1, () => legendsGateLanding(x(), z()) && !open(), [], 40, 6);
         await walk('study', { x: 2725, z: 3369 }, 1);
         await must('hand in', drive('hand in', [], () => !q.has(ITEM.gift) && !q.has(ITEM.comp) && !open(), 80, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('hand in');

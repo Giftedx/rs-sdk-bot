@@ -470,6 +470,11 @@ export function shiloSwapLoadout(
 
 export const LEGENDS_BLESS_MAX_PRAYER = 57;
 
+// A wandering guard can take the player north of the gate while still outside its eastern wall.
+export function legendsGateLanding(x: number, z: number): boolean {
+    return (x === 2728 || x === 2729) && z === 3350;
+}
+
 // bullroarer.rs2 rolls retaliation separately for every animal within 10 tiles.
 // Stay on the open north edge of kharazi_jungle beside the chopped passage.
 export function quietBullroarerSpot(animals: readonly { x: number; z: number; tileX?: number; tileZ?: number; hp?: number | null }[]) {
