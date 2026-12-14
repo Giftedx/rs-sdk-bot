@@ -480,16 +480,26 @@ export async function climbDownToGround(s: Session, st: () => any, here: () => T
     }
 }
 
-async function stepPick(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
-    const { s, st } = ctx;
-    const src = PICK_SOURCES[g.id]!, plant = (st()?.nearbyLocs ?? []).filter((l: any) => l.id === src.loc && (l.optionsWithIndex ?? []).some((o: any) => src.option.test(o.text))).sort((a: any, b: any) => a.distance - b.distance)[0];
+async function stepPick(ctx: GatherCtx, g: Gather, before: number, missed: Set<string>): Promise<StepOutcome> {
+    const { s, st, held } = ctx;
+    const src = PICK_SOURCES[g.id]!;
+    const plants = (st()?.nearbyLocs ?? []).filter((l: any) => l.id === src.loc &&
+        (l.optionsWithIndex ?? []).some((o: any) => src.option.test(o.text)));
+    const plant = plants.filter((l: any) => l.reachable !== false && !missed.has(`${l.x},${l.z}`))
+        .sort((a: any, b: any) => a.distance - b.distance)[0];
     // A picked plant stands again after 50 ticks; the field has several.
     if (!plant) {
+        if (plants.length || missed.size) return 'break';
         if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => l.id === src.loc), { timeoutTicks: 60 })) return 'break';
         return 'continue';
     }
-    await s.bot.interactLoc(plant, src.option);
-    return 'wait';
+    const op = plant.optionsWithIndex.find((o: any) => src.option.test(o.text));
+    const reply = await s.sdk.sendInteractLoc(plant.x, plant.z, plant.id, op.opIndex);
+    const ticks = 3 + Math.ceil(plant.distance / 2);
+    if (!reply.success || !await waitUntil(s, () => held(g.id) > before, { timeoutTicks: ticks })) {
+        missed.add(`${plant.x},${plant.z}`);
+    } else missed.clear();
+    return 'continue';
 }
 
 async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
@@ -816,6 +826,7 @@ export async function gatherItems(
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.
             const tally = { kills: 0, drops: 0, idle: 0, fights: 0, switchedAt: 0, start: s.tick() };
             const onArrival = held(g.id);
+            const missedPlants = new Set<string>();
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
@@ -826,7 +837,7 @@ export async function gatherItems(
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
                         : g.how === 'combine' ? await stepCombine(ctx, g)
                         : g.how === 'identify' ? await stepIdentify(ctx, g, before)
-                        : g.how === 'pick' ? await stepPick(ctx, g)
+                        : g.how === 'pick' ? await stepPick(ctx, g, before, missedPlants)
                         : g.how === 'npc' ? await stepNpc(ctx, g, before)
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)

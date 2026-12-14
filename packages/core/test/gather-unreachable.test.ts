@@ -27,6 +27,25 @@ function spawnSession(reply: { success: boolean; reason?: string; message?: stri
     return { session, walk, counts: () => ({ pickups, walks }) };
 }
 
+test('a wheat click without grain moves to another stalk before the next harvest', async () => {
+    const {session,walk}=spawnSession({success:true});
+    const state=session.sdk.getState.bind(session.sdk);
+    const inv:{id:number;count:number}[]=[];
+    const clicked:number[]=[];
+    session.sdk.getState=(()=>({...state(),inventory:inv,nearbyLocs:[1,2,3].map(distance=>({
+        distance,x:2639+distance,z:3342,id:313,reachable:distance!==1,optionsWithIndex:[{text:'Pick',opIndex:1}],
+    }))})) as any;
+    session.sdk.sendInteractLoc=(async (x:number)=>{
+        clicked.push(x);
+        if(x===2642) inv.push({id:1947,count:1});
+        return {success:true};
+    }) as any;
+    const why=await gatherItems(session,{} as Parameters<typeof gatherItems>[1],[{id:1947,count:1,how:'pick'}],walk);
+    expect(why).toBeNull();
+    expect(clicked).toEqual([2641,2642]);
+    expect(session.tick()).toBeLessThan(6);
+});
+
 test('a moving Flower Girl is acquired again only while the dialogue and purchase are absent', async () => {
     for (const mode of ['walk','late','paid','stuck','gone']) {
         const {session,walk}=spawnSession({success:true});
