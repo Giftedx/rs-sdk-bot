@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { arenaContactTick, arenaReleaseTicks, grailBellTile } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, arenaReleaseTicks, grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
 import { bfsNextPlatform } from './tbwt-agility-potion';
 
 test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {
@@ -11,6 +11,23 @@ test('arena release locks begin only at the observed cage exit, not on a resumed
     expect(arenaReleaseTicks('bouncer', { tileX: 2605, tileZ: 3162 })).toBe(2);
     expect(arenaReleaseTicks('bouncer', ogre)).toBe(0);
     expect(arenaReleaseTicks('ogre', {})).toBe(0);
+});
+
+test('Holy Grail keeps a progressing Titan fight through tick 300 and bounds stalls and healing loops', () => {
+    const active = grailTitanProgress();
+    expect(active(0, null)).toBe(true);
+    expect(active(100, 92)).toBe(true);
+    expect(active(218, 32)).toBe(true);
+    expect(active(300, 2)).toBe(true);
+    expect(active(305, 0)).toBe(true);
+    expect(active(306, undefined)).toBe(true);
+    const healed = grailTitanProgress();
+    expect(healed(10, 101)).toBe(true);
+    expect(healed(142, 104)).toBe(true);
+    expect(healed(159, 101)).toBe(true);
+    expect(healed(160, 101)).toBe(false);
+    expect(grailTitanProgress()(150, null)).toBe(false);
+    expect(grailTitanProgress()(600, 1)).toBe(false);
 });
 
 test('Holy Grail steps east of the bell when the closest maiden is five tiles away', () => {

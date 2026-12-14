@@ -23,7 +23,7 @@
 import { openQuest } from './quest-lib';
 import { clientReach } from '../../packages/core/src/reach';
 import { componentId } from '../../packages/core/src/logout';
-import { grailBellTile } from '../../packages/workers/src/quest/helpers';
+import { grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
 import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
@@ -264,7 +264,13 @@ try {
         const beaten = () => q.msgCount(/defeated the black knight titan/i) > 0;
         try {
             await q.walk('to titan', [{ x: TITAN.x + 2, z: TITAN.z, tol: 1 }]);
-            for (let t = 0; t < 300 && !beaten(); t++) {
+            const progressing = grailTitanProgress(), started = q.s.tick();
+            for (let t = 0; !beaten(); t++) {
+                const hp = titan()?.hp, elapsed = q.s.tick() - started;
+                if (!progressing(elapsed, hp)) {
+                    console.log(`TITAN_STOP tick=${elapsed} hp=${hp ?? 'unknown'} excalibur=${worn(ITEM.excalibur)}`);
+                    break;
+                }
                 await q.guard('titan');
                 const n = titan();
                 if (n && typeof n.hp === 'number' && n.hp <= 20 && !worn(ITEM.excalibur)) await wield(ITEM.excalibur);
