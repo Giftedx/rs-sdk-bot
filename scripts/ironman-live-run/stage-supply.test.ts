@@ -5,6 +5,34 @@ import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
 import { gatherItems } from '../../packages/core/src/gather';
+import { druidTripOptions, druidBankAlternative, type HerbloreDruidsOptions } from '../../packages/workers/src/bank-artisan/herblore-druids';
+
+test('a failed Yanille bank search only selects local druids after logout and a confirmed route miss', async () => {
+    const opts: HerbloreDruidsOptions = {
+        site: 'yanille', sites: ['yanille', 'edgeville', 'taverley', 'ardougne'], targetLevel: 99,
+        useWizardsVials: true, reserveHighHerbsFor34: false, dropGuams: false, maxDruidTrips: 80, cap: 150000,
+    };
+    const key = '2945,3368,0,2612,3093,0';
+    expect(druidBankAlternative(['yanille'], key)).toBeUndefined();
+    expect(druidBankAlternative(['yanille','edgeville'], key)).toBeUndefined();
+    expect(druidBankAlternative(opts.sites, '2945,3368,0,2613,9485,0')).toBeUndefined();
+    expect(druidBankAlternative(opts.sites, '2945,3368,1,2612,3093,0')).toBeUndefined();
+    for (const status of ['ok','budget','no_route','timeout','unavailable'] as const) {
+        const events: string[] = [];
+        await withOfflineTrip(async () => {
+            const scope = coldTripScope.getStore()!;
+            const next = druidTripOptions(opts, scope.prepared);
+            events.push(next.site!);
+            if (scope.prepared) return 'RESULT ok';
+            scope.trip = { key, gatherAlternatives: !!druidBankAlternative(opts.sites, key),
+                prepare: async () => { events.push('plan'); return status; } };
+            return 'RESULT fail herblore-druids Yanille trip walk failed: route-service timeout (2000 ms)';
+        }, async () => { events.push('logout'); return true; }, () => {});
+        const retry = status === 'ok' ? ['yanille'] : status === 'budget' || status === 'no_route' ? ['taverley'] : [];
+        expect(events).toEqual(['yanille','logout','plan',...retry]);
+        expect(opts.sites).toEqual(['yanille','edgeville','taverley','ardougne']);
+    }
+});
 
 test('seaweed timeout returns the first request for offline planning and resumes once', async () => {
     const trips: number[][] = [];

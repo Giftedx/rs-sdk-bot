@@ -16,6 +16,7 @@ import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { unwrapGuarded } from '../../../core/src/worker-execution';
 import { goTo } from '../../../core/src/walk';
+import { coldTripScope, type ColdTrip } from '../../../core/src/route-plan';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import {
     attackNpcNonBlocking,
@@ -3121,10 +3122,33 @@ async function gatherEdgevilleDruidsTrip(
     }, opts);
 }
 
+// A failed cross-country bank query can leave a usable gathering site at the
+// departure bank. Only opt in for the actual bank pair and configured sites.
+export function druidBankAlternative(sites: readonly DruidSite[] | undefined, key: string): DruidSite[] | undefined {
+    if (!sites || sites.length < 2) return;
+    const [x, z, plane, tx, tz, targetPlane] = key.split(',').map(Number);
+    if (plane !== 0 || targetPlane !== 0 || !x || !z) return;
+    const banks = { yanille: YANILLE_BANK, ardougne: ARDY_NORTH_BANK, taverley: FALADOR_WEST_BANK, edgeville: EDGEVILLE_BANK };
+    const blocked = sites.find(site => banks[site].x === tx && banks[site].z === tz);
+    if (!blocked) return;
+    // Neither eastern site needs a quest, key or skill unlock. Ordinary trip guards still apply.
+    const local = sites.find(site => site !== blocked && (site === 'taverley' || site === 'edgeville')
+        && Math.max(Math.abs(banks[site].x - x), Math.abs(banks[site].z - z)) <= 14);
+    if (!local) return;
+    return [local, ...sites.filter(site => site !== blocked && site !== local)];
+}
+
+export function druidTripOptions(opts: HerbloreDruidsOptions, prepared?: ColdTrip): HerbloreDruidsOptions {
+    const sites = prepared?.preferOtherSource && druidBankAlternative(opts.sites, prepared.key);
+    return sites ? { ...opts, sites, site: sites[0] } : opts;
+}
+
 export async function runHerbloreDruids(
     s: Session,
     opts: HerbloreDruidsOptions,
 ): Promise<HerbloreDruidsResult> {
+    const scope = coldTripScope.getStore();
+    opts = druidTripOptions(opts, scope?.prepared);
     const start = s.tick();
     const startXp = s.sdk.getSkillXp('Herblore') ?? 0;
     const startLevel = levelForXp(startXp);
@@ -3431,6 +3455,8 @@ export async function runHerbloreDruids(
         }
     } catch (e) {
         failure = String(e);
+        if (scope?.trip && failure.includes('trip walk failed: route-service timeout')
+            && druidBankAlternative(opts.sites, scope.trip.key)) scope.trip.gatherAlternatives = true;
     }
 
     const level = currentLevel();
