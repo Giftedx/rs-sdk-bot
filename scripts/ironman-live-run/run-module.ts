@@ -526,7 +526,18 @@ if (import.meta.main) {
             if (args[0] && !args[0].startsWith('--')) {
                 const stage = planStages().find(s => s.args?.[1] === flagValue(args, '--row'));
                 if (!stage) throw new Error('Unknown practice plan row');
-                const gameplay = stageGameplay(!!stage.needsAlt, process.env);
+                const helper = flagValue(args, '--staged-helper');
+                const expected = stage.args?.[1] === 'qp-free-early' ? 'quest_arrav_staged' : stage.args?.[1] === 'heroes-quest' ? 'quest_hero_assist' : undefined;
+                if (helper && (!stage.needsAlt || helper !== expected || process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE)) {
+                    throw Error('Invalid staged practice partner');
+                }
+                const gameplay = {
+                    ...stageGameplay(!!stage.needsAlt, process.env),
+                    ...(helper ? {
+                        ARRAV_HELPER_READY: helper === 'quest_arrav_staged' ? '1' : '0',
+                        HERO_HELPER_ASSIST: helper === 'quest_hero_assist' ? '1' : '0',
+                    } : {}),
+                };
                 for (const [k, v] of Object.entries(gameplay)) {
                     if (v === undefined) delete process.env[k];
                     else process.env[k] = v;

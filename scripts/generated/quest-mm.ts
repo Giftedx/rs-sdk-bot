@@ -26,6 +26,8 @@ import {
     type PatrolGuardState,
     templeGuardToClear,
     tutabTravelBudget,
+    atollRestock,
+    MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -413,8 +415,8 @@ try {
     // MEAL_SPARE_SLOTS stay free for the quest's items.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
     let travelCoins = 0;
-    const buyMeals = async (): Promise<void> => {
-        const want = MEAL_TARGET - meals();
+    const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
+        const want = target - meals();
         if (want <= 0 || q.cnt(995) - travelCoins < 212) return;
         await walk('to the gnome waiter', [{ x: WAITER.x, z: WAITER.z, tol: 2 }]);
         // The shop can time out once (hosted run 47509088364 seed 8: "Timed out waiting for shop to open", 0 meals, and
@@ -455,7 +457,7 @@ try {
     // bank is on floor 1 with the waiter. The pack items this script does not use go into the bank first: run 47507799411
     // carried 23 items from earlier quests, the waiter sold no meals into 2 free slots, and the bot died at 0 HP in the
     // dungeon after Zooknock at seeds 7, 8 and 9.
-    const KIT_BANK = { x: 2448, z: 3482 }, MEAL_COINS = 2000;
+    const KIT_BANK = { x: 2448, z: 3482 };
     const KEEP = new Set<number>([...Object.values(ITEM).flat(), 995, ...Array.from({ length: 13 }, (_, i) => 554 + i), ...ANTIPOISON, ...MEALS]);
     const stageKit = async (): Promise<void> => {
         const kit = [{ id: ITEM.goldBar, re: /^gold bar$/i }, { id: ITEM.wool, re: /^ball of wool$/i }].filter(k => !q.has(k.id));
@@ -479,7 +481,7 @@ try {
         const bankCoins = countById(q.st()?.bank?.items ?? [], 995);
         const extra = process.env.MM_TRAVEL_RUNES === '1' ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
         const take = Math.max(0, MEAL_COINS + extra - q.cnt(995));
-        if (take) await q.s.bot.withdrawItem(/^coins$/i, take);
+        if (take && bankCoins) await q.s.bot.withdrawItem(/^coins$/i, Math.min(take, bankCoins));
         await q.waitTicks(1);
         travelCoins = Math.min(extra, Math.max(0, q.cnt(995) - MEAL_COINS));
         // Reuse banked food (e.g. Cake = 12 HP free) before spending limited coins at Gianne's restaurant.
@@ -551,6 +553,7 @@ try {
         await treeTo(1);
         await stageKit();
         await buyMeals();
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && meals() < 12) await q.fail('insufficient food for the first Atoll crossing');
         // A topic counts as opened when its submenu is seen (mm_daero.rs2:135-145 set the bit on entry).
         const seen = new Set<string>();
         const daeroMenu = (opts: string[]): number => {
@@ -1483,18 +1486,21 @@ try {
     const hangarToAtoll = async (): Promise<void> => {
         await enterTree();
         await treeTo(1);
-        if (meals() < (q.has(ITEM.greegree) ? (q.hp() < 20 ? 1 : 0) : 8)) {
-            if (q.cnt(995) < MEAL_COINS) {
+        const food = atollRestock(q.has(ITEM.greegree), q.hp(), meals(), q.cnt(995), travelCoins);
+        if (meals() < food.minimum) {
+            if (food.withdraw > 0) {
                 await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
                 const o = await q.s.bot.openBank();
                 if (o.success) {
                     await q.waitTicks(1);
-                    await q.s.bot.withdrawItem(/^coins$/i, MEAL_COINS - q.cnt(995));
+                    const available = countById(q.st()?.bank?.items ?? [], 995);
+                    if (available) await q.s.bot.withdrawItem(/^coins$/i, Math.min(available, food.withdraw));
                     await q.waitTicks(1);
                     await q.s.bot.closeBank();
                 }
             }
-            if (q.cnt(995) >= 212) await buyMeals();
+            await buyMeals(food.target);
+            if (meals() < food.minimum) await q.fail('insufficient food for the return Atoll crossing');
         }
         await talk1('daero return', /^daero$/i, [/^yes/i], () => z() > 4400 && level() === 0, 40, DAERO, 4, true, 6, { postWait: 10 });
         await q.waitTicks(5);   // mm_daero.rs2:237-238: fade_in p_delay(4) before if_openoverlay(null)

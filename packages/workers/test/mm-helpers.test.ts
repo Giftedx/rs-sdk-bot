@@ -13,10 +13,16 @@ import {
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
+    atollRestock,
     tutabTravelOrder,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('reserved Tutab money cannot disguise a food shortage at the Grand Tree', () => {
+        expect(atollRestock(true, 12, 0, 2124, 2000)).toEqual({minimum:3, target:4, withdraw:726});
+        expect(atollRestock(true, 15, 3, 2000, 2000).withdraw).toBe(0);
+        expect(atollRestock(false, 32, 7, 2124, 2000).withdraw).toBe(2676);
+    });
     test('only spare cash above the meal and Dragon Slayer budgets funds travel', () => {
         expect(tutabTravelBudget(2000, 19000)).toBe(2000);
         expect(tutabTravelBudget(2000, 18999)).toBe(0);

@@ -44,12 +44,13 @@ export const ROUTES: Readonly<Record<string, Route>> = {
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
 
-export function routeForSessions(route: Route, carry: boolean): Route {
-  return carry && route.name === IRONMAN_PLAN_STAGES.name ? { ...route, segments: planRouteSegments(true) } : route;
+export function routeForSessions(route: Route, carry: boolean, staged = carry): Route {
+  return (carry || staged) && route.name === IRONMAN_PLAN_STAGES.name ? { ...route, segments: planRouteSegments(carry, staged) } : route;
 }
 
 export function routeCases(): BenchCase[] {
-  return Object.values(ROUTES).map(r => routeForSessions(r, process.env.IRONMAN_SESSION_CHAIN === '1')).flatMap(route => route.segments.map((seg, i) => ({
+  const carry = process.env.IRONMAN_SESSION_CHAIN === '1';
+  return Object.values(ROUTES).map(r => routeForSessions(r, carry, carry || process.env.IRONMAN_AUDIT_SAVES === '1')).flatMap(route => route.segments.map((seg, i) => ({
     key: segmentKey(route, i), script: seg.script, preset: seg.preset ?? 'fresh_lumbridge', scriptArgs: seg.args, pass: seg.pass,
     timeoutMs: seg.timeoutMs, ...(seg.companions ? { companions: seg.companions } : {}), known: 'route segment: scripts/measure/route-chain.ts runs it from the previous segment\'s save',
   })));

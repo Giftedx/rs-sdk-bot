@@ -55,7 +55,7 @@ export function planReceiptPassed(stdout: string, stage: string, expected?: read
 // Rows that train a skill to 99 run longest; the rest are quests of a few hundred to a few thousand ticks.
 const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_400_000 : 1_200_000);
 
-export function planRouteSegments(carry = false): PlanRouteSegment[] {
+export function planRouteSegments(carry = false, staged = carry): PlanRouteSegment[] {
     const firstGap = planGaps()[0]?.stage;
     const segments: PlanRouteSegment[] = [];
     for (const stage of planStages()) {
@@ -63,12 +63,13 @@ export function planRouteSegments(carry = false): PlanRouteSegment[] {
         const row = stage.args![1]!;
         const spec = PLAN_ROWS[row];
         const checkSaves = spec && 'steps' in spec ? spec.checkSaves : undefined;
-        const companions = stage.needsAlt ? PLAN_ROW_COMPANIONS[row] : undefined;
+        const partner = row === 'qp-free-early' ? 'quest_arrav_staged' : row === 'heroes-quest' ? 'quest_hero_assist' : undefined;
+        const companions = staged && partner ? [{suffix:'p',preset:partner}] : stage.needsAlt ? PLAN_ROW_COMPANIONS[row] : undefined;
         if (stage.needsAlt && !companions) throw new Error(`plan row ${row} needs a partner account and PLAN_ROW_COMPANIONS has none`);
         segments.push({
             id: row,
             script: 'scripts/ironman-live-run/run-module.ts',
-            args: ['--script', PLAN_ROW_SCRIPT, '--row', row],
+            args: ['--script', PLAN_ROW_SCRIPT, '--row', row, ...(staged && partner ? ['--staged-helper', partner] : [])],
             pass: s => planReceiptPassed(s, stage.id),
             ...(checkSaves ? { checkSaves } : {}),
             timeoutMs: timeoutFor(stage.id),

@@ -913,7 +913,7 @@ if (import.meta.main) {
   if (!base) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
   const carry = sets.includes('IRONMAN_SESSION_CHAIN=1');
   if (carry && (!trace || !noCache || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
-  const route = routeForSessions(base, carry);
+  const route = routeForSessions(base, carry, carry || sets.includes('IRONMAN_AUDIT_SAVES=1'));
   if (seeds) {
     // One child per seed; children that run at once take separate engine slots (ports and market database).
     const list = seeds.split(',').map(Number);

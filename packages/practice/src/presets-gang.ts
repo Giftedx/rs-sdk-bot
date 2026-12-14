@@ -43,6 +43,16 @@ export const GANG_PRESETS: Record<string, SaveConfig> = {
     // Debug: the helper after its Phoenix part (%phoenixgang 9, weapon store key 759, 2 crossbows 767, the Phoenix
     // half 763), beside the tramp. ARRAV_HELPER_READY=1 skips the helper's part.
     quest_arrav_helper_ready: gang({ x: 3208, z: 3390 }, [759, 767, 767, 763], 0, { 146: 9 }),
+    quest_arrav_staged: {
+        ...gang({ x: 3197, z: 3384 }, [], 0, { 146: 9 }), equipment: [],
+        inventory: [759, 757, 763, 767, 767].map(id => ({id,count:1})),
+    },
+    // Phoenix helper at the Varrock bank after Charlie, ready to assist Grip.
+    quest_hero_assist: {
+        ...hero({146:10, 188:4}), position:{x:3185,z:3436,level:0}, coins:0, inventory:[],
+        bank: [{id:1387,count:1}, {id:1586,count:1}, {id:556,count:200}, {id:555,count:20},
+            {id:563,count:5}, {id:995,count:300}, {id:385,count:6}, {id:565,count:40}],
+    },
     // Black Arm side, with a black full helm, platebody and platelegs for Garv (quest_hero.rs2:21-25).
     quest_hero: hero({ 145: 4 }, [1165, 1125, 1077]),
     // Phoenix side.

@@ -6,13 +6,17 @@ import { PLAN_ROW_COMPANIONS, planRouteSegments } from './ironman-plan-route';
 test('session rehearsal preserves the order, isolates partners and requires every receipt', () => {
     const groups = sessionGroups(planStages());
     const segments = planRouteSegments(true);
+    expect(groups[0]!.map(s => s.id)).toEqual(['plan-00-start','plan-01-cooks-assistant']);
     expect(groups.flat().map(s => s.id)).toEqual(planStages().map(s => s.id));
     expect(segments.map(s => s.id)).toEqual(groups.map(g => g[0]!.args![1]!));
     for (const [i, group] of groups.entries()) {
         const seg = segments[i]!;
         if (group.some(s => s.needsAlt)) {
             expect(group.length).toBe(1);
-            expect(seg.companions).toEqual(PLAN_ROW_COMPANIONS[seg.id]);
+            const preset = seg.id === 'qp-free-early' ? 'quest_arrav_staged' : 'quest_hero_assist';
+            expect(seg.companions).toEqual([{suffix:'p',preset}]);
+            expect(seg.args.slice(-2)).toEqual(['--staged-helper',preset]);
+            expect(planRouteSegments(false, true).find(s => s.id === seg.id)?.companions).toEqual(seg.companions);
         }
         if (group.length < 2) continue;
         expect(seg.args.slice(-2)).toEqual(['--session-end', group.at(-1)!.args![1]!]);

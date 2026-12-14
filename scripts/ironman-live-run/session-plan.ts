@@ -68,7 +68,8 @@ export function sessionGroups(stages: readonly StageDef[]): StageDef[][] {
         group.push(stage);
         quest ||= stageUsesQuest(stage);
         const next = stages[i + 1];
-        if (!next || !canShareLiveSession(stage, next, { releaseMatches: true, sessionUsedQuest: quest })) {
+        // The bounded opening pilot logs out at Cook's Assistant.
+        if (!next || stage.id === 'plan-01-cooks-assistant' || !canShareLiveSession(stage, next, { releaseMatches: true, sessionUsedQuest: quest })) {
             groups.push(group);
             group = [];
             quest = false;

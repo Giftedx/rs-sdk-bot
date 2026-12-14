@@ -8,6 +8,18 @@ export interface Point2D {
 }
 
 // Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
+// Allow fifteen meals on the first crossing and keep the optional rune money
+// out of the balance used to decide whether a return visit needs the bank.
+export const MM_MEAL_COINS = 2800;
+export function atollRestock(transformed: boolean, hp: number, meals: number, coins: number, reserved: number) {
+    const minimum = transformed ? (hp <= 30 ? 3 : 1) : 8;
+    const target = transformed ? 4 : 15;
+    return {
+        minimum, target,
+        withdraw: meals < minimum ? Math.max(0, (transformed ? 850 : MM_MEAL_COINS) - (coins - reserved)) : 0,
+    };
+}
+
 export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
 }
