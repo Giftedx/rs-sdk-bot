@@ -5,13 +5,28 @@ import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
+import { auditStart, cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, speculationPlan, verifyLine } from './route-chain';
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
 import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { runAttempts, safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
+  test('independent audit only uses matching saves from the same successful seed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audit-start-'));
+    try {
+      const route = ROUTES['ironman-plan-stages']!;
+      const rows = route.segments.map(s => ({id:s.id, startFingerprint:'new-account', startPlaytime:0}));
+      const report = {route:route.name, seed:7, ok:true, rows};
+      writeFileSync(join(dir, 'start.sav'), '');
+      writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+      expect(auditStart(dir,route,7,0)).toBe(join(dir,'start.sav'));
+      expect(() => auditStart(dir,route,8,0)).toThrow('Invalid audit baseline');
+      rows[0]!.startPlaytime = 1;
+      writeFileSync(join(dir, 'report.json'), JSON.stringify(report));
+      expect(() => auditStart(dir,route,7,0)).toThrow('Audit input mismatch');
+    } finally { rmSync(dir, { recursive:true, force:true }); }
+  });
   test('--verify compares the cached row, read before the rerun replaces that variant', () => {
     expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 11, endFingerprint: 'a' }).same).toBe(false);
     expect(verifyLine(7, '01-x', { ticks: 10, endFingerprint: 'a' }, { ticks: 10, endFingerprint: 'a' }).same).toBe(true);
