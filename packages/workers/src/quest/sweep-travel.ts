@@ -1474,7 +1474,9 @@ async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSigna
         return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
     }
     const walk = async (to: Tile): Promise<Walked> =>
-        signal?.aborted ? STOPPED : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
+        signal?.aborted ? STOPPED : to.x === 2679 && to.z === 3275 && to.level === 0
+            ? walkFarLegs(s, world, to, 150, signal, undefined, reserve)
+            : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
     const corridor = async (points: readonly Pt[]): Promise<Walked> => {
         if (signal?.aborted) return STOPPED;
         const r = await walkCorridor(await sessionWalker(s), points, (d, pts) => walkPath(d, pts, { signal }));

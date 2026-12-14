@@ -6,14 +6,14 @@ import { coldTripScope } from '../../packages/core/src/route-plan';
 import { withOfflineTrip } from './plan-row-live';
 
 test('only re-enter after confirmed logout and a prepared trip, once per failed leg', async () => {
-    const attempt = async (logout: boolean, ready: boolean, unsafe = false) => {
+    const attempt = async (logout: boolean, ready: boolean, unsafe = false, result = 'RESULT fail walk: route-service timeout (2000 ms)') => {
         const order: string[] = [];
         await withOfflineTrip(async () => {
             order.push('run');
             const request = coldTripScope.getStore()!;
             request.unsafe = unsafe;
             request.trip = { key:'leg', prepare: async () => { order.push('prepare'); return ready ? 'ok' : 'no_route'; } };
-            return 'RESULT fail walk: route-service timeout (2000 ms)';
+            return result;
         }, async () => { order.push('logout'); return logout; }, () => {});
         return order;
     };
@@ -21,6 +21,12 @@ test('only re-enter after confirmed logout and a prepared trip, once per failed 
     expect(await attempt(false, true)).toEqual(['run','logout']);
     expect(await attempt(true, false)).toEqual(['run','logout','prepare']);
     expect(await attempt(true, true, true)).toEqual(['run']);
+    for (const reason of ['ranged-train funded travel unavailable', 'route: no funded HP-safe route', 'quest corridor exhausted bounded retries']) {
+        expect(await attempt(true, true, false, 'RESULT fail ' + reason)).toEqual(['run','logout','prepare','run']);
+    }
+    for (const reason of ['ranged-train travel budget refused', 'route-service timeout died=true', 'diagnostic', 'route-service timeout wait_offline=2']) {
+        expect(await attempt(true, true, false, 'RESULT fail ' + reason)).toEqual(['run']);
+    }
 });
 
 // Skill XP of an account with melee and Thieving at 99.

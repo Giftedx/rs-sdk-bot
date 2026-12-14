@@ -1014,7 +1014,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         }
         const i = queued.findIndex(q => same(q.to, to) && p.level === 0 && Math.max(Math.abs(p.worldX - q.from.x), Math.abs(p.worldZ - q.from.z)) <= 2);
         const ready = i < 0 ? undefined : queued.splice(i, 1)[0]!.plan.catch(() => null);
-        const fresh = () => planTripOffThread({ x: p.worldX, z: p.worldZ, level: p.level }, { ...to, level: 0 }, tripAccount());
+        const fresh = () => planTripOffThread({ x: p.worldX, z: p.worldZ, level: p.level }, { ...to, level: 0 }, tripAccount(),
+            undefined, undefined, 0, { recordTimeout: true });
         const first = ready ?? fresh();
         for (const [a, b] of next) queue(a, b);
         const plan = (await first) ?? (ready ? await fresh() : null);

@@ -85,7 +85,7 @@ export interface ColdTrip {
     key: string;
     prepare: () => Promise<PlanTripStatus>;
 }
-// Record only a required goTo that actually failed. Optional comparisons and successful surface walks
+// Record only a required trip that actually failed. Optional comparisons and successful surface walks
 // must not cause a logout. The caller owns settlement and may prepare this exact query only offline.
 export const coldTripScope = new AsyncLocalStorage<{ trip?: ColdTrip; unsafe?: boolean }>();
 export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: BankStock): void {
@@ -97,7 +97,7 @@ export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: Ba
         prepare: async () => (await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0, { priority: 'low' })).status,
     };
 }
-type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low' };
+type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low'; recordTimeout?: boolean };
 
 export async function planTripOffThreadOutcome(
     from: Tile,
@@ -176,7 +176,10 @@ export function planTripOffThread(
     tol = 0,
     opts: PlanOptions = {},
 ): Promise<TripPlan | null> {
-    return planTripOffThreadOutcome(from, to, acct, stock, budgetMs, tol, opts).then(r => r.plan);
+    return planTripOffThreadOutcome(from, to, acct, stock, budgetMs, tol, opts).then(r => {
+        if (opts.recordTimeout && r.status === 'timeout') rememberColdTrip(from, to, acct, stock);
+        return r.plan;
+    });
 }
 
 async function planLocallyOutcome(

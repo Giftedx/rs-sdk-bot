@@ -215,6 +215,7 @@ try {
             if (i > 0) {
                 q.stats.retries++;
                 await onRetry?.();
+                if (ok()) return;
             }
             let n = q.npc(re);
             if (home && (!n || n.distance > 12)) { await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 4 }]); n = q.npc(re); }
@@ -273,6 +274,13 @@ try {
                     if (real && k < 0) console.log(`WARN ${label} no choice: ${opts.join(' | ')}`);
                     void q.s.sdk.sendClickDialog(k >= 0 ? (d.options[k].index ?? k + 1) : 0);
                 } else if (!d?.isOpen && t > 3) {
+                    // The last manual answer can start a delayed island transfer. A retreat sent
+                    // in that gap follows the player across the cutscene and targets the old island.
+                    if (planOpts?.postWait && !ok()) {
+                        await q.waitUntil(() => ok() || q.dialogOpen(), planOpts.postWait);
+                        if (ok()) return;
+                        if (q.dialogOpen()) continue;
+                    }
                     break;
                 }
                 await q.waitTicks(1);
@@ -717,6 +725,7 @@ try {
                 if (!l || !w || Math.max(Math.abs(l.x - w.x), Math.abs(l.z - w.z)) <= 9) break;
                 await q.waitTicks(1);
             }
+            if (cut2()) break;
             const l = q.npc(/^lumdo$/i);
             const w = q.npc(/^waydar$/i);
             if (l && w) {

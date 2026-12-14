@@ -1109,16 +1109,17 @@ const isQuestStep = (step: Step) =>
     step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
 
 export async function withOfflineTrip(
-    run: () => Promise<string>, logout: () => Promise<boolean>, emit: (line: string) => void,
+    run: () => Promise<string>, logout: (trip: ColdTrip) => Promise<boolean>, emit: (line: string) => void,
 ): Promise<string> {
     const tried = new Set<string>();
     for (;;) {
         const request: { trip?: ColdTrip; unsafe?: boolean } = {};
         const result = await coldTripScope.run(request, run);
         const trip = request.trip;
-        if (!trip || request.unsafe || !/^RESULT fail .*route-service timeout/.test(result) ||
+        const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ gathered 0 of )/.test(result);
+        if (!trip || request.unsafe || !routeFailure ||
             /died=true|died":true|wait_offline=|stopped|aborted/.test(result) || tried.has(trip.key) || tried.size >= 5) return result;
-        if (!await logout()) return result;
+        if (!await logout(trip)) return result;
         tried.add(trip.key);
         const status = await trip.prepare();
         emit(`PLAN_ROW_OFFLINE_TRIP ${JSON.stringify({ key: trip.key, status })}`);
@@ -1237,9 +1238,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     const runStep = async (text: string, step: RowStep | null = null) => {
-        const execute = () => withOfflineTrip(() => runOnce(text), async () => {
+        const execute = () => withOfflineTrip(() => runOnce(text), async trip => {
             abortIfFlagged();
-            if (!activeSession || activeEnded || stage.needsAlt || activeSession.sdk.getState()?.player?.isDead) return false;
+            if (!activeSession || activeEnded || stage.needsAlt) return false;
+            const p = activeSession.sdk.getState()?.player;
+            if (!p || p.isDead || !trip.key.startsWith(`${p.worldX},${p.worldZ},${p.level},`)) return false;
             await settleForOfflineWait(ctx, activeSession, stage.id);
             activeSession = null;
             activeEnded = false;

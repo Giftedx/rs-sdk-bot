@@ -351,7 +351,7 @@ export async function gatherQuestItems(
             const to = { x, z, level };
             const remaining = 60 - travel.reduce((n, d) => n + d.coins, 0);
             const actor = { ...accountOf(s), coins: key === 'hetty' ? Math.min(cnt(995), remaining) : 0 };
-            let plan = await planTripOffThread(from, to, actor);
+            let plan = await planTripOffThread(from, to, actor, undefined, undefined, 0, { recordTimeout: true });
             check();
             // The Seers to Draynor plan can include a glider or gated shortcut.
             // Split at Taverley and check the entire replacement before taking a step.

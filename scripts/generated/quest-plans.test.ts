@@ -141,6 +141,14 @@ describe('talk-plans.json integrity', () => {
         expect(prince['hassan 2']).toEqual(['R']);
     });
 
+    test('the manual Waydar dialogue observes the delayed transfer before a retreat or retry', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        const manual = src.slice(src.indexOf('else if (!d?.isOpen && t > 3)'), src.indexOf('const pick ='));
+        expect(manual).toContain('await q.waitUntil(() => ok() || q.dialogOpen(), planOpts.postWait)');
+        expect(manual).toContain('if (ok()) return');
+        expect(src).toMatch(/talkChoose\('waydar lumdo'.*cut2.*postWait: 10/);
+    });
+
     test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);
