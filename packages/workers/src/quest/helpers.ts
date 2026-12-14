@@ -227,6 +227,18 @@ export async function walkQuestCorridor(
 }
 export const QUEST_CORRIDOR_EXHAUSTED = 'quest corridor exhausted bounded retries';
 
+// The Titan regenerates during combat. Extend only for a new HP low, never a repeated hit after healing.
+export function grailTitanProgress() {
+    let lowest = 142, lastDrop = 0;
+    return (tick: number, hp: number | null | undefined): boolean => {
+        if (typeof hp === 'number' && hp >= 0 && hp < lowest) {
+            lowest = hp;
+            lastDrop = tick;
+        }
+        return tick < 600 && tick - lastDrop < 150;
+    };
+}
+
 // npc_find tests both axes inclusively. Choose the closest reachable ringing tile outside the wall.
 export function grailBellTile(from: { x: number; z: number }, maidens: readonly { x: number; z: number; tileX?: number; tileZ?: number }[],
     reach: (tile: { x: number; z: number; level: number }) => boolean | null) {
