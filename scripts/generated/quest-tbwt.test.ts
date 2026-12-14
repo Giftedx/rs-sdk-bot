@@ -183,3 +183,38 @@ test('trioLakeKji keeps Lubufu\'s 20 karambwanji after the paste, and counts the
     expect(trioLakeKji({ hasVessel: true, pasted: false, kji: 0, invLength: 20 })).toEqual({ need: 1, noRoom: 0 });
     expect(trioLakeKji({ hasVessel: true, pasted: true, kji: 0, invLength: 28 })).toEqual({ need: 0, noRoom: 0 });
 });
+
+test('both Tamayu hunts stop talking on entry and wait through the locked scene for the correct return', async () => {
+    const { watchTamayuHunt } = await import('./quest-tbwt');
+    for (const first of [true, false]) {
+        let talks = 0, scenes = 0, assessed = false, open = false;
+        let player = { worldX: 2844, worldZ: 3042 };
+        const q = {
+            pos: () => player, dialogOpen: () => open,
+            talk: async (_label: string, _name: RegExp, _opts: RegExp[], entered: () => boolean) => {
+                talks++;
+                expect(entered()).toBe(false);
+                player = { worldX: 2520, worldZ: 4568 };
+                expect(entered()).toBe(true);
+            },
+            converse: async (_opts: RegExp[], returned: () => boolean) => {
+                scenes++;
+                for (let i = 0; i < (first ? 25 : 28); i++) {
+                    if (!first && i === 15) player.worldX = 2537;
+                    expect(returned()).toBe(false);
+                }
+                player = { worldX: 2848, worldZ: 3044 };
+                expect(returned()).toBe(false);
+                if (first) assessed = true;
+                else player.worldZ = 3039;
+                open = true;
+                expect(returned()).toBe(false);
+                open = false;
+                return returned();
+            },
+            fail: async (why: string) => { throw Error(why); },
+        };
+        await watchTamayuHunt(q as Parameters<typeof watchTamayuHunt>[0], first ? () => assessed : undefined);
+        expect([talks, scenes]).toEqual([1, 1]);
+    }
+});
