@@ -81,6 +81,8 @@ import {
 import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot/own-kill';
+import { passAsh } from '../../packages/workers/src/gather/wc-burn';
 
 const CAP = Number(process.env.CAP ?? 3000);
 const TARGET = Number(process.env.TARGET ?? 45);
@@ -242,6 +244,9 @@ try {
     const tripLogs: number[] = [], tripTicks: number[] = [];
     // WC_BURN_TARGET: logs burnt, burn passes, the pass ticks and their walks, refused lights and relights.
     let burnt = 0, burnPasses = 0, burnTicks = 0, burnWalkTicks = 0, burnRefusals = 0, burnRelights = 0;
+    const questFires = new Map<string, number>();
+    const saveAsh = process.env.IRONMAN_LIVE_STAGE === '1' && BURN_TARGET === 99 && BANK_LOGS > 0 && siteName === 'draynor';
+    let ashTaken = false;
     let tries = 0, stuns = 0, cycles = 0, buryCycles = 0, plainClicks = 0, approaches = 0, drops = 0, bans = 0, dialogs = 0, banks = 0, quick = 0, cycleDrops = 0, modalCloses = 0, trades = 0, tradeTicks = 0;
     let axe: Axe | null = axeHeld();
     // Bones left in the site bank: -1 until the bank is seen.
@@ -637,7 +642,7 @@ try {
             const depReqs: { id: number; slot: number; amount: number; count: number }[] = [];
             const seenDep = new Set<number>();
             for (const item of inv) {
-                if (!(DROP_LOGS.test(item.name) || (FLETCH_BANK && BOWS.test(item.name))) || seenDep.has(item.id)) continue;
+                if (!(DROP_LOGS.test(item.name) || (FLETCH_BANK && BOWS.test(item.name)) || (ashTaken && item.id === 592)) || seenDep.has(item.id)) continue;
                 seenDep.add(item.id);
                 depReqs.push({ id: item.id, slot: item.slot, amount: -1, count: inv.filter(x => x.id === item.id).length });
             }
@@ -709,6 +714,7 @@ try {
                 const depsSettled = () => {
                     const curInv = (s.sdk.getInventory() ?? []) as any[];
                     if (curInv.some(i => DROP_LOGS.test(i.name))) return false;
+                    if (ashTaken && curInv.some(i => i.id === 592)) return false;
                     if (FLETCH_BANK && curInv.some(i => BOWS.test(i.name))) return false;
                     if (!buryOn() && curInv.some(i => BONE_IDS.includes(i.id))) return false;
                     if (extraNormal > 0 && countItems(s, NORMAL_LOGS) > KEEP_LOGS) return false;
@@ -964,6 +970,7 @@ try {
                 continue;
             }
             burnXp.set(item.id, gain);
+            if (saveAsh && !ashTaken) questFires.set(key(burnTiles[here]!), now());
             burnt++;
             lit++;
             misses = 0;
@@ -1120,6 +1127,13 @@ try {
                 const before = burnt;
                 await burnPass(burnN);
                 if (burnt === before) await end(false, `burn pass lit no log: ${lastFail}`);
+                if (saveAsh && !ashTaken && invLen() < 26 && !died && left() > 0) {
+                    const ash = passAsh(s.sdk.getState()?.groundItems ?? [], questFires, now(), item => canSessionLootGroundItem(s, item));
+                    if (ash && (await s.bot.pickupItem(ash)).success && heldId(592) > 0) {
+                        ashTaken = true;
+                        console.log(`WC_QUEST_ASH at=${ash.x},${ash.z} t=${now()}`);
+                    }
+                }
             } else if (FLETCH) await fletchPack();
             else if (BANK_LOGS > 0 && site.bank && spareLogs() > 0) await restock();
             else if (canBank() && (buryOn() || boneCount() > 0) && spareLogs() > 0) await restock(); else await dropLogs();

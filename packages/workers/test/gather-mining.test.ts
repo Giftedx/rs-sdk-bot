@@ -237,6 +237,17 @@ function essenceBankModel(mode: 'rejected' | 'stale' | 'observed') {
     return s;
 }
 
+test('a required shop timeout reaches the row before gathering with the old tool', async () => {
+    const { defaultWalkTargetPersist } = await import('../src/gather/runtime');
+    const { coldTripScope } = await import('../../core/src/route-plan');
+    let walks = 0;
+    const attempt = () => defaultWalkTargetPersist(essenceBankModel('observed'), { x: 2998, z: 9844, level: 0 }, 4, undefined,
+        async () => { walks++; return { ok:false, detail:'route-service timeout (2000 ms)' }; });
+    await expect(coldTripScope.run({ trip:{ key:'shop', prepare: async () => 'ok' } }, attempt)).rejects.toThrow('route-service timeout');
+    expect(walks).toBe(1);
+    expect((await attempt()).ok).toBe(false);
+});
+
 test('a timed-out essence bank route preserves the failed leg instead of starting a local walk', async () => {
     const bot = await import('../../core/src/bot');
     const s = essenceBankModel('observed');

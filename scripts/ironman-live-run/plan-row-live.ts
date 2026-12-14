@@ -1116,8 +1116,9 @@ export async function withOfflineTrip(
     run: () => Promise<string>, logout: (trip: ColdTrip) => Promise<boolean>, emit: (line: string) => void,
 ): Promise<string> {
     const tried = new Set<string>();
+    let prepared: ColdTrip | undefined;
     for (;;) {
-        const request: { trip?: ColdTrip; unsafe?: boolean } = {};
+        const request: { trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean } = { prepared };
         const result = await coldTripScope.run(request, run);
         const trip = request.trip;
         const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ gathered 0 of )/.test(result);
@@ -1128,6 +1129,7 @@ export async function withOfflineTrip(
         const status = await trip.prepare();
         emit(`PLAN_ROW_OFFLINE_TRIP ${JSON.stringify({ key: trip.key, status })}`);
         if (status !== 'ok') return result;
+        prepared = trip;
     }
 }
 

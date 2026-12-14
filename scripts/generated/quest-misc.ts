@@ -14,6 +14,8 @@
 // MI_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { loadTravel } from '../../packages/core/src/travel';
+import { walkRoute } from '../../packages/core/src/walk';
 
 const ITEM = { flowers: 2472, bow: 841, ring: 1635, bar: 2351, logs: 1511, anthemBad: 3894, anthemGood: 3895, treaty: 3896, nib: 3897, pen: 3898 };
 const KING = { x: 2501, z: 3859 };                          // level 1
@@ -261,6 +263,16 @@ try {
     off();
     if (!questDone) await q.fail('no quest complete message');
     q.milestone(100);
+    if (process.env.IRONMAN_LIVE_STAGE === '1') {
+        // The next gather starts on the mainland. Leave the two shut throne-room doors
+        // through the quest's verified stairs before asking the walker for the pier.
+        await down();
+        const boat = loadTravel().find(t => t.id === 'npc:misc_sailor:rellekka@2581,3847');
+        if (!boat?.from || boat.coins !== 0) throw Error('Miscellania return crossing unavailable');
+        await q.walk('return to Sailor Fjord', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
+        const sailing = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
+        if (!sailing.ok || !q.near(boat.to.x, boat.to.z, 8) || lv() !== 0) throw Error('Rellekka landing unobserved');
+    }
     await q.end(true, 'qp=1');
 } catch (e) {
     await q.fail(`error ${(e as Error).message}`);

@@ -6,6 +6,17 @@ import { contentRoot } from '../../knowledge/src/paths';
 import { xpForLevel } from '../../planner/src/curve';
 import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile } from '../src/gather/wc-burn';
 
+test('a quest ash must be nearby, from a confirmed fire, in its lifetime and permitted by the loot guard', async () => {
+    const {passAsh} = await import('../src/gather/wc-burn');
+    const lit = new Map([['3086,3237',10]]);
+    const own = {x:3086,z:3237,id:592,distance:3};
+    expect(passAsh([{...own,x:3085,distance:1},own],lit,110,()=>true)).toEqual(own);
+    expect(passAsh([own],lit,110,()=>false)).toBeUndefined();
+    expect(passAsh([own],lit,109,()=>true)).toBeUndefined();
+    expect(passAsh([own],lit,310,()=>true)).toBeUndefined();
+    expect(passAsh([{...own,distance:6}],lit,180,()=>true)).toBeUndefined();
+});
+
 test('burn line tiles follow each row in its direction', () => {
     const tiles = burnLineTiles([{ z: 10, sx: 5, ex: 3 }, { z: 9, sx: 3, ex: 5 }]);
     expect(tiles).toEqual([{ x: 5, z: 10 }, { x: 4, z: 10 }, { x: 3, z: 10 }, { x: 3, z: 9 }, { x: 4, z: 9 }, { x: 5, z: 9 }]);

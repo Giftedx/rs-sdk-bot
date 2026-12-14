@@ -12,6 +12,18 @@
 export type BurnRow = { z: number; sx: number; ex: number; spare?: boolean };
 export type BurnTile = { x: number; z: number; spare?: boolean };
 
+// Prince Ali Rescue needs one ash. Collect it between burn passes only from an observed
+// successful fire, within its possible 100-199 tick burn and 100 tick ground lifetime.
+export function passAsh<T extends BurnTile & { id: number; distance: number }>(
+    ground: readonly T[], lit: ReadonlyMap<string, number>, tick: number, mayTake: (item: T) => boolean,
+): T | undefined {
+    return ground.filter(item => {
+        if (item.id !== 592 || item.distance > 5) return false;
+        const start = lit.get(`${item.x},${item.z}`);
+        return start !== undefined && tick - start >= 100 && tick - start < 300 && mayTake(item);
+    }).sort((a,b) => a.distance - b.distance)[0];
+}
+
 export const BURN_LOGS: Readonly<Record<number, { level: number; tenths: number }>> = {
     1521: { level: 15, tenths: 600 },
     1519: { level: 30, tenths: 900 },

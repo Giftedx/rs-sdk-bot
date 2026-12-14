@@ -84,21 +84,38 @@ const LIVE_PLAN_WAIT_MS = 2_000;
 export interface ColdTrip {
     key: string;
     prepare: () => Promise<PlanTripStatus>;
+    take?: (from: Tile, to: Tile, acct: Account, stock?: BankStock) => TripPlan | undefined;
+}
+// Hand a completed search directly to the retry. A service worker can recycle or decline
+// to cache its answer. Match the full wire request including supplies and safety inputs.
+export function preparedLeg(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, plan: TripPlan): ColdTrip['take'] {
+    const request = JSON.stringify({from,to,acct,stock});
+    let used = false;
+    return (a,b,c,d) => {
+        if (used || JSON.stringify({from:a,to:b,acct:c,stock:d}) !== request) return undefined;
+        used = true;
+        return plan;
+    };
 }
 // Record only a required trip that actually failed. Optional comparisons and successful surface walks
 // must not cause a logout. The caller owns settlement and may prepare this exact query only offline.
-export const coldTripScope = new AsyncLocalStorage<{ trip?: ColdTrip; unsafe?: boolean }>();
+export const coldTripScope = new AsyncLocalStorage<{ trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean }>();
 export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: BankStock): void {
     const scope = coldTripScope.getStore();
     if (!scope || !serviceWanted()) return;
     const args = structuredClone({from,to,acct,stock});
-    scope.trip = {
+    const trip: ColdTrip = {
         key: [from.x,from.z,from.level,to.x,to.z,to.level].join(','),
         // A background request can queue behind foreground work. Allow queue time only
         // after settlement, keeping the search budget and the online deadline unchanged.
-        prepare: async () => (await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0,
-            { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS })).status,
+        prepare: async () => {
+            const result = await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0,
+                { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS });
+            if (result.status === 'ok') trip.take = preparedLeg(args.from, args.to, args.acct, args.stock, result.plan);
+            return result.status;
+        },
     };
+    scope.trip = trip;
 }
 type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low'; recordTimeout?: boolean };
 
@@ -120,6 +137,8 @@ export async function planTripOffThreadOutcome(
     if (process.env.IRONMAN_LIVE_STAGE !== '1' || opts.priority === 'low') {
         return requestPlan(from, to, acct, stock, budgetMs, opts, signal);
     }
+    const prepared = coldTripScope.getStore()?.prepared?.take?.(from, to, acct, stock);
+    if (prepared) return { status: 'ok', plan: prepared, timing: { cached: true } };
     const limit = new AbortController();
     const waitMs = Math.min(LIVE_PLAN_WAIT_MS, opts.timeoutMs ?? LIVE_PLAN_WAIT_MS);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;

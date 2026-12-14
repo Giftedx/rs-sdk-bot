@@ -237,6 +237,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     const isFalador = firstBank.level === FALADOR_WEST_BANK.level
         && firstBank.x === FALADOR_WEST_BANK.x
         && firstBank.z === FALADOR_WEST_BANK.z;
+    let prepared = false;
     if (!isFalador) {
         await walk(s, firstBank, 'nearest bank');
         if ((await ensureBankOpen(s as any, { targetBank: firstBank, boundsRadius: 6 })).ok) {
@@ -244,17 +245,22 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
             await withdrawBankedNails();
             bars = steelBarsFor(nails, held(s, STEEL_NAILS));
             const axeHere = axeWanted(ownedIds(true));
-            await s.bot.closeBank();
             if (tripDone(bars, axeHere)) {
+                await s.bot.closeBank();
                 return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
             }
+            // Only the plate sale needs Falador. The local bank can issue all mining supplies.
+            prepared = held(s, COINS) + bankCount(s, COINS) >= COIN_TOPUP_THRESHOLD || bankCount(s, IRON_PLATEBODY) < MIN_BANK_PLATES_KEEP * 2;
+            if (!prepared) await s.bot.closeBank();
         }
     }
-    await walk(s, FALADOR_WEST_BANK, 'Falador bank');
-    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
-    await prepBank();
-    await topUpCoinsFromBankPlates(s);
-    await withdrawBankedNails();
+    if (!prepared) {
+        await walk(s, FALADOR_WEST_BANK, 'Falador bank');
+        if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
+        await prepBank();
+        await topUpCoinsFromBankPlates(s);
+        await withdrawBankedNails();
+    }
     bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     const axe = axeWanted(ownedIds(true));
     if (tripDone(bars, axe)) {

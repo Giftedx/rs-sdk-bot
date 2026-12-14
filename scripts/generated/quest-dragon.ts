@@ -258,6 +258,12 @@ try {
     };
     if (FROM < 5 && !holds(ITEM.part1, ITEM.map)) {
         if (q.canCast('magic:falador_teleport')) await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        const mine = q.pos();
+        if (mine && mine.level === 0 && mine.worldZ >= 9780 && mine.worldZ <= 9900 && mine.worldX >= 2980 && mine.worldX <= 3060) {
+            const up = { x: MINE_LADDER.x, z: MINE_LADDER.z + 6400 };
+            await q.walk('back to mine ladder', [{ ...up, tol: 1 }]);
+            await q.climb('mine ladder up', ladder(/climb-up/i, up), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
+        }
         await q.walk('to maze', [{ x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z, tol: 0 }]);
         await keyDoor('maze door', ITEM.melzarKey, MAZE_DOOR.x, MAZE_DOOR.z, { x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z }, () => (q.pos()?.worldX ?? 99999) <= MAZE_DOOR.x - 1);
         await ms(5);

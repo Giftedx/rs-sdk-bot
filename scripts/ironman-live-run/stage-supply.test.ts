@@ -2,8 +2,19 @@ import { expect, test } from 'bun:test';
 import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
-import { coldTripScope } from '../../packages/core/src/route-plan';
+import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { releaseBeforeStep, withOfflineTrip } from './plan-row-live';
+
+test('an offline plan belongs to one identical request and cannot survive a supply or position change', () => {
+    const from = {x:2717,z:3302,level:0}, to = {x:3185,z:3436,level:0}, acct = {skills:{},coins:30};
+    const plan = {cost:100,legs:[]};
+    const take = preparedLeg(from, to, acct, undefined, plan)!;
+    expect(take({...from,level:1},to,acct)).toBeUndefined();
+    expect(take(from,to,{...acct,coins:29})).toBeUndefined();
+    expect(take(from,to,acct,{coins:100,items:{}})).toBeUndefined();
+    expect(take(from,to,acct)).toBe(plan);
+    expect(take(from,to,acct)).toBeUndefined();
+});
 
 test('the helper prepares offline from the main clock, while a staged partner needs no new login', () => {
     expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', false)).toBe(true);
