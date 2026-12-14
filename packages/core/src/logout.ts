@@ -8,7 +8,7 @@ export const LOGOUT_RETRY_MS = 300;
 // logout.rs2 combat_preventlogout blocks the 16 ticks after a hit, even with protection.
 export const LOGOUT_QUIET_TICKS = 17;
 export function logoutQuiet(now: number, lastHit: number, inCombat: boolean) {
-    return !inCombat && now - lastHit >= LOGOUT_QUIET_TICKS;
+    return !inCombat && (lastHit === -1 || now - lastHit >= LOGOUT_QUIET_TICKS);
 }
 
 // A closed socket does not log an account out: the engine keeps the player in the world until

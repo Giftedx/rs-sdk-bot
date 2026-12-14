@@ -212,6 +212,26 @@ export async function ensureLiveRouteServiceAndPrewarm(
     return { serviceReady, prewarmed: code === 0, ...(code === 0 ? {} : { skipped: `exit-${code}` }) };
 }
 
+// A healthy HTTP listener can still have a cold route worker. Exercise the first
+// Lumbridge walk offline, before the two-second gameplay deadline applies.
+export async function prepareIronmanRoutes(options: RoutePrewarmStartupOptions = {}): Promise<void> {
+    const env = options.env ?? process.env;
+    if (env.ROUTE_SERVICE === '0') return;
+    const ready = await ensureLiveRouteServiceAndPrewarm(options);
+    const info = readServiceInfo();
+    if (!ready.serviceReady || !info) throw Error('Ironman route service unavailable before login');
+    const response = await fetch(`http://127.0.0.1:${info.port}/plan`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ from: { x: 3222, z: 3222, level: 0 }, to: { x: 3255, z: 3263, level: 0 },
+            acct: { skills: {}, varps: {}, items: [] }, priority: 'low' }),
+    });
+    if (!response.ok || !(await response.json() as { plan?: unknown }).plan) {
+        throw Error('Ironman route service could not plan the first walk before login');
+    }
+    console.log('IRONMAN_ROUTE_READY first walk planned offline');
+}
+
 interface StageTelemetry {
     ledgers: Array<Record<string, string | number>>;
     results: Array<Record<string, string | number | boolean>>;
@@ -602,7 +622,7 @@ async function main(): Promise<void> {
     if (plan.length === 0) return;
 
     await warmStaticBotTables();
-    await ensureLiveRouteServiceAndPrewarm({ root: ROOT, logsDir: LOGS_DIR });
+    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR });
 
     console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));

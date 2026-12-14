@@ -929,6 +929,10 @@ if (import.meta.main) {
     process.exit(parallelCheckpoints && res.failed > 0 ? 1 : 0);
   }
   const jobs = guesses ? speculateJobs() : 0;
+  if (route.name === 'ironman-plan-stages' && sets.includes('ROUTE_SERVICE=1')) {
+    const { prepareIronmanRoutes } = await import('../ironman-live-run/live-runner');
+    await prepareIronmanRoutes({ env: { ...process.env, ROUTE_SERVICE: '1' } });
+  }
   if (jobs > 1) await speculate(route, seed, opts, jobs);
   const { summary, rows } = await runChain(route, seed, opts);
   console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);

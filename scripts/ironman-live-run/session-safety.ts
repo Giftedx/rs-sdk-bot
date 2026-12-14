@@ -274,7 +274,7 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
 
     const now = typeof s.tick === 'function' ? s.tick() : 0;
     const lastDmg = p.combat?.lastDamageTick;
-    const recentHit = typeof lastDmg === 'number' && now - lastDmg <= 18;
+    const recentHit = typeof lastDmg === 'number' && lastDmg >= 0 && now - lastDmg <= 18;
     const selfSlot = (s as any).client?.selfSlot;
     const inWildy = typeof p.worldX === 'number' && typeof p.worldZ === 'number' && p.worldX >= 2944 && p.worldX < 3392
         && ((p.worldZ >= 3520 && p.worldZ < 6400) || (p.worldZ >= 9920 && p.worldZ < 12800));
