@@ -128,6 +128,17 @@ test('the Pirate’s Treasure return leg clears both shop doors after the flour 
     expect(wydinRoom(3008, 3204)).toBeUndefined();
 });
 
+test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
+    const { razmirePlanks } = await import('../src/quest/sweep-plan');
+    const coins = { id: 995, count: 900 }, plank = { id: 960, count: 1 };
+    expect(razmirePlanks('routequest', [coins], [])).toBe(6);
+    expect(razmirePlanks('routequest', [plank, coins], [plank])).toBe(4);
+    expect(razmirePlanks('routequest', [coins], null)).toBe(0);
+    expect(razmirePlanks('hauntedmine', [coins], [])).toBe(0);
+    expect(razmirePlanks('routequest', [], [])).toBe(0);
+    expect(razmirePlanks('routequest', [coins, ...Array(22).fill({id: 299, count:1})], [])).toBe(0);
+});
+
 test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {
     const { wydinFlour } = await import('../src/quest/sweep-plan');
     const rum = { id: 431, count: 1 }, coins = { id: 995, count: 90 }, flour = { id: 1933, count: 1 };

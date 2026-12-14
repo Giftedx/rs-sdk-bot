@@ -173,9 +173,12 @@ describe('talk-plans.json integrity', () => {
         expect(src.match(/q.opLoc\(loc\(CRATE\)/g)).toHaveLength(1);
     });
 
-    test('Vampire Slayer hands off on the Manor exterior, clear of the moving door', () => {
-        const src = readFileSync(join(import.meta.dir, 'quest-vampire.ts'), 'utf8');
-        expect(src).toMatch(/q\.step\('manor east door'.*\(\) => q\.near\(3123, 3361, 0\)/);
+    test('Vampire Slayer and the on-foot Grail route hand off on the Manor exterior, clear of the moving door', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-lib.ts'), 'utf8');
+        expect(src).toMatch(/step\('manor east door'.*\(\) => near\(3123, 3361, 0\)/);
+        for (const quest of ['vampire','grail']) {
+            expect(readFileSync(join(import.meta.dir, `quest-${quest}.ts`), 'utf8')).toContain('await q.exitManor()');
+        }
     });
 
     test('Shilo accepts a one-item debit with spare rope or candles in the pack', () => {

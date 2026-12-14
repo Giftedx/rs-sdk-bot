@@ -995,13 +995,15 @@ export async function morytaniaPrep(s: Session) {
             await s.bot.withdrawItem(oRow, 1);
         }
     }
-    if (!haveSickle || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     const axeId = logsToChop > 0 ? AXES.find(id => bankCount(s, id) > 0) : undefined;
     if (axeId !== undefined) {
         const axeRow = s.sdk.getState()?.bank?.items.find(i => i.id === axeId)!;
-        await s.bot.withdrawItem(axeRow, 1);
-        await waitUntil(s, () => held(s, axeId) > 0, { timeoutTicks: 4 });
+        if (!(await s.bot.withdrawItem(axeRow, 1)).success || !await waitUntil(s, () => held(s, axeId) > 0, { timeoutTicks: 4 })) {
+            throw Error('Draynor axe withdrawal unobserved');
+        }
     }
+    // Equipping the pickaxe can close the bank. Collect the woodcutting kit first.
+    if (!haveSickle || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     await s.bot.closeBank();
 
     // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> straight west).

@@ -1998,6 +1998,13 @@ export function wydinBeforeBank(at: Tile, pack: readonly Item[], shop: { buys: r
     return at.level === 0 && wydinRoom(at.x, at.z) === 'shop' && shop.buys.length === 1 &&
         buy?.npcId === 557 && buy.id === 1951 && 28 - pack.length >= buy.count && countItems(pack, COINS) >= shop.coins;
 }
+export function razmirePlanks(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
+    if (next !== 'routequest' || !bank) return 0;
+    const want = upcomingQuestNeeds(next, pack, bank).get(960) ?? 0;
+    const short = want - countItems(pack, 960) - countItems(bank, 960);
+    return short > 0 && 28 - pack.length >= short && countItems(pack, COINS) >= 100 * short ? short : 0;
+}
+
 // The banana shipment frees ten slots at Wydin's. Only buy the shortfall
 // for the very next quest, keeping space for Redbeard's key and message.
 export function wydinFlour(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {

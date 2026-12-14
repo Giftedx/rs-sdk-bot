@@ -1308,6 +1308,13 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         await step(label, () => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }), () => near(x, z, tol), ticks, 3);
         stats.walkTicks += T() - t1;
     };
+    const exitManor = async () => {
+        await dash('to east wing door', 3118, 3356, 0);
+        await openDoor('east wing door', 3119, 3356);
+        await dash('to manor east exit', 3122, 3360, 0);
+        // The door animation first puts the player on 3123,3360. Hand off only on the outside tile.
+        await step('manor east door', () => { const d = findLoc(l => l.id === 136 && l.x === 3123 && l.z === 3360); return d ? opLoc(d, 1) : waitTicks(s, 1); }, () => near(3123, 3361, 0), 10, 4);
+    };
 
     // A bow account wields the bow and the arrows in its pack before a fight the quest script runs itself (Prince Ali's
     // jail guard, Hazeel Cult's Alomone): at a low Attack its hands cut nothing down. The sweep brings them as
@@ -1418,7 +1425,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fireBlow, fightReady,
+        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

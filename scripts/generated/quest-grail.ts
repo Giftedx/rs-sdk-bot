@@ -109,6 +109,14 @@ try {
             await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
         } else {
             // East of White Wolf Mountain (Draynor Manor / Goblin Village): hop Varrock NE spirit tree -> Khazard -> Barnaby.
+            if (q.lvl() === 2 && q.near(WHISTLE_DOOR.x, WHISTLE_DOOR.z, 5)) {
+                await q.step('leave whistle room', () => q.opLoc(q.locAt(WHISTLE_DOOR.x, WHISTLE_DOOR.z) ?? { ...WHISTLE_DOOR, id: 22 }, 1),
+                    () => (q.pos()?.worldZ ?? 0) > WHISTLE_DOOR.z, 8, 3);
+                await q.climb('spiral down', stairs(/climb-down/i, { x: 3104, z: 3362 }, 3), /climb-down/i, levelIs(1));
+                await q.dash('manor landing', 3108, 3366, 1);
+                await q.climb('manor stairs down', stairs(/climb-down/i, { x: 3108, z: 3364 }, 3), /climb-down/i, levelIs(0));
+                await q.exitManor();
+            }
             if ((q.pos()?.worldX ?? 0) >= 2900) await q.travel(`${label} varrock tree`, { x: 3179, z: 3507, tol: 4 });
             await q.travel(`${label} to barnaby`, { x: BARNABY.x, z: BARNABY.z + 1, tol: 2 });
         }
