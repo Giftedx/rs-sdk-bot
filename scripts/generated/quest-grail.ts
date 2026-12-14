@@ -320,6 +320,11 @@ try {
     }
     // 9. King Arthur.
     if (FROM < 10) {
+        // The whistle lands across the sea from Camelot. A surface corridor cannot reach the mainland.
+        if (!q.canCast('magic:camelot_teleport') && q.near(CROSSING.x, CROSSING.z, 8) && q.cnt(ITEM.coins) >= 30) {
+            await q.walk('Brimhaven customs', [{ x: 2772, z: 3231, tol: 2 }]);
+            await sail('to ardougne', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok\.?$/i], { x: 2772, z: 3231 }, { x: 2683, z: 3268 });
+        }
         await teleOrTravel('camelot teleport 9', 'magic:camelot_teleport', 2757, 3478, { x: ARTHUR.x, z: ARTHUR.z, tol: 4 });
         await q.talk('arthur 2', /^king arthur$/i, [], () => questDone, ARTHUR, 40);
         await ms(9);

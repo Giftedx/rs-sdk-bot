@@ -1463,7 +1463,27 @@ async function walkFarLegs(
     const straight = cheb(curPos, to);
     // A ground corridor cannot cross a dungeon boundary. Keep the exit in the plan and
     // preserve the original tile for an offline replan if the search times out.
-    if (curPos.z >= UNDERGROUND && to.z < UNDERGROUND) return router(to);
+    if (curPos.z >= UNDERGROUND && to.z < UNDERGROUND) {
+        const direct = await router(to);
+        if (direct.ok || direct.reason !== 'timeout' || !direct.detail?.startsWith('route-service timeout')) return direct;
+        if (stopped()) return STOPPED;
+        const here = atTile(s);
+        // A full search from the Taverley druids to Ardougne can exhaust even the offline
+        // budget. Use the combat worker's known exit, then price the remaining surface trip.
+        if (here.level !== 0 || here.x < 2918 || here.x > 2945 || here.z < 9833 || here.z > 9860) return direct;
+        const { TAVERLEY_ROUTE, createTaverleyTravel } = await import('../combat/melee-gather');
+        const { x, z } = TAVERLEY_ROUTE.LADDER_DOWN;
+        const ground = async (x: number, z: number, tol = 2) => {
+            if (stopped()) return false;
+            if (cheb(atTile(s), { x, z, level: 0 }) <= tol) return true;
+            if (routerOverride) return (await router({ x, z, level: 0 })).ok;
+            return (await walkPath(await sessionWalker(s), [{ x, z, tol }], { signal, maxTicks: legTimeoutTicks })).ok;
+        };
+        const exited = await createTaverleyTravel().walk(s, 'druid', { x, z }, ground, stopped);
+        if (stopped()) return STOPPED;
+        if (!exited || atTile(s).z >= UNDERGROUND) return { ok: false, reason: 'precondition', detail: 'Taverley druid exit unobserved' };
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
+    }
     // Before any planned walk: the plan crosses White Wolf Mountain, and goTo refuses it only at the foot of the pass.
     if (!routerOverride && westOfMountain(curPos, to, acct)) {
         const r = await crossWest(s, world, signal, reserve);

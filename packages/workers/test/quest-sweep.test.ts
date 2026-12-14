@@ -2417,16 +2417,35 @@ test('Elena saved proof requires bought dust, exact coins/assets, completion, XP
  expect(verify(log+log.split('\n').find(l=>l.startsWith('QUEST_SWEEP_HECKEL '))+'\n')).toMatchObject({bought:false});
 });
 
-test('a dungeon departure routes from the druid room without walking south through the dungeon',async()=>{
+test('a dungeon departure never takes a surface corridor on a failed exit search',async()=>{
  const player={worldX:2936,worldZ:9851,level:0};
  const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0};
  const to={x:2612,z:3285,level:0}, seen:unknown[]=[];
  const result=await walkFar(s,{} as any,to,150,{router:async tile=>{
   seen.push(tile);
-  return {ok:false,reason:'timeout',detail:'route-service timeout'};
+  return {ok:false,reason:'precondition',detail:'no route'};
  }});
  expect(seen).toEqual([to]);
  expect(result.ok).toBe(false);
+});
+
+test('a timed out Ardougne trip from the druids uses the Taverley ladder before the surface leg',async()=>{
+ const player={worldX:2930,worldZ:9850,level:0};
+ const ladder={id:1755,x:2884,z:9797,name:'Ladder'};
+ const seen:number[]=[];
+ const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[],nearbyLocs:[ladder]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0,
+  bot:{interactLoc:async(loc:any)=>{expect(loc.id).toBe(1755);player.worldX=2884;player.worldZ=3397;}}};
+ const world={route:()=>({ok:true,cost:120,legs:[]})};
+ const result=await walkFar(s,world as any,{x:2612,z:3285,level:0},150,{router:async tile=>{
+  seen.push(tile.z);
+  if(seen.length===1)return {ok:false,reason:'timeout',detail:'route-service timeout (2000 ms)'};
+  if(player.worldZ>9000)expect(tile.z).toBeGreaterThan(9700);
+  player.worldX=tile.x;player.worldZ=tile.z;
+  return {ok:true};
+ }});
+ expect(result.ok).toBe(true);
+ expect(seen).toContain(9797);
+ expect(seen.at(-1)).toBe(3285);
 });
 
 test('a far walk whose quest guard has already aborted takes no leg and reports stopped',async()=>{
