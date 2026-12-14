@@ -172,6 +172,7 @@ function makeDom() {
     }
 
     function parseSimpleHtml(parent: FakeEl, markup: string) {
+        doc?.onParse?.(markup);
         parent.children = [];
         parent._childNodes = [];
         parent._text = '';
@@ -790,6 +791,24 @@ test('3. Fleet sidebar preserves account button DOM nodes across live ticks in b
     expect(dash.doc.activeElement).toBe(aliceBtnBefore);
     expect(dash.body.querySelector('.fl-main[data-value="Bob"]')).toBeNull();
     expect(dash.body.querySelector('.fl-main[data-value="Carl"]')).not.toBeNull();
+
+    // Only Alice leaves the world. Keep Carl's node without parsing his markup again.
+    const parsed: string[] = [];
+    dash.doc.onParse = (html: string) => {
+        for (const row of html.matchAll(/data-account-row="([^"]+)"/g)) parsed.push(row[1]!);
+    };
+    dash.setState({
+        now: 3000,
+        bots: [
+            { name: 'Carl', operation: 'observed', inWorld: true, fresh: true, at: 3000, role: 'woodcutting', xpPerHour: 24000, skills: [{ name: 'Woodcutting', level: 70 }] },
+            { name: 'Alice', operation: 'offline', inWorld: false, fresh: false, at: 3000, role: 'fishing', xpPerHour: 19500, skills: [{ name: 'Fishing', level: 61 }] },
+        ],
+        coordination: { tasks: [] },
+        world: { players: 24 },
+    });
+    expect(parsed).toEqual(['Alice']);
+    expect(dash.body.querySelector('.fl-row[data-account-row="Alice"]')).toBe(aliceRowBefore);
+    expect(dash.doc.activeElement).toBe(aliceBtnBefore);
 
     // Unchanged render creates zero new DOM elements in reconcileFleet
     const origCreate = dash.doc.createElement;

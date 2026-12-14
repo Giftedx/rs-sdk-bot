@@ -301,6 +301,19 @@ test('the account HP KPI dates recorded health and labels it current only while 
  expect(html({...bot,pos:{x:3185,z:3436,level:0}})).not.toContain('Wilderness');
 });
 
+test('Fleet search accepts either separator but keeps distinct accounts separate',()=>{
+ const code=operations.slice(operations.indexOf(' function fleet(){'),operations.indexOf(' function account(){'));
+ const list=[{name:'Test_User'},{name:'TestUser'}];
+ const env={S:{},window:{atlasOperator:()=>false},bots:()=>list,fleetFilter:'all',issues:()=>[],idleOf:()=>null,
+  isOwner:()=>false,publicRow:(b:any)=>'[ROW:'+b.name+']',safeName:String,page:String,title:()=>'',E:String};
+ const render=new Function(...Object.keys(env),'fleetQuery',code+';return fleet();');
+ for(const q of ['test user','Test_User']){
+  const html=render(...Object.values(env),q);
+  expect(html).toContain('[ROW:Test_User]');
+  expect(html).not.toContain('[ROW:TestUser]');
+ }
+});
+
 test('fleet Wilderness filter counts and isolates playing accounts in the Wilderness',()=>{
  const code=operations.slice(operations.indexOf(' function fleet(){'),operations.indexOf(' function account(){'));
  const list=[
