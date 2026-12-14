@@ -27,6 +27,31 @@ function spawnSession(reply: { success: boolean; reason?: string; message?: stri
     return { session, walk, counts: () => ({ pickups, walks }) };
 }
 
+test('a moving Flower Girl is acquired again only while the dialogue and purchase are absent', async () => {
+    for (const mode of ['walk','late','paid','stuck','gone']) {
+        const {session,walk}=spawnSession({success:true});
+        const state=session.sdk.getState.bind(session.sdk);
+        const inv=[{id:995,count:15}];
+        const seen:number[]=[];
+        let open=false;
+        session.sdk.getState=(()=>({...state(),inventory:inv,nearbyNpcs:[
+            {id:1378,index:mode==='gone' && seen.length ? 2 : 1,x:2514+seen.length,z:3866,distance:2,reachable:true},
+        ]})) as any;
+        session.sdk.getDialog=(()=>({isOpen:open,options:[{text:'Yes, please.'}]})) as any;
+        session.bot.talkTo=(async (n:any)=>{
+            seen.push(n.x);
+            if(mode==='paid') inv.push({id:2472,count:1});
+            open=mode==='late'||(mode==='walk'&&seen.length===2);
+            return {success:mode==='walk'&&open,message:'Dialog did not open'};
+        }) as any;
+        session.sdk.clickDialogByText=(async ()=>{inv.push({id:2472,count:1});open=false;}) as any;
+        const why=await gatherItems(session,{} as Parameters<typeof gatherItems>[1],[{id:2472,count:1,how:'npc'}],walk);
+        expect(seen).toEqual(mode==='walk'?[2514,2515]:mode==='stuck'?[2514,2515,2516]:[2514]);
+        if(mode==='stuck'||mode==='gone') expect(why).toContain('did not talk');
+        else { expect(why).toBeNull(); expect(inv.length).toBe(2); }
+    }
+});
+
 test('a mined-out coal pocket requests a settled wait only after confirmed ore', async () => {
     const {session, walk} = spawnSession({success:true});
     const state = session.sdk.getState.bind(session.sdk);

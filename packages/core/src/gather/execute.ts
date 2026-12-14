@@ -502,8 +502,18 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     if (!npc) return { error: `${r.name} not in sight at ${r.tile.x},${r.tile.z}` };
     // An NPC indoors behind a shut door (Ned's house in Draynor) has no route: the shut door nearest it opens first.
     if (npc.reachable === false) await openDoorTo(ctx, npc, () => (st()?.nearbyNpcs ?? []).some((n: any) => n.id === r.npc && n.reachable !== false));
-    const talked: any = await s.bot.talkTo(npc);
-    if (!talked?.success) return { error: `${r.name} did not talk: ${talked?.message ?? ''}` };
+    let target = npc;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const talked = await s.bot.talkTo(target);
+        if (held(g.id) > before) return 'continue';
+        if (talked?.success || s.sdk.getDialog()?.isOpen) break;
+        const fresh = (st()?.nearbyNpcs ?? []).find((n: any) => n.id === r.npc && n.index === npc.index);
+        if (talked?.message !== 'Dialog did not open' || !fresh || fresh.reachable === false || attempt === 2) {
+            return { error: `${r.name} did not talk: ${talked?.message ?? ''}` };
+        }
+        // Reissue the approach to the same walking NPC using its current tile.
+        target = fresh;
+    }
     // One dialogue page per tick: the next choice when its option shows, else continue, until the item arrives. The page
     // just clicked can stay on screen a tick before the server's next page arrives, so a page that repeats the one
     // clicked waits, a menu shown again (an earlier choice) is clicked again, and an option page that matches no
