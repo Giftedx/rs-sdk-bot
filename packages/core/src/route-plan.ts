@@ -83,6 +83,8 @@ async function planByService(
 const LIVE_PLAN_WAIT_MS = 2_000;
 export interface ColdTrip {
     key: string;
+    gatherAlternatives?: boolean;
+    preferOtherSource?: boolean;
     prepare: () => Promise<PlanTripStatus>;
     take?: (from: Tile, to: Tile, acct: Account, stock?: BankStock) => TripPlan | undefined;
 }

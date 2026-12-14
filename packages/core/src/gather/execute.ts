@@ -5,6 +5,7 @@ import { componentId } from '../logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
+import { coldTripScope } from '../route-plan';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { goTo } from '../walk';
 import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
@@ -781,7 +782,7 @@ export async function gatherItems(
     world: World,
     planned: readonly Gather[],
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = to => goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 }),
-    opts: { destination?: Tile; offlineRespawn?: boolean } = {},
+    opts: { destination?: Tile; offlineRespawn?: boolean; offlineTravel?: boolean } = {},
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -816,6 +817,13 @@ export async function gatherItems(
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
         let noRoute = noRouteBySession.get(s);
         sources = noRouteLast(sources, noRoute);
+        const scope = opts.offlineTravel ? coldTripScope.getStore() : undefined;
+        const prepared = scope?.prepared;
+        if (prepared?.preferOtherSource) {
+            const origin = tileKey(here());
+            const failed = sources.find(at => prepared.key === origin + ',' + tileKey(at));
+            if (failed) sources = noRouteLast(sources, new Set([tileKey(failed)]));
+        }
         // The southern snape grass is a single spawn. Collect the pair on the
         // way north to Falador, keeping the first spot as a fallback.
         const first = sources[0];
@@ -830,9 +838,20 @@ export async function gatherItems(
             if (held(g.id) >= target || walks >= SOURCE_WALKS) break;
             if (unreachable.some(u => u.level === at.level && Math.max(Math.abs(u.x - at.x), Math.abs(u.z - at.z)) <= CLUSTER)) continue;
             walks++;
+            const beforeTrip = scope?.trip;
+            const origin = scope ? tileKey(here()) : '';
             const walked = await walk(at);
             console.log(`QUEST_SWEEP_GATHER_WALK ${JSON.stringify({ item: g.id, how: g.how, to: at, ok: walked.ok, detail: walked.detail })}`);
             if (!walked.ok) {
+                // Yield a fresh, stationary timeout once. A resumed sweep keeps its alternatives.
+                const trip = scope?.trip;
+                if (trip && trip !== beforeTrip && !scope.unsafe && !prepared &&
+                    walked.reason === 'timeout' && walked.detail?.startsWith('route-service timeout') &&
+                    origin === tileKey(here()) && trip.key === origin + ',' + tileKey(at)) {
+                    trip.gatherAlternatives = walks < SOURCE_WALKS && sources.some(other =>
+                        other.level !== at.level || Math.max(Math.abs(other.x - at.x), Math.abs(other.z - at.z)) > CLUSTER);
+                    return walked.detail;
+                }
                 unreachable.push(at);
                 if (provedNoRoute(walked)) {
                     if (!noRoute) noRouteBySession.set(s, noRoute = new Set());
