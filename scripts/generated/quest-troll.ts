@@ -9,6 +9,7 @@
 // 300), so at level 99 a climb fails at most 1 time in 256 and a pickpocket never fails.
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
+import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
 
 const ITEM = { keyPrison: 3135, keyGodric: 3136, keyEadgar: 3137, talisman: 1458 };
@@ -55,9 +56,7 @@ try {
     // A game message at or after tick t (the buffer is capped, so a count of matches can stay flat).
     const msgSince = (re: RegExp, t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && re.test(m.text));
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 12); };
-    const op = async (label: string, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 15, tries = 5) => {
-        await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.opLoc(loc(l), 1); }, done, ticks, tries);
-    };
+    const op = trollLocationStep(q, loc, closeDlg);
     const PFM = 14;
     const pfm = async (on: boolean) => {
         if (q.prayerGuardOn()) return;

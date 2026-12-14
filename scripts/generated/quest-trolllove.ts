@@ -10,6 +10,7 @@
 // ride crashes 1 time in 250 (:162-196): the bot lands at 2799,3794 and the sled lies on 2799,3795.
 // The Trollheim teleport (from Eadgar's Ruse) brings the bot back from the foot of the slope and from Arrg's fight.
 // TR_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
+import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
 
 const ITEM = { swampTar: 1939, wax: 30, sled: 4083, sledWaxed: 4084, sledWax: 4085, flower: 4086, scimitar: 1333, shield: 1201 };
@@ -63,9 +64,7 @@ try {
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1) ?? l;
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
-    const op = async (label: string, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 15, tries = 5) => {
-        await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.opLoc(loc(l), 1); }, done, ticks, tries);
-    };
+    const op = trollLocationStep(q, loc, closeDlg);
     const useItem = async (label: string, a: number, b: number, done: () => boolean) => {
         await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.useOnItem(a, b); }, done, 8, 4);
         await closeDlg();

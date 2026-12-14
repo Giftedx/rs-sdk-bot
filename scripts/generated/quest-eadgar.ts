@@ -12,6 +12,7 @@
 // aviary hatch catch it; this works before the quest starts (eadgar_zoo_keeper_aviary.rs2:18-101), so the run starts here.
 // Tegid gives the dirty robe only at stage 70 (eadgar_druid_washing.rs2:7-16), so Taverley is visited twice more.
 // EA_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
+import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest } from './quest-lib';
 import { expandPath, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { storeroomLanding } from '../../packages/workers/src/quest/eadgar-store';
@@ -76,9 +77,7 @@ try {
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? q.findLoc((k: any) => k.id === l.id && Math.abs(k.x - l.x) <= 1 && Math.abs(k.z - l.z) <= 1) ?? l;
     const msgSince = (re: RegExp, t: number) => (q.st()?.gameMessages ?? []).some((m: any) => m.type === 0 && m.tick >= t && re.test(m.text));
     const closeDlg = async () => { if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20); };
-    const op = async (label: string, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 15, tries = 5, opi = 1) => {
-        await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.opLoc(loc(l), opi); }, done, ticks, tries);
-    };
+    const op = trollLocationStep(q, loc, closeDlg);
     const useLoc = async (label: string, item: number, l: { id: number; x: number; z: number }, done: () => boolean, ticks = 12) => {
         await q.step(label, async () => { if (q.dialogOpen()) await closeDlg(); return q.useOnLoc(item, loc(l)); }, done, ticks, 4);
         await closeDlg();
