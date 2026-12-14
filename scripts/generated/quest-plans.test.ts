@@ -177,6 +177,21 @@ describe('talk-plans.json integrity', () => {
         expect(storeroomLanding(path[0]!, path.slice(1), [{ ...east, x: 2851 }])).toEqual(path[2]);
     });
 
+    test('Crest ignores adjacent idle spiders and attackers of other players after the single combat lock', async () => {
+        const { findAttackerNpc } = await import('../../packages/core/src/prayer-guard/threats');
+        const npc = { name: 'Poison spider', distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const nearbyNpcs = [
+            { ...npc, index: 1, targetIndex: -1 },
+            { ...npc, index: 2, targetIndex: 32770 },
+            { ...npc, name: 'Chronozon', index: 3, targetIndex: 32769 },
+            { ...npc, distance: 4, index: 4, targetIndex: 32769 },
+        ];
+        expect(findAttackerNpc({ nearbyNpcs }, 32769, 3)?.index).toBe(4);
+        nearbyNpcs[3]!.targetIndex = -1;
+        expect(findAttackerNpc({ nearbyNpcs }, 32769, 3)).toBeNull();
+        expect(readFileSync(join(import.meta.dir, 'quest-crest.ts'), 'utf8')).toContain('findAttackerNpc(');
+    });
+
     test('the goutweed click cannot cancel the walk from two tiles east', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-eadgar.ts'), 'utf8');
         expect(src).toMatch(/if \(x\(\) === crateTile.x && z\(\) === crateTile.z\) \{\s*await q.opLoc\(loc\(CRATE\), 1\)/);

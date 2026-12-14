@@ -15,6 +15,7 @@
 // I will help you." sets 1 (crest_dimintheis.rs2:20,29-31,58-59), so a restart at 0 repeats Dimintheis and Caleb.
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { findAttackerNpc } from '../../packages/core/src/prayer-guard/threats';
 
 const DIMINTHEIS = { x: 3279, z: 3404 };
 const CALEB = { x: 2819, z: 3451 };
@@ -206,7 +207,8 @@ try {
         await q.dash('to chronozon gate', 3089, 9946, 0, 12);
         await q.step('chronozon gate', () => { const g = q.findLoc((l: any) => l.x === 3089 && l.z === 9945) ?? { id: 2432, x: 3089, z: 9945 }; return q.opLoc(g, q.opIndex(g, /open/i)); },
             () => (q.pos()?.worldZ ?? 0) <= 9945, 6, 5);
-        await q.walk('to chronozon', [{ x: CHRONOZON.x, z: CHRONOZON.z - 4, tol: 3 }]);
+        const approach = () => q.walk('to chronozon', [{ x: CHRONOZON.x, z: CHRONOZON.z - 4, tol: 3 }]);
+        await approach();
         const chz = () => q.npc(/^chronozon$/i);
         if (!chz()) await q.waitUntil(() => !!chz(), 30);
         // Game messages are a capped list, so a message counts as new by its observation id, not by a count.
@@ -219,19 +221,21 @@ try {
             const b = lastMsg(/already under attack/i);
             if (b <= blocked) return;
             blocked = b;
-            const npcs: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => !/chronozon/i.test(n.name));
-            const foe = npcs.filter(n => n.distance <= 6 && n.targetIndex >= 32768).sort((x, y) => x.distance - y.distance)[0]
-                ?? npcs.filter(n => n.distance <= 1 && /poison spider/i.test(n.name)).sort((x, y) => x.distance - y.distance)[0];
-            if (!foe) { console.log(`WARN under attack, no attacker found: ${npcs.slice(0, 4).map(n => `${n.name} d=${n.distance} c=${n.inCombat} t=${n.targetIndex}`).join('; ')}`); return; }
-            console.log(`NOTE attacker ${foe.name} (${foe.combatLevel}) d=${foe.distance} t=${foe.targetIndex} at ${q.T()}`);
+            // player_combat.rs2 locks a recent attacker for eight ticks. A nearby
+            // idle spider cannot clear that lock. Recheck the target on every tick.
+            const slot = (q.s as any).client?.selfSlot;
+            const foe = () => findAttackerNpc(q.st() ?? {}, Number.isSafeInteger(slot) ? 32768 + slot : undefined, chz()?.index);
+            let xp = q.xp('Hitpoints'), progress = q.T();
             for (let t = 0; t < 120; t++) {
-                await q.guard(`fight ${foe.name}`);
-                const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === foe.index);
-                if (!n || n.hp === 0) break;
-                if (t % 4 === 0) await attack(n);
+                const n = foe();
+                if (!n || n.distance > 6 || q.T() - progress >= 16) break;
+                await q.guard(`fight ${n.name}`);
+                if (q.xp('Hitpoints') !== xp) { xp = q.xp('Hitpoints'); progress = q.T(); }
+                if (t % 4 === 0 && q.pos()?.targetIndex !== n.index) await attack(n);
                 await q.waitTicks(1);
             }
-            await q.waitTicks(2);
+            if ((q.pos()?.worldZ ?? 0) >= 9940) await approach();
+            blocked = lastMsg(/already under attack/i);
         };
         // A blast that splashes sets no bit (pvm_spell_success only). In the rune set (magic bonus about -50) 3 of 6
         // proof runs splashed until the runes ran out; Chronozon has no magic level, so with the helm, body, shield and
