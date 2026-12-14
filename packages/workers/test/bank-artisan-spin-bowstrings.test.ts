@@ -5,6 +5,19 @@ import {spinInputFailure,spinConversion,spinLimits,spinOwnedSession,spinAssets,s
 import {isNoProgressFailure,supervise} from '../../practice/src/supervise';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
+import {spinMenuStep} from '../src/bank-artisan/crafting';
+
+test('spinning only selects a visible wheel menu and can restart directly through a level-up',()=>{
+ const page={isOpen:true,options:[{text:'Click here to continue'}]};
+ const menu={isOpen:true,options:[{text:'Make X',componentId:8875},{text:'Flax',componentId:8878}]};
+ expect(spinMenuStep(null,true)).toBe('open');
+ expect(spinMenuStep({...menu,isOpen:false},true)).toBe('open');
+ expect(spinMenuStep(page,true)).toBe('open');
+ expect(spinMenuStep(page,false)).toBe('clear');
+ expect(spinMenuStep({isOpen:true,options:[{text:'Other'}]},true)).toBe('clear');
+ expect(spinMenuStep(menu,true)).toBe('select');
+ expect(spinMenuStep(menu,false)).toBe('select');
+});
 test('empty and partial bank-at-reserve batches stop the supervisor after one run',async()=>{
  for(const made of [0,25]) {
   const reason=spinInputFailure(made,500,50,50);let runs=0;
