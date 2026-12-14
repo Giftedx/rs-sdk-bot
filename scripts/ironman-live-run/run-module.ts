@@ -549,6 +549,10 @@ if (import.meta.main) {
         process.exit(res.ok ? 0 : 1);
     } catch (err) {
         console.error('[run-module] Stage failed:', err);
+        // A successful offline settlement can be the last RESULT even when the trip failed.
+        if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
+            console.error('RESULT fail ' + String(err).split(/\r?\n/, 1)[0]);
+        }
         process.exit(1);
     }
 }

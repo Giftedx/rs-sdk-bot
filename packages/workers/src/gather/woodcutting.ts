@@ -1975,7 +1975,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
             if (!routed.ok) {
                 const detail = routed.detail ?? 'unreachable';
                 console.log(`WALK fail ${detail} ticks=${routed.ticks}`);
-                if (/walk danger|no route|no path/i.test(detail)) throw Error(detail);
+                if (/walk danger|no route|no path|route-service timeout/i.test(detail)) throw Error(detail);
                 return false;
             }
             const p = pos();

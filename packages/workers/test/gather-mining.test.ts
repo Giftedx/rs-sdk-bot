@@ -237,6 +237,29 @@ function essenceBankModel(mode: 'rejected' | 'stale' | 'observed') {
     return s;
 }
 
+test('a timed-out essence bank route preserves the failed leg instead of starting a local walk', async () => {
+    const bot = await import('../../core/src/bot');
+    const s = essenceBankModel('observed');
+    const st = s.sdk.getState();
+    st.player = { worldX: 2654, worldZ: 3310, level: 0 };
+    st.bank.isOpen = false;
+    const world = spyOn(bot, 'getWorld').mockResolvedValue({} as any);
+    const account = spyOn(bot, 'accountOf').mockReturnValue({} as any);
+    const go = spyOn(walking, 'goTo').mockResolvedValue({ ok: false, reason: 'timeout', detail: 'route-service timeout (2000 ms)', ticks: 0 });
+    const walker = spyOn(walking, 'sessionWalker').mockRejectedValue(Error('local fallback'));
+    try {
+        const r = await runEssenceGatherer(s, { cap: 100, bankAt: 28 });
+        expect(r.failure).toContain('route-service timeout');
+        expect(walker).not.toHaveBeenCalled();
+        expect(r.totalBanked).toBe(0);
+    } finally {
+        walker.mockRestore();
+        go.mockRestore();
+        account.mockRestore();
+        world.mockRestore();
+    }
+});
+
 test('a rejected deposit cannot turn the carried essence count into claimed bank output', async () => {
     const r = await runEssenceGatherer(essenceBankModel('rejected'), { cap: 1, bankAt: 28 });
     expect(r.ok).toBe(false);

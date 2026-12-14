@@ -14,6 +14,7 @@ import { tileWatchedNextTick, type BakerNpc } from '../../packages/workers/src/g
 import { STALL_SPOT } from '../trooper-food';
 import { walk } from './smith-unlock';
 import { countWhere } from '../../packages/core/src/inventory-count';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
 
 export const CAKE = 1891;
 const CAKES = [1891, 1893, 1895];
@@ -96,6 +97,11 @@ async function dropOneExtra(s: Session): Promise<boolean> {
     return true;
 }
 
+export function stallPause(held: number, want: number, ticksSinceSteal: number, respawn: number): string | null {
+    if (held >= want || ticksSinceSteal < 2 * respawn) return null;
+    return `no safe baker stall, cakes=${held}/${want} ${waitOfflineText(4 * respawn)}`;
+}
+
 export async function stallCakes(s: Session, want = 6, cap = 1200) {
     const start = s.tick();
     const deadline = start + cap;
@@ -108,13 +114,15 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
         return p ? { x: p.worldX, z: p.worldZ, level: p.level ?? 0 } : undefined;
     };
     const p0 = hereNow();
-    if (!p0 || p0.level !== 0 || cheb(p0, STALL_SPOT) > 12) {
+    const alreadyAtStall = (s.sdk.getState()?.nearbyLocs ?? []).some(l => /^baker'?s stall$/i.test(l.name) && p0 && cheb(p0, l) <= 3);
+    if (!p0 || p0.level !== 0 || (!alreadyAtStall && cheb(p0, STALL_SPOT) > 12)) {
         await walk(s, { ...STALL_SPOT, level: 0 }, "baker's stalls");
     }
 
     const badUntil = new Map<string, number>();
     let walkerPromise: Promise<PathDeps> | null = null;
     let stolen = 0, refused = 0;
+    let lastSteal = s.tick();
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
     while (cakes(s) < want && s.tick() < deadline) {
         const st = s.sdk.getState();
@@ -145,7 +153,10 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
             me.level ?? 0,
         );
         if (!choice) {
-            await dropOneExtra(s);
+            if (!await dropOneExtra(s) && process.env.IRONMAN_LIVE_STAGE === '1') {
+                const pause = stallPause(cakes(s), want, now - lastSteal, recipe.respawn);
+                if (pause) throw Error(pause);
+            }
             await waitTicks(s, 1);
             continue;
         }
@@ -186,6 +197,7 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
         }
         if (got) {
             stolen++;
+            lastSteal = s.tick();
             if (cakes(s) < want) await dropOneExtra(s);
         } else {
             refused++;

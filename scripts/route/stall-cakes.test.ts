@@ -1,5 +1,15 @@
 import { expect, test } from 'bun:test';
-import { CAKE, pickBakerStallTile, stallBlockerSight, tileWatchedNextTick, type BakerNpc, type BakerStallLoc } from './stall-cakes';
+import { CAKE, pickBakerStallTile, stallBlockerSight, stallPause, tileWatchedNextTick, type BakerNpc, type BakerStallLoc } from './stall-cakes';
+import { shouldWaitOffline } from '../../packages/core/src/wait-offline';
+
+test('an unsafe market requests a bounded off-clock wait and stops on unchanged inventory', () => {
+    expect(stallPause(8, 9, 8, 8)).toBeNull();
+    expect(stallPause(9, 9, 20, 8)).toBeNull();
+    const reason = stallPause(8, 9, 16, 8)!;
+    expect(shouldWaitOffline(reason, 0)).toBe(32);
+    expect(shouldWaitOffline(reason, 1, reason)).toBeNull();
+    expect(shouldWaitOffline(reason, 1, stallPause(7, 9, 16, 8)!)).toBe(32);
+});
 import type { StallRecipe } from '../../packages/workers/src/gather';
 
 const RECIPE: StallRecipe = {
