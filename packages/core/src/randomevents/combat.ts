@@ -1,4 +1,7 @@
 import { PLAIN_FOOD } from '../eat-guard';
+import { protectedFromMelee } from '../danger/threat';
+import { npcThreats } from '../../../knowledge/src/npc-threat';
+import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
@@ -110,8 +113,19 @@ export const FLEE_HITS = 2;
 export { npcMaxHitEstimate };
 
 /** The Hitpoints at or below which the flee guard runs: the larger of the `frac` share of `max` and FLEE_HITS hits. */
-export function fleeHpLine(max: number, frac: number, attackerCombat: number | null | undefined): number {
-    return Math.max(max * frac, FLEE_HITS * npcMaxHitEstimate(attackerCombat));
+export function fleeHpLine(max: number, frac: number, attackerCombat: number | null | undefined, hit = npcMaxHitEstimate(attackerCombat)): number {
+    return Math.max(max * frac, FLEE_HITS * hit);
+}
+
+// Match the HP floor for known melee-only attacks. A level estimate can exceed the
+// actual max hit, especially on a low Hitpoints account. Unknown styles keep the estimate.
+function fleeHit(n: { id?: number; combatLevel?: number }, protectedMelee: boolean): number {
+    const estimate = npcMaxHitEstimate(n.combatLevel);
+    if (n.id === undefined) return estimate;
+    const hit = npcThreats().get(n.id);
+    if (!hit || !hit.meleeMaxHit || hit.magicMaxHit || hit.rangedMaxHit ||
+        npcAttackStyles().get(n.id)?.some(style => style !== 'melee')) return Math.max(estimate, hit?.maxHit ?? 0);
+    return protectedMelee ? 0 : hit.maxHit;
 }
 
 /** Sends to one destination with no position change before the flee job refuses that tile and picks another. */
@@ -264,8 +278,9 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x, selfSlot) && canAttack(x));
         if (attackers.length === 0) return;
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
-        const strongest = Math.max(...attackers.map((x: any) => (typeof x.combatLevel === 'number' ? x.combatLevel : -1)));
-        if (hp > fleeHpLine(max, fleeOpt.hp, strongest >= 0 ? strongest : null)) return;
+        const protectedMelee = protectedFromMelee(st);
+        const strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
+        if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
         // Only food that the eat guard eats (PLAIN_FOOD) turns the flee off: the guard never eats cake, bread or a pie.
         if (invOf(st).some(i => i && PLAIN_FOOD.includes(i.id))) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];

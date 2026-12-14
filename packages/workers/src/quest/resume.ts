@@ -31,7 +31,7 @@ export type QuestResume = {
     readonly extra?: (stage: number) => readonly { readonly id: number; readonly count: number }[];
     // The tile that the sweep stages a resume at in place of the preset start, from the items the account holds after
     // the bank pass (pack and worn). Undefined: the preset start.
-    readonly start?: (stage: number, held: (id: number) => number) => { readonly x: number; readonly z: number; readonly level: number } | undefined;
+    readonly start?: (stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }) => { readonly x: number; readonly z: number; readonly level: number } | undefined;
     // The quest's first talk, which the sweep takes before its buys and gathers when the prep leaves the start
     // (packages/workers/src/quest/sweep-plan.ts openerFirst). The script then goes on from `stage` at `start(stage)`.
     readonly opener?: QuestOpener;
@@ -954,6 +954,17 @@ export function upassFrom(stage: number): number | undefined {
 }
 
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
+    waterfall: {
+        key: 'waterfall', title: /Waterfall Quest/i, complete: 10,
+        stage: body => {
+            const text = journalText(body);
+            if (/QUEST COMPLETE!/i.test(text)) return 10;
+            if (/I have managed to enter the tomb of Glarial/i.test(text)) return undefined;
+            return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
+        },
+        from: stage => stage === 3 ? 3 : undefined,
+        start: (_stage, _held, here) => here,
+    },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
     squire: {

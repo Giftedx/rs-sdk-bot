@@ -2,10 +2,24 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
+import { resolveQuestScript } from '../src/quest/modes';
 import { arenaFrom, arenaJournalStage, ballJournalStage, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
+
+test('Waterfall resumes at the player after reading the book and rejects later struck journal lines', () => {
+    const r = QUEST_RESUME.waterfall!;
+    const book = "From what I understand @dre@Glarial's pebble@dbl@ was hidden in a cave under the @dre@Tree Gnome Village@dbl@ by Golrie's ancestors.";
+    expect(r.stage(book)).toBe(3);
+    expect(r.stage('I found Hudon a short raft ride down the river.')).toBeUndefined();
+    expect(r.stage(book + '|I have managed to enter the tomb of Glarial.')).toBeUndefined();
+    expect(r.stage(book + '|QUEST COMPLETE!')).toBe(10);
+    const at = { x: 2520, z: 3179, level: 0 };
+    expect(r.start!(3, () => 0, at)).toEqual(at);
+    expect(resumeStart(r, 'Waterfall Quest', 3)).toMatchObject({ kind: 'resume', from: 3 });
+    expect(resumeStart(r, 'Waterfall Quest', 4).kind).toBe('refuse');
+});
 
 // The `^name = value` constants of the given .constant files.
 function constants(...files: string[]): Record<string, number> {
@@ -158,7 +172,7 @@ describe('quest sweep entry', () => {
         for (const slug of [...SELF_RESUME, ...Object.keys(QUEST_RESUME)]) {
             expect(QUEST_NAMES[slug]).toBeString();
             expect(questResumable(slug)).toBe(true);
-            expect(readFileSync(join(REPO_ROOT, 'scripts/generated', `quest-${slug}.ts`), 'utf8').length).toBeGreaterThan(0);
+            expect(readFileSync(join(REPO_ROOT, resolveQuestScript(slug)), 'utf8').length).toBeGreaterThan(0);
         }
         expect(questResumable('imp')).toBe(false);
     });

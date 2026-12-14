@@ -619,41 +619,7 @@ try {
             const missing = waterfallPreRaftMissing(inv());
             if (missing.length > 0) await fail(`Waterfall pre-raft missing required items: ${missing.join(', ')}`);
         }
-        // 1. Almera: "How can I help?" sets %waterfall_quest = 1 (almera.rs2:14).
-        if (needsAlmeraTravel(pos(), !!s.sdk.findNearbyNpc(/^almera$/i))) {
-            const there = await goTo(s, await getWorld(), { x: 2522, z: 3494, level: 0 }, accountOf(s));
-            if (!there.ok) await fail(`walk Ardougne to Almera: ${there.detail}`);
-        }
-        const talk = await s.bot.talkTo(/^almera$/i);
-        if (!talk.success) await fail(`talk Almera: ${talk.message}`);
-        const almera = await waterfallDialogue(s, { proof: /you are kind|small raft out back|you can't be too careful these days|tourist centre south/i,
-            choices: [/how can i help/i], maxTicks: 60, stop: () => died || T() > CAP });
-        console.log(`WATERFALL_DIALOG Almera ${JSON.stringify(almera)}`);
-        if (!almera.ok) await fail('no Waterfall progress: mandatory Almera dialogue');
-        milestone(1);
-
-        // 2. The raft lands on Hudon's island (2512,3481); Hudon's forced dialogue sets 2 (quest_waterfall.rs2:178).
         const onIsland = () => inBox(2510, 3476, 2514, 3481);
-        await walk('raft', [[2511, 3494, 1]]);
-        await step('raft 1', () => opLoc(LOC.raft), onIsland, 20);
-        milestone(1);
-        const hudonProof = /fine alone|so you're still here|find that treasure soon/i;
-        let hudon = await waterfallDialogue(s, { proof: hudonProof, maxTicks: 36, stop: () => died || T() > CAP });
-        console.log(`WATERFALL_DIALOG Hudon-forced ${JSON.stringify(hudon)}`);
-        // No forced dialogue (Hudon wandered more than 5 tiles off): talk to him from the island (hudon.rs2:22).
-        for (let i = 0; i < 2 && !hudon.ok && !dialogOpen(); i++) {
-            await guard('talk Hudon');
-            // hudon.rs2 accepts speech only in x2510..2514,z3476..3481.
-            if (!await walkPt(2512, 3481, 0) || !onIsland()) await fail('Hudon acoustic island position');
-            const h = s.sdk.findNearbyNpc(/^hudon$/i);
-            if (h) await s.direct({ type: 'interactNpc', npcIndex: h.index, optionIndex: h.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            await waitUntil(s, () => dialogOpen() || died, { timeoutTicks: 8 });
-            hudon = await waterfallDialogue(s, { proof: hudonProof, maxTicks: 36, stop: () => died || T() > CAP });
-            console.log(`WATERFALL_DIALOG Hudon-manual-${i + 1} ${JSON.stringify(hudon)}`);
-        }
-        if (!hudon.ok) await fail('no Waterfall progress: mandatory Hudon dialogue');
-        milestone(2);
-
         // Off the island: rope on the rock, rope on the dead tree to the ledge, then the barrel washes the bot to 2527,3413.
         const onTreeIsland = () => inBox(2512, 3465, 2513, 3475);
         const onLedge = () => inBox(2510, 3462, 2513, 3464);
@@ -669,28 +635,66 @@ try {
             if (!onTreeIsland()) await fail(`${label} not on the tree island after the rope`);
             await step(`${label} rope tree`, () => useOnLoc(ITEM.rope, LOC.tree), onLedge, 15, 4);
         };
-        await ropeAcross('trip 1');
-        const washed = () => near(2527, 3413, 4);
-        await step('barrel', () => opLoc(LOC.barrel), washed, 12, 3);
+        const fromBook = (s as { questFrom?: number }).questFrom === 3;
+        if (!fromBook) {
+            // 1. Almera: "How can I help?" sets %waterfall_quest = 1 (almera.rs2:14).
+            if (needsAlmeraTravel(pos(), !!s.sdk.findNearbyNpc(/^almera$/i))) {
+                const there = await goTo(s, await getWorld(), { x: 2522, z: 3494, level: 0 }, accountOf(s));
+                if (!there.ok) await fail(`walk Ardougne to Almera: ${there.detail}`);
+            }
+            const talk = await s.bot.talkTo(/^almera$/i);
+            if (!talk.success) await fail(`talk Almera: ${talk.message}`);
+            const almera = await waterfallDialogue(s, { proof: /you are kind|small raft out back|you can't be too careful these days|tourist centre south/i,
+                choices: [/how can i help/i], maxTicks: 60, stop: () => died || T() > CAP });
+            console.log(`WATERFALL_DIALOG Almera ${JSON.stringify(almera)}`);
+            if (!almera.ok) await fail('no Waterfall progress: mandatory Almera dialogue');
+            milestone(1);
 
-        // 3. The south-east bookcase upstairs in Hadley's house; reading the book sets 3 (baxtorian_book.rs2:7).
-        await walk('Hadley', [[2517, 3427, 2]]);
-        await climb('Hadley up', 2517, 3428, /climb-up/i, () => pos()?.level === 1);
-        await step('bookcase', () => opLoc(LOC.bookcase), () => has(ITEM.book), 15, 3);
-        milestone(2);
-        const BOOK_MSG = /book is old/i;
-        const read0 = msgCount(BOOK_MSG);
-        // A missed message is not fatal here: the Golrie crate only gives its key at 3 or more, which proves it later.
-        for (let i = 0; i < 2 && msgCount(BOOK_MSG) <= read0; i++) {
-            await guard('read book');
-            const b = inv().find(x => x.id === ITEM.book);
-            if (b) await s.direct({ type: 'useInventoryItem', slot: b.slot, optionIndex: b.optionsWithIndex?.find((o: any) => /read/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
-            await waitUntil(s, () => msgCount(BOOK_MSG) > read0 || died, { timeoutTicks: 5 });
+            // 2. The raft lands on Hudon's island (2512,3481); Hudon's forced dialogue sets 2 (quest_waterfall.rs2:178).
+            await walk('raft', [[2511, 3494, 1]]);
+            await step('raft 1', () => opLoc(LOC.raft), onIsland, 20);
+            milestone(1);
+            const hudonProof = /fine alone|so you're still here|find that treasure soon/i;
+            let hudon = await waterfallDialogue(s, { proof: hudonProof, maxTicks: 36, stop: () => died || T() > CAP });
+            console.log(`WATERFALL_DIALOG Hudon-forced ${JSON.stringify(hudon)}`);
+            // No forced dialogue (Hudon wandered more than 5 tiles off): talk to him from the island (hudon.rs2:22).
+            for (let i = 0; i < 2 && !hudon.ok && !dialogOpen(); i++) {
+                await guard('talk Hudon');
+                // hudon.rs2 accepts speech only in x2510..2514,z3476..3481.
+                if (!await walkPt(2512, 3481, 0) || !onIsland()) await fail('Hudon acoustic island position');
+                const h = s.sdk.findNearbyNpc(/^hudon$/i);
+                if (h) await s.direct({ type: 'interactNpc', npcIndex: h.index, optionIndex: h.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+                await waitUntil(s, () => dialogOpen() || died, { timeoutTicks: 8 });
+                hudon = await waterfallDialogue(s, { proof: hudonProof, maxTicks: 36, stop: () => died || T() > CAP });
+                console.log(`WATERFALL_DIALOG Hudon-manual-${i + 1} ${JSON.stringify(hudon)}`);
+            }
+            if (!hudon.ok) await fail('no Waterfall progress: mandatory Hudon dialogue');
+            milestone(2);
+            await ropeAcross('trip 1');
+            const washed = () => near(2527, 3413, 4);
+            await step('barrel', () => opLoc(LOC.barrel), washed, 12, 3);
+
+            // 3. The south-east bookcase upstairs in Hadley's house; reading the book sets 3 (baxtorian_book.rs2:7).
+            await walk('Hadley', [[2517, 3427, 2]]);
+            await climb('Hadley up', 2517, 3428, /climb-up/i, () => pos()?.level === 1);
+            await step('bookcase', () => opLoc(LOC.bookcase), () => has(ITEM.book), 15, 3);
+            milestone(2);
+            const BOOK_MSG = /book is old/i;
+            const read0 = msgCount(BOOK_MSG);
+            // A missed message is not fatal here: the Golrie crate only gives its key at 3 or more, which proves it later.
+            for (let i = 0; i < 2 && msgCount(BOOK_MSG) <= read0; i++) {
+                await guard('read book');
+                const b = inv().find(x => x.id === ITEM.book);
+                if (b) await s.direct({ type: 'useInventoryItem', slot: b.slot, optionIndex: b.optionsWithIndex?.find((o: any) => /read/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });
+                await waitUntil(s, () => msgCount(BOOK_MSG) > read0 || died, { timeoutTicks: 5 });
+            }
+            if (msgCount(BOOK_MSG) > read0) milestone(3);
+            else console.log(`WARN book message not seen at ${T()}`);
+            await s.direct({ type: 'closeModal', reason: 'SDK' });
+            await climb('Hadley down', 2518, 3429, /climb-down/i, () => pos()?.level === 0);
+        } else {
+            milestone(3);
         }
-        if (msgCount(BOOK_MSG) > read0) milestone(3);
-        else console.log(`WARN book message not seen at ${T()}`);
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
-        await climb('Hadley down', 2518, 3429, /climb-down/i, () => pos()?.level === 0);
 
         // Golrie under the Tree Gnome Village: key from the east crate (needs 3), key on the gate, pebble from Golrie.
         const walkNoHunters = async (label: string, pts: [number, number, number][]) => {
@@ -731,7 +735,9 @@ try {
         };
 
         const useLooseRailing = opts.looseRailing ?? (!!opts.protectMelee && (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) > 0);
-        if (useLooseRailing) {
+        if (fromBook && inBox(2499, 3140, 2555, 3191) && pos()?.level === 0) {
+            await walkMazeLeg('maze resume', 2533, 3156, 2);
+        } else if (useLooseRailing) {
             await walkKhazardDirect('maze in direct', [{ x: 2561, z: 3242, tol: 4 }, { x: 2533, z: 3156, tol: 2 }]);
         } else {
             await walk('maze in entry', [[2502, 3191, 1]]);
