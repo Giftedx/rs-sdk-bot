@@ -88,7 +88,7 @@ function edgeKey(ax: number, az: number, bx: number, bz: number): string {
     return ax < bx || (ax === bx && az < bz) ? `${ax},${az}-${bx},${bz}` : `${bx},${bz}-${ax},${az}`;
 }
 
-function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
+export function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked?: ReadonlySet<string>): { nx: number; nz: number } | undefined {
     if (sx === tx && sz === tz) return undefined;
     const dist = new Map<string, number>([[`${sx},${sz}`, 0]]);
     const prev = new Map<string, string>();
@@ -110,7 +110,10 @@ function bfsNextPlatform(sx: number, sz: number, tx: number, tz: number, blocked
             const ek = edgeKey(cx, cz, nx, nz);
             if (BLOCKED_EDGES.has(ek)) continue;
             const trapCost = TRAP_EDGE_COST[ek];
-            const w = (TIMED_BLADE_EDGES.has(ek) ? 1.0 : HANDHOLDS_EDGES.has(ek) ? 2.5 : trapCost !== undefined ? trapCost : 1.1) + (blocked?.has(ek) ? 18.0 : 0);
+            // A spike or pressure pad knocks the player back one tile. Prefer a cheap bypass
+            // but do not turn a failed roll into a circuit of the arena.
+            const penalty = trapCost !== undefined && trapCost <= 2.2 ? 1.5 : 18;
+            const w = (TIMED_BLADE_EDGES.has(ek) ? 1.0 : HANDHOLDS_EDGES.has(ek) ? 2.5 : trapCost !== undefined ? trapCost : 1.1) + (blocked?.has(ek) ? penalty : 0);
             const nk = `${nx},${nz}`;
             const nd = bestD + w;
             if (nd < (dist.get(nk) ?? Infinity)) {
@@ -393,20 +396,22 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
                 await s.direct({ type: 'walkTo', x: walkTargetX, z: walkTargetZ, running: true, reason: 'SDK' });
                 const tTrap0 = s.tick();
                 let trapMovedTick = tTrap0;
+                let lastX = pTrap0.worldX, lastZ = pTrap0.worldZ;
                 let trapRetried = false;
                 let crossed = false;
                 const trapWaitEnd = tTrap0 + 16;
                 while (s.tick() < trapWaitEnd) {
                     const hit = await waitUntil(s, () => {
                         const p = s.sdk.getState()!.player!;
-                        if (p.worldX !== pTrap0.worldX || p.worldZ !== pTrap0.worldZ || p.animId !== -1) trapMovedTick = s.tick();
+                        if (p.worldX !== lastX || p.worldZ !== lastZ || p.animId !== -1) trapMovedTick = s.tick();
+                        lastX = p.worldX; lastZ = p.worldZ;
                         if (reachedDest(p, nx, nz, dx, dz)) { crossed = true; return true; }
                         if (p.level < 3) return true;
-                        return !trapRetried && s.tick() - trapMovedTick >= 2 && p.worldX === pTrap0.worldX && p.worldZ === pTrap0.worldZ && p.animId === -1;
+                        return !trapRetried && s.tick() - trapMovedTick >= 2 && p.animId === -1;
                     }, { timeoutTicks: Math.max(1, trapWaitEnd - s.tick()) });
                     const p = s.sdk.getState()!.player!;
                     if (crossed || p.level < 3) break;
-                    if (!trapRetried && s.tick() - trapMovedTick >= 2 && p.worldX === pTrap0.worldX && p.worldZ === pTrap0.worldZ && p.animId === -1) {
+                    if (!trapRetried && s.tick() - trapMovedTick >= 2 && p.animId === -1) {
                         trapRetried = true;
                         await s.direct({ type: 'walkTo', x: walkTargetX, z: walkTargetZ, running: true, reason: 'SDK' });
                         continue;

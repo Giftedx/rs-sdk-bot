@@ -21,6 +21,8 @@
 // (the napkin again from Galahad, brother_galahad.rs2:69-76); without Excalibur before the realm, from the Lady of the
 // Lake for 500 coins (lady_of_the_lake.rs2:4-35).
 import { openQuest } from './quest-lib';
+import { clientReach } from '../../packages/core/src/reach';
+import { grailBellTile } from '../../packages/workers/src/quest/helpers';
 
 const ARTHUR = { x: 2764, z: 3515 };
 const MERLIN_DOOR = { x: 2764, z: 3503 };                 // level 1, merlinworkshop 24 (maps/m43_54.jm2 1 12 47)
@@ -266,12 +268,21 @@ try {
         await q.walk('to bell', [{ x: BELL.x, z: BELL.z, tol: 1 }]);
         await pickUp('take bell', ITEM.bell);
         // The bell works only with a grail maiden (she wanders inside the wall) within 4 tiles (opheld1 grail_bell).
-        const maidenNear = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /grail maiden/i.test(n.name) && q.near(n.x, n.z, 3));
-        const inside = () => q.near(2761, 4692, 1);
+        const here = () => ({ x: q.pos()!.worldX, z: q.pos()!.worldZ, level: 0 });
+        const reach = clientReach((q.s as any).client, here);
+        const inside = () => q.near(2761, 4692, 0);
         for (let t = 0; t < 80 && !inside(); t++) {
             await q.guard('ring bell');
             if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-            else if (maidenNear() || t % 10 === 9) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bell)!, optionIndex: 1, reason: 'SDK' });
+            else {
+                const maidens = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /grail maiden/i.test(n.name));
+                const tile = grailBellTile(here(), maidens, p => reach?.(p, { maxSteps: 8 }) ?? null);
+                if (tile && !q.near(tile.x, tile.z, 0)) {
+                    await q.s.direct({ type: 'walkTo', x: tile.x, z: tile.z, running: true, reason: 'SDK' });
+                } else if (tile || t % 10 === 9) {
+                    await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bell)!, optionIndex: 1, reason: 'SDK' });
+                }
+            }
             await q.waitTicks(1);
         }
         if (!inside()) await q.fail(`ring bell: maidens ${(q.st()?.nearbyNpcs ?? []).filter((n: any) => /maiden/i.test(n.name)).map((n: any) => `${n.x},${n.z}`).join(' ')}`);
