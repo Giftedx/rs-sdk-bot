@@ -481,10 +481,9 @@ async function practiceSession(account: string, start: string, end: string): Pro
     if (process.env.SIM_LOCKSTEP !== '1' || process.env.IRONMAN_SESSION_CHAIN !== '1' || !process.env.BENCH_START_SAVE ||
         !/^aiob[a-z0-9_]+$/.test(account) || statusFileFor(account) !== resolve(simStatusDir(), account + '.json') ||
         !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Session rehearsal requires a local lockstep bench account');
-    const { sessionGroups } = await import('./session-plan');
+    const { sessionGroups, installLiveStepArgvGetter } = await import('./session-plan');
     const { planRowInfo } = await import('./plan-stages');
     const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
-    const { installLiveStepArgvGetter } = await import('./live-runner');
     const { installSafeProcessHooks } = await import('./session-safety');
     const group = sessionGroups(planStages()).find(g => g[0]?.args?.[1] === start && g.at(-1)?.args?.[1] === end);
     if (!group || group.some(s => s.needsAlt)) throw Error('Invalid session boundaries');

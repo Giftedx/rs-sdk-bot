@@ -1,5 +1,27 @@
+// Chooses Ironman session handoffs and scopes the current worker arguments in live and practice.
 import { PLAN_ROW_SCRIPT, planRowInfo } from './plan-stages';
 import type { StageDef } from './stage-receipt';
+
+let rawLiveArgv = process.argv;
+
+/** Scopes process.argv to the active plan-row-live step host so unrewritten helpers see the step argv. */
+export function installLiveStepArgvGetter(): void {
+    const sym = Symbol.for('rsbot.liveStepArgvGetter');
+    if ((globalThis as Record<symbol, unknown>)[sym]) return;
+    (globalThis as Record<symbol, unknown>)[sym] = true;
+    rawLiveArgv = process.argv;
+    Object.defineProperty(process, 'argv', {
+        get() {
+            const cur = (globalThis as { __rsBotHostCurrent?: () => { argv?: string[] } | undefined }).__rsBotHostCurrent?.();
+            return cur?.argv && cur.argv.length > 0 ? cur.argv : rawLiveArgv;
+        },
+        set(v: string[]) {
+            rawLiveArgv = v;
+        },
+        configurable: true,
+        enumerable: true,
+    });
+}
 
 export function stageUsesQuest(stage: StageDef): boolean {
     if (stage.script !== PLAN_ROW_SCRIPT) return false;

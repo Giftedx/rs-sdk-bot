@@ -8,7 +8,7 @@ import {advanceWhileOffline, handleSaveRequest, type SaveWorld} from '../src/sav
 import {addEntry, endpointBase, entryBytes, findEntry, loadSnapshot, readLibrary, replaceCheckpoint, summarize} from '../src/save-library';
 
 test('only the idle lockstep world can advance a logged-out respawn', () => {
-    const world: SaveWorld = { currentTick: 71, cycle() { this.currentTick++; } };
+    const world: SaveWorld = { currentTick: 71, cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
     expect(advanceWhileOffline(world, 102, false).ok).toBe(false);
     expect(advanceWhileOffline(world, 3001, true).ok).toBe(false);
     world.players = [{}];

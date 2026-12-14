@@ -17,8 +17,8 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
-import { canShareLiveSession, stageUsesQuest } from './session-plan';
-export { canShareLiveSession } from './session-plan';
+import { canShareLiveSession, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { runStageModule } from './run-module';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -469,27 +469,6 @@ function startAnomalyWatch(
             // Ignore transient JSON write race
         }
     }, 20_000);
-}
-
-let rawLiveArgv = process.argv;
-
-/** Scopes process.argv to the active plan-row-live step host so unrewritten helpers see the step argv. */
-export function installLiveStepArgvGetter(): void {
-    const sym = Symbol.for('rsbot.liveStepArgvGetter');
-    if ((globalThis as Record<symbol, unknown>)[sym]) return;
-    (globalThis as Record<symbol, unknown>)[sym] = true;
-    rawLiveArgv = process.argv;
-    Object.defineProperty(process, 'argv', {
-        get() {
-            const cur = (globalThis as { __rsBotHostCurrent?: () => { argv?: string[] } | undefined }).__rsBotHostCurrent?.();
-            return cur?.argv && cur.argv.length > 0 ? cur.argv : rawLiveArgv;
-        },
-        set(v: string[]) {
-            rawLiveArgv = v;
-        },
-        configurable: true,
-        enumerable: true,
-    });
 }
 
 /** Restores stage env overrides; keeps WORKER_RELEASE/WORKER_ENTRY intact while a carried session stays open. */

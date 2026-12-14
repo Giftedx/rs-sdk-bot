@@ -1,6 +1,25 @@
 import { expect, test } from 'bun:test';
 import { openBankOrChest, type ChestBankSession } from '../src/bank-trip';
 
+test('a prayer or movement interruption on approach retries the booth within three ticks', async () => {
+  const f = fakeSession({ chest: false });
+  try {
+    const st = f.s.sdk.getState();
+    st.player = { worldX: 3093, worldZ: 3246, level: 0 };
+    st.nearbyLocs = [{ id: 2213, name: 'Bank booth', x: 3092, z: 3244, level: 0, distance: 2,
+      optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] }];
+    const clicks: number[] = [];
+    f.s.sdk.sendInteractLoc = async () => {
+      clicks.push(f.s.tick());
+      if (clicks.length === 2) st.bank.isOpen = true;
+      return { success: true };
+    };
+    expect((await openBankOrChest(f.s)).success).toBe(true);
+    expect(clicks).toEqual([0, 3]);
+    expect(f.sent).toEqual([]);
+  } finally { f.stop(); }
+});
+
 // A fake session: each sent op runs on the next tick, as the server does.
 function fakeSession(opts: { sdkOpens?: boolean; chest?: boolean; mesbox?: boolean }) {
   let tick = 0;
