@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import {
+    dungeonStops,
+    sigilEntryHp,
     auntGardenExitTicks,
     auntTicksToGarden,
     bridgeStagingWaypoints,
@@ -20,6 +24,40 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('sigil entry leaves room for a full hit while retaining the higher-level reserve', () => {
+        expect(sigilEntryHp(37, true)).toBe(33);
+        expect(sigilEntryHp(37, false)).toBe(29);
+        expect(sigilEntryHp(99, true)).toBe(91);
+    });
+
+    test('both dungeon paths avoid all timed floor, spring and wall triggers while running', () => {
+        const traps = new Set<string>();
+        for (const region of [42, 43]) {
+            const map = readFileSync(new URL(`../../../vendor/rs-sdk/server/content/maps/m${region}_142.jm2`, import.meta.url), 'utf8');
+            for (const [, x, z] of map.matchAll(/^0 (\d+) (\d+): (?:4882|4883|4886) /gm)) {
+                traps.add(`${region * 64 + Number(x)},${142 * 64 + Number(z)}`);
+            }
+        }
+        expect(traps.size).toBe(74);
+        for (const direction of ['inward', 'outward'] as const) {
+            let x = direction === 'inward' ? 2764 : 2804;
+            let z = direction === 'inward' ? 9103 : 9145;
+            for (const stop of dungeonStops(direction)) {
+                expect(stop.tol).toBe(0);
+                let steps = 0;
+                for (const turn of findLongPath(0, x, z, stop.x, stop.z)) {
+                    while (x !== turn.x || z !== turn.z) {
+                        x += Math.sign(turn.x - x);
+                        z += Math.sign(turn.z - z);
+                        if (++steps % 2 === 0) expect(traps.has(`${x},${z}`)).toBe(false);
+                    }
+                }
+                expect([x, z]).toEqual([stop.x, stop.z]);
+                expect(traps.has(`${x},${z}`)).toBe(false);
+            }
+            expect([x, z]).toEqual(direction === 'inward' ? [2803, 9145] : [2763, 9104]);
+        }
+    });
     test('a blocked minder approach leaves the west fence and never loops at the gate', () => {
         expect(minderRetryTile(2600, 3276)).toEqual({ x: 2601, z: 3276, tol: 0 });
         expect(minderRetryTile(2601, 3276)).toBeUndefined();
