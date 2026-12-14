@@ -2360,8 +2360,16 @@ export function createYanilleTravel() {
                 await waitTicks(s, 1);
                 continue;
             }
-            await s.bot.interactLoc(loc, op);
-            await waitUntil(s, () => stop() || through(), { timeoutTicks: 4 });
+            // Already at the door. A failed roll sends only a message, so waiting for
+            // a generic location change would burn the whole interaction timeout.
+            const option = loc.optionsWithIndex?.find(o => op.test(o.text));
+            if (!option) return false;
+            const failureTick = () => (s.sdk.getState()?.gameMessages ?? []).reduce(
+                (last, m) => m.text === 'You fail to pick the lock.' ? Math.max(last, m.tick) : last, -1,
+            );
+            const before = failureTick();
+            await s.direct({ type: 'interactLoc', x: DOOR.x, z: DOOR.z, locId: DOOR.id, optionIndex: option.opIndex, reason: 'Yanille druid door' });
+            await waitUntil(s, () => stop() || through() || failureTick() > before, { timeoutTicks: 4 });
         }
         return through();
     };
