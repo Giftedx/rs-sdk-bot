@@ -742,6 +742,15 @@ import { sessionWalker } from '../src/walk';
 // The bench account of extra:walk-draynor-alkharid: combat 3, 10 Hitpoints, Defence 1, no food.
 const benchAccount = (hp: number) => ({ combat: 3, hp, maxHp: 10, defence: 1, foodHeal: 0, runTiles: 0 });
 
+test('multi-combat throwers only lose the dodge square under active missile protection', () => {
+    for (const [id, x, z] of [[1101, 2854, 3600], [1130, 2902, 3696]] as const) {
+        expect(harmlessHunter(benchAccount(10), id, 0, x, z)).toBe(false);
+        expect(harmlessHunter({ ...benchAccount(10), protectedMelee: true }, id, 0, x, z)).toBe(false);
+        expect(harmlessHunter({ ...benchAccount(10), protectedRanged: true }, id, 0, x, z)).toBe(true);
+        expect(harmlessHunter({ ...benchAccount(10), protectedRanged: true }, 999_999, 0, x, z)).toBe(false);
+    }
+});
+
 test('a live hunter that cannot hurt the account gets no square; a dark wizard and a hurt account keep it', async () => {
     expect(harmlessHunter(benchAccount(10), 59, 0, 3249, 3227)).toBe(true);    // Giant spider, max hit 1
     expect(harmlessHunter(benchAccount(10), 174, 0, 3087, 3238)).toBe(false);  // Dark wizard, max hit 4
