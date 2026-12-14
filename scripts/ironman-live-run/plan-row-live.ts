@@ -19,7 +19,7 @@ import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
-    setRelogHook, settle, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions } from '../../packages/core/src/host';
@@ -33,7 +33,6 @@ import { isLocalServer } from '../../packages/core/src/localserver';
 import { componentId } from '../../packages/core/src/logout';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { unwrapGuarded } from '../../packages/core/src/worker-execution';
-import { BORROWED_FROM, borrowedFrom, settleTargets } from '../../packages/core/src/bot/relog';
 
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';

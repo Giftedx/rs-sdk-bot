@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -279,6 +279,15 @@ test('offline respawn waits require a successful logout', async () => {
     await expect(settleForOfflineWait({ settle: async () => false }, session, 'spawn')).rejects.toThrow('LOGOUT_UNCONFIRMED');
     await expect(settleForOfflineWait({ settle: async () => { throw Error('logout error'); } }, session, 'spawn')).rejects.toThrow('logout error');
     await settleForOfflineWait({ settle: async sessions => sessions?.[0] === session }, session, 'spawn');
+});
+
+// An empty step host still switches unrelated local sessions to asynchronous status writes.
+const globals = globalThis as { __rsBotHost?: Map<string, unknown>; __rsBotHostCurrent?: () => unknown };
+const priorHost = globals.__rsBotHost;
+const priorCurrent = globals.__rsBotHostCurrent;
+afterAll(() => {
+    if (!priorHost && globals.__rsBotHost?.size === 0) delete globals.__rsBotHost;
+    if (!priorCurrent && !globals.__rsBotHost) delete globals.__rsBotHostCurrent;
 });
 
 describe('Track 2B: runStepInProcess', () => {

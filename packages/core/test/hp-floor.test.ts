@@ -8,7 +8,7 @@ import { classify as classifyHost, keptHostLine, superviseHost } from '../../pra
 import { isHpFloorLine, isHpFloorStop, supervise } from '../../practice/src/supervise';
 import { startEatGuard } from '../src/eat-guard';
 import { CALM_TICKS, ESCAPE_BUDGET, anyPlannedLowHp, floorLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
-import { registerSessionPrayer, unregisterSessionPrayer } from '../src/prayer-guard/hold';
+import { startPrayerGuard } from '../src/prayer-guard';
 import { startInProcessSession } from '../src/inprocess';
 import { questFoodDefinitions } from '../src/sustain';
 
@@ -83,15 +83,12 @@ const start = (s: any, cfg: HpFloorConfig = {}) => {
 test('a protected scorpion pursuing an escape still blocks logout and cannot strip melee cover', () => {
     const { w, s, advance, hit, attacker } = world({ hp: 10, max: 10, at: { x: 2603, z: 3155 } });
     const state = s.sdk.getState;
-    let engaged = true, covered = false, releases = 0;
-    const requests: number[] = [];
+    let engaged = true, covered = false;
+    const requests = () => w.sent.filter(a => a.type === 'togglePrayer').map(a => a.prayerIndex);
     s.sdk.getState = () => ({ ...state(), player: { ...state().player, combat: { inCombat: engaged, lastDamageTick: 2 } },
-        prayers: { prayerLevel: 47, prayerPoints: 45, activePrayers: { 14: covered } } });
-    registerSessionPrayer(s.sdk, () => ({ release() {} }), i => {
-        requests.push(i);
-        return { release() { releases++; } };
-    });
+        prayers: { prayerLevel: 47, prayerPoints: 45, activePrayers: [...Array(14).fill(false), covered] } });
     const { floor, stops } = start(s);
+    const guard = startPrayerGuard(s, { protect: false });
     try {
         advance(1);
         w.npcs = [attacker({ id: 271, name: 'Khazard Scorpion', combatLevel: 44 })];
@@ -101,8 +98,7 @@ test('a protected scorpion pursuing an escape still blocks logout and cannot str
         covered = true;
         advance(18);
         expect(stops).toHaveLength(0);
-        expect(requests).toEqual([14]);
-        expect(releases).toBe(0);
+        expect(requests()).toEqual([14]);
         expect(floor.stats().walks).toBeGreaterThan(1);
         w.npcs = [];
         advance(1);
@@ -110,12 +106,18 @@ test('a protected scorpion pursuing an escape still blocks logout and cannot str
         engaged = false;
         advance(1);
         expect(stops).toHaveLength(1);
-        expect(releases).toBe(0);
-    } finally {
+        covered = false;
+        advance(1);
+        expect(requests()).toEqual([14, 14]);
+        expect(guard.stats().flicks).toBe(0);
+        covered = true;
         floor.stop();
-        unregisterSessionPrayer(s.sdk);
+        advance(10);
+        expect(guard.stats().flicks).toBeGreaterThan(0);
+    } finally {
+        guard.stop();
+        floor.stop();
     }
-    expect(releases).toBe(1);
 });
 
 test('the floor line is two hits of the largest hit in reach, never a fixed number', () => {
