@@ -110,6 +110,14 @@ export function preparedLeg(from: Tile, to: Tile, acct: Account, stock: BankStoc
 // Record only a required trip that actually failed. Optional comparisons and successful surface walks
 // must not cause a logout. The caller owns settlement and may prepare this exact query only offline.
 export const coldTripScope = new AsyncLocalStorage<{ trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean }>();
+// Only after settlement. Bank comparisons can exhaust the search without
+// returning a leg. Give a carried-only itinerary its own bounded search.
+export async function prepareOfflineLeg(stock: BankStock | undefined, search: (stock?: BankStock) => Promise<PlanTripOutcome>) {
+    const first = await search(stock);
+    if (!stock || first.status !== 'budget') return first;
+    return search(undefined);
+}
+
 export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: BankStock): void {
     const scope = coldTripScope.getStore();
     if (!scope || !serviceWanted()) return;
@@ -119,8 +127,9 @@ export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: Ba
         // A background request can queue behind foreground work. Allow queue time only
         // after settlement, keeping the search budget and the online deadline unchanged.
         prepare: async () => {
-            const result = await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0,
-                { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS });
+            const result = await prepareOfflineLeg(args.stock, inventory => planTripOffThreadOutcome(
+                args.from, args.to, args.acct, inventory, DEFAULT_PLAN_BUDGET_MS, 0,
+                { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS }));
             if (result.status === 'ok') trip.take = preparedLeg(args.from, args.to, args.acct, args.stock, result.plan);
             return result.status;
         },

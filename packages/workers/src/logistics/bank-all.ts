@@ -4,6 +4,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { depositPack } from '../../../core/src/deposit';
 import { carriedItemId } from '../../../core/src/inventory-count';
 import { waitUntil } from '../../../core/src/ticks';
+import { coldTripScope } from '../../../core/src/route-plan';
 import type { Tile } from '../../../core/src/world';
 import { inspectFleetState } from './inspect';
 import { walkTarget } from './walk';
@@ -98,6 +99,9 @@ export async function runBankAll(
         // walked once a run; with no new hub the search runs again in place (each try fills the shared leg store).
         const visited = new Set<string>();
         for (let leg = 1; !walk.ok && searchTimedOut(walk) && leg <= BANK_ALL_LEGS; leg++) {
+            // The Ironman runner can settle and prepare this trip offline.
+            // Do not pay for repeated probes or replace the recorded destination with a hub.
+            if (coldTripScope.getStore()?.trip && walk.detail?.startsWith('route-service timeout')) break;
             if (options.stop?.()) return fail('stop requested');
             const here = tile(), next = here ? nextHub(here, target) : null;
             const hub = next && !visited.has(`${next.x},${next.z}`) ? next : null;

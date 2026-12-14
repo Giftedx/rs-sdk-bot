@@ -27,6 +27,19 @@ function spawnSession(reply: { success: boolean; reason?: string; message?: stri
     return { session, walk, counts: () => ({ pickups, walks }) };
 }
 
+test('a mined-out coal pocket requests a settled wait only after confirmed ore', async () => {
+    const {session, walk} = spawnSession({success:true});
+    const state = session.sdk.getState.bind(session.sdk);
+    const inv = [{id:1265,slot:0,count:1}];
+    session.sdk.getSkill = (() => ({level:70})) as any;
+    session.sdk.getState = (() => ({...state(), inventory:inv, nearbyLocs: inv.length === 1 ?
+        [{id:2096,x:2910,z:3366,distance:1,optionsWithIndex:[{text:'Mine',opIndex:1}]}] : []})) as any;
+    session.bot.interactLoc = (async () => {inv.push({id:453,slot:1,count:1});return {success:true};}) as any;
+    const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{id:453,count:2,how:'mine'}], walk, {offlineRespawn:true});
+    expect(why).toMatch(/coal depleted held=1 wait_offline=\d+/);
+    expect(session.tick()).toBeLessThan(5);
+});
+
 test('a depleted repeat spawn requests an offline wait only after a confirmed pickup', async () => {
     for (const stocked of [false, true]) {
         const { session, walk } = spawnSession({ success: true });

@@ -4,6 +4,13 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Elena approach preserves a guild timeout for offline preparation', async () => {
+    const { enterElenaHouse } = await import('../src/quest/sweep-travel');
+    const s = {sdk:{getState:()=>({player:{worldX:2595,worldZ:3088,level:1}})}} as unknown as Parameters<typeof enterElenaHouse>[0];
+    const r = await enterElenaHouse(s, {approach:async()=>({ok:false,detail:'route-service timeout (2000 ms)'})});
+    expect(r.detail).toContain('route-service timeout');
+});
+
 test('a cold Grand Tree approach checks both gate landings before the final walk', async () => {
     const { enterStronghold } = await import('../src/quest/sweep-travel');
     let p = { x:2655, z:3283, level:0 };

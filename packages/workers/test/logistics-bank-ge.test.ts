@@ -5,6 +5,7 @@ import type { Session } from '../../core/src/inprocess';
 import * as coreWalk from '../../core/src/walk';
 import type { Account } from '../../core/src/world';
 import { runBankAll, type BankAllResult, type BankAllWalk } from '../src/logistics/bank-all';
+import { coldTripScope, prepareOfflineLeg } from '../../core/src/route-plan';
 import { runGeClear, type GeOfferView } from '../src/logistics/ge-clear';
 import { ferryWalk } from '../src/logistics/walk';
 
@@ -25,6 +26,26 @@ function bankAllSession(): Session {
 function recordingWalk(calls: { to: unknown; stop?: () => boolean }[]): BankAllWalk {
     return async (to, stop) => { calls.push({ to, stop }); return { ok: false, reason: 'aborted', detail: 'stop requested' }; };
 }
+
+test('a cold bank trip gets one online attempt and a carried-only plan after offline budget exhaustion', async () => {
+    let walks = 0;
+    const trip = { key:'bank', prepare:async () => 'ok' as const };
+    const r = await coldTripScope.run({trip}, () => runBankAll(bankAllSession(), undefined, {log:quiet, walk:async () => {
+        walks++;
+        return {ok:false, reason:'timeout', detail:'route-service timeout (2000 ms)'};
+    }}));
+    expect(walks).toBe(1);
+    expect(r.detail).toContain('route-service timeout');
+    const seen: boolean[] = [];
+    const direct = await prepareOfflineLeg({coins:200,items:{}}, async stock => {
+        seen.push(!!stock);
+        return stock ? {status:'budget',plan:null} : {status:'ok',plan:{legs:[],cost:1}};
+    });
+    expect(direct.status).toBe('ok');
+    expect(seen).toEqual([true,false]);
+    await prepareOfflineLeg({coins:200,items:{}}, async stock => { seen.push(!!stock); return {status:'no_route',plan:null}; });
+    expect(seen).toEqual([true,false,true]);
+});
 
 test('bank-all does not leave for the bank when a stop is already requested', async () => {
     const walks: { to: unknown; stop?: () => boolean }[] = [];

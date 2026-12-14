@@ -6,7 +6,7 @@ import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { TINDERBOX } from '../../../core/src/gather';
+import { climbDownToGround, TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
@@ -917,7 +917,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     return { ok: true };
 }
 
-export type ElenaDoorDeps = { approach: (to: Tile) => Promise<{ ok: boolean }> };
+export type ElenaDoorDeps = { approach: (to: Tile) => Promise<Walked> };
 export async function enterElenaHouse(s: Session, deps: Partial<ElenaDoorDeps> = {}): Promise<{ ok: boolean; detail?: string }> {
     const E = ELENA_HOUSE;
     const pos = () => s.sdk.getState()?.player;
@@ -943,9 +943,10 @@ export async function enterElenaHouse(s: Session, deps: Partial<ElenaDoorDeps> =
         const t = tile();
         return !!t && t.level === 0 && t.z >= E.outside.z && Math.max(Math.abs(t.x - E.outside.x), Math.abs(t.z - E.outside.z)) <= 1;
     };
-    await approach(E.outside);
+    const arrival = await approach(E.outside);
     if (!door()) {
         report();
+        if (!arrival.ok && arrival.detail) return { ok: false, detail: `elena approach failed: ${arrival.detail}` };
         return { ok: false, detail: `elena door tile ${E.outside.x},${E.outside.z},0 unobserved at ${where()}` };
     }
     const through = () => {
@@ -1439,6 +1440,12 @@ async function walkFarLegs(
     if (!exit.ok) return exit;
     const tree = await exitTreeFor(s, world, to, reserve);
     if (!tree.ok) return tree;
+    // After buying runes upstairs the only exit to the street is the local staircase.
+    if (to.level === 0 && atTile(s).level === 1 && inMagicGuild(atTile(s)) &&
+        s.sdk.getState()?.nearbyLocs?.some(l => l.id === 1723 && l.x === 2590 && l.z === 3090)) {
+        await climbDownToGround(s, () => s.sdk.getState(), () => atTile(s));
+        if (stopped()) return STOPPED;
+    }
     const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
         goToReserved(s, world, t, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) }, reserve);

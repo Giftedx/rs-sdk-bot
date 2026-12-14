@@ -184,7 +184,7 @@ async function stepChop(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     return held(g.id) > before ? 'wait' : 'continue';
 }
 
-async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Promise<StepOutcome> {
+async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, depletedHere: boolean): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = MINE_SOURCES[g.id]!, inv = st()?.inventory ?? [];
     if (!PICKAXES.some(id => inv.some((i: any) => i.id === id) || s.sdk.getEquipment().some((i: any) => i.id === id))) {
@@ -208,6 +208,12 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     }
     // A mined rock stands bare a while; the mine has several.
     if (!rock) {
+        // coal_rock_table has a base respawn of 100 ticks. Only settle a
+        // productive stop after every visible alternative has been exhausted.
+        if (depletedHere && g.id === 453) {
+            const ask = offlineRespawnAsk({ waitTicks: 100 + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
+            if (ask) return { error: `coal depleted held=${before} ${ask}` };
+        }
         if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => src.locs.includes(l.id)), { timeoutTicks: 60 })) return 'break';
         return 'continue';
     }
@@ -462,7 +468,7 @@ async function stepIdentify(ctx: GatherCtx, g: Gather, before: number): Promise<
     return held(g.id) > before ? 'wait' : 'continue';
 }
 
-async function climbDownToGround(s: Session, st: () => any, here: () => Tile): Promise<void> {
+export async function climbDownToGround(s: Session, st: () => any, here: () => Tile): Promise<void> {
     for (let i = 0; i < 3 && here().level > 0; i++) {
         const lvl = here().level;
         const down = (st()?.nearbyLocs ?? [])
@@ -804,7 +810,7 @@ export async function gatherItems(
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
                 const outcome: StepOutcome =
-                    g.how === 'mine' ? await stepMine(ctx, g, at, before)
+                    g.how === 'mine' ? await stepMine(ctx, g, at, before, !!opts.offlineRespawn && before > onArrival)
                         : g.how === 'chop' ? await stepChop(ctx, g, at, before)
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
