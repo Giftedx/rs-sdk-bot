@@ -24,7 +24,7 @@ function linkedPage(hash:string,options:{restored?:boolean,state?:string}={}){
   line(shell,'  const focusLive='),line(shell,'  const focusTarget='),
   section(shell,'  const focusFree=','  // The viewer loads these places'),
   line(shell,'  function focusChoose('),
-  line(shell,'  const wallIsName='),line(shell,'  const wallSame='),
+  line(shell,'  const wallDisplay='),line(shell,'  const wallIsName='),line(shell,'  const wallSame='),
   section(shell,'  function wallNames(){','  // The names of `names`'),
   section(shell,'  function wallOrdered(','  // The layout, the main view'),
   section(shell,'  function wallLinkRead(','  // After each choice:'),

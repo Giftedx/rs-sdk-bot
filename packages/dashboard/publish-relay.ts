@@ -2,6 +2,7 @@
 // (server.ts /api/state) and its operator metadata (/api/control). control.json is for the signed-in owner;
 // public.json is a whitelist of the same data (see publicView).
 import { createHash } from 'node:crypto';
+import { playerKey } from './player-name';
 import {priceName,projectItemPrices,type ItemPrice,type ItemPrices,type PriceIdentity} from './item-prices';
 import {examineName,projectItemExamine,type ExamineTables} from './item-examine';
 
@@ -322,9 +323,9 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
  // board rows, the claimed spots and the lookups also place them. Fleet names: every bot row of the state (practice
  // and empty rows too) and every account of the other sides.
  const fleetNames=new Set<string>();
- for(const b of s.bots??[])if(typeof b?.name==='string')fleetNames.add(b.name.toLowerCase());
- if(Array.isArray(s.fleetSides?.sides))for(const side of s.fleetSides.sides)for(const a of side?.accounts??[])if(typeof a?.name==='string')fleetNames.add(a.name.toLowerCase());
- const isFleet=(n:any)=>typeof n==='string'&&fleetNames.has(n.toLowerCase());
+ for(const b of s.bots??[])if(typeof b?.name==='string')fleetNames.add(playerKey(b.name));
+ if(Array.isArray(s.fleetSides?.sides))for(const side of s.fleetSides.sides)for(const a of side?.accounts??[])if(typeof a?.name==='string')fleetNames.add(playerKey(a.name));
+ const isFleet=(n:any)=>typeof n==='string'&&fleetNames.has(playerKey(n));
  if(Array.isArray(out.roster))out.roster=out.roster.filter((r:any)=>!isFleet(r?.[0]));
  if(Array.isArray(out.rivals))out.rivals=out.rivals.map((b:any)=>({...b,ours:b?.ours??null,
   rows:(b.rows??[]).map((r:any)=>r?.fleet||isFleet(r?.name)?{...r,x:null,z:null}:r)}));

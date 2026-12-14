@@ -2,12 +2,15 @@ import {expect,test} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {RosterFeed} from '../core/src/roster-feed';
 import {gameDialAddress} from '../core/src/websocket-proxy';
+import {fleetDisplayNames,playerKey,nameplateNames} from './player-name';
 const server=readFileSync(new URL('./server/world.ts',import.meta.url),'utf8');
 
 test('a full world roster removes departed players without waiting for the stale-data timeout',()=>{
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(server.slice(server.indexOf('const roster ='),server.indexOf('const serverTick =')));
  let socket:any;class Socket{onmessage:any;constructor(readonly url:string){socket=this;}send(){}close(){}}
- const state=new Function('WebSocket','setTimeout','RosterFeed','gameDialAddress',`${code};connectFeed();return {roster,firstSeen,world};`)(Socket,()=>{},RosterFeed,gameDialAddress);
+ const env={WebSocket:Socket,setTimeout:()=>{},RosterFeed,gameDialAddress,fleetDisplayNames,playerKey,
+  liveAccounts:()=>['Test_Owner','TestOwner'],remoteNames:()=>['Test_Remote']};
+ const state=new Function(...Object.keys(env),`${code};connectFeed();return {roster,firstSeen,world};`)(...Object.values(env));
  expect(socket.url).toBe('wss://rs-sdk.maxbittker.com/worldfeed');
  const send=(p:any)=>socket.onmessage({data:JSON.stringify({t:'roster',k:10,p})});
  send([[1,'Worker',3200,3200,0,10],[2,'Other',3201,3200,0,10]]);
@@ -22,4 +25,11 @@ test('a full world roster removes departed players without waiting for the stale
  expect(state.world.players).toBe(1);
  send([null]);expect(state.roster.has('other')).toBe(true);expect(state.world.players).toBe(1);
  send([]);expect(state.roster.size).toBe(0);expect(state.world.players).toBe(0);
+ send([[1,'Test Owner',1,2,0,3],[2,'TestOwner',4,5,1,10],[3,'Test Remote',6,7,0,5],[4,'Someone Else',8,9,0,5]]);
+ expect(state.roster.get('test_owner')).toMatchObject({name:'Test_Owner',x:1});
+ expect(state.roster.get('testowner')).toMatchObject({name:'TestOwner',x:4});
+ expect(state.roster.get('test_remote').name).toBe('Test_Remote');
+ expect(state.roster.get('someone_else').name).toBe('Someone Else');
+ expect(state.firstSeen.has('test_owner')).toBe(true);
+ expect(nameplateNames(env.liveAccounts())).toEqual(['Test_Owner','TestOwner','Test Owner']);
 });

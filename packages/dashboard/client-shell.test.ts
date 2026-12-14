@@ -606,6 +606,14 @@ test('the gap of the Main and stack layout sizes the main view between 50 and 80
 });
 const w0=fleetWall([inWorld('Ann')]);
 
+test('wall follows the display name but selects the original account on a viewer click',()=>{
+ const w=fleetWall([inWorld('Alpha_Test',{fresh:true}),inWorld('Beta')]);w.start();
+ expect(w.log).toEqual(opening(['Alpha Test','Beta']));
+ w.laid(w.grid(['Alpha Test','Beta']));
+ w.message({viewerMultiPick:'Alpha Test',index:0});w.message({viewerMultiPick:'Alpha Test',index:0});
+ expect(w.log.at(-1)).toEqual({pick:'Alpha_Test'});
+});
+
 test('the main account and IronHaggis go to the viewer and come back by name',()=>{
  const store=fakeStore(),w=fleetWall([inWorld('Haggis',{fresh:true}),inWorld('IronHaggis'),inWorld('Ann')],{store});w.start();
  expect(w.log).toEqual(opening(['Haggis','Ann','IronHaggis']));

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { playerKey } from './player-name';
 import { readFileSync } from 'node:fs';
 import { botPathOverlays, CLAIM_MAX_MS, contentionView, farmsView, hiscoreRows, lookupView, overtakeView, resolveBotDestination, rivalsView, rosterView, valueBoardRows, wildernessBandFor, wildernessInfo, wildernessOverlayData, wildernessView, WILDERNESS_BANDS, WILDERNESS_HOTSPOTS } from './world-view';
 
@@ -124,7 +125,7 @@ async function nativeLookup(world:any,seen:any,name='ProbeFriend'){
  const hit={name:'ProbeFriend',rows:lookupRows,at:7,worn:lookupWorn,wornAt:8};
  const url=new URL('http://dashboard.test/api/player?name='+encodeURIComponent(name));
  const env={url,req:new Request(url,{headers:{'sec-fetch-site':'same-origin'}}),world,roster:new Map(seen?[['probefriend',seen]]:[]),lookupView,Date:{now:()=>now},Response,
-  lookupPlayer:async()=>{calls++;return hit;}};
+  playerKey,lookupPlayer:async()=>{calls++;return hit;}};
  const response=await new Function(...Object.keys(env),playerRoute)(...Object.values(env)) as Response;
  return {status:response.status,body:await response.json(),calls};
 }
