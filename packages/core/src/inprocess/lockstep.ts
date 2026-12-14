@@ -79,6 +79,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     let actionPending = false;
     // SIM_ACK_FILE only: the SDK calls in flight, named on each held tick, to find a wait that the ack does not see.
     const inFlight = new Map<string, number>();
+    let restoreTrace: (() => void) | undefined;
     // SDK waits in progress (waitForObservation and the waits that subscribe by themselves). The listener count above
     // its lowest value missed them: when a script's first wait was open at the first check, the lowest value was that
     // wait, and each later single wait held its tick to SIM_BUSY_MS. Bench --profile, extra:firemaking-stock-low: 18
@@ -197,11 +198,15 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             }
             if (lockstep && ackFile) {
                 const sdk = s as unknown as Record<string, unknown>;
-                for (let proto = Object.getPrototypeOf(sdk); proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+                // Workers distinguish custom action overrides from inherited SDK methods. Preserve that
+                // distinction while tracing promises, without changing the prototype of other clients.
+                const base = Object.getPrototypeOf(sdk);
+                const trace = Object.create(base);
+                for (let proto = base; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
                     for (const name of Object.getOwnPropertyNames(proto)) {
-                        const fn = proto[name];
-                        if (name === 'constructor' || typeof fn !== 'function' || Object.prototype.hasOwnProperty.call(sdk, name)) continue;
-                        sdk[name] = function (this: unknown, ...args: unknown[]) {
+                        const fn = Object.getOwnPropertyDescriptor(proto, name)?.value;
+                        if (name === 'constructor' || typeof fn !== 'function' || Object.hasOwn(sdk, name) || Object.hasOwn(trace, name)) continue;
+                        trace[name] = function (this: unknown, ...args: unknown[]) {
                             const out = (fn as (...a: unknown[]) => unknown).apply(this, args);
                             if (!out || typeof (out as { then?: unknown }).then !== 'function') return out;
                             inFlight.set(name, (inFlight.get(name) ?? 0) + 1);
@@ -209,6 +214,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
                         };
                     }
                 }
+                Object.setPrototypeOf(sdk, trace);
+                restoreTrace = () => { if (Object.getPrototypeOf(sdk) === trace) Object.setPrototypeOf(sdk, base); };
             }
             if (lockstep && typeof s.onStateUpdate === 'function') {
                 const subscribe = s.onStateUpdate.bind(s);
@@ -239,6 +246,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             eagerSocket?.removeEventListener?.('message', eagerRead);
         },
         restoreTickClock() {
+            restoreTrace?.();
+            restoreTrace = undefined;
             if (animTick && liteCycle) { delete (client as { tickCycle?: unknown }).tickCycle; Object.defineProperty(client, 'tickSpeedMultiplier', { configurable: true, writable: true, value: wallSpeed ?? 1 }); }
         },
         beforePacketPump() {

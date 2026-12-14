@@ -567,11 +567,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 63: 6, 101: 1, 281: 1000 },
         skills: { Runecraft: 1, Magic: 66, Mining: 41, Attack: 40, Hitpoints: 60, Defence: 40, Agility: 50 },
         bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1442, count: 1 }, { id: 995, count: 100 }],
+        // The strict route reaches Yanille wearing quest gear. The pickaxe joins this kit after mining.
+        equipment: [
+          { id: 1153, count: 1, slot: 0 }, { id: 1478, count: 1, slot: 2 }, { id: 1115, count: 1, slot: 4 },
+          { id: 1191, count: 1, slot: 5 }, { id: 1067, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 },
+        ],
       },
       pass: s => {
         const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
         if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
         const r = JSON.parse(receipt);
+        const deposits = [...s.matchAll(/^DEPOSIT_RECEIPT (.+)$/gm)].map(m => JSON.parse(m[1]!));
+        if (![1153, 1478, 1275, 1115, 1191, 1067, 3105].every(id => deposits.some(d =>
+          d.itemId === id && d.packAfter === 0 && d.bankAfter === d.bankBefore + 1 && d.generationAfter > d.generationBefore))) return false;
         return r.ok === true && r.level >= 35 && r.mined >= 40 && r.consumed >= 40 && r.crafted >= 40 && !/dueling-tele/.test(s);
       },
     }),
