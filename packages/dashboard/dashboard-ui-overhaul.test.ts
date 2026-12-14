@@ -758,6 +758,31 @@ test('2. Welcome modal centers inside a backdrop with Escape, backdrop dismiss, 
     expect(dash3.win.atlasClient.selectedPlugin()).toBe('boards');
 });
 
+test('Fleet opens with the list first and keeps operator tools inside the live panel', () => {
+    for (const owner of [true, false]) {
+        const dash = mountDashboard({ withOperations: true, owner });
+        expect(dash.win.atlasClient.selectedPlugin()).toBe('fleet');
+        dash.setState({
+            now: 2000,
+            bots: [{ name: 'Alice', operation: 'offline' }],
+            fleetSides: { sides: [{ side: 'local', at: 1000 }] },
+            coordination: { tasks: [] },
+            world: { players: 25 },
+        });
+        expect(dash.body.querySelector('#op-fleet-search')).not.toBeNull();
+        expect(dash.body.querySelector('.fl-main[data-value="Alice"]')).not.toBeNull();
+        const details = dash.body.querySelector('details[data-detail-key="fleet-summary"]');
+        expect(!!details).toBe(owner);
+        if (owner) {
+            expect(details!.querySelector('#op-fleet-deck')).not.toBeNull();
+            expect(details!.querySelector('#op-fleet-sides')).not.toBeNull();
+            expect(dash.body.querySelector('[data-op="bank-account"]')).not.toBeNull();
+            dash.win.atlasClient.openPlugin('operations');
+            expect(dash.win.atlasClient.selectedPlugin()).toBe('operations');
+        }
+    }
+});
+
 test('3. Fleet sidebar preserves account button DOM nodes across live ticks in both operations.js and index.html', () => {
     const dash = mountDashboard({ withOperations: true });
     dash.win.atlasClient.openPlugin('fleet');
@@ -864,7 +889,7 @@ test('4. Fleet filter status counts strictly partition All in owner and public v
         dash.setState({ now: 2000, bots: mixedBots, world: { players: 12 }, results: [] });
 
         const chipCounts: Record<string, number> = Object.fromEntries(
-            dash.body.querySelectorAll('[data-fleet-filter-bar] button[data-op="fleet-filter"]').map(btn => [
+            dash.body.querySelector('[data-fleet-filter-bar]')!.querySelectorAll('button[data-op="fleet-filter"]').map(btn => [
                 String(btn.getAttribute('data-value') || ''),
                 Number(btn.querySelector('.op-count')?.textContent ?? '-1'),
             ]),
@@ -882,7 +907,7 @@ test('4. Fleet filter status counts strictly partition All in owner and public v
 
         // Clicking each filter chip renders exact count of rows
         for (const [fk, expected] of Object.entries(chipCounts)) {
-            const btn = dash.body.querySelector(`[data-fleet-filter-bar] button[data-op="fleet-filter"][data-value="${fk}"]`)!;
+            const btn = dash.body.querySelector('[data-fleet-filter-bar]')!.querySelector(`button[data-op="fleet-filter"][data-value="${fk}"]`)!;
             dash.app.dispatchEvent('click', { target: btn });
             const rows = dash.body.querySelectorAll('#op-fleet-list .fl-row[data-account-row]').length;
             expect(rows).toBe(expected);

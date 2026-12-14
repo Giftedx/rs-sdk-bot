@@ -13,6 +13,7 @@ import { buildMapBytesFromCollision, readCachedMapBytes, writeMapCacheFile } fro
 
 // DASH_ROOT lets a server in a worktree read the data of another checkout.
 export const dashboardDir = resolve(import.meta.dir, '..');
+export const shellFiles = ['map-shell.css', 'map-shell.js', 'client-shell.css', 'client-shell.js', 'client-viewer.css', 'operations.css', 'operations.js', 'xp-tracker.js', 'runelite-chrome.css'];
 export const sourceRoot = resolve(import.meta.dir, '..', '..', '..'), startedAt = Date.now();
 export const root = resolve(process.env.DASH_ROOT ?? sourceRoot);
 export const practice = join(root, '.practice');

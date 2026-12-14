@@ -125,6 +125,9 @@ button.op-kpi:hover{filter:brightness(1.15)}
 .fl-deck,.hs-summary{gap:8px}.fl-tile{position:relative;overflow:hidden}.op-kpi b i{font-style:normal;font-size:13px;font-weight:500;color:var(--fin-tx-3)}.fl-tile small,.hs-summary small{margin:0 0 4px;font-size:10.5px;letter-spacing:.3px}.fl-tile span,.hs-summary span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fl-spark{position:absolute;right:8px;top:10px;width:64px;height:18px;fill:none;stroke:var(--fin-gold);stroke-width:1.5;stroke-linejoin:round;opacity:.9}
 #op-fleet-list{display:grid;gap:6px}
+.fl-tools>summary{cursor:pointer;color:var(--fin-tx-2);font-size:12px;padding-block:5px}
+.fl-tools>summary:hover,.fl-tools>summary:focus-visible{color:var(--fin-gold)}
+.fl-tools[open]>*+*{margin-top:8px}
 .fl-row{display:flex;align-items:stretch;min-width:0;background:linear-gradient(#ffffff08,#ffffff03),var(--fin-2);border:1px solid var(--fin-line);border-radius:var(--fin-r);transition:border-color var(--mo-1),background var(--mo-1)}
 .fl-row:hover{border-color:var(--fin-line-2);background:linear-gradient(#ffffff0d,#ffffff05),var(--fin-3)}
 .fl-row.on{box-shadow:inset 2px 0 0 var(--fin-good)}.fl-row.bad{box-shadow:inset 2px 0 0 var(--fin-bad)}
