@@ -1358,6 +1358,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'logistics:walk-to', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3092', '3243', '0'], pass: ok },
     // Essence teleporter legs: each bank to its wizard and back (Aubury at Varrock, Distentor in the Yanille Wizards' Guild).
     ...([
+      ['walk-manor-to-varrock-east', { x: 3123, z: 3361 }, { x: 3253, z: 3420 }],
       ['walk-varrock-bank-to-aubury', { x: 3254, z: 3420 }, { x: 3253, z: 3401 }],
       ['walk-aubury-to-varrock-bank', { x: 3253, z: 3401 }, { x: 3254, z: 3420 }],
       ['walk-yanille-bank-to-distentor', { x: 2613, z: 3092 }, { x: 2594, z: 3089 }],
