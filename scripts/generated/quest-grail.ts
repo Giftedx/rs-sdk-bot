@@ -22,7 +22,9 @@
 // Lake for 500 coins (lady_of_the_lake.rs2:4-35).
 import { openQuest } from './quest-lib';
 import { clientReach } from '../../packages/core/src/reach';
+import { componentId } from '../../packages/core/src/logout';
 import { grailBellTile } from '../../packages/workers/src/quest/helpers';
+import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
 const MERLIN_DOOR = { x: 2764, z: 3503 };                 // level 1, merlinworkshop 24 (maps/m43_54.jm2 1 12 47)
@@ -93,7 +95,11 @@ try {
     const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
     // A ship NPC: the dialog, the journey interface, then the deck (level 1) at `deck`; the gangplank down.
     const sail = async (label: string, re: RegExp, pats: RegExp[], at: { x: number; z: number }, deck: { x: number; z: number }): Promise<void> => {
-        await q.talk(label, re, pats, () => q.near(deck.x, deck.z, 6), at, 60);
+        const journey = componentId('ship_journey');
+        const arrived = () => q.lvl() === 1 && q.near(deck.x, deck.z, 6);
+        const sailing = () => q.st()?.modalInterface === journey || q.st()?.interface?.interfaceId === journey;
+        await q.talk(label, re, pats, () => sailing() || arrived(), at, 60);
+        if (!await q.waitUntil(arrived, 20)) await q.fail(`${label} missed the ship deck`);
         await q.converse([], () => !q.dialogOpen(), 6);
         if (q.lvl() === 1) await q.climb(`${label} disembark`, gangplank, /cross|walk|disembark/i, levelIs(0), 4);
     };
@@ -102,6 +108,10 @@ try {
         await q.step(label, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.whistle)!, optionIndex: 1, reason: 'SDK' }), arrived, 6, 3);
     };
     const inRealm = () => (q.pos()?.worldZ ?? 0) > 4600;
+    const cross = async (label: string): Promise<void> => {
+        await q.walk(`${label} to crossing`, [{ x: CROSSING.x, z: CROSSING.z, tol: 0 }]);
+        await blow(`${label} whistle`, inRealm);
+    };
     const toRealm = async (label: string): Promise<void> => {
         if (q.canCast('magic:ardougne_teleport')) {
             await q.teleport(`${label} ardougne teleport`, 'magic:ardougne_teleport', 2661, 3300);
@@ -110,21 +120,26 @@ try {
             await q.teleport(`${label} camelot teleport`, 'magic:camelot_teleport', 2757, 3478);
             await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
         } else {
-            // East of White Wolf Mountain (Draynor Manor / Goblin Village): hop Varrock NE spirit tree -> Khazard -> Barnaby.
+            // Descend before choosing the mainland port. Port Sarim reaches the whistle without crossing the mountain.
             if (q.lvl() === 2 && q.near(WHISTLE_DOOR.x, WHISTLE_DOOR.z, 5)) {
                 await q.step('leave whistle room', () => q.opLoc(q.locAt(WHISTLE_DOOR.x, WHISTLE_DOOR.z) ?? { ...WHISTLE_DOOR, id: 22 }, 1),
                     () => (q.pos()?.worldZ ?? 0) > WHISTLE_DOOR.z, 8, 3);
                 await q.climb('spiral down', stairs(/climb-down/i, { x: 3104, z: 3362 }, 3), /climb-down/i, levelIs(1));
                 await q.dash('manor landing', 3108, 3366, 1);
-                await q.climb('manor stairs down', stairs(/climb-down/i, { x: 3108, z: 3364 }, 3), /climb-down/i, levelIs(0));
+                await q.climb('manor stairs down', stairs(STAIRS_DOWN, { x: 3108, z: 3364 }, 3), STAIRS_DOWN, levelIs(0));
                 await q.exitManor();
+            }
+            if ((q.pos()?.worldX ?? 0) >= 3000) {
+                await q.walk(`${label} to Port Sarim`, [{ x: 3029, z: 3220, tol: 2 }]);
+                await sail(`${label} to Musa Point`, /^(seaman (lorris|thresnor)|captain tobias)$/i, [/^yes please/i],
+                    { x: 3028, z: 3218 }, { x: 2956, z: 3143 });
+                return cross(label);
             }
             if ((q.pos()?.worldX ?? 0) >= 2900) await q.travel(`${label} varrock tree`, { x: 3179, z: 3507, tol: 4 });
             await q.travel(`${label} to barnaby`, { x: BARNABY.x, z: BARNABY.z + 1, tol: 2 });
         }
         await sail(`${label} barnaby`, /^captain barnaby$/i, [/^yes please/i], BARNABY, { x: 2775, z: 3234 });
-        await q.walk(`${label} to crossing`, [{ x: CROSSING.x, z: CROSSING.z, tol: 0 }]);
-        await blow(`${label} whistle`, inRealm);
+        await cross(label);
     };
     // Draynor Manor level 2: the whistle door spawns two whistles while the napkin is in the pack and it holds fewer
     // than two (quest_grail.rs2:30-35); the pick-ups stop at `want`.
@@ -138,14 +153,16 @@ try {
             } else {
                 await q.travel('to manor gate', { x: MANOR_DOOR.x, z: 3326, tol: 2 });
             }
-        } else {
+        } else if (!q.near(MANOR_DOOR.x, MANOR_DOOR.z - 1, 5)) {
             await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
         }
         await q.dash('to manor door', MANOR_DOOR.x, MANOR_DOOR.z - 1, 0, 35);
         const front = () => q.findLoc(l => l.id === 134 && l.x === MANOR_DOOR.x && l.z === MANOR_DOOR.z) ?? { id: 134, x: MANOR_DOOR.x, z: MANOR_DOOR.z };
         await q.step('manor door', () => q.opLoc(front(), 1), () => (q.pos()?.worldZ ?? 0) > MANOR_DOOR.z, 6, 4);
+        // The double door still holds movement on the first interior tile.
+        if (q.pos()?.worldZ === MANOR_DOOR.z + 1) await q.waitTicks(1);
         await q.walk('to manor stairs', [{ x: 3108, z: 3362, tol: 1 }]);
-        await q.climb('manor stairs', stairs(/walk-up|climb-up/i, { x: 3108, z: 3363 }, 3), /walk-up|climb-up/i, levelIs(1));
+        await q.climb('manor stairs', stairs(STAIRS_UP, { x: 3108, z: 3363 }, 3), STAIRS_UP, levelIs(1));
         await q.walk('to spiral stairs', [{ x: 3104, z: 3364, tol: 2 }]);
         await q.climb('spiral stairs', stairs(/climb-up/i, { x: 3104, z: 3362 }, 3), /climb-up/i, levelIs(2));
         await q.walk('to whistle door', [{ x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z + 1, tol: 0 }]);
@@ -251,7 +268,7 @@ try {
             for (let t = 0; t < 300 && !beaten(); t++) {
                 await q.guard('titan');
                 const n = titan();
-                if (n && typeof n.hp === 'number' && n.hp <= 20 && !worn(ITEM.excalibur)) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.excalibur)!, optionIndex: 2, reason: 'SDK' });
+                if (n && typeof n.hp === 'number' && n.hp <= 20 && !worn(ITEM.excalibur)) await wield(ITEM.excalibur);
                 if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
                 else if (n && t % 4 === 0 && q.pos()?.combat?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
                 if (process.env.HG_DEBUG && t % 5 === 0) console.log(`TITAN t=${t} hp=${n?.hp} d=${n?.distance} tgt=${q.pos()?.combat?.targetIndex} exc=${worn(ITEM.excalibur)} anim=${q.pos()?.animId ?? ''} me=${q.pos()?.worldX},${q.pos()?.worldZ} pray=${[PFM, 10, 11].map(prayOn).join('/')}`);
