@@ -15,7 +15,7 @@
 // I will help you." sets 1 (crest_dimintheis.rs2:20,29-31,58-59), so a restart at 0 repeats Dimintheis and Caleb.
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { findAttackerNpc } from '../../packages/core/src/prayer-guard/threats';
+import { findAttackerNpc } from '../../packages/core/src/prayer-guard';
 
 const DIMINTHEIS = { x: 3279, z: 3404 };
 const CALEB = { x: 2819, z: 3451 };

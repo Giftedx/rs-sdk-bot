@@ -808,6 +808,24 @@ test('mining under attack costs nothing: the guard flicks and sends the same cli
     expect(w.interaction).toBe(null);
 });
 
+test('temple repair survives a flick but never replays against a changed wall or another repair task', () => {
+    for (const id of [4068, 4079, 1530]) {
+        const { w, s, client, advance } = world();
+        const guard = startPrayerGuard(s);
+        w.npcs = [cow(32768 + 7)];
+        w.locs = [{ id, x: 3201, z: 3200, optionsWithIndex: [{ text: 'Repair', opIndex: 1 }] }];
+        advance(4);
+        w.anim = 832;
+        client.executeBotAction({ type: 'interactLoc', x: 3201, z: 3200, locId: id, optionIndex: 1 });
+        advance(12);
+        expect(guard.stats().resends > 0).toBe(id !== 1530);
+        w.locs[0].id++;
+        w.interaction = null;
+        advance(8);
+        expect(w.interaction).toBeNull();
+    }
+});
+
 test('a click on a door is never sent again', () => {
     const { w, s, client, advance } = world();
     const guard = startPrayerGuard(s);

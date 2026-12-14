@@ -8,7 +8,7 @@
 // mortton_shades.rs2, mortton_pyre.rs2; skill_herblore/scripts/herblore.rs2:16-17 (the serum stage).
 // The temple state is world-wide (flamtaer_temple.vars: %current_temple_build; the wall locs change for 9000 ticks,
 // flamtaer_temple.rs2:138-153), so the script logs the wall levels it finds at the temple (TEMPLE line).
-import { openQuest } from './quest-lib';
+import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { razmirePlanks } from '../../packages/workers/src/quest/sweep-plan';
@@ -351,7 +351,12 @@ try {
         }
         await q.opLoc(w, q.opIndex(w, /repair/i));
         ops++;
-        await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10) || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15) || (!hasSet() && resourcesP() < 1), l0 === 10 ? 6 : 60);
+        // Each repeat plays human_pickuptable, including a failed Crafting roll.
+        const interrupted = actionInterrupted(q.T(), 2);
+        await q.waitUntil(() => (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
+            || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
+            || (!hasSet() && resourcesP() < 1)
+            || interrupted(q.T(), !q.near(wx, wz, 1) || q.pos()?.animId === 832), l0 === 10 ? 6 : 60);
         if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
     }
     if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);

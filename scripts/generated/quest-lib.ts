@@ -71,6 +71,16 @@ export const questRetryLine = (kind: 'step' | 'talk' | 'walk', label: string, at
 
 export const BUTTON_OK = 1;
 export const BUTTON_CONTINUE = 6;
+
+// A repeated loc action can be cancelled by combat without changing the loc.
+// Only count quiet ticks at the work tile, never approach time or duplicate snapshots.
+export function actionInterrupted(start: number, grace: number) {
+    let last = start;
+    return (tick: number, workingOrWalking: boolean) => {
+        if (workingOrWalking) last = tick;
+        return tick - last >= grace;
+    };
+}
 export const BURST_SETTLE_TICKS = 4;
 export const BURST_GRACE_TICKS = 2;
 export const isContinueOnlyOptions = (options: readonly DialogueOption[], strictButtonType = false): boolean =>

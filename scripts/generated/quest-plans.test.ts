@@ -178,7 +178,7 @@ describe('talk-plans.json integrity', () => {
     });
 
     test('Crest ignores adjacent idle spiders and attackers of other players after the single combat lock', async () => {
-        const { findAttackerNpc } = await import('../../packages/core/src/prayer-guard/threats');
+        const { findAttackerNpc } = await import('../../packages/core/src/prayer-guard');
         const npc = { name: 'Poison spider', distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
         const nearbyNpcs = [
             { ...npc, index: 1, targetIndex: -1 },
@@ -190,6 +190,15 @@ describe('talk-plans.json integrity', () => {
         nearbyNpcs[3]!.targetIndex = -1;
         expect(findAttackerNpc({ nearbyNpcs }, 32769, 3)).toBeNull();
         expect(readFileSync(join(import.meta.dir, 'quest-crest.ts'), 'utf8')).toContain('findAttackerNpc(');
+    });
+
+    test('an interrupted temple repair wakes before the wall timeout without resetting a running repair', async () => {
+        const { actionInterrupted } = await import('./quest-lib');
+        const stopped = actionInterrupted(0, 2);
+        for (let tick = 1; tick < 14; tick++) expect(stopped(tick, true)).toBe(false);
+        expect(stopped(14, false)).toBe(false);
+        expect(stopped(14, false)).toBe(false);
+        expect(stopped(15, false)).toBe(true);
     });
 
     test('the goutweed click cannot cancel the walk from two tiles east', () => {
