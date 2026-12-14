@@ -416,7 +416,12 @@ export async function walkWithFerryFallback(
     // A direct search over its probe budget ("no route (search over N ms) to") takes the ferries as a search that
     // found no route does: the budget is short because the ferries are the known way (FERRY_PROBE_MS, ferryProbeMs).
     const direct = await walk(to, need && first?.from && second?.from ? probeMs : undefined);
-    if (!noRoute(direct) || !need || !first?.from || !second?.from) {
+    // A timed-out direct search has sent no movement. Use the funded crossings
+    // only while still at the probe origin. Never retry a failed walk this way.
+    const pos = here?.();
+    const coldSearch = !direct.ok && direct.reason === 'timeout' && /^route-service timeout/.test(direct.detail ?? '') &&
+        !!pos && pos.x === from.x && pos.z === from.z && pos.level === from.level && coins() >= need;
+    if ((!noRoute(direct) && !coldSearch) || !need || !first?.from || !second?.from) {
         return ticks ? { ...direct, ticks: ticks + direct.ticks } : direct;
     }
     ticks += direct.ticks;

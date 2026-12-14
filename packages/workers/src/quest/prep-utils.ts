@@ -218,15 +218,26 @@ export async function pickupGroundItem(
     q: QuestPrepHandle,
     label: string,
     itemId: number,
-    area: { x: number; z: number; tol?: number },
+    area: { x: number; z: number; tol?: number; door?: {x:number; z:number; id:number} },
     wantTotal: number,
     maxWaitTicks = 80,
 ): Promise<boolean> {
     if (q.cnt(itemId) >= wantTotal) return true;
-    await q.travel(label, { x: area.x, z: area.z, tol: area.tol ?? 2 });
-    // Long-distance travel accepts a four-tile radius, including through walls.
-    // A tile-specific pickup must finish the short walk through the door.
-    if (area.tol === 0 && !q.near(area.x, area.z, 0)) await q.walk(label, [area]);
+    const approach = area.door ?? area;
+    await q.travel(label, { x: approach.x, z: approach.z, tol: area.tol ?? 2 });
+    // Travel can end within four tiles on the wrong side of a wall. Open
+    // the observed door and confirm the client walk before sending a pickup.
+    if (area.tol === 0 && !q.near(area.x, area.z, 0)) {
+        const door = area.door;
+        const shut = () => door && q.findLoc(l => l.x === door.x && l.z === door.z && l.id === door.id);
+        const closed = shut();
+        if (closed) {
+            await q.opLoc(closed, q.opIndex(closed, /^open$/i));
+            if (!await q.waitUntil(() => !shut(), 8)) return false;
+        }
+        await q.s.direct({type:'walkTo', x:area.x, z:area.z, running:true, reason:'SDK'});
+        if (!await q.waitUntil(() => q.near(area.x, area.z, 0), 8)) return false;
+    }
     const deadline = q.s.tick() + maxWaitTicks;
     const failedLootUntil = new Map<string, number>();
     while (q.cnt(itemId) < wantTotal && q.s.tick() < deadline) {

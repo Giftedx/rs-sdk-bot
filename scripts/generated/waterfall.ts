@@ -9,6 +9,7 @@
 import type { Session } from '../../packages/core/src/inprocess';
 import { accountOf, countItems, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
+import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { applyKnownDoorBlocks, goTo, sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { withDoorPolicy } from '../../packages/core/src/door-policy';
@@ -260,6 +261,7 @@ if (RESUME_HUDON && !MIGHTY) throw new Error('WF_RESUME_HUDON requires WF_MIGHTY
 const CAP = opts.cap ?? 4000;
 const FOOD = opts.food ?? waterfallFood(process.env.WF_FOOD ?? 'lobster', process.env.WF_EAT_AT ? Number(process.env.WF_EAT_AT) : undefined, Number(process.env.WF_FOOD_COUNT ?? 16));
 let s: Session;
+let giantCover: { release(): void } | undefined;
 // quest-sweep stages the kit in its own login and offers that session (packages/workers/src/quest/sweep-travel.ts handOver).
 const handoff = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void };
 if (opts.session) {
@@ -896,7 +898,13 @@ try {
     const shieldHit = (): boolean => (st()?.combatEvents ?? []).some((e: any) => e.type === 'damage_taken' && e.sourceType === 'npc'
         && !giantIdx().has(e.sourceIndex) && e.tick >= s.tick() - 1);
     const usePfm = (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 8;
-    if (usePfm) await setPfm(true);
+    // A giant can still target the player through the puzzle door. Keep the
+    // guard focused on melee through both crossings until the falls exit.
+    if (usePfm) {
+        if (process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee);
+        else await setPfm(true);
+        if (!await waitUntil(s, pfmOn, { timeoutTicks: 4 })) await fail('unconfirmed melee protection before the giant room');
+    } else if (process.env.IRONMAN_LIVE_STAGE === '1') await fail('insufficient prayer before the giant room');
     let shieldWait = 0;
     if (!usePfm) {
         for (; shieldWait < 12 && !shieldHit() && !died; shieldWait++) { await guard('shield'); await waitTicks(s, 1); }
@@ -935,7 +943,7 @@ try {
     if (!pastGiantDoor()) await fail('step giant door');
     const inPuzzle = () => inBox(2561, 9902, 2570, 9917);
     await step('puzzle door', () => useOnLoc(ITEM.baxKey, LOC.puzzleDoor), inPuzzle, 15, 4);
-    if (usePfm) await setPfm(false);
+    if (usePfm && !giantCover) await setPfm(false);
     milestone(6);
 
     // 7. One rune of each type on each pillar; every use deletes one rune, a repeat only prints "You remember".
@@ -983,11 +991,14 @@ try {
         // quest_waterfall.rs2:392 returns the raised chamber to the original room;
         // door2000:287 exits to the ledge, barrel:291 washes safely to2527,3413.
         await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
+        if (giantCover && (!canPfm() || !await waitUntil(s, pfmOn, { timeoutTicks: 4 }))) await fail('unconfirmed melee protection before the return crossing');
         await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
         await dash('return through giant room', [[2568,9891],[2565,9883]]);
         await step('return double door', async () => { const d = findLoc(l => [1516,1519].includes(l.id) && l.z === 9881); if (d) await opLoc(d, opIndex(d,/^open$/i)); }, () => !doorShut(), 8, 4);
         await dash('return to ledge exit', [[2564,9880],[2584,9876],[2575,9863]]);
         await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
+        giantCover?.release();
+        giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
         if (MIGHTY) {
             await walk('Waterfall reward return to bank', [[WF_BANK.x,WF_BANK.z,2]]);
@@ -1013,6 +1024,7 @@ try {
     await finish([s], false, String(e));
     return { attackXp: 0, strengthXp: 0, ticks: 0 };
 } finally {
+    giantCover?.release();
     off?.();
 }
 

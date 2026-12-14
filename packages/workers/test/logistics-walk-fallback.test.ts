@@ -3,6 +3,25 @@ import type { Outcome } from '../../core/src/act';
 import { FERRY_PROBE_MS, fallbackTiles, ferryProbeMs, parseWalkOptions, walkFirstReachable, walkWithFerryFallback } from '../src/logistics/walk';
 import { walkWithFerryFallback as marketWalk } from '../src/market/walk';
 
+test('a cold Draynor to splash search can use funded ferries only at the probe origin', async () => {
+    const from = {x:3092,z:3242,level:0}, to = {x:2664,z:3339,level:0};
+    for (const [where, cash, detail, expected] of [
+        [from,60,'route-service timeout (2000 ms)',true],
+        [VARROCK,60,'route-service timeout (2000 ms)',false],
+        [from,0,'route-service timeout (2000 ms)',false],
+        [from,60,'walk timed out',false],
+    ] as const) {
+        let probe = true, boats = 0;
+        const result = await walkWithFerryFallback(from, to, async () => {
+            if (!probe) return { ok:true, ticks:1 };
+            probe = false;
+            return {ok:false, reason:'timeout', detail, ticks:0};
+        }, async () => { boats++; return {ok:true,ticks:1}; }, () => cash, undefined, undefined, () => where);
+        expect(result.ok).toBe(expected);
+        expect(boats).toBe(expected ? 2 : 0);
+    }
+});
+
 const ARDOUGNE = { x: 2619, z: 3332, level: 0 }, VARROCK = { x: 3185, z: 3436, level: 0 };
 const noRoute = (t: { x: number; z: number; level: number }) => ({ ok: false, reason: 'precondition', detail: `no route to ${t.x},${t.z},${t.level}` });
 

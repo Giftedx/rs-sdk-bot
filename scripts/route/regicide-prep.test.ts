@@ -4,15 +4,18 @@ import { buildRegicidePrepPlan, lundailLawTrip, regicideCoalApproach, REGICIDE_P
 
 test('an exact spawn pickup finishes inside the house when travel stops across the wall', async () => {
     const {pickupGroundItem} = await import('../../packages/workers/src/quest/prep-utils');
-    const area = {x:2981,z:3369,tol:0};
+    const area = {x:2981,z:3369,tol:0,door:{x:2982,z:3371,id:1530}};
     const walks: unknown[] = [];
+    let shut = true;
     const q = {
         cnt:()=>0, travel:async()=>{}, near:()=>false,
-        walk:async (_:string, pts:unknown[])=>{ walks.push(...pts); },
-        s:{tick:()=>0},
+        findLoc:()=>shut ? area.door : undefined, opIndex:()=>1,
+        opLoc:()=>{ shut=false; walks.push('open'); },
+        waitUntil:async (pred:()=>boolean)=>pred(),
+        s:{tick:()=>0,direct:({x,z}:{x:number;z:number})=>walks.push([x,z])},
     } as unknown as Parameters<typeof pickupGroundItem>[0];
     expect(await pickupGroundItem(q,'spade',952,area,1,0)).toBe(false);
-    expect(walks).toEqual([area]);
+    expect(walks).toEqual(['open',[2981,3369]]);
 });
 
 test('only a short coal top-up fits in the three-rock pocket', () => {
