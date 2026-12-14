@@ -1,6 +1,18 @@
 import { expect, test } from 'bun:test';
 import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing, tombBanned } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
+import { waterfallApproach } from './waterfall';
+
+test('a Waterfall interaction resolves its target on arrival, without waiting for an unsent action', async () => {
+    let walks = 0;
+    const walk = async () => { walks++; };
+    const find = () => walks ? 'ladder' : undefined;
+    expect(await waterfallApproach(find, walk)).toBe('ladder');
+    expect(await waterfallApproach(find, walk)).toBe('ladder');
+    expect(walks).toBe(1);
+    expect(await waterfallApproach(() => undefined, walk)).toBeUndefined();
+    expect(walks).toBe(2);
+});
 function runeDropFixture(mode: 'moving' | 'missing-credit' | 'occupied' | 'neighbour' | 'unstable' = 'moving') {
     let tick = 0;
     const listeners = new Set<() => void>(), actions: { tick: number; action: any; z: number }[] = [];

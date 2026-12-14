@@ -177,6 +177,15 @@ export function waterfallConserved(initial: ReadonlyMap<number, number>, final: 
     return [...initial].every(([id,n]) => (final.get(id) ?? 0) >= n - ([556,557,555].includes(id) ? 6 : id === foodId ? eaten : 0));
 }
 
+// Walking into view cannot open a chest or climb a ladder. Resolve it on arrival
+// so the interaction goes out before waiting for its effect.
+export async function waterfallApproach<T>(find: () => T | undefined, walk: () => Promise<unknown>): Promise<T | undefined> {
+    const visible = find();
+    if (visible) return visible;
+    await walk();
+    return find();
+}
+
 export function waterfallResumeAtBookcase(p: { worldX: number; worldZ: number; level: number } | undefined) {
     return !!p && p.level === 1 && Math.abs(p.worldX - 2519) <= 3 && Math.abs(p.worldZ - 3427) <= 3;
 }
@@ -447,6 +456,7 @@ try {
     // Sends, then waits up to `ticks` for `ok`; retries. An eat clears the pending interaction, so a landed eat
     // after the send ends the wait early and the send repeats without using a try (2 ticks later, after a re-check,
     // so an action that already ran is not sent twice). A stray dialog page is clicked through between tries.
+    const outOfView = Symbol('out of view');
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
         let resends = 0;
         for (let i = 0; i < tries; i++) {
@@ -455,8 +465,8 @@ try {
             await topUp(label);
             if (ok()) return;
             const sentAt = s.tick();
-            await send();
-            await waitUntil(s, () => ok() || died || lastEat > sentAt, { timeoutTicks: ticks });
+            const sent = await send();
+            await waitUntil(s, () => ok() || died || lastEat > sentAt, { timeoutTicks: sent === outOfView ? 1 : ticks });
             if (ok()) return;
             if (lastEat > sentAt && !died && resends < 15) {
                 resends++;
@@ -581,8 +591,10 @@ try {
     // Ladder or staircase with an option matching `re`, nearest to (x, z); waits for the plane or the z band to change.
     const climb = async (label: string, x: number, z: number, re: RegExp, arrived: () => boolean): Promise<void> => {
         await step(label, async () => {
-            const l = findLoc(k => /ladder|stair/i.test(k.name) && Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && k.optionsWithIndex?.some((o: any) => re.test(o.text)));
-            if (!l) { await fast([{ x, z, tol: 2 }]); return; }
+            const l = await waterfallApproach(
+                () => findLoc(k => /ladder|stair/i.test(k.name) && Math.max(Math.abs(k.x - x), Math.abs(k.z - z)) <= 3 && k.optionsWithIndex?.some((o: any) => re.test(o.text))),
+                () => fast([{ x, z, tol: 2 }]));
+            if (!l || arrived()) return outOfView;
             await opLoc(l, opIndex(l, re));
         }, arrived, 20, 4);
     };
@@ -809,7 +821,9 @@ try {
         // The chest can be open or shut (another player); open it if shut, then search the open one in the same try.
         const chestLoc = (id: number) => findLoc(l => l.id === id && l.x === LOC.chest.x && l.z === LOC.chest.z);
         await step('chest', async () => {
-            if (!chestLoc(LOC.chestOpen) && !chestLoc(LOC.chestClosed)) { await fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]); return; }
+            const visible = await waterfallApproach(() => chestLoc(LOC.chestOpen) ?? chestLoc(LOC.chestClosed),
+                () => fast([{ x: LOC.chest.x, z: LOC.chest.z + 1, tol: 1 }]));
+            if (!visible || has(ITEM.amulet)) return outOfView;
             const shut = chestLoc(LOC.chestClosed);
             if (shut) {
                 await opLoc({ id: shut.id, x: shut.x, z: shut.z }, opIndex(shut, /open/i));
