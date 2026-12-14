@@ -1528,6 +1528,7 @@ test('Scorpion Catcher stages a magic shortbow account\'s owned arrows for the J
 
 test("Pirate's Treasure needs no bananas from the sweep: the script picks them on Karamja, and the bank pass keeps their slots",async()=>{
  const {QUEST_PICKUPS,slotsFor}=await import('../src/quest/sweep');
+ expect(slotsFor(QUEST_PICKUPS.mortton!,[])).toBe(14);
  const hunt=needs(presetFor('hunt')),hazeel=needs(presetFor('hazeelcult'));
  expect(hunt.has(1963)).toBe(false);expect(hunt.get(1005)).toBe(1);expect(hunt.get(952)).toBe(1);
  // Ten bananas and the rum are held at once before the crate: eleven slots beyond the supplies, none for other quests.

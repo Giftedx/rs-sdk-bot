@@ -77,6 +77,13 @@ test('planMorytaniaPrep requests fallback sharks only when both decent meals and
     expect(planMorytaniaPrep(id => needFoodOnlyForTarromin.get(id) ?? 0, 63).needFallbackSharks).toBe(true);
 });
 
+test('a completed smithing kit leaves vial collection to the two spawns at the diary', () => {
+    const kit = new Map([[1539,30],[1339,1],[995,10000]]);
+    const plan = planMorytaniaPrep(id => kit.get(id) ?? 0, 99, 99, new Set(), true);
+    expect(plan.needVials).toBe(0);
+    expect(plan.needFallbackSharks).toBe(true);
+});
+
 test('selectFallbackMealMethod selects sharks, lobsters, tuna, or net shrimp by Fishing/Cooking levels and tools', () => {
     const empty = () => 0;
     expect(selectFallbackMealMethod(76, 80, empty)?.kind).toBe('shark');

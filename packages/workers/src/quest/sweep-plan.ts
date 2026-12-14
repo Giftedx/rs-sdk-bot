@@ -790,6 +790,14 @@ export const KEEP_FOOD = 8;
 export const QUEST_PICKUP_SLOTS = 8;
 export const MIN_PICKUP_SLOTS = 2;
 export const QUEST_PICKUPS: Record<string, Item[]> = {
+    // Reserve six repair sets, one paste stack and olive oil before staging Myreque.
+    // Single-set trips can outlast all six doses of serum before Ulsquire's final talk.
+    mortton: [
+        { id: 960, count: 6 },
+        { id: 3420, count: 6 },
+        { id: 1941, count: 1 },
+        { id: 3424, count: 1 },
+    ],
     hunt: [
         { id: 1963, count: 10 },
         { id: 431, count: 1 },
