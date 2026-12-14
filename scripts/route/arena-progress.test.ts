@@ -1,6 +1,17 @@
 import { expect, test } from 'bun:test';
-import { arenaContactTick, grailBellTile } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, arenaReleaseTicks, grailBellTile } from '../../packages/workers/src/quest/helpers';
 import { bfsNextPlatform } from './tbwt-agility-potion';
+
+test('arena release locks begin only at the observed cage exit, not on a resumed fight or stray target', () => {
+    const ogre = { tileX: 2605, tileZ: 3165, targetIndex: -1 };
+    expect(arenaReleaseTicks('ogre', ogre)).toBe(8);
+    expect(arenaReleaseTicks('ogre', { ...ogre, targetIndex: 32769 })).toBe(0);
+    expect(arenaReleaseTicks('ogre', { ...ogre, tileX: 2601 })).toBe(0);
+    expect(arenaReleaseTicks('scorpion', { tileX: 2605, tileZ: 3159 })).toBe(1);
+    expect(arenaReleaseTicks('bouncer', { tileX: 2605, tileZ: 3162 })).toBe(2);
+    expect(arenaReleaseTicks('bouncer', ogre)).toBe(0);
+    expect(arenaReleaseTicks('ogre', {})).toBe(0);
+});
 
 test('Holy Grail steps east of the bell when the closest maiden is five tiles away', () => {
     const from = { x: 2762, z: 4694 };
@@ -13,6 +24,8 @@ test('Holy Grail steps east of the bell when the closest maiden is five tiles aw
 test('an observed zero on Bouncer counts as contact, unrelated hits and stale splats do not', () => {
     const hit = { tick: 66, type: 'damage_dealt', damage: 0, targetType: 'npc', targetIndex: 6 };
     expect(arenaContactTick([hit], 6, 5, 66)).toBe(66);
+    expect(arenaContactTick([{ ...hit, tick: 2279 }], 6, 500, 561, 2281)).toBe(559);
+    expect(arenaContactTick([{ ...hit, tick: 2200 }, { ...hit, tick: 2282 }], 6, 500, 561, 2281)).toBe(500);
     expect(arenaContactTick([{ ...hit, tick: 4 }, { ...hit, tick: 70 }, { ...hit, targetIndex: 5 },
         { ...hit, targetType: 'player' }, { ...hit, type: 'damage_taken' }], 6, 5, 66)).toBe(5);
 });
