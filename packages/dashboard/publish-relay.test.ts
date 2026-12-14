@@ -159,6 +159,15 @@ test('public item values cover only what public bots wear: packs and banks stay 
  expect(p.economy.itemValues).toEqual({'Bronze axe':16});expect(p.economy.itemExamine).toEqual({'Bronze axe':'A woodcutter\'s axe.'});
 });
 
+test('fleet display names with spaces never place the account in public data',()=>{
+ const state={now:10,bots:[{name:'A_Test'}],roster:[['A Test',1,2],['ATest',3,4]],
+  rivals:[{rows:[{name:'a test',x:1,z:2}]}],lookups:{'a test':{x:1,z:2,wild:12}}};
+ const p=publicView(state);
+ expect(p.roster).toEqual([['ATest',3,4]]);
+ expect(p.rivals[0].rows[0]).toMatchObject({x:null,z:null});
+ expect(p.lookups['a test']).toEqual({x:null,z:null,plane:null});
+});
+
 test('no list of the public file places a fleet account: roster, board rows, claimed spots and lookups',()=>{
  // Tiles that only fleet accounts stand on; a rival stands on 3001,3002.
  const s:any={now:10,

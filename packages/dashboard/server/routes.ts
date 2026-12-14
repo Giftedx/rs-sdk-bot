@@ -8,6 +8,7 @@ import { deathRecap } from '../death-recap';
 import { createOperatorControl } from '../operator-control';
 import { VIEWER_MANIFEST_SHA256, viewerAssetRoute, viewerBridgeSource, viewerEntry } from '../viewer';
 import { lookupView } from '../world-view';
+import { nameplateNames, playerKey } from '../player-name';
 import { isLocalServer } from '../../core/src/localserver';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import { dashboardDir, DEMO, getMapBytes, liveAccounts, PAGE_FILE, remoteNames, root } from './config';
@@ -126,7 +127,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             const site = req.headers.get('sec-fetch-site'), origin = req.headers.get('origin');
             if ((site && site !== 'same-origin' && site !== 'none') || (origin && origin !== url.origin)) return new Response('forbidden', { status: 403 });
             if (!/^[A-Za-z0-9_ -]{1,12}$/.test(name)) return Response.json({ error: 'a player name is 1-12 letters, digits, spaces, - or _' }, { status: 400 });
-            return lookupPlayer(name).then(hit => hit ? Response.json(lookupView(name, hit.rows, hit.at, roster.get(name.toLowerCase()), Date.now(), hit.worn, hit.wornAt, world.connected ? world.tickAt : null)) : Response.json({error:'Player service unavailable; try again'},{status:502}));
+            return lookupPlayer(name).then(hit => hit ? Response.json(lookupView(name, hit.rows, hit.at, roster.get(playerKey(name)), Date.now(), hit.worn, hit.wornAt, world.connected ? world.tickAt : null)) : Response.json({error:'Player service unavailable; try again'},{status:502}));
         }
         if (url.pathname === '/api/viewer-health') {const available=viewerAvailable();return Response.json({available,url:'/viewer/?live='+encodeURIComponent(gameDialAddress(DEMO.replace(/^http/,'ws')+'/worldfeed')),reason:available?null:'Reviewed 3D viewer assets/cache are unavailable or the build version is unsupported; 2D remains available.'},{headers:{'cache-control':'no-store'}});}
         if(url.pathname==='/api/viewer-bridge.js')return viewerAvailable()?new Response(viewerBridgeSource(),{headers:{...VIEWER_ISO,'content-type':'text/javascript;charset=utf-8','cache-control':'no-store'}}):new Response('Unsupported viewer build',{status:503});
@@ -174,7 +175,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             return new Response(body, { headers: { 'content-type': 'application/json', ...(tag ? { etag: tag, 'cache-control': 'no-cache' } : {}) } });
         }
         // Our live accounts, for the viewer's gold nameplates.
-        if (url.pathname === '/api/our-names') return Response.json([...new Set([...liveAccounts(), ...remoteNames()])], { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });
+        if (url.pathname === '/api/our-names') return Response.json(nameplateNames([...liveAccounts(), ...remoteNames()]), { headers: { 'access-control-allow-origin': 'http://localhost:3000', 'cross-origin-resource-policy': 'cross-origin', 'cache-control': 'no-store' } });
         if (LOOPBACK_ONLY_ROUTES.has(url.pathname) && !local) return new Response('forbidden', { status: 403 });
         // Death recap: the newest death in the account's tick records, read when the page asks, kept for 30 s.
         if (url.pathname === '/api/death-recap') {

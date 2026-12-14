@@ -231,7 +231,7 @@ function latestGain(bots,now){
 }
 function roster(){
  const rBox=$('#roster');if(rBox&&(rBox.hidden||rBox.closest?.('[hidden]')||rBox.offsetParent===null&&typeof rBox.getClientRects==='function'&&!rBox.getClientRects().length))return;
- const f=$('#filter').value,q=$('#search').value.toLowerCase();let bots=S.bots.filter(b=>(f==='practice'?b.practice:!b.practice)&&(!q||safeName(b.name).toLowerCase().includes(q)));
+ const f=$('#filter').value,q=$('#search').value.toLowerCase().replaceAll(' ','_');let bots=S.bots.filter(b=>(f==='practice'?b.practice:!b.practice)&&(!q||safeName(b.name).toLowerCase().includes(q)));
  if(f==='idle')bots=bots.filter(b=>['offline','reserved','ended'].includes(b.operation));if(f==='active')bots=bots.filter(b=>running(b));if(f==='attention')bots=bots.filter(b=>['blocked','failed','died','active-stale','unobserved','paused'].includes(b.operation));
  if(f.startsWith('allocation:'))bots=bots.filter(b=>allocation(b)===f.slice(11));
  const order={blocked:0,failed:0,died:0,paused:1,observed:2,'active-stale':2,unobserved:2,ended:3,offline:4,reserved:5};bots.sort((a,b)=>(order[a.operation]??4)-(order[b.operation]??4)||a.name.localeCompare(b.name));
@@ -388,7 +388,7 @@ window.addEventListener('message',e=>{
   const v=viewerMessage(e,frame,VIEWER.origin);
   if(v&&mode==='3d'){
     if(v.state==='error'){viewerUnavailable(v.detail||'viewer reported an error');return;}
-    if(viewerCanReveal(v)){clearTimeout(VIEWER_TIMER);if(VIEWER.state!=='ready')VIEWER_READY_AT=Date.now();const first=VIEWER.state!=='ready',target=window.atlasFollowOther||(!window.atlasFreeCamera&&sel);VIEWER={...VIEWER,state:'ready',detail:'',feed:typeof v.feedConnected==='boolean'?v.feedConnected:null};if(first&&typeof groundReady==='function')groundReady();if(window.atlasFreeCamera&&!window.atlasFollowOther&&first)frame?.postMessage({atlasFreeCamera:true},VIEWER.origin);else if(first&&target)frame?.postMessage({follow:target},VIEWER.origin);}
+    if(viewerCanReveal(v)){clearTimeout(VIEWER_TIMER);if(VIEWER.state!=='ready')VIEWER_READY_AT=Date.now();const first=VIEWER.state!=='ready',target=window.atlasFollowOther||(!window.atlasFreeCamera&&sel);VIEWER={...VIEWER,state:'ready',detail:'',feed:typeof v.feedConnected==='boolean'?v.feedConnected:null};if(first&&typeof groundReady==='function')groundReady();if(window.atlasFreeCamera&&!window.atlasFollowOther&&first)frame?.postMessage({atlasFreeCamera:true},VIEWER.origin);else if(first&&target)frame?.postMessage({follow:target.replaceAll('_',' ')},VIEWER.origin);}
     else if(VIEWER.state==='loading'&&typeof v.detail==='string')VIEWER.detail=v.detail.slice(0,180);
     showViewerStatus();
   }
@@ -406,8 +406,8 @@ function syncWorld(){
     if(Q.get('flight')==='0')url.searchParams.set('flight','0');if(Q.get('cache')==='0')url.searchParams.set('cache','0');
     // An unread shared link chooses its own account or camera: following the account picked before it would make the
     // viewer report that account back and replace the link.
-    const target=window.atlasFollowOther||sel;if(target&&!window.atlasFreeCamera&&!window.atlasLinkPending?.())url.searchParams.set('follow',target);rswFor=sel;sentMaxLevel=viewerMaxLevel();url.searchParams.set('ml',String(sentMaxLevel));f.src=url.href;
-  }else if(rswFor!==sel&&sel&&!window.atlasFreeCamera&&!window.atlasFollowOther&&!window.atlasWallOn?.()){rswFor=sel;f.contentWindow?.postMessage({follow:sel},VIEWER.origin);}
+    const target=window.atlasFollowOther||sel;if(target&&!window.atlasFreeCamera&&!window.atlasLinkPending?.())url.searchParams.set('follow',target.replaceAll('_',' '));rswFor=sel;sentMaxLevel=viewerMaxLevel();url.searchParams.set('ml',String(sentMaxLevel));f.src=url.href;
+  }else if(rswFor!==sel&&sel&&!window.atlasFreeCamera&&!window.atlasFollowOther&&!window.atlasWallOn?.()){rswFor=sel;f.contentWindow?.postMessage({follow:sel.replaceAll('_',' ')},VIEWER.origin);}
   syncGround(f);
 }
 // Ground items: the world feed sends no private drop (and the live server no obj at all), so the 3D view draws what our
@@ -527,7 +527,7 @@ const grid=$('#board-grid');if(grid&&grid._h&&grid.offsetParent===null&&typeof g
 // Any other account: the panels change and the camera stops where it is, because that account has no place in the world.
 function pick(n){if(!n)return;const b=S?.bots?.find(b=>b.name===n),live=!!b?.inWorld&&!b.practice;window.atlasFollowOther=null;window.atlasDestination=null;window.atlasFreeCamera=!live;window.atlasFreeFor=live?null:n;rswFor=null;if(!live&&mode==='3d'&&VIEWER.origin)$('#rsw').contentWindow?.postMessage({atlasFreeCamera:true},VIEWER.origin);sel=n;picked=true;if(!window.atlasClient)view='account';detailPage=0;render();}
 // Any online player, followed by the 3D camera (a player lookup's Follow button); picking one of our accounts returns.
-window.atlasFollow3d=(name,allowLoading=false)=>{const frame=$('#rsw').contentWindow,ready=mode==='3d'&&VIEWER.state==='ready'&&frame;if(!/^[A-Za-z0-9_ -]{1,12}$/.test(name)||!ready&&!(allowLoading&&['checking','loading'].includes(VIEWER.state)))return false;window.atlasFreeCamera=false;window.atlasDestination=null;window.atlasFollowOther=name;if(ready)frame.postMessage({follow:name},VIEWER.origin);render();return true;};
+window.atlasFollow3d=(name,allowLoading=false)=>{const frame=$('#rsw').contentWindow,ready=mode==='3d'&&VIEWER.state==='ready'&&frame;if(!/^[A-Za-z0-9_ -]{1,12}$/.test(name)||!ready&&!(allowLoading&&['checking','loading'].includes(VIEWER.state)))return false;window.atlasFreeCamera=false;window.atlasDestination=null;window.atlasFollowOther=name;if(ready)frame.postMessage({follow:name.replaceAll('_',' ')},VIEWER.origin);render();return true;};
 function choose(v){view=v;detailPage=0;render();}
 function render(){if(!S)return;lastRenderAt=Date.now();S.bots??=[];if(!window.atlasFreeCamera&&!picked&&!S.bots.some(b=>b.name===sel&&b.operation==='observed'))sel=liveBots().find(b=>b.operation==='observed')?.name||(S.bots.some(b=>b.name===sel)?sel:null);
  $('#pause').textContent=S.objectives?.paused?'Ⅱ GAME WORK PAUSED':S.objectives?.available?'PLAN ACTIVE':'PLAN UNKNOWN';
@@ -558,7 +558,19 @@ const LIVE_ROSTER_MS=30000;let LIVE_ROSTER=null,followedLive=null,SNAPSHOT=null;
 function withLiveRoster(j,live,now){
   if(!j)return j;
   if(!live||now-live.at>LIVE_ROSTER_MS)return withoutStalePresence(j,now);
-  const seen=new Map(live.players.map(p=>[String(p[0]).toLowerCase(),p]));
+  // Keep the account spelling for fleet markers and the original display names for other players.
+  const aliases=new Map();
+  for(const b of j.bots||[])if(!b.practice&&b.name?.includes('_'))aliases.set(b.name.toLowerCase().replaceAll('_',' '),b.name);
+  let players=live.players;
+  const seen=new Map();
+  live.players.forEach((p,i)=>{
+    const key=String(p[0]).toLowerCase().replaceAll('\u00a0',' '),name=aliases.get(key);
+    if(name){
+      if(players===live.players)players=live.players.slice();
+      players[i]=[name,...p.slice(1)];
+    }
+    seen.set(name?name.toLowerCase():key,p);
+  });
   const bots=(j.bots||[]).map(b=>{
     if(b.practice)return b;
     const p=seen.get(String(b.name).toLowerCase());
@@ -566,7 +578,7 @@ function withLiveRoster(j,live,now){
     const pos={x:p[1],z:p[2],level:p[3]};
     return {...b,inWorld:true,pos,live:{name:b.name,...pos,combat:p[4],seen:now},lastSeen:now,liveAt:now,operation:b.reserved?b.operation:'observed'};
   });
-  return {...j,bots,roster:live.players,worldPlayers:live.players.length,world:{...j.world,players:live.players.length,connected:true}};
+  return {...j,bots,roster:players,worldPlayers:live.players.length,world:{...j.world,players:live.players.length,connected:true}};
 }
 // A file past its refresh period (the hosted page keeps S.now at the file's time then) holds presence that is old news:
 // without a live roster, its accounts in the world show as offline, as the live roster shows an account it does not see.
@@ -583,12 +595,12 @@ function liveRosterIn(r){
   LIVE_ROSTER={at:Date.now(),players:r.players};
   // The live feed still updates presence when the published snapshot cannot refresh.
   if(SNAPSHOT){S=withLiveRoster(SNAPSHOT,LIVE_ROSTER,Date.now());render();}
-  const here=!!sel&&r.players.some(p=>String(p[0]).toLowerCase()===sel.toLowerCase());
+  const here=!!sel&&r.players.some(p=>String(p[0]).toLowerCase().replaceAll(' ','_')===sel.toLowerCase());
   // The published file can be 10 minutes old: a pick or a link can find an account out of the world that the feed has a
   // moment later. A free camera that stood only for that absence (atlasFreeFor) ends then, and the page follows.
   if(here&&window.atlasFreeCamera&&window.atlasFreeFor===sel&&!window.atlasFollowOther&&!window.atlasDestination){window.atlasFreeCamera=false;window.atlasFreeFor=null;followedLive=null;rswFor=null;render();}
   if(!here)followedLive=null;
-  else if(followedLive!==sel&&mode==='3d'&&VIEWER.state==='ready'&&!window.atlasFreeCamera&&!window.atlasFollowOther&&!window.atlasLinkPending?.()&&!window.atlasWallOn?.()){followedLive=sel;rswFor=sel;$('#rsw').contentWindow?.postMessage({follow:sel},VIEWER.origin);}
+  else if(followedLive!==sel&&mode==='3d'&&VIEWER.state==='ready'&&!window.atlasFreeCamera&&!window.atlasFollowOther&&!window.atlasLinkPending?.()&&!window.atlasWallOn?.()){followedLive=sel;rswFor=sel;$('#rsw').contentWindow?.postMessage({follow:sel.replaceAll('_',' ')},VIEWER.origin);}
 }
 window.atlasRosterIn=liveRosterIn;
 // A published state can hold one account twice, from two machines: the page keeps the row with the newer time.

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readWorn } from '../appearance';
+import { fleetDisplayNames, playerKey } from '../player-name';
 import { type DeathRecap } from '../death-recap';
 import { hiscoreRows, valueBoardRows, ONLINE_MS, RIVALS_PER_BOARD, type BoardRow, type HiscoreRow, type ValueRow } from '../world-view';
 import { RosterFeed } from '../../core/src/roster-feed';
@@ -41,14 +42,16 @@ function connectFeed() {
                 world.players = m.p.length;
                 if (m.k) { world.tick = m.k; world.tickAt = now; }
                 const present=new Set<string>();
+                const aliases=fleetDisplayNames([...liveAccounts(),...remoteNames()]);
                 for (const p of m.p) {
-                    const n = String(p[1]).toLowerCase();
+                    const n = playerKey(p[1]);
+                    const name = aliases.get(n) ?? p[1];
                     present.add(n);
                     if (!firstSeen.has(n)) {
                         if (firstSeen.size >= 4096) firstSeen.delete(firstSeen.keys().next().value!);
                         firstSeen.set(n, now);
                     }
-                    roster.set(n, { name: String(p[1]), x: p[2], z: p[3], level: p[4], combat: p[5], seen: now });
+                    roster.set(n, { name, x: p[2], z: p[3], level: p[4], combat: p[5], seen: now });
                 }
                 // RosterFeed makes each roster message the full player set, so an absent name has left.
                 for(const name of roster.keys())if(!present.has(name))roster.delete(name);
@@ -194,7 +197,7 @@ const lookupPending = new Map<string, Promise<Lookup | null>>();
 // requests cannot hold the owner's lookups behind minutes of 1.2 s cooldowns.
 const LOOKUP_QUEUE_MAX = 8;
 function lookupPlayer(name: string): Promise<Lookup | null> {
-    const key = name.toLowerCase(), hit = lookups.get(key);
+    const key = playerKey(name), hit = lookups.get(key);
     if (hit && Date.now() - hit.at < 1_800_000) return Promise.resolve(hit);
     const pending = lookupPending.get(key);
     if (pending) return pending;
@@ -238,7 +241,7 @@ function extraBoardByName(rows: ValueRow[]): Map<string, ValueRow> {
         map = new Map<string, ValueRow>();
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i]!;
-            const low = row.name.toLowerCase();
+            const low = playerKey(row.name);
             if (!map.has(low)) map.set(low, row);
         }
         extraBoardRowIndex.set(rows, map);
@@ -249,7 +252,7 @@ function extraBoardByName(rows: ValueRow[]): Map<string, ValueRow> {
 // board read's own time (`at`): the account's ranksAt is the time of its skill page. A read older than 30 minutes
 // (the page has failed since) is not shown.
 const valueRanks = (name: string): (Row & { at: number })[] => {
-    const low = name.toLowerCase(), now = Date.now(), out: (Row & { at: number })[] = [];
+    const low = playerKey(name), now = Date.now(), out: (Row & { at: number })[] = [];
     for (let i = 0; i < EXTRA.length; i++) {
         const e = EXTRA[i]!;
         const t = extraBoards.get(e.board);

@@ -1,6 +1,7 @@
 import {expect,test} from 'bun:test';
 import {readdirSync,readFileSync} from 'node:fs';
 import {gameDialAddress} from '../core/src/websocket-proxy';
+import {playerKey} from './player-name';
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const server=readFileSync(new URL('./server/state/runtime.ts',import.meta.url),'utf8');
 const world=readFileSync(new URL('./server/world.ts',import.meta.url),'utf8');
@@ -71,7 +72,7 @@ test('a state-build failure reaches the owner state with its exception text as i
 function playerLookupHarness(fetcher:(url:string,init?:RequestInit)=>Promise<Response>,sleep:(ms:number)=>Promise<void>=async()=>{}){
  const code=new Bun.Transpiler({loader:'ts'}).transformSync(world.slice(world.indexOf('let lookupChain:'),world.indexOf('// Equipment, Bank and Runite boards:')));
  let round!:()=>void,period=0;
- const api=new Function('fetch','Bun','gameDialAddress','setInterval',`const lookups=new Map(),roster=new Map(),DEMO='https://example.test',ONLINE_MS=30000,SKILL_BOARDS=[];const hiscoreRows=()=>[{board:'Mining'}],wornOf=async()=>null;${code};return {lookup:lookupPlayer,cache:lookups,pending:lookupPending,wanted:names=>{lookupWanted=names;}};`)(fetcher,{sleep},gameDialAddress,(fn:()=>void,ms:number)=>{round=fn;period=ms;});
+ const api=new Function('fetch','Bun','gameDialAddress','playerKey','setInterval',`const lookups=new Map(),roster=new Map(),DEMO='https://example.test',ONLINE_MS=30000,SKILL_BOARDS=[];const hiscoreRows=()=>[{board:'Mining'}],wornOf=async()=>null;${code};return {lookup:lookupPlayer,cache:lookups,pending:lookupPending,wanted:names=>{lookupWanted=names;}};`)(fetcher,{sleep},gameDialAddress,playerKey,(fn:()=>void,ms:number)=>{round=fn;period=ms;});
  return {...api,round,period};
 }
 function lookupGate<T>(){
@@ -156,6 +157,16 @@ test('a fresh live roster overrules the published snapshot, and a stale one does
  expect(out.worldPlayers).toBe(3);expect(out.world.players).toBe(3);expect(out.roster).toBe(live.players);
  expect(state.bots[0]!.inWorld).toBe(true);
  expect(withLiveRoster(state,live,31001)).toBe(state);expect(withLiveRoster(state,null,2000)).toBe(state);
+});
+
+test('a display space matches an account separator but never merges the unseparated account',()=>{
+ const code=html.slice(html.indexOf('function withLiveRoster('),html.indexOf('window.atlasLiveRoster='));
+ const apply=new Function('const LIVE_ROSTER_MS=30000;'+code+';return withLiveRoster;')();
+ const state={bots:[{name:'Iron_Haggis'},{name:'IronHaggis',inWorld:true}]};
+ const result=apply(state,{at:1000,players:[['Iron Haggis',1,2,0,3],['Other Name',4,5,0,6]]},1500);
+ expect(result.bots[0]).toMatchObject({inWorld:true,live:{name:'Iron_Haggis',x:1}});
+ expect(result.bots[1].inWorld).toBe(false);
+ expect(result.roster.map((r:any)=>r[0])).toEqual(['Iron_Haggis','Other Name']);
 });
 
 test('a follow is asked again once the feed has the account, and only once',()=>{

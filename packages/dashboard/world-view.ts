@@ -1,6 +1,7 @@
 // Read-only views of other players, from public game data only: the world feed's roster (every online player's
 // name, tile and combat level), the demo hiscore board pages and player pages. They feed the page's Rivals view
 // (Hiscores), the World plugin (players at our spots, player lookup) and the minimap's other-player dots.
+import { playerKey } from './player-name';
 type Seen = { x: number; z: number; level: number; combat: number; seen: number };
 export type BoardRow = { rank: number; name: string; level: number; ticks: number };
 export type HiscoreRow = { board: string; rank: number; level: number; time: string };
@@ -62,8 +63,8 @@ export function rivalsView(tops: ReadonlyMap<string, { at: number; rows: BoardRo
     return [...tops].map(([board, t]) => ({
         board, at: t.at, ours: ourBest.get(board) ?? null,
         rows: t.rows.slice(0, RIVALS_PER_BOARD).filter(r => NAME.test(r.name)).map(r => {
-            const p = roster.get(r.name.toLowerCase()), online = !!p && now - p.seen < ONLINE_MS;
-            return { ...r, fleet: fleet.has(r.name.toLowerCase()), online, x: online ? p!.x : null, z: online ? p!.z : null };
+            const p = roster.get(playerKey(r.name)), online = !!p && now - p.seen < ONLINE_MS;
+            return { ...r, fleet: fleet.has(playerKey(r.name)), online, x: online ? p!.x : null, z: online ? p!.z : null };
         }),
     }));
 }
@@ -121,7 +122,7 @@ export function wildernessView(roster: ReadonlyMap<string, Seen & { name?: strin
         if (!NAME.test(name)) continue;
         const info = wildernessInfo(p, p.combat);
         if (info.wild > 0) {
-            out.push({ name, fleet: fleet.has(name.toLowerCase()), x: p.x, z: p.z, plane: p.level, combat: p.combat, wild: info.wild, minCombat: info.minCombat, maxCombat: info.maxCombat });
+            out.push({ name, fleet: fleet.has(playerKey(name)), x: p.x, z: p.z, plane: p.level, combat: p.combat, wild: info.wild, minCombat: info.minCombat, maxCombat: info.maxCombat });
         }
     }
     return out.sort((a, b) => Number(a.fleet) - Number(b.fleet) || b.wild - a.wild || a.name.localeCompare(b.name));
@@ -136,7 +137,7 @@ export function contentionView(claims: any[], roster: ReadonlyMap<string, Seen &
     for (const [n, p] of roster) {
         if (now - p.seen >= ONLINE_MS) continue;
         const name = p.name ?? n;
-        online.push({ name, x: p.x, z: p.z, level: p.level, isFleet: fleet.has(name.toLowerCase()) });
+        online.push({ name, x: p.x, z: p.z, level: p.level, isFleet: fleet.has(playerKey(name)) });
     }
     const spots: { side: string; resource: string; kind: string; x: number | null; z: number | null; others: string[]; ours: string[] }[] = [];
     const listed = new Set<string>();
@@ -190,7 +191,7 @@ export function farmsView(roster: ReadonlyMap<string, Seen & { name?: string }>,
     const groups = new Map<string, { key: string; label: string; names: string[]; numbers: number[]; tiles: [number, number][] }>();
     for (const [n, p] of roster) {
         const name = p.name ?? n;
-        if (now - p.seen >= ONLINE_MS || fleet.has(name.toLowerCase())) continue;
+        if (now - p.seen >= ONLINE_MS || fleet.has(playerKey(name))) continue;
         const series = name.match(/^(.*?[A-Za-z])[ _-]?(\d{1,3})$/), random = /^[0-9a-z]{8,12}$/i.test(name) && (name.match(/\d/g) ?? []).length >= 3 && /[a-z]/i.test(name);
         const key = series ? 'series:' + series[1]!.toLowerCase().trim() : random ? `random:${name.slice(0, 2).toLowerCase()}:${name.length}` : null;
         if (!key) continue;

@@ -525,7 +525,7 @@
       const name = event.data?.atlasFollow;
       if (typeof name !== "string" || !S?.bots || window.atlasWallOn?.())
         return;
-      const b = S.bots.find((b) => b.name.toLowerCase() === name.toLowerCase() && !b.practice);
+      const b = S.bots.find((b) => b.name.toLowerCase().replaceAll("_", " ") === name.toLowerCase().replaceAll("_", " ") && !b.practice);
       if (b) {
         if (sel !== b.name || window.atlasFreeCamera || window.atlasFollowOther)
           window.atlasClient.follow(b.name);

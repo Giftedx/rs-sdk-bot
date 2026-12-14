@@ -698,7 +698,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // hiscoreSel: the watched account when a name was looked up or typed. A new watched account takes the tab back.
   let hiscoreName='',hiscoreSel=null;
   function hiscoreResults(name){
-    const b=S.bots.find(x=>x.name.toLowerCase()===name.toLowerCase());
+    const b=S.bots.find(x=>x.name.toLowerCase()===name.toLowerCase().replaceAll(' ','_'));
     const rank=(board)=>b?.ranks?.find(r=>r.board===board);
     const cell=(skill,label,levelText,title)=>`<div class="hs-cell" title="${E(title)}"><img src="${asset('skill-'+skillFile(skill)+'.png')}" alt="${E(label)}"><span>${levelText}</span></div>`;
     const grid=b?skills.filter(n=>reported(b,n)).map(n=>{const k=b.skills?.find(x=>x.name===n),r=rank(n);return cell(n,n,k?String(k.level):'--',n+(k?'\nLevel: '+k.level+(k.xp!=null?'\nExperience: '+nf(k.xp):''):' is not reported')+(r?'\nRank: '+nf(r.rank)+(r.delta?(r.delta>0?', up ':', down ')+nf(Math.abs(r.delta))+(r.since?' in '+age(r.since):''):''):''));}).join(''):'';
@@ -1324,7 +1324,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // A lookup opens Hiscores on its Player tab, as RuneLite's Lookup does: a fleet account from the snapshot, any other
   // player from the player service.
   function lookup(name){
-    name=String(name||'').trim();if(!/^[A-Za-z0-9_ -]{1,12}$/.test(name))return;const request=++worldLookupRequest,ours=S?.bots?.find(b=>!b.practice&&b.name.toLowerCase()===name.toLowerCase());
+    name=String(name||'').trim();if(!/^[A-Za-z0-9_ -]{1,12}$/.test(name))return;const request=++worldLookupRequest,ours=S?.bots?.find(b=>!b.practice&&b.name.toLowerCase()===name.toLowerCase().replaceAll(' ','_'));
     hiscoreName=ours?ours.name:name;hiscoreSel=sel;hiscoresMode='account';worldLookup=ours?null:{name,rows:null,note:'Looking up…'};
     if(selectedPlugin!=='boards'||!body.querySelector('.hs-wrap'))showPlugin('boards');else refreshHiscoreAccount();
     if(ours)return;
@@ -2462,12 +2462,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function followLinkedAccount(){
     if(linkRead)return;
     const q=new URLSearchParams(location.hash.slice(1)),name=q.get('a');
-    const linked=S.bots.find(b=>b.name===name);
+    const linked=S.bots.find(b=>b.name===name||b.name===name?.replaceAll(' ','_'));
     if(name&&!linked)return;
     linkRead=true;
     if(linked)pick(linked.name);
     wallLinked=q.get('wall')==='1';wallLinkRead(q);
-    const watch=q.get('watch');
+    const watch=q.get('watch'),own=watch&&S.bots.find(b=>!b.practice&&b.name.toLowerCase()===watch.toLowerCase().replaceAll(' ','_'));
+    if(own){pick(own.name);return;}
     if(watch&&window.atlasFollow3d(watch,true))return;
     if(q.get('cam')==='free')focusFree(linked?.name);
   }
@@ -2605,9 +2606,16 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   // ready, if the page still follows what the wall gave back. A choice of follow, or the 2D button, forgets it.
   let wallResume=null;
   window.atlasWallOn=()=>!!wall;
-  const wallPost=message=>$('#rsw')?.contentWindow?.postMessage(message,VIEWER.origin);
+  const wallDisplay=n=>typeof n==='string'?n.replaceAll('_',' '):n;
+  const wallPost=message=>{
+    const wire={...message};
+    for(const key of ['multi','multiOrder'])if(Array.isArray(wire[key]))wire[key]=wire[key].map(wallDisplay);
+    for(const key of ['multiFocus','follow'])if(typeof wire[key]==='string')wire[key]=wallDisplay(wire[key]);
+    if(typeof wire.multiLayout?.main==='string')wire.multiLayout={...wire.multiLayout,main:wallDisplay(wire.multiLayout.main)};
+    $('#rsw')?.contentWindow?.postMessage(wire,VIEWER.origin);
+  };
   const wallIsName=n=>typeof n==='string'&&WALL_NAME.test(n);
-  const wallSame=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLowerCase()===b.toLowerCase();
+  const wallSame=(a,b)=>typeof a==='string'&&typeof b==='string'&&wallDisplay(a).toLowerCase()===wallDisplay(b).toLowerCase();
   // No moves for a reader who asked the system for reduced motion: the viewer and the page then draw each change at once.
   const wallStill=()=>!!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   // The clock the viewer stamps a move with: milliseconds since the Unix epoch, with fractions.
@@ -2982,7 +2990,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const k=data.atlasWallKey;
     if(k&&typeof k==='object'&&typeof k.key==='string'&&k.key.length<=10&&k.key!=='\\'&&k.key!=='Escape')wallPress(k.key,k.shift===true);
     const picked=data.viewerMultiPick,name=Number.isInteger(data.index)?wall.names[data.index]:null;
-    if(typeof picked!=='string'||!name||picked.toLowerCase()!==name.toLowerCase())return;
+    if(typeof picked!=='string'||!name||!wallSame(picked,name))return;
     wallClick(name);
   }
   // A click on a view or on its title strip focuses the view. A second click on the same view within WALL_DOUBLE_MS
@@ -3175,7 +3183,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       else if('markGo' in d||'finderGo' in d||'wildGo' in d){const [x,z,lvl]='markGo' in d?[marks[Number(d.markGo)]?.x,marks[Number(d.markGo)]?.z,marks[Number(d.markGo)]?.level]:(d.finderGo||d.wildGo).split(',').map(Number);if(Number.isInteger(x)&&Number.isInteger(z)){if(typeof mode!=='undefined'&&mode==='3d'){if(typeof VIEWER!=='undefined'&&VIEWER.state==='ready'&&$('#rsw')?.contentWindow){wallEnd(false);window.atlasFreeCamera=true;window.atlasFollowOther=null;window.atlasDestination={x,z};const target={x,z};if(Number.isInteger(lvl)&&lvl>=0&&lvl<=3)target.level=lvl;$('#rsw').contentWindow.postMessage({panTo:target},VIEWER.origin||location.origin);window.atlasSyncRoofs?.();focusPaint();writeLink();overlay();toast('Camera panned to '+x+', '+z+'.');}else toast('The 3D view is not ready; switch to 2D map to pan to '+x+', '+z+'.');}else window.atlasCamera.goto(x,z);}}
       else if('finderPlayer' in d){finderPlayer=d.finderPlayer.toLowerCase();finderPick=null;sourcePin=null;finderResults('pick');overlaySync(true);minimap();}else if('finderPick' in d){finderPick=d.finderPick;finderSafe='finderSafe' in d;finderPlayer=null;sourcePin=null;finderResults('pick');overlaySync(true);minimap();}else if('finderClear' in d){finderPick=null;finderPlayer=null;finderResults('clear');overlaySync(true);minimap();}
       return;}
-    const sh=e.target.closest('[data-shot]');if(sh){const s=shots.find(x=>x.id===sh.dataset.shot);if(s)openShot(s,sh);return;}const lk=e.target.closest('[data-lookup]');if(lk){lookup(lk.dataset.lookup);return;}const fw=e.target.closest('[data-world-follow]');if(fw){const name=fw.dataset.worldFollow,ours=S.bots.find(b=>b.name.toLowerCase()===name.toLowerCase()&&!b.practice),from=focusTarget();if(ours)pick(ours.name);else if(window.atlasFollow3d?.(name))focusMoved(from,name);else toast('The 3D view is not ready, so the camera cannot watch a player.');return;}if(e.target.closest('[data-ge-all]')){geAll=!geAll;geLimit=80;refreshGe();return;}const hm=e.target.closest('[data-hs-mode]');if(hm){hiscoresMode=hm.dataset.hsMode;hiscores();return;}if(e.target.closest('[data-xp-reset]')){const store=xpStore(),b=account(),key=b?.name||sel,tickMs=(typeof S!=='undefined'&&S?.world?.tickMs)||400,entry=b&&window.atlasXp?.archiveSession?.(store,b,Date.now(),{tickMs});if(entry)store.__history=window.atlasXp.recordSessionHistory?.(store.__history,safeName(b.name),entry);delete store[key];saveXpStore(store);refreshXp();}if(e.target.closest('[data-xp-clear-history]')){const store=xpStore(),b=account();if(store.__history&&b)delete store.__history[safeName(b.name)];saveXpStore(store);refreshXp();}if(e.target.closest('[data-xp-pause]')){const store=xpStore(),b=account(),base=b&&store[b.name];if(base){if(base.paused){const gap=Date.now()-base.paused.at;base.at+=gap;for(const k of b.skills||[])if(typeof k.xp==='number'&&base.paused.xp[k.name]!=null)base.xp[k.name]=(base.xp[k.name]??base.paused.xp[k.name])+(k.xp-base.paused.xp[k.name]);delete base.paused;}else base.paused={at:Date.now(),xp:Object.fromEntries((b.skills||[]).map(k=>[k.name,k.xp]))};saveXpStore(store);}refreshXp();}const hm2=e.target.closest('[data-xp-hide-maxed]');if(hm2){xpHideMaxed=hm2.checked;refreshXp();}if(e.target.closest('[data-calc-close]')){const skill=calcSkill;calcSkill=null;calcTarget=null;refreshXp(false,skill);return;}const cs=e.target.closest('[data-calc-skill]');if(cs&&!e.target.closest('input')){calcSkill=cs.dataset.calcSkill===calcSkill?null:cs.dataset.calcSkill;calcTarget=null;refreshXp();return;}const xs=e.target.closest('[data-xp-sort]');if(xs){xpSort=xs.dataset.xpSort;refreshXp();return;}const f=e.target.closest('[data-xp-focus]');if(f){pick(f.dataset.xpFocus);showPlugin('xp');}});
+    const sh=e.target.closest('[data-shot]');if(sh){const s=shots.find(x=>x.id===sh.dataset.shot);if(s)openShot(s,sh);return;}const lk=e.target.closest('[data-lookup]');if(lk){lookup(lk.dataset.lookup);return;}const fw=e.target.closest('[data-world-follow]');if(fw){const name=fw.dataset.worldFollow,ours=S.bots.find(b=>b.name.toLowerCase()===name.toLowerCase().replaceAll(' ','_')&&!b.practice),from=focusTarget();if(ours)pick(ours.name);else if(window.atlasFollow3d?.(name))focusMoved(from,name);else toast('The 3D view is not ready, so the camera cannot watch a player.');return;}if(e.target.closest('[data-ge-all]')){geAll=!geAll;geLimit=80;refreshGe();return;}const hm=e.target.closest('[data-hs-mode]');if(hm){hiscoresMode=hm.dataset.hsMode;hiscores();return;}if(e.target.closest('[data-xp-reset]')){const store=xpStore(),b=account(),key=b?.name||sel,tickMs=(typeof S!=='undefined'&&S?.world?.tickMs)||400,entry=b&&window.atlasXp?.archiveSession?.(store,b,Date.now(),{tickMs});if(entry)store.__history=window.atlasXp.recordSessionHistory?.(store.__history,safeName(b.name),entry);delete store[key];saveXpStore(store);refreshXp();}if(e.target.closest('[data-xp-clear-history]')){const store=xpStore(),b=account();if(store.__history&&b)delete store.__history[safeName(b.name)];saveXpStore(store);refreshXp();}if(e.target.closest('[data-xp-pause]')){const store=xpStore(),b=account(),base=b&&store[b.name];if(base){if(base.paused){const gap=Date.now()-base.paused.at;base.at+=gap;for(const k of b.skills||[])if(typeof k.xp==='number'&&base.paused.xp[k.name]!=null)base.xp[k.name]=(base.xp[k.name]??base.paused.xp[k.name])+(k.xp-base.paused.xp[k.name]);delete base.paused;}else base.paused={at:Date.now(),xp:Object.fromEntries((b.skills||[]).map(k=>[k.name,k.xp]))};saveXpStore(store);}refreshXp();}const hm2=e.target.closest('[data-xp-hide-maxed]');if(hm2){xpHideMaxed=hm2.checked;refreshXp();}if(e.target.closest('[data-calc-close]')){const skill=calcSkill;calcSkill=null;calcTarget=null;refreshXp(false,skill);return;}const cs=e.target.closest('[data-calc-skill]');if(cs&&!e.target.closest('input')){calcSkill=cs.dataset.calcSkill===calcSkill?null:cs.dataset.calcSkill;calcTarget=null;refreshXp();return;}const xs=e.target.closest('[data-xp-sort]');if(xs){xpSort=xs.dataset.xpSort;refreshXp();return;}const f=e.target.closest('[data-xp-focus]');if(f){pick(f.dataset.xpFocus);showPlugin('xp');}});
   hud.onchange=e=>{if(e.target.id==='game-display'){app.classList.toggle('client-collapsed',e.target.value==='closed');app.classList.toggle('mobile-plugin',e.target.value!=='closed');syncSidebar();}if(e.target.id==='game-quality'){$('#atlas-quality').value=e.target.value;$('#atlas-quality').onchange();}if(e.target.id==='game-roofs')window.atlasSetRoofsOff(e.target.value==='off');};
   hud.addEventListener('contextmenu',e=>{const cell=e.target.closest('[data-item],[data-equipment],.inventory-cell');if(!cell)return;e.preventDefault();context?.remove();const b=account(),it=cell.dataset.item!==undefined?b?.inventory?.[Number(cell.dataset.item)]:b?.equipmentObserved===false?null:b?.equipment?.find(i=>i.slot===Number(cell.dataset.equipment));if(!it)return;context=document.createElement('div');context.className='game-context';context.style.left=Math.min(e.clientX,innerWidth-220)+'px';context.style.top=Math.min(e.clientY,innerHeight-110)+'px';    const worn=cell.dataset.equipment!==undefined,n=String(it.name),verb=worn?'Remove':/\b(sword|axe|bow|dagger|mace|staff|scimitar|pickaxe|harpoon|rod|net|hammer|chisel|knife|spear|halberd|crossbow|blade|club|warhammer)\b/i.test(n)?'Wield':/\b(helm|hat|cape|amulet|body|chainbody|platebody|platelegs|plateskirt|legs|boots|gloves|shield|ring|coif|robe|hood|vambraces|chaps|mask|kiteshield|sq shield|necklace)\b/i.test(n)?'Wear':/\b(potion|beer|wine|tea|milk|juice|water)\b/i.test(n)?'Drink':/\b(bread|cake|pie|stew|fish|shark|lobster|trout|salmon|tuna|swordfish|shrimps|anchovies|sardine|herring|pike|cod|bass|meat|chicken|kebab|pizza|cheese|apple|banana|bananas|peach|onion|tomato|cabbage|potato|egg|karambwan)\b/i.test(n)?'Eat':null;
     const options=worn?[['Remove',null]]:[['Use',null],...(verb?[[verb,null]]:[]),['Drop',null]];
@@ -3196,7 +3204,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       else notify('The command desk is not loaded.');};
     document.body.append(context);
   });
-  hud.querySelector('form').onsubmit=e=>{e.preventDefault();const input=e.currentTarget.querySelector('input'),text=input.value.trim();input.value='';if(!text)return;if(text.startsWith('::plugin ')){const id=text.slice(9).trim();const usable=typeof window.atlasCommandPlugins==='function'?window.atlasCommandPlugins():plugins.filter(p=>window.atlasOperator()||!(OPERATOR_PLUGINS.includes(p[0])||PUBLIC_HIDDEN.includes(p[0])));if(usable.some(p=>p[0]===id))showPlugin(id);else notify('Unknown plugin. Use '+usable.map(p=>p[0]).join(', ')+'.');}else if(text.startsWith('::focus ')){const name=text.slice(8).trim(),b=S?.bots.find(b=>b.name.toLowerCase()===name.toLowerCase());if(b)pick(b.name);else notify('No observed account matches that name.');}else if(/^::(request|pause|resume|help|swarm|job|brain)\b/.test(text)){
+  hud.querySelector('form').onsubmit=e=>{e.preventDefault();const input=e.currentTarget.querySelector('input'),text=input.value.trim();input.value='';if(!text)return;if(text.startsWith('::plugin ')){const id=text.slice(9).trim();const usable=typeof window.atlasCommandPlugins==='function'?window.atlasCommandPlugins():plugins.filter(p=>window.atlasOperator()||!(OPERATOR_PLUGINS.includes(p[0])||PUBLIC_HIDDEN.includes(p[0])));if(usable.some(p=>p[0]===id))showPlugin(id);else notify('Unknown plugin. Use '+usable.map(p=>p[0]).join(', ')+'.');}else if(text.startsWith('::focus ')){const name=text.slice(8).trim(),b=S?.bots.find(b=>b.name.toLowerCase()===name.toLowerCase().replaceAll(' ','_'));if(b)pick(b.name);else notify('No observed account matches that name.');}else if(/^::(request|pause|resume|help|swarm|job|brain)\b/.test(text)){
       const [,verb,rest='']=text.match(/^::(\w+)\s*(.*)$/)||[];
       if(verb==='help'){notify(window.atlasOperator()?'Commands: !lvl <skill> · !total · !qp · !cmb · !price <item> · ::request <text> · ::pause <account> · ::resume <account> · ::job <account> on|off · ::swarm pause|resume · ::brain pause|resume · ::plugin <id> · ::focus <account>':'Commands: !lvl <skill> · !total · !qp · !cmb · !price <item> · ::plugin <id> · ::focus <account>. Sign in as owner for ::request, ::pause, ::resume, ::job, ::swarm and ::brain.');return;}
       if(!window.atlasOperator()){notify('Sign in as owner to send commands.');return;}
