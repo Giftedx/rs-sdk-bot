@@ -2,6 +2,26 @@ import { expect, test } from 'bun:test';
 import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
+import { coldTripScope } from '../../packages/core/src/route-plan';
+import { withOfflineTrip } from './plan-row-live';
+
+test('only re-enter after confirmed logout and a prepared trip, once per failed leg', async () => {
+    const attempt = async (logout: boolean, ready: boolean, unsafe = false) => {
+        const order: string[] = [];
+        await withOfflineTrip(async () => {
+            order.push('run');
+            const request = coldTripScope.getStore()!;
+            request.unsafe = unsafe;
+            request.trip = { key:'leg', prepare: async () => { order.push('prepare'); return ready ? 'ok' : 'no_route'; } };
+            return 'RESULT fail walk: route-service timeout (2000 ms)';
+        }, async () => { order.push('logout'); return logout; }, () => {});
+        return order;
+    };
+    expect(await attempt(true, true)).toEqual(['run','logout','prepare','run']);
+    expect(await attempt(false, true)).toEqual(['run','logout']);
+    expect(await attempt(true, false)).toEqual(['run','logout','prepare']);
+    expect(await attempt(true, true, true)).toEqual(['run']);
+});
 
 // Skill XP of an account with melee and Thieving at 99.
 const SKILLS = {

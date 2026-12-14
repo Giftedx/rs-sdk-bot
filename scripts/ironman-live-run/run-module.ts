@@ -531,7 +531,9 @@ if (import.meta.main) {
                     if (v === undefined) delete process.env[k];
                     else process.env[k] = v;
                 }
-                process.env.SHOP_MEMORY_FILE ??= join(ROOT, '.practice', 'sim', 'shop-drained.json');
+                if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
+                    process.env.SHOP_MEMORY_FILE = join(ROOT, '.practice', 'sim', 'shops', `bench-${process.pid}-${Date.now()}.json`);
+                } else process.env.SHOP_MEMORY_FILE ??= join(ROOT, '.practice', 'sim', 'shop-drained.json');
                 console.log('IRONMAN_GAMEPLAY ' + JSON.stringify(gameplay));
             }
             Object.assign(process.env, STAGE_GUARDS);

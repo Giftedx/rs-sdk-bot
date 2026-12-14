@@ -423,6 +423,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     if (r && planMs >= SLOW_PLAN_MS) console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: planMs, budgetMs, cost: r.cost, bank: !!r.bank, ...timingFields })}`);
     if (!r) {
         if (why === 'unavailable' || why === 'timeout') {
+            if (why === 'timeout' && ironStage && !opts.signal?.aborted) routePlanMod?.rememberColdTrip?.(from, to, acct, stock);
             console.log(`WALK_ROUTE_INFRA ${JSON.stringify({ reason: why, from, to, ms: planMs, budgetMs })}`);
             return {
                 ok: false,

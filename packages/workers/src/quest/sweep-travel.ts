@@ -2297,7 +2297,8 @@ export async function buyFromShops(
                 // ticks (port_sarim.inv wydinstore redberries,1,100) needs a buy and a restock wait for each unit. A
                 // wait does not use up a buy round (route run 47669596109: "bought 2 of 3 Redberries from 1 sellers").
                 const rounds = hasNextSeller ? 1 : Math.max(3, target - had0);
-                const maxWaits = hasNextSeller || SLOW_RESTOCK_RUNES.has(b.id) ? 0 : Math.max(2, 2 * (target - had0));
+                const timed = process.env.IRONMAN_LIVE_STAGE === '1';
+                const maxWaits = timed || hasNextSeller || SLOW_RESTOCK_RUNES.has(b.id) ? 0 : Math.max(2, 2 * (target - had0));
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
                 let restockWaits = 0;
@@ -2308,7 +2309,7 @@ export async function buyFromShops(
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
                         markEmpty(c.npcId, b.id);
-                        if (!hasNextSeller) slowWait = SLOW_RESTOCK_RUNES.get(b.id) ?? 0;
+                        if (!hasNextSeller) slowWait = SLOW_RESTOCK_RUNES.get(b.id) ?? (timed ? 110 : 0);
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.

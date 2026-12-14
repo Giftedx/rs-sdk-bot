@@ -291,6 +291,11 @@ describe('planner row receipts', () => {
 });
 
 describe('the row runner rules', () => {
+    test('a pack shortfall does not trigger a knight trip with sufficient observed bank coins', () => {
+        const v = parseStatusView({name:'Iron', inventory:[{id:995,count:38}], bank:[{id:995,count:22000}]}, 'Iron');
+        expect(v?.coins).toBe(22038);
+        expect(coinFarmStep(595, v)).toBeNull();
+    });
     test('the status row gives skills, complete quests and coins for its own account only', () => {
         const raw = {
             name: 'Abc', skills: [{ name: 'Thieving', xp: 5 }], quests: [{ name: 'Sheep Shearer', state: 'complete' }, { name: 'Imp Catcher', state: 'started' }],

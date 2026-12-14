@@ -1,6 +1,7 @@
 // The bot side of route-worker.ts: one worker per process, shared by every bot in it (host mode included).
 // Requests queue in the worker, so two bots planning at once wait their turn without blocking either game loop.
 import type { BankStock, TripPlan } from './trip';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Account, Tile } from './world-types';
 import {
     WORKER_IDLE_MS, discoverRouteService, isHostedPool, isServiceUnavailableError, isTimeoutError,
@@ -80,6 +81,22 @@ async function planByService(
 // Five 400 ms ticks for a live Ironman trip. Keep the service's full search budget:
 // it can finish a cold plan in its cache while the caller takes a fallback or logs out.
 const LIVE_PLAN_WAIT_MS = 2_000;
+export interface ColdTrip {
+    key: string;
+    prepare: () => Promise<PlanTripStatus>;
+}
+// Record only a required goTo that actually failed. Optional comparisons and successful surface walks
+// must not cause a logout. The caller owns settlement and may prepare this exact query only offline.
+export const coldTripScope = new AsyncLocalStorage<{ trip?: ColdTrip; unsafe?: boolean }>();
+export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: BankStock): void {
+    const scope = coldTripScope.getStore();
+    if (!scope || !serviceWanted()) return;
+    const args = structuredClone({from,to,acct,stock});
+    scope.trip = {
+        key: [from.x,from.z,from.level,to.x,to.z,to.level].join(','),
+        prepare: async () => (await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0, { priority: 'low' })).status,
+    };
+}
 type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low' };
 
 export async function planTripOffThreadOutcome(

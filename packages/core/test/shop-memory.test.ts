@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     clearShopItemDrained,
+    advancePracticeShopWait,
     configureShopMemoryFile,
     isShopItemDrained,
     markShopItemDrained,
@@ -11,6 +12,21 @@ import {
 } from '../src/shop-memory';
 
 const tempDirs: string[] = [];
+
+test('offline lockstep ticks age shop cooldowns only in practice', () => {
+    const prior = process.env.SIM_LOCKSTEP;
+    try {
+        delete process.env.SIM_LOCKSTEP;
+        markShopItemDrained(557,1951,1000);
+        advancePracticeShopWait(600000,1000);
+        expect(isShopItemDrained(557,1951,1000)).toBe(true);
+        process.env.SIM_LOCKSTEP = '1';
+        advancePracticeShopWait(600000,1000);
+        expect(isShopItemDrained(557,1951,1000)).toBe(false);
+    } finally {
+        if (prior === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = prior;
+    }
+});
 
 afterEach(() => {
     configureShopMemoryFile(null);
