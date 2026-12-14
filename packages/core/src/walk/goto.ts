@@ -37,11 +37,14 @@ export function surfaceRecovery(from: Tile, to: Tile, path: readonly PathTile[])
     const bounded = (steps: number, dist: number) => steps <= dist * 2 + SHORT_BYPASS_DETOUR_PAD;
     if (bounded(path.length, distance)) return { cost: path.length, legs: [{ kind: 'walk', to }] };
 
-    // The Falador wall puts the mine and furnace close on the map but on opposite sides of a long detour.
-    // walkRoute joins consecutive walks without a stop. Require a simple path and bound each half separately.
-    if (path.length > 200 || path.length > distance * 5 + SHORT_BYPASS_DETOUR_PAD) return null;
-    const mid = Math.floor(path.length / 2), turn = path[mid]!;
-    if (!bounded(mid + 1, span(from, turn)) || !bounded(path.length - mid - 1, span(turn, to))) return null;
+    // The Falador wall creates a tight U-turn. Longer exits such as Draynor Manor bend nearer
+    // one end. Only split a simple path, with a tighter detour ratio for long walks.
+    if (path.length > 384 || path.length > (path.length > 200 ? distance * 3 : distance * 5 + SHORT_BYPASS_DETOUR_PAD)) return null;
+    const pivots = path.length > 200 ? [0.5, 0.25, 0.75] : [0.5];
+    const mid = pivots.map(f => Math.floor(path.length * f)).find(i =>
+        bounded(i + 1, span(from, path[i]!)) && bounded(path.length - i - 1, span(path[i]!, to)));
+    if (mid === undefined) return null;
+    const turn = path[mid]!;
     const seen = new Set([`${from.x},${from.z}`]);
     let prev: PathTile = from;
     for (const tile of path) {

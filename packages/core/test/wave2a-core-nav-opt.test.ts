@@ -26,6 +26,21 @@ test('a guarded walk around the Falador wall uses one continuous pair of bounded
     expect(surfaceRecovery(mine, furnace, expandPath(mine, [{ x: 2935, z: 3470 }, furnace]))).toBeNull();
 });
 
+test('long manor exit detours must have two bounded legs and no repeated tiles', () => {
+    const manor = { x: 3123, z: 3361, level: 0 }, bank = { x: 3253, z: 3420, level: 0 };
+    const path = expandPath(manor, [
+        { x: 3127, z: 3353 }, { x: 3109, z: 3345 }, { x: 3104, z: 3328 }, { x: 3084, z: 3327 },
+        { x: 3076, z: 3367 }, { x: 3077, z: 3387 }, { x: 3103, z: 3420 }, bank,
+    ]);
+    expect(path.length).toBeGreaterThan(276);
+    const back = [manor, ...path.slice(0, -1)].reverse();
+    expect(surfaceRecovery(manor, bank, path)?.legs).toHaveLength(2);
+    expect(surfaceRecovery(bank, manor, back)?.legs).toHaveLength(2);
+    expect(surfaceRecovery(manor, bank, path.slice(1))).toBeNull();
+    expect(surfaceRecovery(manor, bank, [path[0]!, manor, ...path])).toBeNull();
+    expect(surfaceRecovery(manor, bank, path.slice(0, -2))).toBeNull();
+});
+
 import { pickBestAltar, pickBestAltarAsync, PRAYER_ALTARS } from '../src/altar-catalog';
 import { warmStaticBotTables } from '../src/bot';
 import { workerPool } from '../src/route-service';
