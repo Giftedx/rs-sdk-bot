@@ -19,6 +19,7 @@ import {
     auntTicksToGarden,
     jailDashBranch,
     jailPickBranch,
+    minderRetryTile,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
     templeBlockingGuards,
@@ -1097,7 +1098,12 @@ try {
                     // No page 5 ticks after Talk-to (practice extra:ironman-mm-garden: the child's first talk and the
                     // toy talk each stood 17 ticks with none): send it again.
                     console.log(`NOTE ${label} talk branch=resend at ${q.T()}`);
-                    await q.talkTo(find() ?? n);
+                    if (label === 'minder out') {
+                        const p = q.pos();
+                        const tile = p && minderRetryTile(p.worldX, p.worldZ);
+                        if (tile) await walk('minder south gate', [tile]);
+                    }
+                    if (!q.dialogOpen() && !ok()) await q.talkTo(find() ?? n);
                     await q.waitUntil(() => q.dialogOpen() || ok(), 15);
                 }
             }

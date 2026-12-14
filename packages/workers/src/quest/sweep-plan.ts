@@ -1948,14 +1948,11 @@ export function prestageSharedHubItems(
     return { buys: out, extraCoins };
 }
 
-// Take Shilo's non-food kit on the outbound crossing. Neither the herbs nor the reward use it.
-export function jungleChainNeeds(base: Map<number, number>, quest: string, next?: string): Map<number, number> {
-    if (quest !== 'junglepotion' || next?.split(',')[0]?.trim() !== 'zombiequeen') return base;
-    const combined = new Map(base);
-    for (const [id, count] of needs(presetFor('zombiequeen'), false, 'zombiequeen')) {
-        combined.set(id, (combined.get(id) ?? 0) + count);
-    }
-    return combined;
+// Stage the shared crossing once. Do not also shop for a second kit on the island.
+export function jungleChainNeeds(quest: string, next?: string) {
+    if (quest !== 'junglepotion' || next?.split(',')[0]?.trim() !== 'zombiequeen') return undefined;
+    const preset = presetFor('zombiequeen');
+    return { kit: needs(preset, false, 'zombiequeen'), food: needs(preset, true, 'zombiequeen') };
 }
 
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family

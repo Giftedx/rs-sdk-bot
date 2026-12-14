@@ -7,6 +7,12 @@ export interface Point2D {
     tol?: number;
 }
 
+// The west fence can leave Talk-to queued without an approach step. The south gate has a clear tile.
+export function minderRetryTile(x: number, z: number): Point2D | undefined {
+    if (x >= 2598 && x <= 2600 && z >= 3274 && z <= 3278) return { x: 2601, z: 3276, tol: 0 };
+    return undefined;
+}
+
 // An inventory click closes the Grand Tree shop and drops the rest of the
 // purchase batch. Let the tick eater resume as soon as that dialogue closes.
 export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:number;level:number} | null): boolean {

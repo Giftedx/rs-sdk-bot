@@ -769,8 +769,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (!existsSync(scriptPath)) throw Error(`quest sweep: no script ${scriptPath}`);
     const script = pathToFileURL(scriptPath).href;
     const preset = presetFor(quest);
-    let base = jungleChainNeeds(needs(preset, false, quest), quest, process.env.QUEST_CHAIN_NEXT);
-    const food = needs(preset, true, quest);
+    const jungle = jungleChainNeeds(quest, process.env.QUEST_CHAIN_NEXT);
+    let base = needs(preset, false, quest);
+    if (jungle) for (const [id, count] of jungle.kit) base.set(id, (base.get(id) ?? 0) + count);
+    const food = jungle?.food ?? needs(preset, true, quest);
     const s: Session = existingSession ?? (await openBot(account));
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): the staged items can be food. The hold has no release.
     holdSessionEater(s.sdk);
@@ -1286,6 +1288,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+            if (jungle) upcomingQuests.shift();
             const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());

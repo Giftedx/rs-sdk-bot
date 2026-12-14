@@ -7,6 +7,7 @@ import {
     JAIL_FALLBACK_ITER,
     jailDashBranch,
     jailPickBranch,
+    minderRetryTile,
     planTempleEscape,
     templeBlockingGuards,
     templeEscapePath,
@@ -19,6 +20,11 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('a blocked minder approach leaves the west fence and never loops at the gate', () => {
+        expect(minderRetryTile(2600, 3276)).toEqual({ x: 2601, z: 3276, tol: 0 });
+        expect(minderRetryTile(2601, 3276)).toBeUndefined();
+        expect(minderRetryTile(2600, 3273)).toBeUndefined();
+    });
     test('a meal arriving mid-purchase cannot close the waiter shop', () => {
         const waiter = {worldX:2448,worldZ:3501,level:1};
         expect(waiterTrading(true, waiter)).toBe(true);
