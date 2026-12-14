@@ -24,7 +24,8 @@ import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } fro
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
-import { gridTrials, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -54,7 +55,7 @@ const CATAPULT = { id: 3976, x: 2185, z: 3183 };
 
 // Tirannwn legs (scratchpad up/tir.ts): "x,z" walk (every shortest path off trap tiles), "K:loc:from>to" a loc op:
 // C cross_over (Agility 56, %regicide_quest >= 8, quest_regicide.rs2:388-477), L log balance (:341-386), J pit jump
-// (:237-281), P woodspring pass (:31-77), W the tripwire (step over or walk through, :136-226).
+// (:237-281), P woodspring pass (:31-77), W step over the tripwire (:136-226).
 const LEG = {
     E_IDRIS: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2266,3198',
     IDRIS_I: '2257,3186 2243,3182 2238,3181 P:2235,3181:2238,3181>2234,3181 2221,3184 2211,3198 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
@@ -69,7 +70,7 @@ const LEG = {
     E_CAMP: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2260,3187 2246,3183 2238,3181 P:2235,3181:2238,3181>2234,3181 2237,3167 2240,3153 2240,3150 2240,3149 C:2238,3148:2240,3149>2237,3149 C:2235,3148:2237,3149>2234,3149 C:2232,3148:2234,3149>2231,3149 2221,3151 2220,3152 W:2220,3153:2220,3152>2220,3155 2217,3159 2217,3160 C:2216,3161:2217,3160>2217,3163 C:2216,3164:2217,3163>2217,3166 C:2216,3167:2217,3166>2217,3169 2204,3178 2191,3176 2188,3171',
     CAT_I: '2194,3185 2208,3179 2216,3170 2217,3169 C:2216,3167:2217,3169>2217,3166 C:2216,3164:2217,3166>2217,3163 C:2216,3161:2217,3163>2217,3160 2220,3155 W:2220,3153:2220,3155>2220,3152 2230,3148 2231,3149 C:2232,3148:2231,3149>2234,3149 C:2235,3148:2234,3149>2237,3149 C:2238,3148:2237,3149>2240,3149 2240,3163 2232,3177 2220,3186 2210,3200 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
 };
-const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L: [3931, 3932, 3933], J: [3925], P: [3922] };
+const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L: [3931, 3932, 3933], J: [3925], P: [3922], W: [3921] };
 
 // The still (regicide_fractionalizing_still.rs2): every 2 ticks the pressure needle moves by the valve (-2 at the
 // middle setting) plus the tar regulator (+2 fully open), so one valve click and two regulator clicks hold it; the heat
@@ -79,35 +80,6 @@ const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L
 // safe when any click lands one step late (scratchpad up/still3.ts).
 const COAL_PLAN = '1110001010101000';
 
-export const SPIKE_GRID_XS: readonly (readonly number[])[] = [
-    [2476, 2475, 2474],
-    [2473, 2472, 2471, 2470],
-    [2469, 2468, 2467],
-];
-
-export const spikeGridBandZ = (band: number): number => 9673 + 2 * (band - 1);
-
-export function spikeGridColumnTiles(col: number, band: number, prevBand?: number): Array<[number, number]> {
-    const tiles: Array<[number, number]> = [];
-    if (col > 0 && prevBand !== undefined && prevBand !== band) {
-        const px = SPIKE_GRID_XS[col - 1]![SPIKE_GRID_XS[col - 1]!.length - 1]!;
-        const step = band > prevBand ? 1 : -1;
-        for (let zz = spikeGridBandZ(prevBand) + step; zz !== spikeGridBandZ(band) + step; zz += step) tiles.push([px, zz]);
-    }
-    for (const xx of SPIKE_GRID_XS[col]!) tiles.push([xx, spikeGridBandZ(band)]);
-    return tiles;
-}
-
-export function buildSpikeGridReplayTiles(path: readonly number[]): Array<[number, number]> {
-    if (path.length !== SPIKE_GRID_XS.length) {
-        throw Error(`invalid Regicide spike grid path length ${path.length}`);
-    }
-    const tiles: Array<[number, number]> = [];
-    for (let c = 0; c < path.length; c++) {
-        tiles.push(...spikeGridColumnTiles(c, path[c]!, path[c - 1]));
-    }
-    return tiles;
-}
 
 export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 333, 2309, 2003];
 // The cooked rabbit is the lazy guard's quest item. The quest sustain also eats it as fallback food (heal 5), and it
@@ -147,18 +119,13 @@ export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean):
 }
 
 const EAT_AT = 45;
-// Walking guarantees two hits of 5 and queues poison with strength 10.
-// Step-over can still fail its Agility roll. Keep the normal food guard active.
-export function shouldStepOverWire(hp: number): boolean {
-    return hp <= EAT_AT + 10 + 10;
-}
 
 // quest_regicide.rs2 uses p_delay(3) for cross-over and agility_exactmove
 // with delay 1 for pit jumps. Input precedes script resumption by one tick.
 // The six-tile log also has a mid-crossing pause.
 export function crossingRecoveryTicks(kind: string, sent: number | undefined, now: number): number {
     if (sent === undefined) return 0;
-    const duration = kind === 'C' ? 5 : kind === 'J' ? 3 : kind === 'L' ? 8 : kind === 'P' ? 6 : 0;
+    const duration = kind === 'C' ? 5 : kind === 'J' ? 3 : kind === 'L' ? 8 : kind === 'P' ? 6 : kind === 'W' ? 9 : 0;
     const remaining = Math.max(0, sent + duration - now);
     return kind === 'L' || kind === 'P' ? Math.min(1, remaining) : remaining;
 }
@@ -306,16 +273,7 @@ try {
             }
             const [k, lx, lz, fx, fz, dx, dz] = [m[1]!, ...m.slice(2).map(Number)] as [string, number, number, number, number, number, number];
             await goTo(label, fx, fz);
-            if (k === 'W') {
-                const stepOver = shouldStepOverWire(q.hp());
-                if (stepOver) {
-                    await q.step(`${label} wire`, () => q.opLoc({ id: 3921, x: lx, z: lz }, 1), () => at(dx, dz), 14, 3);
-                } else {
-                    await goTo(`${label} wire`, dx, dz, false);
-                }
-                await q.waitTicks(stepOver ? 4 : 1);
-                continue;
-            }
+            // Step over W at any HP. Walking into it guarantees both hits and poison.
             let sent: number | undefined;
             await q.step(`${label} ${tok}`, async () => {
                 await dialogs();
@@ -402,67 +360,19 @@ try {
         await slide(`slide 5.${n}`, 2482, 9679);
         // The spike grid (upass_grid.rs2:62-106): the path is kept in %ibanmulti bits 22-31 from the Underground Pass
         // run. Replay the observed crossing, or search by trial when there is no usable record.
-        const band = spikeGridBandZ;
-        const fell = () => z() < 9600;
         const climbOut = async () => {
             await q.waitTicks(2);
             await q.step('hand holds', () => q.opLoc(q.findLoc((l: any) => l.id === HOLDS.id) ?? HOLDS, 1), () => z() > 9600, 10, 4);
             await q.waitTicks(1);
         };
-        const tread = async (tiles: Array<[number, number]>, fast = false, running = false): Promise<boolean> => {
-            for (const [tx, tz] of tiles) {
-                await q.guard('grid');
-                for (let k = 0; k < 6 && !at(tx, tz) && !fell(); k++) {
-                    await q.s.direct({ type: 'walkTo', x: tx, z: tz, running, reason: 'SDK' });
-                    await q.waitUntil(() => at(tx, tz) || fell(), 4);
-                }
-                if (!fast) await q.waitTicks(1);
-                if (fell()) return true;
-                if (!at(tx, tz)) await q.fail(`grid step ${tx},${tz}`);
-            }
-            if (!fast) await q.waitTicks(2);
-            return fell();
-        };
-        const east = async (zz: number) => {
-            if (fell()) await climbOut();
-            for (let k = 0; k < 6 && !at(2477, zz); k++) { await q.s.direct({ type: 'walkTo', x: 2477, z: zz, running: false, reason: 'SDK' }); await q.waitUntil(() => at(2477, zz), 8); }
-        };
-        const seg = spikeGridColumnTiles;
-        let path: number[] = [];
-        if (savedGridPath && savedGridPath.length === 3) {
-            await east(band(savedGridPath[0]!));
-            if (!await tread(buildSpikeGridReplayTiles(savedGridPath), true, false)) {
-                path = [...savedGridPath];
-            } else {
-                console.log(`GRID replay ${savedGridPath.join(',')} fell; falling back to trial`);
-                savedGridPath = null;
-            }
-        }
-        for (let col = 0; col < 3 && path.length < 3; col++) {
-            const prev = path[col - 1];
-            let found = 0;
-            for (const r of gridTrials(col, prev)) {
-                if (fell() || x() > 2476) {
-                    await east(band(path[0] ?? r));
-                    let replay: Array<[number, number]> = [];
-                    for (let c = 0; c < path.length; c++) replay = replay.concat(seg(c, path[c]!, path[c - 1]));
-                    if (replay.length && await tread(replay, true, false)) await q.fail('grid replay fell');
-                }
-                if (await tread(seg(col, r, prev))) { console.log(`GRID col ${col + 1} band ${r} fell`); continue; }
-                found = r;
-                break;
-            }
-            if (!found) await q.fail(`grid col ${col + 1}`);
-            path.push(found);
-        }
+        const path = await crossSpikeGrid(q, climbOut, savedGridPath);
         savedGridPath = [...path];
-        const r3 = band(path[2]!);
-        if (await tread([[2466, r3], [2466, 9673]], true, true)) await q.fail('grid exit fell');
         grid?.save(path);
-        await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => x() <= 2464, 15, 3);
+        await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => at(2464, 9677), 15, 3);
         q.milestone(`grid${n}`);
+        await q.waitTicks(1);
         // The well takes the bot down while all 4 orb bits are set (quest_upass.rs2:119-131).
-        await q.walk(`to well ${n}`, [{ x: 2416, z: 9676, tol: 2 }]);
+        await crossPassTraps(q.walk, 'west');
         await q.step(`well ${n}`, () => q.opLoc(q.findLoc((l: any) => l.id === 3264) ?? { id: 3264, x: 2416, z: 9674 }, 1), () => z() < 9665, 12, 3);
         // A failed Agility roll on the ledge drops the bot into the rat pit (upass_obstacles.rs2:272-280), which joins the
         // corridor outside the cell: the bot picks the lock and digs the mud again (packages/workers/src/quest/upass-ledge.ts).

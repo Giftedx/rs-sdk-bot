@@ -2,16 +2,34 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gridTrials, passGrid, withPracticeGrid } from '../../packages/workers/src/quest/upass-grid';
+import { buildSpikeGridReplayTiles, crossSpikeGrid, gridRunTargets, gridTrials, passGrid, spikeGridBandZ, spikeGridColumnTiles, withPracticeGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, returnMeals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
+import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, ambushBusy, crossingRecoveryTicks, regicideBankWithdrawals, returnMeals } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
-import { ambushBusy, crossingRecoveryTicks, shouldStepOverWire } from './quest-regicide';
 
-test('tripwire step-over protects the food threshold plus direct hits and a poison reserve', () => {
-    expect(shouldStepOverWire(66)).toBe(false);
-    expect(shouldStepOverWire(65)).toBe(true);
-    expect(shouldStepOverWire(45)).toBe(true);
+test('tripwire step-over accounts for the forced move and trailing input lock', () => {
+    expect(crossingRecoveryTicks('W', 1255, 1260)).toBe(4);
+    expect(crossingRecoveryTicks('W', 1255, 1264)).toBe(0);
+});
+
+test('spear corridor runs skip all five trigger columns in either direction', async () => {
+    for (const leg of ['east', 'west'] as const) {
+        let x: number | undefined;
+        const landings: number[] = [];
+        await crossPassTraps(async (_, points) => {
+            expect(points).toHaveLength(1);
+            const target = points[0]!;
+            expect(target.tol).toBe(0);
+            x ??= target.x;
+            while (x !== target.x) {
+                x += Math.sign(target.x - x) * Math.min(2, Math.abs(target.x - x));
+                landings.push(x);
+            }
+        }, leg);
+        expect(x).toBe(leg === 'east' ? 2444 : 2425);
+        expect(landings.filter(t => [2443, 2440, 2435, 2432, 2430].includes(t))).toEqual([]);
+    }
 });
 
 test('Tirannwn crossings resume on the first open input tick, including delayed observations', () => {
@@ -82,6 +100,48 @@ describe('Regicide cooked rabbit', () => {
 });
 
 describe('Regicide spike grid replay helper', () => {
+    test('an invalidated observation recovers from the pit before searching from the east edge', async () => {
+        let pos = { worldX: 2477, worldZ: 9677 };
+        let climbs = 0;
+        const path = await crossSpikeGrid({
+            pos: () => pos,
+            guard: async () => {},
+            waitTicks: async () => {},
+            waitUntil: async done => expect(done()).toBe(true),
+            fail: async reason => { throw Error(reason); },
+            s: { direct: async ({ x, z }) => {
+                pos = x < 2477 && x > 2466 && z !== 9677
+                    ? { worldX: 2396, worldZ: 9559 }
+                    : { worldX: x, worldZ: z };
+            } },
+        }, async () => {
+            climbs++;
+            pos = { worldX: 2477, worldZ: 9677 };
+        }, [2, 3, 3]);
+        expect(climbs).toBe(1);
+        expect(path).toEqual([3, 3, 3]);
+        expect(pos).toEqual({ worldX: 2466, worldZ: 9673 });
+    });
+
+    test('all 35 compressed replays visit exactly the original tiles and turn outside the grid for the lever', () => {
+        for (let a = 1; a <= 5; a++) for (let b = 1; b <= 5; b++) for (let c = 1; c <= 5; c++) {
+            if (Math.abs(b - a) > 1 || Math.abs(c - b) > 1) continue;
+            const tiles = buildSpikeGridReplayTiles([a, b, c]);
+            const visited: Array<[number, number]> = [];
+            let x = 2477, z = spikeGridBandZ(a);
+            for (const [tx, tz] of gridRunTargets([x, z], tiles)) {
+                expect(tx === x || tz === z).toBe(true);
+                while (x !== tx || z !== tz) {
+                    x += Math.sign(tx - x);
+                    z += Math.sign(tz - z);
+                    visited.push([x, z]);
+                }
+            }
+            expect(visited).toEqual(tiles);
+            expect(gridRunTargets([x, z], [[2466, z], [2466, 9673]])[0]).toEqual([2466, z]);
+        }
+    });
+
     test('all 35 legal grids can be discovered in at most six falls without a record', () => {
         let total = 0, worst = 0;
         for (let a = 1; a <= 5; a++) for (let b = 1; b <= 5; b++) for (let c = 1; c <= 5; c++) {
@@ -146,7 +206,7 @@ describe('Regicide spike grid replay helper', () => {
         expect(src).toContain('if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION)');
         expect(src).toContain('let savedGridPath = grid?.read() ?? null;');
         expect(src).toContain('grid?.save(path);');
-        expect(src).toContain('savedGridPath = null;');
-        expect(src).toContain('buildSpikeGridReplayTiles(savedGridPath)');
+        expect(src).toContain('crossSpikeGrid(q, climbOut, savedGridPath)');
+        expect(src).toContain('savedGridPath = [...path];');
     });
 });

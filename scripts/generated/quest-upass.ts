@@ -13,7 +13,8 @@ import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
 import { bridgeBow, ibanCollapse, templeSpace } from '../../packages/workers/src/quest/upass-bow';
-import { passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -281,68 +282,12 @@ try {
         // 6. The spike grid (zone 2467-2476, 9673-9682): 3 column pairs, each safe on one 2-row band; the path is
         // random per player and not sent to the client, so the bot finds it by trial: a wrong band drops it into the
         // pit (15 damage) and the hand holds put it back at 2477,9677 (upass_grid.rs2:62-106).
-        const band = (r: number) => 9673 + 2 * (r - 1);
-        const fell = () => z() < 9600;
         const climbOut = async () => {
             await q.waitTicks(2);
             await q.step('hand holds', () => q.opLoc(q.findLoc((l: any) => l.id === HOLDS.id) ?? HOLDS, 1), () => z() > 9600, 10, 4);
             await q.waitTicks(1);
         };
-        // Walks the tiles one by one (no running: a 2-tile run step is checked only on its end tile); true if it fell.
-        const tread = async (tiles: Array<[number, number]>): Promise<boolean> => {
-            for (const [tx, tz] of tiles) {
-                await q.guard('grid');
-                for (let k = 0; k < 6 && !(x() === tx && z() === tz) && !fell(); k++) {
-                    await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: false, reason: 'SDK' });
-                    await q.waitUntil(() => (x() === tx && z() === tz) || fell(), 4);
-                }
-                await q.waitTicks(1);
-                if (fell()) return true;
-                if (!(x() === tx && z() === tz)) await q.fail(`grid step ${tx},${tz}`);
-            }
-            await q.waitTicks(2);
-            return fell();
-        };
-        const east = async (zz: number) => {
-            if (fell()) await climbOut();
-            for (let k = 0; k < 6 && !(x() === 2477 && z() === zz); k++) { await q.s.direct({ type: 'walkTo', x: 2477, z: zz, running: false, reason: 'SDK' }); await q.waitUntil(() => x() === 2477 && z() === zz, 8); }
-        };
-        // Column 1 band: x 2476..2474; column 3: x 2473..2470; column 5: x 2469..2467. A change of band is made on
-        // the last tile of a column (x 2474, 2470), which lies in both columns' zones.
-        const XS = [[2476, 2475, 2474], [2473, 2472, 2471, 2470], [2469, 2468, 2467]];
-        const seg = (c: number, r: number, prev?: number): Array<[number, number]> => {
-            const t: Array<[number, number]> = [];
-            if (prev !== undefined && prev !== r) { const px = XS[c - 1]![XS[c - 1]!.length - 1]!; const d = r > prev ? 1 : -1; for (let zz = band(prev) + d; zz !== band(r) + d; zz += d) t.push([px, zz]); }
-            for (const xx of XS[c]!) t.push([xx, band(r)]);
-            return t;
-        };
-        const path: number[] = [];
-        let falls = 0;
-        for (let col = 0; col < 3; col++) {
-            const prev = path[col - 1];
-            const lo = prev === undefined ? 1 : Math.max(1, prev - 1), hi = prev === undefined ? 5 : Math.min(5, prev + 1);
-            let found = 0;
-            for (let r = lo; r <= hi && !found; r++) {
-                if (fell() || x() > 2476) {
-                    // Back on the known path from the east edge.
-                    await east(band(path[0] ?? r));
-                    let replay: Array<[number, number]> = [];
-                    for (let c = 0; c < path.length; c++) replay = replay.concat(seg(c, path[c]!, path[c - 1]));
-                    if (replay.length && await tread(replay)) await q.fail('grid replay fell');
-                }
-                if (await tread(seg(col, r, prev))) { falls++; console.log(`GRID col ${col + 1} band ${r} fell`); continue; }
-                found = r;
-            }
-            if (!found) await q.fail(`grid col ${col + 1}`);
-            path.push(found);
-            console.log(`GRID col ${col + 1} = ${found} falls=${falls}`);
-        }
-        // Out west of the grid on the same row to x 2466 (outside the zone), down that column to the lever's tile.
-        // A server-routed walk from the grid crosses wrong tiles (a trial fell at 2467,9677 on the way to the lever).
-        const r3 = band(path[2]!);
-        const out: Array<[number, number]> = [[2466, r3]];
-        for (let zz = r3 - 1; zz >= 9673; zz--) out.push([2466, zz]);
-        if (await tread(out)) await q.fail('grid exit fell');
+        const path = await crossSpikeGrid(q, climbOut);
         passGrid(q.s)?.save(path);
         q.milestone('grid');
         // The lever lifts the portcullis and moves the bot to 2464,9677 (upass_bridge.rs2:81-123).
@@ -364,19 +309,22 @@ try {
             }
             if (!q.has(id)) await q.fail(`pickup ${label}`);
         };
-        // The traps on the way (springs, spears) hit 8-11 each; a trial reached hp 28 here.
+        await crossPassTraps(q.walk, 'west', 'north');
         await pickup('orb 4', ITEM.orb4, 2416, 9698);
+        await crossPassTraps(q.walk, 'orb2');
         await pickup('orb 2', ITEM.orb2, 2386, 9677);
+        await crossPassTraps(q.walk, 'orb3');
         await pickup('orb 3', ITEM.orb3, 2385, 9685);
         await q.walk('to log trap', [{ x: 2383, z: 9669, tol: 1 }]);
         await q.step('orb 1', () => q.dialogOpen() ? q.converse([/yes, i'll give it a go/i], () => q.has(ITEM.orb1), 4) : q.opLoc(q.locAt(2382, 9668, /flat rock/i) ?? { id: 3339, x: 2382, z: 9668 }, 1), () => q.has(ITEM.orb1), 12, 5);
         q.milestone('orbs');
+        await crossPassTraps(q.walk, 'east');
         await q.walk('to furnace', [{ x: 2454, z: 9683, tol: 2 }]);
         const FURNACE = { id: 3294, x: 2454, z: 9682 };
         for (const o of [ITEM.orb1, ITEM.orb2, ITEM.orb3, ITEM.orb4]) {
             await q.step(`furnace ${o}`, () => q.useOnLoc(o, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => !q.has(o), 10, 3);
         }
-        await q.walk('to well', [{ x: 2416, z: 9676, tol: 2 }]);
+        await crossPassTraps(q.walk, 'west');
         await q.step('well', () => q.opLoc(q.findLoc((l: any) => l.id === 3264) ?? { id: 3264, x: 2416, z: 9674 }, 1), () => z() < 9665, 12, 3);
         q.milestone(3);
     }
@@ -430,6 +378,7 @@ try {
         await kill('sir carl', /^sir carl$/i, ITEM.badge2, { x: 2422, z: 9718 });
         await kill('sir harry', /^sir harry$/i, ITEM.badge3, { x: 2426, z: 9718 });
         q.milestone('badges');
+        await crossPassTraps(q.walk, 'blood');
         await q.walk('to blood well', [{ x: 2375, z: 9719, tol: 2 }]);
         for (const o of [ITEM.horn, ITEM.badge1, ITEM.badge2, ITEM.badge3]) {
             await q.step(`well ${o}`, () => q.useOnLoc(o, q.findLoc((l: any) => l.id === 3305) ?? { id: 3305, x: 2373, z: 9718 }), () => !q.has(o), 10, 3);

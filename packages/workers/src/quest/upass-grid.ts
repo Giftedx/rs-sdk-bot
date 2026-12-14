@@ -54,3 +54,110 @@ export function passGrid(s: { name: string; lifecycle?: { server?: string } }, d
         },
     };
 }
+
+export const SPIKE_GRID_XS: readonly (readonly number[])[] = [
+    [2476, 2475, 2474],
+    [2473, 2472, 2471, 2470],
+    [2469, 2468, 2467],
+];
+
+export const spikeGridBandZ = (band: number): number => 9673 + 2 * (band - 1);
+
+// Keep every turn. A diagonal shortcut can cross a different band.
+export function gridRunTargets(start: [number, number], tiles: Array<[number, number]>): Array<[number, number]> {
+    return tiles.filter((_, i) => {
+        const next = tiles[i + 1];
+        const prev = tiles[i - 1] ?? start;
+        return !next || (next[0] !== prev[0] && next[1] !== prev[1]);
+    });
+}
+
+export function spikeGridColumnTiles(col: number, band: number, prevBand?: number): Array<[number, number]> {
+    const tiles: Array<[number, number]> = [];
+    if (col > 0 && prevBand !== undefined && prevBand !== band) {
+        const px = SPIKE_GRID_XS[col - 1]![SPIKE_GRID_XS[col - 1]!.length - 1]!;
+        const step = band > prevBand ? 1 : -1;
+        for (let zz = spikeGridBandZ(prevBand) + step; zz !== spikeGridBandZ(band) + step; zz += step) tiles.push([px, zz]);
+    }
+    for (const xx of SPIKE_GRID_XS[col]!) tiles.push([xx, spikeGridBandZ(band)]);
+    return tiles;
+}
+
+export function buildSpikeGridReplayTiles(path: readonly number[]): Array<[number, number]> {
+    if (path.length !== SPIKE_GRID_XS.length) {
+        throw Error(`invalid Underground Pass spike grid path length ${path.length}`);
+    }
+    const tiles: Array<[number, number]> = [];
+    for (let c = 0; c < path.length; c++) {
+        tiles.push(...spikeGridColumnTiles(c, path[c]!, path[c - 1]));
+    }
+    return tiles;
+}
+
+interface GridSession {
+    pos(): { worldX: number; worldZ: number } | undefined;
+    guard(label: string): Promise<void>;
+    waitTicks(ticks: number): Promise<unknown>;
+    waitUntil(done: () => boolean, ticks: number): Promise<unknown>;
+    fail(message: string): Promise<never>;
+    s: { direct(action: { type: 'walkTo'; x: number; z: number; running: boolean; reason: 'SDK' }): Promise<unknown> };
+}
+
+// The first quest discovers the character's path. Both Regicide visits can
+// reuse it. Persist only after reaching the lever outside the grid.
+export async function crossSpikeGrid(q: GridSession, climbOut: () => Promise<void>, savedGridPath?: readonly number[] | null): Promise<number[]> {
+    const x = () => q.pos()?.worldX ?? 0;
+    const z = () => q.pos()?.worldZ ?? 0;
+    const at = (tx: number, tz: number) => x() === tx && z() === tz;
+    const band = spikeGridBandZ;
+    const fell = () => z() < 9600;
+    const tread = async (tiles: Array<[number, number]>, confirmed = false): Promise<boolean> => {
+        for (const [tx, tz] of gridRunTargets([x(), z()], tiles)) {
+            await q.guard('grid');
+            for (let k = 0; k < 6 && !at(tx, tz) && !fell(); k++) {
+                await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+                await q.waitUntil(() => at(tx, tz) || fell(), 7);
+            }
+            if (fell()) return true;
+            if (!at(tx, tz)) await q.fail(`grid step ${tx},${tz}`);
+        }
+        // A failed trial stops movement and takes two p_delay(0) calls to reach the pit.
+        if (!confirmed) await q.waitTicks(3);
+        return fell();
+    };
+    const east = async (zz: number) => {
+        if (fell()) await climbOut();
+        for (let k = 0; k < 6 && !at(2477, zz); k++) { await q.s.direct({ type: 'walkTo', x: 2477, z: zz, running: false, reason: 'SDK' }); await q.waitUntil(() => at(2477, zz), 8); }
+        if (!at(2477, zz)) await q.fail('grid alignment');
+    };
+    const seg = spikeGridColumnTiles;
+    let path: number[] = [];
+    if (savedGridPath && savedGridPath.length === 3) {
+        await east(band(savedGridPath[0]!));
+        if (!await tread(buildSpikeGridReplayTiles(savedGridPath), true)) {
+            path = [...savedGridPath];
+        } else {
+            console.log(`GRID replay ${savedGridPath.join(',')} fell; falling back to trial`);
+        }
+    }
+    for (let col = 0; col < 3 && path.length < 3; col++) {
+        const prev = path[col - 1];
+        let found = 0;
+        for (const r of gridTrials(col, prev)) {
+            if (fell() || x() > 2476) {
+                await east(band(path[0] ?? r));
+                let replay: Array<[number, number]> = [];
+                for (let c = 0; c < path.length; c++) replay = replay.concat(seg(c, path[c]!, path[c - 1]));
+                if (replay.length && await tread(replay, true)) await q.fail('grid replay fell');
+            }
+            if (await tread(seg(col, r, prev))) { console.log(`GRID col ${col + 1} band ${r} fell`); continue; }
+            found = r;
+            break;
+        }
+        if (!found) await q.fail(`grid col ${col + 1}`);
+        path.push(found);
+    }
+    const r3 = band(path[2]!);
+    if (await tread([[2466, r3], [2466, 9673]], true)) await q.fail('grid exit fell');
+    return path;
+}
