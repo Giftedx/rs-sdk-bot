@@ -6,6 +6,20 @@ import { contentRoot } from '../../knowledge/src/paths';
 import { xpForLevel } from '../../planner/src/curve';
 import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile } from '../src/gather/wc-burn';
 
+test('a fresh light preserves the previous ash window on that tile without extending it', async () => {
+    const {passAsh, recordQuestFire} = await import('../src/gather/wc-burn');
+    const lit = new Map<string, number>(), previous = new Map<string, number>();
+    const own = {x:3086,z:3237,id:592,distance:3};
+    recordQuestFire(lit, previous, '3086,3237', 10);
+    recordQuestFire(lit, previous, '3086,3237', 224);
+    expect(passAsh([own],lit,240,()=>true)).toBeUndefined();
+    expect(passAsh([own],previous,240,()=>true)).toEqual(own);
+    expect(passAsh([own],previous,240,()=>false)).toBeUndefined();
+    expect(passAsh([own],previous,310,()=>true)).toBeUndefined();
+    recordQuestFire(lit, previous, '3086,3237', 525);
+    expect(previous.size).toBe(0);
+});
+
 test('a quest ash must be nearby, from a confirmed fire, in its lifetime and permitted by the loot guard', async () => {
     const {passAsh} = await import('../src/gather/wc-burn');
     const lit = new Map([['3086,3237',10]]);

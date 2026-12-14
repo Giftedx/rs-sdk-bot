@@ -14,6 +14,15 @@ export type BurnTile = { x: number; z: number; spare?: boolean };
 
 // Prince Ali Rescue uses one ash and Shades of Mort'ton uses two.
 export const QUEST_ASH_TARGET = 3;
+
+// Relighting a tile does not remove the last fire's ashes. A new fire burns at least
+// as long as ashes remain on the ground, so only one prior light can still matter.
+export function recordQuestFire(lit: Map<string, number>, prior: Map<string, number>, key: string, tick: number) {
+    const previous = lit.get(key);
+    if (previous !== undefined && tick - previous < 300) prior.set(key, previous);
+    else prior.delete(key);
+    lit.set(key, tick);
+}
 // Collect between burn passes only from an observed
 // successful fire, within its possible 100-199 tick burn and 100 tick ground lifetime.
 export function passAsh<T extends BurnTile & { id: number; distance: number }>(
