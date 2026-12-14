@@ -11,6 +11,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     for (const i of init.prayers ?? []) active[i] = true;
     let tick = 0, timer: number | null = active.some(Boolean) ? 5 : null;
     const w = {
+        plane: 0,
         active, points: init.points ?? 50, drains: 0, toggles: 0, windowsClosed: 0, cleared: 0, window: false, anim: -1,
         interaction: null as string | null, most: 0, fish: { delay: -1, mode: null as null | 'start' | 'loop', rolls: 0, casts: 0, river: false, catchEach: 1, xp: 0, says: true }, aggressor: null as number | null, refused: 0, fought: 0, messages: [] as any[], x: 3200, locs: [] as any[], dialog: { isOpen: false } as any, said: [] as any[], pack: [] as { id: number; count: number }[], equipment: init.equipment ?? [] as { id: number; count: number; name?: string }[], z: 3200, combat: 50, players: [] as any[], npcs: [] as any[], events: [] as any[], offSeen: 0,
     };
@@ -18,7 +19,7 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
     const listeners = new Set<() => void>();
     const client = { selfSlot: 7, executeBotAction(a: any) { inbox.push(a); return { success: true }; } };
     const state = () => ({ tick,
-        player: { worldX: w.x, worldZ: w.z, level: 0, animId: w.anim, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
+        player: { worldX: w.x, worldZ: w.z, level: w.plane, animId: w.anim, isDead: false, combatLevel: w.combat, combat: w.interaction?.startsWith('interactNpc:') ? { inCombat: true, targetType: 'npc', targetIndex: Number(w.interaction.split(':')[1]) } : { inCombat: false, targetType: 'none', targetIndex: -1 } },
         prayers: { activePrayers: [...active], prayerPoints: w.points, prayerLevel: init.level ?? 50 },
         nearbyNpcs: w.npcs, nearbyPlayers: w.players, gameMessages: w.messages, nearbyLocs: w.locs, inventory: w.pack, equipment: w.equipment, combatEvents: w.events, modalOpen: w.window, skills: [{ name: 'Fishing', level: 50, baseLevel: 50, experience: w.fish.xp }],
         dialog: w.dialog, recentDialogs: w.said, interface: { isOpen: false }, bank: { isOpen: false }, shop: { isOpen: false },
@@ -1397,6 +1398,23 @@ test('walking to an altar with no prayer active sends only the original interact
         expect(guard.stats()).toMatchObject({ flicks: 0, resends: 0 });
         expect(w.interaction).toBe('interactLoc:200');
     } finally {
+        guard.stop();
+    }
+});
+
+test('prayer flicks never resend the staircase from the floor just left', () => {
+    for (const change of [false, true]) {
+        const { w, s, client, advance } = world({ prayers: [PROTECT.melee] });
+        w.npcs = [cow(32768 + 7)];
+        const guard = startPrayerGuard(s, { every: 2 });
+        w.plane = 2;
+        advance(2);
+        client.executeBotAction({ type: 'interactLoc', x: 3203, z: 3200, locId: 3789, optionIndex: 1 });
+        if (change) w.plane = 1;
+        w.x -= 2;
+        advance(3);
+        expect(guard.stats().resends > 0).toBe(!change);
+        expect(w.active[PROTECT.melee]).toBe(true);
         guard.stop();
     }
 });

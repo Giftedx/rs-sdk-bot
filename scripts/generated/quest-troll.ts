@@ -10,6 +10,8 @@
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks';
+import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
+import { guardAttackSentAt } from '../../packages/core/src/prayer-guard';
 import { openQuest } from './quest-lib';
 
 const ITEM = { keyPrison: 3135, keyGodric: 3136, keyEadgar: 3137, talisman: 1458 };
@@ -84,11 +86,14 @@ try {
             if (q.dialogOpen()) { await closeDlg(); continue; }
             const n = q.npc(re);
             if (!n) { if (home) await q.walk(`${label} home`, [{ ...home, tol: 4 }]); else await q.waitTicks(2); continue; }
-            // A direct attack click, sent again every 4 ticks. bot.attack waited about 110 ticks when the engine
-            // refused the click (Dad's knockback holds the player for a tick), and the bot stood idle for that time.
+            const delay = trollAttackDelay(label === 'dad', q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
+            if (delay) {
+                await q.waitTicks(delay);
+                continue;
+            }
             const attackOp = ((n as any).optionsWithIndex ?? []).find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
-            await q.s.direct({ type: 'interactNpc', npcIndex: (n as any).index, optionIndex: attackOp, reason: 'SDK' });
-            await q.waitUntil(() => done() || q.dialogOpen(), 4);
+            await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp, reason: 'SDK' });
+            await q.waitUntil(() => done() || q.dialogOpen() || q.pos()?.combat?.targetIndex === n.index || (label === 'dad' && q.pos()?.animId === 1157), 4);
         }
         if (!done()) await q.fail(`fight ${label}`);
     };

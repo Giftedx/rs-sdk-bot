@@ -241,6 +241,18 @@ export function grailBellTile(from: { x: number; z: number }, maidens: readonly 
     }
 }
 
+// Dad's flyback (troll_champion.rs2, p_delay(1)) rejects movement and attacks for two ticks.
+// During combat check the target each tick and let the guard restore its own prayer flicks.
+export function trollAttackDelay(dad: boolean, player: {
+    animId?: number;
+    combat?: { inCombat?: boolean; targetType?: string; targetIndex?: number };
+} | undefined, index: number, guardSent: boolean): number {
+    if (dad && player?.animId === 1157) return 2;
+    const target = player?.combat;
+    if (guardSent || (target?.inCombat && target.targetType === 'npc' && target.targetIndex === index)) return 1;
+    return 0;
+}
+
 // Zero-damage splats prove contact even when no Hitpoints XP is awarded.
 export function arenaContactTick(events: readonly { tick: number; type: string; targetType: string; targetIndex: number }[],
     target: number, previous: number, now: number): number {
