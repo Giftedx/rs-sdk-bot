@@ -498,7 +498,7 @@ describe('the row runner rules', () => {
         };
         expect(PLAN_ROWS['curse-kit']).toMatchObject({ fundingBank: [3185, 3436] });
         expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
-        expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: [2612, 3093] });
+        expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: 'nearest' });
         const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;

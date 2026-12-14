@@ -1111,6 +1111,7 @@ export async function catchSharks(
     const same = (n: NearbyNpc, a: { index: number; x: number; z: number }) => n.index === a.index && n.x === a.x && n.z === a.z && sharkSpot(n);
     const make1 = componentId('skill_multi3:make1_a');
     const trace = sharkFishingTrace(s);
+    let missingSince: number | undefined;
     trace.record('begin', { amount, before, progressTicks, idleTicks: SHARK_IDLE_TICKS });
     let still = 0;
     const offStill = s.onTick(() => {
@@ -1123,6 +1124,24 @@ export async function catchSharks(
             if (s.sdk.getInventory().length >= 28) throw Error('shark fishing full pack');
             if (s.tick() - progress >= progressTicks) throw Error('shark fishing no progress');
             const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
+            // Catherby spots move between x=2836 and 2860. From either end
+            // all three shark spots can move out of the visible area together.
+            if (!npcs.some(sharkSpot)) {
+                const p = s.sdk.getState()?.player;
+                if (p && p.level === 0 && p.worldX >= 2834 && p.worldX <= 2862 && p.worldZ >= 3423 && p.worldZ <= 3435) {
+                    if (missingSince === undefined) {
+                        missingSince = s.tick();
+                        if (s.direct && (p.worldX !== 2848 || p.worldZ !== 3431)) {
+                            await s.direct({ type: 'walkTo', x: 2848, z: 3431, running: true, reason: 'SDK' });
+                        }
+                    }
+                    if (s.tick() - missingSince >= 12) throw Error('shark fishing no progress: no spots visible from Catherby beach');
+                }
+                active = undefined;
+                await waitTicks(s, 1);
+                continue;
+            }
+            missingSince = undefined;
             const until = (end: number) => Math.max(1, Math.min(end, progress + progressTicks) - s.tick());
             // memberfish.rs2:30-43 @attempt_fish_shark checks `else if (%action_delay = map_clock)` like rarefish.rs2,
             // so delayed 3t knife reset cuts 6t shark rolls to 3t (2.0x catch rate) when knife + normal logs are held.

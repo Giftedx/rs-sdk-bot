@@ -64,7 +64,7 @@ export type RowSpec =
         evidence: string;
         needsAlt?: boolean;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
-        fundingBank?: readonly [number, number];
+        fundingBank?: readonly [number, number] | 'nearest';
         /** Inspect the supplies of an earlier stage when the status has no bank. */
         stockBank?: readonly [number, number];
         /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
@@ -708,7 +708,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
-        fundingBank: [2612, 3093],
+        fundingBank: 'nearest',
         steps: [{ text: 'scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=32000 FLOAT=32000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000' }],
         items: ['Rune pickaxe'],
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',

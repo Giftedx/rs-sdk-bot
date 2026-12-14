@@ -2701,6 +2701,27 @@ test('catchSharks automatically uses delayed 3t knife reset when knife and norma
         return { s, stop: () => clearInterval(timer), tick: () => tick, rollTicks, items };
     }
 
+    for (const knife of [true, false]) {
+        const f = sharkKnifeServer(knife);
+        const st = f.s.sdk.getState()! as any;
+        st.player.worldX = 2836;
+        const visible = st.nearbyNpcs;
+        st.nearbyNpcs = [];
+        const direct = f.s.direct!.bind(f.s);
+        const walks: number[] = [];
+        f.s.direct = async a => {
+            if (a.type === 'walkTo') {
+                walks.push(a.x as number);
+                st.player.worldX = a.x;
+                st.nearbyNpcs = visible;
+            }
+            return direct(a);
+        };
+        try {
+            expect(await catchSharks(f.s, 1, () => false, 45)).toEqual({ caught: 1 });
+            expect(walks).toEqual([2848]);
+        } finally { f.stop(); }
+    }
     const withKnife = sharkKnifeServer(true);
     let knifeTicks = 0;
     try {

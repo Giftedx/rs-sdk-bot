@@ -1325,7 +1325,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const needBank = prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
-    if (checkBank && !curView?.bankObserved && needBank) {
+    if (checkBank && checkBank !== 'nearest' && !curView?.bankObserved && needBank) {
         await runStep(`scripts/aio-logistics.ts bank-all ${checkBank.join(' ')} 0`);
         curView = observedView();
         if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
@@ -1350,7 +1350,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         return { cost, itemOnlySatisfied, supply, farm };
     };
     let quote = price(curView);
-    if (quote.farm && !curView?.bankObserved && !('error' in quote.farm)) {
+    if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         const inspected = await recoverTrip(async () => {
             abortIfFlagged();
             if (!activeSession || activeEnded) {
