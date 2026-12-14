@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797205856560,
+ "at": 1797214006278,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -39,7 +39,7 @@
   },
   {
    "account": "Iron_Haggis",
-   "script": "",
+   "script": "scripts/ironman-live-run/live-runner.ts",
    "enabled": false,
    "repeat": false,
    "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account Iron_Haggis --plan optimized",
