@@ -182,6 +182,11 @@
       "boot_cap_sec": 45,
       "floor_sec": 11.5
     },
+    "route-probe": {
+      "wall_cap_sec": 59,
+      "boot_cap_sec": 40,
+      "floor_sec": 10.0
+    },
     "route-chain-plan": {
       "wall_cap_sec": 45,
       "boot_cap_sec": 30,

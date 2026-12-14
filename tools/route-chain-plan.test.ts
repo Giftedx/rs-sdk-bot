@@ -75,6 +75,13 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   expect(yml).toContain("if: steps.cache-check.outputs.need_engine == 'true'");
   expect(yml).toContain('ROUTE_CHAIN_HYDRATE_FROM: ${{ steps.hydrate.outputs.hydrate_dir }}');
   expect(yml).toContain('route_mode:');
+  const probe = yml.split('\n  route-probe:')[1]!.split('\n  route-chain-plan:')[0]!;
+  expect(probe).toContain('run-id: ${{ steps.source.outputs.run }}');
+  expect(probe).toContain('route-chain-ironman-plan-stages-s${{ matrix.seed }}-${{ steps.source.outputs.sha }}');
+  expect(probe).toContain('route-chain.ts ironman-plan-stages --probe "$STAGE"');
+  expect(probe).toContain('path: .practice/route-chain/probes/');
+  expect(yml.match(/!contains\(inputs.route_args, '--probe'\)/g)).toHaveLength(2);
+  expect(yml).toContain("needs.route-chain-plan.result == 'skipped' && startsWith(inputs.route_args, '--no-cache ')");
   expect(yml).toContain('parallel-checkpoints');
   expect(yml).toContain("inputs.route_mode != 'parallel-checkpoints'");
 });

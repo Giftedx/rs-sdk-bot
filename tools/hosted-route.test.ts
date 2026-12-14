@@ -1,6 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import { formatGuessSlices, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
+import { parseProbeArgs, probeResults, formatGuessSlices, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
+
+test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
+  const args = '--probe cooks-assistant --hydrate-run 12345678901';
+  expect(parseProbeArgs(args)).toEqual({ id: 'cooks-assistant', run: '12345678901' });
+  for (const invalid of [args + ' --no-cache', '--probe a', args.replace('cooks-assistant', '../x'), args.replace('12345678901', '0')])
+    expect(() => parseProbeArgs(invalid)).toThrow();
+});
+
+test('a hosted probe requires one successful uncached stage for each requested seed', () => {
+  const row = { seed: 7, i: 1, ledger: null, result: null, id: 'cooks-assistant', ok: true, cached: false, ticks: 256 };
+  const log = 'time AUDIT_STAGE ' + JSON.stringify(row) + '\ntime AUDIT_RESULT {"seed":7,"stages":1,"failed":[]}';
+  expect(probeResults(log, 7)).toEqual(row);
+  for (const bad of [log + '\n' + log, log.replace('false','true'), log.replace('true','false'), log.split('\n')[0]!, 'ROUTE_CHAIN_RESULT {}'])
+    expect(() => probeResults(bad, 7)).toThrow();
+  expect(() => probeResults(log, 9)).toThrow();
+});
 
 describe('hosted route', () => {
   test('tells a route run from a CI run dispatched in the same seconds', () => {
