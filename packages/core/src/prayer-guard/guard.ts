@@ -504,6 +504,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const rCostPrev = fights(now) ? (gameFight(now) && retaliate ? actionInputCost(retaliate.action, st) : pending.kind === 'attack' ? actionInputCost(pending.action, st) : 1) : 0;
             if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCostPrev <= TICK_INPUTS) resend(st);
         }
+        // Without a prayer toggle the original interaction is still queued on the server.
+        if (pending.kind === 'other' && !active.length) return;
         // Walking to a distant non-combat loc/NPC: flick + re-send the walk-to-interact when > 2 tiles away
         // (or walking around an obstacle while > 1 tile away) so the drain timer resets without double-triggering an adjacent loc.
         const distOther = pending.kind === 'other' && pending.action ? targetDistance(pending.action, st) : 0;
@@ -513,6 +515,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && pending.action && (p.animId ?? -1) === -1 && 2 * active.length + resendCostOther <= TICK_INPUTS && !regenOn(active) && now - flickAt >= otherFlickEvery && canResendOther && (inputTick === now ? inputs : 0) + (sentAt === now ? sent : 0) === 0) {
             flickNow(active, now);
             send({ ...pending.action });
+            stats.resends++;
             return;
         }
         if (!safe) { if (active.length) hold(windows ? 'window' : pending.kind === 'other' ? pending.type : 'other'); return; }
