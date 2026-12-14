@@ -102,8 +102,5 @@
  },
  "tools/fast-tsc.test.ts": {
   "windows": 15
- },
- "tools/typecheck-narrow.test.ts": {
-  "windows": 15
  }
 }
