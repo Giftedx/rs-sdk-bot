@@ -237,6 +237,40 @@ function essenceBankModel(mode: 'rejected' | 'stale' | 'observed') {
     return s;
 }
 
+test('a required shop timeout reaches the row before gathering with the old tool', async () => {
+    const { defaultWalkTargetPersist } = await import('../src/gather/runtime');
+    const { coldTripScope } = await import('../../core/src/route-plan');
+    let walks = 0;
+    const attempt = () => defaultWalkTargetPersist(essenceBankModel('observed'), { x: 2998, z: 9844, level: 0 }, 4, undefined,
+        async () => { walks++; return { ok:false, detail:'route-service timeout (2000 ms)' }; });
+    await expect(coldTripScope.run({ trip:{ key:'shop', prepare: async () => 'ok' } }, attempt)).rejects.toThrow('route-service timeout');
+    expect(walks).toBe(1);
+    expect((await attempt()).ok).toBe(false);
+});
+
+test('a timed-out essence bank route preserves the failed leg instead of starting a local walk', async () => {
+    const bot = await import('../../core/src/bot');
+    const s = essenceBankModel('observed');
+    const st = s.sdk.getState();
+    st.player = { worldX: 2654, worldZ: 3310, level: 0 };
+    st.bank.isOpen = false;
+    const world = spyOn(bot, 'getWorld').mockResolvedValue({} as any);
+    const account = spyOn(bot, 'accountOf').mockReturnValue({} as any);
+    const go = spyOn(walking, 'goTo').mockResolvedValue({ ok: false, reason: 'timeout', detail: 'route-service timeout (2000 ms)', ticks: 0 });
+    const walker = spyOn(walking, 'sessionWalker').mockRejectedValue(Error('local fallback'));
+    try {
+        const r = await runEssenceGatherer(s, { cap: 100, bankAt: 28 });
+        expect(r.failure).toContain('route-service timeout');
+        expect(walker).not.toHaveBeenCalled();
+        expect(r.totalBanked).toBe(0);
+    } finally {
+        walker.mockRestore();
+        go.mockRestore();
+        account.mockRestore();
+        world.mockRestore();
+    }
+});
+
 test('a rejected deposit cannot turn the carried essence count into claimed bank output', async () => {
     const r = await runEssenceGatherer(essenceBankModel('rejected'), { cap: 1, bankAt: 28 });
     expect(r.ok).toBe(false);

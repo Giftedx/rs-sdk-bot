@@ -15,6 +15,13 @@ import { countById } from '../../packages/core/src/inventory-count';
 
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 const VARROCK_ANVIL_STAND = { x: 3187, z: 3426, level: 0 } as const;
+// m40_48 has an anvil at 2613,3081. The Khazard leg continues east to the boat.
+export function wireSite(p?: {worldX:number; worldZ:number; level:number} | null) {
+    if (p?.level === 0 && p.worldX >= 2500 && p.worldX <= 2750 && p.worldZ >= 3050 && p.worldZ <= 3340) {
+        return { town: 'Yanille', bank: { x: 2612, z: 3093, level: 0 }, stand: { x: 2613, z: 3082, level: 0 } };
+    }
+    return { town: 'Varrock', bank: VARROCK_WEST_BANK, stand: VARROCK_ANVIL_STAND };
+}
 
 export const BRONZE_WIRE = 1794;
 const WIRE = smithRecipe(BRONZE_WIRE);
@@ -62,8 +69,9 @@ export async function ensureBronzeWire(s: Session, want = 1) {
     const start = s.tick();
     if (held(s, BRONZE_WIRE) >= want) return { wire: held(s, BRONZE_WIRE), made: 0, alreadyOwned: true, ticks: 0 };
 
-    const startBank = VARROCK_WEST_BANK;
-    const startBankName = 'Varrock bank';
+    const site = wireSite(s.sdk.getState()?.player);
+    const startBank = site.bank;
+    const startBankName = site.town + ' bank';
     await walk(s, startBank, startBankName);
     if (!(await ensureBankOpen(s as any, { targetBank: startBank, boundsRadius: 4 })).ok) throw Error(`${startBankName} did not open`);
     const totalWire = held(s, BRONZE_WIRE) + banked(s, BRONZE_WIRE);
@@ -116,8 +124,8 @@ export async function ensureBronzeWire(s: Session, want = 1) {
 
     const toSmith = Math.max(0, want - held(s, BRONZE_WIRE));
     if (held(s, BRONZE_BAR) < toSmith) throw Error(`only ${held(s, BRONZE_BAR)} bronze bars for ${toSmith} wire`);
-    const anvilStand = usedFaladorFurnace ? DORIC_ANVIL_STAND : VARROCK_ANVIL_STAND;
-    const anvilName = usedFaladorFurnace ? "Doric's anvil" : 'Varrock anvil';
+    const anvilStand = usedFaladorFurnace ? DORIC_ANVIL_STAND : site.stand;
+    const anvilName = usedFaladorFurnace ? "Doric's anvil" : site.town + ' anvil';
     await walk(s, anvilStand, anvilName);
     const made = await smithWire(s, toSmith);
     if (held(s, BRONZE_WIRE) < want) throw Error(`made ${held(s, BRONZE_WIRE)} of ${want} bronze wire`);

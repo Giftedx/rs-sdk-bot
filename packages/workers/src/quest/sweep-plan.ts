@@ -497,6 +497,29 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157).
 export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130 };
 export const MEAL_HEAL = 12;
+
+// Leave room for Oziach's key and the maze drops. Collect the rest beside Ned
+// after spending the door, ship and map inputs.
+export const DRAGON_CAKES = 15;
+export const DRAGON_CAKE_RESERVE = DRAGON_CAKES - 9;
+// Premade Gianne meals use consume_effect_stat with no action delay. Each cake bite
+// adds three ticks to action_delay (consume.rs2). The quest eater scans in slot order.
+export const DRAGON_GNOME_MEALS = [2229, 2231, 2233, 2235, 2219, 2221, 2223, 2225, 2227];
+export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
+    const requests: { id: number; amount: number }[] = [];
+    let free = 26 - occupied;
+    for (const id of [...DRAGON_GNOME_MEALS, 1891]) {
+        const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
+        if (amount > 0) {
+            requests.push({ id, amount });
+            free -= amount;
+        }
+    }
+    return requests;
+}
+export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
+    return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
+}
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").
@@ -790,6 +813,22 @@ export const KEEP_FOOD = 8;
 export const QUEST_PICKUP_SLOTS = 8;
 export const MIN_PICKUP_SLOTS = 2;
 export const QUEST_PICKUPS: Record<string, Item[]> = {
+    // Three baits and the bellows stay in the pack while the bow displaces both
+    // hands. Allow the shaft, headless, bone, tip and arrow stacks on a refill.
+    chompybird: [
+        { id: 2875, count: 3 }, { id: 2871, count: 1 },
+        { id: 2883, count: 1 }, { id: 1540, count: 1 },
+        { id: 2864, count: 1 }, { id: 2865, count: 1 }, { id: 2859, count: 1 },
+        { id: 2861, count: 1 }, { id: 2866, count: 1 },
+    ],
+    // Reserve six repair sets, one paste stack and olive oil before staging Myreque.
+    // Single-set trips can outlast all six doses of serum before Ulsquire's final talk.
+    mortton: [
+        { id: 960, count: 6 },
+        { id: 3420, count: 6 },
+        { id: 1941, count: 1 },
+        { id: 3424, count: 1 },
+    ],
     hunt: [
         { id: 1963, count: 10 },
         { id: 431, count: 1 },
@@ -977,7 +1016,12 @@ export const UNDERGROUND = 6400;
 export const surfaceOf = (t: Tile): Tile => (t.z >= UNDERGROUND ? { ...t, z: t.z - UNDERGROUND } : t);
 
 export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[]): Tile[] {
-    const a = surfaceOf(at);
+    const here = surfaceOf(at);
+    // An upstairs quest finish can have no bank on that floor, or only a bank in a
+    // different building across the map. Keep local upstairs banks, otherwise rank
+    // surface destinations. The guarded walker still starts at the actual level.
+    const a = here.level !== 0 && !BANKS.some(b => b.level === here.level && cheb(here, b) <= 40)
+        ? { ...here, level: 0 } : here;
     const landings = actor ? (edges ?? loadTravel()).filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
     const score = (bank: Tile) => Math.min(cheb(a, bank), ...landings.map((t) => t.cost + cheb(t.to, bank)));
     return BANKS.filter((b) => b.level === a.level).sort((x, y) => score(x) - score(y));
@@ -1185,6 +1229,12 @@ export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills
     from.level === 0 && from.z < 4000 && (from.z >= 3270 ? from.x >= 2880 : from.x >= 2950 && from.z >= 3180) &&
     to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
+
+export function jungleFare(quest: string | undefined, here: Tile, goal: Tile): number {
+    return (quest === 'zombiequeen' || quest === 'junglepotion') && here.level === 0 && goal.level === 0 &&
+        here.x >= 2400 && here.x <= 2700 && here.z >= 3000 && here.z <= 3400 &&
+        goal.x >= 2760 && goal.x <= 2890 && goal.z >= 2940 && goal.z <= 3100 ? 30 : 0;
+}
 
 // From Ardougne North the baker is on the eastbound leg to Catherby. Keep
 // the planned bread spawn if the nearby shop cannot supply the loaf immediately.
@@ -1723,6 +1773,22 @@ export function withOwnedWeapon(
     return out;
 }
 
+// Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
+// instead. Retain its inputs through banking and spend each packed ingredient at most once.
+export function creditSpawnInputs(gathers: readonly Gather[], need: ReadonlyMap<number, number>, pack: readonly Item[]) {
+    const left = new Map<number, number>();
+    const keep = new Set<number>();
+    const remaining = gathers.flatMap(g => {
+        if (g.how !== 'spawn' || need.has(g.id)) return [g];
+        const held = left.get(g.id) ?? countItems(pack, g.id);
+        if (!held) return [g];
+        keep.add(g.id);
+        left.set(g.id, Math.max(0, held - g.count));
+        return held >= g.count ? [] : [{ ...g, count: g.count - held }];
+    });
+    return { remaining, keep };
+}
+
 type GatherArgs = Parameters<typeof gatherPlan>;
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
@@ -1921,6 +1987,13 @@ export function prestageSharedHubItems(
     return { buys: out, extraCoins };
 }
 
+// Stage the shared crossing once. Do not also shop for a second kit on the island.
+export function jungleChainNeeds(quest: string, next?: string) {
+    if (quest !== 'junglepotion' || next?.split(',')[0]?.trim() !== 'zombiequeen') return undefined;
+    const preset = presetFor('zombiequeen');
+    return { kit: needs(preset, false, 'zombiequeen'), food: needs(preset, true, 'zombiequeen') };
+}
+
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
 // Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
 export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
@@ -1950,6 +2023,19 @@ export function wydinRoom(x: number, z: number): 'storeroom' | 'shop' | undefine
     if (z < 3203 || z > 3210 || x < 3009 || x > 3016) return undefined;
     return x < 3012 ? 'storeroom' : 'shop';
 }
+
+export function wydinBeforeBank(at: Tile, pack: readonly Item[], shop: { buys: readonly Buy[]; coins: number }): boolean {
+    const buy = shop.buys[0];
+    return at.level === 0 && wydinRoom(at.x, at.z) === 'shop' && shop.buys.length === 1 &&
+        buy?.npcId === 557 && buy.id === 1951 && 28 - pack.length >= buy.count && countItems(pack, COINS) >= shop.coins;
+}
+export function razmirePlanks(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
+    if (next !== 'routequest' || !bank) return 0;
+    const want = upcomingQuestNeeds(next, pack, bank).get(960) ?? 0;
+    const short = want - countItems(pack, 960) - countItems(bank, 960);
+    return short > 0 && 28 - pack.length >= short && countItems(pack, COINS) >= 100 * short ? short : 0;
+}
+
 // The banana shipment frees ten slots at Wydin's. Only buy the shortfall
 // for the very next quest, keeping space for Redbeard's key and message.
 export function wydinFlour(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {

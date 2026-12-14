@@ -80,6 +80,24 @@ const start = (s: any, cfg: HpFloorConfig = {}) => {
     return { floor, lines, stops };
 };
 
+test('Elvarg escape goes through the gate while a dry pack still has several breaths of HP', () => {
+    const {w,s,advance,attacker,hit}=world({hp:64,max:99,at:{x:2855,z:9633}});
+    const state=s.sdk.getState;
+    s.sdk.getState=()=>({...state(),equipment:[{id:1540,slot:5}] as any,
+        nearbyLocs:[{id:2607,x:2847,z:9636,optionsWithIndex:[{opIndex:1,text:'Open'}]}]});
+    w.npcs=[attacker({id:742,name:'Elvarg',combatLevel:83})];
+    const {floor,stops}=start(s);
+    advance();
+    hit(10);advance();
+    expect(floor.escaping()).toBe(true);
+    expect(w.sent.at(-1)).toMatchObject({type:'interactLoc',locId:2607,x:2847,z:9636,reason:'hp-floor'});
+    w.x=2846;w.z=9636;advance(4);
+    expect(w.sent.filter(a=>a.type==='interactLoc')).toHaveLength(1);
+    expect(w.sent.every(a=>a.type!=='walkTo'||a.x<2847)).toBe(true);
+    expect(stops).toHaveLength(0);
+    floor.stop();
+});
+
 test('a protected scorpion pursuing an escape still blocks logout and cannot strip melee cover', () => {
     const { w, s, advance, hit, attacker } = world({ hp: 10, max: 10, at: { x: 2603, z: 3155 } });
     const state = s.sdk.getState;

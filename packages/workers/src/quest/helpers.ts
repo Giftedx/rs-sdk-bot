@@ -227,6 +227,30 @@ export async function walkQuestCorridor(
 }
 export const QUEST_CORRIDOR_EXHAUSTED = 'quest corridor exhausted bounded retries';
 
+// npc_find tests both axes inclusively. Choose the closest reachable ringing tile outside the wall.
+export function grailBellTile(from: { x: number; z: number }, maidens: readonly { x: number; z: number; tileX?: number; tileZ?: number }[],
+    reach: (tile: { x: number; z: number; level: number }) => boolean | null) {
+    for (let radius = 0; radius <= 6; radius++) {
+        for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== radius) continue;
+            const x = from.x + dx, z = from.z + dz;
+            if (!maidens.some(m => Math.max(Math.abs((m.tileX ?? m.x) - x), Math.abs((m.tileZ ?? m.z) - z)) <= 4)) continue;
+            const tile = { x, z, level: 0 };
+            if (radius === 0 || reach(tile)) return tile;
+        }
+    }
+}
+
+// Zero-damage splats prove contact even when no Hitpoints XP is awarded.
+export function arenaContactTick(events: readonly { tick: number; type: string; targetType: string; targetIndex: number }[],
+    target: number, previous: number, now: number): number {
+    for (const e of events) {
+        if (e.type === 'damage_dealt' && e.targetType === 'npc' && e.targetIndex === target &&
+            e.tick > previous && e.tick <= now) previous = e.tick;
+    }
+    return previous;
+}
+
 // A quest job that restarts after a failure starts where the last run stopped: underground, upstairs or away from the
 // corridor's first leg. walkPath keeps to one floor and its local plan, so from there the corridor gets no further.
 // Then one routed walk (the world router knows the ladders, stairs and doors) takes the account to the corridor's

@@ -1,5 +1,5 @@
 import { inWilderness } from './danger';
-import { offThreadRouteWanted, planTripOffThreadOutcome } from './route-plan';
+import { offThreadRouteWanted, planTripOffThreadOutcome, rememberColdTrip } from './route-plan';
 import { loadTravel, travelAllowed, type TravelNeed } from './travel';
 import { planTripOutcome, type BankStock, type TripPlan } from './trip';
 import type { Account, RouteOptions, Tile, World } from './world';
@@ -299,6 +299,7 @@ export async function pickBestAltarAsync(
 
     // Each search's status and time, printed when no altar is found.
     const tries: { altar: string; status: string; ms: number }[] = [];
+    let cold: { stand: Tile; stock?: BankStock } | undefined;
     let compareUntil: number | undefined;
     for (let i = 0; i < ranked.length; i++) {
         const remainingMs = deadline - performance.now();
@@ -319,6 +320,7 @@ export async function pickBestAltarAsync(
             bestCost = out.plan.cost;
             best = { altar, plan: out.plan };
         } else if (out.status === 'timeout' || out.status === 'unavailable') {
+            if (out.status === 'timeout') cold = { stand: altar.stand };
             break;
         }
     }
@@ -332,11 +334,15 @@ export async function pickBestAltarAsync(
                 bestCost = out.plan.cost;
                 best = { altar, plan: out.plan };
             } else if (out.status === 'timeout' || out.status === 'unavailable' || out.status === 'budget') {
+                if (out.status === 'timeout') cold = { stand: altar.stand, stock: opts.stock };
                 break;
             }
         }
     }
 
+    // A slow comparison cannot invalidate an already usable altar. Hand
+    // only an unresolved search to the runner for preparation after logout.
+    if (!best && cold) rememberColdTrip(from, cold.stand, acct, cold.stock);
     if (!best) console.log(`ALTAR_PICK_NONE ${JSON.stringify({ from, tries })}`);
     return best;
 }

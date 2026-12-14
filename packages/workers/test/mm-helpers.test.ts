@@ -7,16 +7,36 @@ import {
     JAIL_FALLBACK_ITER,
     jailDashBranch,
     jailPickBranch,
+    minderRetryTile,
     planTempleEscape,
     templeBlockingGuards,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
     tutabTravelBudget,
+    atollRestock,
+    waiterTrading,
     tutabTravelOrder,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('a blocked minder approach leaves the west fence and never loops at the gate', () => {
+        expect(minderRetryTile(2600, 3276)).toEqual({ x: 2601, z: 3276, tol: 0 });
+        expect(minderRetryTile(2601, 3276)).toBeUndefined();
+        expect(minderRetryTile(2600, 3273)).toBeUndefined();
+    });
+    test('a meal arriving mid-purchase cannot close the waiter shop', () => {
+        const waiter = {worldX:2448,worldZ:3501,level:1};
+        expect(waiterTrading(true, waiter)).toBe(true);
+        expect(waiterTrading(false, waiter)).toBe(false);
+        expect(waiterTrading(true, {worldX:2757,worldZ:2770,level:0})).toBe(false);
+    });
+    test('reserved Tutab money cannot disguise a food shortage at the Grand Tree', () => {
+        expect(atollRestock(true, 12, 75, 0, 2124, 2000)).toEqual({minimum:7, target:8, withdraw:1572});
+        expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, target:5, withdraw:848});
+        expect(atollRestock(true, 15, 75, 6, 2000, 2000).withdraw).toBe(0);
+        expect(atollRestock(false, 32, 75, 7, 2124, 2000).withdraw).toBe(2676);
+    });
     test('only spare cash above the meal and Dragon Slayer budgets funds travel', () => {
         expect(tutabTravelBudget(2000, 19000)).toBe(2000);
         expect(tutabTravelBudget(2000, 18999)).toBe(0);

@@ -2,6 +2,97 @@ import { expect, test } from 'bun:test';
 import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
+import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
+import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
+
+test('a partner row can contain solo travel after Arrav and before Heroes without replaying the handoff', async () => {
+    for (const [text, partner] of [
+        ['scripts/aio-quester.ts arrav', true],
+        ['scripts/aio-quester.ts hero', true],
+        ['scripts/aio-quester.ts sweep haunted', false],
+        ['scripts/route/hero-prep.ts', false],
+    ] as const) {
+        const step = await resolveInProcessStep(text, 'partner');
+        expect(step.args.includes('partner')).toBe(partner);
+        expect(partnerStep(step.script)).toBe(partner);
+    }
+});
+
+test('an offline plan belongs to one identical request and cannot survive a supply or position change', () => {
+    const from = {x:2717,z:3302,level:0}, to = {x:3185,z:3436,level:0}, acct = {skills:{},varps:{},items:[],coins:30};
+    const plan = {cost:100,legs:[]};
+    const take = preparedLeg(from, to, acct, undefined, plan)!;
+    expect(take({...from,level:1},to,acct)).toBeUndefined();
+    expect(take(from,to,{...acct,coins:29})).toBeUndefined();
+    expect(take(from,to,acct,{coins:100,items:{}})).toBeUndefined();
+    expect(take(from,to,acct)).toBe(plan);
+    expect(take(from,to,acct)).toBeUndefined();
+});
+
+test('offline legs survive reordered observations but require the same visible transport and protection inputs', () => {
+    const from = {x:2683,z:3271,level:0}, to = {x:2702,z:3404,level:3};
+    const loc = {...from,id:42};
+    const acct = {skills:{prayer:47},varps:{},items:[],visibleLocs:[loc,{...loc,id:44}]};
+    const plan = {cost:1,legs:[{kind:'transport' as const,at:from,to,exact:true,loc:'ladder',option:'climb',requires:{visibleLoc:loc}}]};
+    const take = preparedLeg(from, to, acct, undefined, plan)!;
+    expect(take(from, to, {...acct, visibleLocs:[]})).toBeUndefined();
+    expect(take(from, to, {...acct, skills:{prayer:0}})).toBeUndefined();
+    expect(take({level:0,z:3271,x:2683}, to, {...acct, visibleLocs:[loc]})).toBe(plan);
+});
+
+test('the helper prepares offline from the main clock, while a staged partner needs no new login', () => {
+    expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', false)).toBe(true);
+    expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', true)).toBe(false);
+    expect(releaseBeforeStep('scripts/generated/quest-hero.ts', false)).toBe(false);
+    expect(releaseBeforeStep('scripts/route/retry-safe-stop.ts', true)).toBe(true);
+    expect(releaseBeforeStep('scripts/route/regicide-prep.ts', false)).toBe(true);
+});
+
+test('returning to the same bank after training is a new trip, but stalled and unbounded retries stop', async () => {
+    const repeat = async (xp: (number | undefined)[], keys: string[]) => {
+        let i = -1;
+        await withOfflineTrip(async () => {
+            i++;
+            if (i === xp.length) return 'RESULT ok';
+            coldTripScope.getStore()!.trip = { key: keys[i % keys.length]!, prepare: async () => 'ok' };
+            return 'RESULT fail route-service timeout (2001 ms)';
+        }, async () => true, () => {}, () => xp[i]);
+        return i;
+    };
+    const leg = '3094,3489,0,2612,3093,0';
+    const via = '3215,3422,0,2612,3093,0';
+    expect(await repeat([500012,533492,533492], [leg, via])).toBe(3);
+    expect(await repeat([500012,500012,500012], [leg, via])).toBe(2);
+    expect(await repeat([500012,undefined], [leg])).toBe(1);
+    expect(await repeat([undefined,533492], [leg])).toBe(1);
+    expect(await repeat([500012,499990], [leg])).toBe(1);
+    expect(await repeat([1,2,3,4,5,6,7], [leg])).toBe(5);
+});
+
+test('only re-enter after confirmed logout and a prepared trip, once per failed leg', async () => {
+    const attempt = async (logout: boolean, ready: boolean, unsafe = false, result = 'RESULT fail walk: route-service timeout (2000 ms)') => {
+        const order: string[] = [];
+        await withOfflineTrip(async () => {
+            order.push('run');
+            const request = coldTripScope.getStore()!;
+            request.unsafe = unsafe;
+            request.trip = { key:'leg', prepare: async () => { order.push('prepare'); return ready ? 'ok' : 'no_route'; } };
+            return result;
+        }, async () => { order.push('logout'); return logout; }, () => {});
+        return order;
+    };
+    expect(await attempt(true, true)).toEqual(['run','logout','prepare','run']);
+    expect(await attempt(false, true)).toEqual(['run','logout']);
+    expect(await attempt(true, false)).toEqual(['run','logout','prepare']);
+    expect(await attempt(true, true, true)).toEqual(['run']);
+    for (const reason of ['ranged-train funded travel unavailable', 'route: no funded HP-safe route', 'quest corridor exhausted bounded retries',
+        'quest-sweep zanaris nearest prayer altar recharge failed: no reachable safe prayer altar from 2819,3450,0']) {
+        expect(await attempt(true, true, false, 'RESULT fail ' + reason)).toEqual(['run','logout','prepare','run']);
+    }
+    for (const reason of ['ranged-train travel budget refused', 'route-service timeout died=true', 'diagnostic', 'route-service timeout wait_offline=2']) {
+        expect(await attempt(true, true, false, 'RESULT fail ' + reason)).toEqual(['run']);
+    }
+});
 
 // Skill XP of an account with melee and Thieving at 99.
 const SKILLS = {
@@ -10,6 +101,13 @@ const SKILLS = {
 };
 const DEATH = 560, FIRE = 554, LAW = 563;
 const ALL_DRAINED = (_npc: number, item: number) => item === DEATH;
+
+test('the Squire sweep funds pie ingredients and uses the existing pickaxe for blurite', () => {
+    const cost = (pick: number) => stageSupply(['squire'], { ...SKILLS, Mining: 2000 }, id => id === pick ? 1 : 0, 22348, ALL_DRAINED);
+    expect(cost(1265).coins.floor).toBe(45);
+    expect(supplyCoinShort(cost(1265))).toBe(0);
+    expect(cost(0).coins.floor).toBe(32045);
+});
 
 test('the plan-45 sweeps take 40 death runes: 31 held leaves 9 short, with every seller drained', () => {
     // The account holds 31 death runes and every death-rune seller reads 0.

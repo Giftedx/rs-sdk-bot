@@ -1,6 +1,7 @@
 // The bot side of route-worker.ts: one worker per process, shared by every bot in it (host mode included).
 // Requests queue in the worker, so two bots planning at once wait their turn without blocking either game loop.
 import type { BankStock, TripPlan } from './trip';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Account, Tile } from './world-types';
 import {
     WORKER_IDLE_MS, discoverRouteService, isHostedPool, isServiceUnavailableError, isTimeoutError,
@@ -80,7 +81,62 @@ async function planByService(
 // Five 400 ms ticks for a live Ironman trip. Keep the service's full search budget:
 // it can finish a cold plan in its cache while the caller takes a fallback or logs out.
 const LIVE_PLAN_WAIT_MS = 2_000;
-type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low' };
+export interface ColdTrip {
+    key: string;
+    prepare: () => Promise<PlanTripStatus>;
+    take?: (from: Tile, to: Tile, acct: Account, stock?: BankStock) => TripPlan | undefined;
+}
+// Hand a completed search directly to the retry. A service worker can recycle or decline
+// to cache its answer. Match supplies and safety inputs, independent of map key
+// order. Only visible objects required by the selected transport legs affect
+// their admission. Other scenery can change after a new login.
+export function preparedLeg(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, plan: TripPlan): ColdTrip['take'] {
+    const witnesses = [...plan.legs, ...(plan.bank?.then ?? [])].flatMap(l =>
+        l.kind === 'transport' && l.requires?.visibleLoc ? [l.requires.visibleLoc] : []);
+    const key = (from: Tile, to: Tile, actor: Account, stock?: BankStock) => {
+        const { visibleLocs, ...acct } = actor;
+        const visible = witnesses.map(w => !!visibleLocs?.some(l => l.id === w.id && l.x === w.x && l.z === w.z && l.level === w.level));
+        return JSON.stringify({from,to,acct,stock,visible}, (_, v) =>
+            v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+    };
+    const request = key(from,to,acct,stock);
+    let used = false;
+    return (a,b,c,d) => {
+        if (used || key(a,b,c,d) !== request) return undefined;
+        used = true;
+        return plan;
+    };
+}
+// Record only a required trip that actually failed. Optional comparisons and successful surface walks
+// must not cause a logout. The caller owns settlement and may prepare this exact query only offline.
+export const coldTripScope = new AsyncLocalStorage<{ trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean }>();
+// Only after settlement. Bank comparisons can exhaust the search without
+// returning a leg. Give a carried-only itinerary its own bounded search.
+export async function prepareOfflineLeg(stock: BankStock | undefined, search: (stock?: BankStock) => Promise<PlanTripOutcome>) {
+    const first = await search(stock);
+    if (!stock || first.status !== 'budget') return first;
+    return search(undefined);
+}
+
+export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: BankStock): void {
+    const scope = coldTripScope.getStore();
+    if (!scope || !serviceWanted()) return;
+    const args = structuredClone({from,to,acct,stock});
+    const trip: ColdTrip = {
+        key: [from.x,from.z,from.level,to.x,to.z,to.level].join(','),
+        // A background request can queue behind foreground work. Allow queue time only
+        // after settlement, keeping the search budget and the online deadline unchanged.
+        prepare: async () => {
+            const result = await prepareOfflineLeg(args.stock, inventory => planTripOffThreadOutcome(
+                args.from, args.to, args.acct, inventory, DEFAULT_PLAN_BUDGET_MS, 0,
+                { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS }));
+            if (result.status === 'ok') trip.take = preparedLeg(args.from, args.to, args.acct, args.stock, result.plan);
+            return result.status;
+        },
+    };
+    scope.trip = trip;
+}
+type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low'; recordTimeout?: boolean };
 
 export async function planTripOffThreadOutcome(
     from: Tile,
@@ -100,6 +156,8 @@ export async function planTripOffThreadOutcome(
     if (process.env.IRONMAN_LIVE_STAGE !== '1' || opts.priority === 'low') {
         return requestPlan(from, to, acct, stock, budgetMs, opts, signal);
     }
+    const prepared = coldTripScope.getStore()?.prepared?.take?.(from, to, acct, stock);
+    if (prepared) return { status: 'ok', plan: prepared, timing: { cached: true } };
     const limit = new AbortController();
     const waitMs = Math.min(LIVE_PLAN_WAIT_MS, opts.timeoutMs ?? LIVE_PLAN_WAIT_MS);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
@@ -159,7 +217,10 @@ export function planTripOffThread(
     tol = 0,
     opts: PlanOptions = {},
 ): Promise<TripPlan | null> {
-    return planTripOffThreadOutcome(from, to, acct, stock, budgetMs, tol, opts).then(r => r.plan);
+    return planTripOffThreadOutcome(from, to, acct, stock, budgetMs, tol, opts).then(r => {
+        if (opts.recordTimeout && r.status === 'timeout') rememberColdTrip(from, to, acct, stock);
+        return r.plan;
+    });
 }
 
 async function planLocallyOutcome(

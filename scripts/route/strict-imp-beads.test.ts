@@ -6,6 +6,7 @@ import { impExit, nextBead, takeBead } from './strict-imp-beads';
 test('the Ardougne Attack finish heads for the ship only with both fares', () => {
     const east = { x: 2625, z: 3217 };
     expect(impExit(east, 99, 60)).toEqual({ x: 2679, z: 3275, level: 0 });
+    expect(impExit(east, 99, 1125, 'bank')).toEqual({ x: 2655, z: 3283, level: 0 });
     expect(impExit(east, 99, 59)).toEqual({ x: 2655, z: 3283, level: 0 });
     expect(impExit(east, 0, 60)).toBeUndefined();
     expect(impExit({ x: 3009, z: 3307 }, 99, 60)).toBeUndefined();

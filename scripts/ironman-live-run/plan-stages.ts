@@ -10,6 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
+import { DRAGON_CAKES } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -63,7 +64,7 @@ export type RowSpec =
         evidence: string;
         needsAlt?: boolean;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
-        fundingBank?: readonly [number, number];
+        fundingBank?: readonly [number, number] | 'nearest';
         /** Inspect the supplies of an earlier stage when the status has no bank. */
         stockBank?: readonly [number, number];
         /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
@@ -244,7 +245,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // Keep the village quest separate. On the way to the knights finish Attack at the east Ardougne imp cluster,
         // then bank the four beads during the same coin trip.
         steps: [
-            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99' },
+            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99 STRICT_IMP_EXIT=bank' },
             { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' },
         ],
         items: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],
@@ -314,11 +315,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
     'holy-grail': { steps: [strictSweep('grail', 'Holy Grail')], evidence: 'route ironman-board-order 20-holy-grail' },
-    // The ship's 12 steel nails and the Elvarg fight's meals have no strict source: the account smiths and steals them.
+    // The account smiths the ship's 12 steel nails and buys full cakes from the NPC baker.
     'dragon-slayer': {
         steps: [
             { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
-            { text: 'scripts/route/stall-cakes.ts 9', quest: 'Dragon Slayer' },
+            { text: `scripts/route/stall-cakes.ts ${DRAGON_CAKES}`, quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
         evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',
@@ -589,7 +590,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     regicide: {
         steps: [
-            { text: 'scripts/route/regicide-prep.ts', quest: 'Regicide' },
+            { text: 'scripts/route/regicide-prep.ts EADGAR_GRAIN=10', quest: 'Regicide' },
             sweep('regicide', 'Regicide'),
         ],
         evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts',
@@ -707,10 +708,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
-        fundingBank: [2612, 3093],
-        steps: [{ text: 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=1 MAX_TRIPS=1 -- mining essence 3000 28' }],
+        fundingBank: 'nearest',
+        steps: [{ text: 'scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=32000 FLOAT=32000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000' }],
         items: ['Rune pickaxe'],
-        evidence: 'extra:rune-pickaxe-row-bank (Yanille start, banked coins) and extra:rune-pickaxe-nurmof',
+        evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
     },
     'mine-zoo-iron': {
         steps: [{ text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=last', trains: { skill: 'Mining', level: 99 } }],
@@ -788,6 +789,16 @@ export function assertStageGuards(env: Readonly<Record<string, string | undefine
     for (const [key, expected] of Object.entries(STAGE_GUARDS)) {
         if (env[key] !== expected) throw Error(`Ironman stage requires ${key}=${expected} before login`);
     }
+}
+
+export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, string | undefined>>) {
+    return {
+        ...STAGE_GUARDS,
+        ROUTE_SERVICE: env.ROUTE_SERVICE === '0' ? '0' : '1',
+        Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0', SHOP: '1',
+        STALL_TICKS: needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
+        IRONMAN_LIVE_STAGE: '1',
+    };
 }
 export const stageIdFor = (index: number, row: string) => `plan-${String(index).padStart(2, '0')}-${row}`;
 

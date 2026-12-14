@@ -1217,3 +1217,26 @@ test('findKnifeResetLog and runMiningSession support willow/oak reset logs when 
     expect(directs.some(a => a.type === 'useItemOnItem' && a.sourceSlot === 1 && a.targetSlot === 2)).toBe(true);
     expect(directs.some(a => a.type === 'clickComponent' && a.componentId === componentId('skill_multi2:make1_a'))).toBe(true);
 });
+test('two side gems close a banked iron trip early with both gems retained and only ore credited', async () => {
+    const p = miningProfiles().find(p => p.name === 'iron_rock_table')!;
+    const rocks = [{ x:2602, z:3233, level:0 }];
+    let tick = 0;
+    const inventory = [item(KNIFE, 0, 'Knife'), item(NORMAL_LOGS, 1, 'Logs')];
+    const out = await runRotationMining({
+        tick: () => tick, stop: () => false,
+        mine: async () => { throw Error('unexpected single mine'); },
+        wait: async () => { throw Error('unexpected wait'); },
+        state: () => ({
+            player: {worldX:2602, worldZ:3232, level:0, hp:10, lifeId:1},
+            skills: [{name:'Mining', level:50, experience:Math.min(tick,24)*350}, {name:'Hitpoints', level:10}],
+            equipment: [{slot:3,id:1265}], inventory: [...inventory], nearbyLocs: [], nearbyPlayers: [],
+        } as any),
+        step: async () => {
+            tick++;
+            inventory.push(tick <= 24 ? item(440, tick+1, 'Iron ore') : item(1619, tick+1, 'Uncut ruby'));
+        },
+        send: async actions => { expect(actions.some(a => a.type === 'dropItem')).toBe(false); },
+    }, p, {maximum:25, cap:40, idleTicks:20, knife:false, drop:false, bankWhenFull:true, make1:8892, rocks}, 3, [1619]);
+    expect(out).toMatchObject({made:24,sideGems:2,outputs:{440:24,1619:2}});
+    expect(inventory.length).toBe(28);
+});

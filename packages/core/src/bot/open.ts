@@ -1,5 +1,5 @@
 // Bot session login, world/account binding, monitor attachment, tick loop, and death recovery.
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { DeathSnapshot } from '../death-recovery';
@@ -246,11 +246,14 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // Every session keeps a tick ledger (packages/core/src/ledger.ts); finish() prints it.
     // The ledger tracks dispatched SDK actions directly and also consults the random-event gate when active.
     const stallLimit = stallTicksNow();
+    const trace = localServer && process.env.BENCH_TRACE && process.env.IRONMAN_LIVE_STAGE === '1'
+        ? join(process.env.BENCH_TRACE, `${basename(name)}-${Date.now()}-${process.pid}.ticks`) : null;
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
         Math.max(stallLimit, 300),
-        { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true },
+        { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true,
+            trace: trace ? block => appendFileSync(trace, block) : undefined },
     );
     attachLedger(s, led);
     // Random events (dryad, genie, lost axe...) and valuable ground items share one watcher (packages/core/src/randomevents.ts,

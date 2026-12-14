@@ -383,7 +383,8 @@ const sessionEaters=new WeakMap<object,EaterHold>();
 export const registerSessionEater=(sdk:object,hold:EaterHold):void=>{sessionEaters.set(unwrapGuarded(sdk),hold);};
 export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessionEaters.get(unwrapGuarded(sdk))?.()??{ateAt:-Infinity,release(){}};
 
-export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
+export type QuestInputLock = (state: { player?: { level: number; worldX: number; worldZ: number } | null; gameMessages?: readonly { type: number; text: string; tick: number }[] }, tick: number) => boolean;
+export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;inputLocked?:QuestInputLock;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
  // (Underground Pass: a failed trap disarm hits inside its delay). Default 0: the first eat with no effect fails.
@@ -478,6 +479,9 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     try{void s.direct({type:'useInventoryItem',slot:anti.slot,optionIndex:op,reason:'SDK antipoison'}).catch(()=>{});}catch{}
    }
   }
+  // Keep checking life and any outstanding debit. A scripted input lock
+  // rejects new food clicks regardless of HP, so preserve retries until release.
+  if(state && options.inputLocked?.(state,s.tick()))return;
   const policy:ComboFoodPolicy={...options,reserved};
   const delayReady=s.tick()-lastSent>=3;
   let picks:SelectedFood[]=[];

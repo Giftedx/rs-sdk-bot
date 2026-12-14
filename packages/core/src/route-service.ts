@@ -455,6 +455,10 @@ export function serveRoutes(opts: {
     });
     let last = Date.now(), served = 0, planCount = 0, queryCount = 0;
     const plans = (opts.planCache ?? !opts.makeWorker) ? createPlanCache() : null;
+    // A client's two-second deadline does not stop the worker. Share that search with an
+    // identical retry, but never let a queued prewarm hold up a foreground request.
+    const searching = new Map<string, Promise<PoolReply>>();
+    let planJoins = 0;
     let lastLoggedServed = 0, lastLoggedRecycles = 0;
     const planLatencies: number[] = [];
     const queryLatencies: number[] = [];
@@ -471,6 +475,7 @@ export function serveRoutes(opts: {
         workerRecycles: pool.recycleCount() + queryPool.recycleCount(),
         planCount,
         planCacheHits: plans?.hits() ?? 0,
+        planJoins,
         queryCount,
         planLatencyMs: latencyStats(planLatencies),
         queryLatencyMs: latencyStats(queryLatencies),
@@ -503,7 +508,14 @@ export function serveRoutes(opts: {
                     planCount++;
                     return Response.json({ ...kept, timing: { cached: true } });
                 }
-                return planResponse(pool.plan({ ...body, priority }).then(out => {
+                const key = (p: PlanPriority) => JSON.stringify({ ...body, priority: p });
+                const pendingKey = key(priority);
+                const pending = searching.get(pendingKey) ?? (priority === 'low' ? searching.get(key('normal')) : undefined);
+                if (pending) {
+                    planJoins++;
+                    return planResponse(pending);
+                }
+                const search = pool.plan({ ...body, priority }).then(out => {
                     recordLatency(planLatencies, performance.now() - startedAt);
                     last = Date.now();
                     served++;
@@ -512,7 +524,9 @@ export function serveRoutes(opts: {
                         try { plans.put(body, { plan: (out.plan ?? null) as TripPlan | null, ...(out.reason === 'no_route' || out.reason === 'budget' ? { reason: out.reason } : {}), ...(out.truncated ? { truncated: true } : {}) }); } catch { /* a key that does not build keeps no plan */ }
                     }
                     return out;
-                }));
+                }).finally(() => searching.delete(pendingKey));
+                if (plans) searching.set(pendingKey, search);
+                return planResponse(search);
             }
             if (req.method === 'POST' && url.pathname === '/query') {
                 let body: ServiceQuery;

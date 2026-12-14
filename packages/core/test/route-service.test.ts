@@ -933,8 +933,15 @@ test('the service answers a repeated trip from its plan cache, and reports where
         while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
         const w = FakeWorker.made[0]!;
         const plan = { cost: 332, legs: [{ kind: 'walk', to: trip.to }] };
+        const preparing = post({ ...trip, priority: 'low' });
+        for (let i = 0; i < 100; i++) {
+            const health = await (await fetch(`${base}/health`)).json() as { planJoins: number };
+            if (health.planJoins === 1) break;
+            await Bun.sleep(5);
+        }
         w.reply(w.requests[0].id, { plan, timing: { worldMs: 0, searchMs: 8000 } });
         expect(await first).toMatchObject({ plan, timing: { worldMs: 0, searchMs: 8000 } });
+        expect(await preparing).toMatchObject({ plan, timing: { worldMs: 0, searchMs: 8000 } });
         // The same trip with an item that no route reads: no new search.
         expect(await post({ ...trip, acct: { ...trip.acct, counts: { bones: 5 } } })).toEqual({ plan, timing: { cached: true } });
         expect(w.requests.length).toBe(1);

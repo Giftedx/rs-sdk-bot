@@ -100,10 +100,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         q.milestone(3);
         // Climb back out of the crypt and exit Draynor Manor so later stages start on the open surface.
         await q.climb('crypt stairs up', () => q.locAt(3077, 9768) ?? { id: 2617, x: 3077, z: 9768 }, /walk-up|climb-up|go-up/i, () => (q.pos()?.worldZ ?? 0) < 9000);
-        await q.dash('to east wing door', 3118, 3356, 0);
-        await q.openDoor('east wing door', 3119, 3356);
-        await q.dash('to manor east exit', 3122, 3360, 0);
-        await q.step('manor east door', () => { const d = q.findLoc(l => l.id === 136 && l.x === 3123 && l.z === 3360); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= 3123, 10, 4);
+        await q.exitManor();
         await q.end(true, `qp=3 flag=complete stakeUsed=true beerUsed=${beer0 - q.cnt(ITEM.beer)}`);
     } catch (e) { await q.fail(String(e)); }
 }

@@ -458,11 +458,14 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
             log(what);
             return true;
         };
+        let holdAt = '';
+        const holdKey = (p: PathTile) => [p.x, p.z, idx, ...squares.flatMap(h => [h.x, h.z, h.r])].join(',');
         const clickAhead = (span: number) => {
             const i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look);
             if (sentThisTick) return;
             const from = deps.pos();
             if (!from) return;
+            holdAt = i < 0 ? holdKey(from) : '';
             if (i < 0) {
                 // Hold: a bot still running toward its last click is stopped on its own tile, short of the square.
                 held++;
@@ -722,6 +725,12 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                             ? Math.ceil(look / 2)
                             : look;
                     if (rejectedWalks === 0) {
+                        // A deliberate stop at an unchanged hunter square is not a failed walk.
+                        // Recheck the click every tick, and plan again as soon as the hold expires.
+                        if (holdAt && held < HOLD && !inside && holdAt === holdKey(p)) {
+                            clickAhead(span);
+                            return;
+                        }
                         replanThen(p, `still ${still}`, `no path from ${p.x},${p.z}`, () => clickAhead(span));
                         return;
                     }

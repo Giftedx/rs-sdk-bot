@@ -1,5 +1,12 @@
 import { test, expect } from 'bun:test';
-import { componentId, logout } from '../src/logout';
+import { componentId, logout, logoutQuiet } from '../src/logout';
+
+test('the no-damage sentinel does not cost a combat window on a short session', () => {
+    expect(logoutQuiet(2, -1, false)).toBe(true);
+    expect(logoutQuiet(2, -1, true)).toBe(false);
+    expect(logoutQuiet(16, 0, false)).toBe(false);
+    expect(logoutQuiet(17, 0, false)).toBe(true);
+});
 
 test('componentId reads the id from the interface pack by name', () => {
     expect(componentId('logout:try_logout')).toBe(2458);

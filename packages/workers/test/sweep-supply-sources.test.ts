@@ -4,6 +4,40 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Elena approach preserves a guild timeout for offline preparation', async () => {
+    const { enterElenaHouse } = await import('../src/quest/sweep-travel');
+    const s = {sdk:{getState:()=>({player:{worldX:2595,worldZ:3088,level:1}})}} as unknown as Parameters<typeof enterElenaHouse>[0];
+    const r = await enterElenaHouse(s, {approach:async()=>({ok:false,detail:'route-service timeout (2000 ms)'})});
+    expect(r.detail).toContain('route-service timeout');
+});
+
+test('a cold Grand Tree approach checks both gate landings before the final walk', async () => {
+    const { enterStronghold } = await import('../src/quest/sweep-travel');
+    let p = { x:2655, z:3283, level:0 };
+    const io = { pos: () => p, travel: async (to: typeof p) => { p = to; return { ok:true }; }, gate: async () => {} };
+    expect((await enterStronghold(io)).ok).toBe(false);
+    expect(p).toEqual({x:2461, z:3382, level:0});
+    expect((await enterStronghold({ ...io, gate: async () => { p.z = 3385; } })).ok).toBe(true);
+});
+
+test('Lathas starts cross the closed upstairs door even within walk tolerance', async () => {
+    const { reachStart } = await import('../src/quest/sweep-travel');
+    const state = { player: { worldX: 2574, worldZ: 3292, level: 1 }, nearbyLocs: [{ id: 1536, x: 2575, z: 3293 }] };
+    const steps: string[] = [];
+    const s = {
+        sdk: { getState: () => state },
+        bot: { openDoor: () => { steps.push('open'); state.nearbyLocs = []; } },
+        direct: ({ x, z }: { x: number; z: number }) => {
+            steps.push('enter');
+            state.player = { worldX: x, worldZ: z, level: 1 };
+        },
+    } as unknown as Parameters<typeof reachStart>[0];
+    const start = { x: 2577, z: 3292, level: 1 };
+    await reachStart(s, {} as never, start, 'regicide');
+    await reachStart(s, {} as never, start, 'upass');
+    expect(steps).toEqual(['open', 'enter']);
+});
+
 test('Lost City sources the disposable bronze axe when Tai Bwo Wannai leaves only mithril', async () => {
     const { withOwnedAxe } = await import('../src/quest/sweep-plan');
     const tools = new Map([[946, 1], [1351, 1]]);
@@ -48,6 +82,41 @@ test('an interrupted constellation answer retries but an XP reward before the co
     expect(answers).toBe(2);
 });
 
+test('Hudo to chisel and a resumed trunk landing require a verified exit', async () => {
+    const { treeExitFor } = await import('../src/quest/sweep-travel');
+    const hudo = {x:2449,z:3508,level:1};
+    const chisel = {x:2683,z:3318,level:0};
+    expect(treeExitFor(hudo, chisel)).toBe(true);
+    expect(treeExitFor({x:2467,z:3493,level:0}, chisel)).toBe(true);
+    expect(treeExitFor({x:2466,z:3491,level:0}, chisel)).toBe(false);
+    expect(treeExitFor(hudo, {x:2466,z:3494,level:1})).toBe(false);
+    expect(treeExitFor(hudo, {x:2466,z:3495,level:0})).toBe(false);
+});
+
+test('resume one-stock berries in the shop then use the north aisle for a bank leg', async () => {
+    const { wydinBeforeBank } = await import('../src/quest/sweep-plan');
+    const { leaveWydin } = await import('../src/quest/sweep-travel');
+    const tile = { x:3013, z:3204, level:0 };
+    const shop = { buys:[{ id:1951, count:2, name:'Redberries', npcId:557, npc:'Wydin', tile }], coins:213 };
+    const pack = [{ id:995, count:9178 }];
+    expect(wydinBeforeBank(tile, pack, shop)).toBe(true);
+    expect(wydinBeforeBank(tile, [], shop)).toBe(false);
+    expect(wydinBeforeBank({...tile,x:3011}, pack, shop)).toBe(false);
+    const player = { worldX:3011, worldZ:3209, level:0 };
+    const calls: number[] = [];
+    const nearbyLocs = [{x:3012,z:3204,id:2069},{x:3013,z:3210,id:1530,optionsWithIndex:[{text:'Open'}]}];
+    const s = {
+        sdk:{getState:()=>({player,nearbyLocs})},
+        bot:{ interactLoc:()=>{calls.push(2069); player.worldX=3012; player.worldZ=3204;},
+            openDoor:()=>{calls.push(1530); nearbyLocs.pop();} },
+        direct:({x,z}:{x:number;z:number})=>{calls.push(z); player.worldX=x; player.worldZ=z;},
+    } as unknown as Parameters<typeof leaveWydin>[0];
+    expect((await leaveWydin(s,tile)).ok).toBe(true);
+    expect(calls).toEqual([]);
+    expect((await leaveWydin(s,{x:3092,z:3243,level:0})).ok).toBe(true);
+    expect(calls).toEqual([2069,3209,1530,3211]);
+});
+
 test('the Pirate’s Treasure return leg clears both shop doors after the flour trade or a resume', async () => {
     const { wydinRoom } = await import('../src/quest/sweep-plan');
     expect(wydinRoom(3011, 3209)).toBe('storeroom');
@@ -57,6 +126,17 @@ test('the Pirate’s Treasure return leg clears both shop doors after the flour 
     expect(wydinRoom(3013, 3211)).toBeUndefined();
     expect(wydinRoom(3053, 3250)).toBeUndefined();
     expect(wydinRoom(3008, 3204)).toBeUndefined();
+});
+
+test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
+    const { razmirePlanks } = await import('../src/quest/sweep-plan');
+    const coins = { id: 995, count: 900 }, plank = { id: 960, count: 1 };
+    expect(razmirePlanks('routequest', [coins], [])).toBe(6);
+    expect(razmirePlanks('routequest', [plank, coins], [plank])).toBe(4);
+    expect(razmirePlanks('routequest', [coins], null)).toBe(0);
+    expect(razmirePlanks('hauntedmine', [coins], [])).toBe(0);
+    expect(razmirePlanks('routequest', [], [])).toBe(0);
+    expect(razmirePlanks('routequest', [coins, ...Array(22).fill({id: 299, count:1})], [])).toBe(0);
 });
 
 test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {

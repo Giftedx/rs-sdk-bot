@@ -1,4 +1,15 @@
 import { expect, test } from 'bun:test';
+import { surfaceRecovery } from '../src/walk';
+
+test('a late trip search can use a guarded path to a mine but cannot use a partial path, a floor change or a wilderness detour', () => {
+    const from = { x: 2946, z: 3368, level: 0 }, to = { x: 2907, z: 3361, level: 0 };
+    const path = Array.from({ length: 38 }, (_, i) => ({x: from.x - i - 1, z: Math.max(from.z - i - 1, to.z)}));
+    expect(surfaceRecovery(from, to, path)).toEqual({cost: 38, legs: [{ kind: 'walk', to }]});
+    expect(surfaceRecovery(from, to, path.slice(0, -1))).toBeNull();
+    expect(surfaceRecovery(from, { ...to, level: 1 }, path)).toBeNull();
+    expect(surfaceRecovery(from, to, [{x: 2945, z: 3520}, ...path])).toBeNull();
+    expect(surfaceRecovery(from, to, [...path, ...path, ...path])).toBeNull();
+});
 import { pickBestAltar, pickBestAltarAsync, PRAYER_ALTARS } from '../src/altar-catalog';
 import { warmStaticBotTables } from '../src/bot';
 import { workerPool } from '../src/route-service';

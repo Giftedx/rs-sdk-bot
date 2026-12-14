@@ -2,7 +2,7 @@
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
 // Usage: bun scripts/route/morytania-prep.ts <account> [exit]
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -14,11 +14,11 @@ import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
-import { sharkSpot } from '../../packages/workers/src/gather/fishing';
+import { catchSharks, sharkSpot } from '../../packages/workers/src/gather/fishing';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
-import { leaveMorytania } from '../../packages/workers/src/quest/sweep-travel';
+import { leaveMorytania, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, DWARVEN_MINE_IRON, STEEL_BAR, STEEL_NAILS } from './steel-nails';
@@ -219,6 +219,21 @@ async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number
     return bankCount(s, CLEAN_TARROMIN) >= TARGET_TARROMIN;
 }
 
+export function tarrominTrip(s: Session, remaining: number, initialBanked: number) {
+    // Allow a full descent and fight in addition to the combat worker's 200-tick return reserve.
+    if (remaining < 350) return;
+    return {
+        cap: remaining,
+        onlyLootId: GRIMY_TARROMIN,
+        includeGlobalLoot: false,
+        returnAfterLoot: () => {
+            const bank = s.bankObservation?.()?.items;
+            const stored = bank ? countById(bank, CLEAN_TARROMIN) + countById(bank, GRIMY_TARROMIN) : initialBanked;
+            return stored + held(s, CLEAN_TARROMIN) + held(s, GRIMY_TARROMIN) >= TARGET_TARROMIN;
+        },
+    };
+}
+
 async function ensureTarromin(s: Session, alreadyReady: boolean): Promise<void> {
     if (alreadyReady) return;
     await walk(s, EDGEVILLE_BANK, 'Edgeville bank tarromin check');
@@ -233,14 +248,13 @@ async function ensureTarromin(s: Session, alreadyReady: boolean): Promise<void> 
 
     const deadlineTick = s.tick() + 1800;
     while (!ready && s.tick() < deadlineTick) {
-        const rem = Math.max(250, deadlineTick - s.tick());
-        const baseTarromin = bankedTarromin;
+        const trip = tarrominTrip(s, deadlineTick - s.tick(), bankedTarromin);
+        if (!trip) break;
         const res = await runGenericCombatSession(s as any, {
             target: 'edgeville_druid',
-            cap: rem,
+            ...trip,
             maximum: 80,
             env: { ALLOW_WILDERNESS: '1', RECONCILE_LOADOUT: '1', BANK_PACK: '1' },
-            stop: () => baseTarromin + held(s, CLEAN_TARROMIN) + held(s, GRIMY_TARROMIN) >= TARGET_TARROMIN,
         });
         await walk(s, EDGEVILLE_BANK, 'Edgeville bank deposit tarromin');
         if (!(await ensureBankOpen(s as any, { targetBank: EDGEVILLE_BANK, boundsRadius: 4 })).ok) {
@@ -343,7 +357,8 @@ export interface VialShopDeps {
 }
 
 async function fillEmptyVialsAtPump(s: Session, wantTotal: number): Promise<void> {
-    await walk(s, FALADOR_WATERPUMP, 'Falador waterpump');
+    const pumpTrip = await walkFar(s, await getWorld(), FALADOR_WATERPUMP);
+    if (!pumpTrip.ok) throw Error(`Falador waterpump walk: ${pumpTrip.detail ?? pumpTrip.reason}`);
     for (let tries = 0; tries < 8 && held(s, VIAL_WATER) < wantTotal && held(s, VIAL_EMPTY) > 0; tries++) {
         const empty = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY);
         const pump = (s.sdk.getState()?.nearbyLocs ?? [])
@@ -553,7 +568,8 @@ async function smeltAndSmithAllNails(
         await ensureVialsOfWater(s, needVials);
     }
 
-    await walk(s, depositBank, `${depositBank === CATHERBY_BANK ? 'Catherby' : 'Varrock east'} bank deposit nails`);
+    const bankTrip = await walkFar(s, await getWorld(), depositBank);
+    if (!bankTrip.ok) throw Error(`bank deposit nails walk: ${bankTrip.detail ?? bankTrip.reason}`);
     if (!(await ensureBankOpen(s as any, { targetBank: depositBank, boundsRadius: 4 })).ok) {
         throw Error(`${depositBank === CATHERBY_BANK ? 'Catherby' : 'Varrock east'} bank did not open after nails`);
     }
@@ -593,7 +609,9 @@ export function selectFallbackMealMethod(
             spotOp: /^harpoon$/i,
             useSharkSpot: true,
             highMealOnly: true,
-            targetMeals: TARGET_SHARKS,
+            // Fill the fishing trip. Earlier Morytania quests spend part of
+            // this supply before the ghost can force another round.
+            targetMeals: 22,
             extraCatch: 2,
         };
     }
@@ -645,7 +663,8 @@ export function selectFallbackMealMethod(
 async function ensureFallbackMeals(s: Session): Promise<boolean> {
     const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
     const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
-    await walk(s, CATHERBY_BANK, 'Catherby bank meals check');
+    const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
+    if (!bankTrip.ok) throw Error(`Catherby bank meals walk: ${bankTrip.detail ?? bankTrip.reason}`);
     if (!(await ensureBankOpen(s as any, { targetBank: CATHERBY_BANK, boundsRadius: 4 })).ok) {
         throw Error('Catherby bank did not open for meals');
     }
@@ -700,6 +719,12 @@ async function ensureFallbackMeals(s: Session): Promise<boolean> {
             return tarrominReady;
         }
     }
+    if (plan.kind === 'shark' && rawHeld() < need && bankCount(s, KNIFE) && bankCount(s, NORMAL_LOG)) {
+        const kit = [KNIFE, NORMAL_LOG].map(id => ({ id, amount: 1 }));
+        if (!(await withdrawBatchFast(s, kit, undefined, { requireObservation: true })).ok) {
+            throw Error('shark fishing kit withdrawal unobserved');
+        }
+    }
     await s.bot.closeBank();
 
     if (needToolBuy && held(s, plan.toolId) === 0 && plan.toolShopName) {
@@ -713,6 +738,9 @@ async function ensureFallbackMeals(s: Session): Promise<boolean> {
     if (rawHeld() < need) {
         await walk(s, CATHERBY_SHARKS, 'Catherby fishing spots');
         const fishDeadline = s.tick() + 1200;
+        if (plan.kind === 'shark') {
+            await catchSharks(s, need - rawHeld(), () => s.tick() >= fishDeadline);
+        }
         let activeSpot: { index: number; x: number; z: number } | null = null;
         const spotMatches = (n: { id: number; name: string; optionsWithIndex: readonly { text: string; opIndex: number }[] }) =>
             plan.useSharkSpot
@@ -829,7 +857,8 @@ export function planMorytaniaPrep(
     const needMace = !myrequeDone && countOf(STEEL_MACE) === 0;
     const needWarhammer = !myrequeDone && countOf(STEEL_WARHAMMER) === 0;
     const smithWarhammer = needWarhammer && smithingLevel >= 36;
-    const needVials = morttonDone ? 0 : Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
+    // Jatix is on the smithing loop. Without that trip use the two vials beside the diary.
+    const needVials = morttonDone || !(needNails || smithWarhammer) ? 0 : Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
     const needAir = hauntedDone ? 0 : Math.max(0, TARGET_AIR_RUNES - countOf(AIR_RUNE));
     const haveDeath = countOf(DEATH_RUNE);
     const needDeath = !hauntedDone && magicLevel >= 59 ? Math.max(0, TARGET_DEATH_RUNES - haveDeath) : 0;
@@ -968,13 +997,15 @@ export async function morytaniaPrep(s: Session) {
             await s.bot.withdrawItem(oRow, 1);
         }
     }
-    if (!haveSickle || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     const axeId = logsToChop > 0 ? AXES.find(id => bankCount(s, id) > 0) : undefined;
     if (axeId !== undefined) {
         const axeRow = s.sdk.getState()?.bank?.items.find(i => i.id === axeId)!;
-        await s.bot.withdrawItem(axeRow, 1);
-        await waitUntil(s, () => held(s, axeId) > 0, { timeoutTicks: 4 });
+        if (!(await s.bot.withdrawItem(axeRow, 1)).success || !await waitUntil(s, () => held(s, axeId) > 0, { timeoutTicks: 4 })) {
+            throw Error('Draynor axe withdrawal unobserved');
+        }
     }
+    // Equipping the pickaxe can close the bank. Collect the woodcutting kit first.
+    if (!haveSickle || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     await s.bot.closeBank();
 
     // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> straight west).
@@ -1001,16 +1032,6 @@ export async function morytaniaPrep(s: Session) {
     let nails = 0;
     if (needNails || smithWarhammer) {
         nails = await smeltAndSmithAllNails(s, TARGET_NAILS, smithWarhammer, needVials, needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK);
-    } else if (needVials > 0) {
-        const depositBank = needFallbackSharks ? CATHERBY_BANK : VARROCK_EAST_BANK;
-        await ensureVialsOfWater(s, needVials);
-        await walk(s, depositBank, `${depositBank === CATHERBY_BANK ? 'Catherby' : 'Varrock east'} bank deposit vials`);
-        if (!(await ensureBankOpen(s as any, { targetBank: depositBank, boundsRadius: 4 })).ok) {
-            throw Error(`${depositBank === CATHERBY_BANK ? 'Catherby' : 'Varrock east'} bank did not open after vials`);
-        }
-        await depositPack(s);
-        nails = bankCount(s, STEEL_NAILS);
-        await s.bot.closeBank();
     } else if (!needFallbackSharks) {
         await walk(s, VARROCK_EAST_BANK, 'Varrock east bank deposit sickle');
         if ((await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {

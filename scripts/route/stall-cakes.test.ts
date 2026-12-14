@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { CAKE, pickBakerStallTile, stallBlockerSight, tileWatchedNextTick, type BakerNpc, type BakerStallLoc } from './stall-cakes';
+import { CAKE, cakeOrder, pickBakerStallTile, stallBlockerSight, tileWatchedNextTick, type BakerNpc, type BakerStallLoc } from './stall-cakes';
+
+test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
+    expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
+    expect(cakeOrder([{id:CAKE,count:3},{id:995,count:710}],9)).toEqual({count:6,withdraw:0});
+    expect(cakeOrder([{id:CAKE,count:9}],9)).toEqual({count:0,withdraw:0});
+});
 import type { StallRecipe } from '../../packages/workers/src/gather';
 
 const RECIPE: StallRecipe = {

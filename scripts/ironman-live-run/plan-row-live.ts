@@ -16,9 +16,9 @@ import { dirname, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
-import { tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
+import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
-    RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
+    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
     BORROWED_FROM, borrowedFrom, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
@@ -37,6 +37,8 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
+import { stepSpawnsChild } from './session-plan';
+import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
@@ -88,8 +90,8 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     const ownedCounts = new Map<number, number>();
     for (const list of [row.inventory, row.bank]) {
         for (const i of Array.isArray(list) ? list : []) {
-            const it = i as { name?: unknown; count?: unknown };
-            if (typeof it.name === 'string' && it.name.toLowerCase() === COINS && typeof it.count === 'number') coins += it.count;
+            const it = i as { id?: number; name?: unknown; count?: unknown };
+            if ((it.id === 995 || (typeof it.name === 'string' && it.name.toLowerCase() === COINS)) && typeof it.count === 'number') coins += it.count;
         }
     }
     for (const list of [row.inventory, row.bank, row.equipment]) {
@@ -261,11 +263,27 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
  * not added. The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and the
  * STAGE_SUPPLY line names the shortfall.
  */
-export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null): ReturnType<typeof coinFarmStep> {
+export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null, stage?: string): ReturnType<typeof coinFarmStep> {
+    // A knight trip can spend two 30-coin fares after the bank quote.
+    if (stage === 'rune-pickaxe' && view && view.coins < cost) cost += 60;
     const row = coinFarmStep(cost, view);
     if ((row && 'error' in row) || supplyFloor <= cost) return row;
     const all = coinFarmStep(supplyFloor, view);
     return all && 'error' in all ? row : all;
+}
+
+// A new session may only have seen the pack. Verify a shortfall at the bank the quest sweep would use
+// before sending a maxed thief across the map. Keep equipment and the quest's inventory intact.
+export async function inspectFundingBank(s: Session): Promise<void> {
+    const { nearestBanks, behindKharidToll } = await import('../../packages/workers/src/quest/sweep-plan');
+    const { atTile, walkFar } = await import('../../packages/workers/src/quest/sweep-travel');
+    const here = atTile(s);
+    const bank = nearestBanks(here, accountOf(s)).find(b => behindKharidToll(here) || !behindKharidToll(b));
+    if (!bank) throw Error('PLAN_ROW_BANK no reachable funding bank');
+    const walked = await walkFar(s, await getWorld(), bank, 100);
+    if (!walked.ok) throw Error(`PLAN_ROW_BANK ${walked.detail ?? walked.reason}`);
+    const opened = await openBankOrChest(s);
+    if (!opened.success || !s.bankObservation?.()) throw Error('PLAN_ROW_BANK funding balance unobserved');
 }
 
 /** The account's status file: the practice or the live folder, by the SERVER line of its bot.env (as openBot picks). */
@@ -696,7 +714,7 @@ export async function resolveInProcessStep(text: string, alt?: string): Promise<
             resolved = { script: target.script, args: target.args, env: { ...target.env, ...st.env } };
         }
     }
-    if (alt && (resolved.script === 'scripts/generated/quest-arrav.ts' || resolved.script === 'scripts/generated/quest-hero.ts') && resolved.args.length === 0) {
+    if (alt && partnerStep(resolved.script) && resolved.args.length === 0) {
         resolved = { ...resolved, args: [alt] };
     }
     return resolved;
@@ -755,10 +773,6 @@ function installStepHost(): Map<string, StepHostInstance> {
     if (stepHostInstalled) return registry;
     stepHostInstalled = true;
 
-    const currentEnvSource = () => {
-        const inst = currentStepHostInstance();
-        return inst ? inst.env : RAW_PROCESS_ENV;
-    };
     if (!(RAW_PROCESS_ENV as Record<symbol, unknown>)[Symbol.for('rsbot.stepEnvProxy')]) {
         const sym = Symbol.for('rsbot.stepEnvProxy');
         const baseSnapshot = { ...RAW_PROCESS_ENV };
@@ -779,7 +793,7 @@ function installStepHost(): Map<string, StepHostInstance> {
                 return Reflect.has(target, prop);
             },
             ownKeys(target) {
-                return Reflect.ownKeys(currentEnvSource());
+                return Reflect.ownKeys(currentStepHostInstance()?.env ?? target);
             },
             getOwnPropertyDescriptor(target, prop) {
                 if (typeof prop === 'string') {
@@ -1092,6 +1106,46 @@ export function upcomingChainSweeps(steps: readonly { text: string }[], index: n
 const isQuestStep = (step: Step) =>
     step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
 
+export function releaseBeforeStep(script: string, helperReady: boolean): boolean {
+    // Only login after Underground Pass starts the King's messenger timer. Run it during prep.
+    return stepSpawnsChild(script) || script === 'scripts/route/regicide-prep.ts' ||
+        (script === 'scripts/generated/quest-arrav.ts' && !helperReady);
+}
+
+// Only the steps that use a partner own a live handoff. A later solo sweep in
+// the same row can prepare its route after the main session settles.
+export function partnerStep(script: string): boolean {
+    return script === 'scripts/generated/quest-arrav.ts' || script === 'scripts/generated/quest-hero.ts';
+}
+
+export async function withOfflineTrip(
+    run: () => Promise<string>, logout: (trip: ColdTrip) => Promise<boolean>, emit: (line: string) => void,
+    trainingXp?: () => number | undefined,
+): Promise<string> {
+    // Training visits the same bank repeatedly. A second preparation for that
+    // leg needs a measured gain in this step's target skill, within the same cap.
+    const tried = new Map<string, number | undefined>();
+    let preparations = 0;
+    let prepared: ColdTrip | undefined;
+    for (;;) {
+        const request: { trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean } = { prepared };
+        const result = await coldTripScope.run(request, run);
+        const trip = request.trip;
+        const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ (?:gathered 0 of |nearest prayer altar recharge failed: no reachable safe prayer altar))/.test(result);
+        if (!trip || request.unsafe || !routeFailure ||
+            /died=true|died":true|wait_offline=|stopped|aborted/.test(result) || preparations >= 5) return result;
+        const xp = trainingXp?.(), previous = tried.get(trip.key);
+        if (tried.has(trip.key) && !(previous !== undefined && xp !== undefined && xp > previous)) return result;
+        if (!await logout(trip)) return result;
+        tried.set(trip.key, xp);
+        preparations++;
+        const status = await trip.prepare();
+        emit(`PLAN_ROW_OFFLINE_TRIP ${JSON.stringify({ key: trip.key, status, xp })}`);
+        if (status !== 'ok') return result;
+        prepared = trip;
+    }
+}
+
 export interface PlanRowRunOptions {
     row?: string;
     session?: Session | null;
@@ -1139,6 +1193,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
+        const tripRequest = coldTripScope.getStore();
+        if (tripRequest && partnerStep(step.script)) tripRequest.unsafe = true;
+        // Arrav opens the main at the helper's rendezvous. A pooled login spends the helper's entire prep on the clock.
+        if (releaseBeforeStep(step.script, process.env.ARRAV_HELPER_READY === '1') && activeSession && !activeEnded) {
+            await settleForOfflineWait(ctx, activeSession, stage.id);
+            activeSession = null;
+            activeEnded = false;
+        }
         if (isQuestStep(step)) usedQuest = true;
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
         let borrowed: BorrowedSessionHandle | null = null;
@@ -1156,7 +1218,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         };
         try {
             const pooledOpen: typeof openBot = async (name, openOpts) => {
-                if (name.toLowerCase() !== accountKey) return callRealOpenBot(name, openOpts);
+                if (name.toLowerCase() !== accountKey) {
+                    if (tripRequest) tripRequest.unsafe = true;
+                    return callRealOpenBot(name, openOpts);
+                }
                 if (!activeSession || activeEnded) {
                     activeEnded = false;
                     activeSession = await openRoutedSession(o => callRealOpenBot(name, o), openOpts);
@@ -1179,7 +1244,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 account: ctx.account,
                 step,
                 open: pooledOpen,
-                out: emit,
+                out: line => {
+                    const scope = coldTripScope.getStore();
+                    // The solo Legends entry starts at the guild. Replaying it after accepting
+                    // the quest banks the map and loops on Radimus's progress dialogue.
+                    if (scope && step.script.endsWith('/quest-legends.ts') && /^MILESTONE gate\b/.test(line)) scope.unsafe = true;
+                    if (scope && /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|WARN logout)/.test(line)) scope.unsafe = true;
+                    emit(line);
+                },
             });
             if (borrowed && (borrowed as BorrowedSessionHandle).realEnded()) {
                 activeEnded = true;
@@ -1192,8 +1264,24 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     };
 
+    const recoverTrip = (run: () => Promise<string>, trains?: RowStep['trains']) => withOfflineTrip(run, async trip => {
+        abortIfFlagged();
+        if (!activeSession || activeEnded) return false;
+        const p = activeSession.sdk.getState()?.player;
+        if (!p || p.isDead || !trip.key.startsWith(`${p.worldX},${p.worldZ},${p.level},`)) return false;
+        await settleForOfflineWait(ctx, activeSession, stage.id);
+        activeSession = null;
+        activeEnded = false;
+        return true;
+    }, emit, () => {
+        if (!trains || !activeSession || activeEnded) return undefined;
+        const xp = activeSession.sdk.getSkillXp(trains.skill);
+        if (xp == null || !Number.isFinite(xp) || xp < 0) return undefined;
+        return Math.min(xp, xpForLevel(trains.level), XP_99);
+    });
     const runStep = async (text: string, step: RowStep | null = null) => {
-        let result = await runOnce(text);
+        const execute = () => recoverTrip(() => runOnce(text), step?.trains);
+        let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;
         for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns, previous)) {
@@ -1204,9 +1292,20 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 activeEnded = false;
             }
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
-            await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+            const port = Number(process.env.BENCH_SNAPSHOT_PORT);
+            if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
+                const out = await fetch(`http://127.0.0.1:${port}/offline/${wait}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+                if (!out.ok) throw Error(`Practice offline wait failed: ${out.status} ${await out.text()}`);
+                const { start, tick } = await out.json() as { start: number; tick: number };
+                if (tick - start !== wait) throw Error('Incorrect offline world tick count');
+                const { advancePracticeShopWait } = await import('../../packages/core/src/shop-memory');
+                advancePracticeShopWait(offlineWaitMs(wait));
+                emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
+            } else {
+                await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+            }
             previous = result;
-            result = await runOnce(text);
+            result = await execute();
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();
@@ -1220,13 +1319,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (!session) return null;
         const bank = session.bankObservation?.();
         return parseStatusView({
-            name: session.name, skills: ['Thieving', 'Magic', 'Ranged', 'Attack', 'Strength', 'Defence', 'Prayer', 'Herblore'].map(name => ({ name, xp: session.sdk.getSkillXp(name) })),
+            name: session.name, skills: session.sdk.getState()?.skills?.map(k => ({ name: k.name, xp: session.sdk.getSkillXp(k.name) })),
             quests: questFlags((session as { client?: unknown }).client),
             inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
         }, ctx.account);
     };
     const observedView = () => observedAccountView(sessionView(), view());
-    let curView = view();
+    let curView = observedView();
     const { fundingBank, prayerBank, stockBank } = info.spec;
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
@@ -1249,27 +1348,54 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const needBank = prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
-    if (checkBank && !curView?.bankObserved && needBank) {
+    if (checkBank && checkBank !== 'nearest' && !curView?.bankObserved && needBank) {
         await runStep(`scripts/aio-logistics.ts bank-all ${checkBank.join(' ')} 0`);
         curView = observedView();
         if (!curView?.bankObserved) throw new Error(`PLAN_ROW_BANK ${stage.id}: no bank observation after deposit`);
     }
-    const cost = purchaseCost(row, info.coinCost, curView);
-    // Holding the four beads does not satisfy the coin gain required by the knight trip.
-    const itemOnlySatisfied = row !== 'knight-coins' && (row !== 'curse-kit' || cost === 0)
-        && info.spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(info.spec.items, curView);
-    const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
-    const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
-    const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : info.spec.steps, curView);
-    // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
-    // The Fremennik quests can otherwise use the last coins before Zaff.
-    const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
-    const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
-    const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
-    if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
-    if (prepay && supply) supply.coins.floor += cost;
+    const spec = info.spec;
+    const price = (curView: AccountView | null) => {
+        const cost = purchaseCost(row, info.coinCost, curView);
+        // Holding the four beads does not satisfy the coin gain required by the knight trip.
+        const itemOnlySatisfied = row !== 'knight-coins' && (row !== 'curse-kit' || cost === 0)
+            && spec.steps.every(s => !s.quest && !s.trains) && rowItemsSatisfied(spec.items, curView);
+        const prepay = row === 'smith-iron-furnace' && cost > 0 && curView?.bankObserved;
+        const west = prepay ? planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id)!.spec : null;
+        const sweeps = itemOnlySatisfied || !curView ? [] : openRowSweeps(west && 'steps' in west ? west.steps : spec.steps, curView);
+        // Buy the next Varrock kit and fund the Family Crest sweep from the same knight visit.
+        // The Fremennik quests can otherwise use the last coins before Zaff.
+        const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
+        const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
+        const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+        if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
+        if (prepay && supply) supply.coins.floor += cost;
+        const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
+        return { cost, itemOnlySatisfied, supply, farm };
+    };
+    let quote = price(curView);
+    if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
+        const inspected = await recoverTrip(async () => {
+            abortIfFlagged();
+            if (!activeSession || activeEnded) {
+                activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+                activeEnded = false;
+                watchSessionEnd(activeSession);
+            }
+            try {
+                await inspectFundingBank(activeSession);
+                return 'RESULT ok';
+            } catch (error) {
+                if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_BANK route-service timeout')) throw error;
+                return 'RESULT fail ' + error.message;
+            }
+        });
+        if (inspected !== 'RESULT ok') throw Error(inspected.slice('RESULT fail '.length));
+        curView = sessionView();
+        if (!curView?.bankObserved) throw Error(`PLAN_ROW_BANK ${stage.id}: missing funding observation`);
+        quote = price(curView);
+    }
+    const { cost, itemOnlySatisfied, supply, farm } = quote;
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
-    const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
     if (farm) {
         emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);

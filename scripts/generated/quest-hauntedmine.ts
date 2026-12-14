@@ -15,6 +15,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { beyondTreusDoor, MINE_FOOD, treusReserve } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -63,7 +64,7 @@ const COM: Record<number, [string, boolean]> = {
 };
 const ITEM = { liftKey: 4078, rewardKey: 4077, fungus: 4075, chisel: 1755, shard: 4082 };
 
-const food = [385, 379, 373, 361, 329, 333, 315];
+const food = MINE_FOOD;
 const q = await openQuest({ cap: 4500, eatAt: 55, food, burst: true });
 try {
     let questDone = false;
@@ -274,6 +275,8 @@ try {
     q.milestone(7);
 
     // 8. The boss door; the key wakes Treus Dayth (8, hauntedmine_boss_ghost.rs2:18-92).
+    const reserve = (starting: boolean) => treusReserve(q.hp(), q.inv(), starting);
+    if (reserve(true).leave) await q.fail('Haunted Mine short on healing outside boss room');
     await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
     // Remove melee armor before Fire Wave: rune helm/body/legs impose -57 Magic attack while boss carts,
     // cranes, and pickaxes ignore player Defence (hauntedmine_boss_ghost.rs2:174-242).
@@ -359,7 +362,7 @@ try {
     });
     let spotNow = '', castSpot = '', failHere = '', lastCast = -99, mxp = 0, casts = 0, moves = 0, pushes = 0, walked = 0, castAt = '', seenT = q.T();
     await q.s.direct({ type: 'walkTo', x: HOME.x, z: HOME.z, running: true, reason: 'SDK' });
-    // Up to 3 rounds: the kill page (queue hauntedmine_boss_death, :247-254) sets 9; a key taken at 8 with the ghost
+    // The kill page (queue hauntedmine_boss_death, :247-254) sets 9. A key taken at 8 with the ghost
     // gone wakes it again (:18-26,52), so a round ends with the key and the next round fights on.
     // A ghost killed while it is faded (the kill lands after the hit's move turned it into
     // hauntedmine_boss_ghost_faded, which has no ai_queue3, :244-249) stays at 0 hitpoints and takes no more damage, and
@@ -376,13 +379,28 @@ try {
         }
         if (z() > 4455) await via([[HOME.x, HOME.z]]);
     };
+    const leaveBossRoom = async () => {
+        if (x() < 2799) {
+            await exitToCenter();
+            await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
+            await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
+        }
+        await q.walk('past the door zone', [{ x: 2808, z: 4453, tol: 0 }]);
+        if (!beyondTreusDoor(x(), z())) await q.fail('Treus exit unobserved');
+        await q.waitTicks(1);
+    };
     const ghostPfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
+    const rounds = 6;
     try {
-        for (let round = 0; round < 6 && !q.has(ITEM.rewardKey); round++) {
+        for (let round = 0; round < rounds && !q.has(ITEM.rewardKey); round++) {
             seenT = q.T(); zeroT = -1;
             let stuckGhost = false;
             for (let i = 0; i < 900 && !killed(); i++) {
                 await q.guard('boss');
+                if (reserve(false).leave) {
+                    await leaveBossRoom();
+                    await q.fail('Treus healing reserve reached, exited boss room');
+                }
                 const me = q.pos()!;
             const mx = me.worldX, mz = me.worldZ;
             // The kill page can close before it is read: no ghost in view for 20 ticks after a hit ends the fight
@@ -487,13 +505,14 @@ try {
             }
             await q.waitTicks(1);
         }
+        if (!killed() && (reserve(true).leave || round + 1 >= rounds)) {
+            await leaveBossRoom();
+            await q.fail('Treus retry refused outside boss room');
+        }
         if (stuckGhost && !killed()) {
             console.log(`BOSS ${q.T()} ghost at 0 hp: out past the door zone and back`);
-            await exitToCenter();
-            await q.walk('center to boss door', [{ x: 2791, z: 4454, tol: 1 }]);
-            await go('boss door out', LOC.bossDoor!, () => x() >= 2799, { x: 2798, z: 4453 });
-            await q.walk('past the door zone', [{ x: 2808, z: 4453, tol: 1 }]);
-            await q.waitTicks(1);
+            await leaveBossRoom();
+            if (reserve(true).leave) await q.fail('Treus healing reserve spent on exit');
             await go('boss door in', LOC.bossDoor!, () => x() < 2799, { x: 2800, z: 4453 });
         }
         await q.waitUntil(() => killed(), stuckGhost ? 1 : (boss() ? 40 : 10));
@@ -501,6 +520,10 @@ try {
         await shut();
         await exitToCenter();
         await q.walk('to key', [{ x: 2788, z: 4454, tol: 0 }]);
+        if (!killed() && reserve(true).leave) {
+            await leaveBossRoom();
+            await q.fail('Treus healing reserve spent before key');
+        }
         await makeRewardSpace();
         const k = keyNpc();
         if (k) await q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' });

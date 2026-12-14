@@ -3,6 +3,10 @@
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { getWorld, randomEventsOf } from '../../packages/core/src/bot';
+import { isAnyWindowOpen } from '../../packages/core/src/windows';
+import { createPickpocketTickTracker, DMG, KNIGHT, KNIGHT_SPOT, knightGuardFloor, knightPickSafe } from '../../packages/workers/src/gather/thieving';
+import { gatherItems } from '../../packages/core/src/gather';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
     bankCounts,
@@ -11,10 +15,10 @@ import {
     depositAllExcept,
     equipFirstOwned,
     openBankChecked,
-    pickupGroundItem,
     unequipAll,
     withdrawIdsChecked,
     type QuestPrepHandle,
+    prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { openQuest } from '../generated/quest-lib';
@@ -41,8 +45,6 @@ export const REGICIDE_PREP_ITEMS = {
 
 /** Jatix's herblore shop in Taverley, beside the Taverley dungeon of the druid hunt. */
 const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
-/** The Falador spade spawn (the tile quest-sweep gathers it from). */
-const FALADOR_SPADE = { x: 2981, z: 3369, tol: 2 } as const;
 
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
@@ -159,17 +161,23 @@ async function mineLimestone(q: QuestPrepHandle): Promise<void> {
     if (!q.has(REGICIDE_PREP_ITEMS.limestone)) await q.fail('failed to mine limestone');
 }
 
+// The pocket by the ladder holds three rocks. For a full distillation load,
+// use the larger seam outside the Mining Guild (m47_152) instead of waiting for respawns.
+export function regicideCoalApproach(need: number) {
+    return need <= 3 ? { x: 3038, z: 9801, tol: 3 } : { x: 3044, z: 9770, tol: 2 };
+}
+
 async function mineCoal(q: QuestPrepHandle, needCoal: number): Promise<void> {
     await q.travel('to dwarven mine ladder', { x: 3019, z: 3451, tol: 1 });
     await climbLadder(q, 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
-    await q.walk('to dwarven coal', [{ x: 3038, z: 9801, tol: 3 }]);
+    await q.walk('to dwarven coal', [regicideCoalApproach(needCoal)]);
     let miss = 0;
     for (let i = 0; i < 150 && q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal; i++) {
         await q.guard('mine coal');
         await drainDialogs(q);
         const before = q.cnt(REGICIDE_PREP_ITEMS.coal);
         const rocks = (q.st()?.nearbyLocs ?? [])
-            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3055 && l.z >= 9755 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
+            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3055 && l.z >= 9760 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
             .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
         const rock = rocks[miss % Math.max(1, Math.min(4, rocks.length))];
         if (rock) {
@@ -243,6 +251,48 @@ export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: num
     return { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
 }
 
+// The messenger must reach the player. Stay in the market on the way back from the grain field.
+// Only fund the outstanding Nurmof purchase. A pick cannot consume the message's last slot.
+export function summonsPickAllowed(level: number, hp: number, max: number, slots: number, held: number, banked: number): boolean {
+    return level === 99 && max > 0 && knightPickSafe(hp, Math.max(knightGuardFloor(max), Math.ceil(max * 0.8))) &&
+        slots + (held > 0 ? 0 : 1) < 28 && held + banked < 32_000;
+}
+
+export function summonsKnight(q: QuestPrepHandle, banked: number) {
+    const s = q.s;
+    const tracker = createPickpocketTickTracker(s, {
+        dmg: DMG, hp: () => q.hp(), foodCount: () => 0,
+        maxMsgCursor: () => Math.max(-1, ...(q.st()?.gameMessages ?? []).map((m: any) => m.observationId ?? m.tick ?? -1)),
+        active: () => true, targetNpcRe: KNIGHT,
+    });
+    const coins = () => q.cnt(REGICIDE_PREP_ITEMS.coins);
+    let last = -100, progress = s.tick(), previous = coins(), attempts = 0;
+    return async () => {
+        tracker.stepTick();
+        const st = q.st(), events = randomEventsOf(s);
+        if (coins() > previous) { progress = s.tick(); previous = coins(); attempts = 0; }
+        if (s.tick() < Math.max(last + 2, tracker.readyTick()) || (attempts >= 3 && s.tick() - progress > 24) ||
+            !summonsPickAllowed(s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
+                q.inv().length, coins(), banked) || isAnyWindowOpen(st) || st?.player?.combat?.inCombat || events?.busy() ||
+            q.has(REGICIDE_PREP_ITEMS.summons) || st?.nearbyNpcs?.some((n: any) => /messenger/i.test(n.name))) return;
+        const avoid = events?.avoid().npcs;
+        const npc = (st?.nearbyNpcs ?? []).filter((n: any) => KNIGHT.test(n.name) && !n.inCombat && n.reachable !== false &&
+            !avoid?.has(n.index) && n.distance <= 8 &&
+            Math.max(Math.abs((n.tileX ?? n.x) - KNIGHT_SPOT.x), Math.abs((n.tileZ ?? n.z) - KNIGHT_SPOT.z)) <= 8)
+            .sort((a: any,b: any) => a.distance - b.distance)[0];
+        const op = npc?.optionsWithIndex?.find((o: any) => /^pickpocket$/i.test(o.text))?.opIndex;
+        if (op === undefined) return;
+        last = s.tick();
+        attempts++;
+        await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' });
+    };
+}
+
+// Eadgar's Ruse needs ten grain. Use only unfilled slots while the login timer runs.
+export function grainDuringSummons(target: number, owned: number, occupied: number): number {
+    return target === 10 ? Math.max(0, Math.min(10 - owned, 27 - occupied)) : 0;
+}
+
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'regicide-prep initial bank', ARDY_SOUTH_BANK);
     await unequipAll(q);
@@ -250,7 +300,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
-    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade } = buildRegicidePrepPlan(bank, varp328);
+    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = buildRegicidePrepPlan(bank, varp328);
 
     if (!needSummons && needIronArrows === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
         await closeBankChecked(q);
@@ -301,13 +351,11 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         await withdrawIdsChecked(q, requests);
         await closeBankChecked(q);
 
-        // The quest's own pestle and spade come from Taverley and Falador; take them while this branch is here, so the
-        // quest sweep does not walk back from Ardougne for them.
+        // Buy the pestle here. The sweep collects the spade in Ardougne on the way to the castle.
         if (needPestle && q.cnt(REGICIDE_PREP_ITEMS.coins) > 0) {
             await q.travel('to jatix pestle', JATIX);
             await buyFromNpcShop(q, /^jatix$/i, [{ id: REGICIDE_PREP_ITEMS.pestle, pattern: /^pestle and mortar$/i, wantTotal: 1 }]);
         }
-        if (needSpade) await pickupGroundItem(q, 'falador spade', REGICIDE_PREP_ITEMS.spade, FALADOR_SPADE, 1, 60);
 
         if ((needLimestone || needCoal > 0) && !PICKS.some((id) => q.has(id))) {
             await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
@@ -376,17 +424,37 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await closeBankChecked(q);
 
     if (!haveSummons) {
-        await q.travel('outside ardy bank for messenger', { x: 2653, z: 3288, tol: 2 });
+        const received = () => q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1;
+        const count = grainDuringSummons(Number(process.env.EADGAR_GRAIN), (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length);
+        if (count && !received() && !q.dialogOpen()) {
+            const why = await gatherItems(q.s, await getWorld(), [{ id: 1947, count, how: 'pick' }], async at => {
+                // Do not chase a distant field. The following sweep gathers any shortfall.
+                if (received() || q.dialogOpen() || at.level !== 0 || Math.max(Math.abs(at.x - 2642), Math.abs(at.z - 3341)) > 6) return { ok: false };
+                await q.travel('grain for Eadgar', { x: at.x, z: at.z, tol: 1 });
+                return { ok: true };
+            });
+            console.log('REGICIDE_GRAIN ' + JSON.stringify({ count, held: q.cnt(1947), why }));
+        }
+        const before = q.cnt(REGICIDE_PREP_ITEMS.coins), stored = midBank[REGICIDE_PREP_ITEMS.coins] ?? 0;
+        const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
+            summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
+                q.inv().length, before, stored);
+        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger',
+            fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 });
+        const pick = fund ? summonsKnight(q, stored) : undefined;
+        const waiting = q.s.tick();
         for (let t = 0; t < 1300; t++) {
-            if (q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1) break;
+            if (received()) break;
             if (q.dialogOpen()) {
                 await drainDialogs(q);
-            } else if (t % 20 === 19) {
+            } else {
                 const msg = (q.st()?.nearbyNpcs ?? []).find((n: any) => /messenger/i.test(n.name ?? ''));
-                if (msg) await q.talkTo(msg);
+                if (msg && t % 4 === 0) await q.talkTo(msg);
+                else if (!msg && pick) await pick();
             }
             await q.waitTicks(1);
         }
+        if (pick) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: q.cnt(REGICIDE_PREP_ITEMS.coins) - before }));
         await drainDialogs(q);
     }
 
@@ -430,14 +498,7 @@ export async function runRegicidePrep(account?: string, existingSession?: Sessio
         ...(existingSession ? { session: existingSession } : {}),
     });
     try {
-        const handle: QuestPrepHandle = {
-            ...q,
-            near: (x, z, tol = 2) => q.near(x, z, tol),
-            opLoc: (loc, op = 1) => q.opLoc(loc, op),
-            waitTicks: (ticks = 1) => q.waitTicks(ticks),
-            waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
-        };
-        await ensureRegicidePrep(handle);
+        await ensureRegicidePrep(prepHandle(q));
         if (existingSession) return;
         await q.end(true, 'regicide-prep');
     } catch (e) {

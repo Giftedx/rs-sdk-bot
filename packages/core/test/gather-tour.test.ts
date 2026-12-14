@@ -128,3 +128,19 @@ test('a fire beside the last log does not count as that log catching: three ashe
     expect(f.lights.length).toBe(3);
     expect(f.lights[2]! - f.lights[1]!).toBeGreaterThanOrEqual(20);
 });
+import { seaweedForRange, nextVillagePack } from '../src/gather';
+
+test('a depleted village moves to the other pack once per kill and stays local', () => {
+    expect(nextVillagePack(288, t(2952,3506), 9, 0)).toEqual(t(2953,3484));
+    expect(nextVillagePack(288, t(2953,3484), 10, 9)).toEqual(t(2955,3501));
+    expect(nextVillagePack(288, t(2953,3484), 9, 9)).toBeUndefined();
+    expect(nextVillagePack(288, t(3234,3220), 1, 0)).toBeUndefined();
+    expect(nextVillagePack(288, t(2952,3506), 0, 0)).toBeUndefined();
+});
+
+test('a lighthouse glass trip uses the northern beach before trying offshore spawns', () => {
+    const sources = [{x:2975,z:3013,level:0},{x:2693,z:3727,level:0}];
+    expect(seaweedForRange(sources, {x:2500,z:3630,level:0})).toEqual([sources[1], sources[0]]);
+    expect(seaweedForRange(sources, {x:2439,z:3187,level:0})).toEqual([sources[1], sources[0]]);
+    expect(seaweedForRange(sources, {x:2807,z:3129,level:0})).toEqual(sources);
+});

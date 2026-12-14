@@ -36,6 +36,7 @@ import {
     ANTIPOISONS,
     BARE,
     BOAT_FARES,
+    jungleFare,
     BUILD_MEALS,
     COINS,
     fireMeleeWeapon,
@@ -79,6 +80,7 @@ import {
     eastOfPass,
     fares,
     fightMeals,
+    dragonCakeDeposit,
     fightMealsShort,
     fluffsKittenGiven,
     foodShort,
@@ -107,6 +109,7 @@ import {
     mergeShopAndToolMissing,
     leaveToManorTrip,
     nearestBanks,
+    jungleChainNeeds,
     needs,
     pickInstead,
     plan,
@@ -119,6 +122,7 @@ import {
     takeOffWornStacks,
     QUEST_PICKUP_SLOTS,
     questGatherPlan,
+    creditSpawnInputs,
     withOwnedAxe,
     withOwnedIkovBow,
     withOwnedPickaxe,
@@ -133,6 +137,7 @@ import {
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
     scorpionShopBeforeBank,
+    wydinBeforeBank,
     merlinBaker,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
@@ -765,8 +770,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (!existsSync(scriptPath)) throw Error(`quest sweep: no script ${scriptPath}`);
     const script = pathToFileURL(scriptPath).href;
     const preset = presetFor(quest);
+    const jungle = jungleChainNeeds(quest, process.env.QUEST_CHAIN_NEXT);
     let base = needs(preset, false, quest);
-    const food = needs(preset, true, quest);
+    if (jungle) for (const [id, count] of jungle.kit) base.set(id, (base.get(id) ?? 0) + count);
+    const food = jungle?.food ?? needs(preset, true, quest);
     const s: Session = existingSession ?? (await openBot(account));
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): the staged items can be food. The hold has no release.
     holdSessionEater(s.sdk);
@@ -1282,6 +1289,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+            if (jungle) upcomingQuests.shift();
             const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
@@ -1495,6 +1503,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
             const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
+            const inputs = creditSpawnInputs(gather.gathers, need, pack());
+            gather.gathers = inputs.remaining;
+            for (const id of inputs.keep) toolIds.add(id);
             const combinedShopNeeds = mergeShopAndToolMissing(shopNeeds, tools.missing, pMissingIds);
             let shop = shops(combinedShopNeeds);
             const instead = pickInstead(shop.buys, here(), preset.position);
@@ -1528,6 +1539,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
                 gatherFare +
+                jungleFare(quest, here(), preset.position) +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
                 teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));
             const hubShop = prestageSharedHubItems(
@@ -1648,6 +1660,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const slots = hubBank.length ? slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays) : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            const extraCakes = dragonCakeDeposit(quest, pack());
+            if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }
@@ -1662,7 +1676,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) {
                 const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
                 if (work) {
-                    if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
+                    if (wydinBeforeBank(here(), pack(), shop)) {
+                        // Finish a one-stock berry purchase on the next login before leaving the shop.
+                        const why = await buyFromShops(s, world, shop.buys, false, undefined, need, preset.position as Tile);
+                        if (why) return fail(why);
+                    } else if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
                         // Keep the bank on the Brimhaven exit route. From Jiminua the nearest
                         // straight-line bank is Yanille, south of the boat and the next quest.
                         bankApproach = here();
@@ -1800,6 +1818,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (why) {
                     const short = plan(need, pack(), []).missing;
                     const again = short.length ? gatherWith(1, short) : undefined;
+                    if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {

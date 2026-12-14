@@ -16,7 +16,9 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, STAGE_GUARDS, assertStageGuards, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
+import { canShareLiveSession, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { runStageModule } from './run-module';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -40,41 +42,6 @@ class StageFailure extends Error {
     constructor(message: string, readonly transient: boolean) { super(message); }
 }
 
-function stageUsesQuest(stage: StageDef): boolean {
-    if (stage.script !== PLAN_ROW_SCRIPT) return false;
-    const info = planRowInfo(stage.id);
-    if (!info || !('steps' in info.spec)) return false;
-    return info.spec.steps.some(s =>
-        s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
-}
-
-function stageSpawnsChild(stage: StageDef): boolean {
-    if (stage.script !== PLAN_ROW_SCRIPT) return false;
-    const info = planRowInfo(stage.id);
-    if (!info || !('steps' in info.spec)) return false;
-    return info.spec.steps.some(s => s.text.includes('scripts/route/retry-safe-stop.ts'));
-}
-
-/**
- * True when consecutive stages can safely reuse one continuous in-process session without logging out between them.
- * Quest-to-non-quest boundaries and child-spawning stages break the session so `openQuest`'s `holdSessionEater`
- * never disables `eatGuard` and subprocess steps never collide with an open parent login.
- */
-export function canShareLiveSession(
-    prevStage: StageDef,
-    nextStage: StageDef,
-    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
-): boolean {
-    if (!opts.releaseMatches || opts.nextHasGap || opts.nextHasStopFile) return false;
-    if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
-    if (prevStage.script !== PLAN_ROW_SCRIPT || nextStage.script !== PLAN_ROW_SCRIPT) return false;
-    if (prevStage.needsAlt || nextStage.needsAlt) return false;
-    if (stageSpawnsChild(nextStage)) return false;
-    if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
-    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage)) return false;
-    return true;
-}
-
 export function liveStageEnv(
     stage: Pick<StageDef, 'needsAlt' | 'extraEnv'>,
     baseEnv: Readonly<Record<string, string | undefined>>,
@@ -86,13 +53,8 @@ export function liveStageEnv(
         DEMO_OK: '1',
         FLEET_SIDE: 'local',
         WORKER_RELEASE: release,
-        ROUTE_SERVICE: baseEnv.ROUTE_SERVICE === '0' ? '0' : '1',
-        Q_BURST: '1',
-        ...STAGE_GUARDS,
-        LOOT_WATCH: '0',
+        ...stageGameplay(!!stage.needsAlt, baseEnv),
         FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : STAGE_GUARDS.FLEE_GUARD,
-        VALUE_GUARD: '0',
-        STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,
         ...stage.extraEnv,
@@ -215,6 +177,26 @@ export async function ensureLiveRouteServiceAndPrewarm(
     // The last walk may start just before the budget ends and run to its client timeout (route-plan.ts planClientTimeoutMs).
     const code = await runPrewarm(prewarmArgs, prewarmEnv, budgetMs + 45_000).catch(() => 1);
     return { serviceReady, prewarmed: code === 0, ...(code === 0 ? {} : { skipped: `exit-${code}` }) };
+}
+
+// A healthy HTTP listener can still have a cold route worker. Exercise the first
+// Lumbridge walk offline, before the two-second gameplay deadline applies.
+export async function prepareIronmanRoutes(options: RoutePrewarmStartupOptions = {}): Promise<void> {
+    const env = options.env ?? process.env;
+    if (env.ROUTE_SERVICE === '0') return;
+    const ready = await ensureLiveRouteServiceAndPrewarm(options);
+    const info = readServiceInfo();
+    if (!ready.serviceReady || !info) throw Error('Ironman route service unavailable before login');
+    const response = await fetch(`http://127.0.0.1:${info.port}/plan`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ from: { x: 3222, z: 3222, level: 0 }, to: { x: 3255, z: 3263, level: 0 },
+            acct: { skills: {}, varps: {}, items: [] }, priority: 'low' }),
+    });
+    if (!response.ok || !(await response.json() as { plan?: unknown }).plan) {
+        throw Error('Ironman route service could not plan the first walk before login');
+    }
+    console.log('IRONMAN_ROUTE_READY first walk planned offline');
 }
 
 interface StageTelemetry {
@@ -489,27 +471,6 @@ function startAnomalyWatch(
     }, 20_000);
 }
 
-let rawLiveArgv = process.argv;
-
-/** Scopes process.argv to the active plan-row-live step host so unrewritten helpers see the step argv. */
-export function installLiveStepArgvGetter(): void {
-    const sym = Symbol.for('rsbot.liveStepArgvGetter');
-    if ((globalThis as Record<symbol, unknown>)[sym]) return;
-    (globalThis as Record<symbol, unknown>)[sym] = true;
-    rawLiveArgv = process.argv;
-    Object.defineProperty(process, 'argv', {
-        get() {
-            const cur = (globalThis as { __rsBotHostCurrent?: () => { argv?: string[] } | undefined }).__rsBotHostCurrent?.();
-            return cur?.argv && cur.argv.length > 0 ? cur.argv : rawLiveArgv;
-        },
-        set(v: string[]) {
-            rawLiveArgv = v;
-        },
-        configurable: true,
-        enumerable: true,
-    });
-}
-
 /** Restores stage env overrides; keeps WORKER_RELEASE/WORKER_ENTRY intact while a carried session stays open. */
 export function restoreInProcessEnv(
     target: Record<string, string | undefined>,
@@ -607,7 +568,7 @@ async function main(): Promise<void> {
     if (plan.length === 0) return;
 
     await warmStaticBotTables();
-    await ensureLiveRouteServiceAndPrewarm({ root: ROOT, logsDir: LOGS_DIR });
+    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR });
 
     console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));

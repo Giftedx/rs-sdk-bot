@@ -7,7 +7,7 @@ import { shopSellers } from '../../packages/core/src/shop-index';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
 import { levelForXp } from '../../packages/core/src/xp-curve';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
-import { catalogItem, presetFor } from '../../packages/workers/src/quest/sweep-plan';
+import { AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, withOwnedAxe, withOwnedPickaxe } from '../../packages/workers/src/quest/sweep-plan';
 import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
 
 /** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
@@ -72,8 +72,16 @@ export function stageSupply(
     // The shop part of the floor counts every lacking shop item of the sweeps, not only the scarce ones.
     let floor = presetCoins;
     const shopNeed = new Map<number, number>();
+    const tools = [...Object.keys(PICKAXE_LEVEL), ...Object.keys(AXE_LEVEL)].map(Number)
+        .map(id => ({ id, count: owned(id) })).filter(item => item.count > 0);
     for (const quest of quests) {
-        for (const r of questSweepNeeds(quest, level).shop) {
+        const shop = questSweepNeeds(quest, level).shop;
+        // Match the sweep's actual tool selection before charging the preset tool to the coin floor.
+        const requested = new Map(shop.map(r => [r.id, r.count]));
+        const picks = withOwnedPickaxe(requested, tools, level('Mining'));
+        const actual = withOwnedAxe(picks, tools, level('Woodcutting'), quest);
+        for (const r of shop) {
+            if (!actual.has(r.id)) continue;
             if (r.for !== r.id && owned(r.for) >= r.forCount) continue;
             shopNeed.set(r.id, (shopNeed.get(r.id) ?? 0) + r.count);
         }

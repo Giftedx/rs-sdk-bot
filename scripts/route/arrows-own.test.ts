@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, isSafeDraynorTree, planArrowsOwn, shaftLogsStillNeeded } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, isSafeDraynorTree, planArrowsOwn, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
 import { parsePen } from '../../packages/workers/src/gather';
+
+test('the Varrock tree at 3145,3403 uses the server approach from 3139,3410 before knife resets', () => {
+    expect(shaftChopMode(7, true)).toBe('chop');
+    expect(shaftChopMode(4, true)).toBe('reset');
+    expect(shaftChopMode(1, false)).toBe('chop');
+});
 
 test('shaftLogsStillNeeded counts shafts without feathers: the Varrock-first route chops before it gathers feathers', () => {
     const base = { targetTotalArrows: 150, ironArrows: 0, headless: 0 };

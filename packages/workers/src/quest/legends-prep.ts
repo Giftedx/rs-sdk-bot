@@ -6,6 +6,8 @@ import { isShopItemDrained } from '../../../core/src/shop-memory';
 
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
+import { combatTargetFinished } from '../combat/melee-gather';
+import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
     LEGENDS_ANTIPOS,
     LEGENDS_FOOD_PRIORITY,
@@ -832,6 +834,20 @@ async function campKit(q: QuestPrepHandle, bank0: Readonly<Record<number, number
     await equipBestCombatGear(q, bank0);
 }
 
+// The client's combatCycle can outlive the target. Preserve a real fight,
+// including an incoming attacker, but do not wait for the hit bar to expire.
+export function campFightActive(st: ReturnType<QuestPrepHandle['st']>, last: number | undefined, self: number | undefined) {
+    const alive = (n: any) => n.hp !== 0;
+    const combat = st?.player?.combat;
+    const npcs = st?.nearbyNpcs;
+    if (npcs?.some((n: any) => alive(n) && isNpcTargetingMe(st, n, self))) return true;
+    if (!combat?.inCombat) return false;
+    if (last === undefined || !npcs || combat.targetType === 'player') return true;
+    if (combat.targetType === 'npc' && combat.targetIndex !== last &&
+        npcs.some((n: any) => n.index === combat.targetIndex && alive(n))) return true;
+    return !combatTargetFinished(st, last, self, 0).dead;
+}
+
 // Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes.
 async function farmCampDrops(
     q: QuestPrepHandle,
@@ -845,6 +861,7 @@ async function farmCampDrops(
     const deadline = q.s.tick() + deadlineTicks;
     const failedLootUntil = new Map<string, number>();
     const unreachable = new Map<number, number>();
+    let lastTarget: number | undefined;
     while (heldDrops() < wantCount && q.s.tick() < deadline) {
         await q.guard(`${camp.label} camp`);
         if (q.dialogOpen()) await shutDialog(q);
@@ -876,16 +893,20 @@ async function farmCampDrops(
             continue;
         }
         const now = q.s.tick();
-        if ((q.st() as any)?.player?.combat?.inCombat) {
-            await q.waitTicks(2);
+        const st = q.st();
+        const self = resolveSelfSlot(st, q.s.client);
+        if (campFightActive(st, lastTarget, self)) {
+            await q.waitTicks(1);
             continue;
         }
-        const druid = (q.st()?.nearbyNpcs ?? [])
-            .filter((n: any) => camp.npc.test(n.name ?? '') && !n.inCombat && n.reachable !== false && (unreachable.get(n.index) ?? 0) <= now && inCampBox(camp.npcBox, n))
+        const druid = (st?.nearbyNpcs ?? [])
+            .filter((n: any) => camp.npc.test(n.name ?? '') && n.hp !== 0 && !n.inCombat && !isNpcTargetingOtherPlayer(st, n, self)
+                && n.reachable !== false && (unreachable.get(n.index) ?? 0) <= now && inCampBox(camp.npcBox, n))
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (druid) {
             const r: any = await q.attackNpc(druid);
             if (r && r.success === false) unreachable.set(druid.index, now + 15);
+            else lastTarget = druid.index;
             await q.waitTicks(2);
         } else {
             if (!q.near(camp.home.x, camp.home.z, 2)) await q.s.direct({ type: 'walkTo', x: camp.home.x, z: camp.home.z, running: true, reason: 'SDK' });
@@ -1413,6 +1434,14 @@ async function talkChoiceUntil(
     if (!done()) await q.fail(`${label}: failed`);
 }
 
+export async function leaveKaramjaForAltar(q: QuestPrepHandle): Promise<void> {
+    if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950 ||
+        q.cnt(LEGENDS_ITEMS.law) < 1 || q.cnt(LEGENDS_ITEMS.air) < 5 ||
+        (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 45) return;
+    await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'legends altar recharge' });
+    await q.waitUntil(() => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5, 8);
+}
+
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
     const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
     if (pot !== undefined) {
@@ -1423,6 +1452,7 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
             return;
         }
     }
+    await leaveKaramjaForAltar(q);
     await q.travel('seers altar recharge', { x: 2694, z: 3462, tol: 2 });
     const basePrayer = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < basePrayer; i++) {

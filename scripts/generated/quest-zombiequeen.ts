@@ -251,8 +251,11 @@ try {
         await act('search mound', () => q.opLoc(mound(), 2), [], () => q.sawText(/may need some tools/i) || msgSince(/start digging/i, t0), 10, 3);
         t0 = q.s.tick();
         await act('dig', () => q.useOnLoc(ITEM.spade, mound()), [], () => msgSince(/might just be able to crawl/i, t0) || q.sawText(/already excavated/i), 15, 3);
-        await act('candle', () => q.useOnLoc(ITEM.candle, mound()), [], () => !q.has(ITEM.candle), 15, 3);
-        await act('rope', () => q.useOnLoc(ITEM.rope, mound()), [], () => !q.has(ITEM.rope), 15, 3);
+        for (const label of ['candle', 'rope'] as const) {
+            const id = ITEM[label], before = q.cnt(id);
+            if (!before) await q.fail('missing ' + label + ' at mound');
+            await act(label, () => q.useOnLoc(id, mound()), [], () => q.cnt(id) === before - 1, 15, 3);
+        }
         q.milestone(6);
         await act('fissure', () => q.opLoc(mound(), 2), [/give it a go/i], () => z() > 9000, 25, 4);
         q.milestone(7);

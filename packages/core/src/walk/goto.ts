@@ -26,6 +26,16 @@ const SHORT_BYPASS_TILES = 40;
 const SHORT_CLIENT_REACH_TILES = 20;
 const SHORT_CLIENT_REACH_MAX_EXPANSIONS = 128;
 const SHORT_BYPASS_DETOUR_PAD = 16;
+// A timed-out trip search supplies no legs. Only a complete, bounded surface path from the guarded
+// walk planner can replace it. Keep the standard routeHarm and walkRoute checks on that leg.
+export function surfaceRecovery(from: Tile, to: Tile, path: readonly PathTile[]): TripPlan | null {
+    const end = path.at(-1);
+    const distance = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
+    if (!end || distance === 0 || distance > 384 || path.length > distance * 2 + 16) return null;
+    if (from.level !== 0 || to.level !== 0 || from.z >= 3520 || to.z >= 3520 || path.some(p => p.z >= 3520)) return null;
+    if (Math.max(Math.abs(end.x - to.x), Math.abs(end.z - to.z)) > 1) return null;
+    return { cost: path.length, legs: [{ kind: 'walk', to }] };
+}
 const SCENE_SIZE = 104;
 const LOCAL_DIRS: readonly [number, number][] = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 const localSeen = new Uint32Array(SCENE_SIZE * SCENE_SIZE);
@@ -259,10 +269,13 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // Where the plans' time went (route-plan.ts PlanTiming), summed over the plans of this walk.
     const timing = { queueMs: 0, worldMs: 0, searchMs: 0, cached: 0, seen: false };
     let why = '';
-    const tryShortSinglePlaneBypass = async (): Promise<TripPlan | null> => {
+    const ironStage = process.env.IRONMAN_LIVE_STAGE === '1';
+    const tryShortSinglePlaneBypass = async (recover = false): Promise<TripPlan | null> => {
         if (!opts.noHarmCheck && acct.avoidHarm) return null;
         const straightDist = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
-        if (from.level !== to.level || straightDist <= 0 || straightDist >= SHORT_BYPASS_TILES) return null;
+        if (from.level !== to.level || straightDist <= 0 || opts.signal?.aborted) return null;
+        if (recover && (straightDist > 384 || from.level !== 0 || from.z >= 3520 || to.z >= 3520)) return null;
+        if (!recover && straightDist >= (ironStage ? 61 : SHORT_BYPASS_TILES)) return null;
         const tempDoors = (s.sdk as { temporaryDoorBlocks?: { active?: () => { level?: number; x?: number; z?: number }[] } }).temporaryDoorBlocks?.active?.() ?? [];
         const hasNearTempDoor = tempDoors.some(d =>
             d.level === from.level
@@ -290,9 +303,12 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
                     tempDoors,
                     acct: JSON.parse(JSON.stringify(acct)),
                     profile: stateWalkProfile(acct, stNow?.player, stNow?.prayers),
-                }, { timeoutMs: Math.min(5_000, budgetMs) });
+                }, { timeoutMs: Math.min(ironStage ? (recover ? 1900 : 500) : 5_000, budgetMs) });
                 if (Array.isArray(corners) && corners.length > 0) {
                     const expanded = expandPath(from, corners);
+                    if (recover || straightDist >= SHORT_BYPASS_TILES) {
+                        return recover || expanded.length <= 60 ? surfaceRecovery(from, to, expanded) : null;
+                    }
                     const lastTile = expanded[expanded.length - 1];
                     const endDist = lastTile ? Math.max(Math.abs(lastTile.x - to.x), Math.abs(lastTile.z - to.z)) : Infinity;
                     if (expanded.length > 0 && expanded.length <= straightDist + SHORT_BYPASS_DETOUR_PAD && endDist <= 2) {
@@ -344,7 +360,14 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     const pre = !fareToppedUp && !opts.noJewelry && opts.precomputedPlan && sameTile(opts.precomputedPlan.from, from) && sameTile(opts.precomputedPlan.to, to)
         ? opts.precomputedPlan.plan
         : null;
-    let r = pre ?? (await tryShortSinglePlaneBypass()) ?? await plan(acct);
+    let r = pre ?? (await tryShortSinglePlaneBypass());
+    // Give the guarded query an idle worker before the trip search takes one. Both share the live wait window.
+    const surface = !r && ironStage && routePlanMod ? tryShortSinglePlaneBypass(true) : null;
+    r ??= await plan(acct);
+    if (!r && surface && why === 'timeout' && !opts.signal?.aborted) {
+        r = await surface;
+        if (r) console.log(`WALK_SURFACE_RECOVERY ${JSON.stringify({ from, to, steps: r.cost })}`);
+    }
     const infraFailure = why === 'unavailable' || why === 'timeout';
     // Quest varps never reach the client, so a gate that opens from a quest stage stays shut while the stage is unknown.
     // With no route, only unread journals that name such a stage (guild-facts.ts JOURNAL_STAGES) are read once per session,
@@ -400,6 +423,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     if (r && planMs >= SLOW_PLAN_MS) console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: planMs, budgetMs, cost: r.cost, bank: !!r.bank, ...timingFields })}`);
     if (!r) {
         if (why === 'unavailable' || why === 'timeout') {
+            if (why === 'timeout' && ironStage && !opts.signal?.aborted) routePlanMod?.rememberColdTrip?.(from, to, acct, stock);
             console.log(`WALK_ROUTE_INFRA ${JSON.stringify({ reason: why, from, to, ms: planMs, budgetMs })}`);
             return {
                 ok: false,

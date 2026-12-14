@@ -1,6 +1,19 @@
 import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod } from './morytania-prep';
+import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, tarrominTrip } from './morytania-prep';
+import { selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
+
+test('tarromin hunts match herb IDs, see internal deposits and reserve the bank return', () => {
+    const items: {id:number;count:number}[] = [];
+    const s:any = { sdk:{getInventory:()=>[{id:203,count:1}]}, bankObservation:()=>({items}) };
+    expect(tarrominTrip(s, 250, 1)).toBeUndefined();
+    const trip = tarrominTrip(s, 1800, 0)!;
+    const drops = [199,203].map((id,i)=>({id,name:'Unidentified herb',x:3100,z:9934,distance:i+1}));
+    expect(selectCombatLootCandidate(drops, /herb/i, new Map(), 1, false, trip)?.id).toBe(203);
+    expect(trip.returnAfterLoot()).toBe(false);
+    items.push({id:203,count:1});
+    expect(trip.returnAfterLoot()).toBe(true);
+});
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
     const stock = (sharks: number) => (id: number) => id === 329 ? 163 : id === 385 ? sharks : 0;
@@ -64,9 +77,17 @@ test('planMorytaniaPrep requests fallback sharks only when both decent meals and
     expect(planMorytaniaPrep(id => needFoodOnlyForTarromin.get(id) ?? 0, 63).needFallbackSharks).toBe(true);
 });
 
+test('a completed smithing kit leaves vial collection to the two spawns at the diary', () => {
+    const kit = new Map([[1539,30],[1339,1],[995,10000]]);
+    const plan = planMorytaniaPrep(id => kit.get(id) ?? 0, 99, 99, new Set(), true);
+    expect(plan.needVials).toBe(0);
+    expect(plan.needFallbackSharks).toBe(true);
+});
+
 test('selectFallbackMealMethod selects sharks, lobsters, tuna, or net shrimp by Fishing/Cooking levels and tools', () => {
     const empty = () => 0;
     expect(selectFallbackMealMethod(76, 80, empty)?.kind).toBe('shark');
+    expect(selectFallbackMealMethod(76, 80, empty)?.targetMeals).toBe(22);
     expect(selectFallbackMealMethod(74, 55, empty)?.kind).toBe('lobster');
     expect(selectFallbackMealMethod(40, 40, empty)?.kind).toBe('lobster');
     expect(selectFallbackMealMethod(35, 30, empty)?.kind).toBe('tuna');

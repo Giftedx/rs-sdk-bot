@@ -2,11 +2,12 @@
 // walkPath first (it opens doors; SDK collision treats doors as open), clicks sent again when the server drops them
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
+import { crossesSea } from '../../packages/core/src/spawn-index';
 import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
-import { holdSessionEater } from '../../packages/core/src/sustain';
+import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import { sessionWalker, walkPath, goTo, type PathPoint } from '../../packages/core/src/walk';
@@ -71,6 +72,16 @@ export const questRetryLine = (kind: 'step' | 'talk' | 'walk', label: string, at
 
 export const BUTTON_OK = 1;
 export const BUTTON_CONTINUE = 6;
+
+// A repeated loc action can be cancelled by combat without changing the loc.
+// Only count quiet ticks at the work tile, never approach time or duplicate snapshots.
+export function actionInterrupted(start: number, grace: number) {
+    let last = start;
+    return (tick: number, workingOrWalking: boolean) => {
+        if (workingOrWalking) last = tick;
+        return tick - last >= grace;
+    };
+}
 export const BURST_SETTLE_TICKS = 4;
 export const BURST_GRACE_TICKS = 2;
 export const isContinueOnlyOptions = (options: readonly DialogueOption[], strictButtonType = false): boolean =>
@@ -588,7 +599,7 @@ export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWa
 // lumbridgeOk: the script teleports to Lumbridge, so a jump there is not a death (respawn and life id still count).
 // name: the account (default process.argv[2]). others: more sessions of a two-account quest (quest-arrav.ts); fail()
 // and end() log them out too.
-export async function openQuest(opts: { session?: Session; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+export async function openQuest(opts: { session?: Session; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -726,7 +737,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         if(!reply||typeof reply!=='object'||!('success' in reply)||typeof reply.success!=='boolean')throw Error('quest consume reply unknown');
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
-    }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),dropRetries:2,onConsumed:()=>{stats.eats++;}});
+    }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
     let lastHp = hp();
     const wildyWatch = opts.wildernessThreat ? createWildernessThreatWatch(s, { friends: opts.threatFriends }) : null;
     let wildyThreat: ThreatClass | null = null;
@@ -1131,7 +1142,9 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
                 return;
             }
         }
-        if (!opts.reserve && lvl() === target.level && target.level === 0) {
+        const here = pos();
+        const needsCrossing = here && here.worldZ < 6400 && target.z < 6400 && crossesSea({ x: here.worldX, z: here.worldZ }, target);
+        if (!opts.reserve && lvl() === target.level && target.level === 0 && !needsCrossing) {
             await walk(label, [{ x: target.x, z: target.z, tol }]);
             return;
         }
@@ -1308,6 +1321,13 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         await step(label, () => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }), () => near(x, z, tol), ticks, 3);
         stats.walkTicks += T() - t1;
     };
+    const exitManor = async () => {
+        await dash('to east wing door', 3118, 3356, 0);
+        await openDoor('east wing door', 3119, 3356);
+        await dash('to manor east exit', 3122, 3360, 0);
+        // The door animation first puts the player on 3123,3360. Hand off only on the outside tile.
+        await step('manor east door', () => { const d = findLoc(l => l.id === 136 && l.x === 3123 && l.z === 3360); return d ? opLoc(d, 1) : waitTicks(s, 1); }, () => near(3123, 3361, 0), 10, 4);
+    };
 
     // A bow account wields the bow and the arrows in its pack before a fight the quest script runs itself (Prince Ali's
     // jail guard, Hazeel Cult's Alomone): at a low Attack its hands cut nothing down. The sweep brings them as
@@ -1418,7 +1438,7 @@ export async function openQuest(opts: { session?: Session; stop?:()=>boolean; ca
         s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, wieldBow, attackNpc, fireBlow, fightReady,
+        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

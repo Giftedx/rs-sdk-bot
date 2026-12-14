@@ -16,6 +16,7 @@ import {
     anothersFight,
     bankCombatLoot,
     checkUntilBankedBeforeFight,
+    createYanilleTravel,
     chickenCombatUnlockMode,
     chickenCombatUnlockPlan,
     chickenCombatUnlockStyle,
@@ -365,6 +366,38 @@ test('trainChickens equips best owned melee upgrades and picks non-sword weapon 
 });
 
 describe('gather-combat', () => {
+test('Yanille retries on the tick of a failed pick and ignores that message while crossing', async () => {
+    const player = { worldX: 2601, worldZ: 9481 };
+    const state = {
+        player, nearbyLocs: [{ id: 2559, x: 2601, z: 9482, optionsWithIndex: [{ text: 'Pick Lock', opIndex: 2 }] }],
+        gameMessages: [{ text: 'You fail to pick the lock.', tick: 1 }],
+    };
+    const sent: number[] = [];
+    let tick = 2;
+    const session = {
+        sdk: { getState: () => state }, tick: () => tick,
+        direct: async (a: any) => {
+            expect(a).toMatchObject({ locId: 2559, optionIndex: 2 });
+            sent.push(tick);
+        },
+        onTick: (cb: () => void) => {
+            let active = true;
+            const step = () => {
+                if (!active) return;
+                tick++;
+                if (tick === 3) state.gameMessages[0]!.tick = tick;
+                if (tick === 5) player.worldZ = 9482;
+                cb();
+                if (active) queueMicrotask(step);
+            };
+            queueMicrotask(step);
+            return () => { active = false; };
+        },
+    } as unknown as Session;
+    const arrived = await createYanilleTravel().walk(session, 'yanille_druid', { x: 2613, z: 9485 }, async () => true, () => false);
+    expect(arrived).toBe(true);
+    expect(sent).toEqual([2, 3]);
+});
 test('real CLI rejects unknown combat target before reading account config; valid targets still reach missing phantom config',async()=>{
     const name='__combat_validation_no_account__';
     expect(existsSync(resolve(import.meta.dir,'../../../vendor/rs-sdk/bots',name))).toBe(false);

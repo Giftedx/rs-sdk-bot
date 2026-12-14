@@ -521,6 +521,12 @@ test('walkPath holds at the edge of a hunter\'s square rather than take a long w
     const hunter = { x: 3030, z: 3200, r: 4 };
     const f = field({ hunter, open });
     // The monster wanders off the road after 25 ticks, when the bot has stood at the edge of its square a while.
+    const plan = f.deps.plan;
+    let stationaryPlans = 0;
+    f.deps.plan = (...args) => {
+        if (f.tick() >= 18 && f.tick() < 25) stationaryPlans++;
+        return plan(...args);
+    };
     let maxZ = 0, near = Infinity;
     f.deps.hunters = () => {
         maxZ = Math.max(maxZ, f.pos.z);
@@ -532,6 +538,7 @@ test('walkPath holds at the edge of a hunter\'s square rather than take a long w
     expect(r.ok).toBe(true);
     expect(f.pos).toEqual({ x: 3055, z: 3200 });
     expect(maxZ).toBeLessThanOrEqual(3201);
+    expect(stationaryPlans).toBe(0);
     // While it stood on the road the bot stayed out of its square.
     expect(near).toBeGreaterThan(hunter.r);
     expect(r.still).toBeGreaterThan(0);

@@ -1,17 +1,19 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { crossesSea } from '../../../core/src/spawn-index';
 import { gameTextWatch } from '../../../core/src/game-messages';
 import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { rechargePrayerNearest } from '../../../core/src/altar';
 import { depositBatchFast, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { TINDERBOX } from '../../../core/src/gather';
+import { climbDownToGround, TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
-import { planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
+import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
@@ -23,6 +25,8 @@ import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } fr
 import {
     approachOf,
     BOAT_FARES,
+    jungleFare,
+    wydinRoom,
     catalogItem,
     CATHERBY_BEACH,
     cheb,
@@ -318,8 +322,10 @@ export async function leaveStronghold(
         if (!outside) return { ok: false, detail: 'Grand Tree southern landing unobserved' };
     }
     const walked = await approach({ x: 2461, z: 3385, level: 0 });
-    if (!walked.ok) return { ok: false, detail: 'Stronghold north gate approach failed' };
     const n = pos();
+    // The walker can take the gate itself. A second click from the verified south landing re-enters.
+    if (n?.worldX === 2461 && n.worldZ === 3382 && n.level === 0) return { ok: true };
+    if (!walked.ok) return { ok: false, detail: 'Stronghold north gate approach failed' };
     if (n?.worldX !== 2461 || n.worldZ !== 3385 || n.level !== 0) return { ok: false, detail: 'Stronghold north landing unobserved' };
     await s.direct({ type: 'interactLoc', x: 2459, z: 3383, locId: 190, optionIndex: 1, reason: 'SDK' });
     const crossed = await waitUntil(s, () => {
@@ -913,7 +919,7 @@ export async function leaveTrollStronghold(s: Session): Promise<{ ok: boolean; d
     return { ok: true };
 }
 
-export type ElenaDoorDeps = { approach: (to: Tile) => Promise<{ ok: boolean }> };
+export type ElenaDoorDeps = { approach: (to: Tile) => Promise<Walked> };
 export async function enterElenaHouse(s: Session, deps: Partial<ElenaDoorDeps> = {}): Promise<{ ok: boolean; detail?: string }> {
     const E = ELENA_HOUSE;
     const pos = () => s.sdk.getState()?.player;
@@ -939,9 +945,10 @@ export async function enterElenaHouse(s: Session, deps: Partial<ElenaDoorDeps> =
         const t = tile();
         return !!t && t.level === 0 && t.z >= E.outside.z && Math.max(Math.abs(t.x - E.outside.x), Math.abs(t.z - E.outside.z)) <= 1;
     };
-    await approach(E.outside);
+    const arrival = await approach(E.outside);
     if (!door()) {
         report();
+        if (!arrival.ok && arrival.detail) return { ok: false, detail: `elena approach failed: ${arrival.detail}` };
         return { ok: false, detail: `elena door tile ${E.outside.x},${E.outside.z},0 unobserved at ${where()}` };
     }
     const through = () => {
@@ -1114,6 +1121,26 @@ export type HeckelIO = {
     wait: (ok: () => boolean, ticks: number) => Promise<boolean>;
 };
 
+export async function enterStronghold(io: Pick<HeckelIO, 'pos' | 'travel' | 'gate'>): Promise<Walked> {
+    const south = { ...STRONGHOLD_GATE_REF.south, level: 0 };
+    const north = { ...STRONGHOLD_GATE_REF.north, level: 0 };
+    const at = (t: Tile, tol = 0) => {
+        const p = io.pos();
+        return p?.level === 0 && cheb(p, t) <= tol;
+    };
+    const from = io.pos();
+    const approach = await io.travel(south);
+    console.log(`QUEST_SWEEP_HECKEL_APPROACH ${JSON.stringify({ from, to: south, at: io.pos(), observed: approach.ok && at(south, 1) })}`);
+    if (at(north)) return { ok: true };
+    if (!approach.ok || !at(south, 1)) return { ok: false, detail: `Stronghold south leg to 2461,3382,0 failed: ${approach.detail ?? 'arrival unobserved'}` };
+    try {
+        await io.gate();
+    } catch (error) {
+        return { ok: false, detail: `Stronghold gate leg 2461,3382,0 -> 2461,3385,0 failed: ${String(error)}` };
+    }
+    return at(north) ? { ok: true } : { ok: false, detail: 'Stronghold gate leg to 2461,3385,0 failed: north arrival unobserved' };
+}
+
 export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; detail?: string }> {
     const at = (to: Tile, tol = 2) => {
         const p = io.pos();
@@ -1129,16 +1156,8 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     // to the seller, with no walk out to the south gate and back.
     const upstairs = inStronghold && p.level === 1;
     if (!upstairs && !(p.level === 0 && inStronghold)) {
-        const south = { ...STRONGHOLD_GATE_REF.south, level: 0 };
-        const approach = await io.travel(south);
-        console.log(`QUEST_SWEEP_HECKEL_APPROACH ${JSON.stringify({ from: p, to: south, at: io.pos(), observed: approach.ok && at(south, 1) })}`);
-        if (!approach.ok || !at(south, 1)) return fail(`Stronghold south leg to 2461,3382,0 failed: ${approach.detail ?? 'arrival unobserved'}`);
-        try {
-            await io.gate();
-        } catch (error) {
-            return fail(`Stronghold gate leg 2461,3382,0 -> 2461,3385,0 failed: ${String(error)}`);
-        }
-        if (!at({ ...STRONGHOLD_GATE_REF.north, level: 0 }, 0)) return fail('Stronghold gate leg to 2461,3385,0 failed: north arrival unobserved');
+        const entered = await enterStronghold(io);
+        if (!entered.ok) return fail(entered.detail!);
     }
     if (!upstairs) {
         const travelled = await io.travel(HECKEL_DUST.ground);
@@ -1171,9 +1190,19 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     }
     if (!got) return fail(`inventory credit unobserved: ${before} -> ${io.held()}`);
     if (!paid) return fail('coin debit unobserved');
-    if (!(await io.walk({ ...landing, level: 1 })).ok || !at({ ...landing, level: 1 }, 0)) return fail('ladder return 2466,3494,1 unobserved');
+    const exit = await descendGrandTree(io);
+    return exit.ok ? exit : fail(exit.detail!);
+}
+
+export async function descendGrandTree(io: Pick<HeckelIO, 'walk' | 'climb' | 'wait' | 'pos'>) {
+    const top = { x: 2466, z: 3494, level: 1 };
+    const near = (level: number, tol: number) => {
+        const p = io.pos();
+        return !!p && p.level === level && Math.max(Math.abs(p.x - top.x), Math.abs(p.z - top.z)) <= tol;
+    };
+    if (!(await io.walk(top)).ok || !near(1, 0)) return { ok: false, detail: 'ladder return 2466,3494,1 unobserved' };
     await io.climb(false);
-    if (!(await io.wait(() => at(landing), 20))) return fail('ladder down 2466,3495,0 unobserved');
+    if (!(await io.wait(() => near(0, 2), 20))) return { ok: false, detail: 'ladder down 2466,3495,0 unobserved' };
     return { ok: true };
 }
 
@@ -1258,6 +1287,7 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
         const from = at();
         const r = await walk(deps, left);
         console.log(`QUEST_SWEEP_CORRIDOR ${JSON.stringify({ to: { x: gx, z: gz }, try: i + 1, ok: r.ok, next: r.next, at: at(), detail: r.detail })}`);
+        if (!r.ok && dangerRefusedLeg(r.detail)) return { ok: false, at: at(), detail: r.detail };
         if (rejectedInPlace(r, from, at())) break;
         left = left.slice(Math.min(r.next, left.length - 1));
     }
@@ -1279,8 +1309,10 @@ export async function prayBefore(s: Session, world: World, quest: string, reserv
         ...(reserveCounts ? { reserveCounts } : {}),
         routeOpts: { deadline: performance.now() + budgetMs },
     });
+    const scope = coldTripScope.getStore();
+    const prior = scope?.trip;
     let res = await recharge(SWEEP_PLAN_BUDGET_MS);
-    if (!res.ok && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
+    if (!res.ok && scope?.trip === prior && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
     if (!res.ok) return `nearest prayer altar recharge failed: ${res.detail ?? `${res.after}/${res.base}`}`;
     console.log(`QUEST_SWEEP_PRAY ${JSON.stringify({ quest, altar: res.altar?.name ?? 'altar', before, after: res.after, level, wanted })}`);
     return prayerShort(points(), level, wanted) ? `prayer points ${points()} of ${level} after ${res.altar?.name ?? 'altar'}` : null;
@@ -1333,6 +1365,57 @@ function goToReserved(
     return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
 }
 
+// A restock logout can resume in either room. A corridor click can open the
+// employee door on the way out and strand the player west of the counter.
+export async function leaveWydin(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
+    const room = (t: Tile) => t.level === 0 ? wydinRoom(t.x, t.z) : undefined;
+    const inside = () => room(atTile(s));
+    if (!inside() || room(to)) return { ok: true };
+    const failed = (step: string) => ({ ok: false, reason: 'transition', detail: 'Wydin ' + step + ' unobserved' });
+    const loc = (x: number, z: number) => s.sdk.getState()?.nearbyLocs?.find(l => l.x === x && l.z === z && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)));
+    const wait = (test: () => boolean) => waitUntil(s, test, { timeoutTicks: 8, signal });
+    if (signal?.aborted) return STOPPED;
+    if (inside() === 'storeroom') {
+        const door = s.sdk.getState()?.nearbyLocs?.find(l => l.x === 3012 && l.z === 3204 && l.id === 2069);
+        if (!door) return failed('employee door');
+        await s.bot.interactLoc(door, 1);
+        if (!await wait(() => inside() === 'shop')) return failed('shop');
+    }
+    const click = async (z: number) => {
+        const arrived = () => atTile(s).level === 0 && atTile(s).x === 3013 && atTile(s).z === z;
+        if (arrived()) return true;
+        if (signal?.aborted) return false;
+        await s.direct({ type: 'walkTo', x: 3013, z, running: true, reason: 'SDK' });
+        return wait(arrived);
+    };
+    if (!await click(3209)) return failed('aisle');
+    const door = loc(3013, 3210);
+    if (door && !signal?.aborted) {
+        await s.bot.openDoor(door);
+        if (!await wait(() => !loc(3013, 3210))) return failed('north door');
+    }
+    return await click(3211) ? { ok: true } : failed('north exit');
+}
+
+// A southern bank, seller or spawn needs the same trunk door and gate. Hudo
+// stands on the west branch. A resumed descent can start inside the trunk.
+export function treeExitFor(at: Tile, to: Tile) {
+    if (to.level !== 0 || to.z >= 3385) return false;
+    return at.level === 1
+        ? at.x >= 2440 && at.x <= 2495 && at.z >= 3480 && at.z <= 3512
+        : at.level === 0 && at.x >= 2464 && at.x <= 2467 && at.z >= 3493 && at.z <= 3495;
+}
+
+async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: ReadonlyMap<number, number>): Promise<Walked> {
+    const at = atTile(s);
+    if (!treeExitFor(at, to)) return { ok: true };
+    if (at.level === 1) {
+        const down = await descendGrandTree(heckelIO(s, world, reserve));
+        if (!down.ok) return down;
+    }
+    return leaveStronghold(s);
+}
+
 export async function walkFar(
     s: Session,
     world: World,
@@ -1357,6 +1440,16 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
+    const exit = await leaveWydin(s, to, signal);
+    if (!exit.ok) return exit;
+    const tree = await exitTreeFor(s, world, to, reserve);
+    if (!tree.ok) return tree;
+    // After buying runes upstairs the only exit to the street is the local staircase.
+    if (to.level === 0 && atTile(s).level === 1 && inMagicGuild(atTile(s)) &&
+        s.sdk.getState()?.nearbyLocs?.some(l => l.id === 1723 && l.x === 2590 && l.z === 3090)) {
+        await climbDownToGround(s, () => s.sdk.getState(), () => atTile(s));
+        if (stopped()) return STOPPED;
+    }
     const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
         goToReserved(s, world, t, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) }, reserve);
@@ -1372,12 +1465,39 @@ async function walkFarLegs(
     };
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
+    // A ground corridor cannot cross a dungeon boundary. Keep the exit in the plan and
+    // preserve the original tile for an offline replan if the search times out.
+    if (curPos.z >= UNDERGROUND && to.z < UNDERGROUND) {
+        const direct = await router(to);
+        if (direct.ok || direct.reason !== 'timeout' || !direct.detail?.startsWith('route-service timeout')) return direct;
+        if (stopped()) return STOPPED;
+        const here = atTile(s);
+        // A full search from the Taverley druids to Ardougne can exhaust even the offline
+        // budget. Use the combat worker's known exit, then price the remaining surface trip.
+        if (here.level !== 0 || here.x < 2918 || here.x > 2945 || here.z < 9833 || here.z > 9860) return direct;
+        const { TAVERLEY_ROUTE, createTaverleyTravel } = await import('../combat/melee-gather');
+        const { x, z } = TAVERLEY_ROUTE.LADDER_DOWN;
+        const ground = async (x: number, z: number, tol = 2) => {
+            if (stopped()) return false;
+            if (cheb(atTile(s), { x, z, level: 0 }) <= tol) return true;
+            if (routerOverride) return (await router({ x, z, level: 0 })).ok;
+            return (await walkPath(await sessionWalker(s), [{ x, z, tol }], { signal, maxTicks: legTimeoutTicks })).ok;
+        };
+        const exited = await createTaverleyTravel().walk(s, 'druid', { x, z }, ground, stopped);
+        if (stopped()) return STOPPED;
+        if (!exited || atTile(s).z >= UNDERGROUND) return { ok: false, reason: 'precondition', detail: 'Taverley druid exit unobserved' };
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
+    }
     // Before any planned walk: the plan crosses White Wolf Mountain, and goTo refuses it only at the foot of the pass.
     if (!routerOverride && westOfMountain(curPos, to, acct)) {
         const r = await crossWest(s, world, signal, reserve);
         if (!r.ok) return r;
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
+    // A land corridor to the opposite coast strands the next search at the
+    // shoreline. Route the crossing once, before committing to a ground hop.
+    if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
+        crossesSea(curPos, to)) return router(to);
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
@@ -1388,6 +1508,15 @@ async function walkFarLegs(
         const significantShortcut = !!plan && plannedWalkFirst(plan.cost, !!fastEdge, curPos, to, hops);
         console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, to, hops) } : {}), ...(noRoute ? { noRoute } : {}) })}`);
         if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
+        // A straight corridor from Ardougne ends outside the east fence.
+        // Keep any valid tree transport, otherwise cross the observed gate.
+        if (!routerOverride && curPos.z < 3383 && to.x === 2466 && to.z === 3494 && !noRoute) {
+            if (plan) return router(to, { from: curPos, to, plan });
+            const entered = await enterStronghold(heckelIO(s, world, reserve));
+            if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
+            const walked = await walkCorridor(await sessionWalker(s), [[to.x, to.z, 1]]);
+            return walked.ok ? walked : router(to);
+        }
         // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
         // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
         // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.
@@ -1396,7 +1525,13 @@ async function walkFarLegs(
     const ground = async (t: Tile): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (t.z >= UNDERGROUND || crossesWilderness(atTile(s), t)) return router(t);
-        const r = atTile(s).level === 0 && t.level === 0 ? await walkCorridor(await sessionWalker(s), [[t.x, t.z, 3]], (d, pts) => walkPath(d, pts, { signal })) : { ok: false };
+        if (atTile(s).level !== 0 || t.level !== 0) return router(t);
+        const direct = async () => walkCorridor(await sessionWalker(s), [[t.x, t.z, 3]], (d, pts) => walkPath(d, pts, { signal }));
+        let r = await direct();
+        if (!r.ok && dangerRefusedLeg(r.detail) && !stopped()) {
+            const passed = await prayPastRefusal(s, world, r, signal, reserve, direct);
+            if (passed) r = { ok: true, at: atTile(s) };
+        }
         return r.ok && (cheb(atTile(s), t) <= 1 || (await sameArea(atTile(s), t))) ? { ok: true } : router(t);
     };
     if (stopped()) return STOPPED;
@@ -1430,17 +1565,17 @@ async function walkFarLegs(
 // turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
 // for that leg. A 10-Hitpoints account is refused near the East Ardougne guard dogs with no amount of food (walkVerdict:
 // maximum Hitpoints at or under the floor line; hosted run 47476860291). True when the account reached the waypoint.
-async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>): Promise<boolean> {
+async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>, retry?: () => Promise<Walked>): Promise<boolean> {
     const leg = refused.ok ? null : dangerRefusedLeg(refused.detail);
     const acct = accountOf(s);
     const prayers = s.sdk.getState()?.prayers;
     if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
     const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
     if (process.env.PRAYER_GUARD !== '0') {
-        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index);
+        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index, 'steady');
         try {
             if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
-            const r = await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
+            const r = retry ? await retry() : await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
             console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
             return r.ok;
         } finally {
@@ -1467,7 +1602,9 @@ async function crossEast(s: Session, world: World, to: Tile, signal?: AbortSigna
         return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
     }
     const walk = async (to: Tile): Promise<Walked> =>
-        signal?.aborted ? STOPPED : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
+        signal?.aborted ? STOPPED : to.x === 2679 && to.z === 3275 && to.level === 0
+            ? walkFarLegs(s, world, to, 150, signal, undefined, reserve)
+            : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
     const corridor = async (points: readonly Pt[]): Promise<Walked> => {
         if (signal?.aborted) return STOPPED;
         const r = await walkCorridor(await sessionWalker(s), points, (d, pts) => walkPath(d, pts, { signal }));
@@ -1503,8 +1640,11 @@ async function crossWest(s: Session, world: World, signal?: AbortSignal, reserve
     if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < BOAT_FARES) {
         return { ok: false, reason: 'precondition', detail: `missing 995:${BOAT_FARES} for safe boat route` };
     }
+    // Use the normal surface corridor fallback to Port Sarim when the planner times out.
     const walk = async (to: Tile): Promise<Walked> =>
-        signal?.aborted ? STOPPED : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
+        signal?.aborted ? STOPPED : to.x === 3028 && to.z === 3216 && to.level === 0
+            ? walkFarLegs(s, world, to, 150, signal, undefined, reserve)
+            : goToReserved(s, world, to, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
     const corridor = async (points: readonly Pt[]): Promise<Walked> => {
         if (signal?.aborted) return STOPPED;
         const r = await walkCorridor(await sessionWalker(s), points, (d, pts) => walkPath(d, pts, { signal }));
@@ -1534,6 +1674,10 @@ async function crossWest(s: Session, world: World, signal?: AbortSignal, reserve
     return { ok: true };
 }
 
+export function needsJungleBoat(quest: string | undefined, here: Tile, goal: Tile): boolean {
+    return jungleFare(quest, here, goal) > 0;
+}
+
 export async function reachStart(
     s: Session,
     world: World,
@@ -1545,13 +1689,29 @@ export async function reachStart(
     reserve?: ReadonlyMap<number, number>,
 ) {
     const p = s.sdk.getState()?.player;
+    // The north maze wall is within walk tolerance of Bolren. Enter from the south via the loose railing.
+    if (quest === 'tree' && p?.level === 0 && start.x === 2542 && start.z === 3171 && !(await sameArea(atTile(s), start))) {
+        const deps = await walker();
+        const entry = { x: 2515, z: 3160, level: 0 };
+        const walk = await walkPath(deps, [{ ...entry, tol: 0 }]);
+        if (!walk.ok || cheb(atTile(s), entry) !== 0) throw Error(`Tree maze approach failed: ${walk.detail ?? 'railing out of reach'}`);
+        const rail = s.sdk.getState()?.nearbyLocs?.find(l => l.id === 2186 && l.x === 2515 && l.z === 3161);
+        if (!rail) throw Error('Tree maze loose railing unobserved');
+        await s.bot.interactLoc(rail, 1);
+        if (!(await waitUntil(s, () => cheb(atTile(s), { ...entry, z: 3161 }) === 0, { timeoutTicks: 6 }))) throw Error('Tree maze landing unobserved');
+        const inside = await walkPath(deps, [{ x: 2529, z: 3165, tol: 3 }, { x: start.x, z: start.z, tol: 3 }]);
+        if (!inside.ok || !(await sameArea(atTile(s), start))) throw Error(`Tree village approach failed: ${inside.detail ?? 'outside village'}`);
+        return;
+    }
     const cure = quest === 'scorpion' ? scorpionCureJourney(atTile(s), { id: 175, count: 1, npcId: 560, tile: start }) : null;
     const cureReturn = quest === 'scorpion' && p?.level === 0 && cheb(atTile(s), JIMINUA) <= 8 && cheb(start, JIMINUA) > 8;
-    const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 && p.worldZ >= 3200;
+    const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 &&
+        (p.worldZ >= 3200 || (p.worldX >= 2550 && p.worldX < 2690 && p.worldZ >= 3050));
     const observatoryEast = quest === 'itgronigen' && !!p && start.level === 0 && eastOfPass({ x: p.worldX, z: p.worldZ, level: p.level }, acct());
-    if (cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
-        const fares = totemMainland ? 90 : cureReturn ? 30 : 60;
-        const label = cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
+    const jungleBoat = p ? jungleFare(quest, atTile(s), start) : 0;
+    if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
+        const fares = totemMainland ? 90 : cureReturn ? 30 : jungleBoat || 60;
+        const label = jungleBoat ? quest : cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
         if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < fares) throw Error(`missing 995:${fares} for ${label} boat route`);
         const deps = await walker();
         const deadline = s.tick() + (observatoryEast ? 2700 : 1800);
@@ -1573,12 +1733,18 @@ export async function reachStart(
             if (s.tick() >= deadline) throw Error(`${label} entry deadline`);
             const coins = countItems(s.sdk.getState()?.inventory ?? [], COINS);
             const r = await route(s, [{ kind: 'travel', travel: t, at: t.from, to: t.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
-            const observed = () => near(t.to, 8) && (!(cure || cureReturn) || countItems(s.sdk.getState()?.inventory ?? [], COINS) === coins - t.coins);
+            const observed = () => near(t.to, 8) && (!(cure || cureReturn || jungleBoat || totemMainland) || countItems(s.sdk.getState()?.inventory ?? [], COINS) === coins - t.coins);
             if (!r.ok || !(await waitUntil(s, observed, { timeoutTicks: 10 }))) {
                 throw Error(`${label} boat failed: ${id} ${r.ok ? 'arrival/fare unobserved' : r.detail}`);
             }
             console.log(`QUEST_SWEEP_BOAT ${JSON.stringify({ id, coins: t.coins })}`);
         };
+        if (jungleBoat) {
+            await corridor([[2679, 3275, 2]]);
+            await sail('npc:captain_barnaby:brimhaven@2679,3275');
+            await corridor([...JIMINUA_FROM_BRIMHAVEN, [2800, 3064, 3], [start.x, start.z, 3]]);
+            return;
+        }
         if (cure) {
             if (cure === 'sarim') {
                 await corridor([[SARIM_LANDING.x, SARIM_LANDING.z, 2]]);
@@ -1598,7 +1764,8 @@ export async function reachStart(
             return;
         }
         if (totemMainland) {
-            await corridor([[2644, 3293, 2], [2669, 3284, 2], [2679, 3275, 2]]);
+            if (p.worldZ < 3200) await corridor([[2679, 3275, 2]]);
+            else await corridor([[2644, 3293, 2], [2669, 3284, 2], [2679, 3275, 2]]);
             await sail('npc:captain_barnaby:brimhaven@2679,3275');
             await corridor([[2774, 3228, 2], [start.x, start.z, 2]]);
             return;
@@ -1748,6 +1915,26 @@ export async function reachStart(
         if (!m.ok) throw Error(m.detail);
         return;
     }
+    // The upstairs landing is within arrival tolerance but outside Lathas's locked room.
+    if (start.level === 1 && start.x === 2577 && start.z === 3292) {
+        const landing = { x: 2574, z: 3293, level: 1 };
+        const inside = () => atTile(s).level === 1 && cheb(atTile(s), start) <= 1;
+        if (inside()) return;
+        if (p?.level !== 1 || cheb(atTile(s), landing) > 4) {
+            const approach = await walkFar(s, world, landing, 150, { reserve });
+            if (!approach.ok) throw Error(`Lathas landing failed: ${approach.detail}`);
+        }
+        if (atTile(s).level !== 1) throw Error('Lathas landing unobserved');
+        const shut = () => s.sdk.getState()?.nearbyLocs?.find(l => l.id === 1536 && l.x === 2575 && l.z === 3293);
+        const door = shut();
+        if (door) {
+            await s.bot.openDoor(door);
+            if (!await waitUntil(s, () => !shut(), { timeoutTicks: 6 })) throw Error('Lathas door still shut');
+        }
+        await s.direct({ type: 'walkTo', x: start.x, z: start.z, running: true, reason: 'SDK' });
+        if (!await waitUntil(s, inside, { timeoutTicks: 8 })) throw Error('Lathas room entry unobserved');
+        return;
+    }
     const r = await walkFar(s, world, start, 150, { reserve });
     if (!r.ok) throw Error(`start walk failed to ${JSON.stringify(start)}: ${r.reason} ${r.detail}`);
 }
@@ -1833,8 +2020,8 @@ async function enterMorytania(
     if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
         const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
         if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
-        const down = await morytaniaLocStep(s, 'north trapdoor down', [1568], 3405, 3507, /climb-down|^open$/i, () => !!pos() && inPaterdomusCellar(pos()!));
-        if (!down.ok) return down;
+        if (!await descendTrapdoor(s, northTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
+            return { ok: false, detail: 'Morytania step failed: north trapdoor down' };
     }
     if (pos() && inPaterdomusCellar(pos()!)) {
         if ((pos()?.worldZ ?? 0) >= 9895) {
@@ -2000,8 +2187,8 @@ export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?
         }
         const wt = await morytaniaWalk(s, [{ x: 3423, z: 3485, tol: 1 }]);
         if (!wt.ok) return wt;
-        const td = await morytaniaLocStep(s, 'pipe east trapdoor', [3432, 3433], 3422, 3485, /climb-down|^open$/i, () => !!pos() && inPaterdomusCellar(pos()!));
-        if (!td.ok) return td;
+        if (!await descendTrapdoor(s, eastTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
+            return { ok: false, detail: 'Morytania step failed: pipe east trapdoor' };
     }
     if (pos() && inPaterdomusCellar(pos()!)) {
         if ((pos()?.worldX ?? 0) > 3431) {
@@ -2197,6 +2384,8 @@ export async function buyFromShops(
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
                         openNpcId = null;
                     }
+                    const outside = await exitTreeFor(s, world, c.tile, reserve);
+                    if (!outside.ok) return outside.detail ?? 'Grand Tree exit failed';
                     let cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
                     const exit = observeScorpionTravel && !cure ? scorpionCureExit(here()) : null;
                     if (exit && scorpionCureJourney(exit, { ...b, ...c })) {
@@ -2273,7 +2462,8 @@ export async function buyFromShops(
                 // ticks (port_sarim.inv wydinstore redberries,1,100) needs a buy and a restock wait for each unit. A
                 // wait does not use up a buy round (route run 47669596109: "bought 2 of 3 Redberries from 1 sellers").
                 const rounds = hasNextSeller ? 1 : Math.max(3, target - had0);
-                const maxWaits = hasNextSeller || SLOW_RESTOCK_RUNES.has(b.id) ? 0 : Math.max(2, 2 * (target - had0));
+                const timed = process.env.IRONMAN_LIVE_STAGE === '1';
+                const maxWaits = timed || hasNextSeller || SLOW_RESTOCK_RUNES.has(b.id) ? 0 : Math.max(2, 2 * (target - had0));
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
                 let restockWaits = 0;
@@ -2284,7 +2474,9 @@ export async function buyFromShops(
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
                         markEmpty(c.npcId, b.id);
-                        if (!hasNextSeller) slowWait = SLOW_RESTOCK_RUNES.get(b.id) ?? 0;
+                        if (!hasNextSeller) slowWait = timed && b.id === 1891 && c.npcId === 571
+                            ? 800 * Math.min(3, target - held(b.id))
+                            : SLOW_RESTOCK_RUNES.get(b.id) ?? (timed ? 110 : 0);
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.

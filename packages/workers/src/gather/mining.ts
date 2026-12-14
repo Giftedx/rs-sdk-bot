@@ -2181,6 +2181,9 @@ export async function runEssenceGatherer(
                 setLedgerPhase(s, prevPhase);
             }
             if (routed.ok) return true;
+            // Preserve the exact origin for offline planning. A local walk after a timed-out
+            // cross-map search can strand the worker hundreds of tiles short of the booth.
+            if (/route-service timeout/.test(routed.detail ?? '')) throw Error(routed.detail);
             if (/walk danger|no route|no path/i.test(routed.detail ?? '')) {
                 failedRouteKeys.add(routeKey);
                 return false;
@@ -2354,6 +2357,10 @@ export async function runEssenceGatherer(
                 await walk(ESSENCE_BANK_SPOT.x, ESSENCE_BANK_SPOT.z, 2, readyForDirectVarrockBank);
                 active();
                 if (await tryDirectVarrockBankOpen()) return;
+                const at = pos();
+                if (!at || (dist(ESSENCE_BANK_SPOT, at) > 2 && !readyForDirectVarrockBank())) {
+                    throw Error('essence bank approach unobserved');
+                }
             }
         }
         await dismissModalIfOpen();
@@ -4346,6 +4353,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
             rotation: {
                 knife: hasKnifeAndLogs(inv()),
                 drop: false,
+                bankWhenFull: true,
                 make1: componentId('skill_multi3:make1_a'),
                 keep: [...MINING_PICKAXES_DESC, KNIFE, NORMAL_LOGS, ...keepExtra],
                 rocks,

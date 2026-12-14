@@ -27,6 +27,95 @@ function spawnSession(reply: { success: boolean; reason?: string; message?: stri
     return { session, walk, counts: () => ({ pickups, walks }) };
 }
 
+test('a snape grass trip takes the northern pair on the way back instead of waiting for two respawns', async () => {
+    for (const blocked of [false, true]) {
+        const { session, walk } = spawnSession({ success: true });
+        const inv: { id: number; count: number }[] = [];
+        const spots = [{x:2917,z:3274},{x:2907,z:3295},{x:2906,z:3297}];
+        const state = session.sdk.getState.bind(session.sdk);
+        session.sdk.getState = (() => {
+            const { player } = state()!;
+            const groundItems = spots.map(p => ({...p,id:231,reachable:true,
+                distance: Math.max(Math.abs(p.x-player!.worldX),Math.abs(p.z-player!.worldZ))})).filter(i => i.distance <= 10);
+            return { ...state(), player, inventory: inv, groundItems };
+        }) as any;
+        session.bot.pickupItem = (async (p: {x:number}) => {
+            spots.splice(spots.findIndex(t=>t.x===p.x),1);
+            inv.push({ id:231, count:1 });
+            return {success:true};
+        }) as any;
+        const visits:number[]=[];
+        const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+            [{id:231,count:3,how:'spawn'}],async to=>{
+                visits.push(to.x);
+                if(blocked && to.x!==2917) return {ok:false,detail:'blocked'};
+                if(blocked && visits.length>1) spots.push({x:2917,z:3274},{x:2917,z:3274});
+                return walk(to);
+            });
+        expect(why).toBeNull();
+        expect(visits).toEqual(blocked?[2917,2907,2917]:[2917,2907]);
+        expect(inv).toHaveLength(3);
+        expect(session.tick()).toBeLessThan(6);
+    }
+});
+
+test('a wheat click without grain moves to another stalk before the next harvest', async () => {
+    const {session,walk}=spawnSession({success:true});
+    const state=session.sdk.getState.bind(session.sdk);
+    const inv:{id:number;count:number}[]=[];
+    const clicked:number[]=[];
+    session.sdk.getState=(()=>({...state(),inventory:inv,nearbyLocs:[1,2,3].map(distance=>({
+        distance,x:2639+distance,z:3342,id:313,reachable:distance!==1,optionsWithIndex:[{text:'Pick',opIndex:1}],
+    }))})) as any;
+    session.sdk.sendInteractLoc=(async (x:number)=>{
+        clicked.push(x);
+        if(x===2642) inv.push({id:1947,count:1});
+        return {success:true};
+    }) as any;
+    const why=await gatherItems(session,{} as Parameters<typeof gatherItems>[1],[{id:1947,count:1,how:'pick'}],walk);
+    expect(why).toBeNull();
+    expect(clicked).toEqual([2641,2642]);
+    expect(session.tick()).toBeLessThan(6);
+});
+
+test('a moving Flower Girl is acquired again only while the dialogue and purchase are absent', async () => {
+    for (const mode of ['walk','late','paid','stuck','gone']) {
+        const {session,walk}=spawnSession({success:true});
+        const state=session.sdk.getState.bind(session.sdk);
+        const inv=[{id:995,count:15}];
+        const seen:number[]=[];
+        let open=false;
+        session.sdk.getState=(()=>({...state(),inventory:inv,nearbyNpcs:[
+            {id:1378,index:mode==='gone' && seen.length ? 2 : 1,x:2514+seen.length,z:3866,distance:2,reachable:true},
+        ]})) as any;
+        session.sdk.getDialog=(()=>({isOpen:open,options:[{text:'Yes, please.'}]})) as any;
+        session.bot.talkTo=(async (n:any)=>{
+            seen.push(n.x);
+            if(mode==='paid') inv.push({id:2472,count:1});
+            open=mode==='late'||(mode==='walk'&&seen.length===2);
+            return {success:mode==='walk'&&open,message:'Dialog did not open'};
+        }) as any;
+        session.sdk.clickDialogByText=(async ()=>{inv.push({id:2472,count:1});open=false;}) as any;
+        const why=await gatherItems(session,{} as Parameters<typeof gatherItems>[1],[{id:2472,count:1,how:'npc'}],walk);
+        expect(seen).toEqual(mode==='walk'?[2514,2515]:mode==='stuck'?[2514,2515,2516]:[2514]);
+        if(mode==='stuck'||mode==='gone') expect(why).toContain('did not talk');
+        else { expect(why).toBeNull(); expect(inv.length).toBe(2); }
+    }
+});
+
+test('a mined-out coal pocket requests a settled wait only after confirmed ore', async () => {
+    const {session, walk} = spawnSession({success:true});
+    const state = session.sdk.getState.bind(session.sdk);
+    const inv = [{id:1265,slot:0,count:1}];
+    session.sdk.getSkill = (() => ({level:70})) as any;
+    session.sdk.getState = (() => ({...state(), inventory:inv, nearbyLocs: inv.length === 1 ?
+        [{id:2096,x:2910,z:3366,distance:1,optionsWithIndex:[{text:'Mine',opIndex:1}]}] : []})) as any;
+    session.bot.interactLoc = (async () => {inv.push({id:453,slot:1,count:1});return {success:true};}) as any;
+    const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{id:453,count:2,how:'mine'}], walk, {offlineRespawn:true});
+    expect(why).toMatch(/coal depleted held=1 wait_offline=\d+/);
+    expect(session.tick()).toBeLessThan(5);
+});
+
 test('a depleted repeat spawn requests an offline wait only after a confirmed pickup', async () => {
     for (const stocked of [false, true]) {
         const { session, walk } = spawnSession({ success: true });
@@ -141,6 +230,27 @@ test('an unreachable ground spawn leaves its cluster on the first cant_reach rep
     expect(walks.length).toBeLessThanOrEqual(6);
     expect(pickups).toBe(walks.length);
     walks.forEach((w, i) => walks.slice(0, i).forEach(v => expect(near(w, v)).toBe(false)));
+});
+
+test('a window that cancels an accepted kill input is handled on arrival without waiting out combat', async () => {
+    for (const service of [false, true]) {
+        const {session, walk} = killSession();
+        const state = session.sdk.getState.bind(session.sdk);
+        let attacks = 0, closed = 0;
+        session.sdk.getState = (() => {
+            const st = state()!;
+            const blocked = attacks === 1 && session.tick() >= 1 && !closed;
+            return { ...st, modalOpen: blocked, bank: { isOpen: service && blocked },
+                nearbyNpcs: attacks >= 2 ? [] : st.nearbyNpcs.map(n => ({ ...n, reachable: true })),
+                inventory: attacks >= 2 ? [{ id: BONES, count: 1, name: 'Bones', slot: 0 }] : [] };
+        }) as any;
+        session.bot.attack = (async () => { attacks++; return { success: true }; }) as any;
+        session.bot.dismissBlockingUI = async () => { closed++; };
+        const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: BONES, count: 1, how: 'kill' }], walk);
+        expect(result).toBe(service ? 'service window blocks kill gather' : null);
+        expect([attacks, closed]).toEqual(service ? [1, 0] : [2, 1]);
+        expect(session.tick()).toBeLessThan(6);
+    }
 });
 
 test('a kill source whose matching NPCs are all unreachable skips the cluster without idling', async () => {

@@ -32,6 +32,8 @@ const CHEST_OPEN = 3378;
 const BUGS = { x: 2640, z: 9391 };
 const FYCIE = { x: 2650, z: 9393 };
 const BUBBLES = { x: 2600, z: 2966 };
+// m40_46, 38/19. The south side of this bubble is dry land.
+const SOUTH_BUBBLE = { id: 684, x: 2598, z: 2963 };
 // The clearing (bloated_toad.rs2:49, zone 0_41_46_7_18 .. 0_41_46_15_27 = 2631-2639, 2962-2971); within 20 tiles of
 // Rantz, so he shoots (chompy_bird.rs2:221-224).
 const CLEARING = { x: 2634, z: 2968 };
@@ -84,14 +86,18 @@ try {
     // 2. Ogre arrows made by the bot set the made_arrows bit; Rantz takes 6 (10). His first question sets 15.
     const arrowEquip = (): number => (q.st()?.equipment ?? []).find((e: any) => e?.id === ITEM.arrow)?.count ?? 0;
     const chopAcheyLog = async (): Promise<void> => {
-        for (let t = 0; t < 80 && !q.has(ITEM.log) && !q.stats.died; t++) {
+        const missed = new Set<string>();
+        for (let t = 0; t < 4 && !q.has(ITEM.log) && !q.stats.died; t++) {
             await q.guard('achey');
+            if (q.inv().length >= 28) await q.fail('achey log needs a free slot');
             await closeDlg();
-            const tree = q.locs().filter((l: any) => /achey tree/i.test(l.name) && (l.optionsWithIndex ?? []).some((o: any) => /chop/i.test(o.text)))
+            const tree = q.locs().filter((l: any) => !missed.has(`${l.x},${l.z}`) && l.reachable !== false &&
+                /achey tree/i.test(l.name) && (l.optionsWithIndex ?? []).some((o: any) => /chop/i.test(o.text)))
                 .sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
             if (!tree) { await q.walk('to achey', [{ x: ACHEY.x, z: ACHEY.z, tol: 2 }]); await q.waitTicks(2); continue; }
             await q.opLoc(tree, q.opIndex(tree, /chop/i));
             await q.waitUntil(() => q.has(ITEM.log) || !q.locAt(tree.x, tree.z), 16);
+            if (!q.has(ITEM.log)) missed.add(`${tree.x},${tree.z}`);
         }
         if (!q.has(ITEM.log)) await q.fail('achey logs');
     };
@@ -196,7 +202,6 @@ try {
     // 4. Swamp gas, then 3 bloated toads (3 is the most the bot can hold, swamp_toad.rs2:36-46).
     const fillToads = async () => {
         await outCave();
-        await q.walk('to bubbles', [{ x: BUBBLES.x, z: BUBBLES.z, tol: 3 }]);
         while (q.cnt(ITEM.toad) < 3) {
             await q.guard('toads');
             // Rantz's bow can displace the shield into the last slot. One or
@@ -205,14 +210,14 @@ try {
                 if (q.has(ITEM.toad)) return;
                 await q.fail('no free slot for a bloated toad');
             }
-            // Some bubbles sit in the swamp out of reach (trial 1: "I can't reach that!"); reachable ones first.
-            for (const b of q.locs().filter((l: any) => /swamp bubbles/i.test(l.name)).sort((a: any, b: any) => Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance).slice(0, 4)) {
-                if (bellows()) break;
+            // A bird can arrive before bait is placed. Keep room to pick up
+            // the catch or replace spent arrows even with two toads still held.
+            if (worn(ITEM.bow) && q.has(ITEM.toad) && q.inv().length >= 25) return;
+            if (!bellows()) {
+                await q.walk('south bubble bank', [{x:SOUTH_BUBBLE.x, z:SOUTH_BUBBLE.z-1, tol:0}]);
                 await closeDlg();
-                await q.useOnLoc(ITEM.bellows, b);
-                await q.waitUntil(() => !!bellows(), 8);
+                await q.step('fill bellows', () => q.useOnLoc(ITEM.bellows, SOUTH_BUBBLE), () => !!bellows(), 4, 3);
             }
-            if (!bellows()) await q.fail('step fill bellows');
             const t0 = q.cnt(ITEM.toad);
             const toad = npcs(/^swamp toad$/i).sort((a, b) => Number(a.reachable === false) - Number(b.reachable === false) || a.distance - b.distance)[0];
             if (!toad) { await q.walk('toad search', [{ x: BUBBLES.x - 3, z: BUBBLES.z, tol: 2 }]); continue; }

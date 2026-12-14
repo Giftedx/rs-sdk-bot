@@ -1,7 +1,21 @@
+import type { QuestInputLock } from '../../../core/src/sustain';
+
+// quest_upass.rs2 locks input from throwing the doll through the temple collapse.
+export const ibanCollapse: QuestInputLock = ({ player, gameMessages }, tick) =>
+    player?.level === 1 && Math.abs(player.worldX - 2136) <= 10 && Math.abs(player.worldZ - 4647) <= 6 &&
+    !!gameMessages?.some(m => m.type === 0 && m.tick <= tick && m.tick >= tick - 20 &&
+        /^You throw the doll of Iban into the pit/i.test(m.text));
+
 // The bow of the Underground Pass bridge shot. The guide rope takes a lit arrow from any worn weapon of category
 // weapon_bow (upass_bridge.rs2 oldbridge_guiderope), and the hit roll uses only the Ranged level, so an owned bow does the
 // job of the bought shortbow (841).
 export const SHOP_BOW = 841;
+
+// The two robes stay worn. The doll becomes the staff and the altar adds two rune stacks.
+export function templeSpace(pack: readonly { id: number }[], equipped: number): number {
+    const stacks = [554, 560].filter(id => !pack.some(i => i.id === id)).length;
+    return Math.max(0, pack.length + equipped - 2 + stacks - 28);
+}
 // Shortbows and longbows with their Ranged level, best first.
 export const BRIDGE_BOWS: readonly (readonly [id: number, ranged: number])[] = [
     [861, 50], [859, 50], [857, 40], [855, 40], [853, 30], [851, 30], [849, 20], [847, 20], [843, 5], [845, 5], [841, 1], [839, 1],

@@ -136,6 +136,11 @@ export const playerMaxHitEstimate = (combatLevel: number | null | undefined): nu
 /** The Hitpoints at or under which the floor acts: FLOOR_HITS hits of the largest hit in reach. 0 with no hit known. */
 export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * maxHit : 0;
 
+// quest_dragon.rs2 checks this rectangle on completion. The west gate is the
+// only walk out. Breath still hits up to 10 through melee protection and shield.
+export const ELVARG_GATE = { x: 2847, z: 9636 } as const;
+const insideLair = (p: Tile) => p.level === 0 && p.x >= ELVARG_GATE.x && p.x <= 2863 && p.z >= 9628 && p.z <= 9646;
+
 type Tile = { x: number; z: number; level: number };
 type Action = { type: string; [k: string]: unknown };
 
@@ -249,7 +254,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let escape: {
         at: number; from: Tile; dest: Tile | null; sentAt: number; sentFrom: string; refused: Set<string>;
         teleport: 'none' | 'equipping' | 'sent' | 'done'; teleportAt: number; staffId?: number; staffTried?: boolean;
-        took: boolean; stopSent: boolean; how: string; by: string;
+        took: boolean; stopSent: boolean; how: string; by: string; lair: boolean;
         lastMoveAt: number; lastPos: string; hp: number; max: number;
     } | null = null;
 
@@ -463,7 +468,9 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         }
         for (const q of att.players) estimate += playerMaxHitEstimate(q.combatLevel);
         curMaxHit = Math.max(biggest, estimate);
-        curFloor = floorLine(curMaxHit);
+        const lair = insideLair(me) && att.npcs.some((n: any) => n.id === 742);
+        // Allow the approach from the far wall, gate delay and another breath after crossing.
+        curFloor = Math.max(floorLine(curMaxHit), lair && !food ? 60 : 0);
         const attacked = now - lastDropTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
 
         if (pendingEat) {
@@ -489,7 +496,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (!escape && h.hp <= curFloor && hitLanded && !(holdsFood(st) && refusedStreak < REFUSED_EATS)) {
             stats.escapes++;
             escape = {
-                at: now, from: me, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
+                at: now, from: me, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
                 took: false, stopSent: false, how: 'none', by: describe(att), lastMoveAt: now, lastPos: key(me), hp: h.hp, max: h.max,
             };
             log(`HP_FLOOR escape hp=${h.hp}/${h.max} floor=${curFloor} maxHit=${curMaxHit} food=${food} refusedEats=${refusedStreak} by=${escape.by} at=${me.x},${me.z},${me.level} wild=${wildernessLevel(me.x, me.z)}${s.name ? ` bot=${s.name}` : ''}`);
@@ -562,6 +569,24 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             e.teleport = 'done';
         }
 
+        if (e.lair && me.level === 0 && me.z > 9600 && me.z < 9670) {
+            if (!e.took) { cfg.takeOver?.(); e.took = true; }
+            const outside = me.x < ELVARG_GATE.x;
+            if (now - e.sentAt < RESEND_TICKS && !(outside && e.how === 'lair-gate')) return;
+            e.sentAt = now;
+            const gate = !outside && st.nearbyLocs?.find((l: any) =>
+                l.x === ELVARG_GATE.x && (l.z === ELVARG_GATE.z || l.z === ELVARG_GATE.z + 1) &&
+                (l.id === 2607 || l.id === 2608));
+            if (gate) {
+                e.how = 'lair-gate';
+                void ownSend({ type: 'interactLoc', x: gate.x, z: gate.z, locId: gate.id, optionIndex: 1, reason: 'hp-floor' });
+            } else {
+                e.how = outside ? 'lair-exit' : 'lair-approach';
+                stats.walks++;
+                void ownSend({ type: 'walkTo', x: outside ? 2840 : ELVARG_GATE.x + 1, z: ELVARG_GATE.z, running: true, reason: 'hp-floor' });
+            }
+            return;
+        }
         // The flee guard's walk goes first while it moves the player.
         if (!e.took && cfg.fleeActive?.() && now - e.lastMoveAt < STUCK_TICKS) { e.how = 'flee-guard'; return; }
         if (!e.took) { cfg.takeOver?.(); e.took = true; }

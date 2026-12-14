@@ -1524,6 +1524,8 @@ export async function gatherWizardsGuildVials(
                         continue;
                     }
                 } else {
+                    // The druid loop accepts a partial pack. Fill it instead of camping a depleted pair.
+                    if (o.reusePotions && held(s, VIAL_EMPTY_ID) > 0) break;
                     const spot = WIZARDS_GUILD_VIALS.spawns[0];
                     await walkToTile(s, spot, 'vial spawn wait', stop, 1);
                     await waitUntil(s, () =>
@@ -2029,9 +2031,13 @@ async function buyVarrockHerbloreGearIfNeeded(
     return true;
 }
 
-// On the long 99 row, buy up to five packs of water and one of eyes. Aemad is on the way
-// south from Dwarf Cannon. Visit Betty on the first Falador secondary trip. Keep cash for
-// gear and travel, and leave the last few potions to the normal gathering loop.
+// Check stock at the nearest bank even on a restart far from Ardougne.
+export function druidSupplyBank(s: Session, fallback: { x: number; z: number; level: number }, remaining: number) {
+    return remaining >= 60_000 ? nearestHerbloreBank(s, fallback) : undefined;
+}
+
+// Buy up to five packs of water and one of eyes. Visit Betty on the first Falador
+// secondary trip. Keep cash for gear and travel.
 export function druidSupplyOrder(
     profile: 'ardy' | 'betty', stock: Stock, level: number, remaining: number,
 ): ShopBuyConfig | undefined {
@@ -3155,8 +3161,9 @@ export async function runHerbloreDruids(
         await leaveYanilleDruidRoom(s, stop);
         const hubBank = defaultBank();
         const supplyRun = opts.shopSupplies && opts.targetLevel === 99 && !opts.reserveHighHerbsFor34;
-        if (supplyRun && nearestHerbloreBank(s, hubBank) === ARDY_NORTH_BANK && targetXp - currentXp() >= 60_000) {
-            await refreshBankStock(s, ARDY_NORTH_BANK, stop);
+        const supplyBank = supplyRun && druidSupplyBank(s, hubBank, targetXp - currentXp());
+        if (supplyBank) {
+            await refreshBankStock(s, supplyBank, stop);
             await stockDruidSupplies(s, 'ardy', targetXp, stop);
             if (stop()) throw Error('stopped during Herblore supply trip');
         }

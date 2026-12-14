@@ -1,4 +1,44 @@
 import {test,expect,beforeAll} from 'bun:test';
+
+test('Paterdomus descends on the first open frame and requires the cellar landing',async()=>{
+ const {northTrapdoor,eastTrapdoor,descendTrapdoor}=await import('../src/quest/paterdomus');
+ for(const door of [northTrapdoor,eastTrapdoor]){
+  for(const mode of ['closed','open','blocked','landed']){
+   let tick=0,landed=mode==='landed',open=mode==='open';
+   const sent:number[][]=[];
+   const s={
+    sdk:{getState:()=>({nearbyLocs:[
+     {x:door.x+1,z:door.z,id:door.open},
+     {x:door.x,z:door.z,id:open?door.open:door.closed},
+    ]})},
+    tick:()=>tick,
+    onTick:(cb:()=>void)=>{
+     let active=true;
+     const next=()=>{
+      if(!active)return;
+      tick++;
+      if(mode!=='blocked'){
+       if(sent.at(-1)?.[1]===door.open)landed=true;
+       else if(tick>=2)open=true;
+      }
+      cb();if(active)queueMicrotask(next);
+     };
+     queueMicrotask(next);return ()=>{active=false;};
+    },
+    direct:async(a:{locId:number})=>{sent.push([tick,a.locId]);},
+   };
+   expect(await descendTrapdoor(s as any,door,()=>landed,2)).toBe(mode!=='blocked');
+   expect(sent).toEqual(mode==='closed'?[[0,door.closed],[2,door.open]]:mode==='open'?[[0,door.open]]:
+    mode==='landed'?[]:[[0,door.closed],[12,door.closed]]);
+  }
+ }
+});
+
+test('Sir Amik upstairs can fund the next row in Falador while the Grand Tree keeps its own bank',async()=>{
+ const {nearestBanks}=await import('../src/quest/sweep-plan');
+ for (const level of [1,2]) expect(nearestBanks({x:2959,z:3338,level})[0]).toMatchObject({x:2947,z:3368,level:0});
+ expect(nearestBanks({x:2480,z:3487,level:1})[0]).toMatchObject({x:2448,z:3482,level:1});
+});
 import {heckelDustNeed,groundShopNeeds,fetchHeckelDust,heckelIO,type HeckelIO} from '../src/quest/sweep';
 import {returnToAmik,finishBlackKnight,type AmikIO} from '../src/quest/sweep';
 import {scorpionBarcrawlNeeds,scorpionEntryRefusal} from '../src/quest/sweep';
@@ -309,6 +349,35 @@ import {vampireOpening} from '../../../scripts/generated/quest-vampire';
 import {totemJournalStage,readTotemStage,totemBoat,completeTotem} from '../../../scripts/generated/quest-totem';
 import {componentId} from '../../core/src/logout';
 import {questGatherPlan,shopPlan} from '../src/quest/sweep';
+import {creditSpawnInputs} from '../src/quest/sweep-plan';
+
+test('Draynor repacks instant meals before cakes, leaves two slots and handles no Gianne stock', async () => {
+ const {dragonSailingMeals}=await import('../src/quest/sweep-plan');
+ const bank=[{id:1891,count:15},{id:2219,count:2},{id:2227,count:3},{id:2235,count:1}];
+ expect(dragonSailingMeals(bank,4)).toEqual([{id:2235,amount:1},{id:2219,amount:2},{id:2227,amount:3},{id:1891,amount:15}]);
+ expect(dragonSailingMeals(bank,19).at(-1)).toEqual({id:1891,amount:1});
+ expect(dragonSailingMeals([{id:1891,count:15}],6)).toEqual([{id:1891,amount:15}]);
+ expect(dragonSailingMeals(bank,26)).toEqual([]);
+});
+
+test('Dragon Slayer reserves the extra cakes for Draynor and leaves the early quest slots open', async () => {
+ const {dragonCakeDeposit,DRAGON_CAKES,DRAGON_CAKE_RESERVE}=await import('../src/quest/sweep-plan');
+ const pack=Array.from({length:DRAGON_CAKES},()=>({id:1891,count:1}));
+ expect(dragonCakeDeposit('dragon',pack)).toBe(DRAGON_CAKE_RESERVE);
+ expect(pack.length-dragonCakeDeposit('dragon',pack)).toBe(9);
+ expect(dragonCakeDeposit('dragon',pack.slice(0,9))).toBe(0);
+ expect(dragonCakeDeposit('hero',pack)).toBe(0);
+});
+
+test('resuming pie supplies credits two packed buckets once and preserves the third bucket request',()=>{
+ const bucket={id:1925,count:3,how:'spawn' as const};
+ const have=[{id:1925,count:2}];
+ const reduced=creditSpawnInputs([bucket,bucket],new Map([[2325,1]]),have);
+ expect(reduced.remaining).toEqual([{...bucket,count:1},bucket]);
+ expect(reduced.keep.has(1925)).toBe(true);
+ expect(creditSpawnInputs([bucket],new Map([[1925,5]]),have).remaining).toEqual([bucket]);
+ expect(creditSpawnInputs([bucket],new Map(),[{id:1925,count:3}]).remaining).toEqual([]);
+});
 import {nearestSeller,sellersByDistance} from '../../core/src/shop-index';
 import {hasJulietMessage,rjJournalStage,readRjStage} from '../../../scripts/generated/quest-rj';
 import {wornKitPlan,wearQuestKit} from '../src/quest/sweep';
@@ -516,6 +585,10 @@ test('Totem mainland entry uses Barnaby and preserves both remaining fares witho
  try{
   await reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route);
   expect(boats).toEqual(['npc:captain_barnaby:brimhaven@2679,3275']);expect(coins).toBe(60);
+  expect(Math.max(Math.abs(player.worldX-2791),Math.abs(player.worldZ-3183))).toBeLessThanOrEqual(3);
+  player.worldX=2613;player.worldZ=3094;coins=90;
+  await reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route);
+  expect(boats).toHaveLength(2);expect(coins).toBe(60);
   expect(Math.max(Math.abs(player.worldX-2791),Math.abs(player.worldZ-3183))).toBeLessThanOrEqual(3);
   player.worldX=2571;player.worldZ=3250;coins=89;
   await expect(reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route)).rejects.toThrow('missing 995:90');
@@ -761,6 +834,15 @@ test('the Karamja corridor keeps courier waypoint tolerances and resumes from th
  expect(r).toEqual({ok:true,at:{x:2954,z:3147,level:0}});
 });
 
+test('a refused guard dog crossing returns the danger leg without blind retries',async()=>{
+ let calls=0;
+ const detail='walk danger from 2683,3271,0: route danger to 2618,3332,0: Guard dog';
+ const walk=(async()=>{calls++;return{ok:false,next:0,detail} as PathResult;}) as unknown as typeof import('../../core/src/walk').walkPath;
+ const r=await walkCorridor({pos:()=>({x:2683,z:3271,level:0})} as unknown as PathDeps,[[2618,3332,3]],walk);
+ expect(calls).toBe(1);
+ expect(r).toMatchObject({ok:false,detail});
+});
+
 test('a corridor that never reaches the last point fails after three bounded tries',async()=>{
  let n=0;
  const walk=(async()=>{n++;return{ok:false,next:0,detail:'no path'} as PathResult;}) as unknown as typeof import('../../core/src/walk').walkPath;
@@ -889,6 +971,44 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
   expect(await leaveStronghold(s,approach)).toMatchObject({ok:false,detail:expect.stringContaining('Stronghold north gate approach failed')});
   expect(actions.map(a=>a.locId)).toEqual([1968]);
  }finally{clearInterval(timer);}
+});
+
+test('the Grand Tree bar exit verifies both the ladder approach and the landing',async()=>{
+ const {descendGrandTree}=await import('../src/quest/sweep-travel');
+ let tile={x:2480,z:3487,level:1};
+ const io={pos:()=>tile,walk:async()=>({ok:true}),climb:async()=>{},wait:async(ok:()=>boolean)=>ok()};
+ expect((await descendGrandTree(io)).ok).toBe(false);
+ tile={x:2466,z:3494,level:1};
+ expect((await descendGrandTree(io)).ok).toBe(false);
+ expect((await descendGrandTree({...io,climb:async()=>{tile={x:2467,z:3495,level:0};}})).ok).toBe(true);
+});
+
+test('the Jungle Potion crossing carries the full Shilo kit only for the immediate handoff',async()=>{
+ const {jungleChainNeeds,upcomingQuestNeeds}=await import('../src/quest/sweep-plan');
+ const crossing=jungleChainNeeds('junglepotion','zombiequeen,hero');
+ expect(crossing?.kit).toEqual(upcomingQuestNeeds('zombiequeen',[],[]));
+ expect(crossing?.food.get(385)).toBe(14);
+ expect(jungleChainNeeds('junglepotion','hero,zombiequeen')).toBeUndefined();
+ expect(jungleChainNeeds('junglepotion')).toBeUndefined();
+});
+
+test('western jungle approaches take Barnaby only from the mainland',async()=>{
+ const {needsJungleBoat}=await import('../src/quest/sweep-travel');
+ const {jungleFare}=await import('../src/quest/sweep-plan');
+ const yanille={x:2613,z:3091,level:0};
+ expect(jungleFare('junglepotion',yanille,presetFor('junglepotion').position)).toBe(30);
+ expect(jungleFare('junglepotion',{x:2803,z:3062,level:0},presetFor('junglepotion').position)).toBe(0);
+ const shilo={x:2884,z:2951,level:0};
+ expect(needsJungleBoat('zombiequeen',{x:2503,z:3118,level:0},shilo)).toBe(true);
+ expect(needsJungleBoat('junglepotion',{x:2686,z:3088,level:0},{x:2810,z:3086,level:0})).toBe(true);
+ expect(needsJungleBoat('zombiequeen',{x:2803,z:3062,level:0},shilo)).toBe(false);
+ expect(needsJungleBoat('zombiequeen',{x:2503,z:3118,level:1},shilo)).toBe(false);
+});
+
+test('a corridor that already crossed the gate leaves the player on the observed southern tile',async()=>{
+ let player={worldX:2496,worldZ:3489,level:0};
+ const s={sdk:{getState:()=>({player})},direct:async()=>{throw Error('unexpected gate click');}} as unknown as Session;
+ expect(await leaveStronghold(s,async()=>{player={worldX:2461,worldZ:3382,level:0};return{ok:false};})).toEqual({ok:true});
 });
 
 test('north-side bank entry opens gate190 at its loc tile and observes the southern landing',async()=>{
@@ -1464,6 +1584,7 @@ test('Scorpion Catcher stages a magic shortbow account\'s owned arrows for the J
 
 test("Pirate's Treasure needs no bananas from the sweep: the script picks them on Karamja, and the bank pass keeps their slots",async()=>{
  const {QUEST_PICKUPS,slotsFor}=await import('../src/quest/sweep');
+ expect(slotsFor(QUEST_PICKUPS.mortton!,[])).toBe(14);
  const hunt=needs(presetFor('hunt')),hazeel=needs(presetFor('hazeelcult'));
  expect(hunt.has(1963)).toBe(false);expect(hunt.get(1005)).toBe(1);expect(hunt.get(952)).toBe(1);
  // Ten bananas and the rum are held at once before the crate: eleven slots beyond the supplies, none for other quests.
@@ -2350,6 +2471,63 @@ test('Elena saved proof requires bought dust, exact coins/assets, completion, XP
  expect(verify(log.replace('"npc":"Bolkoy"','"npc":"Other keeper"'))).toMatchObject({budget:false});
  expect(verify(log.replace('"coins":222','"coins":221'))).toMatchObject({budget:false});
  expect(verify(log+log.split('\n').find(l=>l.startsWith('QUEST_SWEEP_HECKEL '))+'\n')).toMatchObject({bought:false});
+});
+
+test('Chompy leaves room to remake arrows after Elemental Workshop, even with bait and both hands full',async()=>{
+ const {QUEST_PICKUPS,slotsFor,slotNeed,depositPlan}=await import('../src/quest/sweep-plan');
+ const prior=[279,2402,284,2888,2886,2887,278];
+ const kit=[946,557,1351,1942,1957,2128,329,563,995,1965,1982,329,1755,554,314,1573];
+ const pack=[...kit,...prior].map(id=>({id,count:1}));
+ const slots=slotNeed(slotsFor(QUEST_PICKUPS.chompybird!,pack),kit.length);
+ const deps=depositPlan(pack,slots,()=>true,id=>prior.includes(id));
+ const free=28-pack.filter(i=>!deps.some(d=>d.id===i.id)).length;
+ expect(free).toBeGreaterThanOrEqual(11);
+ expect(deps.every(d=>prior.includes(d.id))).toBe(true);
+});
+
+test('a cold Karamja crossing keeps the mainland origin for offline planning',async()=>{
+ for(const to of [{x:2793,z:3188,level:0},{x:2824,z:2959,level:0}]){
+  const player={worldX:2613,worldZ:3094,level:0};
+  const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0};
+  const seen:unknown[]=[];
+  const result=await walkFar(s,{} as any,to,150,{router:async tile=>{
+   seen.push(tile);
+   return {ok:false,reason:'timeout',detail:'route-service timeout (2000 ms)'};
+  }});
+  expect(seen).toEqual([to]);
+  expect(result.ok).toBe(false);
+ }
+});
+
+test('a dungeon departure never takes a surface corridor on a failed exit search',async()=>{
+ const player={worldX:2936,worldZ:9851,level:0};
+ const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0};
+ const to={x:2612,z:3285,level:0}, seen:unknown[]=[];
+ const result=await walkFar(s,{} as any,to,150,{router:async tile=>{
+  seen.push(tile);
+  return {ok:false,reason:'precondition',detail:'no route'};
+ }});
+ expect(seen).toEqual([to]);
+ expect(result.ok).toBe(false);
+});
+
+test('a timed out Ardougne trip from the druids uses the Taverley ladder before the surface leg',async()=>{
+ const player={worldX:2930,worldZ:9850,level:0};
+ const ladder={id:1755,x:2884,z:9797,name:'Ladder'};
+ const seen:number[]=[];
+ const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[],nearbyLocs:[ladder]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0,
+  bot:{interactLoc:async(loc:any)=>{expect(loc.id).toBe(1755);player.worldX=2884;player.worldZ=3397;}}};
+ const world={route:()=>({ok:true,cost:120,legs:[]})};
+ const result=await walkFar(s,world as any,{x:2612,z:3285,level:0},150,{router:async tile=>{
+  seen.push(tile.z);
+  if(seen.length===1)return {ok:false,reason:'timeout',detail:'route-service timeout (2000 ms)'};
+  if(player.worldZ>9000)expect(tile.z).toBeGreaterThan(9700);
+  player.worldX=tile.x;player.worldZ=tile.z;
+  return {ok:true};
+ }});
+ expect(result.ok).toBe(true);
+ expect(seen).toContain(9797);
+ expect(seen.at(-1)).toBe(3285);
 });
 
 test('a far walk whose quest guard has already aborted takes no leg and reports stopped',async()=>{

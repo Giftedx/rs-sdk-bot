@@ -194,10 +194,29 @@ export interface ChestBankSession {
 
 const bankShown = (st: any): boolean => !!(st?.bank?.isOpen || st?.interface?.isOpen);
 
-/** Opens the nearest bank with banker-first direct interactNpc (apnpc3, range 2), then SDK, then Shantay chest. */
+/** Prefer a direct banker or booth before the SDK and Shantay chest fallbacks. */
 export async function openBankOrChest(s: ChestBankSession, timeoutTicks = 20): Promise<{ success: boolean; message?: string }> {
  if (await tryOpenBankerNpc(s as unknown as FastBankSession, { timeoutTicks: Math.min(timeoutTicks, 4) })) {
   return { success: true, message: 'Banker opened' };
+ }
+ // A booth click can be interrupted on the last approach step. Retry from
+ // adjacent ground on the tick clock instead of waiting for the SDK wall timer.
+ const st = s.sdk.getState(), p = st?.player;
+ if (p && !bankShown(st) && !st.dialog?.isOpen && typeof s.sdk.sendInteractLoc === 'function') {
+  const locs: (DirectBankLocCandidate & { id: number })[] = st.nearbyLocs ?? [];
+  const booth = pickNearestDirectBankLoc(locs, { x: p.worldX, z: p.worldZ, level: p.level ?? 0 }, p, { boundsRadius: 3, rangeRadius: 3 });
+  if (booth) {
+   const { loc, op } = booth;
+   const deadline = s.tick() + Math.min(timeoutTicks, 7);
+   for (let attempt = 0; attempt < 3 && s.tick() < deadline; attempt++) {
+    const sent = await s.sdk.sendInteractLoc(loc.x, loc.z, loc.id, op.opIndex);
+    if (!sent.success) break;
+    await waitUntil(s, now => !!now?.bank?.isOpen || !!now?.dialog?.isOpen, { timeoutTicks: Math.min(deadline - s.tick(), attempt ? 2 : 3) });
+    if (s.sdk.getState()?.bank?.isOpen) return { success: true, message: 'Bank booth opened' };
+    if (s.sdk.getState()?.dialog?.isOpen) break;
+   }
+   return { success: false, message: 'Bank booth did not open within the tick budget' };
+  }
  }
  const first = await s.bot.openBank();
  if (first.success || bankShown(s.sdk.getState())) return { success: true, ...(first.message ? { message: first.message } : {}) };

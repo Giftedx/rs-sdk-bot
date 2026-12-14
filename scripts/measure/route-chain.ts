@@ -26,9 +26,10 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { dirname, join, relative, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
-import { ROUTES, segmentKey, type Route } from './route-cases';
+import { ROUTES, routeForSessions, segmentKey, type Route } from './route-cases';
 import { buildRouteManifest, canHydrateSegment, normalizeSets, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -731,7 +732,23 @@ export function readStoredVariantDeps(entryDir: string): { deps: Deps; depSource
   }
 }
 
+// Independent stage diagnostics are not a route. Verify every input against the original server save,
+// never publish a chain total or manifest, and continue to the next independent input after a failure.
+export function auditStart(dir: string, route: Route, seed: number, i: number): string {
+  const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+  const prev = route.segments[i - 1];
+  if (!report.ok || report.seed !== seed || report.route !== route.name || report.rows.length !== route.segments.length ||
+      report.rows[i]?.id !== route.segments[i]?.id || (prev && report.rows[i - 1]?.id !== prev.id)) throw Error('Invalid audit baseline');
+  const file = join(dir, prev ? `${String(i - 1).padStart(2, '0')}-${prev.id}.sav` : 'start.sav');
+  const {fingerprint, playtime} = fingerprintOf(file);
+  if (fingerprint !== report.rows[i].startFingerprint || playtime !== report.rows[i].startPlaytime) throw Error('Audit input mismatch');
+  return file;
+}
+
 async function runChain(route: Route, seed: number, opts: ChainOpts) {
+  const audit = opts.sets.includes('IRONMAN_AUDIT_SAVES=1');
+  if (audit && (opts.cache || !opts.trace || !opts.hydrateFrom || route.name !== 'ironman-plan-stages' ||
+      opts.sets.includes('IRONMAN_SESSION_CHAIN=1') || !opts.sets.includes('ROUTE_SERVICE=1'))) throw Error('Independent audit requires a traced uncached stage run and matching practice saves');
   const tools = await chainTools(seed, opts.sets);
   const cases = tools.cases;
   if (opts.cache) pruneRouteCache();
@@ -755,7 +772,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   const chainSlot = Number(process.env.BENCH_SLOT_BASE ?? 0);
   const pool = createWarmSegmentPool(seed, { slots: [chainSlot] });
   try {
-    for (let i = 0; i <= last; i++) {
+    for (let i = audit ? first : 0; i <= last; i++) {
+      if (audit) start = auditStart(opts.hydrateFrom!, route, seed, i);
       const seg = route.segments[i]!, key = segmentKey(route, i);
       const c = cases.get(key);
       if (!c) throw new Error(`no bench case ${key}`);
@@ -829,14 +847,20 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       // A hosted job log keeps stdout only: the reason of a failed segment goes there.
       if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
       rows.push(row);
-      console.log(`ROUTE_CHAIN_SEGMENT ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
-      if (!row.ok) break;
+      console.log(`${audit ? 'AUDIT_STAGE' : 'ROUTE_CHAIN_SEGMENT'} ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
+      if (!row.ok && !audit) break;
       start = endSave;
     }
   } finally {
     await pool.stop();
   }
-  const done = rows.length === last + 1 && rows.every(r => r.ok);
+  const done = rows.length > 0 && rows.length === last + 1 - (audit ? first : 0) && rows.every(r => r.ok);
+  if (audit) {
+    const summary = {route: route.name, seed, ok: done, independent: true, ticks: null, failed: rows.find(r => !r.ok)?.key ?? null};
+    writeFileSync(join(dir, 'audit.json'), JSON.stringify({ ...summary, rows }, null, 1));
+    console.log(`AUDIT_RESULT ${JSON.stringify({seed, stages: rows.length, failed: rows.filter(r => !r.ok).map(r => r.id)})}`);
+    return { summary, rows };
+  }
   const total = rows.reduce((n, r) => n + (r.ticks ?? 0), 0);
   const summary = { route: route.name, seed, ok: done, segments: rows.length, of: route.segments.length, ticks: done ? total : null, partialTicks: total, cached: rows.filter(r => r.cached).length, wallMs: rows.reduce((n, r) => n + r.wallMs, 0), failed: rows.find(r => !r.ok)?.key ?? null };
   writeFileSync(join(dir, 'report.json'), JSON.stringify({ ...summary, rows }, null, 1));
@@ -872,6 +896,16 @@ function table(rows: SegmentRow[]): string {
   return [line(head), line(w.map(n => '-'.repeat(n))), ...body.map(line)].join('\n');
 }
 
+// Accelerate wall time only. The engine, lite client and SDK waits must agree on the duration of a game tick.
+export function pinIronmanClock(sets: string[]): void {
+  if (!sets.includes('IRONMAN_SESSION_CHAIN=1')) return;
+  for (const key of ['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS']) {
+    const expected = key + '=' + LIVE_TICK_MS;
+    if (sets.some(s => s.startsWith(key + '=') && s !== expected)) throw Error('Ironman sessions require ' + expected);
+    if (!sets.includes(expected)) sets.push(expected);
+  }
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
@@ -886,8 +920,12 @@ if (import.meta.main) {
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
-  const route = ROUTES[name];
-  if (!route) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
+  const base = ROUTES[name];
+  if (!base) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
+  const carry = sets.includes('IRONMAN_SESSION_CHAIN=1');
+  pinIronmanClock(sets);
+  if (carry && (!trace || !noCache || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
+  const route = routeForSessions(base, carry, carry || sets.includes('IRONMAN_AUDIT_SAVES=1'));
   if (seeds) {
     // One child per seed; children that run at once take separate engine slots (ports and market database).
     const list = seeds.split(',').map(Number);
@@ -929,8 +967,13 @@ if (import.meta.main) {
     process.exit(parallelCheckpoints && res.failed > 0 ? 1 : 0);
   }
   const jobs = guesses ? speculateJobs() : 0;
+  if (route.name === 'ironman-plan-stages' && sets.includes('ROUTE_SERVICE=1')) {
+    const { prepareIronmanRoutes } = await import('../ironman-live-run/live-runner');
+    await prepareIronmanRoutes({ env: { ...process.env, ROUTE_SERVICE: '1' } });
+  }
   if (jobs > 1) await speculate(route, seed, opts, jobs);
   const { summary, rows } = await runChain(route, seed, opts);
+  if ('independent' in summary) process.exit(summary.ok ? 0 : 1);
   console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);
   process.exit(summary.ok ? 0 : 1);
 }

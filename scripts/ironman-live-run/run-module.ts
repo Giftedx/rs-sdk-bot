@@ -9,7 +9,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
-import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, assertStageGuards } from './plan-stages';
+import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
 
@@ -82,6 +82,7 @@ export interface RunStageModuleOptions {
     args: readonly string[];
     session?: Session | null;
     keepSessionOpen?: boolean;
+    beforeSettle?: (session: Session) => Promise<void>;
     onLine?: (line: string) => void;
     skipProcessHooks?: boolean;
     /** Each session the stage uses, as soon as it opens: a caller that owns the process hooks settles it on shutdown. */
@@ -434,6 +435,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         }
         const preferredSession = rowOut?.session ?? opts.session ?? mainQuest?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0] ?? null;
         const receipt = emitStageReceipt(preferredSession);
+        if (opts.beforeSettle) {
+            if (!preferredSession) throw Error('Missing session at stage receipt');
+            await opts.beforeSettle(preferredSession);
+        }
 
         if (!opts.keepSessionOpen && trackedSessions.length > 0) {
             const settledOk = await settleAll(true, `live ${scriptArg} complete`);
@@ -470,18 +475,103 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     }
 }
 
+async function practiceSession(account: string, start: string, end: string): Promise<void> {
+    const { simStatusDir } = await import('../../packages/core/src/practice-paths');
+    const port = Number(process.env.BENCH_SNAPSHOT_PORT);
+    if (process.env.SIM_LOCKSTEP !== '1' || process.env.IRONMAN_SESSION_CHAIN !== '1' || !process.env.BENCH_START_SAVE ||
+        !/^aiob[a-z0-9_]+$/.test(account) || statusFileFor(account) !== resolve(simStatusDir(), account + '.json') ||
+        !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Session rehearsal requires a local lockstep bench account');
+    const { sessionGroups, installLiveStepArgvGetter } = await import('./session-plan');
+    const { planRowInfo } = await import('./plan-stages');
+    const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
+    const { installSafeProcessHooks } = await import('./session-safety');
+    const group = sessionGroups(planStages()).find(g => g[0]?.args?.[1] === start && g.at(-1)?.args?.[1] === end);
+    if (!group || group.some(s => s.needsAlt)) throw Error('Invalid session boundaries');
+    const active = new Set<Session>();
+    installLiveStepArgvGetter();
+    installSafeProcessHooks(() => [...active]);
+    const initial = readFileSync(process.env.BENCH_START_SAVE);
+    let before = initial.length ? parsePracticeSave(initial) : null;
+    let session: Session | null = null;
+    for (const stage of group) {
+        const info = planRowInfo(stage.id)!;
+        const result: RunStageModuleResult = await runStageModule({
+            args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!],
+            session, keepSessionOpen: stage !== group.at(-1),
+            skipProcessHooks: true, onSession: s => active.add(s),
+            beforeSettle: async s => {
+                const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
+                if (!response.ok) throw Error(`Missing engine snapshot at ${stage.id} (${response.status})`);
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                const after = parsePracticeSave(bytes);
+                if ('steps' in info.spec && info.spec.checkSaves) {
+                    if (!before) throw Error('Missing previous stage snapshot');
+                    info.spec.checkSaves(before, after, '');
+                }
+                before = after;
+                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime }));
+            },
+        });
+        if (!result.ok || !result.receipt?.pass) throw Error('Session receipt failed at ' + stage.id);
+        session = result.session;
+        active.clear();
+        if (session) active.add(session);
+    }
+}
+
 if (import.meta.main) {
     try {
         const args = process.argv.slice(2);
         if (flagValue(args, '--script') === PLAN_ROW_SCRIPT) {
+            if (args[0] && !args[0].startsWith('--')) {
+                const stage = planStages().find(s => s.args?.[1] === flagValue(args, '--row'));
+                if (!stage) throw new Error('Unknown practice plan row');
+                const helper = flagValue(args, '--staged-helper');
+                const expected = stage.args?.[1] === 'qp-free-early' ? 'quest_arrav_staged' : stage.args?.[1] === 'heroes-quest' ? 'quest_hero_assist' : undefined;
+                if (helper && (!stage.needsAlt || helper !== expected || process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE)) {
+                    throw Error('Invalid staged practice partner');
+                }
+                const gameplay = {
+                    ...stageGameplay(!!stage.needsAlt, process.env),
+                    ...(helper ? {
+                        ARRAV_HELPER_READY: helper === 'quest_arrav_staged' ? '1' : '0',
+                        HERO_HELPER_ASSIST: helper === 'quest_hero_assist' ? '1' : '0',
+                    } : {}),
+                };
+                for (const [k, v] of Object.entries(gameplay)) {
+                    if (v === undefined) delete process.env[k];
+                    else process.env[k] = v;
+                }
+                if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
+                    process.env.SHOP_MEMORY_FILE = join(ROOT, '.practice', 'sim', 'shops', `bench-${process.pid}-${Date.now()}.json`);
+                } else process.env.SHOP_MEMORY_FILE ??= join(ROOT, '.practice', 'sim', 'shop-drained.json');
+                console.log('IRONMAN_GAMEPLAY ' + JSON.stringify(gameplay));
+                if (process.env.IRONMAN_SESSION_CHAIN === '1' && process.env.SIM_LOCKSTEP === '1') {
+                    const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
+                    const { BENCH_TICK_MS, SIM_TICK_MS, SIM_WAIT_TICK_MS } = process.env;
+                    const clocks = { BENCH_TICK_MS, SIM_TICK_MS, SIM_WAIT_TICK_MS };
+                    console.log('IRONMAN_CLOCK ' + JSON.stringify(clocks));
+                    if (Object.values(clocks).some(v => v !== String(LIVE_TICK_MS))) throw Error('Practice clock differs from live');
+                }
+            }
             Object.assign(process.env, STAGE_GUARDS);
             assertStageGuards(process.env);
             console.log('IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS));
         }
-        const res = await runStageModule({ args: process.argv.slice(2) });
+        const end = flagValue(args, '--session-end');
+        if (end) {
+            const { withPracticeGrid } = await import('../../packages/workers/src/quest/upass-grid');
+            await withPracticeGrid(args[0]!, () => practiceSession(args[0]!, flagValue(args, '--row')!, end));
+            process.exit(0);
+        }
+        const res = await runStageModule({ args });
         process.exit(res.ok ? 0 : 1);
     } catch (err) {
         console.error('[run-module] Stage failed:', err);
+        // A successful offline settlement can be the last RESULT even when the trip failed.
+        if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
+            console.error('RESULT fail ' + String(err).split(/\r?\n/, 1)[0]);
+        }
         process.exit(1);
     }
 }

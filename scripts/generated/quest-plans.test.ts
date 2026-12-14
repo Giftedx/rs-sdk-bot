@@ -141,10 +141,30 @@ describe('talk-plans.json integrity', () => {
         expect(prince['hassan 2']).toEqual(['R']);
     });
 
+    test('the manual Waydar dialogue observes the delayed transfer before a retreat or retry', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        const manual = src.slice(src.indexOf('else if (!d?.isOpen && t > 3)'), src.indexOf('const pick ='));
+        expect(manual).toContain('await q.waitUntil(() => ok() || q.dialogOpen(), planOpts.postWait)');
+        expect(manual).toContain('if (ok()) return');
+        expect(src).toMatch(/talkChoose\('waydar lumdo'.*cut2.*postWait: 10/);
+    });
+
     test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);
         expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
+    });
+
+    test('Treus reserves the door run and cannot restart at 43 HP with no food', async () => {
+        const { beyondTreusDoor, treusReserve } = await import('../../packages/workers/src/quest/treus');
+        expect(treusReserve(43, [], true).leave).toBe(true);
+        expect(treusReserve(43, [], false).leave).toBe(true);
+        const remaining = [{ id: 385, count: 3 }];
+        expect(treusReserve(45, remaining, true).leave).toBe(true);
+        expect(treusReserve(45, remaining, false).leave).toBe(false);
+        expect(treusReserve(60, [{ id: 385, count: 5 }], true).leave).toBe(false);
+        expect(beyondTreusDoor(2807, 4453)).toBe(false);
+        expect(beyondTreusDoor(2808, 4453)).toBe(true);
     });
 
     test('Haunted Mine makes room before taking the key and cutting the shard', () => {
@@ -157,6 +177,60 @@ describe('talk-plans.json integrity', () => {
     test('Chompy uses a partial bait load when the pack fills', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-chompybird.ts'), 'utf8');
         expect(src).toMatch(/while \(q.cnt\(ITEM.toad\) < 3\)[^}]*if \(q.inv\(\).length >= 28\) \{\s+if \(q.has\(ITEM.toad\)\) return;/);
+    });
+
+    test('the storeroom route accounts for the guard moving before the next landing check', async () => {
+        const { storeroomLanding } = await import('../../packages/workers/src/quest/eadgar-store');
+        const here = { x: 2853, z: 10094 };
+        const path = [10093, 10092, 10091, 10090].map(z => ({ x: here.x, z }));
+        const east = { id: 1142, x: 2850, z: 10092, dx: 1, dz: 0 };
+        expect(storeroomLanding(here, path, [])).toEqual(path[1]);
+        expect(storeroomLanding(here, path, [east])).toEqual(path[0]);
+        expect(storeroomLanding(path[0]!, path.slice(1), [{ ...east, x: 2851 }])).toEqual(path[2]);
+    });
+
+    test('Crest ignores adjacent idle spiders and attackers of other players after the single combat lock', async () => {
+        const { findAttackerNpc } = await import('../../packages/core/src/prayer-guard');
+        const npc = { name: 'Poison spider', distance: 1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const nearbyNpcs = [
+            { ...npc, index: 1, targetIndex: -1 },
+            { ...npc, index: 2, targetIndex: 32770 },
+            { ...npc, name: 'Chronozon', index: 3, targetIndex: 32769 },
+            { ...npc, distance: 4, index: 4, targetIndex: 32769 },
+        ];
+        expect(findAttackerNpc({ nearbyNpcs }, 32769, 3)?.index).toBe(4);
+        nearbyNpcs[3]!.targetIndex = -1;
+        expect(findAttackerNpc({ nearbyNpcs }, 32769, 3)).toBeNull();
+        expect(readFileSync(join(import.meta.dir, 'quest-crest.ts'), 'utf8')).toContain('findAttackerNpc(');
+    });
+
+    test('an interrupted temple repair wakes before the wall timeout without resetting a running repair', async () => {
+        const { actionInterrupted } = await import('./quest-lib');
+        const stopped = actionInterrupted(0, 2);
+        for (let tick = 1; tick < 14; tick++) expect(stopped(tick, true)).toBe(false);
+        expect(stopped(14, false)).toBe(false);
+        expect(stopped(14, false)).toBe(false);
+        expect(stopped(15, false)).toBe(true);
+    });
+
+    test('the goutweed click cannot cancel the walk from two tiles east', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-eadgar.ts'), 'utf8');
+        expect(src).toMatch(/if \(x\(\) === crateTile.x && z\(\) === crateTile.z\) \{\s*await q.opLoc\(loc\(CRATE\), 1\)/);
+        expect(src.match(/q.opLoc\(loc\(CRATE\)/g)).toHaveLength(1);
+    });
+
+    test('Vampire Slayer and the on-foot Grail route hand off on the Manor exterior, clear of the moving door', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-lib.ts'), 'utf8');
+        expect(src).toMatch(/step\('manor east door'.*\(\) => near\(3123, 3361, 0\)/);
+        for (const quest of ['vampire','grail']) {
+            expect(readFileSync(join(import.meta.dir, `quest-${quest}.ts`), 'utf8')).toContain('await q.exitManor()');
+        }
+    });
+
+    test('Shilo accepts a one-item debit with spare rope or candles in the pack', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-zombiequeen.ts'), 'utf8');
+        expect(src).toContain("for (const label of ['candle', 'rope'] as const)");
+        expect(src).toContain('() => q.cnt(id) === before - 1');
     });
 
     test('Cairn waits past the first two tiles of the four-tile forced climb', () => {

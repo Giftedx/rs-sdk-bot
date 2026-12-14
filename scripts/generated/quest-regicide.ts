@@ -19,7 +19,8 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
-import { selectQuestFood } from '../../packages/core/src/sustain';
+import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
@@ -116,10 +117,34 @@ export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 3
 // (quest_regicide.rs2:500-503).
 export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [ITEM.rabbit]: 1 };
 
+// Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
+export const QUICKLIME_RESERVE = 45 + 8 + 1;
+export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = 165) {
+    const supply = hp + totalAvailableHeal(pack, REGICIDE_FOOD, REGICIDE_RESERVED_FOOD);
+    let short = target - supply, free = 28 - pack.length - 5;
+    const requests: { id: number; amount: number }[] = [];
+    for (const id of REGICIDE_FOOD) {
+        const heal = foodTotalHeal(id);
+        if (!heal || short <= 0 || free <= 0) continue;
+        const amount = Math.min(free, bank[id] ?? 0, Math.ceil(short / heal));
+        if (amount > 0) {
+            requests.push({ id, amount });
+            free -= amount;
+            short -= amount * heal;
+        }
+    }
+    return { supply, requests };
+}
+
 // The Falador bank withdrawals. A cooked rabbit in the bank comes out even when the pack holds a raw one: the cook can
 // burn it (cooking_generic.dbrow cooking_generic_rabbit: 128-512 of 256, so half the time at Cooking 1).
 export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp, number]> {
     return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
+}
+
+// idris.rs2 releases the player and deletes both scouts together, after the last page closes.
+export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean): boolean {
+    return npcs.some(n => finalPage ? n.id === 1187 || n.id === 1188 : n.id === 1186);
 }
 
 export async function runQuestRegicide(): Promise<void> {
@@ -217,15 +242,21 @@ try {
         await q.fail(`kill ${label}`);
     };
     // A dialog page (Idris's ambush, Arianwyn) is clicked through; the walk goes on after it closes.
-    // Idris's queue needs the bot beside him (idris.rs2:37-41), so nothing is sent while he is here before his last line.
-    const idrisWait = () => !!q.npc(/^idris$/i) && !q.sawText(/north west of the forest/i);
+    const lastPage = () => q.sawText(/north west of the forest/i);
+    const idrisWait = () => ambushBusy(q.st()?.nearbyNpcs ?? [], lastPage());
     const dialogs = async () => {
         if (!q.dialogOpen() && !idrisWait()) return;
-        let shut = 0;
+        let shut = 0, escaping = false;
         for (let i = 0; i < 150 && shut < 4; i++) {
-            if (q.dialogOpen()) { shut = 0; await q.converse([], () => !q.dialogOpen(), 1); } else if (!idrisWait()) shut++;
+            if (lastPage() && idrisWait()) escaping = true;
+            if (q.dialogOpen()) { shut = 0; await q.converse([], () => !q.dialogOpen(), 1); }
+            else if (!idrisWait()) {
+                if (escaping) return;
+                shut++;
+            }
             await q.waitTicks(1);
         }
+        if (idrisWait()) await q.fail('Idris ambush did not release movement');
     };
     const goTo = async (label: string, tx: number, tz: number, running = true, tol = 0) => {
         const nearTarget = () => tol === 0 ? at(tx, tz) : Math.max(Math.abs(x() - tx), Math.abs(z() - tz)) <= tol;
@@ -584,7 +615,22 @@ try {
         const held = (...ids: number[]) => ids.some(id => q.has(id));
         if (!held(ITEM.limeDust, ITEM.mixQ, ITEM.lid, ITEM.fused)) {
             if (!q.has(ITEM.quicklime)) {
+                if (returnMeals(q.hp(), q.inv(), {}).supply < QUICKLIME_RESERVE) {
+                    await q.walk('quicklime provisions', [{ x: 2946, z: 3368, tol: 1 }]);
+                    const handle = prepHandle(q);
+                    const bank = await openBankChecked(handle, 'quicklime provisions');
+                    const { requests } = returnMeals(q.hp(), q.inv(), bank, QUICKLIME_RESERVE);
+                    await withdrawIdsChecked(handle, requests);
+                    await closeBankChecked(handle);
+                    if (returnMeals(q.hp(), q.inv(), {}).supply < QUICKLIME_RESERVE) await q.fail('quicklime short of food');
+                }
                 await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
+                // A carried meal cannot absorb the furnace hit. Confirm the heal before using the limestone.
+                for (let tries = 0; tries < 5 && q.hp() <= 45; tries++) {
+                    await q.guard('quicklime heal');
+                    if (q.hp() <= 45) await q.waitTicks(1);
+                }
+                if (q.hp() <= 45) await q.fail('quicklime heal unconfirmed');
                 await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
             }
             await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);
@@ -666,6 +712,24 @@ try {
         await drop('still junk', [ITEM.tar, ITEM.barrel, ITEM.coal]);
         q.milestone('bomb');
         await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
+        if (returnMeals(q.hp(), q.inv(), {}).supply < 165) {
+            await q.walk('return provisions', [{ x: 2655, z: 3283, tol: 1 }]);
+            // Use a meal before banking so its slot can carry another fish through the pass.
+            const meal = selectQuestFood(q.st(), { food: [...REGICIDE_FOOD], eatAt: 79, reserved: REGICIDE_RESERVED_FOOD });
+            if (meal) {
+                const before = q.hp();
+                await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
+                await q.waitUntil(() => q.hp() > before, 3);
+            }
+            const handle = prepHandle(q);
+            const bank = await openBankChecked(handle, 'return provisions');
+            const { requests } = returnMeals(q.hp(), q.inv(), bank);
+            await withdrawIdsChecked(handle, requests);
+            await closeBankChecked(handle);
+            const { supply } = returnMeals(q.hp(), q.inv(), {});
+            console.log(`REGICIDE_RETURN ${JSON.stringify({ supply, requests })}`);
+            if (supply < 165) await q.fail('return trip short of food');
+        }
     }
     if (from('up2')) {
         await pass(2);

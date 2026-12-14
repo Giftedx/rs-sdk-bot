@@ -105,6 +105,8 @@ import {
     DMG,
     KNIGHT_HP_FLOOR,
     knightEatAt,
+    knightGuardFloor,
+    knightPickSafe,
     knightFoodNeed,
     knightShopBackoff,
     knightStallDue,
@@ -701,6 +703,24 @@ test('the knight farm eats one stun above its floor, not 12 under its maximum', 
     expect(knightEatAt(99)).toBe(KNIGHT_HP_FLOOR + DMG);
     expect(knightEatAt(10)).toBe(2 * DMG);
     expect(knightEatAt(17)).toBe(2 * DMG);
+});
+
+test('stall and main picks must leave the guarded thief above flight and HP floor after the stun', () => {
+    const floor = knightGuardFloor(44);
+    expect(knightPickSafe(17, floor)).toBe(true);
+    for (const hp of [16, 14, 11, 8, 6]) expect(knightPickSafe(hp, floor)).toBe(false);
+    expect(knightPickSafe(7, undefined)).toBe(true);
+    expect(knightPickSafe(6, undefined)).toBe(false);
+});
+
+test('a guarded knight trip buys food before a failed pick can trigger flight', () => {
+    const floor = knightGuardFloor(47);
+    expect(floor).toBe(14);
+    expect(knightGuardFloor(35)).toBe(12);
+    expect(knightStallDue({ hp: 18, maxHp: 47, floor, heldHeal: 0, need: 30 })).toBe(true);
+    expect(knightStallDue({ hp: 18, maxHp: 47, floor, heldHeal: 12, need: 30 })).toBe(false);
+    expect(knightFoodNeed({ floor, hp: 18, heldHeal: 0, attempts: 20, fails: 1,
+        activeTicks: 60, remainingTicks: 10, remainingSuccesses: 1 })).toBeGreaterThan(0);
 });
 
 test('the knight farm goes to the stall only when the rest of its target needs food, and fills only that need', () => {

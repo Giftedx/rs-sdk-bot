@@ -323,7 +323,7 @@ export function startLedger(
     s: { sdk: { getState(): any; getDialog?(): any; send?: (msg: any) => unknown }; direct?: (a: any) => unknown; onTick(cb: () => void): () => void; tick(): number },
     lastAction: () => string | null = () => null,
     keep = LEDGER_KEEP,
-    opts: { script?: string | null; phase?: () => string | null; fromLogin?: boolean } = {},
+    opts: { script?: string | null; phase?: () => string | null; fromLogin?: boolean; trace?: (block: string) => void } = {},
 ) {
     const rows: TickRow[] = [], tally = new TickTally(), floor = Number.isFinite(keep) ? Math.max(1, keep) : LEDGER_KEEP;
     const scriptId = opts.script ?? null;
@@ -331,6 +331,13 @@ export function startLedger(
     let stopped = false;
     // Segment counts: `pre` is set below from the session tick at the start; `post` counts the ticks after logout().
     let pre = 0, post = 0, loggingOut = false;
+    // Stream complete blocks separately from the bounded stall window.
+    let block = '';
+    const trace = (row: TickRow, phase?: string | null) => {
+        block += JSON.stringify([row.tick, row.kind, row.at, row.why ?? row.dialogTicks ?? null,
+            loggingOut, phase ?? null, effectiveAction]) + '\n';
+        if (block.length >= 32768) { opts.trace!(block); block = ''; }
+    };
     let effectiveAction: string | null = null;
     let lastExternalAction: string | null = null;
     const noteDispatched = (action: any) => {
@@ -436,6 +443,7 @@ export function startLedger(
         const at = last.hasPlayer ? `${last.x},${last.z}` : 'undefined,undefined';
         for (let t = 1; t <= pre; t++) {
             const row: TickRow = { tick: t, kind: 'idle', at, why: 'login' };
+            if (opts.trace) trace(row);
             tally.add(row);
             rows.push(row);
         }
@@ -491,6 +499,7 @@ export function startLedger(
                 ? { why: loggingOut && !cur.fight && !cur.hurt ? 'logout' : idleWhy(cur, resolveLastAction(), fallbackPhase, explicitPhase) }
                 : kind === 'dialog' ? { dialogTicks: shownTicks } : {}),
         };
+        if (opts.trace) trace(row, explicitPhase ?? fallbackPhase);
         tally.add(row);
         rows.push(row);
         if (rows.length >= 2 * floor) rows.splice(0, rows.length - floor);
@@ -553,6 +562,7 @@ export function startLedger(
                 off();
                 if (directWrapper && sessAny.direct === directWrapper) sessAny.direct = origDirect;
                 if (sendWrapper && sdkAny.send === sendWrapper) sdkAny.send = origSend;
+                if (block) { opts.trace!(block); block = ''; }
             }
             const sum = tally.summary(Math.max(0, last.xp - xpStart), scriptId);
             return opts.fromLogin || loggingOut ? { ...sum, pre, post } : sum;

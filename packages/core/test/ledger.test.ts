@@ -1,6 +1,24 @@
 import { test, expect } from 'bun:test';
 import { classifyTick, idleByDelta, idleWhy, isStandingStillReason, ledgerScriptId, setLedgerPhase, summarize, startLedger, formatLedger, stalled, DIALOG_TICKS, type TickRow, type TickKind, type StandStillStreak } from '../src/ledger';
 
+test('a complete trace survives stall-window eviction, login, logout and repeated stop', () => {
+    let tick = 2, send = () => {}, trace = '';
+    const ledger = startLedger({
+        sdk: { getState: () => ({ player: { x: 1, z: 2 } }) },
+        onTick: cb => { send = cb; return () => {}; }, tick: () => tick,
+    }, () => null, 5, { fromLogin: true, trace: block => { trace += block; } });
+    while (tick < 1500) { tick++; send(); }
+    ledger.logout();
+    tick++; send();
+    const sum = ledger.stop();
+    ledger.stop();
+    const rows = trace.trim().split('\n').map(line => JSON.parse(line));
+    expect(rows.map(r => r[0])).toEqual(Array.from({ length: 1501 }, (_, i) => i + 1));
+    expect(rows.length).toBe(sum.ticks);
+    expect(rows[1][3]).toBe('login');
+    expect(rows.at(-1)[4]).toBe(true);
+});
+
 // The summary as it was computed over every row: the reference for the counters.
 function summarizeAllRows(rows: TickRow[], xpGain = 0) {
     const counts: Record<TickKind, number> = { xp: 0, inventory: 0, move: 0, anim: 0, dialog: 0, stun: 0, idle: 0 };

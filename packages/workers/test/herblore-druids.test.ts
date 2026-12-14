@@ -27,6 +27,7 @@ import {
     druidTripPrayerWithdraw,
     druidTripReady,
     druidSupplyOrder,
+    druidSupplyBank,
     druidDecantLoad,
     taverleySkipHerbs,
     druidDrinkPrayerDose,
@@ -39,6 +40,12 @@ import {
 } from '../src/bank-artisan/herblore-druids';
 import { waypointChain } from '../src/bank-artisan/herblore';
 import { BREW_XP_25X, PESTLE_AND_MORTAR, RECIPES, selectStrictBrewCandidate } from '../src/bank-artisan/herblore-recipes';
+
+test('a restart at Edgeville still checks for a bulk water order before going to Yanille', () => {
+    const s = { sdk: { getState: () => ({ player: { worldX: 3094, worldZ: 3489 } }) } } as Parameters<typeof druidSupplyBank>[0];
+    expect(druidSupplyBank(s, ARDY_NORTH_BANK, 643150)).toBe(EDGEVILLE_BANK);
+    expect(druidSupplyBank(s, ARDY_NORTH_BANK, 59999)).toBeUndefined();
+});
 
 test('the long druid row tops up only the missing supply and leaves empty shelves after one tick', () => {
     const stock = { 995: 10000, 227: 12, 221: 4 };

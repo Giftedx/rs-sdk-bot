@@ -53,6 +53,7 @@ import {
     pickFishSpot,
     pickShiloFishSpot,
     runShiloFlyFishing,
+    inShiloVillage,
     runStagedFishing,
     runVillageFishing,
     searchNativeCatherbyFishing,
@@ -2700,6 +2701,27 @@ test('catchSharks automatically uses delayed 3t knife reset when knife and norma
         return { s, stop: () => clearInterval(timer), tick: () => tick, rollTicks, items };
     }
 
+    for (const knife of [true, false]) {
+        const f = sharkKnifeServer(knife);
+        const st = f.s.sdk.getState()! as any;
+        st.player.worldX = 2836;
+        const visible = st.nearbyNpcs;
+        st.nearbyNpcs = [];
+        const direct = f.s.direct!.bind(f.s);
+        const walks: number[] = [];
+        f.s.direct = async a => {
+            if (a.type === 'walkTo') {
+                walks.push(a.x as number);
+                st.player.worldX = a.x;
+                st.nearbyNpcs = visible;
+            }
+            return direct(a);
+        };
+        try {
+            expect(await catchSharks(f.s, 1, () => false, 45)).toEqual({ caught: 1 });
+            expect(walks).toEqual([2848]);
+        } finally { f.stop(); }
+    }
     const withKnife = sharkKnifeServer(true);
     let knifeTicks = 0;
     try {
@@ -3511,6 +3533,13 @@ test('shiloNeededFeathers calculates remaining feather count with safety margin'
     expect(shiloNeededFeathers(998_458, 99)).toBe(0);
     expect(shiloNeededFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1250) + 10);
     expect(shiloNeededFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('Shilo bank and river anchors use local walking only within the village', () => {
+    expect(inShiloVillage(2860,2977,0)).toBe(true);
+    expect(inShiloVillage(2852,2955,0)).toBe(true);
+    expect(inShiloVillage(2860,2977,1)).toBe(false);
+    expect(inShiloVillage(2810,3086,0)).toBe(false);
 });
 
 test('runShiloFlyFishing refuses early when already at target level', async () => {

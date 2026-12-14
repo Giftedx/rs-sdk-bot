@@ -726,6 +726,10 @@ export type RangedTrainOptions = {
 /** With loot off, whether a kill's bones are picked up: fewer than `keep` picked so far and 2 pack slots stay free after. */
 export const keepBonePickup = (keep: number, picked: number, packSlots: number) => picked < keep && packSlots <= 25;
 
+// Give the final projectile time to register before leaving a live target for supplies.
+export const rangedReload = (equipped: number, pack: number, emptyTicks: number) =>
+    equipped > 0 ? 'ready' : pack > 0 ? 'equip' : emptyTicks < 4 ? 'settle' : 'restock';
+
 export function rangedTrainOptions(env: Record<string, string | undefined>, argv: string[]): RangedTrainOptions {
     const n = (v: string | undefined, d: number) => (v === undefined || v === '' ? d : Number(v));
     const o = {
@@ -1014,7 +1018,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
         }
         const i = queued.findIndex(q => same(q.to, to) && p.level === 0 && Math.max(Math.abs(p.worldX - q.from.x), Math.abs(p.worldZ - q.from.z)) <= 2);
         const ready = i < 0 ? undefined : queued.splice(i, 1)[0]!.plan.catch(() => null);
-        const fresh = () => planTripOffThread({ x: p.worldX, z: p.worldZ, level: p.level }, { ...to, level: 0 }, tripAccount());
+        const fresh = () => planTripOffThread({ x: p.worldX, z: p.worldZ, level: p.level }, { ...to, level: 0 }, tripAccount(),
+            undefined, undefined, 0, { recordTimeout: true });
         const first = ready ?? fresh();
         for (const [a, b] of next) queue(a, b);
         const plan = (await first) ?? (ready ? await fresh() : null);
@@ -1276,7 +1281,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
             try {
             while (tripKills < o.killsPerTrip && lostTargets < 5 && level() < o.target && !over() && s.tick() - start < o.cap - 500) {
                 await heal();
-                if ((kitThrown ? countPackItems(inv(), arrow.id) + countPackItems(eq(), arrow.id) : sumCounts(inv(), ARROW_IDS) + sumCounts(eq(), ARROW_IDS)) < 3) break;
+                if (held(arrow.id) + countPackItems(eq(), arrow.id) < 3) break;
                 if (held(arrow.id) > 0) await equip(arrow.id);
                 const target = selectRangedTarget(st()?.nearbyNpcs ?? [], st()?.player?.level, penBounds);
                 if (!target) {
@@ -1319,7 +1324,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 const atkRef = atkOp !== undefined ? { npcIndex: fresh.index, optionIndex: atkOp } : undefined;
                 const trainBudget = new TickInputBudget(() => s.tick());
                 lastProgress = s.tick();
-                const canReAttackTrain = () => !over() && !gone && !credited;
+                let emptySince: number | undefined;
+                const canReAttackTrain = () => !over() && !gone && !credited && countPackItems(eq(), arrow.id) > 0;
                 try {
                     while (!over() && s.tick() - start < o.cap - 500) {
                         trainSwingTracker.observe();
@@ -1385,6 +1391,19 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                                     }),
                             );
                             break;
+                        }
+                        if (current && !gone) {
+                            const equipped = countPackItems(eq(), arrow.id);
+                            emptySince = equipped ? undefined : emptySince ?? s.tick();
+                            const reload = rangedReload(equipped, held(arrow.id), s.tick() - (emptySince ?? s.tick()));
+                            if (reload === 'restock') break;
+                            if (reload === 'settle') { await waitTicks(s, 1); continue; }
+                            if (reload === 'equip') {
+                                await equip(arrow.id);
+                                if (canReAttackTrain()) await attackNpcNonBlocking(s, current, { xp, stop: over });
+                                lastAttack = s.tick();
+                                continue;
+                            }
                         }
                         if (current && !gone && s.tick() - lastProgress >= 8 && s.tick() - lastAttack >= 8 && retries < 3) {
                             retries++;

@@ -5,6 +5,14 @@ import { MINE_SOURCES } from '../../packages/core/src/gather';
 import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, tripDone, wantsMithrilAxe } from './steel-nails';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
+import { guildApproach } from './steel-nails';
+
+test('Seers to the dwarven mine splits at the guild only for eligible walkers', () => {
+    expect(guildApproach(2727,3493,0,99,0)).toEqual({x:3019,z:3341,level:0});
+    expect(guildApproach(2727,3493,0,59,0)).toBeUndefined();
+    expect(guildApproach(2727,3493,0,99,1)).toBeUndefined();
+    expect(guildApproach(2946,3368,0,99,0)).toBeUndefined();
+});
 
 test('pickInitialBank prefers nearest bank when far from Falador and Falador near Falador', () => {
     const bridge = { x: 2599, z: 3608, level: 0 };

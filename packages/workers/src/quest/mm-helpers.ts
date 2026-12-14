@@ -7,6 +7,33 @@ export interface Point2D {
     tol?: number;
 }
 
+// The west fence can leave Talk-to queued without an approach step. The south gate has a clear tile.
+export function minderRetryTile(x: number, z: number): Point2D | undefined {
+    if (x >= 2598 && x <= 2600 && z >= 3274 && z <= 3278) return { x: 2601, z: 3276, tol: 0 };
+    return undefined;
+}
+
+// An inventory click closes the Grand Tree shop and drops the rest of the
+// purchase batch. Let the tick eater resume as soon as that dialogue closes.
+export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:number;level:number} | null): boolean {
+    return shopOpen && pos?.level === 1 && pos.worldX >= 2440 && pos.worldX <= 2460 &&
+        pos.worldZ >= 3490 && pos.worldZ <= 3512;
+}
+
+// Allow fifteen meals on the first crossing and keep the optional rune money
+// out of the balance used to decide whether a return visit needs the bank.
+export const MM_MEAL_COINS = 2800;
+export function atollRestock(transformed: boolean, hp: number, maxHp: number, meals: number, coins: number, reserved: number) {
+    // The demon fight follows the zoo trip. The waiter sells the best meals first,
+    // but plan for 10 HP each and check actual healing before wearing the sigil.
+    const minimum = transformed ? Math.max(1, Math.ceil((maxHp - hp) / 10)) : 8;
+    const target = transformed ? minimum + 1 : 15;
+    return {
+        minimum, target,
+        withdraw: meals < minimum ? Math.max(0, (transformed ? 212 * (target - meals) : MM_MEAL_COINS) - (coins - reserved)) : 0,
+    };
+}
+
 // Keep 15,000 coins beyond the waiter's meals for Dragon Slayer and the intervening sweeps.
 export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;

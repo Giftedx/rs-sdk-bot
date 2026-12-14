@@ -21,6 +21,8 @@ import {
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
     createTrainingPicker,
     decideKharaziBeltStep,
+    quietBullroarerSpot,
+    legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
 } from '../../packages/workers/src/quest/legends-helpers';
 
@@ -185,8 +187,10 @@ try {
         const slot = (q.s as any).client?.selfSlot;
         return Number.isSafeInteger(slot) ? 32768 + (slot as number) : -1;
     };
-    const attackers = () => npcsOf(ANIMALS).filter(n => !ignored.has(n.index) && ((n.targetIndex === selfTarget() && n.distance <= 3) || (n.distance <= 1 && (n.targetIndex !== -1 || tick() - lastHit < 6))));
-    const ignored = new Set<number>();
+    const attackers = () => npcsOf(ANIMALS).filter(n => n.hp !== 0 && (ignoredUntil.get(n.index) ?? 0) <= tick()
+        && ((selfTarget() >= 0 && n.targetIndex === selfTarget() && n.distance <= 3) ||
+            (n.distance <= 1 && n.targetIndex === -1 && tick() - lastHit < 6)));
+    const ignoredUntil = new Map<number, number>();
     const fightOff = async (label: string) => {
         let last = -100, xp0 = q.xp('Hitpoints'), progress = tick();
         for (let j = 0; j < 200 && !open(); j++) {
@@ -194,7 +198,7 @@ try {
             const a = attackers()[0];
             if (!a && tick() - lastHit >= 6) break;
             if (q.xp('Hitpoints') !== xp0 || lastHit === tick()) { xp0 = q.xp('Hitpoints'); progress = tick(); }
-            if (a && tick() - progress >= 20) { ignored.add(a.index); console.log(`NOTE ${label}: stalemate with npc ${a.index}, ignored`); break; }
+            if (a && tick() - progress >= 20) { ignoredUntil.set(a.index, tick() + 8); break; }
             if (a && tick() - last >= 4) { last = tick(); await attack(a); }
             await q.waitTicks(1);
         }
@@ -272,17 +276,18 @@ try {
     // The swing: every oomlie bird, savage and wolf within 10 tiles rolls 1/6 to take a dislike, then 5/6 Gujuo. A swing within 8
     // ticks of a hit or an eat is "too busy". Gujuo walks up and opens the talk himself; a click during his walk sets both walking.
     let lastSwing = -100, gujuoAt = -1;
-    const gujuo = async (label: string, spot: Tile, pats: RegExp[], ok: () => boolean, ticks: number) => {
-        await walk(`${label} spot`, spot, 0);
+    const gujuo = async (label: string, pats: RegExp[], ok: () => boolean, ticks: number) => {
+        await walk(`${label} spot`, GUJUO_SPOT, 0);
         const start = async () => {
             const a = attackers()[0];
-            if (a) return attack(a);
+            if (a) return fightOff(label);
             if (tick() - lastHit < 13) return;
             const g = npcsOf([NPC.gujuo])[0];
             if (!g) gujuoAt = -1; else if (gujuoAt < 0) gujuoAt = tick();
             if (g && (g.distance <= 2 || tick() - gujuoAt >= 9)) return talkTo(g);
             if (g) return;
-            if (!q.near(spot.x, spot.z, 1) || z() > 2935) return q.s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
+            const spot = quietBullroarerSpot(npcsOf(ANIMALS));
+            if (!q.near(spot.x, spot.z, 0)) return q.s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
             if (tick() - lastSwing >= 10) { lastSwing = tick(); return held1(ITEM.bull); }
         };
         await must(label, drive(label, pats, ok, ticks, start, 3));
@@ -315,7 +320,7 @@ try {
         }
         if (PREP_ONLY) return;
         if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
-            () => z() >= 3350 && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
+            () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('gate');
         await walk('study', { x: 2725, z: 3369 }, 1);
         await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
@@ -385,7 +390,7 @@ try {
         await hack('in 2819', 2819, -1, 2936);
         await dropIds([ITEM.logs]);
         const m = mark();
-        await gujuo('gujuo rescue', { x: 2840, z: 2925 }, [/^I was hoping to attract the attention of a native\.$/, /^I want to develop friendly relations with your people\.$/,
+        await gujuo('gujuo rescue', [/^I was hoping to attract the attention of a native\.$/, /^I want to develop friendly relations with your people\.$/,
             /^Can you get your people together\?$/, /^What can we do instead then\?$/, /^How do we make the totem pole\?$/, /^I will release Ungadulu\.\.\.$/],
             () => seen(/Gujuo disappears into the Kharazi Jungle/i, m) && !open(), 600);
         q.milestone('A');
@@ -450,7 +455,7 @@ try {
         q.milestone('ungadulu');
         await leaveCave();
         let m = mark();
-        await gujuo('gujuo water', GUJUO_SPOT, [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
+        await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
         q.milestone('water asked');
         await beltNorth('out B');
         if (SOLO) {
@@ -507,7 +512,7 @@ try {
                 await walk('bless spot', GUJUO_SPOT, 1);
             }
             if (prayer() < 42) await q.fail('prayer below 42 and no potion for the blessing');
-            await gujuo('bless', GUJUO_SPOT, [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
+            await gujuo('bless', [/^Yes, I'd like (you )?to bless my gold bowl\.$/, /^Ok thanks for your help\.$/, /^Ok, thanks\.\.\. Goodbye\.$/], () => (q.has(ITEM.bowlBless) && !open()) || (prayer() < 42 && !open()), 300);
         }
         if (!q.has(ITEM.bowlBless)) await q.fail('bowl not blessed');
         q.milestone('blessed');
@@ -638,7 +643,7 @@ try {
         await shut();
         q.milestone('pool dry');
         }
-        await gujuo('gujuo recipe', GUJUO_SPOT, [/water pool has dried up/i, /Where is the source of the spring/i, /If I went, could you help me/i],
+        await gujuo('gujuo recipe', [/water pool has dried up/i, /Where is the source of the spring/i, /If I went, could you help me/i],
             () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /Where can I find Snake weed/i.test(o.text)), 400);
         await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         await q.waitTicks(1);
@@ -834,7 +839,7 @@ try {
         if (!q.canCast('magic:camelot_teleport') && z() < 2940) await beltNorth('out for guild');
         await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478, { walkTo: { x: 2728, z: 3348 } });
         await walk('guild gate', { x: 2728, z: 3348 }, 0);
-        await opUntil('guild gate', LOC.gate, 1, () => z() >= 3350 && !open(), [], 40, 6);
+        await opUntil('guild gate', LOC.gate, 1, () => legendsGateLanding(x(), z()) && !open(), [], 40, 6);
         await walk('study', { x: 2725, z: 3369 }, 1);
         await must('hand in', drive('hand in', [], () => !q.has(ITEM.gift) && !q.has(ITEM.comp) && !open(), 80, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
         q.milestone('hand in');

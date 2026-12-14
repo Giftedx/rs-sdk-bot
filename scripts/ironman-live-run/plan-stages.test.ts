@@ -291,6 +291,11 @@ describe('planner row receipts', () => {
 });
 
 describe('the row runner rules', () => {
+    test('a pack shortfall does not trigger a knight trip with sufficient observed bank coins', () => {
+        const v = parseStatusView({name:'Iron', inventory:[{id:995,count:38}], bank:[{id:995,count:22000}]}, 'Iron');
+        expect(v?.coins).toBe(22038);
+        expect(coinFarmStep(595, v)).toBeNull();
+    });
     test('the status row gives skills, complete quests and coins for its own account only', () => {
         const raw = {
             name: 'Abc', skills: [{ name: 'Thieving', xp: 5 }], quests: [{ name: 'Sheep Shearer', state: 'complete' }, { name: 'Imp Catcher', state: 'started' }],
@@ -493,7 +498,7 @@ describe('the row runner rules', () => {
         };
         expect(PLAN_ROWS['curse-kit']).toMatchObject({ fundingBank: [3185, 3436] });
         expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
-        expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: [2612, 3093] });
+        expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: 'nearest' });
         const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
@@ -513,6 +518,17 @@ describe('the row runner rules', () => {
         expect(info.spec.steps.some(s => /thieving|TARGET_COINS/.test(s.text))).toBe(false);
         expect(coinFarmStep(info.coinCost, view({ coins: 61339, skills: { Thieving: XP_99 } }))).toBeNull();
         expect(coinFarmStep(info.coinCost, view({ coins: 20000, skills: { Thieving: XP_99 } }))).toMatchObject({ short: 12000 });
+    });
+
+    test('the Nurmof order covers knight travel only on a shortfall and cannot buy a lower tier', async () => {
+        const { rowCoinFarm } = await import('./plan-row-live');
+        const quote = (coins: number) => rowCoinFarm(32000, 0, view({ coins, skills: { Thieving: XP_99 } }), 'rune-pickaxe');
+        expect(quote(10107)).toMatchObject({ short: 21953 });
+        expect(quote(32000)).toBeNull();
+        const spec = PLAN_ROWS['rune-pickaxe']!;
+        if (!('steps' in spec)) throw Error('expected purchase');
+        expect(spec.steps[0]!.text).toContain('ITEMS=^Rune.pickaxe$');
+        expect(spec.steps[0]!.text).toContain('shop-buy nurmof');
     });
 
     test('sweepQuestName and upcomingChainSweeps forward trailing sweep quests within a multi-quest row', () => {
@@ -641,6 +657,9 @@ test('the quest sweep exits the Troll Stronghold before any surface bank or wool
     const order = rows();
     const trolls = order.indexOf('qp-troll-chain');
     expect(trolls).toBeGreaterThanOrEqual(0);
+    expect(order[trolls - 1]).toBe('regicide');
+    const prep = (PLAN_ROWS.regicide as { steps: RowStep[] }).steps[0]!;
+    expect(parseStep(prep.text).env.EADGAR_GRAIN).toBe('10');
     const next = order[trolls + 1]!;
     const step = (PLAN_ROWS[next] as { steps: RowStep[] }).steps[0]!;
     expect(sweepQuestName(step.text)).toBe('vampire');

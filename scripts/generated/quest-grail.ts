@@ -21,6 +21,8 @@
 // (the napkin again from Galahad, brother_galahad.rs2:69-76); without Excalibur before the realm, from the Lady of the
 // Lake for 500 coins (lady_of_the_lake.rs2:4-35).
 import { openQuest } from './quest-lib';
+import { clientReach } from '../../packages/core/src/reach';
+import { grailBellTile } from '../../packages/workers/src/quest/helpers';
 
 const ARTHUR = { x: 2764, z: 3515 };
 const MERLIN_DOOR = { x: 2764, z: 3503 };                 // level 1, merlinworkshop 24 (maps/m43_54.jm2 1 12 47)
@@ -109,6 +111,14 @@ try {
             await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
         } else {
             // East of White Wolf Mountain (Draynor Manor / Goblin Village): hop Varrock NE spirit tree -> Khazard -> Barnaby.
+            if (q.lvl() === 2 && q.near(WHISTLE_DOOR.x, WHISTLE_DOOR.z, 5)) {
+                await q.step('leave whistle room', () => q.opLoc(q.locAt(WHISTLE_DOOR.x, WHISTLE_DOOR.z) ?? { ...WHISTLE_DOOR, id: 22 }, 1),
+                    () => (q.pos()?.worldZ ?? 0) > WHISTLE_DOOR.z, 8, 3);
+                await q.climb('spiral down', stairs(/climb-down/i, { x: 3104, z: 3362 }, 3), /climb-down/i, levelIs(1));
+                await q.dash('manor landing', 3108, 3366, 1);
+                await q.climb('manor stairs down', stairs(/climb-down/i, { x: 3108, z: 3364 }, 3), /climb-down/i, levelIs(0));
+                await q.exitManor();
+            }
             if ((q.pos()?.worldX ?? 0) >= 2900) await q.travel(`${label} varrock tree`, { x: 3179, z: 3507, tol: 4 });
             await q.travel(`${label} to barnaby`, { x: BARNABY.x, z: BARNABY.z + 1, tol: 2 });
         }
@@ -258,12 +268,21 @@ try {
         await q.walk('to bell', [{ x: BELL.x, z: BELL.z, tol: 1 }]);
         await pickUp('take bell', ITEM.bell);
         // The bell works only with a grail maiden (she wanders inside the wall) within 4 tiles (opheld1 grail_bell).
-        const maidenNear = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /grail maiden/i.test(n.name) && q.near(n.x, n.z, 3));
-        const inside = () => q.near(2761, 4692, 1);
+        const here = () => ({ x: q.pos()!.worldX, z: q.pos()!.worldZ, level: 0 });
+        const reach = clientReach((q.s as any).client, here);
+        const inside = () => q.near(2761, 4692, 0);
         for (let t = 0; t < 80 && !inside(); t++) {
             await q.guard('ring bell');
             if (q.dialogOpen()) await q.s.sdk.sendClickDialog(0);
-            else if (maidenNear() || t % 10 === 9) await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bell)!, optionIndex: 1, reason: 'SDK' });
+            else {
+                const maidens = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /grail maiden/i.test(n.name));
+                const tile = grailBellTile(here(), maidens, p => reach?.(p, { maxSteps: 8 }) ?? null);
+                if (tile && !q.near(tile.x, tile.z, 0)) {
+                    await q.s.direct({ type: 'walkTo', x: tile.x, z: tile.z, running: true, reason: 'SDK' });
+                } else if (tile || t % 10 === 9) {
+                    await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.bell)!, optionIndex: 1, reason: 'SDK' });
+                }
+            }
             await q.waitTicks(1);
         }
         if (!inside()) await q.fail(`ring bell: maidens ${(q.st()?.nearbyNpcs ?? []).filter((n: any) => /maiden/i.test(n.name)).map((n: any) => `${n.x},${n.z}`).join(' ')}`);
@@ -312,6 +331,11 @@ try {
     }
     // 9. King Arthur.
     if (FROM < 10) {
+        // The whistle lands across the sea from Camelot. A surface corridor cannot reach the mainland.
+        if (!q.canCast('magic:camelot_teleport') && q.near(CROSSING.x, CROSSING.z, 8) && q.cnt(ITEM.coins) >= 30) {
+            await q.walk('Brimhaven customs', [{ x: 2772, z: 3231, tol: 2 }]);
+            await sail('to ardougne', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok\.?$/i], { x: 2772, z: 3231 }, { x: 2683, z: 3268 });
+        }
         await teleOrTravel('camelot teleport 9', 'magic:camelot_teleport', 2757, 3478, { x: ARTHUR.x, z: ARTHUR.z, tol: 4 });
         await q.talk('arthur 2', /^king arthur$/i, [], () => questDone, ARTHUR, 40);
         await ms(9);

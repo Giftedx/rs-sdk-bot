@@ -2,12 +2,48 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gridTrials, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { gridTrials, passGrid, withPracticeGrid } from '../../packages/workers/src/quest/upass-grid';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
+import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, returnMeals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
+import { ambushBusy } from './quest-regicide';
+
+test('Idris movement stays blocked through the escape delay after closing the final page', () => {
+    expect(ambushBusy([{ id: 1186 }], false)).toBe(true);
+    expect(ambushBusy([{ id: 1187 }, { id: 1188 }], true)).toBe(true);
+    expect(ambushBusy([{ id: 1188 }], true)).toBe(true);
+    expect(ambushBusy([{ id: 1192 }], true)).toBe(false);
+});
 
 describe('Regicide cooked rabbit', () => {
+    test('a 29 HP arrival needs three salmon before the furnace and keeps the rabbit', async () => {
+        const { QUICKLIME_RESERVE } = await import('./quest-regicide');
+        expect(returnMeals(29, [{id:3228,count:1}], {329:20}, QUICKLIME_RESERVE).requests).toEqual([{id:329,amount:3}]);
+        expect(QUICKLIME_RESERVE - 8).toBeGreaterThan(45);
+    });
+
+    test('a rehearsal can replay its own crossing across a logout but never across seeds', async () => {
+        const local = (name: string) => passGrid({ name, lifecycle: { server: '127.0.0.1:43594' } });
+        await withPracticeGrid('One', async () => {
+            local('One')!.save([5,5,4]);
+            await Promise.resolve();
+            expect(local('one')!.read()).toEqual([5,5,4]);
+            expect(local('Two')).toBeUndefined();
+            withPracticeGrid('One', () => expect(local('One')!.read()).toBeNull());
+            expect(local('One')!.read()).toEqual([5,5,4]);
+        });
+        expect(local('One')).toBeUndefined();
+    });
+    test('refill uses banked fish and reserves five slots for the second pass', () => {
+        const pack = Array.from({ length: 12 }, () => ({ id: 952, count: 1 }));
+        const bank = { 329: 182, 333: 298 };
+        expect(returnMeals(25, pack, bank).requests).toEqual([{ id: 329, amount: 11 }]);
+        expect(returnMeals(99, [...pack, ...Array(8).fill({id:329, count:1})], bank).requests).toEqual([]);
+        expect(returnMeals(99, [{id:3228,count:1}], bank).supply).toBe(99);
+        const fish = Array.from({length: 4}, () => ({id:329, count:1}));
+        expect(returnMeals(54, [...pack,...fish], bank).requests).toEqual([{id:329,amount:7}]);
+        expect(returnMeals(64, [...pack,...fish.slice(1)], bank).requests).toEqual([{id:329,amount:8}]);
+    });
     const item = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
     // The rabbit cooked from a Tirannwn kill sits in a slot before the Falador sharks; hitpoints 34 of 93 at eatAt 45.
     const state = { skills: [{ name: 'Hitpoints', level: 34, baseLevel: 93 }], inventory: [item(3228, 0), item(385, 1)] };

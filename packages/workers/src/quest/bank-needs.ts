@@ -11,6 +11,7 @@ import { QUEST_RESUME } from './resume';
 import {
     ANTIPOISONS,
     BOAT_FARES,
+    jungleFare,
     buildPack,
     catalogItem,
     COINS,
@@ -190,6 +191,7 @@ export function questSweepCoins(
     }
     if (from) {
         coins += fares(from, [...priced.buys.map((b) => b.tile), need.start, ...tiles], acct);
+        coins += jungleFare(need.quest, from, need.start);
         if (need.quest === 'itgronigen' && acct && eastOfPass(from, acct)) coins += BOAT_FARES;
     }
     if (skills) coins += teleportWalkFare(need.quest, skills.magic ?? 1, owned(563));

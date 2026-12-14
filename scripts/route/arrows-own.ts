@@ -132,6 +132,12 @@ export function isSafeDraynorTree(loc: { x: number; z: number; name?: string; re
     return Math.max(Math.abs(loc.x - DRAYNOR_JAIL_GUARD.x), Math.abs(loc.z - DRAYNOR_JAIL_GUARD.z)) > DRAYNOR_JAIL_GUARD.r;
 }
 
+// The three-tick reset can interrupt an approach longer than two running steps.
+// Start a distant chop with OpLoc so the server selects a reachable side of the tree.
+export function shaftChopMode(distance: number, knifeReady: boolean) {
+    return distance <= 4 && knifeReady ? 'reset' : 'chop';
+}
+
 export async function makeArrowsOwn(
     s: Session,
     opts: { targetArrows?: number; cap?: number; stop?: () => boolean } = {},
@@ -524,17 +530,12 @@ export async function makeArrowsOwn(
                 }
                 continue;
             }
-            if (tree.distance > 4) {
-                await walkTo({ x: tree.x, z: tree.z, level: 0 }, 'tree');
-                moved = true;
-            } else if (tree.distance > 1) {
-                moved = true;
-            }
+            if (tree.distance > 1) moved = true;
             const op = tree.optionsWithIndex.find(o => /^chop down$/i.test(o.text))!.opIndex;
             const curLvl = s.sdk.getSkill('Woodcutting')?.baseLevel ?? lastLvl;
             const levelled = curLvl > lastLvl;
             lastLvl = curLvl;
-            if (hasDirectChannel(s) && hasKnifeAndLogs(inv())) {
+            if (shaftChopMode(tree.distance, hasDirectChannel(s) && hasKnifeAndLogs(inv())) === 'reset') {
                 await runWcKnifeCycle({
                     inventory: inv(),
                     tree: { x: tree.x, z: tree.z, locId: tree.id, optionIndex: op },

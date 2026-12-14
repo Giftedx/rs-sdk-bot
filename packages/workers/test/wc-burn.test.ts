@@ -6,6 +6,36 @@ import { contentRoot } from '../../knowledge/src/paths';
 import { xpForLevel } from '../../planner/src/curve';
 import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile } from '../src/gather/wc-burn';
 
+test('a fresh light preserves the previous ash window on that tile without extending it', async () => {
+    const {passAsh, recordQuestFire} = await import('../src/gather/wc-burn');
+    const lit = new Map<string, number>(), previous = new Map<string, number>();
+    const own = {x:3086,z:3237,id:592,distance:3};
+    recordQuestFire(lit, previous, '3086,3237', 10);
+    recordQuestFire(lit, previous, '3086,3237', 224);
+    expect(passAsh([own],lit,240,()=>true)).toBeUndefined();
+    expect(passAsh([own],previous,240,()=>true)).toEqual(own);
+    expect(passAsh([own],previous,240,()=>false)).toBeUndefined();
+    expect(passAsh([own],previous,310,()=>true)).toBeUndefined();
+    recordQuestFire(lit, previous, '3086,3237', 525);
+    expect(previous.size).toBe(0);
+});
+
+test('a quest ash must be nearby, from a confirmed fire, in its lifetime and permitted by the loot guard', async () => {
+    const {passAsh} = await import('../src/gather/wc-burn');
+    const lit = new Map([['3086,3237',10]]);
+    const own = {x:3086,z:3237,id:592,distance:3};
+    expect(passAsh([{...own,x:3085,distance:1},own],lit,110,()=>true)).toEqual(own);
+    expect(passAsh([own],lit,110,()=>false)).toBeUndefined();
+    expect(passAsh([own],lit,109,()=>true)).toBeUndefined();
+    expect(passAsh([own],lit,310,()=>true)).toBeUndefined();
+    expect(passAsh([{...own,distance:6}],lit,180,()=>true)).toBeUndefined();
+    lit.set('3085,3237', 20);
+    const closer = {...own,x:3085,distance:1};
+    expect(passAsh([own,closer],lit,145,()=>true)).toEqual(closer);
+    lit.delete('3085,3237');
+    expect(passAsh([own,closer],lit,146,()=>true)).toEqual(own);
+});
+
 test('burn line tiles follow each row in its direction', () => {
     const tiles = burnLineTiles([{ z: 10, sx: 5, ex: 3 }, { z: 9, sx: 3, ex: 5 }]);
     expect(tiles).toEqual([{ x: 5, z: 10 }, { x: 4, z: 10 }, { x: 3, z: 10 }, { x: 3, z: 9 }, { x: 4, z: 9 }, { x: 5, z: 9 }]);

@@ -718,7 +718,8 @@ if (import.meta.main) {
     const rawArgs = flagVal('--args') ?? '';
     const args = parseRouteArgs(rawArgs);
     const plan = args.noCache ? null : await analyzeRouteCache({ routeName, seed, args, seedGuesses: false });
-    const hydrated = plan && needsMasterHydration(plan, args)
+    const diagnostic = args.noCache && args.trace && args.hydrateRun && args.sets.includes('IRONMAN_AUDIT_SAVES=1');
+    const hydrated = diagnostic || (plan && needsMasterHydration(plan, args))
       ? downloadMasterHydrationArtifact({ route: routeName, seed, outDir, branch, runId: args.hydrateRun })
       : null;
     writeGhOutputs({ hydrate_dir: hydrated ?? '' }, emitGh);

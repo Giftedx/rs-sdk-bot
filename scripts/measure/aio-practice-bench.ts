@@ -515,7 +515,7 @@ async function main() {
                 await releaseWarm();
               }
               if (!own) {
-                const savePort = canWarm ? slotPort(slot) + 4 : undefined;
+                const savePort = canWarm || (LOCKSTEP && c.key.startsWith('extra:route:ironman-plan-stages:')) ? slotPort(slot) + 4 : undefined;
                 own = await tracker.engine(() => start(c.key, slot, c.engineEnv, savePort), () => stopStack(instanceOf(slot)));
                 if (!own) return; // the run stopped for the fleet while this engine started: the engine is ended, no account is made and no worker starts
                 if (canWarm && savePort !== undefined) warm = { engine: own, envKey, savePort };

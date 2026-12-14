@@ -112,7 +112,11 @@ export function skillTarget(a: Action, st: any): boolean {
     }
     if (a.type !== 'interactLoc') return false;
     const loc = (st?.nearbyLocs ?? []).find((l: any) => l.id === a.locId && l.x === a.x && l.z === a.z);
-    return !!loc && (loc.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex && REPEATABLE.test(op.text ?? ''));
+    // Mort'ton repair repeats through p_oploc(3). Only restore the original
+    // interaction while that exact wall level still occupies this tile.
+    const temple = loc && loc.id >= 4068 && loc.id <= 4089;
+    return !!loc && (loc.optionsWithIndex ?? []).some((op: any) => op.opIndex === a.optionIndex &&
+        (REPEATABLE.test(op.text ?? '') || (temple && /^repair$/i.test(op.text ?? ''))));
 }
 
 export function isPickpocketAction(a: Action | undefined, st: any): boolean {

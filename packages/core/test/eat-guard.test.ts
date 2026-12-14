@@ -316,6 +316,21 @@ test('a script input on an item that is not food does not turn the guard off', (
     expect(w.eaten).toBe(1);
 });
 
+test('a forced cutscene consumes no eat attempts and the first free tick dispatches the meal', async () => {
+    const { w, s, run, hit } = world({ hp: 60, inventory: [food(SHARK, 0)] });
+    w.delayed = true;
+    const sustain = startQuestSustain(s, { food: [SHARK], eatAt: 40, dropRetries: 2, inputLocked: () => w.delayed });
+    hit(25);
+    await run(21);
+    expect(w.dropped).toBe(0);
+    expect(w.eaten).toBe(0);
+    w.delayed = false;
+    await run(2);
+    expect(w.eaten).toBe(1);
+    expect(sustain.failure()).toBeNull();
+    sustain.stop();
+});
+
 test('a quest sustain holds the guard, and the guard eats again after the sustain stops', async () => {
     const { w, s, advance, run, hit } = world({ hp: 60, inventory: Array.from({ length: 10 }, (_, i) => food(SHARK, i)) });
     const guard = start(s);

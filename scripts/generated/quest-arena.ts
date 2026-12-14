@@ -23,7 +23,8 @@
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
 import { openQuest, type PlanToken } from './quest-lib';
-import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { findAttackerNpc, npcDead, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { arenaContactTick } from '../../packages/workers/src/quest/helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const SERVIL = { x: 2566, z: 3199 };
@@ -127,10 +128,14 @@ try {
     // static spawn (2608,3159 / 3162 / 3165, maps/m40_49.jm2); when one is out of its cage the cutscene sends it at the
     // player and adds another (jeremy_servil.rs2:95-111), so the target is the one attacking the player, else the
     // nearest one out ("I'm already under attack!" for 300 ticks in a test run that cast on the wrong ogre).
+    const attacker = () => {
+        const slot = (q.s as any).client?.selfSlot;
+        return findAttackerNpc(q.st() ?? {}, Number.isSafeInteger(slot) && slot >= 0 ? 32768 + slot : undefined);
+    };
     const target = (re: RegExp): any => {
-        const all: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name) && n.distance <= 20).sort((a: any, b: any) => a.distance - b.distance);
+        const all: any[] = (q.st()?.nearbyNpcs ?? []).filter((n: any) => re.test(n.name) && !npcDead(n, q.st()) && n.distance <= 20).sort((a: any, b: any) => a.distance - b.distance);
         // Any NPC already on the player first (a scorpion left out by an earlier run attacked during the ogre fight).
-        const foe = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.targetIndex >= 32768 && n.distance <= 10 && !/servil/i.test(n.name)).sort((a: any, b: any) => a.distance - b.distance)[0];
+        const foe = attacker();
         return foe ?? all.find(n => (n.tileX ?? n.x) <= 2605);
     };
     const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger = false): Promise<void> => {
@@ -139,9 +144,9 @@ try {
         // Magic XP for a cast, Attack, Strength or Defence XP for a melee hit; Hitpoints XP comes with either.
         const combatXp = (): number => q.xp('Hitpoints');
         const xp0 = combatXp();
-        let gone = 0, seen = false, firstCast = -1;
+        let gone = 0, seen = false, contact = -1, lastXp = xp0;
         let blocked = lastMsg(/already under attack/i);
-        let forced = -1, lastTarget = -1;
+        let lastTarget = -1;
         let waiting = 0;
         for (let t = 0; t < maxTicks && !done(); t++) {
             await q.guard(label);
@@ -153,13 +158,10 @@ try {
                 blocked = ua;
                 const near: any[] = (q.st()?.nearbyNpcs ?? []).filter((x: any) => x.distance <= 10);
                 console.log(`WARN under attack at ${q.T()}: ${near.map((x: any) => `${x.name}@${x.tileX ?? x.x},${x.tileZ ?? x.z} t=${x.targetIndex} c=${x.inCombat}`).join('; ')}`);
-                // The attacker is a melee NPC beside the bot that is not the last target: cast on it instead.
-                const foe = near.filter((x: any) => x.distance <= 2 && x.index !== lastTarget && !/servil|hengrad/i.test(x.name)).sort((x: any, y: any) => (re.test(y.name) ? 1 : 0) - (re.test(x.name) ? 1 : 0) || x.distance - y.distance)[0];
-                if (foe) forced = foe.index;
             }
-            const f = forced >= 0 ? (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === forced) : undefined;
-            if (forced >= 0 && !f) forced = -1;
-            const n = f ?? target(re);
+            if (lastTarget >= 0) contact = arenaContactTick(q.st()?.combatEvents ?? [], lastTarget, contact, q.T());
+            if (combatXp() > lastXp) { lastXp = combatXp(); contact = q.T(); }
+            const n = target(re);
             if (!n) {
                 // Exit immediately when the post-kill cutscene dialog opens so the caller bursts it cleanly.
                 if (seen && q.dialogOpen()) break;
@@ -180,11 +182,11 @@ try {
                 if (b) {
                     // A stray fighter can engage before the quest target. Its death does not advance the journal.
                     if (re.test(n.name)) seen = true;
-                    lastTarget = n.index; if (firstCast < 0) firstCast = q.T();
+                    lastTarget = n.index; if (contact < 0) contact = q.T();
                     if (b === 'cast') casts++; else blows++;
                 }
             }
-            if (firstCast >= 0 && q.T() - firstCast > 60 && combatXp() === xp0) await q.fail(`${label}: no blow landed`);
+            if (contact >= 0 && q.T() - contact > 60) await q.fail(`${label}: no blow landed`);
             if (lastMsg(/do not have enough/i) > runes0) await q.fail('out of runes');
             await q.waitTicks(1);
         }

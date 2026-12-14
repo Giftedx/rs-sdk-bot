@@ -107,6 +107,14 @@ export function shopItemDrainedRemainingMs(
     return Math.max(0, cooldownMs - (nowMs - drainedShopItems.get(drainedShopEntryKey(shop, itemId))!));
 }
 
+// Only the parked practice world skips wall time. Advance the shelf marks by its confirmed offline interval.
+export function advancePracticeShopWait(elapsedMs: number, now = Date.now()): void {
+    if (process.env.SIM_LOCKSTEP !== '1' || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
+    loadFromDisk(now);
+    for (const [key, marked] of drainedShopItems) drainedShopItems.set(key, marked - elapsedMs);
+    saveToDisk(now);
+}
+
 export function resetDrainedShopsForTest(): void {
     drainedShopItems.clear();
     loadedFilePath = null;
