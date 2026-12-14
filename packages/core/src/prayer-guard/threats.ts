@@ -1,4 +1,4 @@
-import { wildernessLevel } from '../danger';
+import { isThrowerTroll, wildernessLevel } from '../danger';
 import type { Action, Hunter, PrayerGuardOptions, ThreatAssessment } from './types';
 
 const PROTECT_MELEE = 14;
@@ -76,7 +76,11 @@ export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o
 function activeHunterFor(st: any, p: any, n: any, hasGreegree: boolean, wild: boolean, hunters: ReadonlyMap<number, Hunter>, protect?: PrayerGuardOptions['protect']): Hunter | null {
     if (hasGreegree && APE_ATOLL_MONKEY_NPC_IDS.has(n.id)) return null;
     const h = hunters.get(n.id);
-    if (!h || npcDead(n, st) || n.distance > Math.min(HUNT_VIEW, h.range + Math.max(1, h.wander))) return null;
+    if (!h || npcDead(n, st)) return null;
+    // A stationary thrower cannot wander past the walker's two-tile margin. Arm missiles one tile
+    // outside it, keeping the normal reach check so an immediate attacker still takes priority.
+    const lead = isThrowerTroll(n.id) ? 3 : 1;
+    if (n.distance > Math.min(HUNT_VIEW, h.range + Math.max(lead, h.wander))) return null;
     if (h.tooStrong && !wild && p.combatLevel > h.level * 2) return null;
     if (n.reachable === false && (!protect || protect(n, st) === PROTECT_MELEE)) return null;
     return h;
@@ -106,16 +110,19 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
     return best;
 }
 
-function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, minLevel: number): any | null {
+function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, attacker: any): any | null {
     if (!protect) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
     const hasGreegree = wearsMonkeyGreegree(st);
     const me = Number.isSafeInteger(self) ? 32768 + (self as number) : undefined;
-    let best: any | null = null, bestLevel = minLevel;
+    let best: any | null = null, bestLevel = hunters?.get(attacker.id)?.level ?? attacker.combatLevel ?? 0;
     for (const n of st.nearbyNpcs ?? []) {
         const h = hunters ? activeHunterFor(st, p, n, hasGreegree, wild, hunters, protect) : null;
         const attackingMe = me !== undefined && n.targetIndex === me && !npcDead(n, st) && n.reachable !== false && attackableNpc(n);
         if ((!h && !attackingMe) || protect(n, st) !== PROTECT_MELEE || meleeGap(n, st) > 2) continue;
+        // The stationary guards flank the plateau path. Mere proximity must not drop missile
+        // protection while rocks are being thrown. A guard actually attacking still competes.
+        if (!attackingMe && (n.id === 1097 || n.id === 1098) && isThrowerTroll(attacker.id)) continue;
         const level = h?.level ?? n.combatLevel ?? 0;
         if (level > bestLevel) { best = n; bestLevel = level; }
     }
@@ -152,7 +159,7 @@ export function assessThreat(st: any, p: any, self: unknown, o: Pick<PrayerGuard
     // An adjacent heavy melee hunter beats a distant ranged attacker so Monkey Guards do not hit through Protect from Missiles,
     // even when a weak spider/snake is closer in nearestHunter.
     const adjacentHeavyMelee = !rival && !!attacker && o.protect && o.protect(attacker, st) !== PROTECT_MELEE
-        ? strongestAdjacentMeleeHunter(st, p, self, o.hunters, o.protect, o.hunters?.get(attacker.id)?.level ?? attacker.combatLevel ?? 0)
+        ? strongestAdjacentMeleeHunter(st, p, self, o.hunters, o.protect, attacker)
         : null;
     const hunter = rival ? null : nearestHunter(st, p, o.hunters, o.protect);
     // A player that attacks comes first, then an NPC that attacks, then a player that can attack.

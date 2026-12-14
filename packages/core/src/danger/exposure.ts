@@ -10,6 +10,7 @@
 // (knowledge npc-hunters.ts) and the multi-combat map (content maps/multiway.csv).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isThrowerTroll } from './threat';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
 import { npcThreats } from '../../../knowledge/src/npc-threat';
@@ -530,9 +531,10 @@ export function walkVerdict(p: WalkProfile, e: WalkExposure): WalkVerdict {
 // the player has waypoints), so a hit costs Hitpoints and no ticks. The Hitpoints of each call count: a hurt account
 // dodges again. A giant spider (max hit 1) is harmless to a 10 HP account; a dark wizard (max hit 4) is not
 // (research/walking.md "Harmless live hunters").
-// A hunter on a multi-combat tile, or with no damage facts, keeps its square.
+// Keep multi-combat squares except for the throwers whose entire attack the active prayer blocks.
 let threatById: Map<number, WalkThreat> | undefined;
 export function harmlessHunter(p: WalkProfile, id: number, level: number, x: number, z: number, list: readonly WalkThreat[] = walkThreats()): boolean {
+    if (p.protectedRanged && isThrowerTroll(id)) return true;
     if (isMulti(level, x, z)) return false;
     const row = list === threats ? (threatById ??= new Map(list.map(t => [t.id, t] as const))).get(id) : list.find(t => t.id === id);
     if (!row) return false;

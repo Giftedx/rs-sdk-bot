@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { npcAttackStyles } from '../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
 import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
 
@@ -407,6 +408,36 @@ test('Prayer 40 protects from a ranged NPC and not from a melee NPC', () => {
 // 82: hunt range 2, wander 5, level 20, too-strong rule. 934: no too-strong rule.
 const hunters = new Map<number, Hunter>([[82, { range: 2, wander: 5, level: 20, tooStrong: true }], [934, { range: 5, wander: 2, level: 20, tooStrong: false }]]);
 const idle = (id: number, distance: number) => ({ ...cow(-1), id, distance, size: 1 });
+
+test('stationary throwers trigger missiles at the walker boundary but do not preempt an attacker', () => {
+    for (const id of [1101, 1130]) {
+        const { w, s, advance } = world();
+        startPrayerGuard(s, { hunters: npcHunters(), protect: protectByStyle(npcAttackStyles()) });
+        w.npcs = [idle(id, 12)];
+        advance(3);
+        expect(w.toggles).toBe(0);
+        w.npcs = [idle(id, 11)];
+        advance(3);
+        expect(w.active[PROTECT.missiles]).toBe(true);
+        w.npcs = [idle(id, 11), npc(81, 1)];
+        advance(3);
+        expect(w.active[PROTECT.melee]).toBe(true);
+    }
+});
+
+test('an idle Death Plateau guard cannot displace protection from incoming rocks', () => {
+    for (const id of [1097, 1098]) {
+        const { w, s, advance } = world();
+        startPrayerGuard(s, { hunters: npcHunters(), protect: protectByStyle(npcAttackStyles()) });
+        const thrower = npc(1105, 4);
+        w.npcs = [thrower, { ...idle(id, 1), index: 4, size: 2 }];
+        advance(3);
+        expect(w.active[PROTECT.missiles]).toBe(true);
+        w.npcs = [thrower, { ...npc(id, 1, 2), index: 4 }];
+        advance(3);
+        expect(w.active[PROTECT.melee]).toBe(true);
+    }
+});
 
 test('an NPC that attacks first turns protection on before it attacks', () => {
     const { w, s, advance } = world();

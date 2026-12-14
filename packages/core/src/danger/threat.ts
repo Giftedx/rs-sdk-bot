@@ -3,6 +3,9 @@ import type { Account } from '../world-types';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { HUNTS_ALL, accountCombatLevel, combatLevel, inWilderness, loadHunters, type Hunter } from './catalog';
 
+// Death Plateau and Trollheim throwers stand still and only use the ranged attack in death_troll_thrower.rs2.
+export const isThrowerTroll = (id: number): boolean => (id >= 1101 && id <= 1105) || (id >= 1130 && id <= 1134);
+
 export const hunts = (h: Hunter, combat: number, inWild = false) =>
     (h.tooStrong === undefined ? HUNTS_ALL.has(h.mode) : !h.tooStrong) || inWild || combat <= 2 * h.combat;
 // A hunter is a danger when it hunts the account and is strong enough to kill it: its combat level is above
