@@ -28,7 +28,7 @@ import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from 
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
-import { ROUTES, segmentKey, type Route } from './route-cases';
+import { ROUTES, routeForSessions, segmentKey, type Route } from './route-cases';
 import { buildRouteManifest, canHydrateSegment, normalizeSets, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -886,8 +886,11 @@ if (import.meta.main) {
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
   if (argv.length) throw new Error(`unknown arguments: ${argv.join(' ')}`);
-  const route = ROUTES[name];
-  if (!route) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
+  const base = ROUTES[name];
+  if (!base) throw new Error(`unknown route ${name}; routes: ${Object.keys(ROUTES).join(', ')}`);
+  const carry = sets.includes('IRONMAN_SESSION_CHAIN=1');
+  if (carry && (!trace || !noCache || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
+  const route = routeForSessions(base, carry);
   if (seeds) {
     // One child per seed; children that run at once take separate engine slots (ports and market database).
     const list = seeds.split(',').map(Number);

@@ -82,6 +82,7 @@ export interface RunStageModuleOptions {
     args: readonly string[];
     session?: Session | null;
     keepSessionOpen?: boolean;
+    beforeSettle?: (session: Session) => Promise<void>;
     onLine?: (line: string) => void;
     skipProcessHooks?: boolean;
     /** Each session the stage uses, as soon as it opens: a caller that owns the process hooks settles it on shutdown. */
@@ -434,6 +435,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         }
         const preferredSession = rowOut?.session ?? opts.session ?? mainQuest?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0] ?? null;
         const receipt = emitStageReceipt(preferredSession);
+        if (opts.beforeSettle) {
+            if (!preferredSession) throw Error('Missing session at stage receipt');
+            await opts.beforeSettle(preferredSession);
+        }
 
         if (!opts.keepSessionOpen && trackedSessions.length > 0) {
             const settledOk = await settleAll(true, `live ${scriptArg} complete`);
@@ -470,6 +475,51 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     }
 }
 
+async function practiceSession(account: string, start: string, end: string): Promise<void> {
+    const { simStatusDir } = await import('../../packages/core/src/practice-paths');
+    const port = Number(process.env.BENCH_SNAPSHOT_PORT);
+    if (process.env.SIM_LOCKSTEP !== '1' || process.env.IRONMAN_SESSION_CHAIN !== '1' || !process.env.BENCH_START_SAVE ||
+        !/^aiob[a-z0-9_]+$/.test(account) || statusFileFor(account) !== resolve(simStatusDir(), account + '.json') ||
+        !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Session rehearsal requires a local lockstep bench account');
+    const { sessionGroups } = await import('./session-plan');
+    const { planRowInfo } = await import('./plan-stages');
+    const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
+    const { installLiveStepArgvGetter } = await import('./live-runner');
+    const { installSafeProcessHooks } = await import('./session-safety');
+    const group = sessionGroups(planStages()).find(g => g[0]?.args?.[1] === start && g.at(-1)?.args?.[1] === end);
+    if (!group || group.some(s => s.needsAlt)) throw Error('Invalid session boundaries');
+    const active = new Set<Session>();
+    installLiveStepArgvGetter();
+    installSafeProcessHooks(() => [...active]);
+    const initial = readFileSync(process.env.BENCH_START_SAVE);
+    let before = initial.length ? parsePracticeSave(initial) : null;
+    let session: Session | null = null;
+    for (const stage of group) {
+        const info = planRowInfo(stage.id)!;
+        const result: RunStageModuleResult = await runStageModule({
+            args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!],
+            session, keepSessionOpen: stage !== group.at(-1),
+            skipProcessHooks: true, onSession: s => active.add(s),
+            beforeSettle: async s => {
+                const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
+                if (!response.ok) throw Error(`Missing engine snapshot at ${stage.id} (${response.status})`);
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                const after = parsePracticeSave(bytes);
+                if ('steps' in info.spec && info.spec.checkSaves) {
+                    if (!before) throw Error('Missing previous stage snapshot');
+                    info.spec.checkSaves(before, after, '');
+                }
+                before = after;
+                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime }));
+            },
+        });
+        if (!result.ok || !result.receipt?.pass) throw Error('Session receipt failed at ' + stage.id);
+        session = result.session;
+        active.clear();
+        if (session) active.add(session);
+    }
+}
+
 if (import.meta.main) {
     try {
         const args = process.argv.slice(2);
@@ -489,7 +539,12 @@ if (import.meta.main) {
             assertStageGuards(process.env);
             console.log('IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS));
         }
-        const res = await runStageModule({ args: process.argv.slice(2) });
+        const end = flagValue(args, '--session-end');
+        if (end) {
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end);
+            process.exit(0);
+        }
+        const res = await runStageModule({ args });
         process.exit(res.ok ? 0 : 1);
     } catch (err) {
         console.error('[run-module] Stage failed:', err);

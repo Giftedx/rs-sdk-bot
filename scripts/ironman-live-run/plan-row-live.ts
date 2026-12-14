@@ -1204,7 +1204,16 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 activeEnded = false;
             }
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
-            await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+            const port = Number(process.env.BENCH_SNAPSHOT_PORT);
+            if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
+                const out = await fetch(`http://127.0.0.1:${port}/offline/${wait}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+                if (!out.ok) throw Error(`Practice offline wait failed: ${out.status} ${await out.text()}`);
+                const { start, tick } = await out.json() as { start: number; tick: number };
+                if (tick - start !== wait) throw Error('Incorrect offline world tick count');
+                emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
+            } else {
+                await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+            }
             previous = result;
             result = await runOnce(text);
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);

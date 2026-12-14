@@ -6,6 +6,7 @@
 // route-cases.ts makes the route from these segments; this file imports nothing from it (package-dag.test.ts forbids
 // the cycle), so a segment here has the fields of its RouteSegment type that the route uses.
 import type { PracticeSave } from '../../packages/core/src/player-save';
+import { sessionGroups } from '../ironman-live-run/session-plan';
 import { PLAN_ROW_SCRIPT, PLAN_ROWS, assertStageGuards, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
@@ -27,7 +28,7 @@ export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; pres
 };
 
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
-export function planReceiptPassed(stdout: string, stage: string): boolean {
+export function planReceiptPassed(stdout: string, stage: string, expected?: readonly string[]): boolean {
     const profile = /^IRONMAN_STAGE_GUARDS (\{.+\})\r?$/m.exec(stdout)?.[1];
     const logouts = stdout.match(/^LOGOUT .+$/gm) ?? [];
     if (!profile || !logouts.length || logouts.some(line => !/^LOGOUT( logged-out)+$/.test(line.trim()))) return false;
@@ -37,6 +38,13 @@ export function planReceiptPassed(stdout: string, stage: string): boolean {
     if (!last) return false;
     try {
         assertStageGuards(JSON.parse(profile));
+        if (expected) {
+            if (lines.length !== expected.length) return false;
+            return lines.every((line, i) => {
+                const r = JSON.parse(line.slice('STAGE_RECEIPT '.length));
+                return r.stage === expected[i] && r.pass === true && r.evaluation?.pass === true;
+            });
+        }
         const r = JSON.parse(last) as { stage?: string; pass?: boolean; evaluation?: { pass?: boolean } };
         return r.stage === stage && r.pass === true && r.evaluation?.pass === true;
     } catch {
@@ -47,7 +55,7 @@ export function planReceiptPassed(stdout: string, stage: string): boolean {
 // Rows that train a skill to 99 run longest; the rest are quests of a few hundred to a few thousand ticks.
 const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_400_000 : 1_200_000);
 
-export function planRouteSegments(): PlanRouteSegment[] {
+export function planRouteSegments(carry = false): PlanRouteSegment[] {
     const firstGap = planGaps()[0]?.stage;
     const segments: PlanRouteSegment[] = [];
     for (const stage of planStages()) {
@@ -68,5 +76,19 @@ export function planRouteSegments(): PlanRouteSegment[] {
             ...(companions ? { companions } : {}),
         });
     }
-    return segments;
+    if (!carry) return segments;
+    const byRow = new Map(segments.map(s => [s.id, s]));
+    return sessionGroups(planStages().slice(0, segments.length)).map(group => {
+        const rows = group.map(s => byRow.get(s.args![1]!)!);
+        const first = rows[0]!;
+        if (rows.length === 1) return first;
+        const ids = group.map(s => s.id);
+        // Intermediate save checks run against the engine's /save snapshot at each receipt.
+        return {
+            id: first.id, script: first.script, args: [...first.args, '--session-end', rows.at(-1)!.id],
+            pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids),
+            goal: rows.map(r => r.goal).join(' / '),
+            timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),
+        };
+    });
 }

@@ -794,7 +794,7 @@ export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, st
     return {
         ...STAGE_GUARDS,
         ROUTE_SERVICE: env.ROUTE_SERVICE === '0' ? '0' : '1',
-        Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0',
+        Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0', SHOP: '1',
         STALL_TICKS: needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
         IRONMAN_LIVE_STAGE: '1',
     };

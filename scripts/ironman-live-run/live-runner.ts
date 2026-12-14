@@ -16,7 +16,9 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
+import { canShareLiveSession, stageUsesQuest } from './session-plan';
+export { canShareLiveSession } from './session-plan';
 import { runStageModule } from './run-module';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -38,41 +40,6 @@ const SHOP_MEMORY_PATH = join(LIVE_DIR, 'shop-drained.json');
 
 class StageFailure extends Error {
     constructor(message: string, readonly transient: boolean) { super(message); }
-}
-
-function stageUsesQuest(stage: StageDef): boolean {
-    if (stage.script !== PLAN_ROW_SCRIPT) return false;
-    const info = planRowInfo(stage.id);
-    if (!info || !('steps' in info.spec)) return false;
-    return info.spec.steps.some(s =>
-        s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
-}
-
-function stageSpawnsChild(stage: StageDef): boolean {
-    if (stage.script !== PLAN_ROW_SCRIPT) return false;
-    const info = planRowInfo(stage.id);
-    if (!info || !('steps' in info.spec)) return false;
-    return info.spec.steps.some(s => s.text.includes('scripts/route/retry-safe-stop.ts'));
-}
-
-/**
- * True when consecutive stages can safely reuse one continuous in-process session without logging out between them.
- * Quest-to-non-quest boundaries and child-spawning stages break the session so `openQuest`'s `holdSessionEater`
- * never disables `eatGuard` and subprocess steps never collide with an open parent login.
- */
-export function canShareLiveSession(
-    prevStage: StageDef,
-    nextStage: StageDef,
-    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
-): boolean {
-    if (!opts.releaseMatches || opts.nextHasGap || opts.nextHasStopFile) return false;
-    if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
-    if (prevStage.script !== PLAN_ROW_SCRIPT || nextStage.script !== PLAN_ROW_SCRIPT) return false;
-    if (prevStage.needsAlt || nextStage.needsAlt) return false;
-    if (stageSpawnsChild(nextStage)) return false;
-    if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
-    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage)) return false;
-    return true;
 }
 
 export function liveStageEnv(
