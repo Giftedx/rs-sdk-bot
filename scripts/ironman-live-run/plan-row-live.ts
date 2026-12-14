@@ -19,7 +19,7 @@ import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
     RELOG_LOGOUT, RELOG_REOPEN, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
-    setRelogHook, settle, type OpenBotOptions,
+    BORROWED_FROM, borrowedFrom, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
 import { hostedOpenOptions } from '../../packages/core/src/host';
@@ -547,6 +547,8 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
     const logoutId = () => opts.logoutComponentId ?? getLogoutComponentId();
 
     localOverrides.set('ended', borrowedEnded);
+    localOverrides.set(BORROWED_FROM, real);
+    localOverrides.set('lifecycle', undefined);
     // The borrower cannot log the real session out (its logout click is deferred above), so it cannot relog
     // (packages/core/src/bot/relog.ts) unless the lender sets both relog hooks on this proxy (run below does).
     localOverrides.set(RELOG_REOPEN, undefined);
@@ -969,7 +971,20 @@ export async function runStepInProcess(opts: {
             inst.execution.stop(new Error(`worker finished: ${detail}`));
             const final = await inst.execution.cleanup(async () => {
                 await Promise.allSettled(pending);
-                return settle([...new Set([...sessions, ...inst.sessions])], ok && !pending.length, detail, { log: l => inst.log(l) });
+                const targets = settleTargets([...sessions, ...inst.sessions]);
+                const log = (line: string) => inst.log(line);
+                // A stop from the physical session owns its escape and confirmed logout.
+                // A worker ending its borrowed step only hands the connection back.
+                if (!ok && inst.sessions.some(s => {
+                    const owner = borrowedFrom(s);
+                    return owner && targets.includes(owner);
+                })) {
+                    const { safeSettleSessions } = await import('./session-safety');
+                    return safeSettleSessions(targets, false, detail, {
+                        settleFn: (active, success, result, opts) => settle(active, success, result, { ...opts, log }),
+                    });
+                }
+                return settle(targets, ok && !pending.length, detail, { log });
             }).catch(e => { inst.log(`WARN settle failed: ${fmtStep([e])}`); return false; });
             resolveDone(final ? 0 : 1);
             return never;

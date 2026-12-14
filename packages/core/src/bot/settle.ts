@@ -18,7 +18,7 @@ import {
 } from './monitors';
 import type { FinishDetail, SettlementOptions } from './rules';
 import { currentHostedScope } from './host-scope';
-import { settleTargets } from './relog';
+import { borrowedFrom, settleTargets } from './relog';
 
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
 const RECORD_FLUSH_MS = 3000;
@@ -121,7 +121,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             const e = randomEvents.get(s); if (e) { e.stop(); log(`EVENTS ${JSON.stringify(e.counts())} bot=${s.name}`); }
         }
         const leaveCombatIfNeeded = async (s: Session, phase: 'initial' | 'retry'): Promise<void> => {
-            if (opts.logout || !isSessionInCombat(s)) return;
+            if (opts.logout || borrowedFrom(s) || !isSessionInCombat(s)) return;
             if (await isSessionEnded(s)) return;
             if (typeof s.onTick !== 'function' || typeof s.direct !== 'function') return;
             try {
@@ -146,7 +146,9 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
             }
             return out;
         }));
-        log(`LOGOUT ${outs.join(' ')}`);
+        const realOuts = outs.filter((_, i) => !borrowedFrom(sessions[i]!));
+        if (realOuts.length) log(`LOGOUT ${realOuts.join(' ')}`);
+        if (realOuts.length !== outs.length) log(`SESSION_HANDOFF deferred=${outs.length - realOuts.length}`);
         for (const s of sessions) { const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`); }
         // A session the server did not end keeps adding scored playtime until its 500-tick timeout, so it fails the run.
         if (outs.some(o => o !== 'logged-out')) { log(`WARN logout did not complete: ${outs.join(' ')}`); ok = false; }

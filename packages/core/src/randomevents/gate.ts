@@ -139,6 +139,9 @@ export function createActionGate(opts: GateOptions): ActionGate {
     // Passes the gate during exclusive work: the work's own actions, and the eat, drink and prayer inputs.
     const passes = (a: any): boolean => {
         if (trusted.getStore()) return true;
+        // Flee owns the route. Queuing a protection toggle until the walk ends
+        // leaves the player uncovered and can replay a stale toggle after a repair.
+        if (a?.type === 'togglePrayer' && activeName() === 'flee') return true;
         if (!exclusiveDepth || !a) return false;
         if (a.type === 'togglePrayer') return true;
         if (a.type !== 'useInventoryItem') return false;

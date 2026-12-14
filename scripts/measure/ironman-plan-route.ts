@@ -6,7 +6,7 @@
 // route-cases.ts makes the route from these segments; this file imports nothing from it (package-dag.test.ts forbids
 // the cycle), so a segment here has the fields of its RouteSegment type that the route uses.
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { PLAN_ROW_SCRIPT, PLAN_ROWS, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
+import { PLAN_ROW_SCRIPT, PLAN_ROWS, assertStageGuards, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
     id: string;
@@ -28,10 +28,15 @@ export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; pres
 
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
 export function planReceiptPassed(stdout: string, stage: string): boolean {
+    const profile = /^IRONMAN_STAGE_GUARDS (\{.+\})\r?$/m.exec(stdout)?.[1];
+    const logouts = stdout.match(/^LOGOUT .+$/gm) ?? [];
+    if (!profile || !logouts.length || logouts.some(line => !/^LOGOUT( logged-out)+$/.test(line.trim()))) return false;
+    if (/^(?:HP_FLOOR (?:escape|dead|stop) |WARN logout did not complete|EVENT flee_guard flee )/m.test(stdout)) return false;
     const lines = stdout.match(/^STAGE_RECEIPT (\{.+\})\r?$/gm) ?? [];
     const last = lines.at(-1)?.slice('STAGE_RECEIPT '.length);
     if (!last) return false;
     try {
+        assertStageGuards(JSON.parse(profile));
         const r = JSON.parse(last) as { stage?: string; pass?: boolean; evaluation?: { pass?: boolean } };
         return r.stage === stage && r.pass === true && r.evaluation?.pass === true;
     } catch {

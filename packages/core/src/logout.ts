@@ -5,6 +5,12 @@ import { join, resolve } from 'node:path';
 // tick gets at least one click.
 export const LOGOUT_RETRY_MS = 300;
 
+// logout.rs2 combat_preventlogout blocks the 16 ticks after a hit, even with protection.
+export const LOGOUT_QUIET_TICKS = 17;
+export function logoutQuiet(now: number, lastHit: number, inCombat: boolean) {
+    return !inCombat && now - lastHit >= LOGOUT_QUIET_TICKS;
+}
+
 // A closed socket does not log an account out: the engine keeps the player in the world until
 // TIMEOUT_NO_CONNECTION (500 ticks, ~200 s at the 400 ms live tick), and playtime keeps counting every tick it is in the
 // world. A specialist must press the logout button, which runs [if_button,logout:try_logout] -> p_logout

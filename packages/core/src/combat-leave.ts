@@ -8,9 +8,8 @@ import { defaultEatAt, holdSessionEater, questFoodDefinitions, selectQuestFood, 
 import { waitTicks, waitUntil, type TickSource } from './ticks';
 import { sessionWalker, walkPath } from './walk';
 
-// logout.rs2:27 combat_preventlogout: each hit on the player (auto_retaliate.rs2:2) blocks logout for 16 ticks.
-export const LOGOUT_QUIET_TICKS = 17;
-export function logoutQuiet(now: number, lastHit: number, inCombat: boolean) { return !inCombat && now - lastHit >= LOGOUT_QUIET_TICKS; }
+import { LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
+export { LOGOUT_QUIET_TICKS, logoutQuiet };
 
 // Before logout: the retreat walk ends the player's own attack, then the wait runs until no hit lands for the
 // logout window. `between` runs before each tick of the wait (scripts/magic-order.ts eats there). The result is
