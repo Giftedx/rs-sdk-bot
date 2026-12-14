@@ -18,7 +18,8 @@
 // player in Khazard armour through (quest_arena.rs2:33-52).
 // ARENA_FROM=<stage> starts later (debug presets with varp 17 set). On a started journal the quest sweep reads the
 // stage from the journal (packages/workers/src/quest/resume.ts arenaJournalStage, arenaFrom) and the script starts at
-// it from the start tile beside Lady Servil: 1-5, or 12 for 12-13. A resumed account without the Khazard armour
+// it from the start tile beside Lady Servil: 1-5, or 12 for 12-13. The stage 6 handoff starts on the arena floor
+// under melee protection with the disguise and cell keys. A resumed account without the Khazard armour
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
 import { openQuest, type PlanToken } from './quest-lib';
@@ -43,6 +44,7 @@ const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-arena';
 const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 2500, eatAt: 6, food: [ITEM.food], burst: opts.burst ?? true });
 let offDone: (() => void) | undefined;
+let cover: { release(): void } | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
@@ -53,7 +55,12 @@ try {
     const points = (): number => prayers()?.prayerPoints ?? 0;
     let potions = 0, casts = 0, blows = 0;
     const setPfm = async (on: boolean): Promise<void> => {
-        if (q.prayerGuardOn()) return;
+        if (q.prayerGuardOn()) {
+            if (on && points() > 0 && (q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= 43) {
+                cover ??= q.protectPrayer(PFM);
+            }
+            return;
+        }
         if (on && points() <= 0) await keepPrayer();
         if (pfmOn() === on || (on && points() <= 0)) return;
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
@@ -161,7 +168,9 @@ try {
             if (!q.dialogOpen()) {
                 const b = await q.fireBlow(n);
                 if (b) {
-                    seen = true; lastTarget = n.index; if (firstCast < 0) firstCast = q.T();
+                    // A stray fighter can engage before the quest target. Its death does not advance the journal.
+                    if (re.test(n.name)) seen = true;
+                    lastTarget = n.index; if (firstCast < 0) firstCast = q.T();
                     if (b === 'cast') casts++; else blows++;
                 }
             }
@@ -247,8 +256,10 @@ try {
         // cell gate is securely locked", hosted bench extra:sweep-arena-resume-s3, 3 of 3 seeds).
         await q.openDoor('door 2616,3147', 2616, 3147);
         await q.dash('to corridor', 2617, 3151, 0, 30);
+        await setPfm(true);
         await q.dash('to cell', CELL.x, CELL.z, 0, 30);
         await setPfm(true);
+        if (cover && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before arena entry');
         await q.step('keys on cell', () => q.useOnLoc(ITEM.keys, CELL), () => inArena() || q.dialogOpen() || q.sawText(/i have the keys/i), 15, 4);
         if (!inArena()) {
             await q.waitUntil(() => q.dialogOpen() || inArena(), 10);
@@ -262,9 +273,13 @@ try {
     const inCells = (): boolean => { const p = q.pos(); return !!p && p.worldZ <= 3146 && p.worldX >= 2586 && p.worldX <= 2604; };
     if (FROM < 9) {
         await setPfm(true);
+        if (FROM === 6 && inArena() && !target(/^khazard ogre$/i) && !q.dialogOpen()) {
+            const jeremy = q.npc(/^jeremy servil$/i);
+            if (jeremy) await q.talkTo(jeremy);
+        }
         await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard ogre$/i), 15);
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 15, true, ['R']);
-        await fight('ogre', /^khazard ogre$/i, () => inCells());
+        await fight('ogre', /^khazard ogre$/i, () => inCells(), 600, FROM === 6);
         q.milestone(8);
         await q.waitUntil(() => q.dialogOpen() || inCells(), 15);
         if (!inCells()) await q.converse([], () => inCells() || !q.dialogOpen(), 60, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R', 'R', 'R'] : undefined);
@@ -346,7 +361,7 @@ try {
     return { ok: questDone, detail };
 
 } catch (e) { if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
-finally { offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
+finally { cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
 }
 
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runQuestArena();

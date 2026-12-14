@@ -2,11 +2,24 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
+import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
 import { arenaFrom, arenaJournalStage, ballJournalStage, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
+
+test('the arena floor handoff requires the ogre journal, protection budget and entry kit', () => {
+    const at = { worldX: 2598, worldZ: 3160, level: 0 };
+    const kit = [74, 75, 76].map(id => ({ id }));
+    expect(canResumeArenaOgre(6, arenaFloor(at), kit, true)).toBe(true);
+    for (const stage of [5, 8, 9, 10, 11, 12]) expect(canResumeArenaOgre(stage, true, kit, true)).toBe(false);
+    for (const p of [null, { ...at, level: 1 }, { ...at, worldX: 2617 }, { ...at, worldZ: 3142 }]) {
+        expect(canResumeArenaOgre(6, arenaFloor(p), kit, true)).toBe(false);
+    }
+    expect(canResumeArenaOgre(6, true, kit, false)).toBe(false);
+    for (const item of kit) expect(canResumeArenaOgre(6, true, kit.filter(i => i !== item), true)).toBe(false);
+});
 
 test('Waterfall resumes at the player after reading the book and rejects later struck journal lines', () => {
     const r = QUEST_RESUME.waterfall!;
