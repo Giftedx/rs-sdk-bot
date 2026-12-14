@@ -6,6 +6,13 @@
 // stage before complete.
 import type {QuestFlag} from '../packages/core/src/quest-status';
 
+// Shortest turns from AAAA to KURT, followed by Enter. Each IfButton consumes one
+// of the engine's five USER_EVENT slots per tick. Allow one tick for a partial first batch.
+export const TOTEM_BUTTONS: readonly number[] = [
+    ...Array(10).fill(48), ...Array(6).fill(49), ...Array(9).fill(51), ...Array(7).fill(53), 57,
+];
+export const TOTEM_REPLY_TICKS = Math.ceil(TOTEM_BUTTONS.length / 5) + 1;
+
 export const TOTEM_FARE=30;
 export const CUSTOMS_OFFICER_ARDOUGNE='npc:customs_officer:ardougne@2772,3225';
 export const BARNABY_BRIMHAVEN='npc:captain_barnaby:brimhaven@2679,3275';

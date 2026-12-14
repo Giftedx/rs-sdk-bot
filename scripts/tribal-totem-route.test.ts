@@ -1,5 +1,17 @@
 import {test,expect} from 'bun:test';
-import {totemStartsAtKangai,totemTravel,onKaramja,TOTEM_FARE,surplusForSlots,TOTEM_PACK_SLOTS} from './tribal-totem-route';
+import {TOTEM_BUTTONS,TOTEM_REPLY_TICKS,totemStartsAtKangai,totemTravel,onKaramja,TOTEM_FARE,surplusForSlots,TOTEM_PACK_SLOTS} from './tribal-totem-route';
+
+test('Tribal Totem submits the shortest KURT sequence once and covers the server queue', () => {
+    const dials = [0, 0, 0, 0];
+    for (const button of TOTEM_BUTTONS.slice(0, -1)) {
+        const dial = Math.floor((button - 47) / 2);
+        dials[dial] = (dials[dial]! + (button % 2 ? 25 : 1)) % 26;
+    }
+    expect(dials).toEqual([10, 20, 17, 19]);
+    expect(TOTEM_BUTTONS.at(-1)).toBe(57);
+    expect(TOTEM_BUTTONS.length).toBe(1 + dials.reduce((n, x) => n + Math.min(x, 26 - x), 0));
+    expect(TOTEM_REPLY_TICKS).toBe(Math.ceil((4 + TOTEM_BUTTONS.length) / 5));
+});
 
 test('Kangai Mau is skipped once the quest is started; an unread journal still tries him',()=>{
     expect(totemStartsAtKangai('not started')).toBe(true);
