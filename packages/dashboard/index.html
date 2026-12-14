@@ -649,7 +649,7 @@ else{
   }
   function openStream(){
     if(source||native&&document.hidden)return;
-    const es=source=new EventSource(native?'/events?delta=1':'/events');
+    const es=source=new EventSource(native?'/events?delta=2':'/events');
     es.onstate=receive;
     es.onmessage=e=>{
       if(es!==source)return;
@@ -661,6 +661,11 @@ else{
           if(!base){closeStream();openStream();return;}
           base={...base,...j.patch};
           for(const key of j.remove)delete base[key];
+          if(j.rows){
+            base.bots=base.bots.slice();
+            for(const [index,row] of j.rows)base.bots[index]=row;
+          }
+          if(j.ages)base.vault={...base.vault,holders:base.vault.holders.map((holder,i)=>({...holder,age:j.ages[i]}))};
         }else base=j;
         j={...base};
         if(version&&j.pageVersion!==version){location.reload();return;}
