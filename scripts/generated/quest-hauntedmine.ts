@@ -15,7 +15,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { beyondTreusDoor, MINE_FOOD, treusReserve } from '../../packages/workers/src/quest/treus';
+import { beyondTreusDoor, MINE_FOOD, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -328,7 +328,8 @@ try {
     // z 4462 track ends there and a crane hits on (the old deaths, and 1 death in this script's first full proof).
     const ne = (px: number, pz: number) => px >= 2790 && pz >= 4458 && pz <= 4463;
     const via = async (pts: Array<[number, number]>) => {
-        for (const [wx, wz] of pts) {
+        for (const [wx, wz] of treusWaypoints(x(), z(), pts)) {
+            if (q.near(wx, wz, 0)) continue;
             await q.s.direct({ type: 'walkTo', x: wx, z: wz, running: true, reason: 'SDK' });
             await q.waitUntil(() => q.near(wx, wz, 0), 7);
         }

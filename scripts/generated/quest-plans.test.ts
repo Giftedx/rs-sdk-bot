@@ -155,6 +155,16 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
     });
 
+    test('Treus resumes from the last exact waypoint without cutting the required cart crossing', async () => {
+        const { treusWaypoints } = await import('../../packages/workers/src/quest/treus');
+        const path: Array<[number, number]> = [[2794, 4457], [2794, 4455], [2791, 4455], [2785, 4453],
+            [2790, 4454], [2791, 4455], [2794, 4455], [2794, 4457], [2796, 4457]];
+        expect(treusWaypoints(2794, 4457, path)).toEqual([[2796, 4457]]);
+        expect(treusWaypoints(2794, 4455, path)).toEqual([[2794, 4457], [2796, 4457]]);
+        expect(treusWaypoints(2796, 4457, path)).toEqual([]);
+        expect(treusWaypoints(2795, 4457, path)).toEqual(path);
+    });
+
     test('Treus reserves the door run and cannot restart at 43 HP with no food', async () => {
         const { beyondTreusDoor, treusReserve } = await import('../../packages/workers/src/quest/treus');
         expect(treusReserve(43, [], true).leave).toBe(true);
