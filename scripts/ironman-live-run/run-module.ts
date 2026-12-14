@@ -9,7 +9,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
-import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, assertStageGuards } from './plan-stages';
+import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
 
@@ -474,6 +474,17 @@ if (import.meta.main) {
     try {
         const args = process.argv.slice(2);
         if (flagValue(args, '--script') === PLAN_ROW_SCRIPT) {
+            if (args[0] && !args[0].startsWith('--')) {
+                const stage = planStages().find(s => s.args?.[1] === flagValue(args, '--row'));
+                if (!stage) throw new Error('Unknown practice plan row');
+                const gameplay = stageGameplay(!!stage.needsAlt, process.env);
+                for (const [k, v] of Object.entries(gameplay)) {
+                    if (v === undefined) delete process.env[k];
+                    else process.env[k] = v;
+                }
+                process.env.SHOP_MEMORY_FILE ??= join(ROOT, '.practice', 'sim', 'shop-drained.json');
+                console.log('IRONMAN_GAMEPLAY ' + JSON.stringify(gameplay));
+            }
             Object.assign(process.env, STAGE_GUARDS);
             assertStageGuards(process.env);
             console.log('IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS));

@@ -16,7 +16,7 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, STAGE_GUARDS, assertStageGuards, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -86,13 +86,8 @@ export function liveStageEnv(
         DEMO_OK: '1',
         FLEET_SIDE: 'local',
         WORKER_RELEASE: release,
-        ROUTE_SERVICE: baseEnv.ROUTE_SERVICE === '0' ? '0' : '1',
-        Q_BURST: '1',
-        ...STAGE_GUARDS,
-        LOOT_WATCH: '0',
+        ...stageGameplay(!!stage.needsAlt, baseEnv),
         FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : STAGE_GUARDS.FLEE_GUARD,
-        VALUE_GUARD: '0',
-        STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,
         ...stage.extraEnv,

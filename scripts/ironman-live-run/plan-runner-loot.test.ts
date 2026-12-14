@@ -22,7 +22,7 @@ import {
     settleForOfflineWait,
     statusFileFor,
 } from './plan-row-live';
-import { planRowInfo, planStageForRow, planStages } from './plan-stages';
+import { planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
 import { safeSettleSessions, type RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -765,6 +765,15 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(rHigh12.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
         expect(shouldAbortForAnomalies(rHigh12, 1)).toBe(false);
         expect(shouldAbortForAnomalies(rHigh12, 2)).toBe(true);
+    });
+
+    test('each practice stage uses the same gameplay profile as the live runner', () => {
+        for (const stage of planStages()) {
+            const practice = stageGameplay(!!stage.needsAlt, { RANDOM_EVENTS: '0', FLEE_GUARD: '0' });
+            expect(liveStageEnv(stage, {}, 'test')).toMatchObject(practice);
+            expect(practice.IRONMAN_LIVE_STAGE).toBe('1');
+            expect(practice.STALL_TICKS).toBe(stage.needsAlt ? undefined : '1200');
+        }
     });
 
     test('liveStageEnv defaults FLEE_GUARD=1 unless explicitly 0 and leaves STALL_TICKS unset on needsAlt stages', () => {

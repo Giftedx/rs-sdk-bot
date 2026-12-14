@@ -789,6 +789,16 @@ export function assertStageGuards(env: Readonly<Record<string, string | undefine
         if (env[key] !== expected) throw Error(`Ironman stage requires ${key}=${expected} before login`);
     }
 }
+
+export function stageGameplay(needsAlt: boolean, env: Readonly<Record<string, string | undefined>>) {
+    return {
+        ...STAGE_GUARDS,
+        ROUTE_SERVICE: env.ROUTE_SERVICE === '0' ? '0' : '1',
+        Q_BURST: '1', LOOT_WATCH: '0', VALUE_GUARD: '0',
+        STALL_TICKS: needsAlt ? undefined : (env.STALL_TICKS ?? '1200'),
+        IRONMAN_LIVE_STAGE: '1',
+    };
+}
 export const stageIdFor = (index: number, row: string) => `plan-${String(index).padStart(2, '0')}-${row}`;
 
 export interface PlanRowInfo {
