@@ -1141,6 +1141,11 @@ export async function withOfflineTrip(
         preparations++;
         const status = await trip.prepare();
         emit(`PLAN_ROW_OFFLINE_TRIP ${JSON.stringify({ key: trip.key, status, xp })}`);
+        if (trip.gatherAlternatives && (status === 'no_route' || status === 'budget')) {
+            // Give the resumed gather one ordinary search with another source first.
+            prepared = { ...trip, preferOtherSource: true, take: undefined };
+            continue;
+        }
         if (status !== 'ok') return result;
         prepared = trip;
     }

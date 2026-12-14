@@ -4,6 +4,86 @@ import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
+import { gatherItems } from '../../packages/core/src/gather';
+
+test('seaweed timeout returns the first request for offline planning and resumes once', async () => {
+    const trips: number[][] = [];
+    const events: string[] = [];
+    const inv: { id: number; count: number }[] = [];
+    const p = { worldX: 2590, worldZ: 3088, level: 0 };
+    const s = { sdk: { getState: () => ({player: p, inventory: inv, groundItems: []}) }, tick: () => 1 };
+    const outcome = await withOfflineTrip(async () => {
+        const scope = coldTripScope.getStore()!;
+        const why = await gatherItems(s as any, {} as any, [{ id: 401, how: 'spawn', count: 1 }], async to => {
+            trips.push([to.x,to.z]);
+            const key = [p.worldX,p.worldZ,0,to.x,to.z,0].join(',');
+            if (scope.prepared?.key === key) {
+                inv.push({id:401,count:1});
+                return {ok:true};
+            }
+            scope.trip = { key, prepare: async () => { events.push('prepare'); return 'ok'; } };
+            return { ok:false, reason:'timeout', detail:'route-service timeout (2000 ms)' };
+        }, { offlineTravel:true, destination:{x:2755,z:3071,level:0} });
+        return why ? 'RESULT fail '+why : 'RESULT ok';
+    }, async () => { events.push('logout'); return true; }, () => {});
+    expect(outcome).toBe('RESULT ok');
+    expect(events).toEqual(['logout','prepare']);
+    expect(trips.length).toBe(2);
+    expect(trips[1]).toEqual(trips[0]);
+});
+
+test('seaweed keeps alternate sources after an offline route miss, but a service outage stays offline', async () => {
+    for (const status of ['no_route', 'budget', 'timeout', 'unavailable'] as const) {
+        const player = { worldX: 3012, worldZ: 3260, level: 0 };
+        const inventory: { id: number; count: number }[] = [];
+        const s = { sdk: { getState: () => ({ player, inventory, groundItems: [] }) }, tick: () => 1 };
+        const keys: string[] = [];
+        let logouts = 0;
+        const result = await withOfflineTrip(async () => {
+            const why = await gatherItems(s as any, {} as any, [{ id: 401, how: 'spawn', count: 1 }], async to => {
+                const key = [3012, 3260, 0, to.x, to.z, to.level].join(',');
+                keys.push(key);
+                if (key !== keys[0]) {
+                    inventory.push({ id: 401, count: 1 });
+                    return { ok: true };
+                }
+                coldTripScope.getStore()!.trip = { key, prepare: async () => status };
+                return { ok: false, reason: 'timeout', detail: 'route-service timeout (2000 ms)' };
+            }, { offlineTravel: true, destination: { x: 2782, z: 3086, level: 0 } });
+            return why ? 'RESULT fail quest-sweep tbwt ' + why : 'RESULT ok';
+        }, async () => { logouts++; return true; }, () => {});
+        expect(logouts).toBe(1);
+        const fallback = status === 'no_route' || status === 'budget';
+        expect(keys.length).toBe(fallback ? 2 : 1);
+        expect(result.startsWith('RESULT ok')).toBe(fallback);
+        if (fallback) expect(keys[1]).not.toBe(keys[0]);
+    }
+});
+
+test('a stale, unsafe, unrelated or already-prepared trip cannot cut off gather alternatives', async () => {
+    for (const mode of ['stale','unsafe','moved','unrelated','prepared','no route','outside','disabled']) {
+        let count = 0;
+        const player = { worldX: 2590, worldZ: 3088, level: 0 };
+        const inv: {id:number;count:number}[] = [];
+        const s = { sdk: { getState: () => ({ player, inventory: inv, groundItems: [] }) }, tick: () => 1 };
+        const first = { key:'2590,3088,0,2755,3071,0', prepare: async () => 'ok' as const };
+        const task = () => gatherItems(s as any, {} as any, [{ id:401, how:'spawn', count:1 }], async to => {
+            if (++count === 2) { inv.push({id:401,count:1}); return {ok:true}; }
+            const scope = coldTripScope.getStore();
+            if (scope && mode !== 'stale') scope.trip = {
+                ...first, key: mode === 'unrelated' ? 'other' : [2590,3088,0,to.x,to.z,to.level].join(','),
+            };
+            if (mode === 'moved') player.worldX++;
+            return mode === 'no route' ? {ok:false,reason:'precondition',detail:'no route to destination'}
+                : {ok:false,reason:'timeout',detail:'route-service timeout (2000 ms)'};
+        }, { offlineTravel:mode !== 'disabled', destination:{x:2755,z:3071,level:0} });
+        const result = mode === 'outside' ? await task() : await coldTripScope.run({
+            trip:mode==='stale'?first:undefined, unsafe:mode==='unsafe', prepared:mode==='prepared'?first:undefined,
+        },task);
+        expect(result).toBeNull();
+        expect(count).toBe(2);
+    }
+});
 
 test('a partner row can contain solo travel after Arrav and before Heroes without replaying the handoff', async () => {
     for (const [text, partner] of [

@@ -1809,9 +1809,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             let lateBuys = buyOrder.late;
             if (gather.gathers.length) {
-                const gatherOpts = { destination: prepEnd, offlineRespawn: process.env.IRONMAN_LIVE_STAGE === '1' };
+                const iron = process.env.IRONMAN_LIVE_STAGE === '1';
+                const gatherOpts = { destination: prepEnd, offlineRespawn: iron, offlineTravel: iron };
                 let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
-                if (why && parseWaitOffline(why)) return fail(why);
+                if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
