@@ -31,11 +31,13 @@ export function stageUsesQuest(stage: StageDef): boolean {
         s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
 }
 
+export const stepSpawnsChild = (text: string) => text.trimStart().split(/\s+/, 1)[0] === 'scripts/route/retry-safe-stop.ts';
+
 function stageSpawnsChild(stage: StageDef): boolean {
     if (stage.script !== PLAN_ROW_SCRIPT) return false;
     const info = planRowInfo(stage.id);
     if (!info || !('steps' in info.spec)) return false;
-    return info.spec.steps.some(s => s.text.includes('scripts/route/retry-safe-stop.ts'));
+    return info.spec.steps.some(s => stepSpawnsChild(s.text));
 }
 
 /**

@@ -119,6 +119,7 @@ import {
     takeOffWornStacks,
     QUEST_PICKUP_SLOTS,
     questGatherPlan,
+    creditSpawnInputs,
     withOwnedAxe,
     withOwnedIkovBow,
     withOwnedPickaxe,
@@ -1495,6 +1496,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const shopNeeds = [...rawStill.filter((m) => pMissingIds.has(m.id)), ...stillPlan.missing];
             gather.gathers = leaveToManorTrip(gather.gathers, manorFood, manorPoison);
             const toolIds = new Set([...gather.tools, ...subStill].map((t) => t.id));
+            const inputs = creditSpawnInputs(gather.gathers, need, pack());
+            gather.gathers = inputs.remaining;
+            for (const id of inputs.keep) toolIds.add(id);
             const combinedShopNeeds = mergeShopAndToolMissing(shopNeeds, tools.missing, pMissingIds);
             let shop = shops(combinedShopNeeds);
             const instead = pickInstead(shop.buys, here(), preset.position);
@@ -1800,6 +1804,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (why) {
                     const short = plan(need, pack(), []).missing;
                     const again = short.length ? gatherWith(1, short) : undefined;
+                    if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {

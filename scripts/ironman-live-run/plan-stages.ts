@@ -244,7 +244,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // Keep the village quest separate. On the way to the knights finish Attack at the east Ardougne imp cluster,
         // then bank the four beads during the same coin trip.
         steps: [
-            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99' },
+            { text: 'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99 STRICT_IMP_EXIT=bank' },
             { text: 'scripts/route/retry-safe-stop.ts "scripts/aio-skiller.ts thieving knights -- TARGET_COINS=1500 TICKS=2000"' },
         ],
         items: ['Red bead', 'Yellow bead', 'Black bead', 'White bead'],

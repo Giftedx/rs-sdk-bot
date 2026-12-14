@@ -1723,6 +1723,22 @@ export function withOwnedWeapon(
     return out;
 }
 
+// Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
+// instead. Retain its inputs through banking and spend each packed ingredient at most once.
+export function creditSpawnInputs(gathers: readonly Gather[], need: ReadonlyMap<number, number>, pack: readonly Item[]) {
+    const left = new Map<number, number>();
+    const keep = new Set<number>();
+    const remaining = gathers.flatMap(g => {
+        if (g.how !== 'spawn' || need.has(g.id)) return [g];
+        const held = left.get(g.id) ?? countItems(pack, g.id);
+        if (!held) return [g];
+        keep.add(g.id);
+        left.set(g.id, Math.max(0, held - g.count));
+        return held >= g.count ? [] : [{ ...g, count: g.count - held }];
+    });
+    return { remaining, keep };
+}
+
 type GatherArgs = Parameters<typeof gatherPlan>;
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).

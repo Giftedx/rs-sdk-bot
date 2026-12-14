@@ -16,7 +16,7 @@ export {
 } from './walk/karamja-fare';
 export {
     DETOUR_MARGIN, TELEPORT_JEWELRY_RE, clearRouteHarmCache, fareDetour, goTo, unreadJournalQuests, walkerServer, withoutJewelry, withoutSpells,
-    withoutTeleports,
+    withoutTeleports, surfaceRecovery,
 } from './walk/goto';
 export { FLOAT_BANK_TILES, FLOAT_WALK_TILES, fareFloatNeed, topUpFareFloat, unpaidFaresNear } from './walk/fare-float';
 export type {

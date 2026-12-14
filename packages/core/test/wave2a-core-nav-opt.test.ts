@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { surfaceRecovery } from '../src/walk/goto';
+import { surfaceRecovery } from '../src/walk';
 
 test('a late trip search can use a guarded path to a mine but cannot use a partial path, a floor change or a wilderness detour', () => {
     const from = { x: 2946, z: 3368, level: 0 }, to = { x: 2907, z: 3361, level: 0 };

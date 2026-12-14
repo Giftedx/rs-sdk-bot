@@ -37,6 +37,7 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
+import { stepSpawnsChild } from './session-plan';
 import { offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
@@ -1139,6 +1140,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
+        // The child owns its login. A parent left connected during its startup spends ticks and competes for the account.
+        if (stepSpawnsChild(step.script) && activeSession && !activeEnded) {
+            await settleForOfflineWait(ctx, activeSession, stage.id);
+            activeSession = null;
+            activeEnded = false;
+        }
         if (isQuestStep(step)) usedQuest = true;
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
         let borrowed: BorrowedSessionHandle | null = null;

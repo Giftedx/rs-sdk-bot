@@ -309,6 +309,17 @@ import {vampireOpening} from '../../../scripts/generated/quest-vampire';
 import {totemJournalStage,readTotemStage,totemBoat,completeTotem} from '../../../scripts/generated/quest-totem';
 import {componentId} from '../../core/src/logout';
 import {questGatherPlan,shopPlan} from '../src/quest/sweep';
+import {creditSpawnInputs} from '../src/quest/sweep-plan';
+
+test('resuming pie supplies credits two packed buckets once and preserves the third bucket request',()=>{
+ const bucket={id:1925,count:3,how:'spawn' as const};
+ const have=[{id:1925,count:2}];
+ const reduced=creditSpawnInputs([bucket,bucket],new Map([[2325,1]]),have);
+ expect(reduced.remaining).toEqual([{...bucket,count:1},bucket]);
+ expect(reduced.keep.has(1925)).toBe(true);
+ expect(creditSpawnInputs([bucket],new Map([[1925,5]]),have).remaining).toEqual([bucket]);
+ expect(creditSpawnInputs([bucket],new Map(),[{id:1925,count:3}]).remaining).toEqual([]);
+});
 import {nearestSeller,sellersByDistance} from '../../core/src/shop-index';
 import {hasJulietMessage,rjJournalStage,readRjStage} from '../../../scripts/generated/quest-rj';
 import {wornKitPlan,wearQuestKit} from '../src/quest/sweep';
