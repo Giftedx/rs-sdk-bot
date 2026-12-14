@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { surfaceRecovery } from '../src/walk';
+import { expandPath, surfaceRecovery } from '../src/walk';
 
 test('a late trip search can use a guarded path to a mine but cannot use a partial path, a floor change or a wilderness detour', () => {
     const from = { x: 2946, z: 3368, level: 0 }, to = { x: 2907, z: 3361, level: 0 };
@@ -10,7 +10,6 @@ test('a late trip search can use a guarded path to a mine but cannot use a parti
     expect(surfaceRecovery(from, to, [{x: 2945, z: 3520}, ...path])).toBeNull();
     expect(surfaceRecovery(from, to, [...path, ...path, ...path])).toBeNull();
 });
-import { expandPath } from '../src/walk/path';
 
 test('a guarded walk around the Falador wall uses one continuous pair of bounded legs', () => {
     const mine = { x: 2904, z: 3353, level: 0 }, furnace = { x: 2974, z: 3369, level: 0 };
