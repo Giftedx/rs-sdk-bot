@@ -2,7 +2,20 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, shardFailure, partFiles, parsePart } from './test-shards';
+import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart } from './test-shards';
+
+test('Windows starts heavy files at different times without changing shard membership or cost', () => {
+    const work = [['a','b','c','d'], ['e','f','g','h'], ['i','j','k','l']];
+    const seconds = { a: 10, b: 4, c: 2, d: 1, e: 10, f: 4, g: 2, h: 1, i: 10, j: 4, k: 2, l: 1 };
+    const order = staggerWindowsStarts(work, seconds);
+    expect(order[0]).toEqual(['a','b','c','d']);
+    expect(order[1]).toEqual(['g','h','e','f']);
+    expect(order[2]).toEqual(['j','k','l','i']);
+    expect(order.map(part => [...part].sort())).toEqual(work);
+    expect(staggerWindowsStarts([['a'], ['b']], seconds)).toEqual([['a'], ['b']]);
+    expect(staggerWindowsStarts([['a','b','c']], seconds)).toEqual([['a','b','c']]);
+    expect(staggerWindowsStarts([[]], {})).toEqual([[]]);
+});
 
 test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fresh process before any retry', async () => {
     const root = resolve(import.meta.dir, '..'), scratch = join(root, '.practice');

@@ -21,15 +21,28 @@ let runs = 0;
 // near the same time. Every file carries a 0.25 s floor (startup/import cost) and ties break by file count so
 // fast 0-second files distribute evenly instead of piling into one runner.
 const MIN_FILE_COST_S = 0.25;
+const fileCost = (seconds: Readonly<Record<string, number>>, file: string) => Math.max(MIN_FILE_COST_S, seconds[file] ?? 1);
 export function shard(items: readonly string[], count: number, seconds: Readonly<Record<string, number>> = {}): string[][] {
     const out = Array.from({ length: Math.max(1, Math.min(count, items.length || 1)) }, () => ({ files: [] as string[], total: 0 }));
-    const cost = (f: string) => Math.max(MIN_FILE_COST_S, seconds[f] ?? 1);
+    const cost = (f: string) => fileCost(seconds, f);
     for (const file of [...items].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b))) {
         const least = out.reduce((best, s) => (s.total < best.total || (s.total === best.total && s.files.length < best.files.length) ? s : best));
         least.files.push(file);
         least.total += cost(file);
     }
     return out.map(s => s.files);
+}
+
+// Each Windows file starts a process. Launching all the slowest files together can trigger
+// several over-budget reruns. Rotate a share of each shard's lighter work ahead of its first file.
+export function staggerWindowsStarts(work: string[][], seconds: Readonly<Record<string, number>>): string[][] {
+    return work.map((files, i) => {
+        if (!i || files.length < 2) return files;
+        const rest = files.slice(1).reduce((sum, f) => sum + fileCost(seconds, f), 0);
+        let before = rest * i / work.length, split = files.length;
+        while (split > 1 && before > 0) before -= fileCost(seconds, files[--split]!);
+        return [...files.slice(split), ...files.slice(0, split)];
+    });
 }
 
 // `--part i/n`: the files of part i of n, by the same time-balanced split as the shards, so n runners that each run one
@@ -472,7 +485,9 @@ if (import.meta.main) {
     const free = freeGB(), floor = floorGB(root), cpu = cpuCapacity(), memory = unitsThatFit(count, TEST_SHARD_GB, free, floor);
     const shards = shardCount(count, free, floor, cpu);
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
-    const results = files.length ? await Promise.all(shard(files, shards, seconds).map(runShard)) : [];
+    const work = shard(files, shards, seconds);
+    const order = part && process.platform === 'win32' ? staggerWindowsStarts(work, seconds) : work;
+    const results = files.length ? await Promise.all(order.map(runShard)) : [];
     for (const r of results) process.stdout.write(r.output);
     const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => [...failedFiles(r.output), ...r.unknownFailedFiles]))];
     const unknown = results.some(r => r.unknownFailure && !r.unknownFailedFiles.length);
