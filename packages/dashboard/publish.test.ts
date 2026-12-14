@@ -1,5 +1,5 @@
 import {describe,expect,test} from 'bun:test';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -297,6 +297,25 @@ describe('the Pages build check after a site push',()=>{
   const {calls,api}=fake({[GET]:build('built')});
   expect(await checkPages(one(),now,api,repo)).toEqual({watch:null,note:' pages=built'});
   expect(calls).toEqual([GET]);
+ });
+
+ test('an exact deployed file prevents a redundant rebuild when the Pages API reports failure',async()=>{
+  const hash=createHash('sha256').update('current').digest('hex');
+  const watch=watchPush(null,commit,now-PAGES_CHECK_MS,hash);
+  for(const status of ['errored','built']){
+   const {calls,api}=fake({[GET]:build(status)});
+   let reads=0;
+   const result=await checkPages(watch,now,api,repo,async()=>{reads++;return new Response('current');});
+   expect(result.note).toBe(status==='built'?' pages=built':' pages=verified');
+   expect(result.watch).toBeNull();
+   expect(calls).toEqual([GET]);
+   expect(reads).toBe(status==='built'?0:1);
+  }
+  for(const read of [async()=>new Response('old'),async()=>new Response('current',{status:503}),async()=>{throw Error('offline');}]){
+   const {calls,api}=fake({[GET]:build('errored'),[POST]:{ok:true,out:'{}'}});
+   expect((await checkPages(watch,now,api,repo,read)).watch?.rebuilt).toBe(true);
+   expect(calls).toEqual([GET,POST]);
+  }
  });
 
  test('a build still running at the check is stuck: one rebuild request, then one more check',async()=>{

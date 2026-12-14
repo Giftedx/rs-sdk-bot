@@ -421,12 +421,14 @@ export async function pushAuditedSite(site:string,push:(dir:string)=>Promise<str
 // off. An errored, hung or missing build gets one rebuild request and one more read. The publisher and the signed-in
 // page share one API rate limit, so a push whose page builds costs at most one call.
 export const PAGES_CHECK_MS=180_000;
-export type PagesWatch={pushes:{commit:string;at:number}[];dueAt:number;rebuilt:boolean};
-export function watchPush(watch:PagesWatch|null,commit:string,now:number):PagesWatch{
- return watch?{...watch,pushes:[...watch.pushes,{commit,at:now}]}:{pushes:[{commit,at:now}],dueAt:now+PAGES_CHECK_MS,rebuilt:false};
+export type PagesWatch={pushes:{commit:string;at:number;publicHash?:string}[];dueAt:number;rebuilt:boolean};
+export function watchPush(watch:PagesWatch|null,commit:string,now:number,publicHash?:string):PagesWatch{
+ const push={commit,at:now,...(publicHash?{publicHash}:{})};
+ return watch?{...watch,pushes:[...watch.pushes,push]}:{pushes:[push],dueAt:now+PAGES_CHECK_MS,rebuilt:false};
 }
 type Api=(...args:string[])=>Promise<{ok:boolean;out:string}>;
-export async function checkPages(watch:PagesWatch|null,now:number,api:Api,repo:string):Promise<{watch:PagesWatch|null;note:string}>{
+const readPublished=(commit:string)=>fetch('https://ha.ggis.xyz/runelite/public.json?verify='+encodeURIComponent(commit),{redirect:'error',signal:AbortSignal.timeout(6000)});
+export async function checkPages(watch:PagesWatch|null,now:number,api:Api,repo:string,readSite=readPublished):Promise<{watch:PagesWatch|null;note:string}>{
  if(!watch||now<watch.dueAt)return {watch,note:''};
  const read=await api('api',`repos/${repo}/pages/builds/latest`);
  let build:{status?:string;commit?:string;error?:{message?:string|null}|null}|null=null;
@@ -440,6 +442,15 @@ export async function checkPages(watch:PagesWatch|null,now:number,api:Api,repo:s
   :build.status==='built'?(i>=0&&young(later)?'built':'behind')
   :i>=0&&young(watch.pushes[i])?'building':'stuck';
  if(state==='built'||state==='building')return {watch:null,note:` pages=${state}${watch.rebuilt?' after rebuild':''}`};
+ // The build API can report a failure after the latest snapshot reaches the public URL.
+ const latest=watch.pushes.at(-1);
+ if(latest?.publicHash){
+  try{
+   const res=await readSite(latest.commit);
+   if(res.ok&&createHash('sha256').update(new Uint8Array(await res.arrayBuffer())).digest('hex')===latest.publicHash)
+    return {watch:null,note:' pages=verified'};
+  }catch{/* Keep the bounded rebuild when the site cannot confirm the push. */}
+ }
  const reason=build.error?.message?` (${String(build.error.message).slice(0,120)})`:'';
  if(watch.rebuilt)return {watch:null,note:` pages=${state}${reason} rebuild=spent`};
  const rebuild=await api('api','-X','POST',`repos/${repo}/pages/builds`);
@@ -509,7 +520,11 @@ async function cycle(){
    // A refused folder waits a whole push period too: the next try copies main's site/ again.
    const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;
    if(result==='pushed'||result==='unchanged'){lastPublic={stable:withoutClocksHashValue(pubObj),at:now};deployedPage=page;}
-   if(result==='pushed'){const head=await git(site,'rev-parse','HEAD');if(head.ok)pagesWatch=watchPush(pagesWatch,head.out,now);}
+   if(result==='pushed'){
+    const head=await git(site,'rev-parse','HEAD');
+    const publicHash=REPO.toLowerCase()==='giftedx/rs-fleet-command'?createHash('sha256').update(pub).digest('hex'):undefined;
+    if(head.ok)pagesWatch=watchPush(pagesWatch,head.out,now,publicHash);
+   }
   }
  }
  pubObj=null;pub=null;
