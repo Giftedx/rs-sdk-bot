@@ -1864,7 +1864,8 @@ export function generalStores(
 export const questScriptId = (script: string) => String(script).replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
 export const returnToAmik = (quest: string, state: string) => quest === 'blackknight' && state === 'started';
 
-const DOWN = /(climb|walk)-down/i;
+export const STAIRS_DOWN = /(climb|walk)-down/i;
+export const STAIRS_UP = /(climb|walk)-up/i;
 type DownLoc = { distance: number; optionsWithIndex?: { text: string; opIndex: number }[] };
 export function downward<L extends DownLoc>(locs: readonly L[]): { loc: L; opIndex: number } | undefined {
     let bestLoc: L | undefined;
@@ -1875,7 +1876,7 @@ export function downward<L extends DownLoc>(locs: readonly L[]): { loc: L; opInd
         if (l.distance >= bestDist || !l.optionsWithIndex) continue;
         for (let o = 0; o < l.optionsWithIndex.length; o++) {
             const opt = l.optionsWithIndex[o]!;
-            if (DOWN.test(opt.text)) {
+            if (STAIRS_DOWN.test(opt.text)) {
                 bestDist = l.distance;
                 bestLoc = l;
                 bestOp = opt.opIndex;

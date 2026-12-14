@@ -1322,7 +1322,9 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         stats.walkTicks += T() - t1;
     };
     const exitManor = async () => {
-        await dash('to east wing door', 3118, 3356, 0);
+        // The stair landing is behind the closed corridor door. Only the crypt side has a direct click.
+        if ((pos()?.worldX ?? 0) < 3114) await walk('to east wing door', [{ x: 3118, z: 3356, tol: 0 }]);
+        else await dash('to east wing door', 3118, 3356, 0);
         await openDoor('east wing door', 3119, 3356);
         await dash('to manor east exit', 3122, 3360, 0);
         // The door animation first puts the player on 3123,3360. Hand off only on the outside tile.

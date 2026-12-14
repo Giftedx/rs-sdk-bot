@@ -81,6 +81,8 @@ import {
     requeueBuy,
     REQUEUE_REACH,
     UNDERGROUND,
+    STAIRS_DOWN,
+    STAIRS_UP,
     wayDown,
     WEST_ARDOUGNE,
     type Buy,
@@ -1056,14 +1058,14 @@ export async function fetchManorFishFood(
     }
     if (want.food) {
         if (!(await io.walk([{ x: 3108, z: 3362, level: 0 }])).ok || !at(3108, 3362, 0)) return fail('hall', 'stairs tile 3108,3362,0');
-        await io.op({ id: 1730, x: 3108, z: 3363 }, /climb-up/i);
+        await io.op({ id: 1730, x: 3108, z: 3363 }, STAIRS_UP);
         if (!(await io.wait(() => io.pos()?.level === 1, 20))) return fail('stairs up', 'level 1');
         log('stairs up', true);
         if (!(await io.walk([MANOR_FOOD])).ok || !at(MANOR_FOOD.x, MANOR_FOOD.z, 1, 1)) return fail('food tile', 'food tile 3108,3356,1');
         const taken = await take(MANOR_FOOD, 'fish food');
         if (!taken.ok) return taken;
         if (!(await io.walk([{ x: 3108, z: 3366, level: 1 }])).ok || !at(3108, 3366, 1, 1)) return fail('landing', 'stairs landing 3108,3366,1');
-        await io.op({ id: 1731, x: 3108, z: 3364 }, /climb-down/i);
+        await io.op({ id: 1731, x: 3108, z: 3364 }, STAIRS_DOWN);
         if (!(await io.wait(() => io.pos()?.level === 0, 20))) return fail('stairs down', 'level 0');
         log('stairs down', true);
     }
