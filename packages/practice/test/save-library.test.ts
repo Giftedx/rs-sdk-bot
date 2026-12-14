@@ -4,8 +4,23 @@ import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import {advanceWhileOffline, handleSaveRequest, type SaveWorld} from '../src/save-endpoint';
+import {advanceWhileOffline, handleSaveRequest, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
 import {addEntry, endpointBase, entryBytes, findEntry, loadSnapshot, readLibrary, replaceCheckpoint, summarize} from '../src/save-library';
+
+test('offline wait starts after pending logout clears and advances only once', async () => {
+    const world: SaveWorld = { currentTick: 7, logoutRequests: new Set(['runner']), cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
+    const {SIM_LOCKSTEP, SIM_DET} = process.env;
+    try {
+        process.env.SIM_LOCKSTEP = process.env.SIM_DET = '1';
+        const result = serveSaveRequest(world, new Request('http://127.0.0.1/offline/102', {method:'POST'}));
+        expect(world.currentTick).toBe(7);
+        world.logoutRequests = new Set();
+        expect(await (await result).json()).toEqual({start:7, tick:109});
+    } finally {
+        if (SIM_LOCKSTEP === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = SIM_LOCKSTEP;
+        if (SIM_DET === undefined) delete process.env.SIM_DET; else process.env.SIM_DET = SIM_DET;
+    }
+});
 
 test('only the idle lockstep world can advance a logged-out respawn', () => {
     const world: SaveWorld = { currentTick: 71, cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };

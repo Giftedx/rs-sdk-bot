@@ -195,8 +195,18 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
     return new Response(bytes.slice(), {headers: {'content-type': 'application/octet-stream', 'x-tick': String(world.currentTick)}});
 }
 
+// The logout packet can precede the engine's removal of a player and completion of the pending save.
+// Wait before the first cycle only. Replaying a partially advanced request would duplicate world ticks.
+export async function serveSaveRequest(world: SaveWorld, req: Request, resetWorld?: (world: SaveWorld) => void): Promise<Response> {
+    if (req.method === 'POST' && new URL(req.url).pathname.startsWith('/offline/')) {
+        const deadline = performance.now() + 3000;
+        while (!isWorldIdle(world) && performance.now() < deadline) await Bun.sleep(20);
+    }
+    return handleSaveRequest(world, req, resetWorld);
+}
+
 export function serveSaves(world: SaveWorld, port: number, resetWorld?: (world: SaveWorld) => void) {
-    return Bun.serve({hostname: '127.0.0.1', port, fetch: req => handleSaveRequest(world, req, resetWorld)});
+    return Bun.serve({hostname: '127.0.0.1', port, fetch: req => serveSaveRequest(world, req, resetWorld)});
 }
 
 export function resetMarketDatabase(db: { exec(sql: string): void }): void {
