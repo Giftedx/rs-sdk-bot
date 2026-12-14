@@ -11,7 +11,7 @@
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
-import { solvePanel, solved, applyClick } from '../../packages/workers/src/quest/mm-puzzle';
+import { solvePanel, solved, applyClick } from './mm-puzzle';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
     bridgeStagingWaypoints,
