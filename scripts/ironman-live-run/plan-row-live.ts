@@ -1120,8 +1120,12 @@ export function partnerStep(script: string): boolean {
 
 export async function withOfflineTrip(
     run: () => Promise<string>, logout: (trip: ColdTrip) => Promise<boolean>, emit: (line: string) => void,
+    trainingXp?: () => number | undefined,
 ): Promise<string> {
-    const tried = new Set<string>();
+    // Training visits the same bank repeatedly. A second preparation for that
+    // leg needs a measured gain in this step's target skill, within the same cap.
+    const tried = new Map<string, number | undefined>();
+    let preparations = 0;
     let prepared: ColdTrip | undefined;
     for (;;) {
         const request: { trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean } = { prepared };
@@ -1129,11 +1133,14 @@ export async function withOfflineTrip(
         const trip = request.trip;
         const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ (?:gathered 0 of |nearest prayer altar recharge failed: no reachable safe prayer altar))/.test(result);
         if (!trip || request.unsafe || !routeFailure ||
-            /died=true|died":true|wait_offline=|stopped|aborted/.test(result) || tried.has(trip.key) || tried.size >= 5) return result;
+            /died=true|died":true|wait_offline=|stopped|aborted/.test(result) || preparations >= 5) return result;
+        const xp = trainingXp?.(), previous = tried.get(trip.key);
+        if (tried.has(trip.key) && !(previous !== undefined && xp !== undefined && xp > previous)) return result;
         if (!await logout(trip)) return result;
-        tried.add(trip.key);
+        tried.set(trip.key, xp);
+        preparations++;
         const status = await trip.prepare();
-        emit(`PLAN_ROW_OFFLINE_TRIP ${JSON.stringify({ key: trip.key, status })}`);
+        emit(`PLAN_ROW_OFFLINE_TRIP ${JSON.stringify({ key: trip.key, status, xp })}`);
         if (status !== 'ok') return result;
         prepared = trip;
     }
@@ -1257,7 +1264,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     };
 
-    const recoverTrip = (run: () => Promise<string>) => withOfflineTrip(run, async trip => {
+    const recoverTrip = (run: () => Promise<string>, trains?: RowStep['trains']) => withOfflineTrip(run, async trip => {
         abortIfFlagged();
         if (!activeSession || activeEnded) return false;
         const p = activeSession.sdk.getState()?.player;
@@ -1266,9 +1273,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         activeSession = null;
         activeEnded = false;
         return true;
-    }, emit);
+    }, emit, () => {
+        if (!trains || !activeSession || activeEnded) return undefined;
+        const xp = activeSession.sdk.getSkillXp(trains.skill);
+        if (xp == null || !Number.isFinite(xp) || xp < 0) return undefined;
+        return Math.min(xp, xpForLevel(trains.level), XP_99);
+    });
     const runStep = async (text: string, step: RowStep | null = null) => {
-        const execute = () => recoverTrip(() => runOnce(text));
+        const execute = () => recoverTrip(() => runOnce(text), step?.trains);
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;

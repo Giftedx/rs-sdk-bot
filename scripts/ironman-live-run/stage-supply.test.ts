@@ -48,6 +48,27 @@ test('the helper prepares offline from the main clock, while a staged partner ne
     expect(releaseBeforeStep('scripts/route/regicide-prep.ts', false)).toBe(true);
 });
 
+test('returning to the same bank after training is a new trip, but stalled and unbounded retries stop', async () => {
+    const repeat = async (xp: (number | undefined)[], keys: string[]) => {
+        let i = -1;
+        await withOfflineTrip(async () => {
+            i++;
+            if (i === xp.length) return 'RESULT ok';
+            coldTripScope.getStore()!.trip = { key: keys[i % keys.length]!, prepare: async () => 'ok' };
+            return 'RESULT fail route-service timeout (2001 ms)';
+        }, async () => true, () => {}, () => xp[i]);
+        return i;
+    };
+    const leg = '3094,3489,0,2612,3093,0';
+    const via = '3215,3422,0,2612,3093,0';
+    expect(await repeat([500012,533492,533492], [leg, via])).toBe(3);
+    expect(await repeat([500012,500012,500012], [leg, via])).toBe(2);
+    expect(await repeat([500012,undefined], [leg])).toBe(1);
+    expect(await repeat([undefined,533492], [leg])).toBe(1);
+    expect(await repeat([500012,499990], [leg])).toBe(1);
+    expect(await repeat([1,2,3,4,5,6,7], [leg])).toBe(5);
+});
+
 test('only re-enter after confirmed logout and a prepared trip, once per failed leg', async () => {
     const attempt = async (logout: boolean, ready: boolean, unsafe = false, result = 'RESULT fail walk: route-service timeout (2000 ms)') => {
         const order: string[] = [];
