@@ -4,10 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gridTrials, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
+import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, returnMeals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
 describe('Regicide cooked rabbit', () => {
+    test('refill uses banked fish and reserves five slots for the second pass', () => {
+        const pack = Array.from({ length: 12 }, () => ({ id: 952, count: 1 }));
+        const bank = { 329: 182, 333: 298 };
+        expect(returnMeals(25, pack, bank).requests).toEqual([{ id: 329, amount: 11 }]);
+        expect(returnMeals(99, [...pack, ...Array(8).fill({id:329, count:1})], bank).requests).toEqual([]);
+        expect(returnMeals(99, [{id:3228,count:1}], bank).supply).toBe(99);
+    });
     const item = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] });
     // The rabbit cooked from a Tirannwn kill sits in a slot before the Falador sharks; hitpoints 34 of 93 at eatAt 45.
     const state = { skills: [{ name: 'Hitpoints', level: 34, baseLevel: 93 }], inventory: [item(3228, 0), item(385, 1)] };

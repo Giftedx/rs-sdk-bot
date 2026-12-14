@@ -128,3 +128,11 @@ test('a fire beside the last log does not count as that log catching: three ashe
     expect(f.lights.length).toBe(3);
     expect(f.lights[2]! - f.lights[1]!).toBeGreaterThanOrEqual(20);
 });
+import { seaweedForRange } from '../src/gather/execute';
+
+test('a lighthouse glass trip uses the northern beach before trying offshore spawns', () => {
+    const sources = [{x:2975,z:3013,level:0},{x:2693,z:3727,level:0}];
+    expect(seaweedForRange(sources, {x:2500,z:3630,level:0})).toEqual([sources[1], sources[0]]);
+    expect(seaweedForRange(sources, {x:2439,z:3187,level:0})).toEqual([sources[1], sources[0]]);
+    expect(seaweedForRange(sources, {x:2807,z:3129,level:0})).toEqual(sources);
+});

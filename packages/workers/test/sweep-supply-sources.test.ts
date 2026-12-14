@@ -4,6 +4,15 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('a cold Grand Tree approach checks both gate landings before the final walk', async () => {
+    const { enterStronghold } = await import('../src/quest/sweep-travel');
+    let p = { x:2655, z:3283, level:0 };
+    const io = { pos: () => p, travel: async (to: typeof p) => { p = to; return { ok:true }; }, gate: async () => {} };
+    expect((await enterStronghold(io)).ok).toBe(false);
+    expect(p).toEqual({x:2461, z:3382, level:0});
+    expect((await enterStronghold({ ...io, gate: async () => { p.z = 3385; } })).ok).toBe(true);
+});
+
 test('Lathas starts cross the closed upstairs door even within walk tolerance', async () => {
     const { reachStart } = await import('../src/quest/sweep-travel');
     const state = { player: { worldX: 2574, worldZ: 3292, level: 1 }, nearbyLocs: [{ id: 1536, x: 2575, z: 3293 }] };

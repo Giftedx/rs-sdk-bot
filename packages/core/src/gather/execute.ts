@@ -147,6 +147,13 @@ export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Til
 // sources. A quest stage or a skill level can open a route later in the session, so the tiles stay candidates.
 const noRouteBySession = new WeakMap<object, Set<string>>();
 const tileKey = (t: Tile) => `${t.x},${t.z},${t.level}`;
+// Mainland soda ash trips need a range after the beach. The east Karamja
+// beach looks closer by straight line but leaves the pack across the sea.
+export function seaweedForRange(sources: Tile[], destination?: Tile): Tile[] {
+    if (!destination || (destination.z < 3500 && destination.x >= 2700)) return sources;
+    const north = (t: Tile) => t.z >= 3700 && t.x >= 2680 && t.x <= 2730 && t.level === 0;
+    return [...sources.filter(north), ...sources.filter(t => !north(t))];
+}
 const provedNoRoute = (r: { reason?: string; detail?: string }) => r.reason === 'precondition' && /^no route to\b/.test(r.detail ?? '');
 export function noRouteLast(sources: readonly Tile[], noRoute: ReadonlySet<string> | undefined): Tile[] {
     if (!noRoute?.size) return [...sources];
@@ -751,6 +758,7 @@ export async function gatherItems(
         if (ranksByTour(gathers, i, destination)) {
             sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), tourCostToGo(rest, destination));
         }
+        if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
         let noRoute = noRouteBySession.get(s);
         sources = noRouteLast(sources, noRoute);
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out

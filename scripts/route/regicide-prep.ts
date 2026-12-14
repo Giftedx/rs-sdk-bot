@@ -14,6 +14,7 @@ import {
     unequipAll,
     withdrawIdsChecked,
     type QuestPrepHandle,
+    prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { openQuest } from '../generated/quest-lib';
@@ -431,14 +432,7 @@ export async function runRegicidePrep(account?: string, existingSession?: Sessio
         ...(existingSession ? { session: existingSession } : {}),
     });
     try {
-        const handle: QuestPrepHandle = {
-            ...q,
-            near: (x, z, tol = 2) => q.near(x, z, tol),
-            opLoc: (loc, op = 1) => q.opLoc(loc, op),
-            waitTicks: (ticks = 1) => q.waitTicks(ticks),
-            waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
-        };
-        await ensureRegicidePrep(handle);
+        await ensureRegicidePrep(prepHandle(q));
         if (existingSession) return;
         await q.end(true, 'regicide-prep');
     } catch (e) {

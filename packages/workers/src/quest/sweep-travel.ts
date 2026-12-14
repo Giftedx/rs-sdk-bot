@@ -1118,6 +1118,26 @@ export type HeckelIO = {
     wait: (ok: () => boolean, ticks: number) => Promise<boolean>;
 };
 
+export async function enterStronghold(io: Pick<HeckelIO, 'pos' | 'travel' | 'gate'>): Promise<Walked> {
+    const south = { ...STRONGHOLD_GATE_REF.south, level: 0 };
+    const north = { ...STRONGHOLD_GATE_REF.north, level: 0 };
+    const at = (t: Tile, tol = 0) => {
+        const p = io.pos();
+        return p?.level === 0 && cheb(p, t) <= tol;
+    };
+    const from = io.pos();
+    const approach = await io.travel(south);
+    console.log(`QUEST_SWEEP_HECKEL_APPROACH ${JSON.stringify({ from, to: south, at: io.pos(), observed: approach.ok && at(south, 1) })}`);
+    if (at(north)) return { ok: true };
+    if (!approach.ok || !at(south, 1)) return { ok: false, detail: `Stronghold south leg to 2461,3382,0 failed: ${approach.detail ?? 'arrival unobserved'}` };
+    try {
+        await io.gate();
+    } catch (error) {
+        return { ok: false, detail: `Stronghold gate leg 2461,3382,0 -> 2461,3385,0 failed: ${String(error)}` };
+    }
+    return at(north) ? { ok: true } : { ok: false, detail: 'Stronghold gate leg to 2461,3385,0 failed: north arrival unobserved' };
+}
+
 export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; detail?: string }> {
     const at = (to: Tile, tol = 2) => {
         const p = io.pos();
@@ -1133,16 +1153,8 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     // to the seller, with no walk out to the south gate and back.
     const upstairs = inStronghold && p.level === 1;
     if (!upstairs && !(p.level === 0 && inStronghold)) {
-        const south = { ...STRONGHOLD_GATE_REF.south, level: 0 };
-        const approach = await io.travel(south);
-        console.log(`QUEST_SWEEP_HECKEL_APPROACH ${JSON.stringify({ from: p, to: south, at: io.pos(), observed: approach.ok && at(south, 1) })}`);
-        if (!approach.ok || !at(south, 1)) return fail(`Stronghold south leg to 2461,3382,0 failed: ${approach.detail ?? 'arrival unobserved'}`);
-        try {
-            await io.gate();
-        } catch (error) {
-            return fail(`Stronghold gate leg 2461,3382,0 -> 2461,3385,0 failed: ${String(error)}`);
-        }
-        if (!at({ ...STRONGHOLD_GATE_REF.north, level: 0 }, 0)) return fail('Stronghold gate leg to 2461,3385,0 failed: north arrival unobserved');
+        const entered = await enterStronghold(io);
+        if (!entered.ok) return fail(entered.detail!);
     }
     if (!upstairs) {
         const travelled = await io.travel(HECKEL_DUST.ground);
@@ -1458,6 +1470,15 @@ async function walkFarLegs(
         const significantShortcut = !!plan && plannedWalkFirst(plan.cost, !!fastEdge, curPos, to, hops);
         console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, to, hops) } : {}), ...(noRoute ? { noRoute } : {}) })}`);
         if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
+        // A straight corridor from Ardougne ends outside the east fence.
+        // Keep any valid tree transport, otherwise cross the observed gate.
+        if (!routerOverride && curPos.z < 3383 && to.x === 2466 && to.z === 3494 && !noRoute) {
+            if (plan) return router(to, { from: curPos, to, plan });
+            const entered = await enterStronghold(heckelIO(s, world, reserve));
+            if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
+            const walked = await walkCorridor(await sessionWalker(s), [[to.x, to.z, 1]]);
+            return walked.ok ? walked : router(to);
+        }
         // A search that proved no route (without the bank) goes to goTo, which searches again with the bank and walks
         // only a route it finds. The ground hops walk toward the goal before any search: Tourist Trap's hammer gather
         // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.

@@ -883,7 +883,23 @@ try {
         return best;
     };
     const doorShut = () => !!findLoc(l => (l.id === 1516 || l.id === 1519) && l.z === DOUBLE_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
-    await dash('double door', [[2584, 9876], [2569, 9876], [DOUBLE_DOOR.x, DOUBLE_DOOR.z - 1]]);
+    // Shadow spiders halve prayer independently of melee protection. Take the
+    // direct client path across the hall and leave before opening the door if low.
+    const leaveHall = async () => {
+        await dash('return to ledge exit', [[2575,9863]]);
+        await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
+        giantCover?.release();
+        giantCover = undefined;
+        await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
+    };
+    const requireReserve = async () => {
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && (!canPfm() || (st()?.prayers?.prayerPoints ?? 0) < 8)) {
+            await leaveHall();
+            await fail('insufficient prayer before the giant room');
+        }
+    };
+    await dash('double door', [[2584, 9876], [DOUBLE_DOOR.x, DOUBLE_DOOR.z - 1]]);
+    await requireReserve();
     await step('open double door', async () => {
         const d = findLoc(l => (l.id === 1516 || l.id === 1519) && l.z === DOUBLE_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
         if (d) await opLoc({ id: d.id, x: d.x, z: d.z }, opIndex(d, /^open$/i));
@@ -897,14 +913,18 @@ try {
     const giantIdx = () => new Set(giants().map(g => g.index));
     const shieldHit = (): boolean => (st()?.combatEvents ?? []).some((e: any) => e.type === 'damage_taken' && e.sourceType === 'npc'
         && !giantIdx().has(e.sourceIndex) && e.tick >= s.tick() - 1);
+    await requireReserve();
     const usePfm = (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 8;
     // A giant can still target the player through the puzzle door. Keep the
     // guard focused on melee through both crossings until the falls exit.
     if (usePfm) {
         if (process.env.PRAYER_GUARD !== '0') giantCover = protectSessionPrayer(s.sdk, PROTECT.melee);
         else await setPfm(true);
-        if (!await waitUntil(s, pfmOn, { timeoutTicks: 4 })) await fail('unconfirmed melee protection before the giant room');
-    } else if (process.env.IRONMAN_LIVE_STAGE === '1') await fail('insufficient prayer before the giant room');
+        if (!await waitUntil(s, pfmOn, { timeoutTicks: 4 })) {
+            await leaveHall();
+            await fail('unconfirmed melee protection before the giant room');
+        }
+    }
     let shieldWait = 0;
     if (!usePfm) {
         for (; shieldWait < 12 && !shieldHit() && !died; shieldWait++) { await guard('shield'); await waitTicks(s, 1); }
@@ -995,11 +1015,8 @@ try {
         await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
         await dash('return through giant room', [[2568,9891],[2565,9883]]);
         await step('return double door', async () => { const d = findLoc(l => [1516,1519].includes(l.id) && l.z === 9881); if (d) await opLoc(d, opIndex(d,/^open$/i)); }, () => !doorShut(), 8, 4);
-        await dash('return to ledge exit', [[2564,9880],[2584,9876],[2575,9863]]);
-        await step('falls exit', () => opLoc({ id: 2000, x: 2575, z: 9861 }), () => near(2511,3463,3), 15, 4);
-        giantCover?.release();
-        giantCover = undefined;
-        await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
+        await dash('return to hall', [[2564,9880]]);
+        await leaveHall();
         if (MIGHTY) {
             await walk('Waterfall reward return to bank', [[WF_BANK.x,WF_BANK.z,2]]);
             await bankWaterfallPack(s);

@@ -16,6 +16,17 @@ test('an offline plan belongs to one identical request and cannot survive a supp
     expect(take(from,to,acct)).toBeUndefined();
 });
 
+test('offline legs survive reordered observations but require the same visible transport and protection inputs', () => {
+    const from = {x:2683,z:3271,level:0}, to = {x:2702,z:3404,level:3};
+    const loc = {...from,id:42};
+    const acct = {skills:{prayer:47},varps:{},items:[],visibleLocs:[loc,{...loc,id:44}]};
+    const plan = {cost:1,legs:[{kind:'transport' as const,at:from,to,exact:true,loc:'ladder',option:'climb',requires:{visibleLoc:loc}}]};
+    const take = preparedLeg(from, to, acct, undefined, plan)!;
+    expect(take(from, to, {...acct, visibleLocs:[]})).toBeUndefined();
+    expect(take(from, to, {...acct, skills:{prayer:0}})).toBeUndefined();
+    expect(take({level:0,z:3271,x:2683}, to, {...acct, visibleLocs:[loc]})).toBe(plan);
+});
+
 test('the helper prepares offline from the main clock, while a staged partner needs no new login', () => {
     expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', false)).toBe(true);
     expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', true)).toBe(false);

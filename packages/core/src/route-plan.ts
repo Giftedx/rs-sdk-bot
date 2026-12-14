@@ -87,12 +87,22 @@ export interface ColdTrip {
     take?: (from: Tile, to: Tile, acct: Account, stock?: BankStock) => TripPlan | undefined;
 }
 // Hand a completed search directly to the retry. A service worker can recycle or decline
-// to cache its answer. Match the full wire request including supplies and safety inputs.
+// to cache its answer. Match supplies and safety inputs, independent of map key
+// order. Only visible objects required by the selected transport legs affect
+// their admission. Other scenery can change after a new login.
 export function preparedLeg(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined, plan: TripPlan): ColdTrip['take'] {
-    const request = JSON.stringify({from,to,acct,stock});
+    const witnesses = [...plan.legs, ...(plan.bank?.then ?? [])].flatMap(l =>
+        l.kind === 'transport' && l.requires?.visibleLoc ? [l.requires.visibleLoc] : []);
+    const key = (from: Tile, to: Tile, actor: Account, stock?: BankStock) => {
+        const { visibleLocs, ...acct } = actor;
+        const visible = witnesses.map(w => !!visibleLocs?.some(l => l.id === w.id && l.x === w.x && l.z === w.z && l.level === w.level));
+        return JSON.stringify({from,to,acct,stock,visible}, (_, v) =>
+            v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+    };
+    const request = key(from,to,acct,stock);
     let used = false;
     return (a,b,c,d) => {
-        if (used || JSON.stringify({from:a,to:b,acct:c,stock:d}) !== request) return undefined;
+        if (used || key(a,b,c,d) !== request) return undefined;
         used = true;
         return plan;
     };
