@@ -21,6 +21,7 @@ import {
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
     createTrainingPicker,
     decideKharaziBeltStep,
+    quietBullroarerSpot,
     shouldBurnLegendsBlessPrayer,
 } from '../../packages/workers/src/quest/legends-helpers';
 
@@ -276,13 +277,15 @@ try {
         await walk(`${label} spot`, spot, 0);
         const start = async () => {
             const a = attackers()[0];
-            if (a) return attack(a);
+            if (a) return fightOff(label);
             if (tick() - lastHit < 13) return;
             const g = npcsOf([NPC.gujuo])[0];
             if (!g) gujuoAt = -1; else if (gujuoAt < 0) gujuoAt = tick();
             if (g && (g.distance <= 2 || tick() - gujuoAt >= 9)) return talkTo(g);
             if (g) return;
-            if (!q.near(spot.x, spot.z, 1) || z() > 2935) return q.s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
+            const north = spot.z === GUJUO_SPOT.z;
+            if (north) spot = quietBullroarerSpot(npcsOf(ANIMALS));
+            if (!q.near(spot.x, spot.z, north ? 0 : 1) || z() > 2935) return q.s.direct({ type: 'walkTo', x: spot.x, z: spot.z, running: true, reason: 'SDK' });
             if (tick() - lastSwing >= 10) { lastSwing = tick(); return held1(ITEM.bull); }
         };
         await must(label, drive(label, pats, ok, ticks, start, 3));

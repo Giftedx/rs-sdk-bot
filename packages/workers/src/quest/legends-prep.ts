@@ -1413,6 +1413,14 @@ async function talkChoiceUntil(
     if (!done()) await q.fail(`${label}: failed`);
 }
 
+export async function leaveKaramjaForAltar(q: QuestPrepHandle): Promise<void> {
+    if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950 ||
+        q.cnt(LEGENDS_ITEMS.law) < 1 || q.cnt(LEGENDS_ITEMS.air) < 5 ||
+        (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 45) return;
+    await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'legends altar recharge' });
+    await q.waitUntil(() => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5, 8);
+}
+
 export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<void> {
     const pot = LEGENDS_PRAYER_POTS.find((id) => q.has(id));
     if (pot !== undefined) {
@@ -1423,6 +1431,7 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
             return;
         }
     }
+    await leaveKaramjaForAltar(q);
     await q.travel('seers altar recharge', { x: 2694, z: 3462, tol: 2 });
     const basePrayer = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < basePrayer; i++) {

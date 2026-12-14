@@ -1226,6 +1226,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 open: pooledOpen,
                 out: line => {
                     const scope = coldTripScope.getStore();
+                    // The solo Legends entry starts at the guild. Replaying it after accepting
+                    // the quest banks the map and loops on Radimus's progress dialogue.
+                    if (scope && step.script.endsWith('/quest-legends.ts') && /^MILESTONE gate\b/.test(line)) scope.unsafe = true;
                     if (scope && /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|WARN logout)/.test(line)) scope.unsafe = true;
                     emit(line);
                 },

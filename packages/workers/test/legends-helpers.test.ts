@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
     LEGENDS_ITEMS,
+    quietBullroarerSpot,
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
@@ -9,6 +10,32 @@ import {
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
+
+import { leaveKaramjaForAltar } from '../src/quest/legends-prep';
+
+test('bullroarer avoids animals inside the inclusive ten-tile retaliation radius', () => {
+    expect(quietBullroarerSpot([])).toEqual({ x: 2815, z: 2935 });
+    expect(quietBullroarerSpot([{ x: 2821, z: 2927 }]).x).toBe(2810);
+    expect(quietBullroarerSpot([{ x: 2800, z: 2933 }]).x).toBe(2815);
+});
+
+test('a funded Shilo recharge casts before trying a cross-island walk and checks the landing', async () => {
+    const calls: string[] = [];
+    let worldZ = 2956;
+    const q = {
+        pos: () => ({ worldX: worldZ === 2956 ? 2853 : 2758, worldZ }),
+        cnt: (id: number) => id === 563 ? 3 : id === 556 ? 25 : 0,
+        s: { sdk: { getSkill: () => ({ baseLevel: 99 }) }, direct: async (a: any) => calls.push(a.type) },
+        waitUntil: async (ok: () => boolean) => {
+            expect(ok()).toBe(false);
+            worldZ = 3477;
+            expect(ok()).toBe(true);
+        },
+    };
+    await leaveKaramjaForAltar(q as any);
+    await leaveKaramjaForAltar(q as any);
+    expect(calls).toEqual(['clickComponent']);
+});
 
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
