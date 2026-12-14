@@ -242,16 +242,26 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 1000, 0, { timeoutMs: 40 }), { plan: null, status: 'timeout' });
         process.env.IRONMAN_LIVE_STAGE = '1';
         mode = 'cold';
+        const { coldTripScope } = await import('./packages/core/src/route-plan');
+        const { pickBestAltarAsync, PRAYER_ALTARS } = await import('./packages/core/src/altar-catalog');
+        const coldAltar = {};
+        const lum = () => pickBestAltarAsync({ offThread: true }, { x: 3224, z: 3202, level: 0 },
+            { skills: {}, items: [], varps: {} }, { altars: PRAYER_ALTARS.filter(a => a.name === 'Lumbridge Church Altar') });
+        const delayed = coldTripScope.run(coldAltar, lum);
         const start = performance.now();
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 45000), { plan: null, status: 'timeout' });
         assert.ok(performance.now() - start < 2800);
+        assert.equal(await delayed, null);
+        assert.equal(coldAltar.trip.key, '3224,3202,0,3243,3206,0');
         mode = 'warm';
+        assert.equal(await coldAltar.trip.prepare(), 'ok');
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: { cost: 239, legs: [] }, status: 'ok', timing: { cached: true } });
         mode = 'altar';
-        const { pickBestAltarAsync, PRAYER_ALTARS } = await import('./packages/core/src/altar-catalog');
         const altars = PRAYER_ALTARS.filter(a => ['East Ardougne Church Altar', 'Lumbridge Church Altar'].includes(a.name));
         const pick = () => pickBestAltarAsync({ offThread: true }, { x: 2615, z: 3332, level: 0 }, { skills: {}, items: [], varps: {} }, { altars });
-        assert.equal((await pick())?.plan.cost, 67);
+        const comparison = {};
+        assert.equal((await coldTripScope.run(comparison, pick))?.plan.cost, 67);
+        assert.equal(comparison.trip, undefined);
         assert.equal(comparisons, 2);
         mode = 'cached-altar';
         comparisons = 0;

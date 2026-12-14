@@ -11,7 +11,7 @@ import { climbDownToGround, TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
-import { planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
+import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
@@ -1308,8 +1308,10 @@ export async function prayBefore(s: Session, world: World, quest: string, reserv
         ...(reserveCounts ? { reserveCounts } : {}),
         routeOpts: { deadline: performance.now() + budgetMs },
     });
+    const scope = coldTripScope.getStore();
+    const prior = scope?.trip;
     let res = await recharge(SWEEP_PLAN_BUDGET_MS);
-    if (!res.ok && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
+    if (!res.ok && scope?.trip === prior && /no reachable safe prayer altar/.test(res.detail ?? '')) res = await recharge(2 * SWEEP_PLAN_BUDGET_MS);
     if (!res.ok) return `nearest prayer altar recharge failed: ${res.detail ?? `${res.after}/${res.base}`}`;
     console.log(`QUEST_SWEEP_PRAY ${JSON.stringify({ quest, altar: res.altar?.name ?? 'altar', before, after: res.after, level, wanted })}`);
     return prayerShort(points(), level, wanted) ? `prayer points ${points()} of ${level} after ${res.altar?.name ?? 'altar'}` : null;
