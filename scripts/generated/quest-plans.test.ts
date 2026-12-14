@@ -167,6 +167,12 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/while \(q.cnt\(ITEM.toad\) < 3\)[^}]*if \(q.inv\(\).length >= 28\) \{\s+if \(q.has\(ITEM.toad\)\) return;/);
     });
 
+    test('Shilo accepts a one-item debit with spare rope or candles in the pack', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-zombiequeen.ts'), 'utf8');
+        expect(src).toContain("for (const label of ['candle', 'rope'] as const)");
+        expect(src).toContain('() => q.cnt(id) === before - 1');
+    });
+
     test('Cairn waits past the first two tiles of the four-tile forced climb', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-zombiequeen.ts'), 'utf8');
         expect(src).toContain('x() === 2791 || msgSince(/fall and hurt/i, t0 + 1)');
