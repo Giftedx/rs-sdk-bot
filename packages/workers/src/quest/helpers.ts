@@ -253,12 +253,24 @@ export function trollAttackDelay(dad: boolean, player: {
     return 0;
 }
 
+// Jeremy's ogre walks to Justin and swings before control returns (jeremy_servil.rs2).
+// arena_release_scorp and arena_release_bouncer hold the player for one and two ticks after retaliation.
+export function arenaReleaseTicks(label: string, npc: { tileX?: number; tileZ?: number; targetIndex?: number }): number {
+    if (npc.tileX !== 2605) return 0;
+    if (label === 'ogre' && npc.tileZ === 3165 && npc.targetIndex === -1) return 8;
+    if (label === 'scorpion' && npc.tileZ === 3159) return 1;
+    if (label === 'bouncer' && npc.tileZ === 3162) return 2;
+    return 0;
+}
+
 // Zero-damage splats prove contact even when no Hitpoints XP is awarded.
 export function arenaContactTick(events: readonly { tick: number; type: string; targetType: string; targetIndex: number }[],
-    target: number, previous: number, now: number): number {
+    target: number, previous: number, now: number, sessionTick = now): number {
     for (const e of events) {
+        // StateCollector stamps splats in session ticks. Quest time starts at entry, even after other quests.
+        const tick = now - (sessionTick - e.tick);
         if (e.type === 'damage_dealt' && e.targetType === 'npc' && e.targetIndex === target &&
-            e.tick > previous && e.tick <= now) previous = e.tick;
+            tick > previous && tick <= now) previous = tick;
     }
     return previous;
 }

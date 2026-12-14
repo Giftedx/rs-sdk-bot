@@ -23,8 +23,8 @@
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
 import { openQuest, type PlanToken } from './quest-lib';
-import { findAttackerNpc, npcDead, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
-import { arenaContactTick } from '../../packages/workers/src/quest/helpers';
+import { findAttackerNpc, levelUpDialog, npcDead, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { arenaContactTick, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const SERVIL = { x: 2566, z: 3199 };
@@ -147,6 +147,8 @@ try {
         let gone = 0, seen = false, contact = -1, lastXp = xp0;
         let blocked = lastMsg(/already under attack/i);
         let lastTarget = -1;
+        let levelUpAt = -1;
+        let release: { index: number; tick: number } | undefined;
         let waiting = 0;
         for (let t = 0; t < maxTicks && !done(); t++) {
             await q.guard(label);
@@ -159,7 +161,7 @@ try {
                 const near: any[] = (q.st()?.nearbyNpcs ?? []).filter((x: any) => x.distance <= 10);
                 console.log(`WARN under attack at ${q.T()}: ${near.map((x: any) => `${x.name}@${x.tileX ?? x.x},${x.tileZ ?? x.z} t=${x.targetIndex} c=${x.inCombat}`).join('; ')}`);
             }
-            if (lastTarget >= 0) contact = arenaContactTick(q.st()?.combatEvents ?? [], lastTarget, contact, q.T());
+            if (lastTarget >= 0) contact = arenaContactTick(q.st()?.combatEvents ?? [], lastTarget, contact, q.T(), q.s.tick());
             if (combatXp() > lastXp) { lastXp = combatXp(); contact = q.T(); }
             const n = target(re);
             if (!n) {
@@ -176,8 +178,21 @@ try {
                 await q.waitTicks(1); continue;
             }
             gone = 0;
-            if (q.dialogOpen()) { const d: any = q.s.sdk.getDialog(); if (!d.isWaiting) void q.s.sdk.sendClickDialog(0); }
-            if (!q.dialogOpen()) {
+            const levelUp = q.dialogOpen() && q.prayerGuardOn() && points() > 0 && levelUpDialog(q.st(), q.s.tick(), q.s.client);
+            // A flick or the next attack clears a level-up. Only answer a page that survives both.
+            if (!levelUp) levelUpAt = -1;
+            else if (levelUpAt < 0) levelUpAt = q.T();
+            const dismiss = levelUp && q.T() - levelUpAt < 2;
+            if (q.dialogOpen() && !dismiss) {
+                const d = q.s.sdk.getDialog();
+                if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+            }
+            if (dismiss || !q.dialogOpen()) {
+                // Keep polling guards and dialogue during the cutscene. A different attacker needs immediate cover.
+                if (!seen && re.test(n.name)) {
+                    release ??= { index: n.index, tick: q.T() + arenaReleaseTicks(label, n) };
+                    if (release.index === n.index && q.T() < release.tick) { await q.waitTicks(1); continue; }
+                }
                 const b = await q.fireBlow(n);
                 if (b) {
                     // A stray fighter can engage before the quest target. Its death does not advance the journal.
@@ -351,6 +366,8 @@ try {
     if (inArena()) {
         await q.walk('to arena door', [{ x: ARENA_DOOR.x - 1, z: ARENA_DOOR.z + 1, tol: 0 }]);
         await doorThrough('arena door', ARENA_DOOR, () => !inArena());
+        // The last forced step to the corridor still holds movement for this tick.
+        if (q.pos()?.worldX === 2607 && q.pos()?.worldZ === 3151) await q.waitTicks(1);
     }
     // From the arena door (out at 2607,3151) east past the open loc_1530 at 2613,3150 and up the corridor. The north
     // door opens from its own tile; a click from outside (z 3172) after stage 12 makes the guard attack
