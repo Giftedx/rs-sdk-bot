@@ -103,7 +103,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
         await q.dash('to east wing door', 3118, 3356, 0);
         await q.openDoor('east wing door', 3119, 3356);
         await q.dash('to manor east exit', 3122, 3360, 0);
-        await q.step('manor east door', () => { const d = q.findLoc(l => l.id === 136 && l.x === 3123 && l.z === 3360); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= 3123, 10, 4);
+        // The door animation first puts the player on 3123,3360. Hand off only on the outside tile.
+        await q.step('manor east door', () => { const d = q.findLoc(l => l.id === 136 && l.x === 3123 && l.z === 3360); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, () => q.near(3123, 3361, 0), 10, 4);
         await q.end(true, `qp=3 flag=complete stakeUsed=true beerUsed=${beer0 - q.cnt(ITEM.beer)}`);
     } catch (e) { await q.fail(String(e)); }
 }
