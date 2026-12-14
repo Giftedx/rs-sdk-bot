@@ -272,14 +272,14 @@ function capacityView(){
   const free=number(c.freeGB)??number(sys.freeGB),headroom=c.fresh===true?number(c.headroomGB):null;
   const loops=Array.isArray(diag.failLoops)?diag.failLoops:[],staleLeases=Array.isArray(diag.leases)?diag.leases.filter(l=>l.stale===true):[];
   const value=v=>v===null?'?':v;
-  $('#k-win').innerHTML=`${value(active)}<small>/ ${value(cap)}${unused!==null?' · '+unused+' free':''}</small>`;
+  put('#k-win',`${value(active)}<small>/ ${value(cap)}${unused!==null?' · '+unused+' free':''}</small>`);
   const diagEl=$('#k-diag');
   if(diagEl){
     const parts=[];
     if(loops.length)parts.push(`<b class="i-late">${loops.length}</b> loop${loops.length===1?'':'s'}`);
     if(staleLeases.length)parts.push(`<b class="i-warn">${staleLeases.length}</b> stale lease${staleLeases.length===1?'':'s'}`);
     diagEl.hidden=!parts.length;
-    diagEl.innerHTML=parts.join(' · ');
+    put(diagEl,parts.join(' · '));
     diagEl.title=[loops.length?loops.map(l=>`${safeName(l.name)} ${l.runs}x (${l.error})`).join('\n'):'',staleLeases.length?'Stale leases: '+staleLeases.map(l=>`${l.side} (${ago(l.ageMs)})`).join(', '):''].filter(Boolean).join('\n');
   }
   put('#capacity',`<div title="Controller observation: ${c.fresh===true?'recent':'stale or unavailable'}${unused!==null?' · '+unused+' unused slot'+(unused===1?'':'s'):''}"><b>${value(queued)}</b><span>queued${unused!==null?' · '+unused+' unused':''}</span></div><div><b>${free===null?'?':free.toFixed(1)} <small>GiB</small></b><span>free RAM</span></div><div title="Free RAM minus controller floor and pending startup reserve. Each new start also needs its own admission budget."><b class="${headroom!==null&&headroom<1?'i-warn':''}">${headroom===null?'?':headroom.toFixed(1)} <small>GiB</small></b><span>above floor + reserves</span></div>`);
@@ -592,8 +592,9 @@ window.atlasLiveRoster=()=>!!LIVE_ROSTER&&Date.now()-LIVE_ROSTER.at<=LIVE_ROSTER
 // A follow asked for while the account was offline ends in the viewer, so it is asked again once the feed has the account.
 function liveRosterIn(r){
   if(!Array.isArray(r?.players))return;
-  LIVE_ROSTER={at:Date.now(),players:r.players};
+  if(r!==LIVE_ROSTER)LIVE_ROSTER={at:Date.now(),players:r.players};
   // The live feed still updates presence when the published snapshot cannot refresh.
+  if(typeof document!=='undefined'&&document.hidden)return;
   if(SNAPSHOT){S=withLiveRoster(SNAPSHOT,LIVE_ROSTER,Date.now());render();}
   const here=!!sel&&r.players.some(p=>String(p[0]).toLowerCase().replaceAll(' ','_')===sel.toLowerCase());
   // The published file can be 10 minutes old: a pick or a link can find an account out of the world that the feed has a
@@ -611,22 +612,33 @@ function oneRowPerName(bots){const at=new Map(),out=[],time=b=>b.at??b.snapshotA
 // The state carries each bot's quest journal as ids of finished and started quests over one shared list (quest-pack.ts).
 function expandQuests(state){
   if(!Array.isArray(state?.bots)||!Array.isArray(state.questList))return state;
-  for(const b of state.bots){
-    if(!Array.isArray(b?.questsDone))continue;
+  const cache=expandQuests.cache??=new WeakMap();
+  state.bots=state.bots.map(row=>{
+    if(!Array.isArray(row?.questsDone))return row;
+    const prior=cache.get(row);
+    if(prior?.list===state.questList)return prior.bot;
+    const b={...row};
     const done=new Set(b.questsDone),started=new Set(b.questsStarted??[]),unknown=new Set(b.questsUnknown??[]);
     b.quests=state.questList.map(q=>({id:q.id,name:q.name,state:done.has(q.id)?'complete':started.has(q.id)?'started':unknown.has(q.id)?'unknown':'not started'}));
     delete b.questsDone;delete b.questsStarted;delete b.questsUnknown;
-  }
+    cache.set(row,{list:state.questList,bot:b});
+    return b;
+  });
   return state;
 }
 // A hosted heartbeat (shim.js, every 4 s) resends the same published file with a later clock, for the age texts. A full
 // render of it repeats the last render, so a resend renders at most every CLOCK_RENDER_MS. S still takes the new clock,
 // which the connection check reads. A new file, and a frame with no hosted time (the local server's stream), render.
 const CLOCK_RENDER_MS=15000;let lastRenderAt=0;
-const sameFile=(a,b)=>!!a&&!!b&&Number.isFinite(a.hosted?.at)&&a.hosted.at===b.hosted?.at&&a.pageVersion===b.pageVersion;
-function receive(j){expandQuests(j);if(Array.isArray(j?.bots))j.bots=oneRowPerName(j.bots);const resend=sameFile(j,SNAPSHOT)&&Date.now()-lastRenderAt<CLOCK_RENDER_MS;SNAPSHOT=j;S=withLiveRoster(j,LIVE_ROSTER,Date.now());lastReceived=Date.now();connected=true;if(resend)return;try{render();document.atlasDisplayError=''}catch(e){document.atlasDisplayError=String(e?.message||e);console.error(e);connectionState()}}
+const sameFile=(a,b)=>!!a&&!!b&&Number.isFinite(a.hosted?.at)&&a.hosted.at===b.hosted?.at&&a.hosted.controlAt===b.hosted?.controlAt&&a.pageVersion===b.pageVersion;
+function receive(j){expandQuests(j);if(Array.isArray(j?.bots))j.bots=oneRowPerName(j.bots);const resend=sameFile(j,SNAPSHOT)&&Date.now()-lastRenderAt<CLOCK_RENDER_MS;SNAPSHOT=j;S=withLiveRoster(j,LIVE_ROSTER,Date.now());lastReceived=Date.now();connected=true;if(resend||document.hidden)return;try{render();document.atlasDisplayError=''}catch(e){document.atlasDisplayError=String(e?.message||e);console.error(e);connectionState()}}
 
-setInterval(()=>{if(SNAPSHOT&&LIVE_ROSTER&&!window.atlasLiveRoster()){LIVE_ROSTER=null;S=withLiveRoster(SNAPSHOT,null,Date.now());render();}},5000);
-if(STATIC)fetch('/api/state').then(r=>r.json()).then(receive).catch(()=>{connected=false;connectionState()});else{let version=null;const es=new EventSource('/events');es.onmessage=e=>{const j=JSON.parse(e.data);if(j?.unchanged){if(SNAPSHOT)SNAPSHOT.now=j.now;if(S)S.now=j.now;lastReceived=Date.now();connected=true;connectionState();return;}if(version&&j.pageVersion!==version){location.reload();return}version=j.pageVersion;receive(j)};es.onerror=()=>{connected=false;connectionState()};setInterval(connectionState,2000)}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden||!SNAPSHOT)return;
+  if(window.atlasLiveRoster())liveRosterIn(LIVE_ROSTER);
+  else{LIVE_ROSTER=null;S=withLiveRoster(SNAPSHOT,null,Date.now());render();}
+});
+setInterval(()=>{if(!document.hidden&&SNAPSHOT&&LIVE_ROSTER&&!window.atlasLiveRoster()){LIVE_ROSTER=null;S=withLiveRoster(SNAPSHOT,null,Date.now());render();}},5000);
+if(STATIC)fetch('/api/state').then(r=>r.json()).then(receive).catch(()=>{connected=false;connectionState()});else{let version=null;const es=new EventSource('/events');es.onstate=receive;es.onmessage=e=>{const j=JSON.parse(e.data);if(j?.unchanged){if(SNAPSHOT)SNAPSHOT.now=j.now;if(S)S.now=j.now;lastReceived=Date.now();connected=true;connectionState();return;}if(!window.FleetShim&&version&&j.pageVersion!==version){location.reload();return}version=j.pageVersion;receive(j)};es.onerror=()=>{connected=false;connectionState()};setInterval(connectionState,2000)}
 
 </script><script src="/map-shell.js"></script><script src="/xp-tracker.js"></script><script src="/client-shell.js"></script><script src="/operations.js"></script></body></html>
