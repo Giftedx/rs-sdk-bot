@@ -1,6 +1,33 @@
 import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { buildRegicidePrepPlan, grainDuringSummons, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS } from './regicide-prep';
+import { buildRegicidePrepPlan, grainDuringSummons, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
+
+test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
+    expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
+    expect(summonsPickAllowed(99, 99, 99, 27, 0, 12500)).toBe(false);
+    expect(summonsPickAllowed(99, 99, 99, 27, 1, 31999)).toBe(false);
+    expect(summonsPickAllowed(98, 99, 99, 20, 1, 0)).toBe(false);
+    expect(summonsPickAllowed(99, 83, 99, 20, 1, 0)).toBe(false);
+});
+
+test('messenger, stun, service UI and completed funding preempt another knight click', async () => {
+    const knight = { name: 'Knight of Ardougne', index: 7, x: 2654, z: 3302, distance: 2, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] };
+    const state: any = { nearbyNpcs: [knight], gameMessages: [] };
+    const clicks: number[] = [];
+    let tick = 5, cash = 1;
+    const s = { sdk: { getState: () => state, getSkill: () => ({ baseLevel: 99 }) }, tick: () => tick,
+        direct: async (a: any) => { expect(a.npcIndex).toBe(7); expect(a.optionIndex).toBe(3); clicks.push(tick); } };
+    const pick = summonsKnight({ s, inv: () => [], st: () => state, hp: () => 99, cnt: () => cash, has: () => false } as any, 31900);
+    await pick();
+    tick++; state.gameMessages.push({ tick, text: "You've been stunned!" });
+    await pick();
+    tick = 10; await pick();
+    tick = 15; state.nearbyNpcs.push({ name: "King's messenger" }); await pick();
+    tick++; state.nearbyNpcs.pop(); state.shop = { isOpen: true }; await pick();
+    tick++; state.shop = undefined; await pick();
+    tick += 2; cash = 101; await pick();
+    expect(clicks).toEqual([5, 17]);
+});
 
 test('messenger work counts held and banked grain and keeps room for the message', () => {
     expect(grainDuringSummons(10, 3, 10)).toBe(7);

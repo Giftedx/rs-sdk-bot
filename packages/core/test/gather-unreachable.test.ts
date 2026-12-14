@@ -200,6 +200,27 @@ test('an unreachable ground spawn leaves its cluster on the first cant_reach rep
     walks.forEach((w, i) => walks.slice(0, i).forEach(v => expect(near(w, v)).toBe(false)));
 });
 
+test('a window that cancels an accepted kill input is handled on arrival without waiting out combat', async () => {
+    for (const service of [false, true]) {
+        const {session, walk} = killSession();
+        const state = session.sdk.getState.bind(session.sdk);
+        let attacks = 0, closed = 0;
+        session.sdk.getState = (() => {
+            const st = state()!;
+            const blocked = attacks === 1 && session.tick() >= 1 && !closed;
+            return { ...st, modalOpen: blocked, bank: { isOpen: service && blocked },
+                nearbyNpcs: attacks >= 2 ? [] : st.nearbyNpcs.map(n => ({ ...n, reachable: true })),
+                inventory: attacks >= 2 ? [{ id: BONES, count: 1, name: 'Bones', slot: 0 }] : [] };
+        }) as any;
+        session.bot.attack = (async () => { attacks++; return { success: true }; }) as any;
+        session.bot.dismissBlockingUI = async () => { closed++; };
+        const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: BONES, count: 1, how: 'kill' }], walk);
+        expect(result).toBe(service ? 'service window blocks kill gather' : null);
+        expect([attacks, closed]).toEqual(service ? [1, 0] : [2, 1]);
+        expect(session.tick()).toBeLessThan(6);
+    }
+});
+
 test('a kill source whose matching NPCs are all unreachable skips the cluster without idling', async () => {
     const f = killSession();
     const result = await gatherItems(f.session, {} as Parameters<typeof gatherItems>[1], [{ id: BONES, count: 25, how: 'kill' }], f.walk);

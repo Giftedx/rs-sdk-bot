@@ -641,13 +641,26 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     };
     // A fight that reaches the hitpoint floor is abandoned: the bot walks away and the sweep fails short of the item.
     const hp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints'), floor = Math.max(5, Math.ceil((hp()?.baseLevel ?? 10) * 0.25)), low = () => (hp()?.level ?? 99) <= floor;
-    if (spell) {
-        for (let t = 0; t < 30 && !(gone() || drop() || low()); t++) {
-            await waitTicks(s, 5);
-            if (!(gone() || drop() || low())) await cast();
-        }
-    } else {
-        await waitUntil(s, () => gone() || !!drop() || low(), { timeoutTicks: 150 });
+    const finished = () => gone() || !!drop() || low();
+    const interrupted = () => finished() || isAnyWindowOpen(st());
+    const end = s.tick() + 150;
+    let resumed = false;
+    while (!finished() && s.tick() < end) {
+        await waitUntil(s, interrupted, { timeoutTicks: Math.min(spell ? 5 : 150, end - s.tick()) });
+        if (finished() || s.tick() >= end) break;
+        if (isAnyWindowOpen(st())) {
+            if (isServiceWindowOpen(st())) return { error: 'service window blocks kill gather' };
+            if (resumed) return 'continue';
+            await s.bot.dismissBlockingUI();
+            if (finished()) break;
+            if (isAnyWindowOpen(st())) return { error: 'window blocks kill gather' };
+            const current = st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
+            if (!current || current.reachable === false || current.hp === 0) return 'continue';
+            resumed = true;
+            if (spell) await cast();
+            else if (st()?.player?.combat?.targetIndex !== npc.index && !current.inCombat) await s.bot.attack(current);
+        } else if (spell) await cast();
+        else break;
     }
     if (low()) {
         const p = here(), dx = Math.sign(p.x - npc.x) || 1, dz = Math.sign(p.z - npc.z);

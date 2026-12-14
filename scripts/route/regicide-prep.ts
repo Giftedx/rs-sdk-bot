@@ -3,7 +3,9 @@
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
-import { getWorld } from '../../packages/core/src/bot';
+import { getWorld, randomEventsOf } from '../../packages/core/src/bot';
+import { isAnyWindowOpen } from '../../packages/core/src/windows';
+import { createPickpocketTickTracker, DMG, KNIGHT, KNIGHT_SPOT, knightGuardFloor, knightPickSafe } from '../../packages/workers/src/gather/thieving';
 import { gatherItems } from '../../packages/core/src/gather';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
@@ -249,6 +251,43 @@ export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: num
     return { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
 }
 
+// The messenger must reach the player. Stay in the market on the way back from the grain field.
+// Only fund the outstanding Nurmof purchase. A pick cannot consume the message's last slot.
+export function summonsPickAllowed(level: number, hp: number, max: number, slots: number, held: number, banked: number): boolean {
+    return level === 99 && max > 0 && knightPickSafe(hp, Math.max(knightGuardFloor(max), Math.ceil(max * 0.8))) &&
+        slots + (held > 0 ? 0 : 1) < 28 && held + banked < 32_000;
+}
+
+export function summonsKnight(q: QuestPrepHandle, banked: number) {
+    const s = q.s;
+    const tracker = createPickpocketTickTracker(s, {
+        dmg: DMG, hp: () => q.hp(), foodCount: () => 0,
+        maxMsgCursor: () => Math.max(-1, ...(q.st()?.gameMessages ?? []).map((m: any) => m.observationId ?? m.tick ?? -1)),
+        active: () => true, targetNpcRe: KNIGHT,
+    });
+    const coins = () => q.cnt(REGICIDE_PREP_ITEMS.coins);
+    let last = -100, progress = s.tick(), previous = coins(), attempts = 0;
+    return async () => {
+        tracker.stepTick();
+        const st = q.st(), events = randomEventsOf(s);
+        if (coins() > previous) { progress = s.tick(); previous = coins(); attempts = 0; }
+        if (s.tick() < Math.max(last + 2, tracker.readyTick()) || (attempts >= 3 && s.tick() - progress > 24) ||
+            !summonsPickAllowed(s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
+                q.inv().length, coins(), banked) || isAnyWindowOpen(st) || st?.player?.combat?.inCombat || events?.busy() ||
+            q.has(REGICIDE_PREP_ITEMS.summons) || st?.nearbyNpcs?.some((n: any) => /messenger/i.test(n.name))) return;
+        const avoid = events?.avoid().npcs;
+        const npc = (st?.nearbyNpcs ?? []).filter((n: any) => KNIGHT.test(n.name) && !n.inCombat && n.reachable !== false &&
+            !avoid?.has(n.index) && n.distance <= 8 &&
+            Math.max(Math.abs((n.tileX ?? n.x) - KNIGHT_SPOT.x), Math.abs((n.tileZ ?? n.z) - KNIGHT_SPOT.z)) <= 8)
+            .sort((a: any,b: any) => a.distance - b.distance)[0];
+        const op = npc?.optionsWithIndex?.find((o: any) => /^pickpocket$/i.test(o.text))?.opIndex;
+        if (op === undefined) return;
+        last = s.tick();
+        attempts++;
+        await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' });
+    };
+}
+
 // Eadgar's Ruse needs ten grain. Use only unfilled slots while the login timer runs.
 export function grainDuringSummons(target: number, owned: number, occupied: number): number {
     return target === 10 ? Math.max(0, Math.min(10 - owned, 27 - occupied)) : 0;
@@ -396,17 +435,26 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             });
             console.log('REGICIDE_GRAIN ' + JSON.stringify({ count, held: q.cnt(1947), why }));
         }
-        if (!received()) await q.travel('outside ardy bank for messenger', { x: 2653, z: 3288, tol: 2 });
+        const before = q.cnt(REGICIDE_PREP_ITEMS.coins), stored = midBank[REGICIDE_PREP_ITEMS.coins] ?? 0;
+        const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
+            summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
+                q.inv().length, before, stored);
+        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger',
+            fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 });
+        const pick = fund ? summonsKnight(q, stored) : undefined;
+        const waiting = q.s.tick();
         for (let t = 0; t < 1300; t++) {
             if (received()) break;
             if (q.dialogOpen()) {
                 await drainDialogs(q);
-            } else if (t % 20 === 19) {
+            } else {
                 const msg = (q.st()?.nearbyNpcs ?? []).find((n: any) => /messenger/i.test(n.name ?? ''));
-                if (msg) await q.talkTo(msg);
+                if (msg && t % 4 === 0) await q.talkTo(msg);
+                else if (!msg && pick) await pick();
             }
             await q.waitTicks(1);
         }
+        if (pick) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: q.cnt(REGICIDE_PREP_ITEMS.coins) - before }));
         await drainDialogs(q);
     }
 
