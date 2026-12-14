@@ -7,6 +7,7 @@ import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { goTo } from '../walk';
+import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
 import type { World } from '../world';
 import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../vendor/rs-sdk/sdk/action-quantity';
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
@@ -664,21 +665,41 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
 }
 
 const SPAWN_WAIT_TICKS = 100;
-async function stepSpawn(ctx: GatherCtx, g: Gather, offlineAfterPickup: boolean): Promise<StepOutcome> {
+async function stepSpawn(ctx: GatherCtx, g: Gather, offlineRespawn: boolean, onArrival: number): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= 10);
-    if (offlineAfterPickup && !available()) {
+    if (offlineRespawn && ctx.held(g.id) > onArrival && !available()) {
         const ask = offlineRespawnAsk({ waitTicks: SPAWN_WAIT_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
         if (ask) return { error: `spawn depleted item=${g.id} held=${ctx.held(g.id)} ${ask}` };
     }
     if (!await waitUntil(s, available, { timeoutTicks: SPAWN_WAIT_TICKS })) return 'break';
     const item = (st()?.groundItems ?? []).filter(candidate).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!item) return 'continue';
+    // A login window can arrive after the pickup is sent. On the spawn itself no walk or door
+    // retry is needed. Recheck the pack and the loot guard after dismissing the window.
+    if (offlineRespawn && item.distance === 0 && item.reachable !== false) {
+        const before = ctx.held(g.id);
+        if (isServiceWindowOpen(st())) return { error: 'service window blocks spawn pickup' };
+        await s.bot.dismissBlockingUI();
+        if (ctx.held(g.id) > before) return 'continue';
+        if (isAnyWindowOpen(st())) return { error: 'window blocks spawn pickup' };
+        const here = ctx.here();
+        const same = (st()?.groundItems ?? []).find((i: any) => i.x === item.x && i.z === item.z && candidate(i));
+        if (!same || here.x !== item.x || here.z !== item.z || same.reachable === false) return 'continue';
+        const sent = await s.sdk.sendPickup(item.x, item.z, item.id);
+        if (!sent.success) {
+            if (isOwnKillLootBlockedResult(sent)) blockedGround.add(groundKey(item));
+            return 'continue';
+        }
+        await waitUntil(s, state => ctx.held(g.id) > before || isAnyWindowOpen(state), { timeoutTicks: 4 });
+        return 'continue';
+    }
     // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
     // the pickup went out unrouted and the cheese stayed (hosted run 47488492631). The door opens first.
     if (item.reachable === false) await openDoorTo(ctx, item, () => false);
     const r: any = await s.bot.pickupItem(item);
+    if (r?.success === false && r.reason === 'timeout') return 'continue';
     if (r && r.success === false && isOwnKillLootBlockedResult(r)) {
         blockedGround.add(groundKey(item));
         return 'continue';
@@ -771,7 +792,7 @@ export async function gatherItems(
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)
                         : g.how === 'loc' ? await stepLoc(ctx, g)
-                        : await stepSpawn(ctx, g, !!opts.offlineRespawn && before > onArrival);
+                        : await stepSpawn(ctx, g, !!opts.offlineRespawn, onArrival);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }
