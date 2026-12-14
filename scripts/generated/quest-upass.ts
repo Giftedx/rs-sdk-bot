@@ -12,7 +12,7 @@ import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/sr
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
-import { bridgeBow, templeSpace } from '../../packages/workers/src/quest/upass-bow';
+import { bridgeBow, ibanCollapse, templeSpace } from '../../packages/workers/src/quest/upass-bow';
 import { passGrid } from '../../packages/workers/src/quest/upass-grid';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
@@ -38,7 +38,7 @@ const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 const STAGES = ['start', 'koftik', 'cave', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
 
 const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
-const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true });
+const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true, inputLocked: ibanCollapse });
 const FROM = q.stageName('UP_FROM', STAGES);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
@@ -592,6 +592,10 @@ try {
         let prevX = x(), lastSend = -9;
         for (let t = 0; t < 75 && q.lvl() !== 0; t++) {
             await q.guard('doll on altar');
+            if (ibanCollapse(q.st() ?? {}, q.s.tick())) {
+                await q.waitTicks(1);
+                continue;
+            }
             const curX = x();
             if (curX > prevX || t - lastSend >= 3) {
                 lastSend = t;

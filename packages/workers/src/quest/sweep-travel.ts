@@ -1,6 +1,7 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { accountOf, sessionDied } from '../../../core/src/bot';
+import { crossesSea } from '../../../core/src/spawn-index';
 import { gameTextWatch } from '../../../core/src/game-messages';
 import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
@@ -1490,6 +1491,10 @@ async function walkFarLegs(
         if (!r.ok) return r;
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
+    // A land corridor to the opposite coast strands the next search at the
+    // shoreline. Route the crossing once, before committing to a ground hop.
+    if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
+        crossesSea(curPos, to)) return router(to);
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
@@ -1697,7 +1702,8 @@ export async function reachStart(
     }
     const cure = quest === 'scorpion' ? scorpionCureJourney(atTile(s), { id: 175, count: 1, npcId: 560, tile: start }) : null;
     const cureReturn = quest === 'scorpion' && p?.level === 0 && cheb(atTile(s), JIMINUA) <= 8 && cheb(start, JIMINUA) > 8;
-    const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 && p.worldZ >= 3200;
+    const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 &&
+        (p.worldZ >= 3200 || (p.worldX >= 2550 && p.worldX < 2690 && p.worldZ >= 3050));
     const observatoryEast = quest === 'itgronigen' && !!p && start.level === 0 && eastOfPass({ x: p.worldX, z: p.worldZ, level: p.level }, acct());
     const jungleBoat = p ? jungleFare(quest, atTile(s), start) : 0;
     if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
@@ -1724,7 +1730,7 @@ export async function reachStart(
             if (s.tick() >= deadline) throw Error(`${label} entry deadline`);
             const coins = countItems(s.sdk.getState()?.inventory ?? [], COINS);
             const r = await route(s, [{ kind: 'travel', travel: t, at: t.from, to: t.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
-            const observed = () => near(t.to, 8) && (!(cure || cureReturn || jungleBoat) || countItems(s.sdk.getState()?.inventory ?? [], COINS) === coins - t.coins);
+            const observed = () => near(t.to, 8) && (!(cure || cureReturn || jungleBoat || totemMainland) || countItems(s.sdk.getState()?.inventory ?? [], COINS) === coins - t.coins);
             if (!r.ok || !(await waitUntil(s, observed, { timeoutTicks: 10 }))) {
                 throw Error(`${label} boat failed: ${id} ${r.ok ? 'arrival/fare unobserved' : r.detail}`);
             }
@@ -1755,7 +1761,8 @@ export async function reachStart(
             return;
         }
         if (totemMainland) {
-            await corridor([[2644, 3293, 2], [2669, 3284, 2], [2679, 3275, 2]]);
+            if (p.worldZ < 3200) await corridor([[2679, 3275, 2]]);
+            else await corridor([[2644, 3293, 2], [2669, 3284, 2], [2679, 3275, 2]]);
             await sail('npc:captain_barnaby:brimhaven@2679,3275');
             await corridor([[2774, 3228, 2], [start.x, start.z, 2]]);
             return;

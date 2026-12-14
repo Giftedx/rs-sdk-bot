@@ -1,3 +1,11 @@
+import type { QuestInputLock } from '../../../core/src/sustain';
+
+// quest_upass.rs2 locks input from throwing the doll through the temple collapse.
+export const ibanCollapse: QuestInputLock = ({ player, gameMessages }, tick) =>
+    player?.level === 1 && Math.abs(player.worldX - 2136) <= 10 && Math.abs(player.worldZ - 4647) <= 6 &&
+    !!gameMessages?.some(m => m.type === 0 && m.tick <= tick && m.tick >= tick - 20 &&
+        /^You throw the doll of Iban into the pit/i.test(m.text));
+
 // The bow of the Underground Pass bridge shot. The guide rope takes a lit arrow from any worn weapon of category
 // weapon_bow (upass_bridge.rs2 oldbridge_guiderope), and the hit roll uses only the Ranged level, so an owned bow does the
 // job of the bought shortbow (841).

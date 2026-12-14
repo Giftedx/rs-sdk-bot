@@ -552,6 +552,10 @@ test('Totem mainland entry uses Barnaby and preserves both remaining fares witho
   await reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route);
   expect(boats).toEqual(['npc:captain_barnaby:brimhaven@2679,3275']);expect(coins).toBe(60);
   expect(Math.max(Math.abs(player.worldX-2791),Math.abs(player.worldZ-3183))).toBeLessThanOrEqual(3);
+  player.worldX=2613;player.worldZ=3094;coins=90;
+  await reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route);
+  expect(boats).toHaveLength(2);expect(coins).toBe(60);
+  expect(Math.max(Math.abs(player.worldX-2791),Math.abs(player.worldZ-3183))).toBeLessThanOrEqual(3);
   player.worldX=2571;player.worldZ=3250;coins=89;
   await expect(reachStart(s,world,presetFor('totem').position,'totem',async()=>deps,route)).rejects.toThrow('missing 995:90');
  }finally{clearInterval(timer);}
@@ -2445,6 +2449,20 @@ test('Chompy leaves room to remake arrows after Elemental Workshop, even with ba
  const free=28-pack.filter(i=>!deps.some(d=>d.id===i.id)).length;
  expect(free).toBeGreaterThanOrEqual(11);
  expect(deps.every(d=>prior.includes(d.id))).toBe(true);
+});
+
+test('a cold Karamja crossing keeps the mainland origin for offline planning',async()=>{
+ for(const to of [{x:2793,z:3188,level:0},{x:2824,z:2959,level:0}]){
+  const player={worldX:2613,worldZ:3094,level:0};
+  const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0};
+  const seen:unknown[]=[];
+  const result=await walkFar(s,{} as any,to,150,{router:async tile=>{
+   seen.push(tile);
+   return {ok:false,reason:'timeout',detail:'route-service timeout (2000 ms)'};
+  }});
+  expect(seen).toEqual([to]);
+  expect(result.ok).toBe(false);
+ }
 });
 
 test('a dungeon departure never takes a surface corridor on a failed exit search',async()=>{
