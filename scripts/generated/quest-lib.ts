@@ -1164,7 +1164,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         await waitUntil(s, () => !shutAt(d.x, d.z) || dialogOpen() || stats.died, { timeoutTicks: 3 });
     };
     const planFor = (label: string): readonly PlanToken[] | undefined => process.env.TALK_PLANS === 'off' ? undefined : getTalkPlans()[questId()]?.[label];
-    const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[]): Promise<void> => {
+    const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
         const done = (): boolean => ok() && (stopOpen || !dialogOpen());
         for (let i = 0; i < 3; i++) {
             await guard(label);
@@ -1181,6 +1181,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             for (let k = 0; k < 8 && !dialogOpen() && !done() && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
+                const beforeTalk = startedMessage ? msgCount(startedMessage) : 0;
                 const tr: any = await talkTo(npc(re) ?? n);
                 if (done()) { activePlanTail = undefined; recording = null; return; }
                 if (tr && tr.success === false) {
@@ -1197,7 +1198,8 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                     const at = posKey();
                     still = at === at0 ? still + 1 : 0;
                     at0 = at;
-                    if (still >= 2) break;
+                    // A fresh acknowledgement can precede the first page by p_delay(2).
+                    if (still >= 2 && (still >= 4 || !startedMessage || msgCount(startedMessage) === beforeTalk)) break;
                 }
                 if (done()) { activePlanTail = undefined; recording = null; return; }
                 // On the live server a player can shut a door that is open on a fresh practice server.
