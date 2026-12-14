@@ -19,6 +19,8 @@
 // (dragon_journal.rs2:103-125 count inv only). At FROM 15 off Crandor it sails again first.
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
+import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
+import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
 const OZIACH = { x: 3068, z: 3517 };
@@ -32,7 +34,6 @@ const KLARENSE = { x: 3044, z: 3203 };
 const NED = { x: 3098, z: 3257 };
 const DUKE = { x: 3210, z: 3220 };                        // level 1, Lumbridge castle
 const CRANDOR_HOLE = { x: 2833, z: 3255 };                // crandor_rock_opening 2609 (m44_50.jm2 0 17 55), to 2833,9658
-const ELVARG_GATE = { x: 2847, z: 9636 };                 // elvarg_gate_right 2607 / left 2608 (m44_150.jm2 0 31 36-37)
 const ITEM = {
     melzarKey: 1542, red: 1543, orange: 1544, yellow: 1545, blue: 1546, magenta: 1547, green: 1548,
     part1: 1535, part2: 1536, part3: 1537, map: 1538, shield: 1540, plank: 960, nails: 1539, hammer: 2347,
@@ -448,8 +449,16 @@ try {
         await q.climb('crandor hole', () => q.findLoc(l => l.id === 2609 || (/opening|hole|rock/i.test(l.name) && l.x === CRANDOR_HOLE.x && l.z === CRANDOR_HOLE.z)), /enter|climb|go/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await q.walk('to elvarg gate', [{ x: ELVARG_GATE.x - 1, z: ELVARG_GATE.z, tol: 0 }]);
         const gate = () => q.findLoc(l => /gate/i.test(l.name) && l.x === ELVARG_GATE.x && Math.abs(l.z - ELVARG_GATE.z) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
-        await q.step('elvarg gate', () => { const g = gate(); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= ELVARG_GATE.x, 8, 4);
-        await kill('elvarg', NPC.elvarg, undefined, 400);
+        const effective = q.hp() + totalAvailableHeal(q.inv(), [...ITEM.meals, ...ITEM.cakes, ITEM.bread]);
+        if (!q.s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ITEM.shield)) await q.fail('Elvarg shield not worn');
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && (effective < 210 || prayerPoints() <= 0)) {
+            await q.fail(`Elvarg entry short: effective hp=${effective} prayer=${prayerPoints()}`);
+        }
+        const cover = q.protectPrayer(PFM);
+        try {
+            await q.step('elvarg gate', () => { const g = gate(); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= ELVARG_GATE.x, 8, 4);
+            await kill('elvarg', NPC.elvarg, undefined, 400);
+        } finally { cover.release(); }
         // dragon_complete is a normal queue (elvarg.rs2:13-15): it waits while a level-up dialog is open, so close
         // dialogs until the quest completes (a partner below 99 Hitpoints levels up on the kill).
         for (let t = 0; t < 30 && !questDone; t++) {
