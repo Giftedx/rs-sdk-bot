@@ -57,7 +57,7 @@ on:
         required: false
         default: ''
       route_args:
-        description: Extra route-chain arguments (--from <id>, --to <id>, --verify, --trace, --no-cache, --set KEY=value)
+        description: Route arguments or --probe <stage> --hydrate-run <traced Ironman run id>
         type: string
         required: false
         default: ''
@@ -375,14 +375,75 @@ jobs:
           bun scripts/measure/route-key-parity.ts
   # One script of scripts/measure/ on a clean runner (for example route-memory.ts: RSS, heap and time of the route steps).
   # Dispatch: gh workflow run CI --ref <branch> -f measure_script=scripts/measure/route-memory.ts
+  # A probe uses a verified checkpoint from the specified run. Never publish its trace as a route-chain result.
+  route-probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && contains(inputs.route_args, '--probe')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7')) }}
+    name: route-probe s${{ matrix.seed }}
+    env:
+      SEED: ${{ matrix.seed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.bench_ref }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-practice
+      - name: Select the exact rehearsal artifact
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROUTE_ARGS: ${{ inputs.route_args }}
+          ROUTE: ${{ inputs.route_chain }}
+          MODE: ${{ inputs.route_mode }}
+        run: |
+          test "$ROUTE" = ironman-plan-stages && test "$MODE" != parallel-checkpoints || exit 1
+          bun -e '
+            const { parseProbeArgs } = await import("./tools/hosted-route.ts");
+            const { run, id } = parseProbeArgs(process.env.ROUTE_ARGS);
+            console.log("run=" + run);
+            console.log("stage=" + id);
+          ' > "$RUNNER_TEMP/probe-source"
+          cat "$RUNNER_TEMP/probe-source" >> "$GITHUB_OUTPUT"
+          run=$(sed -n 's/^run=//p' "$RUNNER_TEMP/probe-source")
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "workflow_dispatch") | .head_sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          name: route-chain-ironman-plan-stages-s${{ matrix.seed }}-${{ steps.source.outputs.sha }}
+          path: ${{ runner.temp }}/rehearsal
+      - name: Replay one stage from its saved input
+        env:
+          STAGE: ${{ steps.source.outputs.stage }}
+        run: bun scripts/measure/route-chain.ts ironman-plan-stages --probe "$STAGE" --hydrate-from "$RUNNER_TEMP/rehearsal/seed-$SEED" --seed "$SEED"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: route-probe-s${{ matrix.seed }}-${{ github.sha }}
+          path: .practice/route-chain/probes/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
   # A route as a chain of lockstep segments (scripts/measure/route-chain.ts), one runner per seed. The segment cache
   # (end save and result of each segment, keyed by its code and start state) carries over from the last run of the same
   # route and seed, so a change to one segment reruns that segment and the ones whose start state it changes.
   # Plans how many speculative guess runners to launch for a route chain: skips route-chain-guess completely when
   # <= 1 segment can be speculated (0/1 miss, --no-speculate, --no-cache), and scales up to 16 slices/seed (18 total
   # across 3 seeds) when many segments miss so long chains run in one parallel wave.
+  # An uncached chain still checks each seed and runs the engine. There are no speculative cache hits to plan.
   route-chain-plan:
-    if: github.event_name == 'workflow_dispatch' && inputs.route_chain != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && !contains(inputs.route_args, '--probe') && !(startsWith(inputs.route_args, '--no-cache ') && inputs.route_mode != 'parallel-checkpoints')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -529,7 +590,7 @@ jobs:
     needs: [route-chain-plan, route-chain-guess]
     # Runs whether route-chain-guess succeeded, was skipped (<= 1 miss), or failed (a failed guess only costs its results).
     # Skipped in parallel-checkpoints mode (all missed segments already ran directly from master checkpoints in parallel).
-    if: ${{ always() && !cancelled() && needs.route-chain-plan.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && inputs.route_mode != 'parallel-checkpoints' }}
+    if: ${{ always() && !cancelled() && (needs.route-chain-plan.result == 'success' || (needs.route-chain-plan.result == 'skipped' && startsWith(inputs.route_args, '--no-cache '))) && !contains(inputs.route_args, '--probe') && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && inputs.route_mode != 'parallel-checkpoints' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:

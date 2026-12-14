@@ -3,6 +3,7 @@
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
 //          [--fast-sim] [--run <id>] [--no-wait]
+//   --args "--probe cooks-assistant --hydrate-run <id>" runs only that stage from a traced Ironman session.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
@@ -103,6 +104,24 @@ export function isRouteRun(jobNames: string[], route: string, seeds?: readonly n
   return want.length === have.length && want.every((s, i) => s === have[i]);
 }
 
+export function parseProbeArgs(args: string) {
+  const match = /^--probe ([a-z0-9-]+) --hydrate-run ([1-9]\d{0,11})$/.exec(args.trim());
+  if (!match) throw Error('expected --probe <stage> --hydrate-run <traced run id>');
+  return { id: match[1]!, run: match[2]! };
+}
+
+// Separate log markers keep an independent replay out of chain totals and route-impact comparisons.
+export function probeResults(log: string, seed: number) {
+  const entries = (tag: string) => [...log.matchAll(new RegExp(tag + ' (\\{.+\\})\\s*$', 'gm'))].map(m => JSON.parse(m[1]!));
+  const rows = entries('AUDIT_STAGE'), reports = entries('AUDIT_RESULT');
+  const row = rows[0] as Segment | undefined;
+  if (rows.length !== 1 || !row || row.seed !== seed || row.ok !== true || row.cached !== false || !row.id ||
+      !Number.isSafeInteger(row.ticks) || row.ticks! < 0 || reports.length !== 1 || reports[0].seed !== seed ||
+      reports[0].stages !== 1 || !Array.isArray(reports[0].failed) || reports[0].failed.length)
+    throw Error('missing or failed stage probe for seed ' + seed);
+  return row;
+}
+
 // A dispatch with a route name or a --from/--to segment that route-chain.ts refuses costs a runner and a red check. The
 // route must be a ROUTES key, and --from/--to take a bare segment id of that route (route-chain matches `s.id`).
 export function routeArgsError(route: string, args: string, routes: Readonly<Record<string, { segments: readonly { id: string }[] }>>): string | null {
@@ -114,6 +133,10 @@ export function routeArgsError(route: string, args: string, routes: Readonly<Rec
   }
   const ids = r.segments.map(s => s.id);
   const tokens = args.trim().split(/\s+/).filter(Boolean);
+  if (args.includes('--probe')) {
+    const { id } = parseProbeArgs(args);
+    if (route !== 'ironman-plan-stages' || !ids.includes(id)) return 'unknown Ironman stage ' + id;
+  }
   for (const t of tokens) if (/^--(from|to)=/.test(t)) return `${t}: route-chain.ts reads ${t.split('=')[0]} <id>, with a space`;
   for (const flag of ['--from', '--to']) {
     const i = tokens.indexOf(flag);
@@ -294,6 +317,11 @@ if (import.meta.main) {
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
   let run = runArg;
   if (!run) {
+    if (argv.length) throw Error('unexpected arguments: ' + argv.join(' '));
+    if (effectiveArgs.includes('--probe')) {
+      parseProbeArgs(effectiveArgs);
+      if (parallelCheckpoints || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
+    }
     const table = await routesAt(ref);
     if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);
     else {
@@ -322,6 +350,17 @@ if (import.meta.main) {
   }
   await waitForRuns([run], ghRunWaits(repo));
   const allJobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs;
+  const probes = allJobs.filter(j => /^route-probe s\d+$/.test(j.name));
+  if (probes.length) {
+    const rows = await Promise.all(probes.map(async job => {
+      if (job.conclusion !== 'success') throw Error(job.name + ' ' + job.conclusion);
+      return probeResults(await ghAsync(['run', 'view', run, '--repo', repo, '--job', String(job.id), '--log']), Number(job.name.slice(13)));
+    }));
+    if (!runArg && (rows.some(r => r.id !== parseProbeArgs(args).id) ||
+        rows.map(r => r.seed).sort().join() !== seeds.split(',').sort().join())) throw Error('probe stage or seeds differ');
+    console.log('HOSTED_PROBE ' + JSON.stringify({ run, scope: 'independent stage only', rows }));
+    process.exit(0);
+  }
   const jobs = allJobs
     .flatMap(job => {
       const seed = routeJobSeed(job.name, route);
