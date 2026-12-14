@@ -389,8 +389,11 @@ test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and 
     const { QUEST_ALT_PACK, QUEST_FINDS } = await import('../src/quest/sweep-plan');
     const { questSweepNeeds } = await import('../src/quest/bank-needs');
     expect(QUEST_FINDS.mortton).toContain(227);
+    expect(QUEST_FINDS.mortton).toContain(253);
     expect(QUEST_ALT_PACK.mortton!.some((i) => i.id === 227)).toBe(false);
     const n = questSweepNeeds('mortton', () => 99);
+    expect([...n.bank, ...n.shop].some((i) => i.id === 253 || i.for === 253)).toBe(false);
+    expect(QUEST_ALT_PACK.mortton).toContainEqual({ id: 592, count: 2 });
     expect([...n.bank, ...n.shop].some((i) => i.id === 227 || i.for === 227)).toBe(false);
     const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
     expect(script).toContain('const SINK = { id: 4063, x: 3495, z: 3288 };');

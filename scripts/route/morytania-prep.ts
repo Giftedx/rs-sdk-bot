@@ -219,6 +219,13 @@ async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number
     return bankCount(s, CLEAN_TARROMIN) >= TARGET_TARROMIN;
 }
 
+// The chain enters Morytania through Priest in Peril. Before first access the
+// one-use herb table beside the diary is intact. Keep bank recovery on resumes.
+export function morttonTableAvailable(done?: ReadonlySet<string>): boolean {
+    return !!done && !done.has('priest in peril') && !done.has('nature spirit')
+        && !done.has('shades of mortton');
+}
+
 export function tarrominTrip(s: Session, remaining: number, initialBanked: number) {
     // Allow a full descent and fight in addition to the combat worker's 200-tick return reserve.
     if (remaining < 350) return;
@@ -660,7 +667,7 @@ export function selectFallbackMealMethod(
     return null;
 }
 
-async function ensureFallbackMeals(s: Session): Promise<boolean> {
+async function ensureFallbackMeals(s: Session, herbsCovered: boolean): Promise<boolean> {
     const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
     const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
     const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
@@ -669,7 +676,7 @@ async function ensureFallbackMeals(s: Session): Promise<boolean> {
         throw Error('Catherby bank did not open for meals');
     }
     await depositPack(s);
-    const tarrominReady = await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
+    const tarrominReady = herbsCovered || await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
     const plan = selectFallbackMealMethod(fishingLevel, cookingLevel, id => bankCount(s, id) + held(s, id));
     if (!plan) {
         await s.bot.closeBank();
@@ -885,7 +892,7 @@ export function planMorytaniaPrep(
     const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
-    const needTarromin = !morttonDone && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
+    const needTarromin = !morttonDone && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
     // A faded Treus can force several rounds without a bank. Nineteen
     // salmon fit the boss pack even if hundreds more are in the bank.
     const bossFood = !hauntedDone && canSupplySharks;
@@ -913,7 +920,8 @@ export async function morytaniaPrep(s: Session) {
     if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
     const done = journal.names;
     console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
-    let tarrominReady = done.has('shades of mortton') || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
+    let tarrominReady = done.has('shades of mortton') || morttonTableAvailable(done)
+        || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
 
     const plan = planMorytaniaPrep(
         id => bankCount(s, id),
@@ -1041,7 +1049,7 @@ export async function morytaniaPrep(s: Session) {
         }
     }
 
-    if (needFallbackSharks) tarrominReady = (await ensureFallbackMeals(s)) || tarrominReady;
+    if (needFallbackSharks) tarrominReady = await ensureFallbackMeals(s, tarrominReady);
     await ensureTarromin(s, tarrominReady);
     return { craftedSickle: !haveSickle, nails, ticks: s.tick() - start };
 }
