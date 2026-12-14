@@ -303,7 +303,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
                     tempDoors,
                     acct: JSON.parse(JSON.stringify(acct)),
                     profile: stateWalkProfile(acct, stNow?.player, stNow?.prayers),
-                }, { timeoutMs: Math.min(ironStage ? 500 : 5_000, budgetMs) });
+                }, { timeoutMs: Math.min(ironStage ? (recover ? 1900 : 500) : 5_000, budgetMs) });
                 if (Array.isArray(corners) && corners.length > 0) {
                     const expanded = expandPath(from, corners);
                     if (recover || straightDist >= SHORT_BYPASS_TILES) {
@@ -360,9 +360,12 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     const pre = !fareToppedUp && !opts.noJewelry && opts.precomputedPlan && sameTile(opts.precomputedPlan.from, from) && sameTile(opts.precomputedPlan.to, to)
         ? opts.precomputedPlan.plan
         : null;
-    let r = pre ?? (await tryShortSinglePlaneBypass()) ?? await plan(acct);
-    if (!r && ironStage && why === 'timeout') {
-        r = await tryShortSinglePlaneBypass(true);
+    let r = pre ?? (await tryShortSinglePlaneBypass());
+    // Give the guarded query an idle worker before the trip search takes one. Both share the live wait window.
+    const surface = !r && ironStage && routePlanMod ? tryShortSinglePlaneBypass(true) : null;
+    r ??= await plan(acct);
+    if (!r && surface && why === 'timeout' && !opts.signal?.aborted) {
+        r = await surface;
         if (r) console.log(`WALK_SURFACE_RECOVERY ${JSON.stringify({ from, to, steps: r.cost })}`);
     }
     const infraFailure = why === 'unavailable' || why === 'timeout';

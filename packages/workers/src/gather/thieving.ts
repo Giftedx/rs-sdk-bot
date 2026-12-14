@@ -21,6 +21,7 @@ import { objPackIds } from '../../../core/src/obj-pack';
 import { questFlags } from '../../../core/src/quest-status';
 import { FLOOR_HITS, hpFloorOf } from '../../../core/src/hp-floor';
 import { FLEE_HP } from '../../../core/src/death-recovery';
+import { waitOfflineText } from '../../../core/src/wait-offline';
 import { isStopFilePresent } from '../stop';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { readStatusRow, resolveBotEnvPath } from '../../../core/src/practice-paths';
@@ -1821,6 +1822,8 @@ export const guardHit = (before: number, after: number, picked: boolean) => afte
 export const KNIGHT_HP_FLOOR = 2 * DMG;
 // Knight #23 hits up to six in combat. A failed pick costs three regardless of melee prayer.
 export const knightGuardFloor = (maxHp: number) => Math.max(FLOOR_HITS * 6, Math.floor(maxHp * FLEE_HP));
+// A stall-side pick pays the same stun damage as the main loop, including after a relog.
+export const knightPickSafe = (hp: number, floor: number | undefined) => hp > (floor === undefined ? KNIGHT_HP_FLOOR : floor + DMG);
 export const knightEatAt = (maxHp: number) => Math.min(Math.max(2 * DMG, maxHp - 12), KNIGHT_HP_FLOOR + DMG);
 // Attempts per tick before the farm has 10 attempts of its own.
 export const KNIGHT_ATTEMPTS_PER_TICK_PRIOR = 0.25;
@@ -2791,6 +2794,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const heldHeal = () => inv().filter(isFood).reduce((n, i) => n + (foodTotalHeal(i.id) ?? foodBiteHeal(i) ?? 0) * (i.count ?? 1), 0);
     const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
     const guardFloor = () => guarded && maxHp() >= FRAIL_HP ? knightGuardFloor(maxHp()) : undefined;
+    const waitForBakery = () => process.env.IRONMAN_LIVE_STAGE === '1' && TARGET_LEVEL !== undefined && coins() >= 12;
+    // Three cakes at 800 ticks each replenish the slowest bakery stock (knowledge/shops.json).
+    const noSupply = () => end(false, waitForBakery() ? `bakery depleted ${waitOfflineText(2400)}` : 'insufficient food for next knight stun');
     const eatAt = () => guardFloor() === undefined ? knightEatAt(maxHp()) : guardFloor()! + DMG;
     const emergencyEatAt = () => Math.min(eatAt(), maxHp() <= 12 ? DMG + 1 : eatAt());
     const frail = () => maxHp() < FRAIL_HP;
@@ -3259,6 +3265,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         const c0 = coins();
         const preCursor = tracker.cursor();
         const gap = away(npc);
+        if (guardFloor() !== undefined && !knightPickSafe(hp0, guardFloor())) noSupply();
         await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' } as any);
         const readOutcome = () =>
             classifyPickpocketTick({
@@ -3454,7 +3461,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if (opts.length === 0 && ownerSees > 0) stallOwnerWaits++;
                 if (opts.length === 0) {
                     const k = npcs.some(n => KNIGHT.test(n.name) && d({ x: n.x, z: n.z }, here) <= 6);
-                    if (k && hp() > 2 * DMG && !(frail() && food() < FRAIL_FLOOR)) {
+                    if (k && knightPickSafe(hp(), guardFloor()) && !(frail() && food() < FRAIL_FLOOR)) {
                         const k0 = clock();
                         const kx0 = xpOf();
                         picked = true;
@@ -3624,7 +3631,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     } else {
                         const need = foodNeed();
                         // Stealing locks out the baker for 1,520 ticks. Use the shop supply while it lasts.
-                        if (knightStallDue({ hp: hp(), heldHeal: heldHeal(), maxHp: maxHp(), need, floor: guardFloor() })) await stallTrip(heldHeal() + need);
+                        if (knightStallDue({ hp: hp(), heldHeal: heldHeal(), maxHp: maxHp(), need, floor: guardFloor() })) {
+                            if (waitForBakery()) noSupply();
+                            await stallTrip(heldHeal() + need);
+                        }
                     }
                 }
                 if (targetReached() && !stallFled) break;
@@ -3636,10 +3646,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             }
             if (l === 0) {
                 if (!warned) {
-                    console.log('WARN no food in the pack, the bank or the stall; picking on while HP > 6');
+                    console.log(`KNIGHT_RESERVE no packed food, next pick requires HP > ${guardFloor() === undefined ? KNIGHT_HP_FLOOR : eatAt()}`);
                     warned = true;
                 }
-                if (hp() <= 6) end(false, 'no food');
+                if (!knightPickSafe(hp(), guardFloor())) noSupply();
             }
             if (hp() <= DMG) {
                 idleTicks++;

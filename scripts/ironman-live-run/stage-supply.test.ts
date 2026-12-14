@@ -11,6 +11,13 @@ const SKILLS = {
 const DEATH = 560, FIRE = 554, LAW = 563;
 const ALL_DRAINED = (_npc: number, item: number) => item === DEATH;
 
+test('the Squire sweep funds pie ingredients and uses the existing pickaxe for blurite', () => {
+    const cost = (pick: number) => stageSupply(['squire'], { ...SKILLS, Mining: 2000 }, id => id === pick ? 1 : 0, 22348, ALL_DRAINED);
+    expect(cost(1265).coins.floor).toBe(45);
+    expect(supplyCoinShort(cost(1265))).toBe(0);
+    expect(cost(0).coins.floor).toBe(32045);
+});
+
 test('the plan-45 sweeps take 40 death runes: 31 held leaves 9 short, with every seller drained', () => {
     // The account holds 31 death runes and every death-rune seller reads 0.
     const owned = new Map([[DEATH, 31], [FIRE, 202]]);

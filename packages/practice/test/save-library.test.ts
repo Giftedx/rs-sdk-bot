@@ -8,13 +8,13 @@ import {advanceWhileOffline, handleSaveRequest, serveSaveRequest, type SaveWorld
 import {addEntry, endpointBase, entryBytes, findEntry, loadSnapshot, readLibrary, replaceCheckpoint, summarize} from '../src/save-library';
 
 test('offline wait starts after pending logout clears and advances only once', async () => {
-    const world: SaveWorld = { currentTick: 7, logoutRequests: new Set(['runner']), cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
+    const world: SaveWorld = { currentTick: 7, logoutRequests: new Map([['runner', {}]]), cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };
     const {SIM_LOCKSTEP, SIM_DET} = process.env;
     try {
         process.env.SIM_LOCKSTEP = process.env.SIM_DET = '1';
         const result = serveSaveRequest(world, new Request('http://127.0.0.1/offline/102', {method:'POST'}));
         expect(world.currentTick).toBe(7);
-        world.logoutRequests = new Set();
+        world.logoutRequests = new Map();
         expect(await (await result).json()).toEqual({start:7, tick:109});
     } finally {
         if (SIM_LOCKSTEP === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = SIM_LOCKSTEP;
