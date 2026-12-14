@@ -47,4 +47,4 @@ export {
     type MagicKit,
 } from './gather/combat';
 export { gatherPlan } from './gather/plan';
-export { gatherItems, gatherTourTiles, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice } from './gather/execute';
+export { gatherItems, gatherTourTiles, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice, seaweedForRange, nextVillagePack } from './gather/execute';

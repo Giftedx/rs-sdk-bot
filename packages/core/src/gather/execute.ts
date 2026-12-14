@@ -518,7 +518,15 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
     return 'wait';
 }
 
-async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops: number; idle: number; fights: number }): Promise<StepOutcome> {
+// Village spawns in m46_54 span more than the 15-tile target window.
+// Move toward the other group once per depletion, never bounce on a failed walk.
+export function nextVillagePack(item: number, here: Tile, kills: number, switchedAt: number): Tile | undefined {
+    if (item !== 288 || kills <= switchedAt || here.level !== 0 ||
+        here.x < 2944 || here.x > 2968 || here.z < 3474 || here.z > 3520) return;
+    return here.z >= 3495 ? {x:2953,z:3484,level:0} : {x:2955,z:3501,level:0};
+}
+
+async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops: number; idle: number; fights: number; switchedAt: number }): Promise<StepOutcome> {
     const { s, st, held, here, gathers, targets, blockedGround, groundKey } = ctx;
     // The nearest free one in sight; its drop lands on its tile when it dies, and another player's kill drops nothing for us.
     const ids = KILL_SOURCES[g.id]!.npcs, wanted = sharedDrops(gathers, g, held, targets), heldAll = () => wanted.reduce((n, id) => n + held(id), 0);
@@ -556,7 +564,14 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             }
             return 'continue';
         }
-        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free), { timeoutTicks: tally.kills ? 100 : 30 });
+        const other = nextVillagePack(g.id, here(), tally.kills, tally.switchedAt);
+        if (other) {
+            tally.switchedAt = tally.kills;
+            const moved = await s.direct({ type: 'walkTo', x: other.x, z: other.z, running: true, reason: 'SDK' });
+            if ((moved as {success?: boolean} | undefined)?.success && await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0 ||
+                cheb(here(), other) <= 1, {timeoutTicks: 16})) return 'continue';
+        }
+        const t0 = s.tick(), found = await waitUntil(s, () => (st()?.nearbyNpcs ?? []).some(free) || lying().length > 0, { timeoutTicks: tally.kills ? 100 : 30 });
         tally.idle += s.tick() - t0;
         if (!found) return 'break';
         return 'continue';
@@ -783,7 +798,7 @@ export async function gatherItems(
             // A kill series at one source is summed when the source is left: kills, drops, and the ticks it stood with no free
             // animal in sight, so a run that ends short says whether the animals or the budget ran out.
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.
-            const tally = { kills: 0, drops: 0, idle: 0, fights: 0, start: s.tick() };
+            const tally = { kills: 0, drops: 0, idle: 0, fights: 0, switchedAt: 0, start: s.tick() };
             const onArrival = held(g.id);
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {

@@ -249,7 +249,14 @@ export async function pickupGroundItem(
     }
     return q.cnt(itemId) >= wantTotal;
 }
-export function prepHandle(q: Awaited<ReturnType<typeof import('../../../../scripts/generated/quest-lib').openQuest>>): QuestPrepHandle {
+type QuestRunner = Omit<QuestPrepHandle, 'near' | 'opLoc' | 'waitTicks' | 'waitUntil'> & {
+    near: (x: number, z: number, tol: number) => boolean;
+    opLoc: (loc: any, op: number) => Promise<unknown>;
+    waitTicks: (ticks: number) => Promise<void>;
+    waitUntil: (pred: () => boolean, ticks: number) => Promise<boolean>;
+};
+
+export function prepHandle(q: QuestRunner): QuestPrepHandle {
     return {
         ...q,
         near: (x, z, tol = 2) => q.near(x, z, tol),
