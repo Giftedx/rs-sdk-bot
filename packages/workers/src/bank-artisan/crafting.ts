@@ -72,6 +72,13 @@ const GNOME_WHEEL_HOUSE = { x: 2475, z: 3400, level: 0 };
 const GNOME_WHEEL_STAIRS_DOWN = { x: 2475, z: 3400, level: 1 };
 const GNOME_FLAX = { x: 2470, z: 3404, level: 0 };
 
+export function spinMenuStep(dialog: { isOpen: boolean; options: readonly { text: string; componentId?: number }[] } | null, direct: boolean) {
+    if (!dialog?.isOpen) return 'open';
+    if (dialog.options.some(o => o.componentId === 8875)) return 'select';
+    if (direct && dialog.options.length === 1 && /continue/i.test(dialog.options[0]!.text)) return 'open';
+    return 'clear';
+}
+
 export function spinLimits(maximum: number, reserve: number, cap: number, trips: number) {
     if (![maximum, reserve, cap, trips].every(Number.isSafeInteger) || maximum < 1 || reserve < 0 || cap < 1 || trips < 1) {
         throw Error('invalid finite spinning limits');
@@ -434,7 +441,7 @@ export async function runSpinBowstrings(
                     } else {
                         await s.bot.interactLoc(loc, opName);
                     }
-                    const waitT = Math.min(8, Math.max(3, (loc.distance ?? 1) + 2));
+                    const waitT = Math.min(8, Math.max(5, (loc.distance ?? 1) + 2));
                     if (await waitUntil(s, () => over() || pos()?.level === targetLevel, { timeoutTicks: waitT })) {
                         if (pos()?.level === targetLevel) return true;
                     }
@@ -601,8 +608,7 @@ export async function runSpinBowstrings(
                 throw new Error('level-up dialog did not clear');
             };
             let missed = 0;
-            let fastSpin = hasDirectChannel(s) && canSendCountNow(s.client);
-            let onApproachTile = false;
+            const fastSpin = hasDirectChannel(s) && canSendCountNow(s.client);
             while (flaxCount() > 0 && made < MAX_MAKE && !over()) {
                 const liveWheel = s.sdk.findNearbyLoc(/^spinning wheel$/i) ?? wheel;
                 const spinOpt = (liveWheel.optionsWithIndex ?? []).find((o: any) => /spin/i.test(o.text));
@@ -610,54 +616,31 @@ export async function runSpinBowstrings(
                 const before = flaxCount();
                 let observed = snapshot();
                 let lastProgress = s.tick();
-                let startedFast = false;
-                if (fastSpin && spinOpt && onApproachTile && (liveWheel.distance ?? 99) <= 1) {
-                    const btnId = amount === 1 ? 8878 : 8875;
-                    await reserveUserEvents(s, amount > 1 ? 3 : 2);
-                    await s.sdk.sendInteractLoc(liveWheel.x, liveWheel.z, liveWheel.id, spinOpt.opIndex);
-                    await s.direct({ type: 'clickComponent', componentId: btnId, reason: 'SDK' });
-                    if (amount > 1) sendCountNow(s.client, amount);
-                    const began = await waitUntil(
-                        s,
-                        () => over() || flaxCount() < before || (!!s.sdk.getDialog()?.isOpen && !s.sdk.getDialog()?.options.some(o => o.componentId === 8875)),
-                        { timeoutTicks: 4 },
-                    );
-                    if (!began) {
-                        if (amount > 1) clearCountFlag(s.client);
-                        fastSpin = false;
+                if (over()) break;
+                // The wheel opens the menu after input processing. Only the button and count can share a tick.
+                const step = spinMenuStep(s.sdk.getDialog(), fastSpin && !!spinOpt);
+                if (step === 'clear') await clearLevelup();
+                if (step !== 'select') {
+                    if (hasDirectChannel(s) && spinOpt) {
+                        await reserveUserEvents(s, 1);
+                        await s.sdk.sendInteractLoc(liveWheel.x, liveWheel.z, liveWheel.id, spinOpt.opIndex);
                     } else {
-                        if (amount > 1) clearCountFlag(s.client);
-                        startedFast = true;
+                        await s.bot.interactLoc(liveWheel, 'Spin');
                     }
                 }
-                if (!startedFast && !over()) {
-                    const preDlg = s.sdk.getDialog();
-                    if (preDlg?.isOpen && !preDlg.options.some(o => o.componentId === 8875)) {
-                        await clearLevelup();
-                    }
-                    if (!(s.sdk.getDialog()?.options.some(o => o.componentId === 8875))) {
-                        if (hasDirectChannel(s) && spinOpt) {
-                            await reserveUserEvents(s, 1);
-                            await s.sdk.sendInteractLoc(liveWheel.x, liveWheel.z, liveWheel.id, spinOpt.opIndex);
-                        } else {
-                            await s.bot.interactLoc(liveWheel, 'Spin');
-                        }
-                    }
-                    const menu = await waitUntil(s, () => s.sdk.getDialog()?.options.some(o => o.componentId === 8875) ?? false, { timeoutTicks: 8 });
-                    const d = s.sdk.getDialog();
-                    console.log('SPIN_MENU ' + JSON.stringify(d));
-                    const makeX = d?.options.find(o => o.componentId === 8875);
-                    const flax = d?.options.find(o => o.componentId === 8878 && /flax/i.test(o.text));
-                    if (!menu || !makeX || !flax) throw new Error('fresh flax MakeX menu not observed');
-                    onApproachTile = true;
-                    if (fastSpin) {
-                        await reserveUserEvents(s, amount > 1 ? 2 : 1);
-                        await s.direct({ type: 'clickComponent', componentId: amount === 1 ? 8878 : 8875, reason: 'SDK' });
-                        if (amount > 1) sendCountNow(s.client, amount);
-                    } else {
-                        await s.sdk.sendClickDialog(makeX.index);
-                        await s.sdk.sendCountDialog(amount);
-                    }
+                const menu = await waitUntil(s, () => spinMenuStep(s.sdk.getDialog(), false) === 'select', { timeoutTicks: 8 });
+                const d = s.sdk.getDialog();
+                console.log('SPIN_MENU ' + JSON.stringify(d));
+                const makeX = d?.options.find(o => o.componentId === 8875);
+                const flax = d?.options.find(o => o.componentId === 8878 && /flax/i.test(o.text));
+                if (!menu || !makeX || !flax) throw new Error('fresh flax MakeX menu not observed');
+                if (fastSpin) {
+                    await reserveUserEvents(s, amount > 1 ? 2 : 1);
+                    await s.direct({ type: 'clickComponent', componentId: amount === 1 ? 8878 : 8875, reason: 'SDK' });
+                    if (amount > 1) sendCountNow(s.client, amount);
+                } else {
+                    await s.sdk.sendClickDialog(makeX.index);
+                    await s.sdk.sendCountDialog(amount);
                 }
                 while (!over()) {
                     const next = snapshot();
