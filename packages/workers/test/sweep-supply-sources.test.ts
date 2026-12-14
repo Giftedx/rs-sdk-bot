@@ -4,6 +4,24 @@ import { barcrawlTeleportOrder } from '../../../scripts/generated/quest-barcrawl
 
 const sweep = () => import('../src/quest/sweep');
 
+test('Lathas starts cross the closed upstairs door even within walk tolerance', async () => {
+    const { reachStart } = await import('../src/quest/sweep-travel');
+    const state = { player: { worldX: 2574, worldZ: 3292, level: 1 }, nearbyLocs: [{ id: 1536, x: 2575, z: 3293 }] };
+    const steps: string[] = [];
+    const s = {
+        sdk: { getState: () => state },
+        bot: { openDoor: () => { steps.push('open'); state.nearbyLocs = []; } },
+        direct: ({ x, z }: { x: number; z: number }) => {
+            steps.push('enter');
+            state.player = { worldX: x, worldZ: z, level: 1 };
+        },
+    } as unknown as Parameters<typeof reachStart>[0];
+    const start = { x: 2577, z: 3292, level: 1 };
+    await reachStart(s, {} as never, start, 'regicide');
+    await reachStart(s, {} as never, start, 'upass');
+    expect(steps).toEqual(['open', 'enter']);
+});
+
 test('Lost City sources the disposable bronze axe when Tai Bwo Wannai leaves only mithril', async () => {
     const { withOwnedAxe } = await import('../src/quest/sweep-plan');
     const tools = new Map([[946, 1], [1351, 1]]);

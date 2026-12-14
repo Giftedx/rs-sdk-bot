@@ -1854,6 +1854,26 @@ export async function reachStart(
         if (!m.ok) throw Error(m.detail);
         return;
     }
+    // The upstairs landing is within arrival tolerance but outside Lathas's locked room.
+    if (start.level === 1 && start.x === 2577 && start.z === 3292) {
+        const landing = { x: 2574, z: 3293, level: 1 };
+        const inside = () => atTile(s).level === 1 && cheb(atTile(s), start) <= 1;
+        if (inside()) return;
+        if (p?.level !== 1 || cheb(atTile(s), landing) > 4) {
+            const approach = await walkFar(s, world, landing, 150, { reserve });
+            if (!approach.ok) throw Error(`Lathas landing failed: ${approach.detail}`);
+        }
+        if (atTile(s).level !== 1) throw Error('Lathas landing unobserved');
+        const shut = () => s.sdk.getState()?.nearbyLocs?.find(l => l.id === 1536 && l.x === 2575 && l.z === 3293);
+        const door = shut();
+        if (door) {
+            await s.bot.openDoor(door);
+            if (!await waitUntil(s, () => !shut(), { timeoutTicks: 6 })) throw Error('Lathas door still shut');
+        }
+        await s.direct({ type: 'walkTo', x: start.x, z: start.z, running: true, reason: 'SDK' });
+        if (!await waitUntil(s, inside, { timeoutTicks: 8 })) throw Error('Lathas room entry unobserved');
+        return;
+    }
     const r = await walkFar(s, world, start, 150, { reserve });
     if (!r.ok) throw Error(`start walk failed to ${JSON.stringify(start)}: ${r.reason} ${r.detail}`);
 }

@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { bridgeBow, withOwnedBridgeBow } from '../src/quest/upass-bow';
+import { bridgeBow, templeSpace, withOwnedBridgeBow } from '../src/quest/upass-bow';
+
+test('temple reserves room for the last gauntlets and both altar rewards after wearing robes', () => {
+    const pack = [995,555,1486,590,1925,2331,1385,2331,2295,1492,423,2487,1035,1033,1153,426,329,329,329,329,329,329,329,329,329,428,861,1191].map(id => ({ id }));
+    expect(templeSpace(pack, 1)).toBe(1);
+    expect(templeSpace(pack.filter(i => i.id !== 1486), 1)).toBe(0);
+    expect(templeSpace([...pack.slice(2), { id: 554 }, { id: 560 }], 3)).toBe(1);
+});
 
 test('Underground Pass stages an owned bow in place of the shop shortbow', () => {
     const base = new Map([[841, 1], [884, 5]]);

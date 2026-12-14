@@ -2,22 +2,6 @@ import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { buildRegicidePrepPlan, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS } from './regicide-prep';
 
-test('an exact spawn pickup finishes inside the house when travel stops across the wall', async () => {
-    const {pickupGroundItem} = await import('../../packages/workers/src/quest/prep-utils');
-    const area = {x:2981,z:3369,tol:0,door:{x:2982,z:3371,id:1530}};
-    const walks: unknown[] = [];
-    let shut = true;
-    const q = {
-        cnt:()=>0, travel:async()=>{}, near:()=>false,
-        findLoc:()=>shut ? area.door : undefined, opIndex:()=>1,
-        opLoc:()=>{ shut=false; walks.push('open'); },
-        waitUntil:async (pred:()=>boolean)=>pred(),
-        s:{tick:()=>0,direct:({x,z}:{x:number;z:number})=>walks.push([x,z])},
-    } as unknown as Parameters<typeof pickupGroundItem>[0];
-    expect(await pickupGroundItem(q,'spade',952,area,1,0)).toBe(false);
-    expect(walks).toEqual(['open',[2981,3369]]);
-});
-
 test('only a short coal top-up fits in the three-rock pocket', () => {
     expect(regicideCoalApproach(3)).toEqual({ x:3038, z:9801, tol:3 });
     expect(regicideCoalApproach(8)).toEqual({ x:3044, z:9770, tol:2 });
@@ -80,10 +64,12 @@ test('5+ laws banked, under 2 unlit arrows and another shortage: no Koftik trip,
     expect(buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.ironArrow]: 3 }, 1).needIronArrows).toBe(0);
     // The prep has no Koftik or Underground Pass step left: the quest makes the fire arrows at the bridge.
     const src = await Bun.file(new URL('./regicide-prep.ts', import.meta.url)).text();
+    expect(src).not.toMatch(/FALADOR_SPADE|falador spade|pickupGroundItem/);
     expect(src).not.toMatch(/obtainKoftik|'to koftik'|upass slide|'to upass entrance'/i);
     expect(src).toMatch(/pattern: \/\^iron arrow\$\/i, wantTotal: needIronArrows/);
     const { LONG_PRESETS } = await import('../../packages/practice/src/presets-long');
     const inv = LONG_PRESETS.quest_regicide!.inventory ?? [];
+    expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.spade)).toBe(true);
     expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.unlitArrow)).toBe(false);
     expect(inv.filter(i => i.id === REGICIDE_PREP_ITEMS.ironArrow).reduce((n, i) => n + i.count, 0)).toBe(2);
 });

@@ -12,7 +12,7 @@ import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/sr
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
-import { bridgeBow } from '../../packages/workers/src/quest/upass-bow';
+import { bridgeBow, templeSpace } from '../../packages/workers/src/quest/upass-bow';
 import { passGrid } from '../../packages/workers/src/quest/upass-grid';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
@@ -562,14 +562,28 @@ try {
         await bridge('bridge temple 2', 2161, 4654, 2161, 4657);
         await kill('disciple', /^iban disciple$/i, ITEM.robeTop, { x: 2155, z: 4648 });
         await pickup('robe bottom', ITEM.robeBottom);
-        for (let i = 0; i < 4 && (q.st()?.equipment ?? []).length > 0; i++) {
-            for (const w of (q.st()?.equipment ?? [])) await q.s.bot.unequipItem(w.name ?? w.id);
-            await q.waitTicks(2);
-        }
-        if ((q.st()?.equipment ?? []).length > 0) await q.fail('unequip');
+        // Wearing each robe frees its slot or swaps the previous item into it even with a full pack.
         await wield('robe top', ITEM.robeTop);
         await wield('robe bottom', ITEM.robeBottom);
         await topUp(85);
+        const worn = () => q.s.sdk.getEquipment();
+        const short = () => templeSpace(q.inv(), worn().length);
+        for (const id of [ITEM.railing, ITEM.bucket]) {
+            if (short() && q.has(id)) await drop('temple space', [id]);
+        }
+        for (let i = 0; short() && i < 6; i++) {
+            const food = q.inv().find(f => FOOD_IDS.includes(f.id));
+            if (!food) break;
+            const before = q.inv().length;
+            await q.step('temple meal', () => use(food.id, 1), () => q.inv().length < before, 4, 2);
+        }
+        if (short()) await q.fail('temple reward space');
+        for (const w of worn()) {
+            if (w.id === ITEM.robeTop || w.id === ITEM.robeBottom) continue;
+            await q.step('remove temple gear', () => q.s.direct({ type: 'useEquipmentItem', slot: w.slot, optionIndex: 1, reason: 'SDK' }),
+                () => !worn().some(e => e.slot === w.slot), 4, 3);
+        }
+        if (worn().length !== 2 || ![ITEM.robeTop, ITEM.robeBottom].every(id => worn().some(e => e.id === id))) await q.fail('temple robes');
         await q.walk('to temple door', [{ x: 2145, z: 4647, tol: 1 }]);
         await cross('temple door', 2143, 4647, 3334, /open/i, () => x() <= 2142, 12);
         q.milestone(8);
