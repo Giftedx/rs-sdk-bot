@@ -71,6 +71,13 @@ export function predictParts(files: readonly string[], count: number, seconds: R
 
 const round = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
 
+// gh extracts one named artifact directly into --dir and multiple artifacts into named children.
+export function timingDownload(run: string, slug: string, names: string[], dir: string): string[] {
+  if (!names.length) throw new Error(`no test times for run ${run}`);
+  const target = names.length === 1 ? join(dir, names[0]!) : dir;
+  return ['run', 'download', run, '--repo', slug, '--dir', target, ...names.flatMap(n => ['--name', n])];
+}
+
 function gh(args: string[]): string {
   const r = spawnSync('gh', args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   if (r.status !== 0) throw new Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
@@ -93,7 +100,7 @@ if (import.meta.main) {
   const dir = join(root, '.practice', 'test-times', `run-${run}`);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  for (const n of names) gh(['run', 'download', run, '--repo', slug, '--name', n, '--dir', join(dir, n)]);
+  gh(timingDownload(run, slug, names, dir));
   const old = existsSync(TIMES_FILE) ? JSON.parse(readFileSync(TIMES_FILE, 'utf8')) : {};
   const next: Record<Os, Record<string, number>> = { linux: {}, windows: {} };
   for (const os of ['linux', 'windows'] as Os[]) {
