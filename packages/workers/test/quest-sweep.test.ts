@@ -317,6 +317,15 @@ import {componentId} from '../../core/src/logout';
 import {questGatherPlan,shopPlan} from '../src/quest/sweep';
 import {creditSpawnInputs} from '../src/quest/sweep-plan';
 
+test('Dragon Slayer reserves the extra cakes for Draynor and leaves the early quest slots open', async () => {
+ const {dragonCakeDeposit,DRAGON_CAKES,DRAGON_CAKE_RESERVE}=await import('../src/quest/sweep-plan');
+ const pack=Array.from({length:DRAGON_CAKES},()=>({id:1891,count:1}));
+ expect(dragonCakeDeposit('dragon',pack)).toBe(DRAGON_CAKE_RESERVE);
+ expect(pack.length-dragonCakeDeposit('dragon',pack)).toBe(9);
+ expect(dragonCakeDeposit('dragon',pack.slice(0,9))).toBe(0);
+ expect(dragonCakeDeposit('hero',pack)).toBe(0);
+});
+
 test('resuming pie supplies credits two packed buckets once and preserves the third bucket request',()=>{
  const bucket={id:1925,count:3,how:'spawn' as const};
  const have=[{id:1925,count:2}];

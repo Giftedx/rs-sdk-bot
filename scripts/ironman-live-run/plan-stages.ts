@@ -10,6 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
+import { DRAGON_CAKES } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -318,7 +319,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dragon-slayer': {
         steps: [
             { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
-            { text: 'scripts/route/stall-cakes.ts 11', quest: 'Dragon Slayer' },
+            { text: `scripts/route/stall-cakes.ts ${DRAGON_CAKES}`, quest: 'Dragon Slayer' },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
         evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',

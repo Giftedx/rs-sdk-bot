@@ -497,6 +497,14 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157).
 export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130 };
 export const MEAL_HEAL = 12;
+
+// Leave room for Oziach's key and the maze drops. Collect the rest beside Ned
+// after spending the door, ship and map inputs.
+export const DRAGON_CAKES = 15;
+export const DRAGON_CAKE_RESERVE = DRAGON_CAKES - 9;
+export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
+    return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
+}
 // A meal in the pack stays there for a quest with a fight: mealPlan counts pack meals before it withdraws more, so a
 // deposit after the plan left Elvarg's fight with no food (hosted run 47520888549, seed 7: 7 cakes and 5 bread deposited,
 // none withdrawn, "WARN retreat: hp 22 of 99, no food").

@@ -20,6 +20,8 @@
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
+import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { DRAGON_CAKE_RESERVE } from '../../packages/workers/src/quest/sweep-plan';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -432,6 +434,15 @@ try {
 
     // 15. The ship: with the map given and Ned hired the hull ladder goes to level 3, where Ned sails to Crandor.
     if (FROM < 15 || resail) {
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && q.hp() + totalAvailableHeal(q.inv(), [...ITEM.meals, ...ITEM.cakes, ITEM.bread]) < 260) {
+            const bank = { x: 3092, z: 3245, level: 0 };
+            await q.walk('Draynor before sailing', [{ x: bank.x, z: bank.z, tol: 1 }]);
+            if (!(await ensureBankOpen(q.s, { targetBank: bank, boundsRadius: 4 })).ok) await q.fail('Draynor cake bank unavailable');
+            const amount = Math.min(DRAGON_CAKE_RESERVE, 28 - q.inv().length, q.s.sdk.getState()?.bank?.items.find(i => i.id === 1891)?.count ?? 0);
+            if (amount && !(await withdrawBatchFast(q.s, [{ id: 1891, amount }], undefined, { requireObservation: true })).ok) await q.fail('Draynor cakes unobserved');
+            await q.s.bot.closeBank();
+            if (q.hp() + totalAvailableHeal(q.inv(), [...ITEM.meals, ...ITEM.cakes, ITEM.bread]) < 240) await q.fail('short on healing before sailing');
+        }
         await board('board ship 2');
         await q.climb('ship ladder down 2', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await q.talk('ned sail', /^ned$/i, [/yep lets go/i], () => q.near(2851, 3235, 8), { x: 3047, z: 9640 }, 60);

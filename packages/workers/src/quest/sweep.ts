@@ -80,6 +80,7 @@ import {
     eastOfPass,
     fares,
     fightMeals,
+    dragonCakeDeposit,
     fightMealsShort,
     fluffsKittenGiven,
     foodShort,
@@ -1659,6 +1660,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const slots = hubBank.length ? slotNeed(slotsFor([...p.withdraw, ...extraSupplyItems], pack()), stays) : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            const extraCakes = dragonCakeDeposit(quest, pack());
+            if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
                 planDeposits.push({ id: 560, count: -1 });
             }
