@@ -729,6 +729,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
     test('liveStageEnv defaults FLEE_GUARD=1 unless explicitly 0 and leaves STALL_TICKS unset on needsAlt stages', () => {
         const normalEnv = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: undefined, STALL_TICKS: undefined }, 'rel-1', 'disc.jsonl');
         expect(normalEnv.FLEE_GUARD).toBe('1');
+        expect(normalEnv.IRONMAN_LIVE_STAGE).toBe('1');
         expect(normalEnv.STALL_TICKS).toBe('1200');
 
         const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
