@@ -7,7 +7,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { coldTripScope } from '../../../core/src/route-plan';
 import type { Tile } from '../../../core/src/world';
 import { inspectFleetState } from './inspect';
-import { walkTarget } from './walk';
+import { inEast, inKandarin, walkTarget } from './walk';
 
 export const BANK_ALL_DEFAULT: Tile = { x: 3185, z: 3436, level: 0 };
 // The walk ends within this many tiles of the bank tile; the bank opens from there.
@@ -53,17 +53,15 @@ export function searchTimedOut(r: { ok: boolean; reason?: string; detail?: strin
 }
 
 // The Kandarin and eastern boxes of the walker's ferry rule (logistics/walk.ts walkWithFerryFallback).
-const inKandarinBox = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
-const inEastBox = (t: Tile) => t.level === 0 && t.x >= 2870 && t.x <= 3280 && t.z >= 3150 && t.z <= 3510;
 
 // The next leg: the hub nearest to `here` among hubs at least 40 tiles nearer the target than `here` and nearer to
 // `here` than the target is. Null when no hub cuts the walk. For an eastern target no Kandarin hub counts: a walk
 // east from Kandarin may go back to Ardougne North for the ferry, so a Seers or Catherby leg looped RearEntry
 // between Ardougne North and Seers.
 export function nextHub(here: Tile, target: Tile, hubs: readonly Tile[] = BANK_ALL_HUBS): Tile | null {
-    const left = far(here, target), east = inEastBox(target);
+    const left = far(here, target), east = inEast(target);
     const cuts = hubs.filter(h => h.level === here.level && far(h, target) <= left - 40 && far(here, h) < left && far(here, h) > BANK_ALL_REACH
-        && !(east && inKandarinBox(h)));
+        && !(east && inKandarin(h)));
     return cuts.sort((a, b) => far(here, a) - far(here, b))[0] ?? null;
 }
 

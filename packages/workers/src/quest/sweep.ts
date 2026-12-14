@@ -108,6 +108,7 @@ import {
     mergeShopAndToolMissing,
     leaveToManorTrip,
     nearestBanks,
+    jungleChainNeeds,
     needs,
     pickInstead,
     plan,
@@ -768,7 +769,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     if (!existsSync(scriptPath)) throw Error(`quest sweep: no script ${scriptPath}`);
     const script = pathToFileURL(scriptPath).href;
     const preset = presetFor(quest);
-    let base = needs(preset, false, quest);
+    let base = jungleChainNeeds(needs(preset, false, quest), quest, process.env.QUEST_CHAIN_NEXT);
     const food = needs(preset, true, quest);
     const s: Session = existingSession ?? (await openBot(account));
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): the staged items can be food. The hold has no release.

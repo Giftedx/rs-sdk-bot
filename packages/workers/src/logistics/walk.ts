@@ -346,10 +346,11 @@ const BRIMHAVEN_FERRY = 'npc:captain_barnaby:brimhaven@2679,3275';
 const MUSA_POINT_FERRY = 'npc:customs_officer:port-sarim@2953,3147';
 const AL_KHARID_TOLL = 'npc:borderguard2:lumbridge-side-west-of-the-toll-gate@3268,3226';
 const LUMBRIDGE: Tile = { x: 3222, z: 3218, level: 0 }, DRAYNOR: Tile = { x: 3092, z: 3243, level: 0 };
-const inEast = (t: Tile) => t.level === 0 && t.x >= 2870 && t.x <= 3280 && t.z >= 3150 && t.z <= 3510;
+export const inEast = (t: Tile) => t.level === 0 && t.x >= 2870 && t.x <= 3280 && t.z >= 3150 &&
+    (t.z <= 3510 || (t.x >= 2900 && t.x <= 2906 && t.z <= 3514)); // Heroes' Guild entrance
 const inArdougne = (t: Tile) => t.level === 0 && t.x >= 2550 && t.x <= 2700 && t.z >= 3240 && t.z <= 3400;
 const ARDOUGNE_NORTH: Tile = { x: 2619, z: 3332, level: 0 };
-const inKandarin = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
+export const inKandarin = (t: Tile) => t.level === 0 && t.x >= 2440 && t.x < 2870 && t.z >= 3040 && t.z <= 3530;
 
 export const ZANARIS_SHED: Tile = { x: 3201, z: 3169, level: 0 };
 export const inZanaris = (t: Tile) => t.level === 0 && t.x >= 3136 && t.x < 3264 && t.z >= 9536 && t.z < 9600;

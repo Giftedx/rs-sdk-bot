@@ -32,6 +32,7 @@ test('the helper prepares offline from the main clock, while a staged partner ne
     expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', true)).toBe(false);
     expect(releaseBeforeStep('scripts/generated/quest-hero.ts', false)).toBe(false);
     expect(releaseBeforeStep('scripts/route/retry-safe-stop.ts', true)).toBe(true);
+    expect(releaseBeforeStep('scripts/route/regicide-prep.ts', false)).toBe(true);
 });
 
 test('only re-enter after confirmed logout and a prepared trip, once per failed leg', async () => {
@@ -50,7 +51,8 @@ test('only re-enter after confirmed logout and a prepared trip, once per failed 
     expect(await attempt(false, true)).toEqual(['run','logout']);
     expect(await attempt(true, false)).toEqual(['run','logout','prepare']);
     expect(await attempt(true, true, true)).toEqual(['run']);
-    for (const reason of ['ranged-train funded travel unavailable', 'route: no funded HP-safe route', 'quest corridor exhausted bounded retries']) {
+    for (const reason of ['ranged-train funded travel unavailable', 'route: no funded HP-safe route', 'quest corridor exhausted bounded retries',
+        'quest-sweep zanaris nearest prayer altar recharge failed: no reachable safe prayer altar from 2819,3450,0']) {
         expect(await attempt(true, true, false, 'RESULT fail ' + reason)).toEqual(['run','logout','prepare','run']);
     }
     for (const reason of ['ranged-train travel budget refused', 'route-service timeout died=true', 'diagnostic', 'route-service timeout wait_offline=2']) {

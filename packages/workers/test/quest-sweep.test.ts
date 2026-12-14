@@ -927,6 +927,15 @@ test('the Grand Tree bar exit verifies both the ladder approach and the landing'
  expect((await descendGrandTree({...io,climb:async()=>{tile={x:2467,z:3495,level:0};}})).ok).toBe(true);
 });
 
+test('the Jungle Potion crossing carries the full Shilo kit only for the immediate handoff',async()=>{
+ const {jungleChainNeeds,upcomingQuestNeeds}=await import('../src/quest/sweep-plan');
+ const base=upcomingQuestNeeds('junglepotion',[],[]);
+ expect(jungleChainNeeds(base,'junglepotion','zombiequeen,hero')).toEqual(upcomingQuestNeeds('zombiequeen',[],[]));
+ expect(jungleChainNeeds(base,'junglepotion','hero,zombiequeen')).toBe(base);
+ expect(jungleChainNeeds(base,'junglepotion')).toBe(base);
+ expect(base.size).toBe(0);
+});
+
 test('western jungle approaches take Barnaby only from the mainland',async()=>{
  const {needsJungleBoat}=await import('../src/quest/sweep-travel');
  const {jungleFare}=await import('../src/quest/sweep-plan');

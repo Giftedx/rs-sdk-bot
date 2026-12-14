@@ -3,6 +3,18 @@ import type { Outcome } from '../../core/src/act';
 import { FERRY_PROBE_MS, fallbackTiles, ferryProbeMs, parseWalkOptions, walkFirstReachable, walkWithFerryFallback } from '../src/logistics/walk';
 import { walkWithFerryFallback as marketWalk } from '../src/market/walk';
 
+test('every observed Heroes Guild exit can take funded crossings to the furnace bank', async () => {
+    for (const [x,z] of [[2903,3510],[2904,3510],[2903,3511]]) {
+        const from = {x,z,level:0};
+        let boats = 0;
+        const result = await walkWithFerryFallback(from, {x:2655,z:3283,level:0}, async to =>
+            to.x === 2655 && !boats ? {ok:false,reason:'timeout',detail:'route-service timeout (2000 ms)',ticks:0} : {ok:true,ticks:1},
+            async () => { boats++; return {ok:true,ticks:1}; }, () => 60, undefined, undefined, () => from);
+        expect(result.ok).toBe(true);
+        expect(boats).toBe(2);
+    }
+});
+
 test('a cold Draynor to splash search can use funded ferries only at the probe origin', async () => {
     const from = {x:3092,z:3242,level:0}, to = {x:2664,z:3339,level:0};
     for (const [where, cash, detail, expected] of [

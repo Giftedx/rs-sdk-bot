@@ -1948,6 +1948,16 @@ export function prestageSharedHubItems(
     return { buys: out, extraCoins };
 }
 
+// Take Shilo's non-food kit on the outbound crossing. Neither the herbs nor the reward use it.
+export function jungleChainNeeds(base: Map<number, number>, quest: string, next?: string): Map<number, number> {
+    if (quest !== 'junglepotion' || next?.split(',')[0]?.trim() !== 'zombiequeen') return base;
+    const combined = new Map(base);
+    for (const [id, count] of needs(presetFor('zombiequeen'), false, 'zombiequeen')) {
+        combined.set(id, (combined.get(id) ?? 0) + count);
+    }
+    return combined;
+}
+
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
 // Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
 export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {

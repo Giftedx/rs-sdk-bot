@@ -1109,7 +1109,9 @@ const isQuestStep = (step: Step) =>
     step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
 
 export function releaseBeforeStep(script: string, helperReady: boolean): boolean {
-    return stepSpawnsChild(script) || (script === 'scripts/generated/quest-arrav.ts' && !helperReady);
+    // Only login after Underground Pass starts the King's messenger timer. Run it during prep.
+    return stepSpawnsChild(script) || script === 'scripts/route/regicide-prep.ts' ||
+        (script === 'scripts/generated/quest-arrav.ts' && !helperReady);
 }
 
 export async function withOfflineTrip(
@@ -1121,7 +1123,7 @@ export async function withOfflineTrip(
         const request: { trip?: ColdTrip; prepared?: ColdTrip; unsafe?: boolean } = { prepared };
         const result = await coldTripScope.run(request, run);
         const trip = request.trip;
-        const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ gathered 0 of )/.test(result);
+        const routeFailure = /^RESULT fail .*(?:route-service timeout|ranged-train funded travel unavailable|route: no funded HP-safe route|quest corridor exhausted bounded retries|openBank failed: No banker NPC or bank booth found nearby|quest-sweep \S+ (?:gathered 0 of |nearest prayer altar recharge failed: no reachable safe prayer altar))/.test(result);
         if (!trip || request.unsafe || !routeFailure ||
             /died=true|died":true|wait_offline=|stopped|aborted/.test(result) || tried.has(trip.key) || tried.size >= 5) return result;
         if (!await logout(trip)) return result;
