@@ -12,7 +12,9 @@
 export type BurnRow = { z: number; sx: number; ex: number; spare?: boolean };
 export type BurnTile = { x: number; z: number; spare?: boolean };
 
-// Prince Ali Rescue needs one ash. Collect it between burn passes only from an observed
+// Prince Ali Rescue uses one ash and Shades of Mort'ton uses two.
+export const QUEST_ASH_TARGET = 3;
+// Collect between burn passes only from an observed
 // successful fire, within its possible 100-199 tick burn and 100 tick ground lifetime.
 export function passAsh<T extends BurnTile & { id: number; distance: number }>(
     ground: readonly T[], lit: ReadonlyMap<string, number>, tick: number, mayTake: (item: T) => boolean,

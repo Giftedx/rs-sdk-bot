@@ -15,6 +15,11 @@ test('a quest ash must be nearby, from a confirmed fire, in its lifetime and per
     expect(passAsh([own],lit,109,()=>true)).toBeUndefined();
     expect(passAsh([own],lit,310,()=>true)).toBeUndefined();
     expect(passAsh([{...own,distance:6}],lit,180,()=>true)).toBeUndefined();
+    lit.set('3085,3237', 20);
+    const closer = {...own,x:3085,distance:1};
+    expect(passAsh([own,closer],lit,145,()=>true)).toEqual(closer);
+    lit.delete('3085,3237');
+    expect(passAsh([own,closer],lit,146,()=>true)).toEqual(own);
 });
 
 test('burn line tiles follow each row in its direction', () => {

@@ -929,6 +929,10 @@ test('the Grand Tree bar exit verifies both the ladder approach and the landing'
 
 test('western jungle approaches take Barnaby only from the mainland',async()=>{
  const {needsJungleBoat}=await import('../src/quest/sweep-travel');
+ const {jungleFare}=await import('../src/quest/sweep-plan');
+ const yanille={x:2613,z:3091,level:0};
+ expect(jungleFare('junglepotion',yanille,presetFor('junglepotion').position)).toBe(30);
+ expect(jungleFare('junglepotion',{x:2803,z:3062,level:0},presetFor('junglepotion').position)).toBe(0);
  const shilo={x:2884,z:2951,level:0};
  expect(needsJungleBoat('zombiequeen',{x:2503,z:3118,level:0},shilo)).toBe(true);
  expect(needsJungleBoat('junglepotion',{x:2686,z:3088,level:0},{x:2810,z:3086,level:0})).toBe(true);

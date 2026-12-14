@@ -36,6 +36,7 @@ import {
     ANTIPOISONS,
     BARE,
     BOAT_FARES,
+    jungleFare,
     BUILD_MEALS,
     COINS,
     fireMeleeWeapon,
@@ -1532,6 +1533,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     quest === 'scorpion' ? shop.buys : [],
                 ) +
                 gatherFare +
+                jungleFare(quest, here(), preset.position) +
                 (quest === 'itgronigen' && eastOfPass(here(), sweepAcct) ? BOAT_FARES : 0) +
                 teleportWalkFare(quest, baseLevel('Magic'), countItems(pack(), 563) + countItems(rows(), 563));
             const hubShop = prestageSharedHubItems(

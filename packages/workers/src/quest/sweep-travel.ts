@@ -23,6 +23,7 @@ import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } fr
 import {
     approachOf,
     BOAT_FARES,
+    jungleFare,
     catalogItem,
     CATHERBY_BEACH,
     cheb,
@@ -1559,9 +1560,7 @@ async function crossWest(s: Session, world: World, signal?: AbortSignal, reserve
 }
 
 export function needsJungleBoat(quest: string | undefined, here: Tile, goal: Tile): boolean {
-    return (quest === 'zombiequeen' || quest === 'junglepotion') && here.level === 0 && goal.level === 0 &&
-        here.x >= 2400 && here.x <= 2700 && here.z >= 3000 && here.z <= 3400 &&
-        goal.x >= 2760 && goal.x <= 2890 && goal.z >= 2940 && goal.z <= 3100;
+    return jungleFare(quest, here, goal) > 0;
 }
 
 export async function reachStart(
@@ -1593,9 +1592,9 @@ export async function reachStart(
     const cureReturn = quest === 'scorpion' && p?.level === 0 && cheb(atTile(s), JIMINUA) <= 8 && cheb(start, JIMINUA) > 8;
     const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 && p.worldZ >= 3200;
     const observatoryEast = quest === 'itgronigen' && !!p && start.level === 0 && eastOfPass({ x: p.worldX, z: p.worldZ, level: p.level }, acct());
-    const jungleBoat = !!p && needsJungleBoat(quest, atTile(s), start);
+    const jungleBoat = p ? jungleFare(quest, atTile(s), start) : 0;
     if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
-        const fares = totemMainland ? 90 : cureReturn || jungleBoat ? 30 : 60;
+        const fares = totemMainland ? 90 : cureReturn ? 30 : jungleBoat || 60;
         const label = jungleBoat ? quest : cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
         if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < fares) throw Error(`missing 995:${fares} for ${label} boat route`);
         const deps = await walker();

@@ -1191,6 +1191,12 @@ export const westOfMountain = (from: Tile, to: Tile, acct: Pick<Account, 'skills
     to.level === 0 && to.z >= 3270 && to.z < 4000 && to.x < 2860 && mountainUnwalkable(acct);
 export const BOAT_FARES = 60;
 
+export function jungleFare(quest: string | undefined, here: Tile, goal: Tile): number {
+    return (quest === 'zombiequeen' || quest === 'junglepotion') && here.level === 0 && goal.level === 0 &&
+        here.x >= 2400 && here.x <= 2700 && here.z >= 3000 && here.z <= 3400 &&
+        goal.x >= 2760 && goal.x <= 2890 && goal.z >= 2940 && goal.z <= 3100 ? 30 : 0;
+}
+
 // From Ardougne North the baker is on the eastbound leg to Catherby. Keep
 // the planned bread spawn if the nearby shop cannot supply the loaf immediately.
 export function merlinBaker(quest: string, at: Tile, gathers: readonly Gather[], buy: Buy | undefined, coins: number): Buy | undefined {

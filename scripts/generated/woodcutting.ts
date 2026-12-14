@@ -82,7 +82,7 @@ import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burn
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
-import { passAsh } from '../../packages/workers/src/gather/wc-burn';
+import { passAsh, QUEST_ASH_TARGET } from '../../packages/workers/src/gather/wc-burn';
 
 const CAP = Number(process.env.CAP ?? 3000);
 const TARGET = Number(process.env.TARGET ?? 45);
@@ -246,7 +246,7 @@ try {
     let burnt = 0, burnPasses = 0, burnTicks = 0, burnWalkTicks = 0, burnRefusals = 0, burnRelights = 0;
     const questFires = new Map<string, number>();
     const saveAsh = process.env.IRONMAN_LIVE_STAGE === '1' && BURN_TARGET === 99 && BANK_LOGS > 0 && siteName === 'draynor';
-    let ashTaken = false;
+    let ashTaken = 0;
     let tries = 0, stuns = 0, cycles = 0, buryCycles = 0, plainClicks = 0, approaches = 0, drops = 0, bans = 0, dialogs = 0, banks = 0, quick = 0, cycleDrops = 0, modalCloses = 0, trades = 0, tradeTicks = 0;
     let axe: Axe | null = axeHeld();
     // Bones left in the site bank: -1 until the bank is seen.
@@ -970,7 +970,7 @@ try {
                 continue;
             }
             burnXp.set(item.id, gain);
-            if (saveAsh && !ashTaken) questFires.set(key(burnTiles[here]!), now());
+            if (saveAsh && ashTaken < QUEST_ASH_TARGET) questFires.set(key(burnTiles[here]!), now());
             burnt++;
             lit++;
             misses = 0;
@@ -1127,11 +1127,13 @@ try {
                 const before = burnt;
                 await burnPass(burnN);
                 if (burnt === before) await end(false, `burn pass lit no log: ${lastFail}`);
-                if (saveAsh && !ashTaken && invLen() < 26 && !died && left() > 0) {
+                if (saveAsh && ashTaken < QUEST_ASH_TARGET && invLen() < 26 && !died && left() > 0) {
                     const ash = passAsh(s.sdk.getState()?.groundItems ?? [], questFires, now(), item => canSessionLootGroundItem(s, item));
-                    if (ash && (await s.bot.pickupItem(ash)).success && heldId(592) > 0) {
-                        ashTaken = true;
-                        console.log(`WC_QUEST_ASH at=${ash.x},${ash.z} t=${now()}`);
+                    const before = heldId(592);
+                    if (ash && (await s.bot.pickupItem(ash)).success && heldId(592) > before) {
+                        questFires.delete(key(ash));
+                        ashTaken++;
+                        console.log(`WC_QUEST_ASH at=${ash.x},${ash.z} t=${now()} collected=${ashTaken}`);
                     }
                 }
             } else if (FLETCH) await fletchPack();
