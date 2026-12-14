@@ -77,6 +77,11 @@ async function planByService(
     return { kind: 'ok', plan: out.plan ?? null, ...(out.reason ? { reason: out.reason } : {}), ...(out.timing ? { timing: out.timing } : {}) };
 }
 
+// Five 400 ms ticks for a live Ironman trip. Keep the service's full search budget:
+// it can finish a cold plan in its cache while the caller takes a fallback or logs out.
+const LIVE_PLAN_WAIT_MS = 2_000;
+type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low' };
+
 export async function planTripOffThreadOutcome(
     from: Tile,
     to: Tile,
@@ -84,7 +89,7 @@ export async function planTripOffThreadOutcome(
     stock?: BankStock,
     budgetMs?: number,
     tol = 0,
-    opts: { timeoutMs?: number; priority?: 'normal' | 'low' } = {},
+    opts: PlanOptions = {},
 ): Promise<PlanTripOutcome> {
     const signal = executionContext.getStore()?.signal;
     if (signal?.aborted) throw signal.reason;
@@ -92,6 +97,30 @@ export async function planTripOffThreadOutcome(
     if (from.level === to.level && Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z)) <= maxTol) {
         return { status: 'ok', plan: { cost: 0, legs: [] } };
     }
+    if (process.env.IRONMAN_LIVE_STAGE !== '1' || opts.priority === 'low') {
+        return requestPlan(from, to, acct, stock, budgetMs, opts, signal);
+    }
+    const limit = new AbortController();
+    const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<PlanTripOutcome>(resolve => {
+        timer = setTimeout(() => {
+            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: LIVE_PLAN_WAIT_MS, budgetMs, reason: 'live wait limit' })}`);
+            resolve({ status: 'timeout', plan: null });
+            limit.abort();
+        }, LIVE_PLAN_WAIT_MS);
+    });
+    try {
+        const result = await Promise.race([requestPlan(from, to, acct, stock, budgetMs, opts, bounded), deadline]);
+        if (signal?.aborted) throw signal.reason;
+        return result;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function requestPlan(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined,
+    budgetMs: number | undefined, opts: PlanOptions, signal: AbortSignal | undefined): Promise<PlanTripOutcome> {
     // The search counts as pending route work from the service lookup on (a lookup can wait for a new service), until
     // the service answers or the plan goes to this process's own worker, which counts it from then.
     if (serviceWanted()) {
@@ -127,7 +156,7 @@ export function planTripOffThread(
     stock?: BankStock,
     budgetMs?: number,
     tol = 0,
-    opts: { timeoutMs?: number; priority?: 'normal' | 'low' } = {},
+    opts: PlanOptions = {},
 ): Promise<TripPlan | null> {
     return planTripOffThreadOutcome(from, to, acct, stock, budgetMs, tol, opts).then(r => r.plan);
 }

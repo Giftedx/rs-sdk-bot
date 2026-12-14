@@ -206,6 +206,8 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
             port: 0,
             fetch: async () => {
                 if (mode === 'slow') await Bun.sleep(150);
+                if (mode === 'cold') await Bun.sleep(3000);
+                if (mode === 'warm') return Response.json({ plan: { cost: 239, legs: [] }, timing: { cached: true } });
                 if (mode === 'bad_json') return new Response('not-json', { status: 500 });
                 if (mode === 'budget') return Response.json({ plan: null, reason: 'budget' });
                 return Response.json({ plan: null, reason: 'no_route' });
@@ -231,6 +233,14 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: null, status: 'budget' });
         mode = 'slow';
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 1000, 0, { timeoutMs: 40 }), { plan: null, status: 'timeout' });
+        process.env.IRONMAN_LIVE_STAGE = '1';
+        mode = 'cold';
+        const start = performance.now();
+        assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 45000), { plan: null, status: 'timeout' });
+        assert.ok(performance.now() - start < 2800);
+        mode = 'warm';
+        assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }), { plan: { cost: 239, legs: [] }, status: 'ok', timing: { cached: true } });
+        delete process.env.IRONMAN_LIVE_STAGE;
         mode = 'bad_json';
         assert.deepEqual(await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, 1000, 0, { timeoutMs: 1000 }), { plan: null, status: 'unavailable' });
         server.stop(true);

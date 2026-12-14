@@ -99,6 +99,7 @@ export function liveStageEnv(
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
         DISCREPANCIES_FILE: discrepanciesPath,
         ...stage.extraEnv,
+        IRONMAN_LIVE_STAGE: '1',
         SIM_LOCKSTEP: undefined,
         SIM_DET: undefined,
         WORKER_ENTRY: undefined,
