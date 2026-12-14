@@ -1,6 +1,19 @@
 import { expect, spyOn, test } from 'bun:test';
 import type { Session } from '../../core/src/inprocess';
 import * as walking from '../../core/src/walk';
+import { woolBridgePlan } from '../src/gather/foraging';
+
+test('the shears bridge crossing applies only to the observed Varrock surface handoff', () => {
+    const from = { worldX: 3252, worldZ: 3420, level: 0 };
+    const to = { x: 3152, z: 3306, level: 0 };
+    expect(woolBridgePlan(from, to)?.plan.legs).toEqual([
+        { kind: 'walk', to: { x: 3240, z: 3265, level: 0 } }, { kind: 'walk', to },
+    ]);
+    expect(woolBridgePlan({ ...from, worldZ: 3421 }, to)).toBeUndefined();
+    expect(woolBridgePlan({ ...from, level: 1 }, to)).toBeUndefined();
+    expect(woolBridgePlan({ ...from, worldZ: 9420 }, to)).toBeUndefined();
+    expect(woolBridgePlan(from, { ...to, x: 3153 })).toBeUndefined();
+});
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
 import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool } from '../src/gather/foraging';
 

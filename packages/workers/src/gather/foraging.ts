@@ -437,6 +437,20 @@ const LUMBRIDGE_DUKE_DOOR = { x: 3207, z: 3222 };
 const LUMBRIDGE_NORTH_STAIRS = { x: 3204, z: 3229 };
 const LUMBRIDGE_NORTH_GROUND_DOOR = { x: 3215, z: 3225 };
 
+// From Aubury to the shears, the Lumbridge bridge makes the observed walk 307 tiles
+// despite a straight distance of 114. Keep goTo's live exposure, door and position checks.
+export function woolBridgePlan(player: { worldX: number; worldZ: number; level: number } | null | undefined, to: Tile) {
+    if (player?.level !== 0 || player.worldX !== 3252 || player.worldZ !== 3420 ||
+        to.level !== 0 || to.x !== 3152 || to.z !== 3306) return undefined;
+    return {
+        from: { x: player.worldX, z: player.worldZ, level: 0 }, to,
+        plan: { cost: 307, legs: [
+            { kind: 'walk' as const, to: { x: 3240, z: 3265, level: 0 } },
+            { kind: 'walk' as const, to },
+        ] },
+    };
+}
+
 export async function runWool(
     s: Session,
     // heldWool: a finite order may start with raw wool an earlier route segment sheared; it counts as gathered.
@@ -471,7 +485,10 @@ export async function runWool(
         const p = s.sdk.getState()?.player;
         const farOrCrossZone = !p || p.level !== level || (p.worldZ >= 6400) !== (z >= 6400) || Math.abs(p.worldX - x) + Math.abs(p.worldZ - z) > 80;
         if (useRouter || farOrCrossZone) {
-            const r = await goTo(s, await getWorld(), { x, z, level }, accountOf(s), farOrCrossZone ? undefined : { legTimeoutTicks: 100 });
+            const to = { x, z, level };
+            const bridge = opts.questBalls === 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
+            const r = await goTo(s, await getWorld(), to, accountOf(s),
+                bridge ? { precomputedPlan: bridge } : farOrCrossZone ? undefined : { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
         } else {
             const r = await walkPath(await sessionWalker(s), [{ x, z, tol: 2 }], { stop: over });
