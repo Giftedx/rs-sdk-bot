@@ -416,6 +416,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     const unwatch = watchStatusFile(file);
     activeLines.add(lines);
     return {
+        drain: () => asyncWriter?.drain() ?? Promise.resolve(),
         observe: () => {
             observeBank();
             observeQuests();

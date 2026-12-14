@@ -306,7 +306,7 @@ test('live startStatus keeps updating after a mid-session bankChanged event and 
 
         currentTick = 24;
         for (let i = 0; i < 12; i++) callbacks.forEach(cb => cb());
-        await Bun.sleep(50);
+        await status.drain();
 
         const mid = JSON.parse(readFileSync(file, 'utf8'));
         expect(mid.bank).toEqual([{ id: 995, baseId: 995, name: 'Coins', count: 5 }]);
