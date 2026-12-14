@@ -1,8 +1,6 @@
 import { PLAIN_FOOD } from '../eat-guard';
-import { protectedFromMelee } from '../danger/threat';
-import { npcThreats } from '../../../knowledge/src/npc-threat';
-import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
-import { npcMaxHitEstimate } from '../hp-floor';
+import { protectedFromMelee } from '../danger';
+import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
 import {
@@ -115,17 +113,6 @@ export { npcMaxHitEstimate };
 /** The Hitpoints at or below which the flee guard runs: the larger of the `frac` share of `max` and FLEE_HITS hits. */
 export function fleeHpLine(max: number, frac: number, attackerCombat: number | null | undefined, hit = npcMaxHitEstimate(attackerCombat)): number {
     return Math.max(max * frac, FLEE_HITS * hit);
-}
-
-// Match the HP floor for known melee-only attacks. A level estimate can exceed the
-// actual max hit, especially on a low Hitpoints account. Unknown styles keep the estimate.
-function fleeHit(n: { id?: number; combatLevel?: number }, protectedMelee: boolean): number {
-    const estimate = npcMaxHitEstimate(n.combatLevel);
-    if (n.id === undefined) return estimate;
-    const hit = npcThreats().get(n.id);
-    if (!hit || !hit.meleeMaxHit || hit.magicMaxHit || hit.rangedMaxHit ||
-        npcAttackStyles().get(n.id)?.some(style => style !== 'melee')) return Math.max(estimate, hit?.maxHit ?? 0);
-    return protectedMelee ? 0 : hit.maxHit;
 }
 
 /** Sends to one destination with no position change before the flee job refuses that tile and picks another. */

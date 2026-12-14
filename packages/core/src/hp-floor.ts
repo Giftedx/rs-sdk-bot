@@ -50,6 +50,19 @@ export function npcMaxHitEstimate(combatLevel: number | null | undefined): numbe
     return Math.max(2, Math.ceil(combatLevel / 8) + 1);
 }
 
+// A level estimate can exceed the actual max hit on a low Hitpoints account. Credit
+// active protection only for confirmed melee-only damage, keeping estimates for unknowns.
+export function fleeHit(n: { id?: number; combatLevel?: number }, protectedMelee: boolean): number {
+    const estimate = npcMaxHitEstimate(n.combatLevel);
+    if (n.id === undefined) return estimate;
+    try {
+        const hit = npcThreats().get(n.id);
+        if (!hit || !hit.meleeMaxHit || hit.magicMaxHit || hit.rangedMaxHit ||
+            npcAttackStyles().get(n.id)?.some(style => style !== 'melee')) return Math.max(estimate, hit?.maxHit ?? 0);
+        return protectedMelee ? 0 : hit.maxHit;
+    } catch { return estimate; }
+}
+
 // The same rules as randomevents/model.ts targetsMe and tileOf: prefer exact selfSlot when present, falling back to
 // checking that no other nearby player holds the target slot.
 const targetsMe = (st: any, n: any, selfSlot?: unknown) => {
