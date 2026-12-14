@@ -1089,6 +1089,24 @@ function gnomeDelivery(){
 // Each attack mutates its own byte copy of one built delivery.
 let gnomeTemplate:ReturnType<typeof gnomeDelivery>|undefined;
 afterAll(()=>gnomeTemplate?.cleanup());
+// Each attack still runs against real files. Restore only changed bytes from the pristine
+// copy and check all names and hashes before handing the directory to the next attack.
+function gnomeReset(g:ReturnType<typeof gnomeCopy>){
+ const baseline=evidenceTree(g.root),metas=structuredClone(g.metas);
+ const original=metas.retained.original,retained=readFileSync(original);
+ const files=new Map(Object.keys(baseline).filter(p=>baseline[p]!=='directory').map(p=>[p,readFileSync(join(g.root,p))] as const));
+ return (observed:Record<string,string>)=>{
+  for(const p of Object.keys(observed))if(!Object.hasOwn(baseline,p))unlinkSync(join(g.root,p));
+  for(const [p,hash] of Object.entries(baseline)){
+   if(observed[p]===hash)continue;
+   if(hash==='directory')mkdirSync(join(g.root,p),{recursive:true});
+   else writeFileSync(join(g.root,p),files.get(p)!);
+  }
+  if(!readFileSync(original).equals(retained))writeFileSync(original,retained);
+  Object.assign(g.metas,structuredClone(metas));
+  expect(evidenceTree(g.root)).toEqual(baseline);
+ };
+}
 function gnomeCopy(){
  const t=gnomeTemplate??=gnomeDelivery(),root=mkdtempSync(join(tmpdir(),'agility-gnome-copy-')),keep=mkdtempSync(join(tmpdir(),'agility-retained-copy-'));
  cpSync(t.root,root,{recursive:true});
@@ -1168,7 +1186,9 @@ test('bound restart rejects substituted entry, missing artifacts and rehashed ch
     const path=join(d,p);writeFileSync(path,gcrc(setSlot(readFileSync(path),93,3,null)));rebind(g);}},
   ]),
  ];
- for(const attack of attacks){const g=gnomeCopy();try{
+ const g=gnomeCopy();try{
+ const reset=gnomeReset(g);
+ for(const attack of attacks){
   attack.edit(g,g.dirs['gnome-consumer']!);g.rehash();g.write();
   const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
   expect(r.ok,attack.name).toBe(false);expect(evidenceTree(g.root),attack.name).toEqual(tree);
@@ -1176,7 +1196,10 @@ test('bound restart rejects substituted entry, missing artifacts and rehashed ch
    expect(r.checks['consumer.restart.initial']).toBe(false);
    const cli=await gnomeCli(g.root);expect(cli.status).toBe(1);expect(evidenceTree(g.root)).toEqual(tree);
   }
- }finally{g.cleanup();}}
+  reset(tree);
+ }
+ expect(verifyGnome(g.root,g.source).ok).toBe(true);
+ }finally{g.cleanup();}
 },60000);
 
 test('Gnome content binding is required even when metadata agrees with an obsolete or changed source',()=>{
@@ -1327,11 +1350,16 @@ test('Gnome verifier rejects omitted, substituted, stale, CRC-invalid, metadata-
   {name:'retained original changed',key:'course-approach.course-approach.baseline',edit:g=>{const p=g.metas.retained.original;writeFileSync(p,Buffer.concat([readFileSync(p),Buffer.from([0])]));}},
   {name:'duplicate account',key:'uniqueAccounts',edit:g=>{const m=g.metas['gnome-consumer'].cases.find((c:any)=>c.label==='region');m.name='unitgnome4';g.write();}},
  ];
- for(const attack of attacks){const g=gnomeCopy();try{
+ const g=gnomeCopy();try{
+ const reset=gnomeReset(g);
+ for(const attack of attacks){
   attack.edit(g);const tree=evidenceTree(g.root),r=verifyGnome(g.root,g.source);
   expect(r.ok,attack.name).toBe(false);expect(r.checks[attack.key],attack.name).toBe(false);
   expect(evidenceTree(g.root),attack.name).toEqual(tree);
- }finally{g.cleanup();}}
+  reset(tree);
+ }
+ expect(verifyGnome(g.root,g.source).ok).toBe(true);
+ }finally{g.cleanup();}
 },120000);
 
 test('proof CLI rejects an unknown mode before any practice work',async()=>{

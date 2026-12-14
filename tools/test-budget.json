@@ -63,8 +63,8 @@
   "windows": 82
  },
  "packages/practice/test/agility-order-proof.test.ts": {
-  "linux": 21,
-  "windows": 46
+  "linux": 19,
+  "windows": 39
  },
  "packages/practice/test/proc.test.ts": {
   "windows": 15
