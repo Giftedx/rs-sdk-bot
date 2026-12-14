@@ -318,8 +318,10 @@ export async function leaveStronghold(
         if (!outside) return { ok: false, detail: 'Grand Tree southern landing unobserved' };
     }
     const walked = await approach({ x: 2461, z: 3385, level: 0 });
-    if (!walked.ok) return { ok: false, detail: 'Stronghold north gate approach failed' };
     const n = pos();
+    // The walker can take the gate itself. A second click from the verified south landing re-enters.
+    if (n?.worldX === 2461 && n.worldZ === 3382 && n.level === 0) return { ok: true };
+    if (!walked.ok) return { ok: false, detail: 'Stronghold north gate approach failed' };
     if (n?.worldX !== 2461 || n.worldZ !== 3385 || n.level !== 0) return { ok: false, detail: 'Stronghold north landing unobserved' };
     await s.direct({ type: 'interactLoc', x: 2459, z: 3383, locId: 190, optionIndex: 1, reason: 'SDK' });
     const crossed = await waitUntil(s, () => {
@@ -1546,6 +1548,12 @@ async function crossWest(s: Session, world: World, signal?: AbortSignal, reserve
     return { ok: true };
 }
 
+export function needsJungleBoat(quest: string | undefined, here: Tile, goal: Tile): boolean {
+    return (quest === 'zombiequeen' || quest === 'junglepotion') && here.level === 0 && goal.level === 0 &&
+        here.x >= 2400 && here.x <= 2700 && here.z >= 3000 && here.z <= 3400 &&
+        goal.x >= 2760 && goal.x <= 2890 && goal.z >= 2940 && goal.z <= 3100;
+}
+
 export async function reachStart(
     s: Session,
     world: World,
@@ -1575,9 +1583,10 @@ export async function reachStart(
     const cureReturn = quest === 'scorpion' && p?.level === 0 && cheb(atTile(s), JIMINUA) <= 8 && cheb(start, JIMINUA) > 8;
     const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 && p.worldZ >= 3200;
     const observatoryEast = quest === 'itgronigen' && !!p && start.level === 0 && eastOfPass({ x: p.worldX, z: p.worldZ, level: p.level }, acct());
-    if (cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
-        const fares = totemMainland ? 90 : cureReturn ? 30 : 60;
-        const label = cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
+    const jungleBoat = !!p && needsJungleBoat(quest, atTile(s), start);
+    if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
+        const fares = totemMainland ? 90 : cureReturn || jungleBoat ? 30 : 60;
+        const label = jungleBoat ? quest : cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
         if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < fares) throw Error(`missing 995:${fares} for ${label} boat route`);
         const deps = await walker();
         const deadline = s.tick() + (observatoryEast ? 2700 : 1800);
@@ -1599,12 +1608,18 @@ export async function reachStart(
             if (s.tick() >= deadline) throw Error(`${label} entry deadline`);
             const coins = countItems(s.sdk.getState()?.inventory ?? [], COINS);
             const r = await route(s, [{ kind: 'travel', travel: t, at: t.from, to: t.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 150 });
-            const observed = () => near(t.to, 8) && (!(cure || cureReturn) || countItems(s.sdk.getState()?.inventory ?? [], COINS) === coins - t.coins);
+            const observed = () => near(t.to, 8) && (!(cure || cureReturn || jungleBoat) || countItems(s.sdk.getState()?.inventory ?? [], COINS) === coins - t.coins);
             if (!r.ok || !(await waitUntil(s, observed, { timeoutTicks: 10 }))) {
                 throw Error(`${label} boat failed: ${id} ${r.ok ? 'arrival/fare unobserved' : r.detail}`);
             }
             console.log(`QUEST_SWEEP_BOAT ${JSON.stringify({ id, coins: t.coins })}`);
         };
+        if (jungleBoat) {
+            await corridor([[2679, 3275, 2]]);
+            await sail('npc:captain_barnaby:brimhaven@2679,3275');
+            await corridor([...JIMINUA_FROM_BRIMHAVEN, [2800, 3064, 3], [start.x, start.z, 3]]);
+            return;
+        }
         if (cure) {
             if (cure === 'sarim') {
                 await corridor([[SARIM_LANDING.x, SARIM_LANDING.z, 2]]);

@@ -3,7 +3,14 @@ import { KNIGHT_COINS_PER_TICK, openRowSweeps, rowCoinFarm, type AccountView } f
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope } from '../../packages/core/src/route-plan';
-import { withOfflineTrip } from './plan-row-live';
+import { releaseBeforeStep, withOfflineTrip } from './plan-row-live';
+
+test('the helper prepares offline from the main clock, while a staged partner needs no new login', () => {
+    expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', false)).toBe(true);
+    expect(releaseBeforeStep('scripts/generated/quest-arrav.ts', true)).toBe(false);
+    expect(releaseBeforeStep('scripts/generated/quest-hero.ts', false)).toBe(false);
+    expect(releaseBeforeStep('scripts/route/retry-safe-stop.ts', true)).toBe(true);
+});
 
 test('only re-enter after confirmed logout and a prepared trip, once per failed leg', async () => {
     const attempt = async (logout: boolean, ready: boolean, unsafe = false, result = 'RESULT fail walk: route-service timeout (2000 ms)') => {

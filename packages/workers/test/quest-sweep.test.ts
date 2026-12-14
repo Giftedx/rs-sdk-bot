@@ -911,6 +911,21 @@ test('Heckel ladder return leaves the Grand Tree before the north gate approach'
  }finally{clearInterval(timer);}
 });
 
+test('western jungle approaches take Barnaby only from the mainland',async()=>{
+ const {needsJungleBoat}=await import('../src/quest/sweep-travel');
+ const shilo={x:2884,z:2951,level:0};
+ expect(needsJungleBoat('zombiequeen',{x:2503,z:3118,level:0},shilo)).toBe(true);
+ expect(needsJungleBoat('junglepotion',{x:2686,z:3088,level:0},{x:2810,z:3086,level:0})).toBe(true);
+ expect(needsJungleBoat('zombiequeen',{x:2803,z:3062,level:0},shilo)).toBe(false);
+ expect(needsJungleBoat('zombiequeen',{x:2503,z:3118,level:1},shilo)).toBe(false);
+});
+
+test('a corridor that already crossed the gate leaves the player on the observed southern tile',async()=>{
+ let player={worldX:2496,worldZ:3489,level:0};
+ const s={sdk:{getState:()=>({player})},direct:async()=>{throw Error('unexpected gate click');}} as unknown as Session;
+ expect(await leaveStronghold(s,async()=>{player={worldX:2461,worldZ:3382,level:0};return{ok:false};})).toEqual({ok:true});
+});
+
 test('north-side bank entry opens gate190 at its loc tile and observes the southern landing',async()=>{
  let player={worldX:2459,worldZ:3385,level:0},tick=0;
  const clicks:unknown[]=[],walks:unknown[]=[];

@@ -1108,6 +1108,10 @@ export function upcomingChainSweeps(steps: readonly { text: string }[], index: n
 const isQuestStep = (step: Step) =>
     step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
 
+export function releaseBeforeStep(script: string, helperReady: boolean): boolean {
+    return stepSpawnsChild(script) || (script === 'scripts/generated/quest-arrav.ts' && !helperReady);
+}
+
 export async function withOfflineTrip(
     run: () => Promise<string>, logout: (trip: ColdTrip) => Promise<boolean>, emit: (line: string) => void,
 ): Promise<string> {
@@ -1174,8 +1178,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
-        // The child owns its login. A parent left connected during its startup spends ticks and competes for the account.
-        if (stepSpawnsChild(step.script) && activeSession && !activeEnded) {
+        // Arrav opens the main at the helper's rendezvous. A pooled login spends the helper's entire prep on the clock.
+        if (releaseBeforeStep(step.script, process.env.ARRAV_HELPER_READY === '1') && activeSession && !activeEnded) {
             await settleForOfflineWait(ctx, activeSession, stage.id);
             activeSession = null;
             activeEnded = false;
@@ -1237,17 +1241,18 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     };
 
+    const recoverTrip = (run: () => Promise<string>) => withOfflineTrip(run, async trip => {
+        abortIfFlagged();
+        if (!activeSession || activeEnded || stage.needsAlt) return false;
+        const p = activeSession.sdk.getState()?.player;
+        if (!p || p.isDead || !trip.key.startsWith(`${p.worldX},${p.worldZ},${p.level},`)) return false;
+        await settleForOfflineWait(ctx, activeSession, stage.id);
+        activeSession = null;
+        activeEnded = false;
+        return true;
+    }, emit);
     const runStep = async (text: string, step: RowStep | null = null) => {
-        const execute = () => withOfflineTrip(() => runOnce(text), async trip => {
-            abortIfFlagged();
-            if (!activeSession || activeEnded || stage.needsAlt) return false;
-            const p = activeSession.sdk.getState()?.player;
-            if (!p || p.isDead || !trip.key.startsWith(`${p.worldX},${p.worldZ},${p.level},`)) return false;
-            await settleForOfflineWait(ctx, activeSession, stage.id);
-            activeSession = null;
-            activeEnded = false;
-            return true;
-        }, emit);
+        const execute = () => recoverTrip(() => runOnce(text));
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;
@@ -1341,13 +1346,22 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     let quote = price(curView);
     if (quote.farm && !curView?.bankObserved && !('error' in quote.farm)) {
-        abortIfFlagged();
-        if (!activeSession || activeEnded) {
-            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-            activeEnded = false;
-            watchSessionEnd(activeSession);
-        }
-        await inspectFundingBank(activeSession);
+        const inspected = await recoverTrip(async () => {
+            abortIfFlagged();
+            if (!activeSession || activeEnded) {
+                activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+                activeEnded = false;
+                watchSessionEnd(activeSession);
+            }
+            try {
+                await inspectFundingBank(activeSession);
+                return 'RESULT ok';
+            } catch (error) {
+                if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_BANK route-service timeout')) throw error;
+                return 'RESULT fail ' + error.message;
+            }
+        });
+        if (inspected !== 'RESULT ok') throw Error(inspected.slice('RESULT fail '.length));
         curView = sessionView();
         if (!curView?.bankObserved) throw Error(`PLAN_ROW_BANK ${stage.id}: missing funding observation`);
         quote = price(curView);

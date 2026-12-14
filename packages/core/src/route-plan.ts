@@ -94,7 +94,10 @@ export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: Ba
     const args = structuredClone({from,to,acct,stock});
     scope.trip = {
         key: [from.x,from.z,from.level,to.x,to.z,to.level].join(','),
-        prepare: async () => (await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0, { priority: 'low' })).status,
+        // A background request can queue behind foreground work. Allow queue time only
+        // after settlement, keeping the search budget and the online deadline unchanged.
+        prepare: async () => (await planTripOffThreadOutcome(args.from, args.to, args.acct, args.stock, DEFAULT_PLAN_BUDGET_MS, 0,
+            { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS })).status,
     };
 }
 type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low'; recordTimeout?: boolean };
