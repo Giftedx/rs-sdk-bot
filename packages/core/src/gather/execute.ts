@@ -5,6 +5,7 @@ import { componentId } from '../logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
+import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { goTo } from '../walk';
 import type { World } from '../world';
 import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../vendor/rs-sdk/sdk/action-quantity';
@@ -662,11 +663,16 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
     await waitUntil(s, () => open() || !shut(), { timeoutTicks: 15 });
 }
 
-async function stepSpawn(ctx: GatherCtx, g: Gather): Promise<StepOutcome> {
+const SPAWN_WAIT_TICKS = 100;
+async function stepSpawn(ctx: GatherCtx, g: Gather, offlineAfterPickup: boolean): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
-    // A taken item respawns at its tile; wait for it there.
-    if (!await waitUntil(s, () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= 10), { timeoutTicks: 100 })) return 'break';
+    const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= 10);
+    if (offlineAfterPickup && !available()) {
+        const ask = offlineRespawnAsk({ waitTicks: SPAWN_WAIT_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
+        if (ask) return { error: `spawn depleted item=${g.id} held=${ctx.held(g.id)} ${ask}` };
+    }
+    if (!await waitUntil(s, available, { timeoutTicks: SPAWN_WAIT_TICKS })) return 'break';
     const item = (st()?.groundItems ?? []).filter(candidate).sort((a: any, b: any) => a.distance - b.distance)[0];
     if (!item) return 'continue';
     // An item on a table indoors behind a shut door (the cheese at 3084,3261 in Draynor, door 3088,3258) has no route:
@@ -692,7 +698,7 @@ export async function gatherItems(
     world: World,
     planned: readonly Gather[],
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = to => goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 }),
-    opts: { destination?: Tile } = {},
+    opts: { destination?: Tile; offlineRespawn?: boolean } = {},
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -749,6 +755,7 @@ export async function gatherItems(
             // animal in sight, so a run that ends short says whether the animals or the budget ran out.
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.
             const tally = { kills: 0, drops: 0, idle: 0, fights: 0, start: s.tick() };
+            const onArrival = held(g.id);
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
@@ -764,7 +771,7 @@ export async function gatherItems(
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)
                         : g.how === 'loc' ? await stepLoc(ctx, g)
-                        : await stepSpawn(ctx, g);
+                        : await stepSpawn(ctx, g, !!opts.offlineRespawn && before > onArrival);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }

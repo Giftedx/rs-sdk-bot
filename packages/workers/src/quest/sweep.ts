@@ -1,5 +1,6 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
+import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -1772,7 +1773,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             let lateBuys = buyOrder.late;
             if (gather.gathers.length) {
-                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: prepEnd });
+                const gatherOpts = { destination: prepEnd, offlineRespawn: process.env.IRONMAN_LIVE_STAGE === '1' };
+                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
+                if (why && parseWaitOffline(why)) return fail(why);
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
                 // again. A shop buy in the replan is paid from the pack's coins only.
@@ -1784,7 +1787,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
                         const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, prepEnd) : null;
                         if (!unbought) lateBuys = lessBought(lateBuys, reshop.buys);
-                        why =unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { destination: prepEnd }) : null);
+                        why = unbought ?? (again.gathers.length ? await gatherItems(s, world, again.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts) : null);
                     }
                 }
                 if (why) return fail(why);

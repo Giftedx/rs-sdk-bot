@@ -18,6 +18,7 @@ import {
     rowItemsSatisfied,
     run as runPlanRow,
     runStepInProcess,
+    settleForOfflineWait,
     statusFileFor,
 } from './plan-row-live';
 import { planRowInfo, planStageForRow, planStages } from './plan-stages';
@@ -248,6 +249,13 @@ describe('Track 2B: resolveInProcessStep', () => {
         expect(cook.script).toBe('scripts/aio-quester.ts');
         expect(cook.env.CAP).toBe('6000');
     });
+});
+
+test('offline respawn waits require a successful logout', async () => {
+    const { session } = makeFakeSession();
+    await expect(settleForOfflineWait({ settle: async () => false }, session, 'spawn')).rejects.toThrow('LOGOUT_UNCONFIRMED');
+    await expect(settleForOfflineWait({ settle: async () => { throw Error('logout error'); } }, session, 'spawn')).rejects.toThrow('logout error');
+    await settleForOfflineWait({ settle: async sessions => sessions?.[0] === session }, session, 'spawn');
 });
 
 describe('Track 2B: runStepInProcess', () => {
