@@ -4,6 +4,18 @@ import {gameDialAddress} from '../core/src/websocket-proxy';
 import {allocation,latestGain,nextAction,workMetric} from './client-vm';
 const html=readFileSync(process.env.DASH_PAGE || new URL('./index.html',import.meta.url),'utf8');
 
+test('a returned fleet account gets one display-name follow through the full camera render',()=>{
+ const sync=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('// Ground items:'));
+ const feed=html.slice(html.indexOf('function liveRosterIn('),html.indexOf('window.atlasRosterIn='));
+ const sent:any[]=[],frame={getAttribute:()=>'/viewer/',contentWindow:{postMessage:(msg:any)=>sent.push(msg)}};
+ const live=new Function('window','$',`const sel='Test_User',S={bots:[{name:sel,inWorld:true}]},mode='3d',VIEWER={state:'ready',origin:'o',url:'/viewer/'},SNAPSHOT=null;
+   let LIVE_ROSTER=null,rswFor=null,followedLive=null; const showViewerStatus=()=>{},syncGround=()=>{},render=()=>syncWorld();
+   ${sync}\n${feed}\nreturn liveRosterIn;`)({atlasFreeCamera:true,atlasFreeFor:'Test_User'},(s:string)=>s==='#rsw'?frame:{});
+ live({players:[['Test User',1,2,0,3]]});
+ live({players:[['Test User',2,2,0,3]]});
+ expect(sent).toEqual([{follow:'Test User'}]);
+});
+
 test('the 3D viewer retains the canonical feed address supplied by its health URL',()=>{
  const helpers=html.slice(html.indexOf('function viewerFrameUrl('),html.indexOf('function viewerMessage('));
  const sync=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('// Ground items:'));

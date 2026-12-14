@@ -598,9 +598,12 @@ function liveRosterIn(r){
   const here=!!sel&&r.players.some(p=>String(p[0]).toLowerCase().replaceAll(' ','_')===sel.toLowerCase());
   // The published file can be 10 minutes old: a pick or a link can find an account out of the world that the feed has a
   // moment later. A free camera that stood only for that absence (atlasFreeFor) ends then, and the page follows.
-  if(here&&window.atlasFreeCamera&&window.atlasFreeFor===sel&&!window.atlasFollowOther&&!window.atlasDestination){window.atlasFreeCamera=false;window.atlasFreeFor=null;followedLive=null;rswFor=null;render();}
+  const resume=here&&window.atlasFreeCamera&&window.atlasFreeFor===sel&&!window.atlasFollowOther&&!window.atlasDestination;
+  if(resume){window.atlasFreeCamera=false;window.atlasFreeFor=null;followedLive=null;rswFor=null;}
   if(!here)followedLive=null;
   else if(followedLive!==sel&&mode==='3d'&&VIEWER.state==='ready'&&!window.atlasFreeCamera&&!window.atlasFollowOther&&!window.atlasLinkPending?.()&&!window.atlasWallOn?.()){followedLive=sel;rswFor=sel;$('#rsw').contentWindow?.postMessage({follow:sel.replaceAll('_',' ')},VIEWER.origin);}
+  // syncWorld uses rswFor to avoid sending the same follow during the render.
+  if(resume)render();
 }
 window.atlasRosterIn=liveRosterIn;
 // A published state can hold one account twice, from two machines: the page keeps the row with the newer time.
