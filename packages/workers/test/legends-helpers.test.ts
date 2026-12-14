@@ -11,7 +11,17 @@ import {
 } from '../src/quest/legends-helpers';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
-import { leaveKaramjaForAltar } from '../src/quest/legends-prep';
+import { campFightActive, leaveKaramjaForAltar } from '../src/quest/legends-prep';
+
+test('a stale hit bar does not hold the druid camp after the kill', () => {
+    const player = { combat: { inCombat: true, targetType: 'npc', targetIndex: 11 } };
+    const ended = { player, nearbyNpcs: [{ index: 11, hp: 0 }] };
+    expect(campFightActive(ended, 11, 4)).toBe(false);
+    expect(campFightActive({ player, nearbyNpcs: [] }, 11, 4)).toBe(false);
+    expect(campFightActive({ player }, 11, 4)).toBe(true);
+    expect(campFightActive({ player, nearbyNpcs: [{ index: 11, hp: 1 }] }, 11, 4)).toBe(true);
+    expect(campFightActive({ player, nearbyNpcs: [{ index: 12, targetType: 'player', targetIndex: 4 }] }, 11, 4)).toBe(true);
+});
 
 test('bullroarer avoids animals inside the inclusive ten-tile retaliation radius', () => {
     expect(quietBullroarerSpot([])).toEqual({ x: 2815, z: 2935 });
