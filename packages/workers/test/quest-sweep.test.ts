@@ -2416,6 +2416,18 @@ test('Elena saved proof requires bought dust, exact coins/assets, completion, XP
  expect(verify(log+log.split('\n').find(l=>l.startsWith('QUEST_SWEEP_HECKEL '))+'\n')).toMatchObject({bought:false});
 });
 
+test('a dungeon departure routes from the druid room without walking south through the dungeon',async()=>{
+ const player={worldX:2936,worldZ:9851,level:0};
+ const s:any={sdk:{getState:()=>({player,inventory:[],equipment:[],skills:[]}),getEquipment:()=>[],getInventory:()=>[]},tick:()=>0};
+ const to={x:2612,z:3285,level:0}, seen:unknown[]=[];
+ const result=await walkFar(s,{} as any,to,150,{router:async tile=>{
+  seen.push(tile);
+  return {ok:false,reason:'timeout',detail:'route-service timeout'};
+ }});
+ expect(seen).toEqual([to]);
+ expect(result.ok).toBe(false);
+});
+
 test('a far walk whose quest guard has already aborted takes no leg and reports stopped',async()=>{
  const s:any={sdk:{getState:()=>({player:{worldX:2655,worldZ:3283,level:0},inventory:[]})},tick:()=>0};
  const r=await walkFar(s,{} as any,{x:3222,z:3218,level:0},150,{signal:AbortSignal.abort('quest guard')});

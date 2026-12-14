@@ -1461,6 +1461,9 @@ async function walkFarLegs(
     };
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
+    // A ground corridor cannot cross a dungeon boundary. Keep the exit in the plan and
+    // preserve the original tile for an offline replan if the search times out.
+    if (curPos.z >= UNDERGROUND && to.z < UNDERGROUND) return router(to);
     // Before any planned walk: the plan crosses White Wolf Mountain, and goTo refuses it only at the foot of the pass.
     if (!routerOverride && westOfMountain(curPos, to, acct)) {
         const r = await crossWest(s, world, signal, reserve);
