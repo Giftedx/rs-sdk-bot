@@ -20,8 +20,8 @@
 import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
-import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { DRAGON_CAKE_RESERVE } from '../../packages/workers/src/quest/sweep-plan';
+import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { dragonSailingMeals, DRAGON_GNOME_MEALS } from '../../packages/workers/src/quest/sweep-plan';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -44,9 +44,8 @@ const ITEM = {
 const NPC = { rat: 748, ghost: 749, skeleton: 750, zombie: 751, demon: 752, melzar: 753, elvarg: 742 };
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
-// Lobsters, or a strict account's stolen cakes and bread (scripts/route/stall-cakes.ts); never the wizard's mind bomb,
-// which the magic door takes.
-const q = await openQuest({ cap: 6000, eatAt: 45, food: [...ITEM.meals, ...ITEM.cakes, ITEM.bread], lumbridgeOk: true, burst: true });
+const food = [...DRAGON_GNOME_MEALS, ...ITEM.meals, ...ITEM.cakes, ITEM.bread];
+const q = await openQuest({ cap: 6000, eatAt: 45, food, lumbridgeOk: true, burst: true });
 try {
     const FROM = q.stageFrom('DS_FROM');
     console.log(`DS_FROM ${FROM}`);
@@ -434,14 +433,20 @@ try {
 
     // 15. The ship: with the map given and Ned hired the hull ladder goes to level 3, where Ned sails to Crandor.
     if (FROM < 15 || resail) {
-        if (process.env.IRONMAN_LIVE_STAGE === '1' && q.hp() + totalAvailableHeal(q.inv(), [...ITEM.meals, ...ITEM.cakes, ITEM.bread]) < 260) {
+        if (process.env.IRONMAN_LIVE_STAGE === '1' && q.hp() + totalAvailableHeal(q.inv(), food) < 320) {
             const bank = { x: 3092, z: 3245, level: 0 };
             await q.walk('Draynor before sailing', [{ x: bank.x, z: bank.z, tol: 1 }]);
             if (!(await ensureBankOpen(q.s, { targetBank: bank, boundsRadius: 4 })).ok) await q.fail('Draynor cake bank unavailable');
-            const amount = Math.min(DRAGON_CAKE_RESERVE, 28 - q.inv().length, q.s.sdk.getState()?.bank?.items.find(i => i.id === 1891)?.count ?? 0);
-            if (amount && !(await withdrawBatchFast(q.s, [{ id: 1891, amount }], undefined, { requireObservation: true })).ok) await q.fail('Draynor cakes unobserved');
+            // Ned has the map. Bank the tools and repack full cakes behind the instant food.
+            const deposit = new Set([2347, 1265, 946, 1511, 1925, 1542, 1891]);
+            const requests = [...new Set<number>(q.inv().map(i => i.id))].filter(id => deposit.has(id)).map(id => ({ id }));
+            if (!(await depositBatchFast(q.s, requests, undefined, { requireObservation: true })).ok) await q.fail('Draynor deposit unobserved');
+            const meals = dragonSailingMeals(q.s.sdk.getState()?.bank?.items ?? [], q.inv().length);
+            if (!(await withdrawBatchFast(q.s, meals, undefined, { requireObservation: true })).ok) await q.fail('Draynor meals unobserved');
             await q.s.bot.closeBank();
-            if (q.hp() + totalAvailableHeal(q.inv(), [...ITEM.meals, ...ITEM.cakes, ITEM.bread]) < 240) await q.fail('short on healing before sailing');
+            const effective = q.hp() + totalAvailableHeal(q.inv(), food);
+            console.log('DRAGON_SAIL ' + JSON.stringify({ meals, effective }));
+            if (effective < 260) await q.fail('short on healing before sailing');
         }
         await board('board ship 2');
         await q.climb('ship ladder down 2', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
@@ -460,7 +465,7 @@ try {
         await q.climb('crandor hole', () => q.findLoc(l => l.id === 2609 || (/opening|hole|rock/i.test(l.name) && l.x === CRANDOR_HOLE.x && l.z === CRANDOR_HOLE.z)), /enter|climb|go/i, () => (q.pos()?.worldZ ?? 0) > 9000);
         await q.walk('to elvarg gate', [{ x: ELVARG_GATE.x - 1, z: ELVARG_GATE.z, tol: 0 }]);
         const gate = () => q.findLoc(l => /gate/i.test(l.name) && l.x === ELVARG_GATE.x && Math.abs(l.z - ELVARG_GATE.z) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text)));
-        const effective = q.hp() + totalAvailableHeal(q.inv(), [...ITEM.meals, ...ITEM.cakes, ITEM.bread]);
+        const effective = q.hp() + totalAvailableHeal(q.inv(), food);
         if (!q.s.sdk.getEquipment().some(i => i.slot === 5 && i.id === ITEM.shield)) await q.fail('Elvarg shield not worn');
         if (process.env.IRONMAN_LIVE_STAGE === '1' && (effective < 210 || prayerPoints() <= 0)) {
             await q.fail(`Elvarg entry short: effective hp=${effective} prayer=${prayerPoints()}`);

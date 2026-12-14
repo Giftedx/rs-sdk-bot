@@ -317,6 +317,15 @@ import {componentId} from '../../core/src/logout';
 import {questGatherPlan,shopPlan} from '../src/quest/sweep';
 import {creditSpawnInputs} from '../src/quest/sweep-plan';
 
+test('Draynor repacks instant meals before cakes, leaves two slots and handles no Gianne stock', async () => {
+ const {dragonSailingMeals}=await import('../src/quest/sweep-plan');
+ const bank=[{id:1891,count:15},{id:2219,count:2},{id:2227,count:3},{id:2235,count:1}];
+ expect(dragonSailingMeals(bank,4)).toEqual([{id:2235,amount:1},{id:2219,amount:2},{id:2227,amount:3},{id:1891,amount:15}]);
+ expect(dragonSailingMeals(bank,19).at(-1)).toEqual({id:1891,amount:1});
+ expect(dragonSailingMeals([{id:1891,count:15}],6)).toEqual([{id:1891,amount:15}]);
+ expect(dragonSailingMeals(bank,26)).toEqual([]);
+});
+
 test('Dragon Slayer reserves the extra cakes for Draynor and leaves the early quest slots open', async () => {
  const {dragonCakeDeposit,DRAGON_CAKES,DRAGON_CAKE_RESERVE}=await import('../src/quest/sweep-plan');
  const pack=Array.from({length:DRAGON_CAKES},()=>({id:1891,count:1}));

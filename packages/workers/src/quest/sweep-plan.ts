@@ -502,6 +502,21 @@ export const MEAL_HEAL = 12;
 // after spending the door, ship and map inputs.
 export const DRAGON_CAKES = 15;
 export const DRAGON_CAKE_RESERVE = DRAGON_CAKES - 9;
+// Premade Gianne meals use consume_effect_stat with no action delay. Each cake bite
+// adds three ticks to action_delay (consume.rs2). The quest eater scans in slot order.
+export const DRAGON_GNOME_MEALS = [2229, 2231, 2233, 2235, 2219, 2221, 2223, 2225, 2227];
+export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
+    const requests: { id: number; amount: number }[] = [];
+    let free = 26 - occupied;
+    for (const id of [...DRAGON_GNOME_MEALS, 1891]) {
+        const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
+        if (amount > 0) {
+            requests.push({ id, amount });
+            free -= amount;
+        }
+    }
+    return requests;
+}
 export function dragonCakeDeposit(quest: string, pack: readonly Item[]): number {
     return quest === 'dragon' ? Math.max(0, countItems(pack, 1891) - (DRAGON_CAKES - DRAGON_CAKE_RESERVE)) : 0;
 }
