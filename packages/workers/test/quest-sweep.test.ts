@@ -2962,6 +2962,24 @@ test('Ikov runs bare with excess food trimmed, and newly mapped quests enforce W
 });
 
 import {fightMeals,keepsFightMeal,withFightMeals,fightMealsShort,prayerPotionDemand,QUEST_CASTS as CASTS,crossesWilderness} from '../src/quest/sweep';
+test('Treus keeps counted sharks while the bank frees space for the lift key and fungus', async () => {
+ const {depositPlan,mealPlan,slotNeed,slotsFor,staysCount,sturdyFoodTrim} = await import('../src/quest/sweep-plan');
+ const fight=fightMeals('hauntedmine',99);
+ const pack=[...Array.from({length:6},()=>({id:385,count:1})),{id:995,count:2001},{id:556,count:200},{id:2958,count:4}];
+ const stock=[{id:385,count:14},{id:329,count:20}];
+ const needs=new Map([[556,260],[1755,1],[1387,1],[560,65]]);
+ const food=withFightMeals(new Map([[385,21]]),'hauntedmine',99);
+ const take=[{id:1755,count:1},{id:556,count:60},{id:560,count:65},{id:1387,count:1},...mealPlan(food,pack,stock)];
+ const keep=(id:number)=>needs.has(id)||keepsFightMeal(fight,id);
+ const slots=slotNeed(slotsFor(take,pack),staysCount(pack,keep),'hauntedmine');
+ expect(BARE.has('hauntedmine')).toBe(true);
+ expect(keepsFightMeal(fight,385)).toBe(true);
+ expect(sturdyFoodTrim(take,needs,fight,99,99)).toEqual([]);
+ expect(depositPlan(pack,slots,keep).some(i=>i.id===385)).toBe(false);
+ expect(fightMealsShort(21,pack,take)).toBe(0);
+ expect(28-pack.length-slotsFor(take,pack)+1).toBeGreaterThanOrEqual(2); // staff equipped
+});
+
 test('a quest fight stages meals for the live account hitpoints, not the all-99 preset', () => {
  // Stirmypot: 31 hitpoints; the preset carried 2 lobsters and the sweep withdrew none.
  expect(fightMeals('biohazard',31)).toBe(6);

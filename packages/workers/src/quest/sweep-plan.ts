@@ -420,6 +420,7 @@ export const QUEST_KEEP: Record<string, number[]> = {
     hunt: [431, 432, 433],
     druidspirit: [2952],
     routequest: [2957, 2958],
+    hauntedmine: [2958], // A filled druid pouch protects the staged food on the swamp crossing.
     zanaris: [771, 772],
     tbwt: [3125, 3127],
 };
@@ -496,7 +497,7 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // fails at the bank when the bank and the pack hold fewer. Dragon Slayer: Elvarg's breath gets past the anti-dragon shield
 // (10 at most, elvarg.rs2 elvarg_max_hit) and the maze's Melzar casts; a strict Hitpoints-99 account with no food took
 // 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157).
-export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130 };
+export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130, hauntedmine: 155 };
 export const MEAL_HEAL = 12;
 
 // Leave room for Oziach's key and the maze drops. Collect the rest beside Ned
@@ -714,7 +715,7 @@ export const buildPack = (quest: string, level: (skill: string) => number): Item
 // any worn or carried armour or weapons (area_mage_arena/scripts/mage_arena.rs2:100-138). desertrescue: the mining camp's
 // mercenaries jail a player who wields a weapon other than a pickaxe and wears armour (quest_desertrescue.rs2
 // mercenary_search_equip; a bronze sword and a Khazard helmet were caught, hosted run 47489620475).
-export const BARE = new Set(['zanaris', 'grail', 'viking', 'ikov', 'herogloves-owned', 'magearena', 'desertrescue']);
+export const BARE = new Set(['zanaris', 'grail', 'hauntedmine', 'viking', 'ikov', 'herogloves-owned', 'magearena', 'desertrescue']);
 
 export function ikovExcessMeals(
     pack: readonly Item[],
