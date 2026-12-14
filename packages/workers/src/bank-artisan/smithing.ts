@@ -2881,7 +2881,7 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
         // One bar yields 15 tips and the same 625 XP per bar as a platebody.
         // Only unmade tips earn XP on resume.
         const missing = Math.max(0, arrowTarget - (input.ironTipsHave ?? 0) - (input.ironArrowsHave ?? 0));
-        const tipBars = Math.ceil(missing / 15);
+        let tipBars = Math.ceil(missing / 15);
         let platesToSmith = 0;
         let ironBarsToSmelt = 0;
         for (;;) {
@@ -2889,6 +2889,17 @@ export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnace
             const xpGain = ironBarsToSmelt * 312.5 + tipBars * 625 + platesToSmith * 3125;
             if (xpGain >= xpLeft) break;
             platesToSmith++;
+        }
+        // At the bank a partial final plate can use single-bar arrowheads instead.
+        // Only skip the furnace when observed bars cover XP, the order and the reserve.
+        if (arrowTarget && ironBarsToSmelt > 0 && !input.superheat) {
+            const usable = input.barsHave - reserveIronBars;
+            const needed = Math.max(tipBars, Math.ceil(xpLeft / 625));
+            if (needed <= usable) {
+                platesToSmith = Math.floor((needed - tipBars) / 5);
+                tipBars = needed - platesToSmith * 5;
+                ironBarsToSmelt = 0;
+            }
         }
         return {
             barType,
@@ -3069,20 +3080,21 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const xp0 = s.sdk.getSkillXp('Smithing') ?? 0;
     // Bank any woodcutting axe before mining/smelting so every inventory slot carries ore without touching mining.ts.
     const snap0 = await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS);
-    const plan = planSmithFurnaceLoop({
+    const planFrom = (snap: typeof snap0, xpNow: number) => planSmithFurnaceLoop({
         ironArrowTarget: opts.ironArrowTarget,
-        ironTipsHave: snap0.ironTips,
-        ironArrowsHave: snap0.ironArrows,
-        xpNow: xp0,
+        ironTipsHave: snap.ironTips,
+        ironArrowsHave: snap.ironArrows,
+        xpNow,
         targetLevel,
-        barsHave: barType === 'iron' ? snap0.ironBars : snap0.steelBars,
-        ironBarsHave: snap0.ironBars,
-        oresHave: snap0.ironOres,
-        coalHave: snap0.coal,
+        barsHave: barType === 'iron' ? snap.ironBars : snap.steelBars,
+        ironBarsHave: snap.ironBars,
+        oresHave: snap.ironOres,
+        coalHave: snap.coal,
         reserveIronBars,
         barType,
         superheat,
     });
+    let plan = planFrom(snap0, xp0);
     leg('start', 0);
     if (plan.xpLeft <= 0 && snap0.ironBars >= reserveIronBars && !plan.tipBars) {
         return {
@@ -3184,8 +3196,9 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         (questFlags(s.client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') ?? false);
     const shiloMaxEntries = Math.ceil((Math.max(1, plan.ironBarsToSmelt) * 2 + 120) / 27) + 8;
     const shiloCoinReserve = 200;
+    const needFurnace = !superheat && (plan.ironBarsToSmelt > 0 || plan.steelBarsToSmelt > 0);
     const useShiloSmelt =
-        !superheat &&
+        needFurnace &&
         barType === 'iron' &&
         plan.ironBarsToSmelt >= 100 &&
         shiloUnlocked &&
@@ -3200,17 +3213,17 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                 await s.bot.closeBank().catch(() => undefined);
             }
         }
-    } else if (!superheat && !near(AL_KHARID_BANK, 5) && !over()) {
+    } else if (needFurnace && !near(AL_KHARID_BANK, 5) && !over()) {
         const p = s.sdk.getState()?.player;
         if (p && p.worldX < 2900) {
             await walkTo(DRAYNOR_BANK, 'Draynor waypoint');
         }
         await walkTo(AL_KHARID_BANK, 'Al Kharid bank');
     }
-    if (!superheat) leg('walk-furnace', 0);
+    if (needFurnace) leg('walk-furnace', 0);
 
     // Withdraw toll coins only if needed and missing from pack.
-    if (!superheat && tollCoins > 0 && held(995) < tollCoins && !over()) {
+    if (needFurnace && tollCoins > 0 && held(995) < tollCoins && !over()) {
         await openNearestOrTargetBank(useShiloSmelt ? SHILO_BANK : AL_KHARID_BANK);
         const coinRow = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
         if (coinRow && coinRow.count >= tollCoins - held(995)) {
@@ -3254,6 +3267,14 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             if (smeltGoal > 0 && round < 3 && !over()) {
                 // An interrupted Shilo trip can leave nearly the whole supply untouched.
                 const remaining = await inspectTotals(shiloRound ? SHILO_BANK : AL_KHARID_BANK);
+                if (barType === 'iron' && opts.ironArrowTarget) {
+                    const finish = planFrom(remaining, s.sdk.getSkillXp('Smithing') ?? xp0);
+                    if (!finish.ironBarsToSmelt) {
+                        plan = finish;
+                        smeltGoal = 0;
+                        break;
+                    }
+                }
                 const topUpOres = ironOreTopUp(smeltGoal, remaining.ironOres);
                 console.log(`SMITH_FURNACE_SHORT ${JSON.stringify({ smeltGoal, ore: remaining.ironOres, topUpOres, stop: res.stop, failure: res.failure })}`);
                 if (!topUpOres) {
