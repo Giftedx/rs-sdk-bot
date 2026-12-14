@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { buildRegicidePrepPlan, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS } from './regicide-prep';
+import { buildRegicidePrepPlan, grainDuringSummons, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS } from './regicide-prep';
+
+test('messenger work counts held and banked grain and keeps room for the message', () => {
+    expect(grainDuringSummons(10, 3, 10)).toBe(7);
+    expect(grainDuringSummons(10, 0, 26)).toBe(1);
+    expect(grainDuringSummons(10, 10, 0)).toBe(0);
+    expect(grainDuringSummons(NaN, 0, 0)).toBe(0);
+});
 
 test('only a short coal top-up fits in the three-rock pocket', () => {
     expect(regicideCoalApproach(3)).toEqual({ x:3038, z:9801, tol:3 });

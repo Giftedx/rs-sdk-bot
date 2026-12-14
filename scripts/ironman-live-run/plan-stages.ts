@@ -589,7 +589,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     regicide: {
         steps: [
-            { text: 'scripts/route/regicide-prep.ts', quest: 'Regicide' },
+            { text: 'scripts/route/regicide-prep.ts EADGAR_GRAIN=10', quest: 'Regicide' },
             sweep('regicide', 'Regicide'),
         ],
         evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts',

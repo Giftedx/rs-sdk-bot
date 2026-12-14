@@ -3,6 +3,8 @@
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
+import { getWorld } from '../../packages/core/src/bot';
+import { gatherItems } from '../../packages/core/src/gather';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
     bankCounts,
@@ -247,6 +249,11 @@ export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: num
     return { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
 }
 
+// Eadgar's Ruse needs ten grain. Use only unfilled slots while the login timer runs.
+export function grainDuringSummons(target: number, owned: number, occupied: number): number {
+    return target === 10 ? Math.max(0, Math.min(10 - owned, 27 - occupied)) : 0;
+}
+
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     let bank = await openBankChecked(q, 'regicide-prep initial bank', ARDY_SOUTH_BANK);
     await unequipAll(q);
@@ -378,9 +385,20 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await closeBankChecked(q);
 
     if (!haveSummons) {
-        await q.travel('outside ardy bank for messenger', { x: 2653, z: 3288, tol: 2 });
+        const received = () => q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1;
+        const count = grainDuringSummons(Number(process.env.EADGAR_GRAIN), (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length);
+        if (count && !received() && !q.dialogOpen()) {
+            const why = await gatherItems(q.s, await getWorld(), [{ id: 1947, count, how: 'pick' }], async at => {
+                // Do not chase a distant field. The following sweep gathers any shortfall.
+                if (received() || q.dialogOpen() || at.level !== 0 || Math.max(Math.abs(at.x - 2642), Math.abs(at.z - 3341)) > 6) return { ok: false };
+                await q.travel('grain for Eadgar', { x: at.x, z: at.z, tol: 1 });
+                return { ok: true };
+            });
+            console.log('REGICIDE_GRAIN ' + JSON.stringify({ count, held: q.cnt(1947), why }));
+        }
+        if (!received()) await q.travel('outside ardy bank for messenger', { x: 2653, z: 3288, tol: 2 });
         for (let t = 0; t < 1300; t++) {
-            if (q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1) break;
+            if (received()) break;
             if (q.dialogOpen()) {
                 await drainDialogs(q);
             } else if (t % 20 === 19) {

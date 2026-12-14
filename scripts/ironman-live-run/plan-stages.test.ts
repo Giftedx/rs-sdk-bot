@@ -646,6 +646,9 @@ test('the quest sweep exits the Troll Stronghold before any surface bank or wool
     const order = rows();
     const trolls = order.indexOf('qp-troll-chain');
     expect(trolls).toBeGreaterThanOrEqual(0);
+    expect(order[trolls - 1]).toBe('regicide');
+    const prep = (PLAN_ROWS.regicide as { steps: RowStep[] }).steps[0]!;
+    expect(parseStep(prep.text).env.EADGAR_GRAIN).toBe('10');
     const next = order[trolls + 1]!;
     const step = (PLAN_ROWS[next] as { steps: RowStep[] }).steps[0]!;
     expect(sweepQuestName(step.text)).toBe('vampire');
