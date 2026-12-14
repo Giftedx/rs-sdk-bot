@@ -10,6 +10,23 @@ test('a late trip search can use a guarded path to a mine but cannot use a parti
     expect(surfaceRecovery(from, to, [{x: 2945, z: 3520}, ...path])).toBeNull();
     expect(surfaceRecovery(from, to, [...path, ...path, ...path])).toBeNull();
 });
+import { expandPath } from '../src/walk/path';
+
+test('a guarded walk around the Falador wall uses one continuous pair of bounded legs', () => {
+    const mine = { x: 2904, z: 3353, level: 0 }, furnace = { x: 2974, z: 3369, level: 0 };
+    const path = expandPath(mine, [{ x: 2904, z: 3380 }, { x: 2935, z: 3450 }, { x: 2974, z: 3379 }, furnace]);
+    expect(path.length).toBeGreaterThan(70 * 2 + 16);
+    const pivot = { ...path[Math.floor(path.length / 2)]!, level: 0 };
+    expect(surfaceRecovery(mine, furnace, path)).toEqual({
+        cost: path.length, legs: [{ kind: 'walk', to: pivot }, { kind: 'walk', to: furnace }],
+    });
+    expect(surfaceRecovery(furnace, mine, [mine, ...path.slice(0, -1)].reverse())?.legs).toHaveLength(2);
+    expect(surfaceRecovery(mine, furnace, path.slice(0, -2))).toBeNull();
+    expect(surfaceRecovery(mine, furnace, [mine, ...path])).toBeNull();
+    expect(surfaceRecovery(mine, furnace, path.slice(4))).toBeNull();
+    expect(surfaceRecovery(mine, furnace, expandPath(mine, [{ x: 2935, z: 3470 }, furnace]))).toBeNull();
+});
+
 import { pickBestAltar, pickBestAltarAsync, PRAYER_ALTARS } from '../src/altar-catalog';
 import { warmStaticBotTables } from '../src/bot';
 import { workerPool } from '../src/route-service';

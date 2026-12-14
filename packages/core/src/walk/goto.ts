@@ -30,11 +30,27 @@ const SHORT_BYPASS_DETOUR_PAD = 16;
 // walk planner can replace it. Keep the standard routeHarm and walkRoute checks on that leg.
 export function surfaceRecovery(from: Tile, to: Tile, path: readonly PathTile[]): TripPlan | null {
     const end = path.at(-1);
-    const distance = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
-    if (!end || distance === 0 || distance > 384 || path.length > distance * 2 + 16) return null;
+    const span = (a: PathTile, b: PathTile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+    const distance = span(from, to);
+    if (!end || distance === 0 || distance > 384 || span(end, to) > 1) return null;
     if (from.level !== 0 || to.level !== 0 || from.z >= 3520 || to.z >= 3520 || path.some(p => p.z >= 3520)) return null;
-    if (Math.max(Math.abs(end.x - to.x), Math.abs(end.z - to.z)) > 1) return null;
-    return { cost: path.length, legs: [{ kind: 'walk', to }] };
+    const bounded = (steps: number, dist: number) => steps <= dist * 2 + SHORT_BYPASS_DETOUR_PAD;
+    if (bounded(path.length, distance)) return { cost: path.length, legs: [{ kind: 'walk', to }] };
+
+    // The Falador wall puts the mine and furnace close on the map but on opposite sides of a long detour.
+    // walkRoute joins consecutive walks without a stop. Require a simple path and bound each half separately.
+    if (path.length > 200 || path.length > distance * 5 + SHORT_BYPASS_DETOUR_PAD) return null;
+    const mid = Math.floor(path.length / 2), turn = path[mid]!;
+    if (!bounded(mid + 1, span(from, turn)) || !bounded(path.length - mid - 1, span(turn, to))) return null;
+    const seen = new Set([`${from.x},${from.z}`]);
+    let prev: PathTile = from;
+    for (const tile of path) {
+        const key = `${tile.x},${tile.z}`;
+        if (span(prev, tile) !== 1 || seen.has(key)) return null;
+        seen.add(key);
+        prev = tile;
+    }
+    return { cost: path.length, legs: [{ kind: 'walk', to: { ...turn, level: 0 } }, { kind: 'walk', to }] };
 }
 const SCENE_SIZE = 104;
 const LOCAL_DIRS: readonly [number, number][] = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
