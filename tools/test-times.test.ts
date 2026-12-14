@@ -2,7 +2,15 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { junitSuites, predictParts, processCosts, readTimes } from './test-times';
+import { junitSuites, predictParts, processCosts, readTimes, timingDownload } from './test-times';
+
+test('one gh invocation preserves per-part paths for a single artifact and a whole matrix', () => {
+  const prefix = ['run', 'download', '12', '--repo', 'owner/repo', '--dir'];
+  const a = 'test-times-Linux-2', b = 'test-times-Windows-5';
+  expect(timingDownload('12', 'owner/repo', [a], 'out')).toEqual([...prefix, join('out', a), '--name', a]);
+  expect(timingDownload('12', 'owner/repo', [a, b], 'out')).toEqual([...prefix, 'out', '--name', a, '--name', b]);
+  expect(() => timingDownload('12', 'owner/repo', [], 'out')).toThrow('no test times');
+});
 
 let dir: string;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'test-times-')); });
