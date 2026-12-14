@@ -352,6 +352,10 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (pending.kind === 'other' || (pending.kind === 'attack' && !attackTarget(pending.action, st))) flickCueAt = now;
         // An interaction that is not an attack ends when the player has stood idle for its number of ticks,
         // or sooner once the player already moved to/through the target and stopped moving.
+        // A staircase can leave the old object several tiles away on a different floor.
+        // Retrying it after a flick can operate a different object at the same coordinates.
+        if (pending.kind === 'other' && pending.type === 'interactLoc' && pending.startLevel !== undefined
+            && p.level !== undefined && pending.startLevel !== p.level) pending = { kind: 'none' };
         if (pending.kind === 'other') {
             if (pending.type !== 'pickupItem' && (p.worldX !== pending.startX || p.worldZ !== pending.startZ || p.level !== pending.startLevel)) pending.moved = true;
             pending.still = p.worldX === lastX && p.worldZ === lastZ && p.level === lastLevel && (p.animId ?? -1) === -1 ? pending.still + 1 : 0;

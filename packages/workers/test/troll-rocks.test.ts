@@ -1,5 +1,16 @@
 import { expect, test } from 'bun:test';
+import { trollAttackDelay } from '../src/quest/helpers';
 import { trollLocationStep } from '../src/quest/troll-rocks';
+
+test('attack on the first free tick after Dad throws the player without doubling a guard attack', () => {
+    const combat = { inCombat: true, targetType: 'npc', targetIndex: 12 };
+    expect(trollAttackDelay(true, { animId: 1157 }, 12, false)).toBe(2);
+    expect(trollAttackDelay(true, { animId: -1 }, 12, false)).toBe(0);
+    expect(trollAttackDelay(false, { animId: 1157 }, 12, false)).toBe(0);
+    expect(trollAttackDelay(false, { combat }, 12, false)).toBe(1);
+    expect(trollAttackDelay(true, { combat }, 13, false)).toBe(0);
+    expect(trollAttackDelay(true, {}, 12, true)).toBe(1);
+});
 
 async function crossing(id: number, arrival: number, sends = [10], option = 1) {
     const waits: number[] = [];
