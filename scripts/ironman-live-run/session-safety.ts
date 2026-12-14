@@ -462,7 +462,6 @@ export interface SafeSettleDeps {
     settleFn?: typeof settle;
 }
 
-const settledSessions = new WeakSet<Session>();
 const settlingSessions = new WeakMap<Session, Promise<boolean>>();
 
 /**
@@ -475,37 +474,26 @@ export async function safeSettleSessions(
     detail: string | ((ok: boolean) => string),
     opts: SafeEscapeOptions & SafeSettleDeps = {},
 ): Promise<boolean> {
-    const unique = [...new Set(sessions)].filter(Boolean);
-    const pending = unique.map(s => settlingSessions.get(s)).filter((p): p is Promise<boolean> => Boolean(p));
-    if (pending.length > 0) {
-        await Promise.all(pending).catch(() => {});
-    }
-    // A session a stun relog logged out (packages/core/src/bot/relog.ts) has nothing left to log out.
-    const active = unique.filter(s => !settledSessions.has(s) && !isRelogEnded(s));
-    if (active.length === 0) return true;
+    const unique = [...new Set(sessions)].filter(s => s && !isRelogEnded(s));
+    // A stage boundary must see the same result as the abort or stop that owns the logout.
+    const pending = new Set(unique.map(s => settlingSessions.get(s)).filter((p): p is Promise<boolean> => !!p));
+    const active = unique.filter(s => !settlingSessions.has(s));
+    if (!active.length) return (await Promise.all(pending)).every(Boolean);
     const escape = opts.escape ?? safeEscapeCombat;
     const confirmLogout = opts.confirmLogout ?? confirmedLogout;
     const settleFn = opts.settleFn ?? settle;
 
     const runPromise = (async () => {
         await Promise.all(active.map(s => escape(s, opts).catch(() => {})));
-        const res = await settleFn(active, ok, detail, {
+        return settleFn(active, ok, detail, {
             logout: async (sess: Session) => {
                 const outRes = await confirmLogout(sess, { tries: 4, windowMs: 15_000, quietTicks: 20 });
                 return outRes.out;
             },
         });
-        for (const s of active) settledSessions.add(s);
-        return res;
     })();
     for (const s of active) settlingSessions.set(s, runPromise);
-    try {
-        return await runPromise;
-    } finally {
-        for (const s of active) {
-            if (settlingSessions.get(s) === runPromise) settlingSessions.delete(s);
-        }
-    }
+    return (await Promise.all([...pending, runPromise])).every(Boolean);
 }
 
 let processHooksInstalled = false;

@@ -777,6 +777,18 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
 
 const RUN = 'scripts/ironman-live-run';
 export const PLAN_ROW_SCRIPT = `${RUN}/plan-row-live.ts`;
+
+// Practice runs each row in its own process. Use the same combat controls as a carried live session.
+export const STAGE_GUARDS = {
+    RANDOM_EVENTS: '1', PRAYER_GUARD: '1', EAT_GUARD: '1', DEATH_RECOVERY: '1',
+    FLEE_GUARD: '1', SESSION_HP_FLOOR: '1',
+} as const;
+
+export function assertStageGuards(env: Readonly<Record<string, string | undefined>>): void {
+    for (const [key, expected] of Object.entries(STAGE_GUARDS)) {
+        if (env[key] !== expected) throw Error(`Ironman stage requires ${key}=${expected} before login`);
+    }
+}
 export const stageIdFor = (index: number, row: string) => `plan-${String(index).padStart(2, '0')}-${row}`;
 
 export interface PlanRowInfo {

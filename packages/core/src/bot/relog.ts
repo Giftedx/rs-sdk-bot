@@ -19,6 +19,8 @@ export { chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog
 
 export const RELOG_REOPEN = Symbol.for('rsbot.relogReopen');
 export const RELOG_LOGOUT = Symbol.for('rsbot.relogLogout');
+export const BORROWED_FROM = Symbol.for('rsbot.borrowedFrom');
+export const borrowedFrom = (s: Session) => (s as Session & { [BORROWED_FROM]?: Session })[BORROWED_FROM];
 
 type Reopen = () => Promise<Session>;
 type Logout = () => Promise<void>;
@@ -106,6 +108,11 @@ export function settleTargets<T extends Session>(sessions: readonly T[]): T[] {
     for (const s of sessions) {
         const cur = latestSession(s);
         if (!isRelogEnded(cur)) out.add(cur);
+    }
+    // An owner stop can supply both handles. Only the owner can perform a real logout.
+    for (const s of out) {
+        const owner = borrowedFrom(s);
+        if (owner && out.has(owner as T)) out.delete(s);
     }
     return [...out];
 }

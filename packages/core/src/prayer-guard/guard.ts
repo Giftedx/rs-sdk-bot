@@ -83,7 +83,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // Holds of a loop that sends its own prayers (hold.ts): while one is on, the guard sends no input.
     let holders = 0;
     // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
-    const forcedProtects: number[] = [];
+    const forcedProtects: { index: number; steady: boolean }[] = [];
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -165,6 +165,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (forcedProtects.length) threatNow = true;
         const st = s.sdk.getState(), prayers = st?.prayers;
         const now = s.tick();
+        if (forcedProtects.at(-1)?.steady) return;
         syncDialogOpened(st, now);
         if (stats.yielded || !st?.player || st.player.isDead || !prayers || prayers.prayerPoints < 1 || windowOpen(st, dialogOpenedAt, client)) return;
         // The second tick of a flick comes before the script's input. In the flick's first tick the guard keeps one input
@@ -326,7 +327,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const by = findDamageSourceNpc(st, selfSlot);
                         const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
-                        const forced = forcedProtects.length ? forcedProtects[forcedProtects.length - 1] : undefined;
+                        const forced = forcedProtects.at(-1)?.index;
                         const needed = forced ?? (by && o.protect ? o.protect(by, st) : 14);
                         const reqLevel = needed === 12 ? 37 : needed === 13 ? 40 : 43;
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
@@ -416,7 +417,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const threat = assessThreat(st, p, selfSlot, o, hit, stunFaceNpc);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
             if (threat.npc || threat.rival) activeThreat = true;
-            const forced = forcedProtects.length ? forcedProtects[forcedProtects.length - 1] : undefined;
+            const forced = forcedProtects.at(-1)?.index;
             const effectiveThreat = forced !== undefined && !threat.threatNow
                 ? { ...threat, threatNow: true }
                 : threat;
@@ -428,7 +429,20 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
 
         if (prayers.prayerPoints < 1) return;
         const windows = windowOpen(st, dialogOpenedAt, client);
-        const forcedMissing = forcedProtects.length > 0 && !forcedProtects.every(i => active.includes(i));
+        const required = forcedProtects.at(-1);
+        const forcedMissing = required !== undefined && !active.includes(required.index);
+        // A server-controlled transition can accept one half of a flick. Keep
+        // confirmed cover on, but still repair a lost overhead when controls return.
+        if (required?.steady && !stats.manual) {
+            if (!windows && forcedMissing && !prayers.activePrayers[required.index] && wanted.includes(required.index)) {
+                why = 'steady protection';
+                toggle(required.index);
+                intents.set(required.index, { on: true, at: now });
+                owned.set(required.index, now);
+                stats.protects++;
+            }
+            return;
+        }
         const protectMissing = wanted.some(i => i >= 12 && !active.includes(i));
         if (!windows && pending.kind === 'other' && pending.type !== 'pickupItem' && (forcedMissing || (((p.animId ?? -1) === -1 || pending.type === 'useInventoryItem') && protectMissing))) pending = { kind: 'none' };
         const safe = !windows && pending.kind !== 'other';
@@ -621,15 +635,17 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         let held = true;
         return { release: () => { if (held) { held = false; holders--; } } };
     };
-    const protectGuard = (prayerIndex: number) => {
-        forcedProtects.push(prayerIndex);
+    const protectGuard = (prayerIndex: number, mode?: 'steady') => {
+        const scope = { index: prayerIndex, steady: mode === 'steady' };
+        forcedProtects.push(scope);
+        if (scope.steady) { expect = null; resume = []; }
         threatNow = true;
         let released = false;
         return {
             release: () => {
                 if (released) return;
                 released = true;
-                const idx = forcedProtects.lastIndexOf(prayerIndex);
+                const idx = forcedProtects.indexOf(scope);
                 if (idx >= 0) forcedProtects.splice(idx, 1);
             },
         };

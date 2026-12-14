@@ -1156,6 +1156,27 @@ test('non-lockstep live default uses every=3 so 1 tick of network jitter never l
     }
 });
 
+test('a steady entry keeps protection on without flicks, repairs a drop and hands back to the fight', () => {
+    const { w, s, advance } = world({ level: 47 });
+    const guard = startPrayerGuard(s);
+    const fight = protectSessionPrayer(s.sdk, PROTECT.melee);
+    const entry = protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+    advance(5);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    w.active[PROTECT.melee] = false;
+    advance(4);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(guard.stats().flicks).toBe(0);
+    entry.release();
+    advance(12);
+    expect(guard.stats().flicks).toBeGreaterThan(0);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    fight.release();
+    advance(25);
+    expect(w.active[PROTECT.melee]).toBe(false);
+    guard.stop();
+});
+
 test('protectSessionPrayer activates and flicks protection at 0 drain without setting stats.manual, and releases cleanly', () => {
     const { w, s, advance } = world({ level: 45 });
     const guard = startPrayerGuard(s);

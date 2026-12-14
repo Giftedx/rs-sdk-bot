@@ -29,6 +29,22 @@ function fake(opts: { hp: number; maxHp: number; combatLevel?: number; events?: 
     return { s, st, sent, safe, lines, w, step, walks };
 }
 
+test('flee owns movement while the protection click reaches the client on the same tick', async () => {
+    const f = fake({ hp: 8, maxHp: 10, events: true });
+    f.st.nearbyNpcs[0] = { ...wizard(7, 44), name: 'Khazard Scorpion', id: 271 };
+    await f.step();
+    expect(f.w.busy()).toBe(true);
+    const walk = f.s.direct({ type: 'walkTo', x: 3000, z: 3001 });
+    const prayer = f.s.direct({ type: 'togglePrayer', prayerIndex: 14 });
+    const clicked = f.sent.filter(a => a.type === 'togglePrayer');
+    f.w.stop();
+    expect(clicked).toMatchObject([{ t: 1, prayerIndex: 14 }]);
+    expect((await prayer).success).toBe(true);
+    expect((await walk).success).toBe(false);
+    expect(f.sent.some(a => a.x === 3000)).toBe(false);
+    expect(f.sent.filter(a => a.type === 'togglePrayer')).toHaveLength(1);
+});
+
 test('flee guard: Giant 117 hits four, with the full two-hit margin and only active protection credited', async () => {
     const f = fake({ hp: 10, maxHp: 10, combatLevel: 28 });
     Object.assign(f.st.nearbyNpcs[0], { id: 117, name: 'Giant' });

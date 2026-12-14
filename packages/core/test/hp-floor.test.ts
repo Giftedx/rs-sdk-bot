@@ -8,6 +8,7 @@ import { classify as classifyHost, keptHostLine, superviseHost } from '../../pra
 import { isHpFloorLine, isHpFloorStop, supervise } from '../../practice/src/supervise';
 import { startEatGuard } from '../src/eat-guard';
 import { CALM_TICKS, ESCAPE_BUDGET, anyPlannedLowHp, floorLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
+import { registerSessionPrayer, unregisterSessionPrayer } from '../src/prayer-guard/hold';
 import { startInProcessSession } from '../src/inprocess';
 import { questFoodDefinitions } from '../src/sustain';
 
@@ -30,7 +31,7 @@ function world(init: { hp?: number; max?: number; inventory?: any[]; at?: { x: n
     const client = {
         executeBotAction(a: any) {
             w.sent.push(a);
-            if (a.type === 'walkTo' && w.walls.has(`${a.x},${a.z}`)) return { success: false, message: 'Failed to walk' };
+            if (a.type === 'walkTo' && w.walls.has(`${a.x},${a.z}`)) return { success: false, reason: 'client_rejected', message: 'Failed to walk' };
             inbox.push(a);
             return { success: true };
         },
@@ -78,6 +79,44 @@ const start = (s: any, cfg: HpFloorConfig = {}) => {
     const floor = startHpFloor(s, { log: l => lines.push(l), stop: r => { stops.push(r); }, ...cfg });
     return { floor, lines, stops };
 };
+
+test('a protected scorpion pursuing an escape still blocks logout and cannot strip melee cover', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 10, max: 10, at: { x: 2603, z: 3155 } });
+    const state = s.sdk.getState;
+    let engaged = true, covered = false, releases = 0;
+    const requests: number[] = [];
+    s.sdk.getState = () => ({ ...state(), player: { ...state().player, combat: { inCombat: engaged, lastDamageTick: 2 } },
+        prayers: { prayerLevel: 47, prayerPoints: 45, activePrayers: { 14: covered } } });
+    registerSessionPrayer(s.sdk, () => ({ release() {} }), i => {
+        requests.push(i);
+        return { release() { releases++; } };
+    });
+    const { floor, stops } = start(s);
+    try {
+        advance(1);
+        w.npcs = [attacker({ id: 271, name: 'Khazard Scorpion', combatLevel: 44 })];
+        hit(2);
+        advance(1);
+        expect(floor.escaping()).toBe(true);
+        covered = true;
+        advance(18);
+        expect(stops).toHaveLength(0);
+        expect(requests).toEqual([14]);
+        expect(releases).toBe(0);
+        expect(floor.stats().walks).toBeGreaterThan(1);
+        w.npcs = [];
+        advance(1);
+        expect(stops).toHaveLength(0);
+        engaged = false;
+        advance(1);
+        expect(stops).toHaveLength(1);
+        expect(releases).toBe(0);
+    } finally {
+        floor.stop();
+        unregisterSessionPrayer(s.sdk);
+    }
+    expect(releases).toBe(1);
+});
 
 test('the floor line is two hits of the largest hit in reach, never a fixed number', () => {
     expect(floorLine(0)).toBe(0);
@@ -193,6 +232,24 @@ test('with no food the floor refuses script moves, walks back along its trail, a
     expect(lines.filter(l => l.startsWith('HP_FLOOR stop ')).length).toBe(1);
     advance(20);
     expect(stops.length).toBe(1);
+});
+
+test('crossing a locked boundary breaks the trail and a rejected direction costs no tick', async () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 10, max: 10, at: { x: 2617, z: 3168 } });
+    const { floor } = start(s);
+    advance(10);
+    w.x = 2603; w.z = 3155;
+    w.walls.add('2597,3155');
+    w.npcs = [attacker()];
+    hit(5);
+    advance(1);
+    await Bun.sleep(0);
+    const walks = w.sent.filter(a => a.type === 'walkTo');
+    expect(walks).toHaveLength(2);
+    expect(walks[0]).toMatchObject({ x: 2597, z: 3155 });
+    expect(walks[1].x).toBeLessThan(2603);
+    expect(floor.stats().refusedTiles).toBe(1);
+    floor.stop();
 });
 
 test('a walk the client refuses is never sent again; the floor picks another tile', async () => {

@@ -34,8 +34,8 @@ import { npcThreats, type NpcThreat } from '../../knowledge/src/npc-threat';
 import { onEntrana, wildernessLevel } from './danger';
 import { PLAIN_FOOD } from './eat-guard';
 import { completedQuestUnlocks } from './guild-facts';
-import { logout } from './logout';
-import { meleeGap } from './prayer-guard';
+import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
+import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
 import { allFoodIds, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
@@ -105,7 +105,9 @@ export interface HpFloorConfig {
 export const FLOOR_HITS = 2;
 export const HIT_WINDOW = 300;
 export const ATTACK_TICKS = 16;
-export const CALM_TICKS = 8;
+export const CALM_TICKS = LOGOUT_QUIET_TICKS;
+// Without a visible pursuer, stop running after eight ticks but wait for the logout window.
+const RETREAT_TICKS = 8;
 export const ESCAPE_BUDGET = 60;
 export const EAT_TICKS = 3;
 export const REFUSED_EATS = 3;
@@ -241,6 +243,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let refusedStreak = 0;
     const trail: (Tile & { tick: number })[] = [];
     let curFloor = 0, curMaxHit = 0;
+    let escapeCover: { release(): void } | undefined;
 
     // The escape, from its start to the end of the session or a death.
     let escape: {
@@ -400,6 +403,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const life = p.lifeId ?? p.respawnCount;
         if (p.isDead || (lastLife !== undefined && life !== undefined && life !== lastLife)) {
             // A death: the floor failed, death recovery owns the session. A new life starts with a clean record.
+            escapeCover?.release();
+            escapeCover = undefined;
             if (escape) log(`HP_FLOOR dead hp=${lastHp ?? '?'} floor=${curFloor} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
             escape = null; pendingEat = null; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; trail.length = 0;
             if (!p.isDead) lastLife = life;
@@ -417,7 +422,10 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (food < foodCount) consumedAt = now;
         foodCount = food;
         const last = trail[trail.length - 1];
+        // A jump across a locked door (or a teleport) breaks the walkable trail.
+        if (last && (last.level !== me.level || cheb(last, me) > 2 * (now - last.tick))) trail.length = 0;
         if (!last || last.x !== me.x || last.z !== me.z || last.level !== me.level) trail.push({ ...me, tick: now });
+        else last.tick = now;
         while (trail.length && now - trail[0]!.tick > TRAIL_TICKS) trail.shift();
 
         const att = attackersOf(st);
@@ -492,13 +500,27 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         const pos = key(me);
         if (pos !== e.lastPos) { e.lastPos = pos; e.lastMoveAt = now; }
         const reason = () => `stop=hp-floor hp=${e.hp}/${e.max} floor=${curFloor} maxHit=${curMaxHit} food=${food} by=${e.by} escape=${e.how} at=${me.x},${me.z},${me.level} ticks=${now - e.at}`;
-        const calm = now - lastDropTick >= CALM_TICKS && activeNpcAttackers === 0 && att.players.length === 0;
-        if (!e.stopSent && (calm || now - e.at >= ESCAPE_BUDGET)) {
+        // Protection changes the damage estimate, never the pursuit or the server's logout lock.
+        const pursuers = att.npcs.filter((n: any) => n.hp !== 0 && !KNOCKOUT_ONLY_GUARDS.has(n.id));
+        if (att.players.length || pursuers.some((n: any) => fleeHit(n, true) !== 0)) {
+            escapeCover?.release();
+            escapeCover = undefined;
+        } else if (pursuers.length && st.prayers?.prayerLevel >= 43 && st.prayers.prayerPoints > 0) {
+            escapeCover ??= protectSessionPrayer(s.sdk, PROTECT.melee, 'steady');
+        }
+        const pursuing = pursuers.length > 0 || att.players.length > 0;
+        const lastHit = Math.max(lastDropTick, p.combat?.lastDamageTick ?? -Infinity);
+        const calm = !pursuing && logoutQuiet(now, lastHit, !!p.combat?.inCombat);
+        // A lingering target can outlive the combat lock. Try logout at the first
+        // explicit quiet window, keeping the escape active until the server confirms.
+        const canPress = pursuing && p.combat?.inCombat === false && activeNpcAttackers === 0 &&
+            att.players.length === 0 && logoutQuiet(now, lastHit, false);
+        if (!e.stopSent && (calm || canPress || now - e.at >= ESCAPE_BUDGET)) {
             e.stopSent = true;
-            if (!calm) e.how = `${e.how}-timeout`;
+            if (!calm && !canPress) e.how = `${e.how}-timeout`;
             endRun(reason());
         }
-        if (calm) return;
+        if (calm || (!pursuing && now - lastDropTick >= RETREAT_TICKS)) return;
 
         // A teleport that landed ends the walk.
         if (e.teleport === 'sent') {
@@ -559,11 +581,18 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             e.sentAt = -Infinity;
         }
         if (e.dest && now - e.sentAt >= RESEND_TICKS) {
-            const to = e.dest;
-            e.sentAt = now; e.how = 'walk'; stats.walks++;
-            void ownSend({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'hp-floor' }).then((r: any) => {
-                if (r && r.success === false && escape === e && e.dest === to) { e.refused.add(key(to)); stats.refusedTiles++; e.dest = null; }
-            });
+            // A client-rejected walk sent no packet. Try another direction this tick,
+            // stopping on the first dispatch or an uncertain response.
+            const walk = async (to: Tile, remaining: number): Promise<void> => {
+                e.sentAt = now; e.how = 'walk'; stats.walks++;
+                const r: any = await ownSend({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'hp-floor' });
+                if (r?.success !== false || stopped || escape !== e || e.dest !== to) return;
+                e.refused.add(key(to)); stats.refusedTiles++; e.dest = null;
+                if (r.reason !== 'client_rejected' || !remaining || s.tick() !== now) return;
+                e.dest = pickDest(me, danger, e.refused);
+                if (e.dest) await walk(e.dest, remaining - 1);
+            };
+            void walk(e.dest, 3);
         }
     };
     let off = s.onTick(onTick);
@@ -572,6 +601,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (stopped) return;
         stopped = true;
         activeFloors.delete(handle);
+        escapeCover?.release();
+        escapeCover = undefined;
         off();
         if (client && blocker && client.executeBotAction === blocker) client.executeBotAction = original;
     };

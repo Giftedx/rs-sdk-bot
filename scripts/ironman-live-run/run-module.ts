@@ -9,7 +9,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
-import { allStageTables } from './plan-stages';
+import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
 
@@ -472,6 +472,12 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 
 if (import.meta.main) {
     try {
+        const args = process.argv.slice(2);
+        if (flagValue(args, '--script') === PLAN_ROW_SCRIPT) {
+            Object.assign(process.env, STAGE_GUARDS);
+            assertStageGuards(process.env);
+            console.log('IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS));
+        }
         const res = await runStageModule({ args: process.argv.slice(2) });
         process.exit(res.ok ? 0 : 1);
     } catch (err) {

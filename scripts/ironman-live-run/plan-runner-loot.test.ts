@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
+import { assertStageGuards, STAGE_GUARDS } from './plan-stages';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
-import { openHooks, type OpenBotOptions } from '../../packages/core/src/bot';
+import { openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
@@ -22,7 +23,7 @@ import {
     statusFileFor,
 } from './plan-row-live';
 import { planRowInfo, planStageForRow, planStages } from './plan-stages';
-import type { RunnerContext } from './session-safety';
+import { safeSettleSessions, type RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 
@@ -105,6 +106,28 @@ function makeFakeSession(opts: {
 }
 
 describe('Track 2B: borrowSession', () => {
+    test('a concurrent and later settlement both retain the failed logout', async () => {
+        const { session } = makeFakeSession({ questJournalReady: true });
+        let calls = 0;
+        const close = () => safeSettleSessions([session], true, 'row boundary', {
+            escape: async () => {}, settleFn: async () => { calls++; return false; },
+        });
+        expect(await Promise.all([close(), close()])).toEqual([false, false]);
+        expect(await close()).toBe(false);
+        expect(calls).toBe(1);
+    });
+    test('a guard stop settles only the owner and a handoff cannot sign its logout receipt', () => {
+        const { session } = makeFakeSession({ questJournalReady: true });
+        Object.assign(session, { lifecycle: { record() {} } });
+        const loan = borrowSession(session);
+        try {
+            expect(settleTargets([session, loan.session])).toHaveLength(1);
+            expect(settleTargets([loan.session, session])[0]).toBe(session);
+            expect(settleTargets([loan.session])[0]).toBe(loan.session);
+            expect(loan.session.lifecycle).toBeUndefined();
+            expect(session.lifecycle).toBeDefined();
+        } finally { loan.cleanup(); }
+    });
     test('isolates workerExecution.bind overrides, unsubs ticks on cleanup, and defers logout', async () => {
         const fake = makeFakeSession();
         const existingTick = () => {};
@@ -527,7 +550,8 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             const resStart = await runPlanRow(ctx, { row: 'start', onLine: l => startLines.push(l) });
             expect(openCalls).toBe(1);
             expect(resStart.session).not.toBeNull();
-            expect(startLines.filter(l => l.startsWith('LOGOUT '))).toEqual(['LOGOUT logged-out']);
+            expect(startLines.filter(l => l.startsWith('SESSION_HANDOFF '))).toEqual(['SESSION_HANDOFF deferred=1']);
+            expect(startLines.filter(l => l.startsWith('LOGOUT '))).toEqual([]);
         } finally {
             rmSync(statusPath, { force: true });
         }
@@ -737,11 +761,17 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
     test('liveStageEnv defaults FLEE_GUARD=1 unless explicitly 0 and leaves STALL_TICKS unset on needsAlt stages', () => {
         const normalEnv = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: undefined, STALL_TICKS: undefined }, 'rel-1', 'disc.jsonl');
         expect(normalEnv.FLEE_GUARD).toBe('1');
+        expect(normalEnv).toMatchObject(STAGE_GUARDS);
+        expect(() => assertStageGuards(normalEnv)).not.toThrow();
+        for (const key of Object.keys(STAGE_GUARDS)) {
+            expect(() => assertStageGuards({ ...normalEnv, [key]: '0' })).toThrow(key);
+        }
         expect(normalEnv.IRONMAN_LIVE_STAGE).toBe('1');
         expect(normalEnv.STALL_TICKS).toBe('1200');
 
         const overrideFleeOff = liveStageEnv({ needsAlt: false }, { FLEE_GUARD: '0', STALL_TICKS: '1800' }, 'rel-1', 'disc.jsonl');
         expect(overrideFleeOff.FLEE_GUARD).toBe('0');
+        expect(() => assertStageGuards(overrideFleeOff)).toThrow('FLEE_GUARD');
         expect(overrideFleeOff.STALL_TICKS).toBe('1800');
 
         const altEnv = liveStageEnv({ needsAlt: true }, { STALL_TICKS: '1200' }, 'rel-1', 'disc.jsonl');

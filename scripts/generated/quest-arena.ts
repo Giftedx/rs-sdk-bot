@@ -23,6 +23,7 @@
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
 import { openQuest, type PlanToken } from './quest-lib';
+import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const SERVIL = { x: 2566, z: 3199 };
@@ -37,6 +38,7 @@ const ARENA_DOOR = { x: 2606, z: 3152 };                    // fightarena_door2
 const ITEM = { helmet: 74, armour: 75, keys: 76, brew: 77, prayerPot: [2434, 139, 141, 143], food: 379, coins: 995 };
 const NPC = { guard2: 254 };
 const PFM = 14;                                             // protect_from_melee (sdk PRAYER_INDICES)
+const PRAYER_REFILL = 8;
 
 export async function runQuestArena(opts: { session?: Session; cap?: number; stop?: () => boolean; burst?: boolean } = {}): Promise<{ ok: boolean; detail: string }> {
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
@@ -45,14 +47,21 @@ g.QUEST_SCRIPT_ID = 'quest-arena';
 const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 2500, eatAt: 6, food: [ITEM.food], burst: opts.burst ?? true });
 let offDone: (() => void) | undefined;
 let cover: { release(): void } | undefined;
+let entryCover: { release(): void } | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
     let questDone = false;
     offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
     const prayers = (): any => q.st()?.prayers;
-    const pfmOn = (): boolean => !!prayers()?.activePrayers?.[PFM];
     const points = (): number => prayers()?.prayerPoints ?? 0;
+    const pfmOn = (): boolean => points() > 0 && prayers()?.activePrayers?.[PFM] === true;
+    const guardEntry = async () => {
+        if (q.prayerGuardOn()) entryCover ??= protectSessionPrayer(q.s.sdk, PFM, 'steady');
+        await keepPrayer();
+        if (points() <= PRAYER_REFILL) await q.fail('insufficient prayer for the arena cutscene');
+        if (!await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before arena entry');
+    };
     let potions = 0, casts = 0, blows = 0;
     const setPfm = async (on: boolean): Promise<void> => {
         if (q.prayerGuardOn()) {
@@ -66,7 +75,7 @@ try {
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
     const keepPrayer = async (): Promise<void> => {
-        if (points() > 8) return;
+        if (points() > PRAYER_REFILL) return;
         const pot = ITEM.prayerPot.find(id => q.has(id));
         if (!pot) return;
         const p0 = points();
@@ -136,6 +145,7 @@ try {
         let waiting = 0;
         for (let t = 0; t < maxTicks && !done(); t++) {
             await q.guard(label);
+            if (entryCover && combatXp() > xp0) { entryCover.release(); entryCover = undefined; }
             await keepPrayer();
             if (!pfmOn() && points() > 0) await setPfm(true);
             const ua = lastMsg(/already under attack/i);
@@ -259,8 +269,10 @@ try {
         await setPfm(true);
         await q.dash('to cell', CELL.x, CELL.z, 0, 30);
         await setPfm(true);
-        if (cover && !await q.waitUntil(pfmOn, 4)) await q.fail('melee protection unconfirmed before arena entry');
-        await q.step('keys on cell', () => q.useOnLoc(ITEM.keys, CELL), () => inArena() || q.dialogOpen() || q.sawText(/i have the keys/i), 15, 4);
+        await q.step('keys on cell', async () => {
+            await guardEntry();
+            await q.useOnLoc(ITEM.keys, CELL);
+        }, () => inArena() || q.dialogOpen() || q.sawText(/i have the keys/i), 15, 4);
         if (!inArena()) {
             await q.waitUntil(() => q.dialogOpen() || inArena(), 10);
             await q.converse([], () => inArena(), 60, true, q.dialogOpen() ? ['R', 'R', 'R'] : undefined);
@@ -305,9 +317,9 @@ try {
 
     // 10-11. Hengrad calls the guard; the scorpion, then Bouncer.
     if (FROM < 12) {
-        // Off on the same tick as Hengrad's talk (guard's page is closed above so player.protect is clear).
-        if (!q.prayerGuardOn() && pfmOn()) void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
         if (inCells()) {
+            await setPfm(true);
+            await guardEntry();
             await q.talk('hengrad', /^hengrad$/i, [], () => inArena() || q.sawText(/good luck friend/i), HENGRAD, 80, true);
             if (!inArena()) await q.waitUntil(() => inArena(), 45);
             await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard scorpion$/i), 15);
@@ -361,7 +373,7 @@ try {
     return { ok: questDone, detail };
 
 } catch (e) { if (opts.session) { await q.dispose(); throw e; } await q.fail(String(e)); return { ok: false, detail: String(e) }; }
-finally { cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
+finally { entryCover?.release(); cover?.release(); offDone?.(); if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }
 }
 
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: Session }).QUEST_SESSION) await runQuestArena();

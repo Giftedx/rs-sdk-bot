@@ -16,7 +16,7 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { PLAN_ROWS, PLAN_ROW_SCRIPT, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
+import { PLAN_ROWS, PLAN_ROW_SCRIPT, STAGE_GUARDS, assertStageGuards, parseStagePlan, planGaps, planRowInfo, planStages, stageTable } from './plan-stages';
 import { runStageModule } from './run-module';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -88,12 +88,9 @@ export function liveStageEnv(
         WORKER_RELEASE: release,
         ROUTE_SERVICE: baseEnv.ROUTE_SERVICE === '0' ? '0' : '1',
         Q_BURST: '1',
-        RANDOM_EVENTS: '1',
+        ...STAGE_GUARDS,
         LOOT_WATCH: '0',
-        PRAYER_GUARD: '1',
-        EAT_GUARD: '1',
-        DEATH_RECOVERY: '1',
-        FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : '1',
+        FLEE_GUARD: baseEnv.FLEE_GUARD === '0' ? '0' : STAGE_GUARDS.FLEE_GUARD,
         VALUE_GUARD: '0',
         STALL_TICKS: stage.needsAlt ? undefined : (baseEnv.STALL_TICKS ?? '1200'),
         SHOP_MEMORY_FILE: baseEnv.SHOP_MEMORY_FILE ?? SHOP_MEMORY_PATH,
@@ -599,6 +596,7 @@ async function main(): Promise<void> {
         return;
     }
 
+    for (const stage of stages) assertStageGuards(liveStageEnv(stage, process.env, 'preflight'));
     mkdirSync(LOGS_DIR, { recursive: true });
     const account = flagValue(args, '--account') ?? 'IrnBru';
     const alt = flagValue(args, '--alt') ?? 'Mightyrod';
@@ -638,7 +636,8 @@ async function main(): Promise<void> {
         initialRelease = null;
         const { safeSettleSessions } = await import('./session-safety');
         try {
-            await safeSettleSessions([s], ok, detail).catch(() => {});
+            const settled = await safeSettleSessions([s], ok, detail);
+            if (ok && !settled) throw new StageFailure(`Unconfirmed session settlement for ${s.name}: ${detail}`, false);
         } finally {
             restoreReleaseEnv();
         }

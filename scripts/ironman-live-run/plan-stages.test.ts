@@ -8,6 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
+import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
@@ -275,11 +276,16 @@ describe('planner row receipts', () => {
         expect(evaluateStage(water, state({ qp: 145, skills, items: {} })).missing).toEqual(['item Water talisman not held']);
     });
 
-    test('the route passes a segment only on its stage receipt', () => {
+    test('practice requires a passing receipt, matching guards and real logout without emergency stops', () => {
         const ok = 'STAGE_RECEIPT {"stage":"plan-01-sheep-shearer","pass":true,"evaluation":{"pass":true,"missing":[]}}';
-        expect(planReceiptPassed(`  | LOGOUT logged-out\nLOGOUT logged-out\n${ok}\n`, 'plan-01-sheep-shearer')).toBe(true);
-        expect(planReceiptPassed(ok, 'plan-02-restless-ghost')).toBe(false);
-        expect(planReceiptPassed(ok.replace('"pass":true,"evaluation"', '"pass":false,"evaluation"'), 'plan-01-sheep-shearer')).toBe(false);
+        const log = `IRONMAN_STAGE_GUARDS ${JSON.stringify(STAGE_GUARDS)}\n  | LOGOUT logged-out\n${ok}\nLOGOUT logged-out\n`;
+        expect(planReceiptPassed(log, 'plan-01-sheep-shearer')).toBe(true);
+        expect(planReceiptPassed(log, 'plan-02-restless-ghost')).toBe(false);
+        expect(planReceiptPassed(log.replace('"pass":true,"evaluation"', '"pass":false,"evaluation"'), 'plan-01-sheep-shearer')).toBe(false);
+        for (const bad of ['SESSION_HANDOFF deferred=1', 'LOGOUT timeout logged-out', 'HP_FLOOR escape hp=8/10\nLOGOUT logged-out']) {
+            expect(planReceiptPassed(log.replace(/^LOGOUT logged-out/m, bad), 'plan-01-sheep-shearer')).toBe(false);
+        }
+        expect(planReceiptPassed(log.replace('"FLEE_GUARD":"1"', '"FLEE_GUARD":"0"'), 'plan-01-sheep-shearer')).toBe(false);
         expect(planReceiptPassed('RESULT ok', 'plan-01-sheep-shearer')).toBe(false);
     });
 });
