@@ -1,4 +1,10 @@
 import {test,expect,beforeAll} from 'bun:test';
+
+test('Sir Amik upstairs can fund the next row in Falador while the Grand Tree keeps its own bank',async()=>{
+ const {nearestBanks}=await import('../src/quest/sweep-plan');
+ for (const level of [1,2]) expect(nearestBanks({x:2959,z:3338,level})[0]).toMatchObject({x:2947,z:3368,level:0});
+ expect(nearestBanks({x:2480,z:3487,level:1})[0]).toMatchObject({x:2448,z:3482,level:1});
+});
 import {heckelDustNeed,groundShopNeeds,fetchHeckelDust,heckelIO,type HeckelIO} from '../src/quest/sweep';
 import {returnToAmik,finishBlackKnight,type AmikIO} from '../src/quest/sweep';
 import {scorpionBarcrawlNeeds,scorpionEntryRefusal} from '../src/quest/sweep';

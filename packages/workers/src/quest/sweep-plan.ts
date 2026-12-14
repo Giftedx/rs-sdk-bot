@@ -977,7 +977,12 @@ export const UNDERGROUND = 6400;
 export const surfaceOf = (t: Tile): Tile => (t.z >= UNDERGROUND ? { ...t, z: t.z - UNDERGROUND } : t);
 
 export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[]): Tile[] {
-    const a = surfaceOf(at);
+    const here = surfaceOf(at);
+    // An upstairs quest finish can have no bank on that floor, or only a bank in a
+    // different building across the map. Keep local upstairs banks, otherwise rank
+    // surface destinations. The guarded walker still starts at the actual level.
+    const a = here.level !== 0 && !BANKS.some(b => b.level === here.level && cheb(here, b) <= 40)
+        ? { ...here, level: 0 } : here;
     const landings = actor ? (edges ?? loadTravel()).filter((t) => t.from === null && t.to.level === a.level && travelAllowed(t, actor)) : [];
     const score = (bank: Tile) => Math.min(cheb(a, bank), ...landings.map((t) => t.cost + cheb(t.to, bank)));
     return BANKS.filter((b) => b.level === a.level).sort((x, y) => score(x) - score(y));
