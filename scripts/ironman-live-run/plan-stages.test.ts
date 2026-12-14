@@ -520,6 +520,17 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(info.coinCost, view({ coins: 20000, skills: { Thieving: XP_99 } }))).toMatchObject({ short: 12000 });
     });
 
+    test('the Nurmof order covers knight travel only on a shortfall and cannot buy a lower tier', async () => {
+        const { rowCoinFarm } = await import('./plan-row-live');
+        const quote = (coins: number) => rowCoinFarm(32000, 0, view({ coins, skills: { Thieving: XP_99 } }), 'rune-pickaxe');
+        expect(quote(10107)).toMatchObject({ short: 21953 });
+        expect(quote(32000)).toBeNull();
+        const spec = PLAN_ROWS['rune-pickaxe']!;
+        if (!('steps' in spec)) throw Error('expected purchase');
+        expect(spec.steps[0]!.text).toContain('ITEMS=^Rune.pickaxe$');
+        expect(spec.steps[0]!.text).toContain('shop-buy nurmof');
+    });
+
     test('sweepQuestName and upcomingChainSweeps forward trailing sweep quests within a multi-quest row', () => {
         expect(sweepQuestName('scripts/aio-quester.ts sweep death')).toBe('death');
         expect(sweepQuestName('scripts/route/morytania-prep.ts')).toBeUndefined();

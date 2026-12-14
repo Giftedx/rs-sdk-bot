@@ -263,7 +263,9 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
  * not added. The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and the
  * STAGE_SUPPLY line names the shortfall.
  */
-export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null): ReturnType<typeof coinFarmStep> {
+export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null, stage?: string): ReturnType<typeof coinFarmStep> {
+    // A knight trip can spend two 30-coin fares after the bank quote.
+    if (stage === 'rune-pickaxe' && view && view.coins < cost) cost += 60;
     const row = coinFarmStep(cost, view);
     if ((row && 'error' in row) || supplyFloor <= cost) return row;
     const all = coinFarmStep(supplyFloor, view);
@@ -1344,7 +1346,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
-        const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView);
+        const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
     let quote = price(curView);
