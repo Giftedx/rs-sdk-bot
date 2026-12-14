@@ -1,4 +1,7 @@
 import {test,expect,afterEach} from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {BotSDK} from '../../../vendor/rs-sdk/sdk/index';
 import {createShim} from '../src/inprocess';
 
@@ -19,6 +22,34 @@ const saved={lockstep:process.env.SIM_LOCKSTEP,tickMs:process.env.SIM_WAIT_TICK_
 afterEach(()=>{
  if(saved.lockstep===undefined)delete process.env.SIM_LOCKSTEP;else process.env.SIM_LOCKSTEP=saved.lockstep;
  if(saved.tickMs===undefined)delete process.env.SIM_WAIT_TICK_MS;else process.env.SIM_WAIT_TICK_MS=saved.tickMs;
+});
+
+test('ack tracing keeps inherited SDK actions distinct from explicit overrides',()=>{
+ const previous=process.env.SIM_ACK_FILE;
+ process.env.SIM_LOCKSTEP='1';
+ const dir=mkdtempSync(join(tmpdir(),'ack-fixture-'));
+ process.env.SIM_ACK_FILE=join(dir,'timings.log');
+ const {client,sdk}=tickClient(),other=tickClient().sdk;
+ const base=Object.getPrototypeOf(sdk),original=sdk.sendBankDeposit;
+ const custom=sdk.sendBankWithdraw.bind(sdk);
+ sdk.sendBankWithdraw=custom;
+ const shim=createShim(client,sdk);
+ try{
+  shim.start();
+  expect(sdk).toBeInstanceOf(BotSDK);
+  expect(sdk.sendBankDeposit).not.toBe(original);
+  expect(other.sendBankDeposit).toBe(original);
+  expect(sdk.sendBankWithdraw).toBe(custom);
+  for(const method of ['sendBankDeposit','sendUseEquipmentItem','sendUseItem','sendPickup']){
+   expect(Object.prototype.hasOwnProperty.call(sdk,method)).toBe(false);
+  }
+ }finally{
+  shim.stop('fixture-ended');
+  if(previous===undefined)delete process.env.SIM_ACK_FILE;else process.env.SIM_ACK_FILE=previous;
+  rmSync(dir,{recursive:true,force:true});
+ }
+ expect(Object.getPrototypeOf(sdk)).toBe(base);
+ expect(sdk.sendBankDeposit).toBe(original);
 });
 
 test('on a lockstep engine an SDK wait times out in game ticks, not in wall time',async()=>{
