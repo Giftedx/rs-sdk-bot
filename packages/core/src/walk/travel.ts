@@ -4,6 +4,7 @@ import type { BoatSession } from '../boat';
 import { onEntrana } from '../danger';
 import { accountForSdk } from '../door-policy';
 import { waitTicks, waitUntil } from '../ticks';
+import { stoneInputLocked } from './karamja-stones';
 import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import type { Leg } from '../world';
 import { countById } from '../inventory-count';
@@ -219,7 +220,8 @@ async function travelLocLeg(
             if (stLoc) await b.direct({ type: 'interactLoc', x: stLoc.x, z: stLoc.z, locId: stLoc.id, optionIndex: 1, reason: 'SDK' });
             else await b.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
             await waitUntil(s, () => { const q = here(); return (!!q && q.z !== z0) || stop(); }, { timeoutTicks: 8 });
-            await waitTicks(s, 1);
+            const ready = () => stop() || !stoneInputLocked(st() ?? {}, s.tick());
+            if (!ready() && !await waitUntil(s, ready, { timeoutTicks: 20 })) return fail('timeout', 'stone landing');
         }
         return across() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not through ${run.loc} to ${t.to.x},${t.to.z} (at ${JSON.stringify(here())})`);
     }
