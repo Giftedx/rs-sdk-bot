@@ -11,7 +11,7 @@
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
-import { solve, solved, applyClick } from './mm-puzzle';
+import { solvePanel, solved, applyClick } from '../../packages/workers/src/quest/mm-puzzle';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
     bridgeStagingWaypoints,
@@ -621,7 +621,7 @@ try {
             const b = board();
             if (!b) { await q.waitTicks(1); continue; }
             if (solved(b)) break;
-            const path = solve(b);
+            const path = solvePanel(b);
             if (!path) await q.fail('puzzle: no solution');
             console.log(`PUZZLE round ${round} solution ${path!.length} moves`);
             const sim = b.slice();

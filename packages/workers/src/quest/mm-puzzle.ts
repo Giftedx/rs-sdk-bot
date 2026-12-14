@@ -130,6 +130,68 @@ export function solve(start: number[], weight = 1.6, maxNodes = 3_000_000): numb
     return null;
 }
 
+// Search only the blank and one or two target tiles. All other unlocked tiles
+// are interchangeable until their turn. At most 25^3 states per search.
+const adjacent = Array.from({length: 25}, (_, i) => neighbours(i));
+function byLines(start: number[], columnsFirst: boolean): number[] | null {
+    const b = start.slice(), path: number[] = [];
+    const locked = new Uint8Array(25);
+    const parent = new Int16Array(25 ** 3), queue = new Int16Array(parent.length);
+    const place = (first: number, second = first): boolean => {
+        const code = (e: number, a: number, c: number) => e + 25 * (a + 25 * c);
+        const root = code(b.indexOf(0), b.indexOf(first + 1), b.indexOf(second + 1));
+        parent.fill(-1);
+        queue[0] = parent[root] = root;
+        let tail = 1;
+        for (let head = 0; head < tail; head++) {
+            const cur = queue[head]!, e = cur % 25, a = Math.floor(cur / 25) % 25, c = Math.floor(cur / 625);
+            if (a === first && c === second) {
+                const clicks: number[] = [];
+                for (let k = cur; k !== root; k = parent[k]!) clicks.push(k % 25);
+                for (const slot of clicks.reverse()) {
+                    if (!applyClick(b, slot)) return false;
+                    path.push(slot);
+                }
+                locked[first] = locked[second] = 1;
+                return true;
+            }
+            for (const s of adjacent[e]!) {
+                if (locked[s]) continue;
+                const next = code(s, a === s ? e : a, c === s ? e : c);
+                if (parent[next] !== -1) continue;
+                parent[next] = cur;
+                queue[tail++] = next;
+            }
+        }
+        return false;
+    };
+    // Place the last pair together so the corner cannot trap the final tile.
+    for (let edge = 0; edge < N - 2; edge++) {
+        for (const col of [columnsFirst, !columnsFirst]) {
+            const cell = (i: number) => col ? i * N + edge : edge * N + i;
+            for (let i = edge + Number(col !== columnsFirst); i < N - 2; i++) {
+                if (!place(cell(i))) return null;
+            }
+            if (!place(cell(N - 2), cell(N - 1))) return null;
+        }
+    }
+    // The last 2x2 is a cycle. Its parity fixes the remaining two tiles.
+    return place(18, 19) && place(23) && solved(b) ? path : null;
+}
+
+export function solvePanel(start: number[], shortSearch = 4096): number[] | null {
+    if (start.length !== 25 || new Set(start).size !== 25 || start.some(t => !Number.isInteger(t) || t < 0 || t > 24)) return null;
+    let inversions = 0;
+    for (const [i, tile] of start.entries()) {
+        if (tile) for (let j = 0; j < i; j++) if (start[j]! > tile) inversions++;
+    }
+    if (inversions % 2) return null;
+    const short = solve(start, 1.6, shortSearch);
+    if (short) return short;
+    const rows = byLines(start, false), cols = byLines(start, true);
+    return rows && (!cols || rows.length <= cols.length) ? rows : cols;
+}
+
 // Same scramble as shuffle_reinit_puzzle: 255 steps of the empty slot from the solved board.
 export function scramble(moves = 255, rnd: () => number = Math.random): number[] {
     const b = Array.from({ length: 25 }, (_, i) => (i < 24 ? i + 1 : 0));
