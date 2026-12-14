@@ -1,6 +1,7 @@
 // Runs one strict Ironman stage module against a live or bench session, honors graceful-abort.flag, enforces
 // OwnKillLootGuard, and prints STAGE_STATE and STAGE_RECEIPT right before logout.
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -509,7 +510,14 @@ async function practiceSession(account: string, start: string, end: string): Pro
                     info.spec.checkSaves(before, after, '');
                 }
                 before = after;
-                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime }));
+                // Preserve the existing snapshot for isolated diagnostics without a second engine request.
+                const trace = process.env.BENCH_TRACE;
+                let sha256: string | undefined;
+                if (trace && stage !== group.at(-1)) {
+                    writeFileSync(join(trace, stage.id + '.sav'), bytes);
+                    sha256 = createHash('sha256').update(bytes).digest('hex');
+                }
+                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime, sha256 }));
             },
         });
         if (!result.ok || !result.receipt?.pass) throw Error('Session receipt failed at ' + stage.id);

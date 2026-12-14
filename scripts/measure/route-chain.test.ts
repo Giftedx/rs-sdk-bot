@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, speculationPlan, verifyLine } from './route-chain';
+import { auditStart, cacheKey, guessSlices, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeStart, speculationPlan, verifyLine } from './route-chain';
 
 test('Ironman sessions pin every simulated clock before creating engines or hashing cases', () => {
   const sets = ['IRONMAN_SESSION_CHAIN=1', 'SIM_TICK_MS=400'];
@@ -20,11 +21,39 @@ test('Ironman sessions pin every simulated clock before creating engines or hash
   }
 });
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
-import { ROUTES, routeCases, segmentKey, type Route } from './route-cases';
+import { ROUTES, routeCases, routeForSessions, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { runAttempts, safeStop } from '../route/retry-safe-stop';
 
 describe('route chain', () => {
+  test('stage probes validate the completed predecessor inside an interrupted session', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-probe-'));
+    try {
+      const route = routeForSessions(ROUTES['ironman-plan-stages']!, true);
+      const rows = [{ id: 'start', i: 0, cached: false, ok: false, startPlaytime: 0, startFingerprint: 'new-account' }];
+      writeFileSync(join(dir, 'report.json'), JSON.stringify({ route: route.name, seed: 7, of: route.segments.length, ok: false, rows }));
+      writeFileSync(join(dir, 'start.sav'), '');
+      expect(probeStart(dir, 7, 'start')).toBe(join(dir, 'start.sav'));
+      expect(() => probeStart(dir, 8, 'start')).toThrow('matching traced session');
+      expect(() => probeStart(dir, 7, 'not-a-stage')).toThrow('Unknown practice stage');
+      const trace = join(dir, 'trace', '00-start');
+      mkdirSync(trace, { recursive: true });
+      const stage = 'plan-00-start', path = join(trace, stage + '.sav');
+      const bytes = withSavePlaytime(createSaveData({ position: { x: 3222, z: 3222, level: 0 } }), 2);
+      writeFileSync(path, bytes);
+      const sha256 = createHash('sha256').update(bytes).digest('hex');
+      const log = (pass: boolean, playtime: number) => writeFileSync(join(dir, '00-start.log'),
+        'STAGE_RECEIPT ' + JSON.stringify({ stage, pass }) + '\nSESSION_CHECKPOINT ' + JSON.stringify({ stage, playtime, sha256 }));
+      log(false, 2);
+      expect(() => probeStart(dir, 7, 'cooks-assistant')).toThrow('Missing verified');
+      log(true, 3);
+      expect(() => probeStart(dir, 7, 'cooks-assistant')).toThrow('checkpoint mismatch');
+      log(true, 2);
+      expect(probeStart(dir, 7, 'cooks-assistant')).toBe(path);
+      writeFileSync(path, withSavePlaytime(bytes, 4));
+      expect(() => probeStart(dir, 7, 'cooks-assistant')).toThrow('checkpoint mismatch');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   test('independent audit only uses matching saves from the same successful seed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'audit-start-'));
     try {
