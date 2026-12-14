@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { localFrame } from './server/state/local-frame';
+import { localFrame } from './local-frame';
 import { clients, getLatest } from './server/state';
 import { createFetchHandler } from './server/routes';
 

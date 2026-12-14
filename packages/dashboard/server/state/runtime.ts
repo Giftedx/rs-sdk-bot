@@ -1,7 +1,7 @@
 import { MAP } from '../config';
 import { publicView } from '../../publish-relay';
 import { buildState } from './build';
-import { localFrame } from './local-frame';
+import { localFrame } from '../../local-frame';
 import { clients, refreshPrs, sampleCpu, scanProcs, setBuildMs } from './host';
 import { runGate } from './plans';
 

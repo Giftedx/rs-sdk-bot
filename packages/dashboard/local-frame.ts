@@ -1,4 +1,4 @@
-// The offsets point into the existing /api/state body. Retain neither a second copy nor the builder's object graph.
+// Offsets point into the existing /api/state body, avoiding a second copy or the builder's object graph.
 type Index = { json: string; spans: Map<string, [number, number]> };
 
 export function localFrame(state: Record<string, unknown>, previous?: Index) {
