@@ -81,7 +81,7 @@ import {
 import { BURN_LINES, burnLineTiles, burnLogsNeeded, burnNow, burnStartTile, burnXpGuess, canBurn, nextBurnTile, preArmFiremakingKnife, type BurnTile } from '../../packages/workers/src/gather/wc-burn';
 import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type Giver } from '../site-givers';
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
-import { canSessionLootGroundItem } from '../../packages/core/src/loot/own-kill';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { passAsh } from '../../packages/workers/src/gather/wc-burn';
 
 const CAP = Number(process.env.CAP ?? 3000);

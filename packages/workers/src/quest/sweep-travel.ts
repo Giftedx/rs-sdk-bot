@@ -2326,7 +2326,9 @@ export async function buyFromShops(
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
                         markEmpty(c.npcId, b.id);
-                        if (!hasNextSeller) slowWait = SLOW_RESTOCK_RUNES.get(b.id) ?? (timed ? 110 : 0);
+                        if (!hasNextSeller) slowWait = timed && b.id === 1891 && c.npcId === 571
+                            ? 800 * Math.min(3, target - held(b.id))
+                            : SLOW_RESTOCK_RUNES.get(b.id) ?? (timed ? 110 : 0);
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
                         // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.

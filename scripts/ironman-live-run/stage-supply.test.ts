@@ -6,7 +6,7 @@ import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
 import { releaseBeforeStep, withOfflineTrip } from './plan-row-live';
 
 test('an offline plan belongs to one identical request and cannot survive a supply or position change', () => {
-    const from = {x:2717,z:3302,level:0}, to = {x:3185,z:3436,level:0}, acct = {skills:{},coins:30};
+    const from = {x:2717,z:3302,level:0}, to = {x:3185,z:3436,level:0}, acct = {skills:{},varps:{},items:[],coins:30};
     const plan = {cost:100,legs:[]};
     const take = preparedLeg(from, to, acct, undefined, plan)!;
     expect(take({...from,level:1},to,acct)).toBeUndefined();

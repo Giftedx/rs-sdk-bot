@@ -1,11 +1,9 @@
-// Cakes for a strict account's quest fight (planner row dragon-slayer setup). No shop counts for a strict account and
-// Elvarg's breath gets past the anti-dragon shield (elvarg.rs2 elvarg_max_hit: 10 with the shield): hosted run
-// 47518800157 lost seeds 7 and 8 at Elvarg with no food ("WARN retreat: hp 24 of 99, no food"). The account steals at
-// the Ardougne baker's stalls (Thieving 5; cake 13 in 20, bread 5, chocolate slice 2; stealing.rs2) until the pack
-// holds N cakes. Uses stallSight + stallWatched line-of-sight across both baker's stalls and drops bread/slices
-// immediately during stall respawn instead of ending rounds.
+// Dragon Slayer takes full cakes from the NPC baker. The timed runner settles between
+// restocks. Standalone stall training still uses guarded theft and discards other foods.
 // Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6]   Env: CAP (default 1200 ticks).
-import { openBot, settle } from '../../packages/core/src/bot';
+import { getWorld, openBot, settle } from '../../packages/core/src/bot';
+import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { sessionWalker, walkPath, type PathDeps } from '../../packages/core/src/walk';
@@ -13,8 +11,7 @@ import { stallRecipes, type StallRecipe, type StallSight } from '../../packages/
 import { tileWatchedNextTick, type BakerNpc } from '../../packages/workers/src/gather/thieving';
 import { STALL_SPOT } from '../trooper-food';
 import { walk } from './smith-unlock';
-import { countWhere } from '../../packages/core/src/inventory-count';
-import { waitOfflineText } from '../../packages/core/src/wait-offline';
+import { countById, countWhere } from '../../packages/core/src/inventory-count';
 
 export const CAKE = 1891;
 const CAKES = [1891, 1893, 1895];
@@ -97,12 +94,39 @@ async function dropOneExtra(s: Session): Promise<boolean> {
     return true;
 }
 
-export function stallPause(held: number, want: number, ticksSinceSteal: number, respawn: number): string | null {
-    if (held >= want || ticksSinceSteal < 2 * respawn) return null;
-    return `no safe baker stall, cakes=${held}/${want} ${waitOfflineText(4 * respawn)}`;
+export function cakeOrder(inv: readonly {id:number;count:number}[], want: number) {
+    const count = Math.max(0, want - countById(inv, CAKE));
+    // Allow twice the base price for stock changes. Remaining coins stay on the account.
+    return { count, withdraw: Math.max(0, count * 100 - countById(inv, 995)) };
+}
+
+async function questCakes(s: Session, want: number) {
+    const start = s.tick();
+    const order = () => cakeOrder(s.sdk.getInventory(), want);
+    const { count, withdraw } = order();
+    if (withdraw) {
+        const bank = {x:2618,z:3332,level:0};
+        await walk(s, bank, 'Ardougne north bank');
+        if (!(await ensureBankOpen(s, {targetBank:bank,boundsRadius:4})).ok) throw Error('cake bank unavailable');
+        const coins = s.sdk.getState()?.bank?.items.find(i => i.id === 995);
+        if (!coins || coins.count < withdraw ||
+            !(await withdrawBatchFast(s, [{ id: 995, amount: withdraw }], undefined, { requireObservation: true })).ok ||
+            order().withdraw > 0) throw Error('cake funds unobserved');
+        await s.bot.closeBank();
+    }
+    if (count) {
+        if (s.sdk.getInventory().length + count > 28) throw Error('insufficient pack space for quest cakes');
+        const error = await buyFromShops(s, await getWorld(), [{
+            id:CAKE, name:'Cake', count, npcId:571, npc:'Baker', tile:{x:2654,z:3311,level:0},
+        }]);
+        if (error) throw Error(error);
+        if (order().count) throw Error('quest cake purchase unobserved');
+    }
+    return { cakes: countById(s.sdk.getInventory(), CAKE), bought: count, ticks: s.tick() - start };
 }
 
 export async function stallCakes(s: Session, want = 6, cap = 1200) {
+    if (process.env.IRONMAN_LIVE_STAGE === '1') return questCakes(s, want);
     const start = s.tick();
     const deadline = start + cap;
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
@@ -122,7 +146,6 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
     const badUntil = new Map<string, number>();
     let walkerPromise: Promise<PathDeps> | null = null;
     let stolen = 0, refused = 0;
-    let lastSteal = s.tick();
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
     while (cakes(s) < want && s.tick() < deadline) {
         const st = s.sdk.getState();
@@ -153,10 +176,7 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
             me.level ?? 0,
         );
         if (!choice) {
-            if (!await dropOneExtra(s) && process.env.IRONMAN_LIVE_STAGE === '1') {
-                const pause = stallPause(cakes(s), want, now - lastSteal, recipe.respawn);
-                if (pause) throw Error(pause);
-            }
+            await dropOneExtra(s);
             await waitTicks(s, 1);
             continue;
         }
@@ -197,7 +217,6 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
         }
         if (got) {
             stolen++;
-            lastSteal = s.tick();
             if (cakes(s) < want) await dropOneExtra(s);
         } else {
             refused++;
