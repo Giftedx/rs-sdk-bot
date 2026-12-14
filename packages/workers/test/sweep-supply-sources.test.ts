@@ -48,6 +48,30 @@ test('an interrupted constellation answer retries but an XP reward before the co
     expect(answers).toBe(2);
 });
 
+test('resume one-stock berries in the shop then use the north aisle for a bank leg', async () => {
+    const { wydinBeforeBank } = await import('../src/quest/sweep-plan');
+    const { leaveWydin } = await import('../src/quest/sweep-travel');
+    const tile = { x:3013, z:3204, level:0 };
+    const shop = { buys:[{ id:1951, count:2, name:'Redberries', npcId:557, npc:'Wydin', tile }], coins:213 };
+    const pack = [{ id:995, count:9178 }];
+    expect(wydinBeforeBank(tile, pack, shop)).toBe(true);
+    expect(wydinBeforeBank(tile, [], shop)).toBe(false);
+    expect(wydinBeforeBank({...tile,x:3011}, pack, shop)).toBe(false);
+    const player = { worldX:3011, worldZ:3209, level:0 };
+    const calls: number[] = [];
+    const nearbyLocs = [{x:3012,z:3204,id:2069},{x:3013,z:3210,id:1530,optionsWithIndex:[{text:'Open'}]}];
+    const s = {
+        sdk:{getState:()=>({player,nearbyLocs})},
+        bot:{ interactLoc:()=>{calls.push(2069); player.worldX=3012; player.worldZ=3204;},
+            openDoor:()=>{calls.push(1530); nearbyLocs.pop();} },
+        direct:({x,z}:{x:number;z:number})=>{calls.push(z); player.worldX=x; player.worldZ=z;},
+    } as unknown as Parameters<typeof leaveWydin>[0];
+    expect((await leaveWydin(s,tile)).ok).toBe(true);
+    expect(calls).toEqual([]);
+    expect((await leaveWydin(s,{x:3092,z:3243,level:0})).ok).toBe(true);
+    expect(calls).toEqual([2069,3209,1530,3211]);
+});
+
 test('the Pirate’s Treasure return leg clears both shop doors after the flour trade or a resume', async () => {
     const { wydinRoom } = await import('../src/quest/sweep-plan');
     expect(wydinRoom(3011, 3209)).toBe('storeroom');

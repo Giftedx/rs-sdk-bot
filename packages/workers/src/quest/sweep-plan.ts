@@ -1977,6 +1977,12 @@ export function wydinRoom(x: number, z: number): 'storeroom' | 'shop' | undefine
     if (z < 3203 || z > 3210 || x < 3009 || x > 3016) return undefined;
     return x < 3012 ? 'storeroom' : 'shop';
 }
+
+export function wydinBeforeBank(at: Tile, pack: readonly Item[], shop: { buys: readonly Buy[]; coins: number }): boolean {
+    const buy = shop.buys[0];
+    return at.level === 0 && wydinRoom(at.x, at.z) === 'shop' && shop.buys.length === 1 &&
+        buy?.npcId === 557 && buy.id === 1951 && 28 - pack.length >= buy.count && countItems(pack, COINS) >= shop.coins;
+}
 // The banana shipment frees ten slots at Wydin's. Only buy the shortfall
 // for the very next quest, keeping space for Redbeard's key and message.
 export function wydinFlour(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {

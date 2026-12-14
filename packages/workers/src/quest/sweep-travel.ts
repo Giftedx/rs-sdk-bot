@@ -24,6 +24,7 @@ import {
     approachOf,
     BOAT_FARES,
     jungleFare,
+    wydinRoom,
     catalogItem,
     CATHERBY_BEACH,
     cheb,
@@ -1347,6 +1348,38 @@ function goToReserved(
     return goTo(s, world, to, acct, { ...opts, ...(reserveCounts ? { reserveCounts } : {}) });
 }
 
+// A restock logout can resume in either room. A corridor click can open the
+// employee door on the way out and strand the player west of the counter.
+export async function leaveWydin(s: Session, to: Tile, signal?: AbortSignal): Promise<Walked> {
+    const room = (t: Tile) => t.level === 0 ? wydinRoom(t.x, t.z) : undefined;
+    const inside = () => room(atTile(s));
+    if (!inside() || room(to)) return { ok: true };
+    const failed = (step: string) => ({ ok: false, reason: 'transition', detail: 'Wydin ' + step + ' unobserved' });
+    const loc = (x: number, z: number) => s.sdk.getState()?.nearbyLocs?.find(l => l.x === x && l.z === z && l.optionsWithIndex?.some(o => /^open$/i.test(o.text)));
+    const wait = (test: () => boolean) => waitUntil(s, test, { timeoutTicks: 8, signal });
+    if (signal?.aborted) return STOPPED;
+    if (inside() === 'storeroom') {
+        const door = s.sdk.getState()?.nearbyLocs?.find(l => l.x === 3012 && l.z === 3204 && l.id === 2069);
+        if (!door) return failed('employee door');
+        await s.bot.interactLoc(door, 1);
+        if (!await wait(() => inside() === 'shop')) return failed('shop');
+    }
+    const click = async (z: number) => {
+        const arrived = () => atTile(s).level === 0 && atTile(s).x === 3013 && atTile(s).z === z;
+        if (arrived()) return true;
+        if (signal?.aborted) return false;
+        await s.direct({ type: 'walkTo', x: 3013, z, running: true, reason: 'SDK' });
+        return wait(arrived);
+    };
+    if (!await click(3209)) return failed('aisle');
+    const door = loc(3013, 3210);
+    if (door && !signal?.aborted) {
+        await s.bot.openDoor(door);
+        if (!await wait(() => !loc(3013, 3210))) return failed('north door');
+    }
+    return await click(3211) ? { ok: true } : failed('north exit');
+}
+
 export async function walkFar(
     s: Session,
     world: World,
@@ -1371,6 +1404,8 @@ async function walkFarLegs(
 ): Promise<Walked> {
     const stopped = () => signal?.aborted === true;
     if (stopped()) return STOPPED;
+    const exit = await leaveWydin(s, to, signal);
+    if (!exit.ok) return exit;
     const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
         goToReserved(s, world, t, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) }, reserve);

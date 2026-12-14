@@ -135,6 +135,7 @@ import {
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
     scorpionShopBeforeBank,
+    wydinBeforeBank,
     merlinBaker,
     scorpionBarcrawlNeeds,
     scorpionEntryRefusal,
@@ -1668,7 +1669,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (viewRows) {
                 const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
                 if (work) {
-                    if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
+                    if (wydinBeforeBank(here(), pack(), shop)) {
+                        // Finish a one-stock berry purchase on the next login before leaving the shop.
+                        const why = await buyFromShops(s, world, shop.buys, false, undefined, need, preset.position as Tile);
+                        if (why) return fail(why);
+                    } else if (scorpionShopBeforeBank(quest, here(), pack(), shop)) {
                         // Keep the bank on the Brimhaven exit route. From Jiminua the nearest
                         // straight-line bank is Yanille, south of the boat and the next quest.
                         bankApproach = here();
