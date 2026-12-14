@@ -2013,6 +2013,21 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     else if(id==='gear'){body.innerHTML=gearAdvisorPanel();}
     else body.innerHTML=infoPanel();
   }
+  // The phone panel covers the world. Keep the feed and camera alive without drawing unseen frames at full rate.
+  let viewerBudget=20;
+  function syncViewerBudget(first=false){
+    if(typeof VIEWER==='undefined'||VIEWER.state!=='ready'||mode!=='3d')return;
+    const frame=$('#rsw');
+    if(!frame?.contentWindow)return;
+    if(first===true)viewerBudget=20;
+    const covered=narrowViewport.matches&&plugin.getAttribute('aria-hidden')==='false'
+      &&frame.offsetWidth>0&&plugin.offsetWidth>=frame.offsetWidth&&plugin.offsetHeight>=frame.offsetHeight;
+    const fps=document.hidden||covered?1:20;
+    if(fps!==viewerBudget){viewerBudget=fps;frame.contentWindow.postMessage({fps},VIEWER.origin);}
+  }
+  window.atlasViewerBudget=syncViewerBudget;
+  window.addEventListener('resize',syncViewerBudget);
+  document.addEventListener('visibilitychange',syncViewerBudget);
   // Starts the enter animation of a container again (client-shell.css .enter-a and .enter-b: the same keyframes under
   // two names, so a change of class starts it with no forced layout). The class goes when the animation is over, so
   // content written after that does not animate.
@@ -2022,6 +2037,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const collapsed=app.classList.contains('client-collapsed')||(narrowViewport.matches&&!app.classList.contains('mobile-plugin'));
     $('#client-sidebar')?.setAttribute('aria-expanded',String(!collapsed));
     plugin.setAttribute('aria-hidden',String(collapsed));
+    syncViewerBudget();
     if('inert' in plugin)plugin.inert=collapsed;else if(collapsed)plugin.setAttribute('inert','');else plugin.removeAttribute('inert');
     if(collapsed&&plugin.contains(document.activeElement))$('#client-sidebar')?.focus?.({preventScroll:true});
   };

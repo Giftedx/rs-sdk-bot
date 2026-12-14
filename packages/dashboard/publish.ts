@@ -11,7 +11,8 @@
 // passes verifyStaticBundle, and read the Pages build of each push PAGES_CHECK_MS later (checkPages); apply the
 // commands the owner committed under commands/ on main (packages/dashboard/publish-commands.ts): the local
 // console's own actions replay into the dashboard's /api/control, the fleet actions go through the stop files.
-import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,renameSync,rmSync,cpSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,renameSync,rmSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
+import {syncSiteFiles} from './site-files';
 import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -506,24 +507,30 @@ async function cycle(){
   // A server that has just started has no market prices or board tops yet; that thin file would stay live for a
   // whole push period, so the push waits for a warm state, at most three periods from the first cold cycle.
   const warm=stateWarm(state);if(warm)coldSince=0;else if(!coldSince)coldSince=now;
-  const pubStable=pubObj!==null?withoutClocksHashValue(pubObj):undefined;
-  if(pub!==null&&pushDue(pub,lastPublic,now,pubStable)&&now-lastSitePush>=PUBLIC_MS&&(warm||now-coldSince>=3*PUBLIC_MS)){
+  const eligible=pub!==null&&now-lastSitePush>=PUBLIC_MS&&(warm||now-coldSince>=3*PUBLIC_MS);
+  const pubStable=eligible?withoutClocksHashValue(pubObj):undefined;
+  if(eligible&&pub!==null&&pushDue(pub,lastPublic,now,pubStable)){
    const site=join(DIR,'site');
-   for(const n of readdirSync(site))if(n!=='.git')rmSync(join(site,n),{recursive:true,force:true});
-   if(existsSync(join(main,'site')))cpSync(join(main,'site'),site,{recursive:true});
-   // The file goes out with the page it deploys beside, so a tab that loads the new page does not reload again.
-   const page=pageHash(site);if(page!==pubObj.pageVersion){pubObj.pageVersion=page;pub=JSON.stringify(pubObj);}
-   writeFileSync(join(site,'public.json'),pub);writeFileSync(join(site,'.nojekyll'),'');
-   if(existsSync(join(DIR,'out','map.bin')))cpSync(join(DIR,'out','map.bin'),join(site,'map.bin'));
+   const source=join(main,'site'),page=pageHash(source);
+   if(!page)throw Error('No dashboard page in the publisher checkout');
+   if(page!==pubObj.pageVersion){pubObj.pageVersion=page;pub=JSON.stringify(pubObj);}
+   const generated=new Map([['public.json',Buffer.from(pub)],['.nojekyll',Buffer.alloc(0)]]);
+   if(existsSync(join(DIR,'out','map.bin')))generated.set('map.bin',readFileSync(join(DIR,'out','map.bin')));
    const names=ourNamesFile(await dash('/api/our-names',undefined,10_000).then(r=>r.ok?r.json():null).catch(()=>null));
-   if(names){mkdirSync(join(site,'api'),{recursive:true});writeFileSync(join(site,'api','our-names'),names);}
-   // A refused folder waits a whole push period too: the next try copies main's site/ again.
+   if(names)generated.set('api/our-names',Buffer.from(names));
+   const sync=syncSiteFiles(source,site,generated);
+   note+=` written=${sync.written} removed=${sync.removed}`;
    const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;
    if(result==='pushed'||result==='unchanged'){lastPublic={stable:withoutClocksHashValue(pubObj),at:now};deployedPage=page;}
    if(result==='pushed'){
     const head=await git(site,'rev-parse','HEAD');
     const publicHash=REPO.toLowerCase()==='giftedx/rs-fleet-command'?createHash('sha256').update(pub).digest('hex'):undefined;
     if(head.ok)pagesWatch=watchPush(pagesWatch,head.out,now,publicHash);
+    // Amending the private snapshot creates loose objects in the shared publisher clone.
+    // Git packs a bounded batch and removes only duplicates already in packs. No history expiry.
+    const pack=await run(['git','-c','maintenance.loose-objects.auto=512','-c','maintenance.loose-objects.batchSize=512',
+     '-c','pack.threads=1','maintenance','run','--no-detach','--auto','--task=loose-objects'],main,30_000);
+    if(!pack.ok)note+=' packing=deferred';
    }
   }
  }

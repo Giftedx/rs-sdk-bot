@@ -388,7 +388,7 @@ window.addEventListener('message',e=>{
   const v=viewerMessage(e,frame,VIEWER.origin);
   if(v&&mode==='3d'){
     if(v.state==='error'){viewerUnavailable(v.detail||'viewer reported an error');return;}
-    if(viewerCanReveal(v)){clearTimeout(VIEWER_TIMER);if(VIEWER.state!=='ready')VIEWER_READY_AT=Date.now();const first=VIEWER.state!=='ready',target=window.atlasFollowOther||(!window.atlasFreeCamera&&sel);VIEWER={...VIEWER,state:'ready',detail:'',feed:typeof v.feedConnected==='boolean'?v.feedConnected:null};if(first&&typeof groundReady==='function')groundReady();if(window.atlasFreeCamera&&!window.atlasFollowOther&&first)frame?.postMessage({atlasFreeCamera:true},VIEWER.origin);else if(first&&target)frame?.postMessage({follow:target.replaceAll('_',' ')},VIEWER.origin);}
+    if(viewerCanReveal(v)){clearTimeout(VIEWER_TIMER);if(VIEWER.state!=='ready')VIEWER_READY_AT=Date.now();const first=VIEWER.state!=='ready',target=window.atlasFollowOther||(!window.atlasFreeCamera&&sel);VIEWER={...VIEWER,state:'ready',detail:'',feed:typeof v.feedConnected==='boolean'?v.feedConnected:null};if(first)window.atlasViewerBudget?.(true);if(first&&typeof groundReady==='function')groundReady();if(window.atlasFreeCamera&&!window.atlasFollowOther&&first)frame?.postMessage({atlasFreeCamera:true},VIEWER.origin);else if(first&&target)frame?.postMessage({follow:target.replaceAll('_',' ')},VIEWER.origin);}
     else if(VIEWER.state==='loading'&&typeof v.detail==='string')VIEWER.detail=v.detail.slice(0,180);
     showViewerStatus();
   }
@@ -639,6 +639,44 @@ document.addEventListener('visibilitychange',()=>{
   else{LIVE_ROSTER=null;S=withLiveRoster(SNAPSHOT,null,Date.now());render();}
 });
 setInterval(()=>{if(!document.hidden&&SNAPSHOT&&LIVE_ROSTER&&!window.atlasLiveRoster()){LIVE_ROSTER=null;S=withLiveRoster(SNAPSHOT,null,Date.now());render();}},5000);
-if(STATIC)fetch('/api/state').then(r=>r.json()).then(receive).catch(()=>{connected=false;connectionState()});else{let version=null;const es=new EventSource('/events');es.onstate=receive;es.onmessage=e=>{const j=JSON.parse(e.data);if(j?.unchanged){if(SNAPSHOT)SNAPSHOT.now=j.now;if(S)S.now=j.now;lastReceived=Date.now();connected=true;connectionState();return;}if(!window.FleetShim&&version&&j.pageVersion!==version){location.reload();return}version=j.pageVersion;receive(j)};es.onerror=()=>{connected=false;connectionState()};setInterval(connectionState,2000)}
+if(STATIC)fetch('/api/state').then(r=>r.json()).then(receive).catch(()=>{connected=false;connectionState()});
+else{
+  const native=!window.FleetShim;
+  let version=null,source=null,base=null;
+  function closeStream(){
+    const old=source;source=null;base=null;
+    old?.close();
+  }
+  function openStream(){
+    if(source||native&&document.hidden)return;
+    const es=source=new EventSource(native?'/events?delta=1':'/events');
+    es.onstate=receive;
+    es.onmessage=e=>{
+      if(es!==source)return;
+      let j=JSON.parse(e.data);
+      if(j?.unchanged){if(SNAPSHOT)SNAPSHOT.now=j.now;if(S)S.now=j.now;lastReceived=Date.now();connected=true;connectionState();return;}
+      if(native){
+        // Each connection starts with a complete state. Keep packed quests apart from the display copy.
+        if(j.patch){
+          if(!base){closeStream();openStream();return;}
+          base={...base,...j.patch};
+          for(const key of j.remove)delete base[key];
+        }else base=j;
+        j={...base};
+        if(version&&j.pageVersion!==version){location.reload();return;}
+        version=j.pageVersion;
+      }
+      receive(j);
+    };
+    es.onerror=()=>{if(es===source){base=null;connected=false;connectionState();}};
+  }
+  // Hosted streams already manage their own visibility and snapshot age in the shim.
+  if(native)document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){closeStream();connected=false;}
+    else openStream();
+  });
+  openStream();
+  setInterval(()=>{if(!native||!document.hidden)connectionState();},2000);
+}
 
 </script><script src="/map-shell.js"></script><script src="/xp-tracker.js"></script><script src="/client-shell.js"></script><script src="/operations.js"></script></body></html>
