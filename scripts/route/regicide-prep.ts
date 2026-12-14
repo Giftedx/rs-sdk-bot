@@ -159,17 +159,23 @@ async function mineLimestone(q: QuestPrepHandle): Promise<void> {
     if (!q.has(REGICIDE_PREP_ITEMS.limestone)) await q.fail('failed to mine limestone');
 }
 
+// The pocket by the ladder holds three rocks. For a full distillation load,
+// use the larger seam outside the Mining Guild (m47_152) instead of waiting for respawns.
+export function regicideCoalApproach(need: number) {
+    return need <= 3 ? { x: 3038, z: 9801, tol: 3 } : { x: 3044, z: 9770, tol: 2 };
+}
+
 async function mineCoal(q: QuestPrepHandle, needCoal: number): Promise<void> {
     await q.travel('to dwarven mine ladder', { x: 3019, z: 3451, tol: 1 });
     await climbLadder(q, 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
-    await q.walk('to dwarven coal', [{ x: 3038, z: 9801, tol: 3 }]);
+    await q.walk('to dwarven coal', [regicideCoalApproach(needCoal)]);
     let miss = 0;
     for (let i = 0; i < 150 && q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal; i++) {
         await q.guard('mine coal');
         await drainDialogs(q);
         const before = q.cnt(REGICIDE_PREP_ITEMS.coal);
         const rocks = (q.st()?.nearbyLocs ?? [])
-            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3055 && l.z >= 9755 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
+            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id) && l.x >= 3025 && l.x <= 3055 && l.z >= 9760 && l.z <= 9815 && l.reachable !== false && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
             .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
         const rock = rocks[miss % Math.max(1, Math.min(4, rocks.length))];
         if (rock) {

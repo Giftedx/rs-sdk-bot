@@ -1486,7 +1486,7 @@ try {
     const hangarToAtoll = async (): Promise<void> => {
         await enterTree();
         await treeTo(1);
-        const food = atollRestock(q.has(ITEM.greegree), q.hp(), meals(), q.cnt(995), travelCoins);
+        const food = atollRestock(q.has(ITEM.greegree), q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99, meals(), q.cnt(995), travelCoins);
         if (meals() < food.minimum) {
             if (food.withdraw > 0) {
                 await walk('to grand tree bank', [{ x: KIT_BANK.x, z: KIT_BANK.z, tol: 3 }]);
@@ -2265,6 +2265,7 @@ try {
             await q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
+        if (q.hp() < maxHp - 8) await q.fail(`insufficient health to wear sigil: ${q.hp()}/${maxHp}`);
         const junglePfm = q.prayerGuardOn() ? q.protectPrayer(PFMAGIC) : null;
         try {
             if (q.prayerGuardOn()) await q.waitUntil(() => pmOn(), 5);

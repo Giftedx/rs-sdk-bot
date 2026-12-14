@@ -1,6 +1,11 @@
 import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { buildRegicidePrepPlan, lundailLawTrip, REGICIDE_PREP_ITEMS } from './regicide-prep';
+import { buildRegicidePrepPlan, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS } from './regicide-prep';
+
+test('only a short coal top-up fits in the three-rock pocket', () => {
+    expect(regicideCoalApproach(3)).toEqual({ x:3038, z:9801, tol:3 });
+    expect(regicideCoalApproach(8)).toEqual({ x:3044, z:9770, tol:2 });
+});
 
 test('buildRegicidePrepPlan only requires druid law farming when banked laws are below 5', () => {
     const withFiveLaws = buildRegicidePrepPlan({ [REGICIDE_PREP_ITEMS.law]: 5 }, 0);
