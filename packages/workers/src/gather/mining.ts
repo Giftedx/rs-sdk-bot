@@ -1927,6 +1927,36 @@ export function findVarrockBankBooth(
     return { loc: picked.loc, opIndex: picked.op.opIndex };
 }
 
+// Follow the 5x5 rock perimeter toward its exit. Corners cost a step but cannot be mined from.
+export function essenceExitStep(rock: { x: number; z: number }, p: { worldX: number; worldZ: number }) {
+    const i = ESSENCE_ROCKS.findIndex(r => r.x === rock.x && r.z === rock.z);
+    const portal = EXIT_PORTALS[i];
+    if (!portal || !isEssenceKnifeSideTile(rock, p)) return;
+    const aim = essenceKnifeStand(rock, portal);
+    // The portal activates from an adjacent tile. Stop once moving farther
+    // cannot reduce the number of two-tile runs remaining.
+    const runs = (dx: number, dz: number) => Math.ceil(Math.min(
+        Math.max(dx - 1, dz), Math.max(dx, dz - 1),
+    ) / 2);
+    if (runs(Math.abs(p.worldX - portal.x), Math.abs(p.worldZ - portal.z))
+        <= runs(Math.abs(aim.x - portal.x), Math.abs(aim.z - portal.z))) return;
+    const ring = Array.from({ length: 24 }, (_, n) => {
+        const k = n % 6;
+        if (n < 6) return { x: rock.x - 1 + k, z: rock.z - 1 };
+        if (n < 12) return { x: rock.x + 5, z: rock.z - 1 + k };
+        if (n < 18) return { x: rock.x + 5 - k, z: rock.z + 5 };
+        return { x: rock.x - 1, z: rock.z + 5 - k };
+    });
+    const start = ring.findIndex(t => t.x === p.worldX && t.z === p.worldZ);
+    const end = ring.findIndex(t => t.x === aim.x && t.z === aim.z);
+    const delta = (end - start + 36) % 24 - 12;
+    if (!delta) return;
+    for (let n = Math.min(2, Math.abs(delta)); n > 0; n--) {
+        const dest = ring[(start + Math.sign(delta) * n + 24) % 24]!;
+        if (isEssenceKnifeSideTile(rock, dest)) return dest;
+    }
+}
+
 export async function mineEssenceBatch(
     s: Session,
     o: {
@@ -1937,6 +1967,7 @@ export async function mineEssenceBatch(
         click: () => Promise<unknown>;
         gain: (n: number) => void;
         skipInitialClick?: boolean;
+        runeRock?: { x: number; z: number };
         knife?: {
             cut: () => KnifeAction[] | undefined;
             loc: { x: number; z: number; id: number; opIndex: number };
@@ -1949,6 +1980,10 @@ export async function mineEssenceBatch(
     let lastOutput = s.tick();
     let lastClick = s.tick();
     let knifePrimed = false;
+    let resumeMine: { x: number; z: number } | undefined;
+    let allowStep = !!o.runeRock && !o.knife;
+    let stride = false;
+    let lastGain: number | undefined;
     let prevX = s.sdk?.getState?.()?.player?.worldX;
     let prevZ = s.sdk?.getState?.()?.player?.worldZ;
     const sendKnifeCycle = async (): Promise<boolean> => {
@@ -1982,6 +2017,8 @@ export async function mineEssenceBatch(
         const current = o.count();
         const gained = current > held;
         if (gained) {
+            stride = allowStep && lastGain !== undefined && s.tick() - lastGain === 3 && current === held + 1;
+            lastGain = s.tick();
             o.gain(current - held);
             lastOutput = s.tick();
         }
@@ -1991,6 +2028,9 @@ export async function mineEssenceBatch(
         if (o.busy()) continue;
         const st = s.sdk?.getState?.();
         if (st?.dialog?.isOpen || st?.modalOpen) {
+            resumeMine = undefined;
+            stride = false;
+            lastGain = undefined;
             await s.direct?.({ type: 'closeModal', reason: 'SDK' });
             if (!o.knife?.ready || o.knife.ready()) {
                 if (!(await sendKnifeCycle())) await o.click();
@@ -2013,6 +2053,43 @@ export async function mineEssenceBatch(
                 if (!(await sendKnifeCycle())) await o.click();
                 lastClick = s.tick();
             }
+            continue;
+        }
+        // mining.rs2 sets the rune pickaxe delay on the tick after a reward.
+        // Move on the second tick, then resume on the third, when the next reward is due.
+        if (resumeMine) {
+            if (!curPlayer || dist(resumeMine, curPlayer) !== 0 || s.tick() !== lastOutput + 2) allowStep = false;
+            resumeMine = undefined;
+            if (!gained) {
+                await o.click();
+                lastClick = s.tick();
+            }
+            continue;
+        }
+        if (stride && o.runeRock && curPlayer && s.tick() === lastOutput + 1 && s.direct) {
+            stride = false;
+            const dest = essenceExitStep(o.runeRock, curPlayer);
+            if (!dest || !(curPlayer.runEnergy >= 2)) {
+                allowStep = false;
+                continue;
+            }
+            const path = s.sdk.findPath(dest.x, dest.z);
+            if (!path.success || !path.reachedDestination) {
+                allowStep = false;
+                continue;
+            }
+            let steps = 0;
+            let from = { x: curPlayer.worldX, z: curPlayer.worldZ };
+            for (const to of path.waypoints) {
+                steps += dist(from, to);
+                from = to;
+            }
+            if (steps < 1 || steps > 2 || dist(dest, from) !== 0) {
+                allowStep = false;
+                continue;
+            }
+            await s.direct({ type: 'walkTo', ...dest, running: true, reason: 'SDK essence exit' });
+            resumeMine = dest;
             continue;
         }
         if (s.tick() - Math.max(lastOutput, lastClick) > 10) {
@@ -2420,10 +2497,11 @@ export async function runEssenceGatherer(
                 const depPath = s.sdk.findPath(depTile.x, depTile.z);
                 const acts: Promise<unknown>[] = [
                     s.direct({ type: 'bankDeposit', slot: essRow.slot, amount: -1, reason: 'SDK' }),
-                    s.direct({ type: 'closeModal', reason: 'SDK' }),
                 ];
                 if (depPath?.success && depPath.reachedDestination === true) {
                     acts.push(s.direct({ type: 'walkTo', x: depTile.x, z: depTile.z, running: true, reason: 'SDK essence turnaround' }));
+                } else {
+                    acts.push(s.direct({ type: 'closeModal', reason: 'SDK' }));
                 }
                 closingBankTick = s.tick();
                 await action(`deposit-${RUNE_ESSENCE}-close`, async () => {
@@ -2915,6 +2993,7 @@ export async function runEssenceGatherer(
                 totalMined += n;
             },
             skipInitialClick: preClicked,
+            runeRock: hasFastBank && hasBestPick() && typeof s.sdk.findPath === 'function' ? targetRock : undefined,
             ...(useKnife && typeof s.direct === 'function'
                 ? {
                     knife: {

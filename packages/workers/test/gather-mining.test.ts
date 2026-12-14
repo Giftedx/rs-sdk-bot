@@ -8,6 +8,7 @@ import { filterFixtureRoster, hasEscortLogouts } from '../../practice/src/lava-m
 import { assessGodSpellReadiness, resolveMageArenaWorkflow, wildernessAgilityEscapeGuard } from '../../../scripts/aio-pvp';
 import type { BotWorldState, NearbyLoc } from '../../../vendor/rs-sdk/sdk/types';
 import { runGather } from '../src/gather/dispatch';
+import { essenceExitStep } from '../src/gather/mining';
 import {
     KNIFE,
     MINING_SITES,
@@ -2570,6 +2571,107 @@ test('essenceRockFootprintDist measures 5x5 rock footprint and findVarrockBankBo
     expect(findVarrockBankBooth(outsideBooths, { worldX: 3256, worldZ: 3405, level: 0 })?.loc.x).toBe(3254);
     expect(findVarrockBankBooth(booths, { worldX: 3253, worldZ: 3420, level: 1 })).toBeUndefined();
     expect(findVarrockBankBooth([{ ...booths[3]!, distance: 1 }] as unknown as NearbyLoc[], { worldX: 3256, worldZ: 3420 })).toBeUndefined();
+});
+
+test('rune essence moves along the face after the delay is set, then re-clicks once per move', async () => {
+    let tick = 0;
+    let held = 0;
+    const player = { worldX: 2897, worldZ: 4817, level: 0, runEnergy: 99 };
+    const sent: string[] = [];
+    const listeners = new Set<() => void>();
+    const session: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({ player }),
+            findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+        },
+        direct: async (a: any) => {
+            sent.push(`${tick}:walk:${a.x},${a.z}`);
+            player.worldX = a.x;
+            player.worldZ = a.z;
+        },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        if (tick % 3 === 0) held++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        await mineEssenceBatch(session, {
+            count: () => held, full: () => held === 6, stop: () => tick >= 20, busy: () => false,
+            click: async () => sent.push(`${tick}:mine`), gain: () => {},
+            runeRock: { x: 2893, z: 4812 },
+        });
+        expect(sent).toEqual([
+            '0:mine', '7:walk:2895,4817', '8:mine', '10:walk:2893,4817', '11:mine',
+            '13:walk:2892,4816', '14:mine', '16:walk:2892,4814', '17:mine',
+        ]);
+        expect(held).toBe(6);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
+test('essence exit steps keep all four rocks in reach, stop at a useful edge and never cycle', () => {
+    for (const rock of [{ x: 2891, z: 4847 }, { x: 2893, z: 4812 }, { x: 2925, z: 4848 }, { x: 2927, z: 4814 }]) {
+        for (let x = rock.x - 1; x <= rock.x + 5; x++) {
+            for (let z = rock.z - 1; z <= rock.z + 5; z++) {
+                let p = { worldX: x, worldZ: z };
+                const seen = new Set<string>();
+                for (;;) {
+                    const next = essenceExitStep(rock, p);
+                    if (!next) break;
+                    expect(isEssenceKnifeSideTile(rock, p)).toBe(true);
+                    expect(isEssenceKnifeSideTile(rock, next)).toBe(true);
+                    expect(Math.abs(next.x - p.worldX) + Math.abs(next.z - p.worldZ)).toBeLessThanOrEqual(2);
+                    const key = JSON.stringify(next);
+                    expect(seen.has(key)).toBe(false);
+                    seen.add(key);
+                    p = { worldX: next.x, worldZ: next.z };
+                }
+            }
+        }
+    }
+    expect(essenceExitStep({ x: 2893, z: 4812 }, { worldX: 2892, worldZ: 4814 })).toBeUndefined();
+    expect(essenceExitStep({ x: 2925, z: 4848 }, { worldX: 2929, worldZ: 4853 })).toBeUndefined();
+    expect(essenceExitStep({ x: 1, z: 1 }, { worldX: 0, worldZ: 2 })).toBeUndefined();
+});
+
+test.each(['detour', 'blocked', 'tired', 'interrupted', 'wrong rate', 'missed step'])('essence exit handles %s without repeated moves', async mode => {
+    let tick = 0;
+    let moves = 0;
+    let clicks = 0;
+    const listeners = new Set<() => void>();
+    const player = { worldX: 2897, worldZ: 4817, level: 0, runEnergy: mode === 'tired' ? 0 : 99 };
+    const session: any = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({ player }),
+            findPath: (x: number, z: number) => ({
+                success: true, reachedDestination: mode !== 'blocked',
+                waypoints: mode === 'detour' ? [{ x, z: z + 2 }, { x, z }] : [{ x, z }],
+            }),
+        },
+        direct: async () => { moves++; },
+    };
+    const timer = setInterval(() => {
+        tick++;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    try {
+        await mineEssenceBatch(session, {
+            count: () => Math.floor(tick / (mode === 'wrong rate' ? 4 : 3)),
+            full: () => tick >= 15, stop: () => false, busy: () => mode === 'interrupted' && tick >= 7,
+            click: async () => { clicks++; }, gain: () => {},
+            runeRock: { x: 2893, z: 4812 },
+        });
+        expect(moves).toBe(mode === 'missed step' ? 1 : 0);
+        expect(clicks).toBe(1 + moves);
+    } finally {
+        clearInterval(timer);
+    }
 });
 
 test('mineEssenceBatch supports skipInitialClick and suppresses mid-run re-clicks while moving', async () => {
