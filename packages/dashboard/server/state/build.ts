@@ -14,7 +14,7 @@ import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wilder
 import { xpForLevel } from '../../../planner/src/curve';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
-import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
+import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
@@ -25,7 +25,7 @@ import { alerts, fleetSides, foodChain, roleView, tickHealthView, vaultTrend } f
 
 const PAGE_VERSION_FILES = [
     PAGE_FILE,
-    ...['map-shell.css', 'map-shell.js', 'client-shell.css', 'client-shell.js', 'client-viewer.css', 'operations.css', 'operations.js', 'xp-tracker.js'].map(f => join(dashboardDir, f)),
+    ...shellFiles.map(f => join(dashboardDir, f)),
 ];
 const XP_FOR_LEVEL_CACHE = new Map<number, number>();
 function cachedXpForLevel(level: number): number {

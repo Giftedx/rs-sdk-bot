@@ -12,7 +12,7 @@ import {publicView} from './publish-relay';
 function importedSite(bundle:string){
  const dashDir=fileURLToPath(new URL('.',import.meta.url));
  mkdirSync(bundle,{recursive:true});
- for(const f of ['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','items.json','RUNELITE-LICENSE.txt']){
+ for(const f of ['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt']){
   let text=readFileSync(join(dashDir,f),'utf8');
   if(/\.(html|css|js)$/i.test(f)){
    text=text.replace(/\/(client-shell|client-viewer|map-shell|operations|xp-tracker|items|worldmap)\.(css|js|png|json)/g,'$1.$2')
@@ -141,7 +141,7 @@ test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and 
  try{
   const bundle=join(dir,'site');
   mkdirSync(bundle);
-  for(const f of ['index.html','client-shell.js','client-shell.css','operations.js','operations.css','map-shell.js','map-shell.css','client-viewer.css','xp-tracker.js','items.png','worldmap.png']){
+  for(const f of ['index.html','client-shell.js','client-shell.css','operations.js','operations.css','runelite-chrome.css','map-shell.js','map-shell.css','client-viewer.css','xp-tracker.js','items.png','worldmap.png']){
    if(existsSync(join(dashDir,f)))cpSync(join(dashDir,f),join(bundle,f));
   }
   cpSync(join(dashDir,'client-assets'),join(bundle,'client-assets'),{recursive:true});
@@ -169,7 +169,7 @@ test('verifyStaticBundle enforces sibling import-page contracts including relati
  try{
   const bundle=join(dir,'site');
   mkdirSync(bundle);
-  for(const f of ['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','items.json','RUNELITE-LICENSE.txt']){
+  for(const f of ['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt']){
    let text=readFileSync(join(dashDir,f),'utf8');
    if(/\.(html|css|js)$/i.test(f)){
     text=text.replace(/\/(client-shell|client-viewer|map-shell|operations|xp-tracker|items|worldmap)\.(css|js|png|json)/g,'$1.$2')

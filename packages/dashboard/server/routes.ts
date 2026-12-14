@@ -11,7 +11,7 @@ import { lookupView } from '../world-view';
 import { nameplateNames, playerKey } from '../player-name';
 import { isLocalServer } from '../../core/src/localserver';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
-import { dashboardDir, DEMO, getMapBytes, liveAccounts, PAGE_FILE, remoteNames, root } from './config';
+import { dashboardDir, shellFiles, DEMO, getMapBytes, liveAccounts, PAGE_FILE, remoteNames, root } from './config';
 import { gearCatalogResponse } from './market';
 import { clients, current, FIRST_STATE_MAX_AGE_MS, getLatest, maybeScanProcs, scanProcs, viewerTimings } from './state';
 import { lookupPlayer, recapCache, roster, world } from './world';
@@ -25,7 +25,7 @@ const PAGE_HEADERS = { ...ISO, 'Content-Security-Policy': "frame-ancestors 'self
 // DASH_VIEWER_ROOT names another rs-world folder (build/ and caches/), for a server whose pin differs from the build in root.
 const viewerRoot=resolve(process.env.DASH_VIEWER_ROOT??join(root,'vendor','rs-world')),viewerBuild=join(viewerRoot,'build'),viewerCaches=join(viewerRoot,'caches');
 const VIEWER_ISO={...ISO,'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Resource-Policy':'same-origin'};
-const SHELL_ASSETS = new Set(['/map-shell.css', '/map-shell.js', '/client-shell.css', '/client-shell.js', '/client-viewer.css', '/operations.css', '/operations.js', '/xp-tracker.js']);
+const SHELL_ASSETS = new Set(shellFiles.map(name => '/' + name));
 const LOOPBACK_ONLY_ROUTES = new Set(['/api/death-recap']);
 
 let manifestCache: { mtimeMs: number; size: number; valid: boolean; entry: { main: string; css: string } | null } | null = null;

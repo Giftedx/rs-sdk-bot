@@ -166,6 +166,23 @@ test('createFetchHandler projects non-loopback /api/state and /events through pu
     expect(remoteEvent.sys).toBeUndefined();
 });
 
+test('the local shell serves the hosted theme and its inventory and tab backgrounds', async () => {
+    const handler = createFetchHandler();
+    const get = (path: string) => handler(new Request('http://127.0.0.1:3100/' + path), { requestIP: () => ({ address: '127.0.0.1' }) });
+    const page = await (await get('')).text();
+    expect(page.match(/href="runelite-chrome\.css"/g)).toHaveLength(1);
+    expect(page.indexOf('runelite-chrome.css')).toBeGreaterThan(page.indexOf('operations.css'));
+    const theme = await get('runelite-chrome.css');
+    expect(theme.headers.get('content-type')).toContain('text/css');
+    const css = await theme.text();
+    for (const name of ['invback.png', 'redstone2.png', 'chatback.png']) {
+        expect(css).toContain('client-assets/' + name);
+        const image = await get('client-assets/' + name);
+        expect(image.status).toBe(200);
+        expect(image.headers.get('content-type')).toContain('image/png');
+    }
+});
+
 test('map index lists only shipped tiles', async () => {
     const handler = createFetchHandler();
     const res = await handler(new Request('http://127.0.0.1:3100/map-squares/index.json'), { requestIP: () => ({ address: '127.0.0.1' }) });
