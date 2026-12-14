@@ -48,6 +48,17 @@ test('an interrupted constellation answer retries but an XP reward before the co
     expect(answers).toBe(2);
 });
 
+test('Hudo to chisel and a resumed trunk landing require a verified exit', async () => {
+    const { treeExitFor } = await import('../src/quest/sweep-travel');
+    const hudo = {x:2449,z:3508,level:1};
+    const chisel = {x:2683,z:3318,level:0};
+    expect(treeExitFor(hudo, chisel)).toBe(true);
+    expect(treeExitFor({x:2467,z:3493,level:0}, chisel)).toBe(true);
+    expect(treeExitFor({x:2466,z:3491,level:0}, chisel)).toBe(false);
+    expect(treeExitFor(hudo, {x:2466,z:3494,level:1})).toBe(false);
+    expect(treeExitFor(hudo, {x:2466,z:3495,level:0})).toBe(false);
+});
+
 test('resume one-stock berries in the shop then use the north aisle for a bank leg', async () => {
     const { wydinBeforeBank } = await import('../src/quest/sweep-plan');
     const { leaveWydin } = await import('../src/quest/sweep-travel');

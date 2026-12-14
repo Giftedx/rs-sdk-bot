@@ -224,6 +224,9 @@ export async function pickupGroundItem(
 ): Promise<boolean> {
     if (q.cnt(itemId) >= wantTotal) return true;
     await q.travel(label, { x: area.x, z: area.z, tol: area.tol ?? 2 });
+    // Long-distance travel accepts a four-tile radius, including through walls.
+    // A tile-specific pickup must finish the short walk through the door.
+    if (area.tol === 0 && !q.near(area.x, area.z, 0)) await q.walk(label, [area]);
     const deadline = q.s.tick() + maxWaitTicks;
     const failedLootUntil = new Map<string, number>();
     while (q.cnt(itemId) < wantTotal && q.s.tick() < deadline) {

@@ -27,6 +27,7 @@ import {
     templeGuardToClear,
     tutabTravelBudget,
     atollRestock,
+    waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
 } from '../../packages/workers/src/quest/mm-helpers';
@@ -118,6 +119,7 @@ try {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (eatCool > 0) { eatCool--; return; }
+        if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt: MM_EAT_AT });
         if (!c) return;
         eatCool = 2; sharks = meals();
@@ -413,7 +415,9 @@ try {
     // (Gianne's Restaurant, gnome.inv: 3 of each). The free slots cap the buy: 15 meals into 15 free slots. The atoll
     // took 14 sharks at Hitpoints 37 with no antipoison and no prayer potion (practice with 20 sharks, seed 7).
     // MEAL_SPARE_SLOTS stay free for the quest's items.
-    const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = 6;
+    // The staged kit has seven items. Daero takes the orders before the
+    // five-banana handoff, releasing the fifth slot.
+    const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = process.env.IRONMAN_LIVE_STAGE === '1' ? 4 : 6;
     let travelCoins = 0;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();

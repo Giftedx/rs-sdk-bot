@@ -42,7 +42,7 @@ export const REGICIDE_PREP_ITEMS = {
 /** Jatix's herblore shop in Taverley, beside the Taverley dungeon of the druid hunt. */
 const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
 /** The Falador spade spawn (the tile quest-sweep gathers it from). */
-const FALADOR_SPADE = { x: 2981, z: 3369, tol: 2 } as const;
+const FALADOR_SPADE = { x: 2981, z: 3369, tol: 0 } as const;
 
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;

@@ -14,10 +14,17 @@ import {
     templeGuardToClear,
     tutabTravelBudget,
     atollRestock,
+    waiterTrading,
     tutabTravelOrder,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('a meal arriving mid-purchase cannot close the waiter shop', () => {
+        const waiter = {worldX:2448,worldZ:3501,level:1};
+        expect(waiterTrading(true, waiter)).toBe(true);
+        expect(waiterTrading(false, waiter)).toBe(false);
+        expect(waiterTrading(true, {worldX:2757,worldZ:2770,level:0})).toBe(false);
+    });
     test('reserved Tutab money cannot disguise a food shortage at the Grand Tree', () => {
         expect(atollRestock(true, 12, 75, 0, 2124, 2000)).toEqual({minimum:7, target:8, withdraw:1572});
         expect(atollRestock(true, 39, 75, 1, 2000, 2000)).toEqual({minimum:4, target:5, withdraw:848});

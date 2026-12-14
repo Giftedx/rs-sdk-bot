@@ -2,6 +2,19 @@ import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { buildRegicidePrepPlan, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS } from './regicide-prep';
 
+test('an exact spawn pickup finishes inside the house when travel stops across the wall', async () => {
+    const {pickupGroundItem} = await import('../../packages/workers/src/quest/prep-utils');
+    const area = {x:2981,z:3369,tol:0};
+    const walks: unknown[] = [];
+    const q = {
+        cnt:()=>0, travel:async()=>{}, near:()=>false,
+        walk:async (_:string, pts:unknown[])=>{ walks.push(...pts); },
+        s:{tick:()=>0},
+    } as unknown as Parameters<typeof pickupGroundItem>[0];
+    expect(await pickupGroundItem(q,'spade',952,area,1,0)).toBe(false);
+    expect(walks).toEqual([area]);
+});
+
 test('only a short coal top-up fits in the three-rock pocket', () => {
     expect(regicideCoalApproach(3)).toEqual({ x:3038, z:9801, tol:3 });
     expect(regicideCoalApproach(8)).toEqual({ x:3044, z:9770, tol:2 });

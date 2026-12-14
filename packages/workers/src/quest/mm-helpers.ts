@@ -7,6 +7,13 @@ export interface Point2D {
     tol?: number;
 }
 
+// An inventory click closes the Grand Tree shop and drops the rest of the
+// purchase batch. Let the tick eater resume as soon as that dialogue closes.
+export function waiterTrading(shopOpen: boolean, pos?: {worldX:number;worldZ:number;level:number} | null): boolean {
+    return shopOpen && pos?.level === 1 && pos.worldX >= 2440 && pos.worldX <= 2460 &&
+        pos.worldZ >= 3490 && pos.worldZ <= 3512;
+}
+
 // Allow fifteen meals on the first crossing and keep the optional rune money
 // out of the balance used to decide whether a return visit needs the bank.
 export const MM_MEAL_COINS = 2800;

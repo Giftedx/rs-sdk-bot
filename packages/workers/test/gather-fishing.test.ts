@@ -53,6 +53,7 @@ import {
     pickFishSpot,
     pickShiloFishSpot,
     runShiloFlyFishing,
+    inShiloVillage,
     runStagedFishing,
     runVillageFishing,
     searchNativeCatherbyFishing,
@@ -3511,6 +3512,13 @@ test('shiloNeededFeathers calculates remaining feather count with safety margin'
     expect(shiloNeededFeathers(998_458, 99)).toBe(0);
     expect(shiloNeededFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1250) + 10);
     expect(shiloNeededFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('Shilo bank and river anchors use local walking only within the village', () => {
+    expect(inShiloVillage(2860,2977,0)).toBe(true);
+    expect(inShiloVillage(2852,2955,0)).toBe(true);
+    expect(inShiloVillage(2860,2977,1)).toBe(false);
+    expect(inShiloVillage(2810,3086,0)).toBe(false);
 });
 
 test('runShiloFlyFishing refuses early when already at target level', async () => {

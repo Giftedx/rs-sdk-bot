@@ -4226,6 +4226,9 @@ function parseVillageOrder(cfg: NormalizedGatherConfig): VillageOrder {
 export const KARAMBWANJI_LAKE = { x: 2801, z: 3009, level: 0 } as const;
 export const KARAMBWAN_POINT = { x: 2901, z: 3113, level: 0 } as const;
 export const SHILO_FISH_BANK = { x: 2852, z: 2955, level: 0 } as const;
+export function inShiloVillage(x: number, z: number, level: number) {
+    return level === 0 && x >= 2800 && x <= 2885 && z >= 2940 && z <= 3005;
+}
 export const SHILO_RIVER_SPOT = { x: 2848, z: 2970, level: 0 } as const;
 export const SHILO_ROD_SHOP = { x: 2870, z: 2972, level: 0 } as const;
 export const SHILO_SOUTH_ANCHORS = [
@@ -4387,7 +4390,7 @@ export async function runShiloFlyFishing(
     const fastDirect = hasDirectChannel(s);
     const COINS_ID = 995;
 
-    const inShilo = (p = pos()) => !!p && p.level === 0 && p.worldX >= 2800 && p.worldX <= 2885 && p.worldZ >= 2940 && p.worldZ <= 3005;
+    const inShilo = (p = pos()) => !!p && inShiloVillage(p.worldX, p.worldZ, p.level);
     let cachedWalker: ReturnType<typeof sessionWalker> | undefined;
     const getWalker = () => (cachedWalker ??= sessionWalker(s));
     const split = shiloTickSplit(() => s.tick());
@@ -4396,13 +4399,17 @@ export async function runShiloFlyFishing(
         if (over()) throw Error(`shilo ${method} stopped before travel to ${label}`);
         const p = pos();
         if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 2) return;
+        // AIO injects the retry wrapper. Keep the village walker inside it so
+        // every full pack can cross the river without a fresh world search.
+        const local = inShilo(p) && inShiloVillage(to.x, to.z, to.level);
+        const walkVillage = async () => walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { maxTicks: 85, stop: over });
         if (cfg.deps?.walkTargetPersist) {
-            const res = await cfg.deps.walkTargetPersist(s, to);
+            const res = await cfg.deps.walkTargetPersist(s, to, undefined, local ? walkVillage : undefined);
             if (!res.ok) throw Error(`shilo ${method} walk to ${label} failed: ${res.detail ?? res.reason ?? 'unreachable'}`);
             return;
         }
-        if (p && p.level === to.level && inShilo(p) && inShilo({ worldX: to.x, worldZ: to.z, level: to.level } as any)) {
-            const res = await walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { maxTicks: 85, stop: over });
+        if (local) {
+            const res = await walkVillage();
             if (res.ok) return;
         } else if (p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 25) {
             const res = await walkPath(await getWalker(), [{ x: to.x, z: to.z, tol: 1 }], { stop: over });

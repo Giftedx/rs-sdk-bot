@@ -1380,6 +1380,25 @@ export async function leaveWydin(s: Session, to: Tile, signal?: AbortSignal): Pr
     return await click(3211) ? { ok: true } : failed('north exit');
 }
 
+// A southern bank, seller or spawn needs the same trunk door and gate. Hudo
+// stands on the west branch. A resumed descent can start inside the trunk.
+export function treeExitFor(at: Tile, to: Tile) {
+    if (to.level !== 0 || to.z >= 3385) return false;
+    return at.level === 1
+        ? at.x >= 2440 && at.x <= 2495 && at.z >= 3480 && at.z <= 3512
+        : at.level === 0 && at.x >= 2464 && at.x <= 2467 && at.z >= 3493 && at.z <= 3495;
+}
+
+async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: ReadonlyMap<number, number>): Promise<Walked> {
+    const at = atTile(s);
+    if (!treeExitFor(at, to)) return { ok: true };
+    if (at.level === 1) {
+        const down = await descendGrandTree(heckelIO(s, world, reserve));
+        if (!down.ok) return down;
+    }
+    return leaveStronghold(s);
+}
+
 export async function walkFar(
     s: Session,
     world: World,
@@ -1406,6 +1425,8 @@ async function walkFarLegs(
     if (stopped()) return STOPPED;
     const exit = await leaveWydin(s, to, signal);
     if (!exit.ok) return exit;
+    const tree = await exitTreeFor(s, world, to, reserve);
+    if (!tree.ok) return tree;
     const acct = accountWithoutReserve(accountOf(s), reserve);
     const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
         goToReserved(s, world, t, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) }, reserve);
@@ -2282,16 +2303,8 @@ export async function buyFromShops(
                         if (st()?.shop?.isOpen) await s.bot.closeShop();
                         openNpcId = null;
                     }
-                    // The Grand Tree bar is upstairs behind the trunk door. Leave through
-                    // the ladder and gate before routing to a distant mainland seller.
-                    const at = here();
-                    if (at.level === 1 && at.x >= 2460 && at.x <= 2493 && at.z >= 3480 && at.z <= 3508 &&
-                        c.tile.level === 0 && c.tile.z < 3385) {
-                        const down = await descendGrandTree(heckelIO(s, world, reserve));
-                        if (!down.ok) return down.detail!;
-                        const outside = await leaveStronghold(s);
-                        if (!outside.ok) return outside.detail!;
-                    }
+                    const outside = await exitTreeFor(s, world, c.tile, reserve);
+                    if (!outside.ok) return outside.detail ?? 'Grand Tree exit failed';
                     let cure = observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c });
                     const exit = observeScorpionTravel && !cure ? scorpionCureExit(here()) : null;
                     if (exit && scorpionCureJourney(exit, { ...b, ...c })) {
