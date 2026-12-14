@@ -129,13 +129,12 @@ try {
                 await q.climb('manor stairs down', stairs(STAIRS_DOWN, { x: 3108, z: 3364 }, 3), STAIRS_DOWN, levelIs(0));
                 await q.exitManor();
             }
-            if ((q.pos()?.worldX ?? 0) >= 3000) {
+            if ((q.pos()?.worldX ?? 0) >= 2900) {
                 await q.walk(`${label} to Port Sarim`, [{ x: 3029, z: 3220, tol: 2 }]);
                 await sail(`${label} to Musa Point`, /^(seaman (lorris|thresnor)|captain tobias)$/i, [/^yes please/i],
                     { x: 3028, z: 3218 }, { x: 2956, z: 3143 });
                 return cross(label);
             }
-            if ((q.pos()?.worldX ?? 0) >= 2900) await q.travel(`${label} varrock tree`, { x: 3179, z: 3507, tol: 4 });
             await q.travel(`${label} to barnaby`, { x: BARNABY.x, z: BARNABY.z + 1, tol: 2 });
         }
         await sail(`${label} barnaby`, /^captain barnaby$/i, [/^yes please/i], BARNABY, { x: 2775, z: 3234 });
@@ -323,6 +322,9 @@ try {
         await whistlesFor(2);
         if (q.canCast('magic:falador_teleport')) {
             await q.teleport('falador teleport 3', 'magic:falador_teleport', 2965, 3378);
+        } else if (q.near(CROSSING.x, CROSSING.z, 8)) {
+            await q.walk('Musa Point customs', [{ x: 2953, z: 3147, tol: 2 }]);
+            await sail('to Port Sarim', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok\.?$/i], { x: 2953, z: 3147 }, { x: 3032, z: 3217 });
         } else if ((q.pos()?.worldZ ?? 3500) < 3260) {
             await q.travel('to port sarim sacks', { x: 3029, z: 3217, tol: 4 });
         }

@@ -356,10 +356,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^IK_FROM low$/m.test(s)
           && /^QUEST_SWEEP_RESUME .*"stage":10,"spent":\[\],"from":1,/m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE 10 /m.test(s)
           && has.test(s) && !hasNot.test(s) } as BenchCase)),
-    // No teleport runes: collect both whistles, descend the spiral and the north-facing manor stairs, then reach the Fisher Realm.
-    { key: 'extra:ironman-grail-manor', script: 'scripts/aio-quester.ts', preset: 'quest_grail_s4', scriptArgs: ['grail', 'HG_FROM=4', 'HG_STOP=6'], timeoutMs: 60_000,
-      presetConfig: { ...PRESETS.quest_grail_s4!, inventory: PRESETS.quest_grail_s4!.inventory!.filter(i => ![563, 556, 555].includes(i.id)) },
-      pass: (s: string) => ok(s) && /^HG_FROM 4$/m.test(s) && /^MILESTONE 5 /m.test(s) && /^MILESTONE 6 /m.test(s) && !/QUEST_RETRY .*manor stairs down/.test(s) },
+    // No teleport runes: collect both whistles, descend the spiral and the north-facing manor stairs, finish both voyages and return the Grail.
+    { key: 'extra:ironman-grail-manor', script: 'scripts/aio-quester.ts', preset: 'quest_grail_s4', scriptArgs: ['grail', 'HG_FROM=4'], timeoutMs: 60_000,
+      presetConfig: { ...PRESETS.quest_grail_s4!, coins: 120, inventory: PRESETS.quest_grail_s4!.inventory!.filter(i => ![563, 556, 555].includes(i.id)) },
+      pass: (s: string) => ok(s) && /^HG_FROM 4$/m.test(s) && /^MILESTONE 5 /m.test(s) && /^MILESTONE 6 /m.test(s) && /^MILESTONE 9 /m.test(s) && /questMsg=true/.test(s) && !/QUEST_RETRY .*manor stairs down/.test(s) },
     ...([['resume-s4', true], ['resume-s4-lost', false]] as const).map(([mode, banked]) =>
       ({ key: `extra:sweep-grail-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', scriptArgs: ['sweep', 'grail'], timeoutMs: 600_000,
         presetConfig: { ...PRESETS.quest_grail!, position: { x: 2727, z: 3493, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_grail!.varps, 5: 4 },
