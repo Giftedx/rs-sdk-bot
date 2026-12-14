@@ -761,6 +761,15 @@ test('the Karamja corridor keeps courier waypoint tolerances and resumes from th
  expect(r).toEqual({ok:true,at:{x:2954,z:3147,level:0}});
 });
 
+test('a refused guard dog crossing returns the danger leg without blind retries',async()=>{
+ let calls=0;
+ const detail='walk danger from 2683,3271,0: route danger to 2618,3332,0: Guard dog';
+ const walk=(async()=>{calls++;return{ok:false,next:0,detail} as PathResult;}) as unknown as typeof import('../../core/src/walk').walkPath;
+ const r=await walkCorridor({pos:()=>({x:2683,z:3271,level:0})} as unknown as PathDeps,[[2618,3332,3]],walk);
+ expect(calls).toBe(1);
+ expect(r).toMatchObject({ok:false,detail});
+});
+
 test('a corridor that never reaches the last point fails after three bounded tries',async()=>{
  let n=0;
  const walk=(async()=>{n++;return{ok:false,next:0,detail:'no path'} as PathResult;}) as unknown as typeof import('../../core/src/walk').walkPath;

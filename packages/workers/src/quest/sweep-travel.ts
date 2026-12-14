@@ -1258,6 +1258,7 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
         const from = at();
         const r = await walk(deps, left);
         console.log(`QUEST_SWEEP_CORRIDOR ${JSON.stringify({ to: { x: gx, z: gz }, try: i + 1, ok: r.ok, next: r.next, at: at(), detail: r.detail })}`);
+        if (!r.ok && dangerRefusedLeg(r.detail)) return { ok: false, at: at(), detail: r.detail };
         if (rejectedInPlace(r, from, at())) break;
         left = left.slice(Math.min(r.next, left.length - 1));
     }
@@ -1396,7 +1397,13 @@ async function walkFarLegs(
     const ground = async (t: Tile): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (t.z >= UNDERGROUND || crossesWilderness(atTile(s), t)) return router(t);
-        const r = atTile(s).level === 0 && t.level === 0 ? await walkCorridor(await sessionWalker(s), [[t.x, t.z, 3]], (d, pts) => walkPath(d, pts, { signal })) : { ok: false };
+        if (atTile(s).level !== 0 || t.level !== 0) return router(t);
+        const direct = async () => walkCorridor(await sessionWalker(s), [[t.x, t.z, 3]], (d, pts) => walkPath(d, pts, { signal }));
+        let r = await direct();
+        if (!r.ok && dangerRefusedLeg(r.detail) && !stopped()) {
+            const passed = await prayPastRefusal(s, world, r, signal, reserve, direct);
+            if (passed) r = { ok: true, at: atTile(s) };
+        }
         return r.ok && (cheb(atTile(s), t) <= 1 || (await sameArea(atTile(s), t))) ? { ok: true } : router(t);
     };
     if (stopped()) return STOPPED;
@@ -1430,17 +1437,17 @@ async function walkFarLegs(
 // turn it off. The prayer drains a point every few ticks (prayer.rs2 prayer_drain timer, 5 ticks), so it stays on only
 // for that leg. A 10-Hitpoints account is refused near the East Ardougne guard dogs with no amount of food (walkVerdict:
 // maximum Hitpoints at or under the floor line; hosted run 47476860291). True when the account reached the waypoint.
-async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>): Promise<boolean> {
+async function prayPastRefusal(s: Session, world: World, refused: Walked, signal?: AbortSignal, reserve?: ReadonlyMap<number, number>, retry?: () => Promise<Walked>): Promise<boolean> {
     const leg = refused.ok ? null : dangerRefusedLeg(refused.detail);
     const acct = accountOf(s);
     const prayers = s.sdk.getState()?.prayers;
     if (!leg || (acct.baseSkills?.prayer ?? acct.skills.prayer ?? 1) < PROTECT_MELEE.level || (prayers?.prayerPoints ?? 0) < 1) return false;
     const on = () => s.sdk.getState()?.prayers?.activePrayers?.[PROTECT_MELEE.index] === true;
     if (process.env.PRAYER_GUARD !== '0') {
-        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index);
+        const scope = protectSessionPrayer(s.sdk, PROTECT_MELEE.index, 'steady');
         try {
             if (!(await waitUntil(s, on, { timeoutTicks: 8 }))) return false;
-            const r = await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
+            const r = retry ? await retry() : await goToReserved(s, world, leg, { legTimeoutTicks: 150, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal }, reserve);
             console.log(`QUEST_SWEEP_PRAYED_LEG ${JSON.stringify({ to: leg, ok: r.ok, points: s.sdk.getState()?.prayers?.prayerPoints ?? 0, ...(r.ok ? {} : { detail: r.detail }) })}`);
             return r.ok;
         } finally {
@@ -1548,6 +1555,20 @@ export async function reachStart(
     reserve?: ReadonlyMap<number, number>,
 ) {
     const p = s.sdk.getState()?.player;
+    // The north maze wall is within walk tolerance of Bolren. Enter from the south via the loose railing.
+    if (quest === 'tree' && p?.level === 0 && start.x === 2542 && start.z === 3171 && !(await sameArea(atTile(s), start))) {
+        const deps = await walker();
+        const entry = { x: 2515, z: 3160, level: 0 };
+        const walk = await walkPath(deps, [{ ...entry, tol: 0 }]);
+        if (!walk.ok || cheb(atTile(s), entry) !== 0) throw Error(`Tree maze approach failed: ${walk.detail ?? 'railing out of reach'}`);
+        const rail = s.sdk.getState()?.nearbyLocs?.find(l => l.id === 2186 && l.x === 2515 && l.z === 3161);
+        if (!rail) throw Error('Tree maze loose railing unobserved');
+        await s.bot.interactLoc(rail, 1);
+        if (!(await waitUntil(s, () => cheb(atTile(s), { ...entry, z: 3161 }) === 0, { timeoutTicks: 6 }))) throw Error('Tree maze landing unobserved');
+        const inside = await walkPath(deps, [{ x: 2529, z: 3165, tol: 3 }, { x: start.x, z: start.z, tol: 3 }]);
+        if (!inside.ok || !(await sameArea(atTile(s), start))) throw Error(`Tree village approach failed: ${inside.detail ?? 'outside village'}`);
+        return;
+    }
     const cure = quest === 'scorpion' ? scorpionCureJourney(atTile(s), { id: 175, count: 1, npcId: 560, tile: start }) : null;
     const cureReturn = quest === 'scorpion' && p?.level === 0 && cheb(atTile(s), JIMINUA) <= 8 && cheb(start, JIMINUA) > 8;
     const totemMainland = quest === 'totem' && p?.level === 0 && p.worldX < 2745 && p.worldZ >= 3200;
