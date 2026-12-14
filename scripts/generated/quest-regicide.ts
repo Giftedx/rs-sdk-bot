@@ -118,9 +118,10 @@ export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 3
 export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [ITEM.rabbit]: 1 };
 
 // Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
-export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>) {
+export const QUICKLIME_RESERVE = 45 + 8 + 1;
+export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = 165) {
     const supply = hp + totalAvailableHeal(pack, REGICIDE_FOOD, REGICIDE_RESERVED_FOOD);
-    let short = 165 - supply, free = 28 - pack.length - 5;
+    let short = target - supply, free = 28 - pack.length - 5;
     const requests: { id: number; amount: number }[] = [];
     for (const id of REGICIDE_FOOD) {
         const heal = foodTotalHeal(id);
@@ -603,7 +604,22 @@ try {
         const held = (...ids: number[]) => ids.some(id => q.has(id));
         if (!held(ITEM.limeDust, ITEM.mixQ, ITEM.lid, ITEM.fused)) {
             if (!q.has(ITEM.quicklime)) {
+                if (returnMeals(q.hp(), q.inv(), {}).supply < QUICKLIME_RESERVE) {
+                    await q.walk('quicklime provisions', [{ x: 2946, z: 3368, tol: 1 }]);
+                    const handle = prepHandle(q);
+                    const bank = await openBankChecked(handle, 'quicklime provisions');
+                    const { requests } = returnMeals(q.hp(), q.inv(), bank, QUICKLIME_RESERVE);
+                    await withdrawIdsChecked(handle, requests);
+                    await closeBankChecked(handle);
+                    if (returnMeals(q.hp(), q.inv(), {}).supply < QUICKLIME_RESERVE) await q.fail('quicklime short of food');
+                }
                 await q.walk('to furnace', [{ x: 2974, z: 3369, tol: 2 }]);
+                // A carried meal cannot absorb the furnace hit. Confirm the heal before using the limestone.
+                for (let tries = 0; tries < 5 && q.hp() <= 45; tries++) {
+                    await q.guard('quicklime heal');
+                    if (q.hp() <= 45) await q.waitTicks(1);
+                }
+                if (q.hp() <= 45) await q.fail('quicklime heal unconfirmed');
                 await q.step('quicklime', () => q.useOnLoc(ITEM.limestone, q.findLoc((l: any) => l.id === FURNACE.id) ?? FURNACE), () => q.has(ITEM.quicklime), 12, 3);
             }
             await q.step('grind quicklime', () => q.useOnItem(ITEM.pestle, ITEM.quicklime), () => q.has(ITEM.limeDust), 6, 3);

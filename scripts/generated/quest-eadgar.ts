@@ -478,9 +478,8 @@ try {
                     const tiles = expandPath(p, corners);
                     const step = tiles[Math.min(tiles.length - 1, 3)]!;
                     await guardWalker.walk(step.x, step.z);
-                    if (step.x === crateTile.x && step.z === crateTile.z && Math.max(Math.abs(p.x - CRATE.x), Math.abs(p.z - CRATE.z)) <= 3) {
-                        await q.opLoc(loc(CRATE), 1);
-                    }
+                    // The crate interaction sends its own approach and can cancel this final move.
+                    // Dispatch it from the observed crate tile at the top of the loop.
                     await q.waitTicks(1);
                 }
             } finally { offGuards(); }

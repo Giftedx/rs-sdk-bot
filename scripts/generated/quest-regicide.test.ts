@@ -2,12 +2,30 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gridTrials, passGrid } from '../../packages/workers/src/quest/upass-grid';
+import { gridTrials, passGrid, withPracticeGrid } from '../../packages/workers/src/quest/upass-grid';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, buildSpikeGridReplayTiles, regicideBankWithdrawals, returnMeals, spikeGridBandZ, spikeGridColumnTiles } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
 describe('Regicide cooked rabbit', () => {
+    test('a 29 HP arrival needs three salmon before the furnace and keeps the rabbit', async () => {
+        const { QUICKLIME_RESERVE } = await import('./quest-regicide');
+        expect(returnMeals(29, [{id:3228,count:1}], {329:20}, QUICKLIME_RESERVE).requests).toEqual([{id:329,amount:3}]);
+        expect(QUICKLIME_RESERVE - 8).toBeGreaterThan(45);
+    });
+
+    test('a rehearsal can replay its own crossing across a logout but never across seeds', async () => {
+        const local = (name: string) => passGrid({ name, lifecycle: { server: '127.0.0.1:43594' } });
+        await withPracticeGrid('One', async () => {
+            local('One')!.save([5,5,4]);
+            await Promise.resolve();
+            expect(local('one')!.read()).toEqual([5,5,4]);
+            expect(local('Two')).toBeUndefined();
+            withPracticeGrid('One', () => expect(local('One')!.read()).toBeNull());
+            expect(local('One')!.read()).toEqual([5,5,4]);
+        });
+        expect(local('One')).toBeUndefined();
+    });
     test('refill uses banked fish and reserves five slots for the second pass', () => {
         const pack = Array.from({ length: 12 }, () => ({ id: 952, count: 1 }));
         const bank = { 329: 182, 333: 298 };

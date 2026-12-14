@@ -167,6 +167,12 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/while \(q.cnt\(ITEM.toad\) < 3\)[^}]*if \(q.inv\(\).length >= 28\) \{\s+if \(q.has\(ITEM.toad\)\) return;/);
     });
 
+    test('the goutweed click cannot cancel the walk from two tiles east', () => {
+        const src = readFileSync(join(import.meta.dir, 'quest-eadgar.ts'), 'utf8');
+        expect(src).toMatch(/if \(x\(\) === crateTile.x && z\(\) === crateTile.z\) \{\s*await q.opLoc\(loc\(CRATE\), 1\)/);
+        expect(src.match(/q.opLoc\(loc\(CRATE\)/g)).toHaveLength(1);
+    });
+
     test('Vampire Slayer hands off on the Manor exterior, clear of the moving door', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-vampire.ts'), 'utf8');
         expect(src).toMatch(/q\.step\('manor east door'.*\(\) => q\.near\(3123, 3361, 0\)/);

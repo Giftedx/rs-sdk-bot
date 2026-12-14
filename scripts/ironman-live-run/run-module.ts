@@ -553,7 +553,8 @@ if (import.meta.main) {
         }
         const end = flagValue(args, '--session-end');
         if (end) {
-            await practiceSession(args[0]!, flagValue(args, '--row')!, end);
+            const { withPracticeGrid } = await import('../../packages/workers/src/quest/upass-grid');
+            await withPracticeGrid(args[0]!, () => practiceSession(args[0]!, flagValue(args, '--row')!, end));
             process.exit(0);
         }
         const res = await runStageModule({ args });
