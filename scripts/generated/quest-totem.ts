@@ -7,7 +7,7 @@
 // (wizard_cromperty.rs2:66-81); the combination KURT (quest_totem.rs2:35-47), the stairs trap found with Search
 // (:142-154), the chest on level 1 (:156-170); Kangai Mau takes the totem and queues completion (kangai_mau.rs2:66-74).
 import { openQuest, teleportRefusal } from './quest-lib';
-import { BARNABY_BRIMHAVEN, onKaramja, totemTravel } from '../tribal-totem-route';
+import { BARNABY_BRIMHAVEN, onKaramja, TOTEM_BUTTONS, TOTEM_REPLY_TICKS, totemTravel } from '../tribal-totem-route';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
@@ -97,6 +97,14 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     const done = () => state() === 'complete';
     const lv = () => q.lvl();
     const btn = (n: number) => q.s.direct({ type: 'clickComponent', componentId: componentId(`tribal_door2:com_${n}`), reason: 'SDK' });
+    // The two crates and the upstairs chest change the inventory after the message.
+    const itemMessage = async (label: string, send: () => unknown, done: () => boolean, ticks: number, tries: number) => {
+        await q.step(label, async () => {
+            if (!q.dialogOpen()) await send();
+            await q.waitUntil(() => done() || q.dialogOpen(), ticks);
+            if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
+        }, done, 1, tries);
+    };
 
     // 1. Kangai Mau: "I'm in search of adventure!", "Ok, I will get it back." sets 1.
     if (stage === 0) {
@@ -148,10 +156,8 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     if (stage < 3) {
         await q.walk('to depot', [{ x: 2649, z: 3272, tol: 1 }]);
         if (stage < 2) {
-            await q.step('take label', () => { const g = dropped(ITEM.label); return g ? q.s.bot.pickupItem(g) : q.opLoc(q.locAt(HORNCRATE.x, HORNCRATE.z) ?? HORNCRATE, 2); }, () => q.has(ITEM.label), 10, 4);
-            await q.converse([], () => !q.dialogOpen(), 6);
-            await q.step('label on crate', () => q.useOnLoc(ITEM.label, q.locAt(TELECRATE.x, TELECRATE.z) ?? TELECRATE), () => !q.has(ITEM.label), 10, 4);
-            await q.converse([], () => !q.dialogOpen(), 8);
+            await itemMessage('take label', () => { const g = dropped(ITEM.label); return g ? q.s.bot.pickupItem(g) : q.opLoc(q.locAt(HORNCRATE.x, HORNCRATE.z) ?? HORNCRATE, 2); }, () => q.has(ITEM.label), 10, 4);
+            await itemMessage('label on crate', () => q.useOnLoc(ITEM.label, q.locAt(TELECRATE.x, TELECRATE.z) ?? TELECRATE), () => !q.has(ITEM.label), 10, 4);
             q.milestone(2);
         }
         await q.talk('rpdt', /^rpdt employee$/i, [/when are you going to deliver this crate/i], () => q.sawText(/we could do it now/i), RPDT, 40);
@@ -182,9 +188,11 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
             if (unlocked) break;
             throw Error('Totem combination interface unobserved');
         }
-        for (const [b, n] of [[48, 10], [49, 6], [51, 9], [53, 7]] as const) for (let i = 0; i < n; i++) await btn(b);
-        await btn(57);
-        await q.waitUntil(() => comboOk() || q.msgCount(/combination is incorrect/i) > k, 4);
+        const failures = q.msgCount(/combination is incorrect/i);
+        for (const button of TOTEM_BUTTONS) await btn(button);
+        // The last batch has room for the door operation after Enter. A wrong code reopens the panel.
+        await q.opLoc(q.locAt(COMBO.x, COMBO.z) ?? COMBO, 1);
+        await q.waitUntil(() => comboOk() || q.msgCount(/combination is incorrect/i) > failures, TOTEM_REPLY_TICKS);
     }
     if (!comboOk()) await q.fail('combination');
     q.milestone('combo');
@@ -197,8 +205,7 @@ export async function completeTotem(q: Quest, boat = totemBoat) {
     await q.walk('to chest', [{ x: CHEST.x - 1, z: CHEST.z, tol: 1 }]);
     const chest = () => q.findLoc(l => l.x === CHEST.x && l.z === CHEST.z);
     await q.step('open chest', () => { const c = chest(); return c ? q.opLoc(c, 1) : q.waitTicks(1); }, () => q.has(ITEM.totem) || /open/i.test(String(chest()?.name ?? '')) || (chest()?.optionsWithIndex ?? []).some((o: any) => /search|close/i.test(o.text)), 8, 4);
-    await q.step('take totem', () => { const g = dropped(ITEM.totem); if (g) return q.s.bot.pickupItem(g); const c = chest(); return c ? q.opLoc(c, 1) : q.waitTicks(1); }, () => q.has(ITEM.totem), 8, 5);
-    await q.converse([], () => !q.dialogOpen(), 6);
+    await itemMessage('take totem', () => { const g = dropped(ITEM.totem); if (g) return q.s.bot.pickupItem(g); const c = chest(); return c ? q.opLoc(c, 1) : q.waitTicks(1); }, () => q.has(ITEM.totem), 8, 5);
     q.milestone('totem');
 
     // 6. Out: the stairs down, the totem door opens from inside (quest_totem.rs2:1-6); Captain Barnaby to Brimhaven.
