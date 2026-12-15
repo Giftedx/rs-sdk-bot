@@ -194,6 +194,8 @@ export interface HpFloor {
     // The current floor line and the largest hit in reach, for tests and reports.
     line(): { floor: number; maxHit: number };
     escaping(): boolean;
+    /** True until the floor's inventory request settles and its input cooldown expires. */
+    mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
     stop(): void;
 }
@@ -252,6 +254,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     let lastDropTick = -Infinity;
     let foodCount = 0, consumedAt = -Infinity;
     let pendingEat: { id: number; before: number; at: number } | null = null;
+    let floorMealAt = -Infinity;
     let refusedStreak = 0;
     const trail: (Tile & { tick: number })[] = [];
     let curFloor = 0, curMaxHit = 0;
@@ -418,7 +421,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
             escapeCover?.release();
             escapeCover = undefined;
             if (escape) log(`HP_FLOOR dead hp=${lastHp ?? '?'} floor=${curFloor} escapeTicks=${now - escape.at}${s.name ? ` bot=${s.name}` : ''}`);
-            escape = null; pendingEat = null; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; trail.length = 0;
+            escape = null; pendingEat = null; floorMealAt = -Infinity; refusedStreak = 0; lastHp = undefined; drops.length = 0; lastDropTick = -Infinity; trail.length = 0;
             if (!p.isDead) lastLife = life;
             return;
         }
@@ -493,6 +496,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
                 const before = countOf(st, choice.item.id);
                 void ownSend({ type: 'useInventoryItem', slot: choice.item.slot, optionIndex: choice.opIndex, reason: 'hp-floor' });
                 pendingEat = { id: choice.item.id, before, at: now };
+                floorMealAt = now;
                 log(`HP_FLOOR eat hp=${h.hp}/${h.max} floor=${curFloor} maxHit=${curMaxHit} food=${choice.item.id} left=${food - 1} by=${describe(att)}${s.name ? ` bot=${s.name}` : ''}`);
             }
         }
@@ -644,6 +648,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         stats: () => ({ ...stats }),
         line: () => ({ floor: curFloor, maxHit: curMaxHit }),
         escaping: () => escape !== null,
+        mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         stop,
     };

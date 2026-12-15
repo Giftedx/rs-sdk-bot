@@ -146,6 +146,25 @@ test('the floor line is two hits of the largest hit in reach, never a fixed numb
     expect(playerMaxHitEstimate(3)).toBe(4);
 });
 
+test('a quest can yield to the floor while its meal is pending and on cooldown', () => {
+    const { w, s, advance, hit, attacker } = world({ hp: 20, max: 20, inventory: [food(SHARK, 0), food(SHARK, 1)] });
+    const { floor } = start(s);
+    try {
+        advance(1);
+        expect(floor.mealInFlight()).toBe(false);
+        w.npcs = [attacker()];
+        hit(17);
+        advance(1);
+        expect(floor.mealInFlight()).toBe(true);
+        advance(1);
+        expect(w.eaten).toBe(1);
+        expect(floor.mealInFlight()).toBe(true);
+        w.npcs = [];
+        advance(3);
+        expect(floor.mealInFlight()).toBe(false);
+    } finally { floor.stop(); }
+});
+
 test('eats held food at the floor with no script attack, and logs one HP_FLOOR eat line', () => {
     const { w, s, advance, hit, attacker } = world({ hp: 10, max: 10, inventory: [food(SHARK, 0), food(SHARK, 1)] });
     const { floor, lines } = start(s);
