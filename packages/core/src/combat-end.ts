@@ -39,12 +39,21 @@ export {
 
 // Presses logout until the server confirms it: `tries` windows of `windowMs` each. A window that ends with no answer
 // is a logout that the server did not take, so the next window waits for the logout window first.
-export async function confirmedLogout(s: Session, o: { tries?: number; windowMs?: number; press?: typeof logout; quietTicks?: number } = {}): Promise<{ out: string; tries: number }> {
+export async function confirmedLogout(s: Session, o: {
+    tries?: number; windowMs?: number; press?: typeof logout; quietTicks?: number;
+    onAttack?: { targeted: () => boolean; escape: () => Promise<void> };
+} = {}): Promise<{ out: string; tries: number }> {
     const press = o.press ?? logout, max = o.tries ?? 3, adapter = logoutAdapter(s);
     let out = 'timeout', tries = 0;
     while (tries < max) {
         tries++;
-        out = await press(adapter, o.windowMs ?? 15_000).catch(e => `error ${String(e)}`);
+        // One recovery between windows. Keep the remaining attempts for actual server confirmation.
+        const recover = tries === 1 && tries < max ? o.onAttack : undefined;
+        out = await press(adapter, o.windowMs ?? 15_000, { interrupt: recover?.targeted }).catch(e => `error ${String(e)}`);
+        if (out === 'interrupted' && recover) {
+            await recover.escape();
+            continue;
+        }
         if (out !== 'timeout') break;
         if (tries < max) await waitUntil(s, () => !s.sdk.getState()?.player?.combat?.inCombat, { timeoutTicks: o.quietTicks ?? LOGOUT_QUIET_TICKS });
     }

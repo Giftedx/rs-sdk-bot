@@ -190,6 +190,14 @@ function isNpcTargetingMe(st: any, npc: any, selfSlot?: number): boolean {
     return false;
 }
 
+function targetedByAttacker(s: Session): boolean {
+    const st = s.sdk.getState();
+    const slot = (s as any).client?.selfSlot;
+    return !!st?.player && !st.player.isDead && (st.nearbyNpcs ?? []).some(n =>
+        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot)
+        && n.optionsWithIndex?.some(op => /^attack$/i.test(op.text)));
+}
+
 function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | null {
     const activePrayers: readonly boolean[] = st?.prayers?.activePrayers ?? [];
     const activeOverhead = PROTECT_OVERHEADS.find(idx => !!activePrayers[idx]);
@@ -406,6 +414,7 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
             food: foodPool.length > 0 ? foodPool : [...PLAIN_FOOD_IDS],
             eatAt,
             moves: 3,
+            targeted: () => targetedByAttacker(s),
             walkTicks: 120,
             quietTicks: 30,
         });
@@ -414,7 +423,8 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     let leaveFailed = false;
     try {
         leaveRes = await runLeave();
-    } catch {
+    } catch (error) {
+        console.warn('COMBAT_END retreat failed', error instanceof Error ? error.name : 'unknown');
         leaveFailed = true;
     }
 
@@ -483,11 +493,17 @@ export async function safeSettleSessions(
     const confirmLogout = opts.confirmLogout ?? confirmedLogout;
     const settleFn = opts.settleFn ?? settle;
 
+    const attemptEscape = (s: Session) => escape(s, opts).catch(error => {
+        console.warn('COMBAT_END escape failed', error instanceof Error ? error.name : 'unknown');
+    });
     const runPromise = (async () => {
-        await Promise.all(active.map(s => escape(s, opts).catch(() => {})));
+        await Promise.all(active.map(attemptEscape));
         return settleFn(active, ok, detail, {
             logout: async (sess: Session) => {
-                const outRes = await confirmLogout(sess, { tries: 4, windowMs: 15_000, quietTicks: 20 });
+                const outRes = await confirmLogout(sess, {
+                    tries: 4, windowMs: 15_000, quietTicks: 20,
+                    onAttack: { targeted: () => targetedByAttacker(sess), escape: () => attemptEscape(sess) },
+                });
                 return outRes.out;
             },
         });

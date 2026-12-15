@@ -7,6 +7,8 @@ import { assertStageGuards, STAGE_GUARDS } from './plan-stages';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
+import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
+import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
@@ -24,7 +26,7 @@ import {
     statusFileFor,
 } from './plan-row-live';
 import { planRowInfo, planStageForRow, planStages, stageGameplay } from './plan-stages';
-import { safeSettleSessions, type RunnerContext } from './session-safety';
+import { safeEscapeCombat, safeSettleSessions, type RunnerContext } from './session-safety';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 
@@ -141,6 +143,59 @@ describe('Ironman live owner hold', () => {
         }
         allowed = false;
         expect(liveHold(row.account, 'Partner', config, clear)).toContain('held');
+    });
+});
+
+describe('Druidic Ritual combat logout', () => {
+    const at = { worldX: 3029, worldZ: 3312, level: 0, combat: { inCombat: false, lastDamageTick: -1 } };
+    const cow = { id: 81, name: 'Cow', x: 3029, z: 3311, index: 77, distance: 1,
+        hp: null, targetIndex: 32768 + 3, inCombat: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+    test('a second cow targeting us before its first hit forces a real retreat, dead and unrelated targets do not', async () => {
+        for (const npc of [cow, { ...cow, hp: 0 }, { ...cow, targetIndex: 32768 + 4 }, { ...cow, optionsWithIndex: [] }]) {
+            const { session } = makeFakeSession();
+            let walked = false;
+            Object.assign(session.client!, { selfSlot: 3 });
+            session.sdk.getState = () => ({
+                player: at, nearbyNpcs: walked ? [] : [{ ...cow, hp: 0, index: 76 }, npc], skills: [], inventory: [],
+            }) as any;
+            await safeEscapeCombat(session, { leaveFn: (s, deps) => leaveCombat(s, {
+                ...deps, log: () => {},
+                pathLength: (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)),
+                walk: async () => { walked = true; return true; },
+            }) });
+            expect(walked).toBe(npc === cow);
+        }
+    });
+    for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
+        const events: string[] = [];
+        let targeted = false;
+        const fake = makeFakeSession({ onDirect: async () => {
+            events.push('press');
+            if (events.length === 1) {
+                targeted = true;
+                setImmediate(() => { for (const cb of [...fake.tickCbs]) cb(); });
+            } else if (reason !== 'timeout') fake.resolveEnd({ reason });
+            return { success: true, message: 'sent' };
+        } });
+        Object.assign(fake.session.client!, { selfSlot: 3 });
+        fake.session.sdk.getState = () => ({ player: at, nearbyNpcs: targeted ? [cow] : [] }) as any;
+        const recorded: string[] = [];
+        Object.assign(fake.session, { lifecycle: { record: (_: string, outcome: string) => recorded.push(outcome) } });
+        const ok = await safeSettleSessions([fake.session], true, 'wait-offline logout', {
+            escape: async () => { if (targeted) { events.push('escape'); targeted = false; } },
+            confirmLogout: (s, opts) => confirmedLogout(s, { ...opts,
+                press: (adapter, ms, options) => {
+                    if (reason === 'timeout' && events.length > 1) {
+                        events.push('timeout');
+                        return Promise.resolve('timeout');
+                    }
+                    return logout(adapter, ms, { ...options, lockstep: true });
+                } }),
+            settleFn: async ([s], _, __, opts) => await opts!.logout!(s!) === 'logged-out',
+        });
+        expect(events).toEqual(reason === 'timeout' ? ['press', 'escape', 'timeout', 'timeout', 'timeout'] : ['press', 'escape', 'press']);
+        expect(recorded).toEqual([reason]);
+        expect(ok).toBe(reason === 'logged-out');
     });
 });
 
