@@ -1,5 +1,5 @@
 import {test,expect,spyOn} from 'bun:test';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,statSync} from 'node:fs';
+import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync,statSync} from 'node:fs';
 import {join,dirname,resolve,relative} from 'node:path';
 import {createHash} from 'node:crypto';
 import {randomUUID} from 'node:crypto';
@@ -25,17 +25,27 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
  const started=performance.now();let fixtureGitCalls=0,fixtureGitMs=0;
  try{
   const remote=join(f.base,'private-origin.git');git('init','--bare',remote);git('init');git('remote','add','origin',remote);
+  // These short-lived repos never need maintenance subprocesses competing with the six Git races.
+  appendFileSync(join(remote,'config'),'\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+  appendFileSync(join(f.base,'.git','config'),'\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
   // The matrix performs independent Git operations; do not share a spent authority
   // deadline across the whole Windows fixture. Production admission budgets stay unchanged.
   const authority=(args:string[],input?:string)=>{const at=performance.now();fixtureGitCalls++;try{return fleetGitWindow(f.base)(args,input);}finally{fixtureGitMs+=performance.now()-at;}},tree=authority(['hash-object','-w','-t','tree','--stdin'],'');
-  const append=(ref:string,body:unknown)=>{const prior=authority(['ls-remote','--refs','origin',ref]).split(/\s/)[0]||undefined;const head=commitFleetGitRecord(authority,prior,tree,(ref.includes('fleet-trade-claim/')?'Fixture claim\n\n':'')+JSON.stringify(body));pushFleetGitRecord(authority,ref,head);return head;};
+  // Inspect the actual bare ref directly, including writes from other children.
+  // Claims, leases and competing writes still go through real Git pushes.
+  const remoteBody=(ref:string)=>authority(['--git-dir',remote,'show','-s',ref.includes('fleet-trade-claim/')?'--format=%b':'--format=%B',ref]);
+  const append=(ref:string,body:unknown,initial=false)=>{
+   const prior=initial?undefined:authority(['--git-dir',remote,'rev-parse','--verify',ref]);
+   const head=commitFleetGitRecord(authority,prior,tree,(ref.includes('fleet-trade-claim/')?'Fixture claim\n\n':'')+JSON.stringify(body));
+   pushFleetGitRecord(authority,ref,head);
+  };
   const nonce=randomUUID(),old=beginSessionAttempt({account:'Rod',server:'rs-sdk-demo.fly.dev',secret:'unit-fixture'}, {root:join(f.base,'.practice/session-lifecycle'),owner:{...lifecycleOwner(),pid:process.pid,sharedClaimNonce:nonce},now:Date.now});
   old.record('connect-failed','unit fixture; no network');
   const receipt=listAttempts('Rod','rs-sdk-demo.fly.dev',{root:join(f.base,'.practice/session-lifecycle')}).find(a=>a.attemptId===old.attemptId)!.receipt!,at=receipt.createdAt;
   let clock=at+2*FLEET_LEASE_TTL_MS;
   const claim={kind:'swarm',account:'rod',server:'rs-sdk-demo.fly.dev',side:'cloud',checkout:fleetCheckoutId(f.base),host:'previous-runtime',pid:process.pid,nonce,phase:'held',at:at-1};
-  append('refs/heads/fleet-trade-claim/rod',claim);
-  const oldLease={side:'cloud',host:claim.host,holder:claim.checkout,epoch:randomUUID(),pid:process.pid,at:at-1};append('refs/heads/fleet-lease/cloud',oldLease);
+  append('refs/heads/fleet-trade-claim/rod',claim,true);
+  const oldLease={side:'cloud',host:claim.host,holder:claim.checkout,epoch:randomUUID(),pid:process.pid,at:at-1};append('refs/heads/fleet-lease/cloud',oldLease,true);
   const lease=acquireFleetLease(f.base,'cloud',()=>clock);expect(lease.allows()).toBe(true);
   f.request.server=claim.server;f.request.endedAt=receipt.updatedAt+5;
   const recoveryPath='.practice/live/fleet-runs/task-run/recovery.json';
@@ -45,7 +55,7 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   const options={...f.options,now:()=>clock,pidAlive:()=>false};
   if(process.env.HOST_RECOVERY_MODE==='interrupted'){
    const target={account:'Rod',server:claim.server,side:'cloud'},ref='refs/heads/fleet-trade-claim/rod';
-   const body=()=>authority(['show','-s','--format=%b',authority(['ls-remote','--refs','origin',ref]).split(/\s/)[0]!]);
+   const body=()=>remoteBody(ref);
    const original=body(),pointer=join(accountDir('Rod',claim.server,join(f.base,'.practice/session-lifecycle')),'latest.json'),latest=readFileSync(pointer);
    const input=join(f.base,'interrupted-input.json');
    const code=`import {readFileSync,existsSync} from 'node:fs';
@@ -92,7 +102,7 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
   const mode=process.env.HOST_RECOVERY_MODE??'';
   const recovery={recover:true,admission,now:()=>clock,ownerAlive:()=>{throw Error('must not inspect a remote PID on the new host');}};
   const target={account:'Rod',server:claim.server,side:'cloud'},claimRef='refs/heads/fleet-trade-claim/rod',leaseRef='refs/heads/fleet-lease/cloud';
-  const body=(ref:string)=>authority(['show','-s',ref===claimRef?'--format=%b':'--format=%B',authority(['ls-remote','--refs','origin',ref]).split(/\s/)[0]!]);
+  const body=remoteBody;
   const pointer=join(accountDir('Rod',claim.server,join(f.base,'.practice/session-lifecycle')),'latest.json');
   const originalPointer=readFileSync(pointer);
   const deny=(action:()=>unknown)=>{const heldBody=body(claimRef),latest=readFileSync(pointer);expect(action).toThrow();expect(body(claimRef)).toBe(heldBody);expect(readFileSync(pointer)).toEqual(latest);};
