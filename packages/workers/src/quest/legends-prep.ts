@@ -848,6 +848,15 @@ export function campFightActive(st: ReturnType<QuestPrepHandle['st']>, last: num
     return !combatTargetFinished(st, last, self, 0).dead;
 }
 
+// Picking up a drop clears our attack without clearing the attacker's target.
+// Only resume our own interrupted fight inside the assigned camp.
+export function interruptedCampTarget(st: ReturnType<QuestPrepHandle['st']>, camp: DropCamp,
+    last: number | undefined, self: number | undefined, now: number, retryAt: ReadonlyMap<number, number>) {
+    if (last === undefined || st?.player?.combat?.targetType !== 'none' || (retryAt.get(last) ?? 0) > now) return;
+    return st.nearbyNpcs?.find((n: any) => n.index === last && n.hp !== 0 && n.reachable !== false &&
+        camp.npc.test(n.name ?? '') && inCampBox(camp.npcBox, n) && isNpcTargetingMe(st, n, self));
+}
+
 // Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes.
 async function farmCampDrops(
     q: QuestPrepHandle,
@@ -860,7 +869,7 @@ async function farmCampDrops(
     const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
     const deadline = q.s.tick() + deadlineTicks;
     const failedLootUntil = new Map<string, number>();
-    const unreachable = new Map<number, number>();
+    const retryAt = new Map<number, number>();
     let lastTarget: number | undefined;
     while (heldDrops() < wantCount && q.s.tick() < deadline) {
         await q.guard(`${camp.label} camp`);
@@ -895,18 +904,22 @@ async function farmCampDrops(
         const now = q.s.tick();
         const st = q.st();
         const self = resolveSelfSlot(st, q.s.client);
-        if (campFightActive(st, lastTarget, self)) {
+        const resume = interruptedCampTarget(st, camp, lastTarget, self, now, retryAt);
+        if (!resume && campFightActive(st, lastTarget, self)) {
             await q.waitTicks(1);
             continue;
         }
-        const druid = (st?.nearbyNpcs ?? [])
+        const druid = resume ?? (st?.nearbyNpcs ?? [])
             .filter((n: any) => camp.npc.test(n.name ?? '') && n.hp !== 0 && !n.inCombat && !isNpcTargetingOtherPlayer(st, n, self)
-                && n.reachable !== false && (unreachable.get(n.index) ?? 0) <= now && inCampBox(camp.npcBox, n))
+                && n.reachable !== false && (retryAt.get(n.index) ?? 0) <= now && inCampBox(camp.npcBox, n))
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (druid) {
             const r: any = await q.attackNpc(druid);
-            if (r && r.success === false) unreachable.set(druid.index, now + 15);
-            else lastTarget = druid.index;
+            if (r && r.success === false) retryAt.set(druid.index, now + 15);
+            else {
+                lastTarget = druid.index;
+                retryAt.set(druid.index, now + 4);
+            }
             await q.waitTicks(2);
         } else {
             if (!q.near(camp.home.x, camp.home.z, 2)) await q.s.direct({ type: 'walkTo', x: camp.home.x, z: camp.home.z, running: true, reason: 'SDK' });

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     LEGENDS_ITEMS,
     quietBullroarerSpot,
+    watchGujuoMeditation,
     legendsGateLanding,
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
@@ -12,7 +13,22 @@ import {
 } from '../src/quest/legends-helpers';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
-import { campFightActive, leaveKaramjaForAltar } from '../src/quest/legends-prep';
+import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
+
+test('a pickup interrupts only the outgoing camp attack and permits a bounded retry', () => {
+    const box = { x0: 2560, x1: 2564, z0: 3354, z1: 3359 };
+    const camp = { label: 'tower', npc: /^chaos druid$/i, npcBox: box, lootBox: box, home: { x: 2562, z: 3356 } };
+    const npc = { index: 6061, hp: 12, x: 2563, z: 3356, reachable: true, name: 'Chaos druid', targetIndex: 32769, inCombat: true };
+    const pick = (patch = {}, targetType = 'none', until = 0) => interruptedCampTarget(
+        { player: { combat: { inCombat: true, targetType } }, nearbyNpcs: [{ ...npc, ...patch }] },
+        camp, 6061, 1, 219, new Map([[6061, until]]));
+    expect(pick()).toEqual(npc);
+    expect(pick({}, 'none', 219)).toEqual(npc);
+    expect(pick({}, 'none', 220)).toBeUndefined();
+    for (const target of ['npc', 'player']) expect(pick({}, target)).toBeUndefined();
+    for (const patch of [{ index: 6060 }, { hp: 0 }, { reachable: false }, { x: 2569 }, { name: 'Guard' }, { targetIndex: 32770 }])
+        expect(pick(patch)).toBeUndefined();
+});
 
 test('a stale hit bar does not hold the druid camp after the kill', () => {
     const player = { combat: { inCombat: true, targetType: 'npc', targetIndex: 11 } };
@@ -22,6 +38,20 @@ test('a stale hit bar does not hold the druid camp after the kill', () => {
     expect(campFightActive({ player }, 11, 4)).toBe(true);
     expect(campFightActive({ player, nearbyNpcs: [{ index: 11, hp: 1 }] }, 11, 4)).toBe(true);
     expect(campFightActive({ player, nearbyNpcs: [{ index: 12, targetType: 'player', targetIndex: 4 }] }, 11, 4)).toBe(true);
+});
+
+test('Gujuo suppresses six three-tick restarts per fresh ritual, never extending on stale text', () => {
+    const line = 'Gujuo places the bowl on the floor in front of you, and leads you into a deep';
+    const texts = ['#1:' + line];
+    const meditating = watchGujuoMeditation(texts);
+    expect(meditating(46864)).toBe(false);
+    texts.push('#46866:' + line, '#46866:meditation...');
+    for (let t = 46867; t <= 46882; t += 3) expect(meditating(t)).toBe(true);
+    texts.push('Would you like to try again?');
+    expect(meditating(46885)).toBe(false);
+    texts.push('#46889:' + line);
+    expect(meditating(46890)).toBe(true);
+    expect(meditating(46908)).toBe(false);
 });
 
 test('bullroarer avoids animals inside the inclusive ten-tile retaliation radius', () => {
