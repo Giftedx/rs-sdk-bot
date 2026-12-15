@@ -1651,6 +1651,59 @@ test('beforeInput does not early-flick during STATE_LAG before repeated attack i
     guard.stop();
 });
 
+test('a melee attacker replacing a ranged threat just after a flick gets the next available input', () => {
+    const { w, s, advance } = world();
+    const guard = startPrayerGuard(s, { protect: protectByStyle(new Map([[1458, ['ranged']]])) });
+    w.npcs = [{ ...cow(32768 + 7), id: 1458, distance: 6 }];
+    advance(4);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    expect(guard.stats().flicks).toBe(1);
+    w.npcs = [{ ...cow(32768 + 7), name: 'Spider', distance: 1 }];
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.melee]);
+    expect(w.most).toBeLessThanOrEqual(5);
+    expect(w.drains).toBe(0);
+    guard.stop();
+});
+
+test('guard records a protectable hit once with its event tick, observed tile and candidate attacker', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world();
+    const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+    w.npcs = [{ ...cow(32768 + 7), name: 'Cow', distance: 1 }];
+    w.events = [{ tick: 1, type: 'damage_taken', targetType: 'player', targetIndex: -1, damage: 1, sourceIndex: -1 }];
+    advance(3);
+    guard.stop();
+    const hits = lines.filter(line => line.startsWith('PRAYER_DAMAGE '));
+    expect(hits).toHaveLength(1);
+    expect(JSON.parse(hits[0]!.slice('PRAYER_DAMAGE '.length))).toMatchObject({
+        tick: 1, observedAt: 1, tile: [3200, 3200, 0], damage: 1, target: -1, facing: -1,
+        candidate: { id: 81, index: 3, name: 'Cow' }, worn: -1, believed: -1, needed: 14, reason: 'protectable',
+    });
+    expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
+});
+
+test('packet-counted practice keeps same-tick unknown hits separate without inventing an attacker', () => {
+    const lines: string[] = [];
+    const { w, s, advance } = world();
+    const prior = [process.env.SIM_LOCKSTEP, process.env.BENCH_PACKET_COUNTS];
+    try {
+        process.env.SIM_LOCKSTEP = process.env.BENCH_PACKET_COUNTS = '1';
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        w.events = [2, 3].map(damage => ({ tick: 1, type: 'damage_taken', targetType: 'player', damage }));
+        advance(3);
+        guard.stop();
+        const hits = lines.filter(line => line.startsWith('PRAYER_DAMAGE ')).map(line => JSON.parse(line.slice('PRAYER_DAMAGE '.length)));
+        expect(hits.map(hit => [hit.damage, hit.candidate, hit.reason])).toEqual([[2, null, 'unknown-source'], [3, null, 'unknown-source']]);
+        expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length))).toMatchObject({ taken: 5, protectableTaken: 0 });
+    } finally {
+        for (const [i, key] of ['SIM_LOCKSTEP', 'BENCH_PACKET_COUNTS'].entries()) {
+            if (prior[i] === undefined) delete process.env[key];
+            else process.env[key] = prior[i];
+        }
+    }
+});
+
 test('ranged attacker takes precedence over non-adjacent melee attacker and simultaneous ranged+melee excludes forced off-style hit from protectableTaken', () => {
     const lines: string[] = [];
     const hunters = new Map<number, Hunter>([[1458, { range: 6, wander: 0, level: 86, tooStrong: false }], [1477, { range: 1, wander: 5, level: 38, tooStrong: false }]]);

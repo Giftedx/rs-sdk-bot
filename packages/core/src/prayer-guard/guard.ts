@@ -120,6 +120,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const hold = (cause: string) => { stats.holds++; stats.holdsBy[cause] = (stats.holdsBy[cause] ?? 0) + 1; };
     const holdWrites = createWriteCoalescer(s.client);
     const traceTick = createTracer(o.trace);
+    const traceDamage = process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_PACKET_COUNTS === '1';
 
     // Sent in order: the server reads the inputs of one tick in the order they arrive.
     // The inputs the guard sent in the current tick: with the script's input they must not pass TICK_INPUTS.
@@ -333,8 +334,22 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
                         const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;
                         const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
-                        if (!stunned && !koscheiForm4Zero && (prayers.prayerLevel ?? 1) >= reqLevel && worn !== needed && believed !== needed && !protectsNow && !inFlightFromProtected && !/^elvarg\/14$/i.test(key) && !/^unknown\//i.test(key)) {
-                            protectableTaken += e.damage;
+                        const reason = stunned ? 'pickpocket' : koscheiForm4Zero ? 'koschei-drain'
+                            : !((prayers.prayerLevel ?? 1) >= reqLevel) ? 'level'
+                            : /^unknown\//i.test(key) ? 'unknown-source' : /^elvarg\/14$/i.test(key) ? 'elvarg-melee'
+                            : worn === needed ? 'worn' : believed === needed ? 'intent'
+                            : protectsNow ? 'other-threat' : inFlightFromProtected ? 'in-flight' : 'protectable';
+                        if (reason === 'protectable') protectableTaken += e.damage;
+                        if (o.log && (traceDamage || reason === 'protectable')) {
+                            // The splat has no attacker. Facing and a nearby NPC targeting us are separate observations.
+                            o.log(`PRAYER_DAMAGE ${JSON.stringify({
+                                tick: e.tick, observedAt: now, tile: [p.worldX, p.worldZ, p.level], damage: e.damage,
+                                target: e.targetIndex, facing: e.sourceIndex, facingType: e.sourceType,
+                                candidate: by ? { id: by.id, index: by.index, name: by.name, distance: by.distance } : null,
+                                worn, believed, needed, forced: forced ?? null, points: prayers.prayerPoints, reason,
+                                pending: pending.kind === 'other' ? pending.type : pending.kind,
+                                expected: expect, expectedAt: expect ? expectAt : null,
+                            })}`);
                         }
                     }
                 }
@@ -458,6 +473,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             resend(st);
             return;
         }
+        // A new threat needs its overhead on the next input. Waiting for confirmation of the
+        // previous style would spend one more server tick protecting against the wrong attack.
+        if (safe && expect && protectMissing && wanted.some(i => i >= 12 && !expect?.includes(i))) expect = null;
         // A flick must leave every prayer on. One that the state shows off two ticks later is turned on again, once.
         if (expect) {
             if (now - expectAt < STATE_LAG) {

@@ -34,7 +34,8 @@ export interface PrayerGuardOptions {
     every?: number;
     // Ticks without a threat before the guard turns its own protection prayer off.
     calmTicks?: number;
-    // Receives one PRAYER_GUARD line with the counts and the prayer points when the guard stops.
+    // PRAYER_DAMAGE for protectable hits (all damage in packet-counted lockstep practice),
+    // then one PRAYER_GUARD line with the counts and the prayer points when the guard stops.
     log?: (line: string) => void;
     // Receives one line for each prayer input the guard sends (the tick, the prayer and the reason), for each hit the
     // player dealt or took, for each change of the Attack and Strength levels and for each new game message.
