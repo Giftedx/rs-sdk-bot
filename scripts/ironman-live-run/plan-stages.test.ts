@@ -121,6 +121,18 @@ describe('the optimized-order stage plan', () => {
         expect(at99.length).toBeGreaterThanOrEqual(17);
     });
 
+    test('only the final Fire trip can keep its runes without a bank handoff', () => {
+        const stages = planStages();
+        const finish = stages.filter(s => {
+            const spec = planRowInfo(s.id)!.spec;
+            return !('gap' in spec) && spec.steps.some(step => step.text.includes('FINISH_AT_ALTAR=1'));
+        });
+        expect(finish).toEqual([stages.at(-1)!]);
+        expect(finish[0]!.id).toMatch(/-rc-fire-yanille$/);
+        expect(finish[0]!.outputs.skillsAt99).toHaveLength(19);
+        expect(finish[0]!.outputs.qpAtLeast).toBe(145);
+    });
+
     test('every step names a script on disk, a real quest, and never trains past the row target or 99', () => {
         const questNames = new Set(questDefinitions().map(q => q.name));
         for (const s of planStages()) {

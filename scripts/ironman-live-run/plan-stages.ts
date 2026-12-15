@@ -728,7 +728,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'fighter:dark_wizard until Fire talisman drops and banks at Falador West',
     },
     'rc-fire-yanille': {
-        steps: [{ text: 'scripts/aio-skiller.ts runecraft fire-yanille 99 CAP=80000', trains: { skill: 'Runecraft', level: 99 } }],
+        steps: [{ text: 'scripts/aio-skiller.ts runecraft fire-yanille 99 CAP=80000 FINISH_AT_ALTAR=1', trains: { skill: 'Runecraft', level: 99 } }],
         evidence: 'runecraft:fire-yanille to Runecraft 99 (Distentor essence and Al Kharid Fire Altar)',
     },
 };

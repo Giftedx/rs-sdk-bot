@@ -128,6 +128,8 @@ export function runeBankTarget(value = 99): number {
 }
 
 export type RuneBankOptions = {
+    /** The final Ironman row needs the skill and accounted runes, with no bank handoff. */
+    finishAtAltar?: boolean;
     cap?: number;
     stop?: () => boolean;
     altar?: string;
@@ -1009,6 +1011,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
         let finalBankSnapshot: { essence: number; air: number; runes: Record<number, number> } | undefined;
         let bankClosedOnFinal = false;
+        let finishedAtAltar = false;
         while (true) {
             check();
             stage = 'bank';
@@ -1047,6 +1050,15 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             };
             const owned = new Set([...inv(), ...(s.bankObservation?.()?.items ?? [])].filter(i => i.count > 0).map(i => i.id));
             const selection = chooseRuneAltar(forced === undefined ? level() : currentLevel(), owned, forced);
+            // The client drops bank observations on close. Capture stock before
+            // the final load and reconcile its pack debit and credit after craft.
+            const lastLoad = options.finishAtAltar && !production && forced === 'fire' && target === 99
+                && level() < target && bankCount(ESSENCE) + count(ESSENCE) <= 28
+                ? {
+                    essence: bankCount(ESSENCE) + count(ESSENCE),
+                    air: bankCount(AIR) + count(AIR),
+                    runes: Object.fromEntries(activeAltars.map(a => [a.rune, bankCount(a.rune) + count(a.rune)])),
+                } : undefined;
             chosen = selection.altar;
             fireDueling = chosen?.name === 'fire' && fireDuelingEnabled && (countAny(RING_OF_DUELING_IDS) > 0 || RING_OF_DUELING_IDS.some(id => bankCount(id) > 0));
             for (const name of selection.wanted) console.log(`TALISMAN_WANTED ${name}`);
@@ -1218,6 +1230,16 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             await travelAndEnter(activeAltar);
             check();
             await craft(activeAltar);
+            if (lastLoad && activeAltar.name === 'fire' && level() >= target
+                && lastLoad.essence === tripResults.at(-1)?.consumed && count(ESSENCE) === 0
+                && count(activeAltar.rune) === tripResults.at(-1)?.crafted && runeCount() === count(activeAltar.rune)) {
+                check();
+                trips++;
+                bankEssence = 0;
+                finalBankSnapshot = { ...lastLoad, essence: 0 };
+                finishedAtAltar = true;
+                break;
+            }
             await returnFromAltar(activeAltar, true);
             trips++;
             console.log('RUNE_BANK_PROGRESS ' + JSON.stringify({ at: new Date().toISOString(), target, trips, altar: activeAltar.name, level: level(), consumed, crafted }));
@@ -1232,6 +1254,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             }
         }
         const result = summary();
+        if (finishedAtAltar) {
+            const ok = !stop() && result.level >= target && !!ledger && runeBankBalanced(ledger);
+            return { ok, ...result, bankEssence, finishedAtAltar };
+        }
         if (!bankClosedOnFinal) await close();
         if (production && !xpBalanced()) throw Error('rune bank whole-order XP receipt failed');
         const ok = runeBankOk({ ledger, level0, level: result.level, target, bankEssence, held: result.held, stopped: stop(), essenceTarget });

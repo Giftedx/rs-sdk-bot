@@ -3795,7 +3795,7 @@ test('runStrictFireRunecraft uses Watchtower + Lumbridge teleports and crafts Ri
     }
 });
 
-test('runRuneBankCraft exits Fire portal to Al Kharid instead of stranding at CW on final Ring(1) charge when trips remain', async () => {
+for (const finishAtAltar of [false, true]) test(`runRuneBankCraft exits Fire portal on Ring(1) while trips remain, finishAtAltar=${finishAtAltar}`, async () => {
     let tick = 0;
     let generation = 1;
     let open = false;
@@ -3872,7 +3872,7 @@ test('runRuneBankCraft exits Fire portal to Al Kharid instead of stranding at CW
                 }),
                 getInventory: () => inv,
                 getEquipment: () => [],
-                getSkill: (n: string) => n === 'Runecraft' ? { baseLevel: 73, level: 73, experience: rcXp } : { baseLevel: 1, level: 1, experience: 0 },
+                getSkill: (n: string) => n === 'Runecraft' ? { baseLevel: rcXp >= 999_000 ? 99 : 98, level: 98, experience: rcXp } : { baseLevel: 1, level: 1, experience: 0 },
                 getSkillXp: (n: string) => (n === 'Runecraft' ? rcXp : 0),
                 findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
                 findNearbyLoc: (re: RegExp) => re.test('Altar') && player.worldX === 2576
@@ -3985,12 +3985,15 @@ test('runRuneBankCraft exits Fire portal to Al Kharid instead of stranding at CW
         };
         const res = await runRuneBankCraft(s, 99, {
             altar: 'fire',
+            finishAtAltar,
             deps: {
                 getWorld: async () => fakeWorld,
                 accountOf: () => ({} as any),
             },
         });
         expect(res).toMatchObject({ ok: true, consumed: 6, crafted: 18, trips: 1 });
+        expect(res.held.runes).toBe(finishAtAltar ? 9 : 0);
+        expect(runeBankBalanced(res.ledger!)).toBe(true);
         expect(res.tripResults).toHaveLength(2);
         expect(events).not.toContain('tele:cw');
         expect(events).toEqual([
@@ -4000,8 +4003,7 @@ test('runRuneBankCraft exits Fire portal to Al Kharid instead of stranding at CW
             'tele:duel',
             'enter-fire',
             'craft:3',
-            'exit-fire',
-            'bank:3269,3167',
+            ...(finishAtAltar ? [] : ['exit-fire', 'bank:3269,3167']),
         ]);
     } finally {
         walkSpy.mockRestore();
