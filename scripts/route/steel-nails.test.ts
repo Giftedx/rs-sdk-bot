@@ -5,7 +5,28 @@ import { MINE_SOURCES } from '../../packages/core/src/gather';
 import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, tripDone, wantsMithrilAxe } from './steel-nails';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
-import { DWARVEN_MINE_IRON, guildApproach, steelMineTarget } from './steel-nails';
+import { DWARVEN_MINE_IRON, guildApproach, makeSteelSpace, steelMineTarget, steelPackSpace } from './steel-nails';
+
+test('Dragon Slayer keeps both sapphires and frees one slot for the final mithril ore', async () => {
+    const pack = [2347, 1265, 946, 1511, ...Array(6).fill(440), ...Array(7).fill(453), 1623, ...Array(9).fill(453), 1623]
+        .map((id: number, slot) => ({ id, slot, count: 1 }));
+    expect(pack).toHaveLength(28);
+    expect(steelPackSpace(pack, 1, false).kind).toBe('bank');
+    expect(steelPackSpace(pack, 2, true).kind).toBe('bank');
+    expect(steelPackSpace(pack, 0, true).kind).toBe('ready');
+    const sent: number[] = [];
+    const session = {
+        sdk: { getInventory: () => pack, getState: () => ({ inventory: pack }) },
+        direct: async ({ slot }: { slot: number }) => { sent.push(slot); pack.splice(slot, 1); },
+    } as unknown as Parameters<typeof makeSteelSpace>[0];
+    await makeSteelSpace(session, 1, true);
+    expect(sent).toEqual([3]);
+    expect(pack.filter(i => i.id === 1623)).toHaveLength(2);
+    expect(steelPackSpace(pack, 1, true).kind).toBe('ready');
+    pack.push({ id: 1619, count: 1, slot: 3 });
+    expect(steelPackSpace(pack, 1, true).kind).toBe('bank');
+    expect(steelPackSpace(pack.map(i => ({ ...i, id: 453 })), 1, true).kind).toBe('blocked');
+});
 
 test('only unlocked coal-only trips stay inside the Mining Guild', () => {
     expect(steelMineTarget(59, true)).toEqual(DWARVEN_MINE_IRON);
