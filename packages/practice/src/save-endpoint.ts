@@ -9,6 +9,31 @@ import {join} from 'node:path';
 import {isMainThread} from 'node:worker_threads';
 
 export const SAVE_PORT_ENV = 'PRACTICE_SAVE_PORT';
+
+export interface QuestClock { before: number; qp: number; playtime: number; playtimeMs: number }
+interface QuestPlayer {
+    vars: Int32Array;
+    playtime: number;
+    playtimeMs: number;
+    setVar(id: number, value: number | string): void;
+}
+
+// Player.save has level clocks but no quest clock. Observe the actual QP write, independent
+// of client delivery or a later hiscore save. New logins and warm resets get new players.
+const questClocks = new WeakMap<object, QuestClock>();
+export function observeQuestPoints(proto: QuestPlayer, resolveId: () => number) {
+    const setVar = proto.setVar;
+    let qpId = -1; // Config names load after the engine preload.
+    proto.setVar = function (id, value) {
+        if (qpId < 0) qpId = resolveId();
+        if (id !== qpId || qpId < 0) return setVar.call(this, id, value);
+        const before = this.vars[id]!;
+        setVar.call(this, id, value);
+        const qp = this.vars[id]!;
+        if (qp !== before) questClocks.set(this, { before, qp, playtime: this.playtime, playtimeMs: this.playtimeMs });
+    };
+}
+
 export interface SaveWorld {
     currentTick: number;
     simAnchorTick?: number;
@@ -192,7 +217,10 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
     if (route === 'online') return json({tick: world.currentTick, online: !!player, pendingLogout});
     if (!player) return json({error: 'not online', tick: world.currentTick, pendingLogout}, 404);
     const bytes = player.save(false);
-    return new Response(bytes.slice(), {headers: {'content-type': 'application/octet-stream', 'x-tick': String(world.currentTick)}});
+    const headers = new Headers({'content-type': 'application/octet-stream', 'x-tick': String(world.currentTick)});
+    const questClock = questClocks.get(player);
+    if (questClock) headers.set('x-quest-clock', JSON.stringify(questClock));
+    return new Response(bytes.slice(), {headers});
 }
 
 // The logout packet can precede the engine's removal of a player and completion of the pending save.
@@ -218,6 +246,11 @@ async function installFromEngine(engineRoot: string, port: number) {
     // Same import order as shark-fishing-diagnostic.ts: the pack tools first, then World.
     await load('tools/pack/PackAll.ts');
     const World = (await load('src/engine/World.ts')).default as SaveWorld;
+    if (process.env.SIM_LOCKSTEP === '1') {
+        const Player = (await load('src/engine/entity/Player.ts')).default;
+        const VarPlayerType = (await load('src/cache/config/VarPlayerType.ts')).default;
+        observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'));
+    }
     const GameMap = (await load('src/engine/GameMap.ts')).default as new (members: boolean) => {init(): void};
     const Environment = (await load('src/util/Environment.ts')).default as {node: {members: boolean}};
     const JavaRandom = (await load('src/util/JavaRandom.ts')).default as {setSeed(seed: number): void};

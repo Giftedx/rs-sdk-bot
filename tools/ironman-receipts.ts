@@ -1,12 +1,15 @@
 // Offline audit of downloaded, uncached ironman-plan-stages runs. No client or campaign starts.
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
+import { MAX_QP } from '../packages/planner/src/haggis/model';
+import type { QuestClock } from '../packages/practice/src/save-endpoint';
 import { planStages, stageGameplay } from '../scripts/ironman-live-run/plan-stages';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -46,13 +49,71 @@ export function boardClocks(levels: number[], millis: bigint[], clock: number) {
     skills[name] = at;
   }
   const overall = Math.max(...Object.values(skills));
-  // Quest Points is stamped separately on save. There is no levelPlaytime entry for it.
   return { skills, overall, afterOverall: clock - overall };
 }
 
+interface StageEnd {
+  stage: string;
+  end: number;
+  checkpoint: number;
+  skills: Record<string, number>;
+  qp: number;
+  completedQuests: number;
+  questClock?: QuestClock | null;
+}
+
+// A QP transition is gameplay completion. LoginServer publishes a hiscore separately on save.
+// An old trace without the observer only brackets the transition between stage checkpoints.
+export function scoreBoards(boards: ReturnType<typeof boardClocks>, ends: StageEnd[]) {
+  const closes = { ...boards.skills, Overall: boards.overall };
+  const base = Object.values(closes).reduce((a, b) => a + b, 0);
+  let start = 0, qp = 0;
+  let questPoints: number | null = null;
+  let range: [number, number] | undefined;
+  const stages = [];
+  for (const row of ends) {
+    const { stage, end, checkpoint, questClock } = row;
+    ok(Number.isSafeInteger(checkpoint) && Number.isSafeInteger(end) &&
+      start <= checkpoint && checkpoint <= end, stage + ' clock outside session');
+    for (const [skill, at] of Object.entries(boards.skills)) {
+      ok(Number.isFinite(row.skills[skill]), stage + ' missing ' + skill);
+      eq(row.skills[skill]! >= xpForLevel(99), at <= checkpoint, stage + ' finish mismatch for ' + skill);
+    }
+    ok(Number.isInteger(row.qp) && qp <= row.qp && row.qp <= MAX_QP, stage + ' invalid QP');
+    eq(row.qp === MAX_QP, row.completedQuests === 68, stage + ' quest count mismatch');
+    const finishes = Object.entries(closes).filter(([, at]) => start < at && at <= end).map(([name]) => name);
+    const skillTicks = Object.values(closes).reduce((sum, at) => sum + Math.max(0, Math.min(at, end) - start), 0);
+    let questTicks: number | null = row.qp < MAX_QP ? end - start : 0;
+    if (qp < MAX_QP && row.qp === MAX_QP) {
+      ok(start < checkpoint, stage + ' missing quest interval');
+      if (questClock !== undefined) {
+        ok(questClock && questClock.qp === MAX_QP && Number.isInteger(questClock.before) &&
+          qp <= questClock.before && questClock.before < MAX_QP, stage + ' missing QP transition');
+        const at = questClock.playtime;
+        ok(Number.isSafeInteger(at) && at > start && at <= checkpoint &&
+          questClock.playtimeMs === at * LIVE_TICK_MS, stage + ' invalid QP clock');
+        questPoints = at;
+      }
+      range = questPoints === null ? [start + 1, checkpoint] : [questPoints, questPoints];
+      finishes.push('Quest Points');
+      questTicks = questPoints === null ? null : questPoints - start;
+    }
+    stages.push({ stage, ticks: end - start, finishes, boardTicks: questTicks === null ? null : skillTicks + questTicks });
+    start = end;
+    qp = row.qp;
+  }
+  ok(range && start === boards.overall + boards.afterOverall, 'incomplete route clock');
+  const score = questPoints === null ? null : base + questPoints;
+  if (score !== null) eq(stages.reduce((sum, s) => sum + s.boardTicks!, 0), score, 'board ticks mismatch');
+  return { ...boards, questPoints, questRange: range, score, scoreRange: [base + range[0], base + range[1]], stages };
+}
+
 export function verifyPractice(folder: string, sha: string, seed: number) {
+  return verifyPracticeSeed(join(folder, `route-chain-${route}-s${seed}-${sha}`, 'seed-' + seed), sha, seed);
+}
+
+export function verifyPracticeSeed(root: string, sha: string, seed: number) {
   ok(/^[a-f0-9]{40}$/.test(sha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
-  const root = join(folder, `route-chain-${route}-s${seed}-${sha}`, 'seed-' + seed);
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
   eq(report.seed, seed);
@@ -61,6 +122,7 @@ export function verifyPractice(folder: string, sha: string, seed: number) {
   eq(segments.length, groups.length);
   let clock = 0, fingerprint = 'new-account', logins = 0, receipts = 0;
   const timings = [];
+  const ends: StageEnd[] = [];
   let boards;
   for (const [i, group] of groups.entries()) {
     const segment = segments[i]!;
@@ -106,6 +168,25 @@ export function verifyPractice(folder: string, sha: string, seed: number) {
     const save = parsePracticeSave(raw);
     const saved = saveClock(raw);
     const meta = saveMetaOf(save)!;
+    const checkpoints = records('SESSION_CHECKPOINT');
+    if (ids.length > 1 || checkpoints.length) deepStrictEqual(checkpoints.map(c => c.stage), ids);
+    for (const [j, stage] of ids.entries()) {
+      const state = states[j], point = checkpoints[j];
+      const last = j === ids.length - 1;
+      const snapshot = last ? raw : readFileSync(join(dir, stage + '.sav'));
+      if (!last) {
+        eq(createHash('sha256').update(snapshot).digest('hex'), point.sha256, stage + ' checkpoint digest');
+        eq(saveClock(snapshot).playtime, point.playtime, stage + ' checkpoint clock');
+      }
+      const audit = last ? save : parsePracticeSave(snapshot);
+      eq(audit.vars[101] ?? 0, state.qp, stage + ' saved QP');
+      for (const [index, skill] of SKILLS.entries()) {
+        if (index === 18 || index === 19) continue;
+        eq(audit.skills[index]!.xp >= xpForLevel(99), state.skills[skill] >= xpForLevel(99), stage + ' saved ' + skill);
+      }
+      ends.push({ stage, end: last ? clock : point.playtime, checkpoint: point?.playtime ?? clock,
+        skills: state.skills, qp: state.qp, completedQuests: state.completedQuests, questClock: point?.questClock });
+    }
     eq(saved.playtime, clock, name + ' saved clock');
     eq(meta.playtimeMs, BigInt(clock) * BigInt(LIVE_TICK_MS), name + ' saved milliseconds');
     fingerprint = saveFingerprint(save, saved.energy);
@@ -113,18 +194,14 @@ export function verifyPractice(folder: string, sha: string, seed: number) {
     timings.push({ name, stages: ids, ticks: row.ticks, wallMs: row.wallMs });
     if (i === groups.length - 1) {
       const final = states.at(-1);
-      eq(final.qp, 145);
+      eq(final.qp, MAX_QP);
       eq(final.completedQuests, 68);
       boards = boardClocks(meta.levelPlaytime!, meta.levelPlaytimeMs!, clock);
-      for (const skill of Object.keys(boards.skills)) {
-        const xp = save.skills[SKILLS.indexOf(skill as typeof SKILLS[number])]!.xp;
-        ok(xp >= xpForLevel(99) && final.skills[skill] >= xpForLevel(99), skill + ' incomplete');
-      }
     }
   }
   ok(boards);
   eq(clock, report.ticks);
-  return { seed, clock, logins, receipts, boards, timings };
+  return { seed, clock, logins, receipts, boards: scoreBoards(boards, ends), timings };
 }
 
 if (import.meta.main) {
