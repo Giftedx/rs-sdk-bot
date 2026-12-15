@@ -36,7 +36,7 @@ const KENT_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const HOLGART_ISLAND_PLAN = ['R', 'R'] as const;
 const BAILEY_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const HOLGART_HOME_PLAN = ['R', 'R', 'R'] as const;
-const CAROLINE2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const CAROLINE2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
 type TorchQuest = Pick<Awaited<ReturnType<typeof openQuest>>,
     'has' | 'talk' | 'converse' | 'dialogOpen' | 'guard' | 'fail' | 's' | 'slot' | 'waitUntil' | 'msgCount'>;
@@ -192,7 +192,12 @@ try {
     q.milestone(5);
     // Kent sets stage 6 after "get my boy", then closes the talk (if_close, p_delay) before the slug part (kent.rs2:14-17).
     await q.talk('kent', /^kent$/i, [], () => q.sawText(/thanks kent|please go back and get my boy/i), { x: 2793, z: 3321 }, 60, true, KENT_PLAN);
-    await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 20, true, ['R', 'R', 'R']);
+    // Only "Traveller wait!" is ready before the three p_delay(1) effects.
+    await q.converse([], () => q.msgCount(/Kent reaches behind your neck/i) > 0 || q.sawText(/thanks kent/i), 12, true, ['R']);
+    if (!q.sawText(/thanks kent/i)) {
+        await q.waitUntil(() => q.dialogOpen(), 9);
+        await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 12, true, ['R', 'R']);
+    }
     q.milestone(6);
     await takeSeaSlugBoat(q, 'holgart island', () => q.near(PLATFORM.x, PLATFORM.z, 6));
 
@@ -206,7 +211,8 @@ try {
     await shout('2', () => q.sawText(/figure another way to get you out/i), SHOUT2_PLAN);
     q.milestone(8);
     await q.walk('to panel', [{ x: PANEL.x + 1, z: PANEL.z, tol: 1 }]);
-    await locOp('kick panel', 2518, PANEL, () => q.msgCount(/crumbles away/i) > 0, 12);
+    // The wood crumbles halfway through the kick. Only the opening releases movement.
+    await locOp('kick panel', 2518, PANEL, () => q.msgCount(/opening big enough for Kennith/i) > 0, 12);
     q.milestone(9);
     await shout('3', () => q.sawText(/when you have i'll come out/i), SHOUT3_PLAN);
     q.milestone(10);
