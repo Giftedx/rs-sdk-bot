@@ -15,7 +15,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { beyondTreusDoor, MINE_FOOD, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { beyondTreusDoor, cutMineCrystal, MINE_FOOD, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -554,8 +554,10 @@ try {
     q.milestone(10);
     await makeRewardSpace();
     const crystal = () => q.findLoc(l => l.id === 4928);
-    await q.step('crystal', () => { const c = crystal(); return c ? q.opLoc(c, q.opIndex(c, /cut|chip|mine/i)) : q.walk('to crystals', [{ x: 2789, z: 4430, tol: 2 }]); },
-        () => questDone || q.has(ITEM.shard), 40, 4);
+    const cutDone = () => questDone || q.has(ITEM.shard);
+    await q.step('crystal', () => cutMineCrystal(crystal,
+        () => q.walk('to crystals', [{ x: 2789, z: 4430, tol: 2 }]), cutDone,
+        c => q.opLoc(c, q.opIndex(c, /cut|chip|mine/i))), cutDone, 40, 4);
     await q.waitUntil(() => questDone, 5);
     await shut();
     q.milestone(11);

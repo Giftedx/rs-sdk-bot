@@ -177,6 +177,26 @@ describe('talk-plans.json integrity', () => {
         expect(beyondTreusDoor(2808, 4453)).toBe(true);
     });
 
+    test('Haunted Mine cuts on arrival in the same step, unless the reward is already observed', async () => {
+        const { cutMineCrystal } = await import('../../packages/workers/src/quest/treus');
+        for (const start of ['visible', 'approach', 'done on arrival', 'missing', 'complete']) {
+            let visible = start === 'visible', complete = start === 'complete';
+            const actions: string[] = [];
+            await cutMineCrystal(
+                () => visible ? { id: 4928 } : undefined,
+                async () => {
+                    actions.push('walk');
+                    visible = start !== 'missing';
+                    complete = start === 'done on arrival';
+                },
+                () => complete,
+                c => actions.push('cut ' + c.id),
+            );
+            expect(actions, start).toEqual(start === 'complete' ? [] : start === 'visible' ? ['cut 4928']
+                : start === 'approach' ? ['walk', 'cut 4928'] : ['walk']);
+        }
+    });
+
     test('Haunted Mine makes room before taking the key and cutting the shard', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-hauntedmine.ts'), 'utf8');
         expect(src).toMatch(/await makeRewardSpace\(\);\s+const k = keyNpc\(\);/);

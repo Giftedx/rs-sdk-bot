@@ -2,6 +2,21 @@ import { totalAvailableHeal } from '../../../core/src/sustain';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
+// Walking only reveals the crystal. Send the cut in this attempt so the
+// quest step never spends its result timeout waiting for an unsent action.
+export async function cutMineCrystal<T>(
+    find: () => T | undefined, approach: () => Promise<void>, done: () => boolean, cut: (loc: T) => unknown,
+) {
+    if (done()) return;
+    let loc = find();
+    if (!loc) {
+        await approach();
+        if (done()) return;
+        loc = find();
+    }
+    if (loc) await cut(loc);
+}
+
 // A cast route can include both an escape and a return through the same gap.
 // Starting on the return leg should not send the player across the tracks twice.
 export function treusWaypoints(x: number, z: number, path: Array<[number, number]>) {
