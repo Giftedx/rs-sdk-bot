@@ -363,7 +363,12 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     }
     const spareLog = bankCount(s, NORMAL_LOG) > 0;
     await s.bot.closeBank();
+    return finishSteelTrip(s, { bars, nails, axe, spareLog, start });
+}
 
+export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: boolean; spareLog: boolean; start: number }) {
+    const { bars, nails, axe, spareLog, start } = plan;
+    const need = Math.max(0, bars - held(s, STEEL_BAR));
     if (need > 0 || axe) {
         const goals: [number, number][] = [[IRON_ORE, need], [COAL, need * 2 + (axe ? MITHRIL_BAR_COAL : 0)], ...(axe ? [[MITHRIL_ORE, 1] as [number, number]] : [])];
         if (goals.some(([id, goal]) => held(s, id) < goal)) {
