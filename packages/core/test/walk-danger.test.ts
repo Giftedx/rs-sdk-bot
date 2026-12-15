@@ -7,7 +7,7 @@ import {
 import { floorLine } from '../src/hp-floor';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
 import { installDoorPolicy } from '../src/world';
-import { eatBeforeWalk, foodToTake, routeHarm, walkPath, type PathDeps } from '../src/walk';
+import { eatBeforeWalk, foodToTake, routeHarm, walkPath, walkRoute, type PathDeps } from '../src/walk';
 
 const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
 const grid: any = await import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
@@ -287,6 +287,42 @@ test('walkPath does not start a walk that the harm check refuses, and starts one
     ac.abort();
     const going = await p;
     expect(going.detail ?? '').not.toContain('walk danger');
+});
+
+test('the first short leg after login detours around Guard dogs from Ardougne bank to the church altar', async () => {
+    pf.initPathfinding();
+    const from = { x: 2615, z: 3332 }, to = { x: 2617, z: 3308, level: 0 };
+    const state = {
+        player: { worldX: from.x, worldZ: from.z, level: 0, hp: 10, maxHp: 10, runEnergy: 100, runWeight: 0 },
+        skills: ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Prayer'].map((name, i) => ({
+            name, level: [83, 83, 1, 10, 4][i], baseLevel: [83, 83, 1, 10, 47][i],
+        })),
+        prayers: { prayerPoints: 4, activePrayers: [] }, inventory: [], equipment: [], nearbyLocs: [], nearbyNpcs: [],
+    };
+    const sdk = {
+        getState: () => state,
+        findPath: (x: number, z: number) => pf.findLongPath(0, from.x, from.z, x, z, 500),
+    };
+    const p = walkProfile({ skills: { attack: 83, strength: 83, defence: 1, hitpoints: 10, prayer: 47 }, counts: {} }, { energy: 100 });
+    const reach = npcReach(grid, pf.getDoorAt);
+    const bare = walkExposure(p, 0, cornerTiles(from, sdk.findPath(to.x, to.z)), { reach });
+    expect(bare.zones.some(z => z.name === 'Guard dog')).toBe(true);
+    expect(walkVerdict(p, bare).verdict).toBe('refuse');
+    let tick = () => {}, path: { x: number; z: number }[] = [];
+    const result = await walkRoute({
+        sdk, tick: () => 0, onTick(cb) { tick = cb; return () => {}; },
+        bot: {
+            async walkTo(x, z) {
+                path = cornerTiles(from, sdk.findPath(x, z));
+                Object.assign(state.player, { worldX: path.at(-1)?.x, worldZ: path.at(-1)?.z });
+                tick();
+            },
+            async interactLoc() {},
+        },
+    }, [{ kind: 'walk', to }], { maxRetriesPerLeg: 1 });
+    expect(result.ok).toBe(true);
+    expect(path.at(-1)).toMatchObject({ x: to.x, z: to.z });
+    expect(walkExposure(p, 0, path, { reach }).damage).toBe(0);
 });
 
 test('Ardougne north bank to market: routeHarm prices the planAroundHarm detour around the Guard dogs instead of refusing with needs 0 heal', async () => {

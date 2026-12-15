@@ -3,7 +3,7 @@ import { atTile, checked, levelIs, type Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
 import { waitTicks } from '../ticks';
 import { cancellable, cheb, walkLeg, type WalkOptions, type Walker } from '../walk-leg';
-import { canonicalTransportLeg, interactionApproach, transportAllowed, type Leg, type Tile } from '../world';
+import { canonicalTransportLeg, installDoorPolicy, interactionApproach, transportAllowed, type Leg, type Tile } from '../world';
 import { walkPath } from './path';
 
 export type { WalkOptions, Walker } from '../walk-leg';
@@ -27,6 +27,9 @@ export async function walkRoute(s: Walker, legs: Leg[], opts: WalkOptions = {}):
 }
 
 async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promise<Outcome> {
+    // A saved trip can resume on a fresh SDK before goTo or sessionWalker runs.
+    // Short legs use bot.walkTo, which needs the same door and hunter policy.
+    if (legs.some(leg => leg.kind === 'walk')) await installDoorPolicy(s.sdk, s.client);
     const retries = opts.maxRetriesPerLeg ?? 3;
     let total = 0;
     for (let li = 0; li < legs.length; li++) {
@@ -52,9 +55,9 @@ async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promis
                     const r = await walkFarPoints(s, points.slice(nextIdx), leg.to.level, opts);
                     last = r.outcome;
                     total += last.ticks;
-                    if (last.ok || last.reason === 'aborted' || opts.signal?.aborted) break;
+                    if (last.ok || last.reason === 'aborted' || opts.signal?.aborted || attempt + 1 === retries) break;
                     nextIdx = Math.min(points.length - 1, nextIdx + r.next);
-                    if (last.reason === 'rejected') await waitTicks(s, 2 * (attempt + 1));
+                    if (last.reason === 'rejected') total += await retryDelay(s, attempt);
                     if (opts.signal?.aborted) break;
                 }
                 if (!last!.ok) return opts.signal?.aborted ? { ok: false, reason: 'aborted', detail: String(opts.signal.reason ?? 'aborted'), ticks: total } : { ...last!, ticks: total };
@@ -67,10 +70,10 @@ async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promis
             last = leg.kind === 'walk' ? await (farWalk(s, leg.to) ? walkFar(s, leg.to, opts, leg.tolerance ?? 2) : walkLeg(s, leg.to, opts, leg.tolerance ?? 2))
                 : leg.kind === 'travel' ? await (await import('./travel')).travelLeg(s, leg, opts) : await climbLeg(s, leg, opts);
             total += last.ticks;
-            if (last.ok || last.reason === 'aborted' || opts.signal?.aborted || (leg.kind === 'travel' && leg.travel.run.how === 'npc' && leg.travel.run.button && last.reason !== 'precondition')) break;
+            if (last.ok || last.reason === 'aborted' || opts.signal?.aborted || attempt + 1 === retries || (leg.kind === 'travel' && leg.travel.run.how === 'npc' && leg.travel.run.button && last.reason !== 'precondition')) break;
             // Right after a climb the server refuses movement until the arrival delay ends (seen live: 3 quick
             // retries all refused within 11 ticks). Wait a little longer before each retry.
-            if (last.reason === 'rejected') await waitTicks(s, 2 * (attempt + 1));
+            if (last.reason === 'rejected') total += await retryDelay(s, attempt);
             if (opts.signal?.aborted) break;
             // rs-sdk's pathfinder treats every door as open, so a walk can stop behind a shut one and the
             // client then refuses the climb with "Can't reach". Open the shut door nearest the stair and retry.
@@ -90,6 +93,12 @@ async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promis
         }
     }
     return { ok: true, ticks: total };
+}
+
+async function retryDelay(s: Walker, attempt: number): Promise<number> {
+    const start = s.tick();
+    await waitTicks(s, 2 * (attempt + 1));
+    return s.tick() - start;
 }
 
 async function openNearestDoor(s: Walker, near: Tile): Promise<void> {
