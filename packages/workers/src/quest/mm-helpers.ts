@@ -113,8 +113,18 @@ export function tutabTravelBudget(meals: number, coins: number): number {
 // Tutab sells laws and all four elements. Allow up to five air runes per teleport.
 export function tutabTravelOrder(free: number, held: (id: number) => number): { id: number; count: number }[] {
     const targets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
-    if (free < 6 + targets.filter(([id]) => !held(id)).length) return [];
-    return targets.map(([id, total]) => ({ id, count: total - held(id) })).filter(item => item.count > 0);
+    // Keep six slots for the sigil, equipment changes and rewards. Law and air
+    // unlock Camelot. Fire adds the immediate Varrock exit, then water adds Falador.
+    let slots = free - 6;
+    if (slots < Number(!held(563)) + Number(!held(556))) return [];
+    const order: { id: number; count: number }[] = [];
+    for (const [id, total] of targets) {
+        const have = held(id);
+        if (have >= total || (!have && !slots)) continue;
+        if (!have) slots--;
+        order.push({ id, count: total - have });
+    }
+    return order;
 }
 
 const SLEEPING_GUARD_BYPASS: readonly Point2D[] = [

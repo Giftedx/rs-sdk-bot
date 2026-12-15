@@ -164,7 +164,23 @@ describe('Monkey Madness pure helpers', () => {
             { id: 563, count: 20 }, { id: 556, count: 81 }, { id: 554, count: 10 },
             { id: 555, count: 10 }, { id: 557, count: 10 },
         ]);
-        expect(tutabTravelOrder(9, held)).toEqual([]);
+        expect(tutabTravelOrder(9, held)).toEqual([
+            { id: 563, count: 20 }, { id: 556, count: 81 }, { id: 554, count: 10 }, { id: 555, count: 10 },
+        ]);
+        const empty = () => 0;
+        expect(tutabTravelOrder(7, empty)).toEqual([]);
+        expect(tutabTravelOrder(8, empty)).toEqual([{ id: 563, count: 20 }, { id: 556, count: 100 }]);
+        expect(tutabTravelOrder(9, empty).map(x => x.id)).toEqual([563, 556, 554]);
+        expect(tutabTravelOrder(8, held).map(x => x.id)).toEqual([563, 556, 554]);
+        expect(tutabTravelOrder(6, held)).toEqual([]);
+        expect(tutabTravelOrder(5, () => 1)).toEqual([]);
+        for (let mask = 0; mask < 32; mask++) {
+            const held = (id: number) => mask & (1 << [563, 556, 554, 555, 557].indexOf(id)) ? 1 : 0;
+            for (let free = 6; free <= 11; free++) {
+                const order = tutabTravelOrder(free, held);
+                expect(order.filter(item => !held(item.id)).length).toBeLessThanOrEqual(free - 6);
+            }
+        }
         expect(tutabTravelOrder(15, () => 100)).toEqual([]);
     });
     test('bridgeStagingWaypoints stages at walkable (2791,2747) >=11 tiles west of Dugopul', () => {
