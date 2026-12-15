@@ -15,7 +15,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { beyondTreusDoor, cutMineCrystal, mineLandingTicks, MINE_FOOD, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -233,7 +233,11 @@ try {
     for (const n of pulls) {
         const p = LEVER[n]!;
         const k0 = q.msgCount(/you pull the lever/i);
-        await q.step(`lever ${n}`, () => q.opLoc({ id: 4949 + n, x: p.x, z: p.z }), () => q.msgCount(/you pull the lever/i) > k0, 30, 4);
+        const pulled = () => q.msgCount(/you pull the lever/i) > k0;
+        await q.step(`lever ${n}`, async () => {
+            await q.opLoc({ id: 4949 + n, x: p.x, z: p.z });
+            await followMineTarget(q, pulled);
+        }, pulled, 3, 4);
         bits[n] ^= 1;
     }
     console.log(`PULLS ${pulls.join(',')} at ${q.T()}`);
@@ -275,13 +279,7 @@ try {
     const inLift = () => sq() === '42_69';
     await q.step('lift', async () => {
         await q.opLoc(at(LOC.lift!));
-        // The lift is two tiles away across a wall. Keep the pending interaction
-        // while the server walks around it. A stop returns control to step's retry.
-        for (let i = 0; i < 32 && !inLift(); i++) {
-            const beforeX = x(), beforeZ = z();
-            await q.waitTicks(1);
-            if (x() === beforeX && z() === beforeZ) break;
-        }
+        await followMineTarget(q, inLift);
     }, inLift, 15, 4);
     await q.waitUntil(() => z() <= 4452, 6);
     const wade = mineLandingTicks(x(), z());
