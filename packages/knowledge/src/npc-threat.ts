@@ -33,7 +33,7 @@ export const npcMaxHitFormula = (stat: number, bonus: number): number => Math.fl
 let cached: ReadonlyMap<number, NpcThreat> | undefined;
 
 export function npcThreats(): ReadonlyMap<number, NpcThreat> {
-    return cached ??= new Map(cachedRows('npc-threat', 1, () => [...buildNpcThreats()]));
+    return cached ??= new Map(cachedRows('npc-threat', 2, () => [...buildNpcThreats()]));
 }
 
 export function npcThreat(id: number): NpcThreat | undefined {
@@ -75,11 +75,14 @@ export function buildNpcThreats(): Map<number, NpcThreat> {
         }
     }
     const spells = spellMaxHits();
-    const magicMax = (bodies: readonly string[]): number => {
-        let max = 0;
+    const attackFacts = (bodies: readonly string[]) => {
+        let magicMaxHit = 0, usesRanged = false, usesMelee = false;
         const read = (body: string) => {
-            for (const m of body.matchAll(/npc_cast_spell_with_forced_max_hit\(\^(\w+),\s*\d+,\s*(\d+)\)/g)) max = Math.max(max, num(m[2], 0));
-            for (const m of body.matchAll(/npc_cast_spell\(\^(\w+)/g)) max = Math.max(max, spells.get(m[1]!) ?? 0);
+            // A ranged accuracy roll alone can use custom damage (dagannoth_rangeattack).
+            usesRanged ||= /npc_rangeattack|npc_ranged_maxhit/.test(body);
+            usesMelee ||= /npc_meleeattack|npc_default_attack|npc_melee_/.test(body);
+            for (const m of body.matchAll(/npc_cast_spell_with_forced_max_hit\(\^(\w+),\s*\d+,\s*(\d+)\)/g)) magicMaxHit = Math.max(magicMaxHit, num(m[2], 0));
+            for (const m of body.matchAll(/npc_cast_spell\(\^(\w+)/g)) magicMaxHit = Math.max(magicMaxHit, spells.get(m[1]!) ?? 0);
         };
         for (const body of bodies) {
             read(body);
@@ -88,7 +91,7 @@ export function buildNpcThreats(): Map<number, NpcThreat> {
                 if (next !== undefined && !/^npc_(cast|spell)/.test(m[1]!)) read(next);
             }
         }
-        return max;
+        return { magicMaxHit, usesRanged, usesMelee };
     };
     const ids = new Map([...parsePack(readFileSync(join(root, 'pack/npc.pack'), 'utf8'))].map(([id, name]) => [name, id] as const));
     const out = new Map<number, NpcThreat>();
@@ -131,11 +134,9 @@ export function buildNpcThreats(): Map<number, NpcThreat> {
             out.set(id, { ...threat, rangedMaxHit: 0 });
             continue;
         }
-        const magicMaxHit = magicMax(bodies);
-        const usesRanged = bodies.some(b => /npc_rangeattack|npc_ranged_/.test(b));
+        const { magicMaxHit, usesRanged, usesMelee } = attackFacts(bodies);
         const rangedMaxHit = usesRanged ? threat.rangedMaxHit : 0;
-        const usesMelee = bodies.some(b => /npc_meleeattack|npc_default_attack|npc_melee_/.test(b)) || (magicMaxHit === 0 && rangedMaxHit === 0);
-        const meleeMaxHit = usesMelee ? threat.meleeMaxHit : 0;
+        const meleeMaxHit = usesMelee || (magicMaxHit === 0 && rangedMaxHit === 0) ? threat.meleeMaxHit : 0;
         out.set(id, { ...threat, meleeMaxHit, rangedMaxHit, magicMaxHit, maxHit: Math.max(meleeMaxHit, rangedMaxHit, magicMaxHit) });
     }
     return out;

@@ -18,6 +18,20 @@ const GIANT = npcThreat(117)!;
 const KNIGHT = npcThreat(179)!;
 
 describe('npc threat table', () => {
+    test('all three Ape Atoll archers delegate to mm_archer_attack for their ranged max hit', () => {
+        // quest_mm.npc: ranged 110, no rangebonus. npc_ranged_maxhit = floor((119 * 64 + 320) / 640).
+        for (const id of [1456, 1457, 1458]) {
+            expect(npcThreat(id)).toMatchObject({ id, maxHit: 12, rangedMaxHit: 12, meleeMaxHit: 0, attackRate: 4 });
+        }
+        expect(npcThreat(1447)).toMatchObject({ maxHit: 14, meleeMaxHit: 14, rangedMaxHit: 0 });
+    });
+
+    test('delegated hits preserve both styles and the higher maximum of mixed attackers', () => {
+        // sarawiz_melee_attack uses npc_default_attack. Arrg throws rocks using npc_ranged_maxhit.
+        expect(npcThreat(1264)).toMatchObject({ maxHit: 20, meleeMaxHit: 14, magicMaxHit: 20 });
+        expect(npcThreat(1556)).toMatchObject({ maxHit: 38, meleeMaxHit: 38, rangedMaxHit: 8 });
+    });
+
     test('reads the max hits of the death targets from content', () => {
         // wizard.rs2: npc_cast_spell_with_forced_max_hit(^fire_strike, 4, 4).
         expect(WIZARD.magicMaxHit).toBe(4);
