@@ -654,8 +654,8 @@ export function prayerGoalMet(s: { sdk: { getSkill(name: string): { baseLevel?: 
 export async function rechargeGiantDeparture(
     s: CombatSession,
     stop: () => boolean,
-    approach = async (x: number, z: number) => (await walkPath(await localSurfaceWalker(s), [{ x, z, tol: 0 }],
-        { stop, noPassingAltar: true, maxTicks: 32 })).ok,
+    approach = async (to: PathPoint): Promise<{ ok: boolean; detail?: string }> => walkPath(await localSurfaceWalker(s), [to],
+        { stop, noPassingAltar: true, maxTicks: 32 }),
 ): Promise<number> {
     const player = () => s.sdk.getState()?.player;
     const p = player();
@@ -666,12 +666,16 @@ export async function rechargeGiantDeparture(
         before < 0 || before >= Math.floor(base * 0.7) || Math.max(Math.abs(p.worldX - 2615), Math.abs(p.worldZ - 3332)) > 6) return 0;
     const altar = PRAYER_ALTARS.find(a => a.name === 'East Ardougne Church Altar')!;
     const start = s.tick();
-    const arrived = await approach(altar.stand.x, altar.stand.z);
+    // The entrance is south of the altar. Hand the last steps inside the aisle to Pray-at.
+    const arrived = await approach({ x: altar.stand.x, z: altar.stand.z, tol: 3 });
     const here = player();
     if (stop() || !here || here.isDead) return s.tick() - start;
     const loc = s.sdk.getState()?.nearbyLocs?.find(l => l.id === altar.id && l.level === altar.level && l.x === altar.x && l.z === altar.z);
     const op = loc && passingAltarPrayOp(loc, here.level);
-    if (!arrived || here.level !== altar.level || here.combat?.inCombat || !op) throw Error('giant departure: no safe Ardougne altar');
+    if (!arrived.ok) throw Error(`giant departure: altar walk ${arrived.detail} at ${here.worldX},${here.worldZ}`);
+    if (here.level !== altar.level || here.combat?.inCombat || !op) {
+        throw Error(`giant departure: no safe Ardougne altar at ${here.worldX},${here.worldZ} combat=${here.combat?.inCombat} loc=${loc?.id} op=${op}`);
+    }
     if (points() < base) {
         await s.direct({ type: 'interactLoc', x: altar.x, z: altar.z, locId: altar.id, optionIndex: op, reason: 'giant departure' });
         await waitUntil(s, () => stop() || points() >= base, { timeoutTicks: 6 });

@@ -31,11 +31,12 @@ describe('Prayer 99 departure from Ardougne', () => {
             tick: () => tick,
             direct: async (action: any) => { clicks.push(action); tick++; state.prayers.prayerPoints = base; },
         };
-        const approach = async (x: number, z: number) => {
+        const approach = async ({ x, z, tol }: { x: number; z: number; tol?: number }) => {
             expect([x, z]).toEqual([2617, 3308]);
-            Object.assign(state.player, { worldX: x, worldZ: z });
-            tick += 13;
-            return true;
+            // Both rehearsal paths round the south entrance and reach 2617,3305 on the last budgeted tick.
+            Object.assign(state.player, { worldX: 2617, worldZ: 3305 });
+            tick += 32;
+            return { ok: Math.max(Math.abs(x - 2617), Math.abs(z - 3305)) <= (tol ?? 0), detail: 'budget' };
         };
         const run = (stop = () => false) => rechargeGiantDeparture(s as any, stop, approach);
         return { s, state, run, clicks };
@@ -43,7 +44,7 @@ describe('Prayer 99 departure from Ardougne', () => {
     test('both depleted bank saves restore before departure once, without an inventory input or a return to the church', async () => {
         for (const points of [29, 30]) {
             const a = fixture(points);
-            expect(await a.run()).toBe(14);
+            expect(await a.run()).toBe(33);
             expect(a.state.prayers.prayerPoints).toBe(98);
             a.state.prayers.prayerPoints = 0;
             Object.assign(a.state.player, { worldX: 3092, worldZ: 3496 });
