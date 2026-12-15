@@ -535,6 +535,8 @@ export async function runBenchCase(
               TICK_RECORD: process.env.TICK_RECORD ?? '0',
               ...(process.env.SIM_LOCKSTEP === '1' && c.key.startsWith('extra:route:ironman-plan-stages:') ? { BENCH_SNAPSHOT_PORT: String(enginePort + 4) } : {}),
               ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}),
+              ...(process.env.BENCH_PACKET_COUNTS === '1' && opts.ackFile && seenMains.has(name)
+                ? { SIM_PACKET_MAIN: name } : {}),
               ...(modulesOut ? { BENCH_MODULES_OUT: modulesOut, BUN_OPTIONS: recorderOptions(process.env.BUN_OPTIONS) } : {}),
             },
           });

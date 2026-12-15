@@ -15,6 +15,7 @@ import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
 import { installHeadlessClientSlim, releaseSessionClient, trimHeadlessClientCaches } from './headless-slim';
 import { createShim } from './shim';
+import { practicePacketCounts } from './packet-counts';
 import { connectFailedDetail, inProcessSdkConfig, loginJitterFor, observeFetch, repoRoot, vendor } from './transport';
 import type { ClientLike, Session, Shim, StartSession, TradeAdmission } from './types';
 
@@ -235,7 +236,7 @@ export async function startInProcessSession(
                     if (!trading) return null;
                     const allowed = extraTradePartners.length ? new Set([...tradePartners(host), ...extraTradePartners]) : tradePartners(host);
                     return tradeRefusal(a, sdk.getState(), allowed);
-                });
+                }, practicePacketCounts(client, host, opts.name));
                 shim = created;
                 created.start();
             },
