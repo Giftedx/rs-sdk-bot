@@ -155,8 +155,8 @@ export function cached<T>(file: string, parse: (text: string) => T, empty: T): T
 
 // ---------- map: 2 tiles per pixel; 0 void, 1 land, 2 water/blocked floor, 3 objects/walls ----------
 export const MAP = { x0: 2368, z0: 2880, w: 560, h: 416, scale: 2 };
-let mapBytes: Uint8Array | null = null;
-export function getMapBytes(): Uint8Array | null { return mapBytes; }
+let mapBytes: Uint8Array<ArrayBuffer> | null = null;
+export function getMapBytes(): Uint8Array<ArrayBuffer> | null { return mapBytes; }
 async function buildMap() {
     const t0 = Date.now();
     const collisionFile = join(root, 'vendor', 'rs-sdk', 'sdk', 'collision-data.json');
