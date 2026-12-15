@@ -12,6 +12,17 @@ test('a nonlocal session cannot redirect its producer receipts into a local fixt
     await expect(connectInProcess({name:'fixture',password:'unused-local-test',server:'rs-sdk-demo.fly.dev',lifecycleRoot:'isolated-fixture'})).rejects.toThrow('lifecycle root override is local-only');
 });
 
+test('an inherited lockstep setting rejects a remote session before login', async () => {
+    const prior = process.env.SIM_LOCKSTEP;
+    process.env.SIM_LOCKSTEP = '1';
+    try {
+        await expect(connectInProcess({ name: 'fixture', password: 'unused', server: 'localhost.example.invalid:8888' }))
+            .rejects.toThrow('lockstep requires a local practice server');
+    } finally {
+        if (prior === undefined) delete process.env.SIM_LOCKSTEP; else process.env.SIM_LOCKSTEP = prior;
+    }
+});
+
 test('the transport observer records each client socket write without payloads and restores send', () => {
     let clock = 500, tick = 3;
     class Socket { readyState = 1; bufferedAmount = 0; extensions = 'permessage-deflate'; protocol = 'binary'; sent: number[] = [];

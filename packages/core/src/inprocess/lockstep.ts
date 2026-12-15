@@ -46,8 +46,8 @@ export interface LockstepClockState {
 
 export function createLockstepClock(client: ClientLike, listeners: Set<() => void>, state: LockstepClockState) {
     // Lockstep practice engine (SIM_LOCKSTEP=1): the engine runs its next tick when every client has sent bytes after
-    // this one, so any byte is an acknowledgement. From the first game tick the client's flush is held: the actions of
-    // one tick and a closing NO_TIMEOUT leave in one write. That write goes out on a macrotask once the script waits
+    // this one, so any byte is an acknowledgement. Hold flush from the first tick and write the actions together,
+    // using NO_TIMEOUT only on an empty tick. That write goes out on a macrotask once the script waits
     // for a tick again: a pending waitTicks or waitUntil, a pending wait action, or an SDK state waiter above the
     // lowest listener count seen. A script that works off the tick clock (a world load, a route search) has none of
     // these, so it holds the tick until it waits. SIM_BUSY_MS (default 2000) bounds the hold, for a script that ends
@@ -69,7 +69,9 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     const ackFile = process.env.SIM_ACK_FILE;
     // pumpMs: the packet reads of the client; stateMs: the state of a tick; scriptMs: the tick listeners (the script).
     const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
-    const sendNow = client.flush?.bind(client);
+    const flush = client.flush, write = client.writeOpcode;
+    const ownsFlush = Object.hasOwn(client, 'flush'), ownsWrite = Object.hasOwn(client, 'writeOpcode');
+    const sendNow = flush?.bind(client);
     let flushHeld = false, ackGeneration = 0, stateWaiters = 0, stateWaitersLow = Infinity, listenersLow = Infinity, scriptTick = false;
     // An executor action whose result is a promise waits for the server (a count dialog: ActionExecutor
     // waitForCountDialogAndSubmit). Its bytes go out only with the tick's acknowledgement, so holding the tick for it
@@ -90,8 +92,27 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     // state waiter above the lowest listener count seen.
     const inDialogWait = () => dialogWaiting((client as { executor?: object }).executor);
     const selfWaiting = () => state.getWaitLeft() > 0 || sdkWaits > 0 || serverWaiting() || stateWaiters > stateWaitersLow || inDialogWait();
-    const holdFlush = () => { if (!flushHeld && sendNow) { flushHeld = true; client.flush = () => {}; } };
-    const releaseFlush = () => { if (flushHeld) { flushHeld = false; delete (client as { flush?: unknown }).flush; sendNow?.(); } };
+    const defer = () => {};
+    // The lite session timer can fire even after the final write. Suppress its heartbeat before
+    // encoding so the cipher and the outbound trace advance only for packets we actually send.
+    const action = (opcode: number) => { if (opcode !== ClientProt.NO_TIMEOUT) write?.call(client, opcode); };
+    const holdFlush = () => {
+        if (flushHeld || !sendNow) return;
+        flushHeld = true;
+        client.flush = defer;
+        if (write) client.writeOpcode = action;
+    };
+    const releaseFlush = () => {
+        if (!flushHeld) return;
+        flushHeld = false;
+        if (client.flush === defer) {
+            if (ownsFlush) client.flush = flush; else delete client.flush;
+        }
+        if (client.writeOpcode === action) {
+            if (ownsWrite) client.writeOpcode = write; else delete client.writeOpcode;
+        }
+        sendNow?.();
+    };
 
     const anySessionWaiting = () => {
         for (const f of waitingSessions) if (f()) return true;
@@ -135,7 +156,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             const held = performance.now() - since;
             ackStat.ticks++; if (scriptTick) ackStat.scriptTicks++; if (busy) ackStat.capped++; if (held > 2) { ackStat.held++; ackStat.heldMs += held; }
             if (ackFile && held > 2) appendFileSync(ackFile, `ACK tick=${state.getTick()} bot=${(client as { loginUser?: string }).loginUser ?? "?"} waits=${tickWaits.active} state=${stateWaiters}/${stateWaitersLow} running=${state.isRunning()} pending=${actionPending} serverWait=${serverWait} routes=${routes} sdk=${[...inFlight].map(([k, n]) => `${k}${n > 1 ? `x${n}` : ''}`).join(',') || '-'} held=${held.toFixed(0)}ms${busy ? ' CAPPED' : ''}\n`);
-            client.writeOpcode?.(ClientProt.NO_TIMEOUT);
+            const pos = transportParts(client).conn?.out?.pos;
+            if (!(typeof pos === 'number' && pos > 0)) write?.call(client, ClientProt.NO_TIMEOUT);
             sendNow?.();
         };
         setImmediate(check);
@@ -265,7 +287,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             ackStat.stateMs += stateMs; ackStat.scriptMs += scriptElapsedMs;
         },
         afterTickPublish() {
-            if (lockstep) { holdFlush(); acknowledgeTick(); }
+            if (lockstep && !state.isStopped()) { holdFlush(); acknowledgeTick(); }
         },
         setActionPending(pending: boolean) {
             actionPending = pending;
