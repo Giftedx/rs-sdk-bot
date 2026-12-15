@@ -2,8 +2,11 @@
 # Re-create vendor/ with shallow clones of every upstream project we study.
 set -euo pipefail
 cd "$(dirname "$0")/../vendor" 2>/dev/null || { mkdir -p "$(dirname "$0")/../vendor"; cd "$(dirname "$0")/../vendor"; }
+# The bot's SDK is a submodule. Only the bot build selects its commit and applies the observer.
+if [ ! -e rs-sdk/.git ]; then
+  git -C .. -c core.autocrlf=false -c core.eol=lf submodule update --init -- vendor/rs-sdk
+fi
 repos=(
-  "MaxBittker/rs-sdk rs-sdk"
   "MaxBittker/runebench runebench"
   "MaxBittker/rs-world rs-world"
   "MaxBittker/rsmod-pathfinder rsmod-pathfinder"

@@ -5,7 +5,7 @@ import { parseSubmoduleUrl, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './chec
 
 test('parseSubmoduleUrl extracts vendor/rs-sdk URL from .gitmodules', () => {
   const raw = readFileSync(join(resolve(import.meta.dir, '..'), '.gitmodules'), 'utf8');
-  expect(parseSubmoduleUrl(raw)).toBe('https://github.com/MaxBittker/rs-sdk.git');
+  expect(parseSubmoduleUrl(raw)).toBe('https://github.com/Giftedx/rs-sdk.git');
   expect(parseSubmoduleUrl(raw, 'vendor/other')).toBeNull();
 });
 

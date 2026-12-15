@@ -31,15 +31,17 @@ Compare the fork with upstream separately to find missing changes.
 Prerequisites: Bun 1.4.5 (`.bun-version`), Git for Windows (or any Git); Node is not required.
 
 ```
-git clone --recurse-submodules <this repo>
+git -c core.autocrlf=false -c core.eol=lf clone --recurse-submodules <this repo>
 cd rs-sdk-bot
 git -C vendor/rs-sdk config core.autocrlf false
-bun install
+git -C vendor/rs-sdk config core.eol lf
+bun tools/worktree-setup.ts
+bun run check-pin
 ```
 
-The `core.autocrlf false` line matters: rs-sdk's `bots/create-bot.ts --local` only matches LF text. See `patches/rs-sdk.md` item 1.
+Setup installs dependencies and applies the bot's session observer. The SDK needs LF line endings for the content pack and local accounts.
 
-Already cloned without `--recurse-submodules`? Run `git submodule update --init` and then the `core.autocrlf` line.
+For an existing clone, preserve any local edits before switching SDK commits. Run `git submodule sync -- vendor/rs-sdk` to use the fork. See the [SDK notes](patches/rs-sdk.md) for the upgrade steps.
 
 ## Commands
 
