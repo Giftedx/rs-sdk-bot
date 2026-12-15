@@ -53,8 +53,17 @@ export function parsePart(text: string | undefined): Part {
     if (!m || count < 1 || index < 1 || index > count) throw new Error(`--part needs i/n with 1 <= i <= n, not ${text}`);
     return { index, count };
 }
-export function partFiles(files: readonly string[], part: Part, seconds: Readonly<Record<string, number>> = {}): string[] {
-    return shard(files, part.count, seconds)[part.index - 1] ?? [];
+// These files already schedule a pool of subprocesses. Sharing a Windows runner with other
+// shards makes both pools wait on Git process startup. Keep selection independent of host load.
+const CLAIM_POOLS = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];
+export function testParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, platform: string): string[][] {
+    const solo = platform === 'win32' && count > CLAIM_POOLS.length ? CLAIM_POOLS.filter(f => files.includes(f)) : [];
+    if (!solo.length || files.length <= count) return shard(files, count, seconds);
+    return [...solo.map(f => [f]), ...shard(files.filter(f => !solo.includes(f)), count - solo.length, seconds)];
+}
+
+export function partFiles(files: readonly string[], part: Part, seconds: Readonly<Record<string, number>> = {}, platform: string = process.platform): string[] {
+    return testParts(files, part.count, seconds, platform)[part.index - 1] ?? [];
 }
 
 // test-shards.times.json: { linux: {file: seconds}, windows: {file: seconds} } from tools/test-times.ts (a Windows run
@@ -484,6 +493,9 @@ if (import.meta.main) {
     // Both CPU and memory constrain the same requested upper bound; one process remains possible below the floor.
     const free = freeGB(), floor = floorGB(root), cpu = cpuCapacity(), memory = unitsThatFit(count, TEST_SHARD_GB, free, floor);
     const shards = shardCount(count, free, floor, cpu);
+    if (process.platform === 'win32' && part && files.length === 1 && CLAIM_POOLS.includes(files[0]!)) {
+        process.env.FLEET_CLAIM_SLOTS = String(shards);
+    }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
     const work = shard(files, shards, seconds);
     const order = part && process.platform === 'win32' ? staggerWindowsStarts(work, seconds) : work;

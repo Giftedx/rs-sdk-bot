@@ -25,14 +25,14 @@ function createRepoTemplate(): RepoTemplate {
     const dir = mkdtempSync(join(tmpdir(), 'fleet-trade-claim-tpl-'));
     const remote = join(dir, 'origin.git'), remoteUrl = remote.replaceAll('\\', '/');
     const a = join(dir, 'a'), b = join(dir, 'b');
-    git(dir, 'init', '--bare', remote);
+    git(dir, 'init', '--template=', '--bare', remote);
     // Each push to the bare remote would start `git gc --auto` after it, and each commit in a checkout would check
     // for automatic maintenance: one more Git process each, and a process start costs most on Windows.
     git(remote, 'config', 'receive.autogc', 'false');
     git(remote, 'config', 'gc.auto', '0');
     for (const d of [a, b]) {
         mkdirSync(d);
-        git(d, 'init');
+        git(d, 'init', '--template=');
         git(d, 'remote', 'add', 'origin', remoteUrl);
         git(d, 'config', 'gc.auto', '0');
         git(d, 'config', 'maintenance.auto', 'false');
@@ -992,7 +992,10 @@ export function runClaimCases(part: number, parts: number) {
         });
         return slot;
     };
-    for (let i = 0; i < Math.max(2, Math.min(6, Math.floor(cpus().length / 2))); i++) idle.push(addSlot());
+    // An isolated Windows test part can use all slots admitted by the outer CPU and memory check.
+    const slots = Number(process.env.FLEET_CLAIM_SLOTS);
+    const workersAllowed = Number.isSafeInteger(slots) && slots > 0 ? Math.min(6, slots) : Math.max(2, Math.min(6, Math.floor(cpus().length / 2)));
+    for (let i = 0; i < workersAllowed; i++) idle.push(addSlot());
     const runInPool = (name: string, timeout: number) => new Promise<void>((resolve, reject) => {
         const slot = idle.pop(), job = { name, timeout, resolve, reject };
         if (slot) dispatch(slot, job);

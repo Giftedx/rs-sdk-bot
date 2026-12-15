@@ -4,6 +4,20 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart } from './test-shards';
 
+test('Windows isolates each Git worker pool without losing or duplicating ordinary test files', () => {
+    const claims = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];
+    const files = [...claims, ...Array.from({ length: 56 }, (_, i) => `file-${i}.test.ts`)];
+    const parts = (list: string[], count: number, os = 'win32') => Array.from({ length: count },
+        (_, i) => partFiles(list, { index: i + 1, count }, {}, os));
+    const win = parts(files, 12);
+    expect(win.slice(0, 2)).toEqual(claims.map(f => [f]));
+    expect(win.flat().sort()).toEqual([...files].sort());
+    expect(parts([...files].reverse(), 12)).toEqual(win);
+    expect(parts(files.slice(1), 12).flat().sort()).toEqual(files.slice(1).sort());
+    expect(parts(files, 2)).toEqual(shard(files, 2));
+    expect(parts(files, 12, 'linux')).toEqual(shard(files, 12));
+});
+
 test('Windows starts heavy files at different times without changing shard membership or cost', () => {
     const work = [['a','b','c','d'], ['e','f','g','h'], ['i','j','k','l']];
     const seconds = { a: 10, b: 4, c: 2, d: 1, e: 10, f: 4, g: 2, h: 1, i: 10, j: 4, k: 2, l: 1 };
