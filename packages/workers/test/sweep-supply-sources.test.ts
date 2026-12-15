@@ -82,6 +82,24 @@ test('an interrupted constellation answer retries but an XP reward before the co
     expect(answers).toBe(2);
 });
 
+test('the Ardougne bar trip crosses the south gate and returns via the actual staircase', async () => {
+    const { barmanGateEntry, westBarExit } = await import('../src/quest/sweep-travel');
+    const bank = { x: 2615, z: 3332, level: 0 };
+    for (const bar of [{ x: 2482, z: 3487, level: 1 }, { x: 2482, z: 3489, level: 1 }, { x: 2417, z: 3498, level: 1 }]) {
+        expect(barmanGateEntry(bank, bar)).toBe(true);
+        expect(barmanGateEntry({ x: 2461, z: 3385, level: 0 }, bar)).toBe(false);
+        expect(barmanGateEntry(bank, { ...bar, level: 0 })).toBe(false);
+    }
+    const baker = { x: 2654, z: 3311, level: 0 };
+    const west = { x: 2417, z: 3496, level: 1 };
+    expect(westBarExit(west, baker)).toBe('stairs');
+    expect(westBarExit({ x: 2419, z: 3491, level: 0 }, baker)).toBe('gate');
+    expect(westBarExit({ x: 2489, z: 3521, level: 0 }, baker)).toBeUndefined();
+    expect(westBarExit({ x: 2482, z: 3489, level: 1 }, baker)).toBeUndefined();
+    expect(westBarExit(west, { x: 2466, z: 3494, level: 1 })).toBeUndefined();
+    expect(westBarExit(west, { x: 2419, z: 3491, level: 0 })).toBeUndefined();
+});
+
 test('Hudo to chisel and a resumed trunk landing require a verified exit', async () => {
     const { treeExitFor } = await import('../src/quest/sweep-travel');
     const hudo = {x:2449,z:3508,level:1};
