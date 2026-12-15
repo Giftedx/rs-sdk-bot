@@ -2011,6 +2011,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /rune-axe \{"ticks":\d+,"axe":1,/.test(s),
     },
+    ...(['spare','bank'] as const).map(mode => ({
+      key: 'extra:steel-nails-full-' + mode,
+      script: 'scripts/measure/steel-nails-full.ts',
+      scriptArgs: [mode],
+      preset: 'fresh_lumbridge' as const,
+      timeoutMs: 60000,
+      presetConfig: {
+        position: { x: 3043, z: 9769, level: 0 },
+        skills: { Mining: 99, Smithing: 87, Hitpoints: 99, Attack: 99, Strength: 99, Defence: 97 },
+        varps: { 31: 100 },
+        equipment: [{ id: 35, count: 1, slot: 3 }],
+        inventory: [2347, 1265, 946, 1511, ...Array<number>(6).fill(440), ...Array<number>(7).fill(453),
+          1623, ...Array<number>(9).fill(453), 1623].map(id => ({ id, count: 1 })),
+        bank: mode === 'spare' ? [{ id: 1511, count: 1 }] : [],
+      },
+      pass: (s: string) => loggedOutOnce(s) && s.includes('STEEL_NAILS_SPACE ' + (mode === 'spare' ? 'spare-log' : 'banked-gems'))
+        && /^RESULT ok steel-nails-full nails=12 axe=1 gems=2 hp=[1-9]\d* ticks=[1-9]\d*$/m.test(s),
+    })),
     // The dragon-slayer row's nail trip from the Falador West bank at the row's levels (Mining 56, Smithing 82, Doric's
     // Quest complete), with and without the mithril axe for wc-3t-draynor on the same Dwarven Mine pass.
     {

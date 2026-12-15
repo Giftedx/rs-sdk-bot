@@ -12,7 +12,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
-import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
+import { incidentalMiningGems, ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveLighthouse, leaveTrollStronghold } from '../../packages/workers/src/quest/sweep-travel';
@@ -210,6 +210,44 @@ async function smithAxe(s: Session): Promise<void> {
     if (held(s, MITHRIL_AXE) === 0) throw Error('the mithril axe was not smithed');
 }
 
+// A gem can fill the last slot instead of the ore. Keep the reset log through the bulk
+// of the trip. Only release it for the last ore and only with a confirmed bank spare.
+export function steelPackSpace(pack: readonly { id: number; slot: number }[], missing: number, spareLog: boolean) {
+    if (missing <= 0 || pack.length < 28) return { kind: 'ready' } as const;
+    const log = pack.find(i => i.id === NORMAL_LOG);
+    if (missing === 1 && spareLog && log) return { kind: 'log', slot: log.slot } as const;
+    if (pack.some(i => incidentalMiningGems.includes(i.id))) return { kind: 'bank' } as const;
+    return { kind: 'blocked' } as const;
+}
+
+async function bankSteelGems(s: Session) {
+    const bank = OVERWORLD_BANKS.find(b => b.name === 'Falador East')!.coord;
+    await walk(s, bank, 'steel gem deposit');
+    if (!(await ensureBankOpen(s, { targetBank: bank, boundsRadius: 4 })).ok) throw Error('steel gem bank did not open');
+    await depositPack(s, i => !incidentalMiningGems.includes(i.id));
+    await s.bot.closeBank();
+}
+
+export async function makeSteelSpace(s: Session, missing: number, spareLog: boolean, target: typeof DWARVEN_MINE_IRON,
+    deposit = bankSteelGems, travel = walk) {
+    const action = steelPackSpace(s.sdk.getInventory(), missing, spareLog);
+    if (action.kind === 'ready') return;
+    if (action.kind === 'log') {
+        await s.direct({ type: 'dropItem', slot: action.slot, reason: 'SDK' });
+        if (await waitUntil(s, () => s.sdk.getInventory().length < 28 && !held(s, NORMAL_LOG), { timeoutTicks: 3 })) {
+            console.log('STEEL_NAILS_SPACE spare-log');
+            return;
+        }
+    }
+    if (s.sdk.getInventory().length < 28) return;
+    if (!s.sdk.getInventory().some(i => incidentalMiningGems.includes(i.id))) throw Error('no spare space for steel ores');
+    await deposit(s);
+    if (s.sdk.getInventory().length >= 28) throw Error('no free slot after steel gem deposit');
+    console.log('STEEL_NAILS_SPACE banked-gems');
+    // Gather ranks by coordinates. From the surface the underground rocks fall outside its candidate list.
+    await travel(s, target, 'return to mine after steel gem deposit');
+}
+
 export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean } = {}) {
     const start = s.tick();
     let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
@@ -323,8 +361,14 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
             }
         }
     }
+    const spareLog = bankCount(s, NORMAL_LOG) > 0;
     await s.bot.closeBank();
+    return finishSteelTrip(s, { bars, nails, axe, spareLog, start });
+}
 
+export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: boolean; spareLog: boolean; start: number }) {
+    const { bars, nails, axe, spareLog, start } = plan;
+    const need = Math.max(0, bars - held(s, STEEL_BAR));
     if (need > 0 || axe) {
         const goals: [number, number][] = [[IRON_ORE, need], [COAL, need * 2 + (axe ? MITHRIL_BAR_COAL : 0)], ...(axe ? [[MITHRIL_ORE, 1] as [number, number]] : [])];
         if (goals.some(([id, goal]) => held(s, id) < goal)) {
@@ -338,12 +382,17 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
                 if (held(s, id) >= goal) continue;
                 let last = '';
                 for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
+                    if (s.sdk.getInventory().length >= 28) {
+                        const missing = goals.reduce((sum, [item, want]) => sum + Math.max(0, want - held(s, item)), 0);
+                        await makeSteelSpace(s, missing, spareLog, target);
+                    }
                     try {
                         await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
                     } catch (err) {
                         last = String(err);
                         console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
-                        await walk(s, target, 'dwarven mine');
+                        if (round + 1 < MINE_ROUNDS && held(s, id) < goal && s.sdk.getInventory().length < 28)
+                            await walk(s, target, 'dwarven mine');
                     }
                 }
                 if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}: ${last}`);
