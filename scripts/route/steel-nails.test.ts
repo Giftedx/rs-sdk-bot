@@ -5,7 +5,13 @@ import { MINE_SOURCES } from '../../packages/core/src/gather';
 import { MITHRIL_AXE, MITHRIL_ORE, nailsSpent, pickInitialBank, steelBarsFor, tripDone, wantsMithrilAxe } from './steel-nails';
 import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
 import { FALADOR_WEST_BANK } from './smith-unlock';
-import { guildApproach } from './steel-nails';
+import { DWARVEN_MINE_IRON, guildApproach, steelMineTarget } from './steel-nails';
+
+test('only unlocked coal-only trips stay inside the Mining Guild', () => {
+    expect(steelMineTarget(59, true)).toEqual(DWARVEN_MINE_IRON);
+    expect(steelMineTarget(99, false)).toEqual(DWARVEN_MINE_IRON);
+    expect(steelMineTarget(60, true)).toEqual({ x: 3032, z: 9737, level: 0 });
+});
 
 test('Seers to the dwarven mine splits at the guild only for eligible walkers', () => {
     expect(guildApproach(2727,3493,0,99,0)).toEqual({x:3019,z:3341,level:0});

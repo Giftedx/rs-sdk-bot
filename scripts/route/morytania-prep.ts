@@ -21,7 +21,7 @@ import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../package
 import { leaveMorytania, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
-import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, DWARVEN_MINE_IRON, STEEL_BAR, STEEL_NAILS } from './steel-nails';
+import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, steelMineTarget, STEEL_BAR, STEEL_NAILS } from './steel-nails';
 import { countById } from '../../packages/core/src/inventory-count';
 
 const COINS = 995;
@@ -512,15 +512,16 @@ async function smeltAndSmithAllNails(
         }
         await s.bot.closeBank();
 
+        const mineTarget = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0, held(s, IRON_ORE) >= batchBars);
         if (held(s, IRON_ORE) < batchBars || held(s, COAL) < batchBars * 2)
-            await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine');
+            await walkNoSpells(s, mineTarget, 'dwarven mine');
         for (const [id, goal] of [[IRON_ORE, batchBars], [COAL, batchBars * 2]] as const) {
             for (let round = 0; round < 4 && held(s, id) < goal; round++) {
                 try {
                     await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
                 } catch {
                     if (s.sdk.getInventory().length >= 28) break;
-                    if (held(s, id) < goal) await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine retry');
+                    if (held(s, id) < goal) await walkNoSpells(s, mineTarget, 'dwarven mine retry');
                 }
             }
             if (s.sdk.getInventory().length >= 28) break;
