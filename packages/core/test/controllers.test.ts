@@ -137,26 +137,52 @@ test('a heartbeat is one step at the gate, and with a busy gate it writes nothin
     } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+function leaseRacer(file: string) {
+    const ready = Promise.withResolvers<void>(), attempted = Promise.withResolvers<void>();
+    const child = Bun.spawn([process.execPath, join(import.meta.dir, 'lease-racer.ts'), file], {
+        stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 15_000,
+        ipc(message) {
+            if (message === 'ready') ready.resolve();
+            if (message === 'attempted') attempted.resolve();
+        },
+    });
+    const wait = (signal: Promise<void>) => Promise.race([signal, child.exited.then(code => {
+        throw Error(`lease racer ${child.pid} exited early (${code})`);
+    })]);
+    return { child, ready: () => wait(ready.promise), attempted: () => wait(attempted.promise) };
+}
+
 test('of eight processes that try in the same millisecond, one takes the lease', async () => {
-    const racer = join(import.meta.dir, 'lease-racer.ts');
     for (const start of ['no lease', 'lease of an ended process', 'lease and gate ticket of an ended process']) {
         const dir = tmp(), file = join(dir, 'x.lock');
+        const racers: ReturnType<typeof leaseRacer>[] = [];
         try {
             if (start !== 'no lease') {
-                const ended = Bun.spawn([process.execPath, '-e', ''], { stdout: 'ignore', stderr: 'ignore' });
-                await ended.exited;
+                const ended = Bun.spawn([process.execPath, '-e', ''], { stdout: 'ignore', stderr: 'ignore', windowsHide: true, timeout: 3000 });
+                expect(await ended.exited).toBe(0);
                 writeFileSync(file, String(ended.pid));
                 if (start.includes('gate')) { mkdirSync(join(dir, 'x.lock.gate')); writeFileSync(join(dir, 'x.lock.gate', `${ended.pid}.00000000-0000-4000-8000-000000000000`), ''); }
             }
-            const at = Date.now() + 2000;
-            const children = Array.from({ length: 8 }, () => Bun.spawn([process.execPath, racer, file, String(at)], { stdout: 'pipe', stderr: 'pipe' }));
+            for (let i = 0; i < 8; i++) racers.push(leaseRacer(file));
+            const children = racers.map(r => r.child);
+            await Promise.all(racers.map(r => r.ready()));
+            const at = Date.now() + 100;
+            for (const child of children) child.send(at);
+            // Keep the winning PID alive through every other contender's takeLease call.
+            await Promise.all(racers.map(r => r.attempted()));
+            for (const child of children) child.send('release');
             const said = await Promise.all(children.map(async c => (await new Response(c.stdout).text()).trim() + (await new Response(c.stderr).text()).trim()));
+            expect(await Promise.all(children.map(c => c.exited))).toEqual(Array(8).fill(0));
             expect(said.filter(s => s === 'TOOK').length, `${start}: ${said.join(',')}`).toBe(1);
             expect(said.filter(s => s === 'REFUSED').length, `${start}: ${said.join(',')}`).toBe(7);
             expect(readFileSync(file, 'utf8'), start).toBe(String(children[said.indexOf('TOOK')]!.pid));
             expect(readdirSync(dir).sort(), start).toEqual(['x.lock', 'x.lock.gate']);
             expect(readdirSync(join(dir, 'x.lock.gate')), start).toEqual([]);
-        } finally { rmSync(dir, { recursive: true, force: true }); }
+        } finally {
+            for (const { child } of racers) if (child.exitCode === null) child.kill();
+            await Promise.all(racers.map(r => r.child.exited));
+            rmSync(dir, { recursive: true, force: true });
+        }
     }
 }, 60_000);
 
