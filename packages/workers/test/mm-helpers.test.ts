@@ -7,6 +7,7 @@ import {
     gardenEntryHp,
     gardenCrossingReady,
     GARDEN_BEND,
+    templeEdgeStall,
     auntGardenExitTicks,
     auntTicksToGarden,
     bridgeStagingWaypoints,
@@ -28,6 +29,22 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('a stalled temple edge stops after two movement ticks and suppresses both retries', () => {
+        const stalled = templeEdgeStall();
+        const tile = { worldX: 2801, worldZ: 2785 };
+        let clicks = 0;
+        for (let t = 5970; t < 6174; t++) {
+            if (!stalled(tile,t) && !stalled(tile,t)) clicks++;
+        }
+        expect(clicks).toBe(2);
+        expect(stalled({ ...tile, worldZ: 2784 },6174)).toBe(true);
+        const south = templeEdgeStall();
+        expect(south(tile,1)).toBe(false);
+        expect(south(undefined,2)).toBe(false);
+        expect(south(tile,3)).toBe(false);
+        expect(south({ ...tile, worldZ:2784 },4)).toBe(false);
+        expect(south({ ...tile, worldZ:2783 },5)).toBe(false);
+    });
     test('all nine temple yard approaches turn north of the fatal market lane', () => {
         for (const startX of [2785,2786,2787]) for (const startZ of [2787,2788,2789]) {
             let x=startX, z=startZ;
