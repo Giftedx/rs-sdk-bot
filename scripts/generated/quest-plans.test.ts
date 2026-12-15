@@ -189,6 +189,25 @@ describe('talk-plans.json integrity', () => {
         }
     });
 
+    test('mine lift queues one walk from the valve and releases the click on arrival or interruption', async () => {
+        const { approachMineLift } = await import('../../packages/workers/src/quest/treus');
+        for (const mode of ['arrival', 'stalled', 'rejected', 'elsewhere']) {
+            let tick = 0;
+            const clicks: number[][] = [];
+            await approachMineLift({
+                pos: () => mode === 'elsewhere' ? { worldX: 2807, worldZ: 4493 }
+                    : tick >= 28 ? { worldX: 2803, worldZ: 4495 }
+                    : { worldX: 2807 - (mode === 'stalled' ? 0 : tick), worldZ: 4496 },
+                waitTicks: async n => { tick += n; },
+            }, async (x, z) => {
+                clicks.push([x, z]);
+                return { success: mode !== 'rejected' };
+            });
+            expect(clicks, mode).toEqual(mode === 'elsewhere' ? [] : [[2807, 4493]]);
+            expect(tick, mode).toBe(mode === 'arrival' ? 28 : mode === 'stalled' ? 2 : 0);
+        }
+    });
+
     test('mine landing delays are limited to the cart and flooded lift tiles', async () => {
         const { mineLandingTicks } = await import('../../packages/workers/src/quest/treus');
         expect(mineLandingTicks(3444, 3236)).toBe(3);

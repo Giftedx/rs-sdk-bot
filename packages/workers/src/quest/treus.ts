@@ -3,6 +3,23 @@ import { journalText } from '../../../core/src/quest-journal';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
+// The wall separates the valve from the lift. Prayer toggles clear the
+// interaction but preserve movement, so queue only the walk around the wall.
+export async function approachMineLift(
+    q: Parameters<typeof followMineTarget>[0], run: (x: number, z: number) => Promise<unknown>,
+) {
+    const start = q.pos();
+    if (start?.worldX !== 2807 || start.worldZ !== 4496) return;
+    const result = await run(2807, 4493);
+    if (result && typeof result === 'object' && 'success' in result && result.success === false) return;
+    await followMineTarget(q, () => {
+        const p = q.pos();
+        // Target on the final diagonal so the operation is queued before
+        // arrival. The valve side also lies within four tiles of the lift.
+        return !!p && p.worldX >= 2803 && p.worldX <= 2807 && p.worldZ >= 4493 && p.worldZ <= 4495;
+    });
+}
+
 // A lever across the tunnel can take 43 running ticks. Preserve the queued
 // interaction during movement, and let the normal quest retry handle a stop.
 export async function followMineTarget(q: {
