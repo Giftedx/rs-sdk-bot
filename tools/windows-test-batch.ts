@@ -1,3 +1,4 @@
+// Groups audited Windows tests and checks their isolated JUnit cases against separate process runs.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
