@@ -84,6 +84,7 @@ const LIVE_PLAN_WAIT_MS = 2_000;
 export interface ColdTrip {
     key: string;
     gatherAlternatives?: boolean;
+    gatherMiss?: { item: number; origin: Tile; source: Tile };
     preferOtherSource?: boolean;
     prepare: () => Promise<PlanTripStatus>;
     take?: (from: Tile, to: Tile, acct: Account, stock?: BankStock) => TripPlan | undefined;
