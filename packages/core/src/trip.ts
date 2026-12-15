@@ -128,6 +128,10 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         return d.ok ? { plan: { cost: d.cost, legs: d.legs } } : { plan: null, reason: d.reason === 'budget' ? 'budget' : 'no_route' };
     };
     if (take <= 0 && !banked.length) return directOnly();
+    // Bank detours start on the departure plane. With no eligible bank
+    // (e.g. the Watchtower top), skip the capped probe and bank bounds.
+    const sameLevelBanks = bankTiles.filter(b => b.level === from.level);
+    if (!sameLevelBanks.length) return directOnly();
     const counts = { ...acct.counts };
     for (const [i, n] of banked) counts[i] = (counts[i] ?? 0) + Math.min(n, BANK_ITEM_CAP);
     const richer: Account = {
@@ -157,7 +161,6 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     };
     const freeSlots = Math.max(0, 28 - (acct.packSlots ?? acct.items.length));
     const lb = world.lowerBounds?.(from, to, acct, richer);
-    const sameLevelBanks = bankTiles.filter(b => b.level === from.level);
     // The banks are ranked before any full search, with no cap. A bank whose bound exceeds a later best sorts after every
     // bank under it, and the loop skips it on the same bound, so the banks searched are those of a ranking under the cap.
     const candidates = lb
