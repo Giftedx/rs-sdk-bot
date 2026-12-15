@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 
 // Shared drained-shop shelf cooldown memory across live quest and prep workers so depleted shops are not retried in tight loops.
 // Persists across process restarts when SHOP_MEMORY_FILE or configureShopMemoryFile is set.
@@ -8,6 +9,56 @@ export const DEFAULT_SHOP_DRAINED_COOLDOWN_MS = 600_000;
 const drainedShopItems = new Map<string, number>();
 let configuredMemoryFile: string | null | undefined;
 let loadedFilePath: string | null = null;
+let practiceMs: number | undefined;
+const shopNow = () => practiceMs ?? Date.now();
+
+/** A lockstep replay inherits only the remaining cooldowns in its own save. */
+export function startPracticeShops(remaining: Record<string, number>): void {
+    if (process.env.SIM_LOCKSTEP !== '1') throw Error('Shop replay requires lockstep');
+    configureShopMemoryFile(null);
+    drainedShopItems.clear();
+    practiceMs = 0;
+    for (const [key, ms] of Object.entries(remaining)) {
+        if (!Number.isSafeInteger(ms) || ms <= 0 || ms > DEFAULT_SHOP_DRAINED_COOLDOWN_MS) throw Error('Invalid shop cooldown');
+        drainedShopItems.set(key, ms - DEFAULT_SHOP_DRAINED_COOLDOWN_MS);
+    }
+}
+
+export function advancePracticeShops(elapsedMs: number): void {
+    if (practiceMs !== undefined && Number.isSafeInteger(elapsedMs) && elapsedMs > 0) practiceMs += elapsedMs;
+}
+
+export function practiceShopSnapshot(): Record<string, number> {
+    if (practiceMs === undefined) throw Error('Shop replay has not started');
+    const remaining: Record<string, number> = {};
+    for (const [key, marked] of drainedShopItems) {
+        const ms = DEFAULT_SHOP_DRAINED_COOLDOWN_MS - (practiceMs - marked);
+        if (ms > 0) remaining[key] = ms;
+    }
+    return remaining;
+}
+
+/** Store durations beside the exact save. Never use host wall time to age a paused world. */
+export function writePracticeShops(save: string, remaining: Record<string, number>): void {
+    const sha256 = createHash('sha256').update(readFileSync(save)).digest('hex');
+    writeFileSync(save + '.shops.json', JSON.stringify({ sha256, remaining }));
+}
+
+export function restorePracticeShops(save: string, allowLegacyProbe: boolean): void {
+    const bytes = readFileSync(save);
+    if (!bytes.length) return startPracticeShops({});
+    const file = save + '.shops.json';
+    if (!existsSync(file) && allowLegacyProbe) {
+        console.log('IRONMAN_SHOPS_LEGACY isolated probe has no shop checkpoint');
+        return startPracticeShops({});
+    }
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    if (data?.sha256 !== createHash('sha256').update(bytes).digest('hex') ||
+        !data.remaining || typeof data.remaining !== 'object' || Array.isArray(data.remaining)) {
+        throw Error('Invalid practice shop checkpoint');
+    }
+    startPracticeShops(data.remaining);
+}
 
 function activeMemoryFile(): string | null {
     const raw = configuredMemoryFile !== undefined ? configuredMemoryFile : (process.env.SHOP_MEMORY_FILE ?? null);
@@ -65,14 +116,14 @@ function drainedShopEntryKey(shop: string | number | RegExp, itemId: number): st
     return `${normalizeShopKey(shop)}:${itemId}`;
 }
 
-export function markShopItemDrained(shop: string | number | RegExp, itemId: number, nowMs = Date.now()): void {
+export function markShopItemDrained(shop: string | number | RegExp, itemId: number, nowMs = shopNow()): void {
     loadFromDisk(nowMs);
     drainedShopItems.set(drainedShopEntryKey(shop, itemId), nowMs);
     saveToDisk(nowMs);
 }
 
 export function clearShopItemDrained(shop: string | number | RegExp, itemId: number): void {
-    const nowMs = Date.now();
+    const nowMs = shopNow();
     loadFromDisk(nowMs);
     drainedShopItems.delete(drainedShopEntryKey(shop, itemId));
     saveToDisk(nowMs);
@@ -81,7 +132,7 @@ export function clearShopItemDrained(shop: string | number | RegExp, itemId: num
 export function isShopItemDrained(
     shop: string | number | RegExp,
     itemId: number,
-    nowMs = Date.now(),
+    nowMs = shopNow(),
     cooldownMs = DEFAULT_SHOP_DRAINED_COOLDOWN_MS,
 ): boolean {
     loadFromDisk(nowMs, cooldownMs);
@@ -100,7 +151,7 @@ export function isShopItemDrained(
 export function shopItemDrainedRemainingMs(
     shop: string | number | RegExp,
     itemId: number,
-    nowMs = Date.now(),
+    nowMs = shopNow(),
     cooldownMs = DEFAULT_SHOP_DRAINED_COOLDOWN_MS,
 ): number {
     if (!isShopItemDrained(shop, itemId, nowMs, cooldownMs)) return 0;
@@ -110,12 +161,14 @@ export function shopItemDrainedRemainingMs(
 // Only the parked practice world skips wall time. Advance the shelf marks by its confirmed offline interval.
 export function advancePracticeShopWait(elapsedMs: number, now = Date.now()): void {
     if (process.env.SIM_LOCKSTEP !== '1' || !Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
+    if (practiceMs !== undefined) return advancePracticeShops(elapsedMs);
     loadFromDisk(now);
     for (const [key, marked] of drainedShopItems) drainedShopItems.set(key, marked - elapsedMs);
     saveToDisk(now);
 }
 
 export function resetDrainedShopsForTest(): void {
+    practiceMs = undefined;
     drainedShopItems.clear();
     loadedFilePath = null;
 }

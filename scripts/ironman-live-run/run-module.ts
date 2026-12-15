@@ -8,6 +8,8 @@ import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
+import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, writePracticeShops } from '../../packages/core/src/shop-memory';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, planStages, assertStageGuards } from './plan-stages';
@@ -235,8 +237,10 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         if (process.env.OWN_KILL_LOOT_GUARD !== '0') {
             attachOwnKillLootGuard(s, { log: emit });
         }
+        const ageShops = replayShops && s.name === account;
         let ticksSinceFlagCheck = 0;
         const off = s.onTick(() => {
+            if (ageShops) advancePracticeShops(LIVE_TICK_MS);
             ticksSinceFlagCheck++;
             if (ticksSinceFlagCheck < 2 || activeAbort()) return;
             ticksSinceFlagCheck = 0;
@@ -515,6 +519,7 @@ async function practiceSession(account: string, start: string, end: string): Pro
                 let sha256: string | undefined;
                 if (trace && stage !== group.at(-1)) {
                     writeFileSync(join(trace, stage.id + '.sav'), bytes);
+                    if (replayShops) writePracticeShops(join(trace, stage.id + '.sav'), practiceShopSnapshot());
                     sha256 = createHash('sha256').update(bytes).digest('hex');
                 }
                 console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime, sha256 }));
@@ -525,6 +530,11 @@ async function practiceSession(account: string, start: string, end: string): Pro
         active.clear();
         if (session) active.add(session);
     }
+}
+
+let replayShops = false;
+function finishPracticeShops() {
+    if (replayShops) console.log('IRONMAN_SHOPS ' + JSON.stringify(practiceShopSnapshot()));
 }
 
 if (import.meta.main) {
@@ -552,10 +562,14 @@ if (import.meta.main) {
                 }
                 if (process.env.SIM_LOCKSTEP === '1' && process.env.BENCH_START_SAVE) {
                     process.env.SHOP_MEMORY_FILE = join(ROOT, '.practice', 'sim', 'shops', `bench-${process.pid}-${Date.now()}.json`);
+                    const chain = process.env.IRONMAN_SESSION_CHAIN === '1';
+                    if (chain || process.env.IRONMAN_AUDIT_SAVES === '1') {
+                        restorePracticeShops(process.env.BENCH_START_SAVE, !chain);
+                        replayShops = true;
+                    }
                 } else process.env.SHOP_MEMORY_FILE ??= join(ROOT, '.practice', 'sim', 'shop-drained.json');
                 console.log('IRONMAN_GAMEPLAY ' + JSON.stringify(gameplay));
                 if (process.env.IRONMAN_SESSION_CHAIN === '1' && process.env.SIM_LOCKSTEP === '1') {
-                    const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
                     const { BENCH_TICK_MS, SIM_TICK_MS, SIM_WAIT_TICK_MS } = process.env;
                     const clocks = { BENCH_TICK_MS, SIM_TICK_MS, SIM_WAIT_TICK_MS };
                     console.log('IRONMAN_CLOCK ' + JSON.stringify(clocks));
@@ -570,9 +584,11 @@ if (import.meta.main) {
         if (end) {
             const { withPracticeGrid } = await import('../../packages/workers/src/quest/upass-grid');
             await withPracticeGrid(args[0]!, () => practiceSession(args[0]!, flagValue(args, '--row')!, end));
+            finishPracticeShops();
             process.exit(0);
         }
         const res = await runStageModule({ args });
+        if (res.ok) finishPracticeShops();
         process.exit(res.ok ? 0 : 1);
     } catch (err) {
         console.error('[run-module] Stage failed:', err);

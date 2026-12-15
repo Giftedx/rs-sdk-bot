@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     clearShopItemDrained,
     advancePracticeShopWait,
+    advancePracticeShops,
+    practiceShopSnapshot,
+    restorePracticeShops,
+    shopItemDrainedRemainingMs,
+    startPracticeShops,
+    writePracticeShops,
     configureShopMemoryFile,
     isShopItemDrained,
     markShopItemDrained,
@@ -12,6 +18,38 @@ import {
 } from '../src/shop-memory';
 
 const tempDirs: string[] = [];
+
+test('rehearsal shelf handoff is tied to one save and ages on online ticks and confirmed restocks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shop-replay-'));
+    tempDirs.push(dir);
+    const save = join(dir, 'stage.sav');
+    const old = process.env.SIM_LOCKSTEP;
+    try {
+        delete process.env.SIM_LOCKSTEP;
+        expect(() => startPracticeShops({})).toThrow('lockstep');
+        process.env.SIM_LOCKSTEP = '1';
+        writeFileSync(save, '');
+        restorePracticeShops(save, false);
+        markShopItemDrained(587, 229);
+        advancePracticeShops(400);
+        writeFileSync(save, 'seed 7');
+        expect(() => restorePracticeShops(save, false)).toThrow();
+        writePracticeShops(save, practiceShopSnapshot());
+        startPracticeShops({});
+        expect(isShopItemDrained(587, 229)).toBe(false);
+        restorePracticeShops(save, false);
+        expect(shopItemDrainedRemainingMs(587, 229)).toBe(599600);
+        advancePracticeShopWait(599200);
+        expect(isShopItemDrained(587, 229)).toBe(true);
+        advancePracticeShops(400);
+        expect(isShopItemDrained(587, 229)).toBe(false);
+        writeFileSync(save, 'seed 8');
+        expect(() => restorePracticeShops(save, true)).toThrow('Invalid practice shop checkpoint');
+    } finally {
+        if (old === undefined) delete process.env.SIM_LOCKSTEP;
+        else process.env.SIM_LOCKSTEP = old;
+    }
+});
 
 test('offline lockstep ticks age shop cooldowns only in practice', () => {
     const prior = process.env.SIM_LOCKSTEP;
