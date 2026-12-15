@@ -109,25 +109,25 @@ function makeFakeSession(opts: {
 }
 
 describe('Ironman live owner hold', () => {
-    const row = { account: 'Iron_Haggis', script: 'scripts/ironman-live-run/live-runner.ts', enabled: true };
+    const row = { account: 'IronKilt', script:'scripts/ironman-live-run/live-runner.ts', enabled: true };
     const clear = () => null;
     const enabled = () => JSON.stringify({ jobs: [row] });
 
     test('the chain and direct command use unambiguous account names', () => {
         expect(livePair([])).toEqual({ account: 'IrnBru', alt: 'Mightyrod' });
         expect(livePair(['--resume', '--account', row.account, '--alt', 'Partner'])).toEqual({ account: row.account, alt: 'Partner' });
-        for (const args of [['--account'], ['--alt', '--resume'], ['--account', 'Iron Haggis'],
-            ['--account=Iron_Haggis'], ['--account', 'Other', '--account', row.account]]) {
+        for (const args of [['--account'], ['--alt', '--resume'], ['--account', 'Iron Kilt'],
+            ['--account=IronKilt'],['--account', 'Other', '--account', row.account]]) {
             expect(() => livePair(args)).toThrow();
         }
     });
 
     test('the reserved login needs one explicit enabled assignment in either role', () => {
         for (const jobs of [[], [row, row], [{ ...row, enabled: false }], [{ ...row, enabled: 'true' }],
-            [{ ...row, script: '' }], [{ ...row, account: 'IronHaggis' }], [{}]]) {
+            [{ ...row, script: '' }], [{ ...row, account: 'Iron_Kilt' }], [{}]]) {
             const config = () => JSON.stringify({ jobs });
-            expect(liveHold('iron_haggis', undefined, config, clear)).toContain('held');
-            expect(liveHold('Other', 'IRON_HAGGIS', config, clear)).toContain('held');
+            expect(liveHold('ironkilt', undefined, config, clear)).toContain('held');
+            expect(liveHold('Other', 'IRONKILT', config, clear)).toContain('held');
         }
         expect(liveHold(row.account, undefined, () => '{', clear)).toContain('cannot read');
         expect(liveHold(row.account, undefined, () => { throw Error('missing'); }, clear)).toContain('cannot read');

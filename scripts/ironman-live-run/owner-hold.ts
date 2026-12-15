@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { isFleetAccountName, matchesLogin } from '../../packages/core/src/account-name';
 import { findStopFile } from '../../packages/core/src/practice-paths';
 
-const reserved = 'Iron_Haggis';
+const reserved = 'IronKilt';
 const script = 'scripts/ironman-live-run/live-runner.ts';
 const root = resolve(import.meta.dir, '../..');
 const config = resolve(root, 'swarm.json');

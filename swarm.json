@@ -62,9 +62,16 @@
     },
     {
       "account": "Iron_Haggis",
+      "script": "",
+      "role": "rehearsal",
+      "goal": "owner hold: dead Ironman run (died at the Fight Arena approach); keep offline",
+      "enabled": false
+    },
+    {
+      "account": "IronKilt",
       "script": "scripts/ironman-live-run/live-runner.ts",
       "role": "rehearsal",
-      "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account Iron_Haggis --plan optimized",
+      "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account IronKilt --plan optimized",
       "enabled": false,
       "repeat": false
     },
