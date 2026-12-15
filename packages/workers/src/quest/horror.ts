@@ -1,0 +1,16 @@
+import { meleeGap, npcDead, PROTECT } from '../../../core/src/prayer-guard';
+
+// The junior's death animation is the last opportunity to switch before the
+// dialogue and spawn camera. The first active form starts in applayer2.
+export function juniorDefeated(n: any, st: any): boolean {
+    return n?.id === 1347 && npcDead(n, st);
+}
+
+// LiteClient renders size-three NPCs at their centre. Only the route tile
+// is the southwest corner. Forms 1348–1350 are the emergence animation.
+export function motherTarget(n: { id: number; x: number; z: number; tileX?: number; tileZ?: number }, st: any) {
+    if (n.id < 1351 || n.id > 1356) return null;
+    const x = n.tileX ?? n.x - 1, z = n.tileZ ?? n.z - 1;
+    const edgeDist = meleeGap({ x, z, size: 3 }, st);
+    return { mx: x + 1, mz: z + 1, edgeDist, protection: edgeDist <= 1 ? PROTECT.melee : PROTECT.missiles };
+}
