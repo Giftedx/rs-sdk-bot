@@ -684,7 +684,7 @@
     "src": null,
     "rule": "One shiloshipticket per trip: 25 coins from Seravel in Shilo Village, or ~random_range(26, 45) coins from Captain Shanks when no ticket is held.",
     "ruleSrc": [
-     "scripts/areas/area_shilo/scripts/seravel.rs2:14",
+     "scripts/areas/area_shilo/scripts/seravel.rs2:15",
      "scripts/areas/area_karamja/scripts/captain_shanks.rs2:8"
     ]
    },
@@ -766,7 +766,7 @@
     "src": null,
     "rule": "One shiloshipticket per trip: 25 coins from Seravel in Shilo Village, or ~random_range(26, 45) coins from Captain Shanks when no ticket is held.",
     "ruleSrc": [
-     "scripts/areas/area_shilo/scripts/seravel.rs2:14",
+     "scripts/areas/area_shilo/scripts/seravel.rs2:15",
      "scripts/areas/area_karamja/scripts/captain_shanks.rs2:8"
     ]
    },
@@ -1351,7 +1351,7 @@
    "options": [
     {
      "text": "Yes please, I'd like to go to Brimhaven.",
-     "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:20"
+     "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:24"
     }
    ],
    "from": [
@@ -1367,9 +1367,9 @@
     "z": 3214,
     "level": 0,
     "raw": "0_43_50_24_14",
-    "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:31",
+    "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:35",
     "steps": [
-     "scripts/areas/area_shilo/scripts/vigroy.rs2:31"
+     "scripts/areas/area_shilo/scripts/vigroy.rs2:35"
     ]
    },
    "fare": {
@@ -1617,7 +1617,7 @@
    "options": [
     {
      "text": "Use Furnace - 20 Gold",
-     "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:9"
+     "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:10"
     }
    ],
    "from": [
@@ -1633,15 +1633,15 @@
     "z": 2964,
     "level": 0,
     "raw": "0_44_46_40_19",
-    "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:19",
+    "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:20",
     "steps": [
-     "scripts/areas/area_shilo/scripts/yohnus.rs2:19",
-     "scripts/areas/area_shilo/scripts/yohnus.rs2:32"
+     "scripts/areas/area_shilo/scripts/yohnus.rs2:20",
+     "scripts/areas/area_shilo/scripts/yohnus.rs2:33"
     ]
    },
    "fare": {
     "coins": 20,
-    "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:15"
+    "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:16"
    },
    "items": [],
    "requires": [],
@@ -4282,7 +4282,7 @@
   },
   {
    "npc": "legends_guard",
-   "src": "scripts/quests/quest_legends/scripts/legends_guard.rs2:109",
+   "src": "scripts/quests/quest_legends/scripts/legends_guard.rs2:107",
    "reason": "Legends Guild gate passage."
   },
   {

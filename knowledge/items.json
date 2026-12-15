@@ -18,7 +18,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:14",
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:15",
   "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:14"
  },
  {
@@ -29,8 +29,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:39",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:27"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:40",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:28"
  },
  {
   "id": 3,
@@ -40,19 +40,19 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:41",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:41"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:43",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:42"
  },
  {
   "id": 4,
   "name": "Ammo mould",
   "debugname": "ammo_mould",
-  "cost": 5,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:62",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:54"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:64",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:56"
  },
  {
   "id": 5,
@@ -62,8 +62,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:75",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:67"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:77",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:69"
  },
  {
   "id": 6,
@@ -73,8 +73,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:89",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:80"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:91",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:82"
  },
  {
   "id": 8,
@@ -84,8 +84,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:103",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:95"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:105",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:97"
  },
  {
   "id": 10,
@@ -95,8 +95,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:115",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:108"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:117",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:110"
  },
  {
   "id": 12,
@@ -106,8 +106,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:129",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:120"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:131",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:122"
  },
  {
   "id": 14,
@@ -117,14 +117,14 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:134",
-  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:134"
+  "src": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:137",
+  "def": "scripts/quests/quest_mcannon/configs/quest_mcannon.obj:136"
  },
  {
   "id": 15,
   "name": "Holy table napkin",
   "debugname": "holy_table_napkin",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -146,7 +146,7 @@
   "id": 17,
   "name": "Grail bell",
   "debugname": "grail_bell",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -157,7 +157,7 @@
   "id": 18,
   "name": "Magic gold feather",
   "debugname": "magic_golden_feather",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -249,7 +249,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:18",
+  "src": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:19",
   "def": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:18"
  },
  {
@@ -260,8 +260,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:30",
-  "def": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:30"
+  "src": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:32",
+  "def": "scripts/quests/quest_fishingcompo/configs/quest_fishingcompo.obj:31"
  },
  {
   "id": 28,
@@ -729,7 +729,7 @@
   "id": 86,
   "name": "Pendant of lucien",
   "debugname": "ikov_pendantoflucien",
-  "cost": 12,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -740,7 +740,7 @@
   "id": 87,
   "name": "Armadyl pendant",
   "debugname": "ikov_pendantofarmardyl",
-  "cost": 12,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -1862,7 +1862,7 @@
   "id": 279,
   "name": "Feed",
   "debugname": "poisoned_feed",
-  "cost": 3,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -2020,7 +2020,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:29",
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:30",
   "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:29"
  },
  {
@@ -2031,8 +2031,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:40",
-  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:40"
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:41",
+  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:41"
  },
  {
   "id": 296,
@@ -2042,8 +2042,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:59",
-  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:59"
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:60",
+  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:60"
  },
  {
   "id": 297,
@@ -2053,8 +2053,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:71",
-  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:71"
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:72",
+  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:72"
  },
  {
   "id": 298,
@@ -2064,8 +2064,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:83",
-  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:83"
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:84",
+  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:84"
  },
  {
   "id": 299,
@@ -2075,8 +2075,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:99",
-  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:96"
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:100",
+  "def": "scripts/quests/quest_waterfall/configs/waterfall.obj:97"
  },
  {
   "id": 300,
@@ -2742,7 +2742,7 @@
   "id": 415,
   "name": "Ethanea",
   "debugname": "ethenea",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -3050,7 +3050,7 @@
   "id": 455,
   "name": "Barcrawl card",
   "debugname": "barcrawl_card",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -3061,7 +3061,7 @@
   "id": 456,
   "name": "Scorpion cage",
   "debugname": "scorpioncageempty",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -3655,7 +3655,7 @@
   "id": 552,
   "name": "Ghostspeak amulet",
   "debugname": "amulet_of_ghostspeak",
-  "cost": 35,
+  "cost": 1,
   "members": false,
   "tradeable": false,
   "stackable": false,
@@ -3956,7 +3956,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_tree/configs/quest_tree.obj:26",
+  "src": "scripts/quests/quest_tree/configs/quest_tree.obj:27",
   "def": "scripts/quests/quest_tree/configs/quest_tree.obj:26"
  },
  {
@@ -4282,7 +4282,7 @@
   "id": 625,
   "name": "Wampum belt",
   "debugname": "mosol_wampum_belt",
-  "cost": 5,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -4561,7 +4561,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:12",
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:13",
   "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:12"
  },
  {
@@ -4572,8 +4572,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:25",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:25"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:27",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:26"
  },
  {
   "id": 672,
@@ -4583,8 +4583,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:38",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:38"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:40",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:40"
  },
  {
   "id": 673,
@@ -4594,8 +4594,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:50",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:50"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:52",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:52"
  },
  {
   "id": 674,
@@ -4605,8 +4605,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:63",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:63"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:65",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:65"
  },
  {
   "id": 675,
@@ -4616,8 +4616,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:76",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:76"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:78",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:78"
  },
  {
   "id": 676,
@@ -4627,8 +4627,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:89",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:89"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:92",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:91"
  },
  {
   "id": 677,
@@ -4638,8 +4638,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:102",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:102"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:105",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:105"
  },
  {
   "id": 678,
@@ -4649,8 +4649,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:115",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:115"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:118",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:118"
  },
  {
   "id": 679,
@@ -4660,8 +4660,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:128",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:128"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:131",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:131"
  },
  {
   "id": 680,
@@ -4671,8 +4671,8 @@
   "members": true,
   "tradeable": false,
   "stackable": true,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:141",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:141"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:144",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:144"
  },
  {
   "id": 681,
@@ -4682,8 +4682,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:154",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:154"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:157",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:157"
  },
  {
   "id": 682,
@@ -4693,8 +4693,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:167",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:167"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:171",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:170"
  },
  {
   "id": 683,
@@ -4704,8 +4704,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:180",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:180"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:185",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:184"
  },
  {
   "id": 684,
@@ -4715,8 +4715,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:193",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:193"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:198",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:198"
  },
  {
   "id": 685,
@@ -4726,8 +4726,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:207",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:207"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:212",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:212"
  },
  {
   "id": 686,
@@ -4737,8 +4737,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:220",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:220"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:225",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:225"
  },
  {
   "id": 687,
@@ -4748,8 +4748,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:232",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:232"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:237",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:237"
  },
  {
   "id": 688,
@@ -4759,8 +4759,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:245",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:245"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:250",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:250"
  },
  {
   "id": 689,
@@ -4770,8 +4770,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:258",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:258"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:263",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:263"
  },
  {
   "id": 690,
@@ -4781,8 +4781,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:271",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:271"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:276",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:276"
  },
  {
   "id": 691,
@@ -4792,8 +4792,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:284",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:284"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:289",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:289"
  },
  {
   "id": 692,
@@ -4803,8 +4803,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:297",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:297"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:302",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:302"
  },
  {
   "id": 693,
@@ -4814,8 +4814,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:310",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:310"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:315",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:315"
  },
  {
   "id": 694,
@@ -4825,8 +4825,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:323",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:323"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:328",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:328"
  },
  {
   "id": 695,
@@ -4836,8 +4836,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:338",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:338"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:343",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:343"
  },
  {
   "id": 696,
@@ -4847,8 +4847,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:351",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:351"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:357",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:356"
  },
  {
   "id": 697,
@@ -4858,8 +4858,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:365",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:365"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:371",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:371"
  },
  {
   "id": 698,
@@ -4869,8 +4869,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:380",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:380"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:386",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:386"
  },
  {
   "id": 699,
@@ -4880,8 +4880,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:395",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:395"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:401",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:401"
  },
  {
   "id": 700,
@@ -4891,8 +4891,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:408",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:408"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:414",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:414"
  },
  {
   "id": 701,
@@ -4902,8 +4902,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:422",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:422"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:429",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:428"
  },
  {
   "id": 702,
@@ -4913,8 +4913,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:436",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:436"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:443",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:443"
  },
  {
   "id": 703,
@@ -4924,8 +4924,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:451",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:451"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:458",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:458"
  },
  {
   "id": 704,
@@ -4935,8 +4935,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:466",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:466"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:473",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:473"
  },
  {
   "id": 705,
@@ -4946,8 +4946,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:480",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:480"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:487",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:487"
  },
  {
   "id": 706,
@@ -4957,8 +4957,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:495",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:495"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:502",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:502"
  },
  {
   "id": 707,
@@ -4968,8 +4968,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:510",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:510"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:517",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:517"
  },
  {
   "id": 708,
@@ -4979,8 +4979,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:525",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:525"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:532",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:532"
  },
  {
   "id": 709,
@@ -4990,8 +4990,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:538",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:538"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:546",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:545"
  },
  {
   "id": 710,
@@ -5001,8 +5001,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:551",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:551"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:559",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:559"
  },
  {
   "id": 711,
@@ -5012,8 +5012,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:565",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:565"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:573",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:573"
  },
  {
   "id": 712,
@@ -5023,8 +5023,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:585",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:585"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:593",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:593"
  },
  {
   "id": 713,
@@ -5034,8 +5034,8 @@
   "members": false,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:600",
-  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:600"
+  "src": "scripts/quests/quest_itexam/configs/quest_itexam.obj:608",
+  "def": "scripts/quests/quest_itexam/configs/quest_itexam.obj:608"
  },
  {
   "id": 714,
@@ -5107,7 +5107,7 @@
   "id": 720,
   "name": "Sketch",
   "debugname": "goldbowlpic",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -5254,7 +5254,7 @@
   "members": true,
   "tradeable": false,
   "stackable": true,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:355",
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:356",
   "def": "scripts/quests/quest_legends/configs/quest_legends.obj:355"
  },
  {
@@ -5265,8 +5265,8 @@
   "members": true,
   "tradeable": false,
   "stackable": true,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:372",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:372"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:373",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:373"
  },
  {
   "id": 737,
@@ -5276,8 +5276,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:389",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:389"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:390",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:390"
  },
  {
   "id": 738,
@@ -5287,8 +5287,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:403",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:403"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:404",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:404"
  },
  {
   "id": 739,
@@ -5298,8 +5298,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:417",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:417"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:418",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:418"
  },
  {
   "id": 740,
@@ -5309,8 +5309,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:435",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:432"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:436",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:433"
  },
  {
   "id": 741,
@@ -5320,8 +5320,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:454",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:454"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:456",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:455"
  },
  {
   "id": 742,
@@ -5331,8 +5331,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:466",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:466"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:469",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:468"
  },
  {
   "id": 743,
@@ -5342,8 +5342,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:478",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:478"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:482",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:481"
  },
  {
   "id": 744,
@@ -5353,8 +5353,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:491",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:491"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:495",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:495"
  },
  {
   "id": 745,
@@ -5364,8 +5364,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:503",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:503"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:507",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:507"
  },
  {
   "id": 746,
@@ -5375,8 +5375,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:515",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:515"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:520",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:519"
  },
  {
   "id": 747,
@@ -5386,8 +5386,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:542",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:542"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:547",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:547"
  },
  {
   "id": 748,
@@ -5397,8 +5397,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:569",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:569"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:574",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:574"
  },
  {
   "id": 749,
@@ -5408,8 +5408,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:582",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:582"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:587",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:587"
  },
  {
   "id": 750,
@@ -5419,8 +5419,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:595",
-  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:595"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:601",
+  "def": "scripts/quests/quest_legends/configs/quest_legends.obj:600"
  },
  {
   "id": 751,
@@ -5448,7 +5448,7 @@
   "id": 755,
   "name": "Message",
   "debugname": "julietmessage",
-  "cost": 5,
+  "cost": 1,
   "members": false,
   "tradeable": false,
   "stackable": false,
@@ -5463,7 +5463,7 @@
   "members": false,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_romeojuliet/configs/quest_romeojuliet.obj:27",
+  "src": "scripts/quests/quest_romeojuliet/configs/quest_romeojuliet.obj:28",
   "def": "scripts/quests/quest_romeojuliet/configs/quest_romeojuliet.obj:27"
  },
  {
@@ -5496,7 +5496,7 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:24",
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:25",
   "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:24"
  },
  {
@@ -5507,8 +5507,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:38",
-  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:35"
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:39",
+  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:36"
  },
  {
   "id": 763,
@@ -5518,8 +5518,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:47",
-  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:47"
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:48",
+  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:48"
  },
  {
   "id": 765,
@@ -5529,8 +5529,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:59",
-  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:59"
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:60",
+  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:60"
  },
  {
   "id": 767,
@@ -5540,8 +5540,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:72",
-  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:69"
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:73",
+  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:70"
  },
  {
   "id": 769,
@@ -5551,8 +5551,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:94",
-  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:94"
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:95",
+  "def": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:95"
  },
  {
   "id": 771,
@@ -5606,7 +5606,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:40",
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:41",
   "def": "scripts/quests/quest_crest/configs/quest_crest.obj:40"
  },
  {
@@ -5617,8 +5617,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:70",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:70"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:72",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:71"
  },
  {
   "id": 777,
@@ -5628,8 +5628,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:98",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:98"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:101",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:100"
  },
  {
   "id": 778,
@@ -5639,8 +5639,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:126",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:126"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:130",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:129"
  },
  {
   "id": 779,
@@ -5650,8 +5650,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:154",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:154"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:159",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:158"
  },
  {
   "id": 780,
@@ -5661,8 +5661,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:165",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:165"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:171",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:170"
  },
  {
   "id": 781,
@@ -5672,8 +5672,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:179",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:179"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:185",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:185"
  },
  {
   "id": 782,
@@ -5683,14 +5683,14 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:190",
-  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:190"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:196",
+  "def": "scripts/quests/quest_crest/configs/quest_crest.obj:196"
  },
  {
   "id": 783,
   "name": "Bark sample",
   "debugname": "grandtree_barksample",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -5701,7 +5701,7 @@
   "id": 784,
   "name": "Translation book",
   "debugname": "grandtree_translationbook",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -5723,7 +5723,7 @@
   "id": 786,
   "name": "Hazelmere's scroll",
   "debugname": "grandtree_scroll",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -5734,7 +5734,7 @@
   "id": 787,
   "name": "Lumber order",
   "debugname": "grandtree_order",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -5749,7 +5749,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:87",
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:88",
   "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:87"
  },
  {
@@ -5760,8 +5760,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:100",
-  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:100"
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:102",
+  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:101"
  },
  {
   "id": 790,
@@ -5771,8 +5771,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:113",
-  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:113"
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:116",
+  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:115"
  },
  {
   "id": 791,
@@ -5782,8 +5782,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:126",
-  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:126"
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:130",
+  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:129"
  },
  {
   "id": 792,
@@ -5793,8 +5793,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:137",
-  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:137"
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:142",
+  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:141"
  },
  {
   "id": 793,
@@ -5804,8 +5804,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:149",
-  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:149"
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:154",
+  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:154"
  },
  {
   "id": 794,
@@ -5815,8 +5815,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:167",
-  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:163"
+  "src": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:172",
+  "def": "scripts/quests/quest_grandtree/configs/quest_grandtree.obj:168"
  },
  {
   "id": 795,
@@ -10453,7 +10453,7 @@
   "id": 1485,
   "name": "Damp cloth",
   "debugname": "damp_cloth",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -10523,19 +10523,19 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:157",
+  "src": "scripts/quests/quest_upass/configs/upass.obj:158",
   "def": "scripts/quests/quest_upass/configs/upass.obj:157"
  },
  {
   "id": 1492,
   "name": "Doll of iban",
   "debugname": "ibandoll",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:177",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:174"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:178",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:175"
  },
  {
   "id": 1493,
@@ -10545,8 +10545,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:193",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:189"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:194",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:190"
  },
  {
   "id": 1494,
@@ -10556,19 +10556,19 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:211",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:207"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:212",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:208"
  },
  {
   "id": 1495,
   "name": "Klank's gauntlets",
   "debugname": "klanks_gauntlets",
-  "cost": 6,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:224",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:221"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:225",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:222"
  },
  {
   "id": 1496,
@@ -10578,8 +10578,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:252",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:249"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:253",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:250"
  },
  {
   "id": 1497,
@@ -10589,8 +10589,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:265",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:262"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:266",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:263"
  },
  {
   "id": 1498,
@@ -10600,8 +10600,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:283",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:280"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:284",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:281"
  },
  {
   "id": 1499,
@@ -10611,8 +10611,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:301",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:298"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:302",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:299"
  },
  {
   "id": 1500,
@@ -10622,8 +10622,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:319",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:316"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:320",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:317"
  },
  {
   "id": 1501,
@@ -10633,8 +10633,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:328",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:327"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:329",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:328"
  },
  {
   "id": 1502,
@@ -10644,14 +10644,14 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:345",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:342"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:346",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:343"
  },
  {
   "id": 1503,
   "name": "Warrant",
   "debugname": "warrant",
-  "cost": 5,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -11322,7 +11322,7 @@
   "id": 1575,
   "name": "Cat training medal",
   "debugname": "felinemedal",
-  "cost": 350,
+  "cost": 1,
   "members": true,
   "tradeable": true,
   "stackable": false,
@@ -11337,19 +11337,19 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:60",
-  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:57"
+  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:62",
+  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:59"
  },
  {
   "id": 1579,
   "name": "Thieves' armband",
   "debugname": "master_thief_armband",
-  "cost": 2,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:46",
-  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:43"
+  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:48",
+  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:45"
  },
  {
   "id": 1580,
@@ -11392,8 +11392,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:72",
-  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:69"
+  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:74",
+  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:71"
  },
  {
   "id": 1584,
@@ -11403,7 +11403,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:16",
+  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:17",
   "def": "scripts/quests/quest_hero/configs/quest_hero.obj:16"
  },
  {
@@ -11425,8 +11425,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:29",
-  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:29"
+  "src": "scripts/quests/quest_hero/configs/quest_hero.obj:31",
+  "def": "scripts/quests/quest_hero/configs/quest_hero.obj:30"
  },
  {
   "id": 1588,
@@ -13181,7 +13181,7 @@
   "id": 1847,
   "name": "Scrumpled paper",
   "debugname": "thkebabinstructs",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -16243,7 +16243,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:8",
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:9",
   "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:8"
  },
  {
@@ -16254,8 +16254,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:19",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:19"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:21",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:20"
  },
  {
   "id": 2374,
@@ -16265,8 +16265,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:32",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:32"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:35",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:34"
  },
  {
   "id": 2375,
@@ -16276,8 +16276,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:43",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:43"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:47",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:46"
  },
  {
   "id": 2376,
@@ -16287,8 +16287,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:54",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:54"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:59",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:58"
  },
  {
   "id": 2377,
@@ -16298,8 +16298,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:67",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:67"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:73",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:72"
  },
  {
   "id": 2378,
@@ -16309,8 +16309,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:80",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:80"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:87",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:86"
  },
  {
   "id": 2379,
@@ -16320,8 +16320,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:92",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:92"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:99",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:99"
  },
  {
   "id": 2380,
@@ -16331,8 +16331,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:105",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:105"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:113",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:112"
  },
  {
   "id": 2381,
@@ -16342,8 +16342,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:119",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:119"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:128",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:127"
  },
  {
   "id": 2382,
@@ -16353,8 +16353,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:133",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:133"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:142",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:142"
  },
  {
   "id": 2383,
@@ -16364,8 +16364,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:147",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:147"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:156",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:156"
  },
  {
   "id": 2384,
@@ -16375,8 +16375,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:161",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:161"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:170",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:170"
  },
  {
   "id": 2385,
@@ -16386,8 +16386,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:173",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:173"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:182",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:182"
  },
  {
   "id": 2386,
@@ -16397,8 +16397,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:184",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:184"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:193",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:193"
  },
  {
   "id": 2387,
@@ -16408,8 +16408,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:195",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:195"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:204",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:204"
  },
  {
   "id": 2388,
@@ -16419,8 +16419,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:207",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:207"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:216",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:216"
  },
  {
   "id": 2389,
@@ -16430,8 +16430,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:218",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:218"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:227",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:227"
  },
  {
   "id": 2390,
@@ -16441,8 +16441,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:232",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:232"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:241",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:241"
  },
  {
   "id": 2391,
@@ -16463,8 +16463,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:249",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:246"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:258",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:255"
  },
  {
   "id": 2394,
@@ -16474,8 +16474,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:265",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:262"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:274",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:271"
  },
  {
   "id": 2395,
@@ -16485,19 +16485,19 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:280",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:277"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:289",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:286"
  },
  {
   "id": 2396,
   "name": "Spell scroll",
   "debugname": "watchtowerspell",
-  "cost": 5,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:295",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:292"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:304",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:301"
  },
  {
   "id": 2397,
@@ -16507,8 +16507,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:310",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:307"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:319",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:316"
  },
  {
   "id": 2398,
@@ -16518,8 +16518,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:326",
-  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:323"
+  "src": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:335",
+  "def": "scripts/quests/quest_itwatchtower/configs/quest_itwatchtower.obj:332"
  },
  {
   "id": 2399,
@@ -16540,7 +16540,7 @@
   "members": false,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_demon/configs/demon.obj:15",
+  "src": "scripts/quests/quest_demon/configs/demon.obj:16",
   "def": "scripts/quests/quest_demon/configs/demon.obj:15"
  },
  {
@@ -16551,19 +16551,19 @@
   "members": false,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_demon/configs/demon.obj:29",
-  "def": "scripts/quests/quest_demon/configs/demon.obj:29"
+  "src": "scripts/quests/quest_demon/configs/demon.obj:30",
+  "def": "scripts/quests/quest_demon/configs/demon.obj:30"
  },
  {
   "id": 2402,
   "name": "Silverlight",
   "debugname": "silverlight",
-  "cost": 50,
+  "cost": 1,
   "members": false,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_demon/configs/demon.obj:46",
-  "def": "scripts/quests/quest_demon/configs/demon.obj:43"
+  "src": "scripts/quests/quest_demon/configs/demon.obj:47",
+  "def": "scripts/quests/quest_demon/configs/demon.obj:44"
  },
  {
   "id": 2403,
@@ -16606,7 +16606,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hazeelcult/configs/quest_hazeelcult.obj:58",
+  "src": "scripts/quests/quest_hazeelcult/configs/quest_hazeelcult.obj:59",
   "def": "scripts/quests/quest_hazeelcult/configs/quest_hazeelcult.obj:58"
  },
  {
@@ -17409,8 +17409,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:360",
-  "def": "scripts/quests/quest_upass/configs/upass.obj:357"
+  "src": "scripts/quests/quest_upass/configs/upass.obj:361",
+  "def": "scripts/quests/quest_upass/configs/upass.obj:358"
  },
  {
   "id": 2530,
@@ -21149,7 +21149,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:133",
+  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:134",
   "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:133"
  },
  {
@@ -21160,8 +21160,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:159",
-  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:159"
+  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:161",
+  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:160"
  },
  {
   "id": 2970,
@@ -21171,8 +21171,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:184",
-  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:184"
+  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:186",
+  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:186"
  },
  {
   "id": 2972,
@@ -21182,8 +21182,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:196",
-  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:196"
+  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:198",
+  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:198"
  },
  {
   "id": 2974,
@@ -21193,8 +21193,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:207",
-  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:207"
+  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:209",
+  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:209"
  },
  {
   "id": 2976,
@@ -21204,8 +21204,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:220",
-  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:217"
+  "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:222",
+  "def": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:219"
  },
  {
   "id": 2978,
@@ -21215,7 +21215,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:1",
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:2",
   "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:1"
  },
  {
@@ -21226,8 +21226,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:20",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:20"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:22",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:21"
  },
  {
   "id": 2980,
@@ -21237,8 +21237,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:49",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:49"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:52",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:51"
  },
  {
   "id": 2981,
@@ -21248,8 +21248,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:76",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:76"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:80",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:79"
  },
  {
   "id": 2982,
@@ -21259,8 +21259,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:103",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:103"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:108",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:107"
  },
  {
   "id": 2983,
@@ -21270,8 +21270,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:130",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:130"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:136",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:135"
  },
  {
   "id": 2984,
@@ -21281,8 +21281,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:157",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:157"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:164",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:163"
  },
  {
   "id": 2985,
@@ -21292,8 +21292,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:176",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:176"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:184",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:183"
  },
  {
   "id": 2986,
@@ -21303,8 +21303,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:205",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:205"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:214",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:213"
  },
  {
   "id": 2987,
@@ -21314,8 +21314,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:232",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:232"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:242",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:241"
  },
  {
   "id": 2988,
@@ -21325,8 +21325,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:259",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:259"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:270",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:269"
  },
  {
   "id": 2989,
@@ -21336,8 +21336,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:286",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:286"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:298",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:297"
  },
  {
   "id": 2990,
@@ -21347,8 +21347,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:313",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:313"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:326",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:325"
  },
  {
   "id": 2991,
@@ -21358,8 +21358,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:332",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:332"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:346",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:345"
  },
  {
   "id": 2992,
@@ -21369,8 +21369,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:361",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:361"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:376",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:375"
  },
  {
   "id": 2993,
@@ -21380,8 +21380,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:388",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:388"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:404",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:403"
  },
  {
   "id": 2994,
@@ -21391,8 +21391,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:415",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:415"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:432",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:431"
  },
  {
   "id": 2995,
@@ -21402,8 +21402,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:442",
-  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:442"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:460",
+  "def": "scripts/quests/quest_chompybird/configs/cbhat.obj:459"
  },
  {
   "id": 2996,
@@ -22894,7 +22894,7 @@
   "id": 3208,
   "name": "Crystal pendant",
   "debugname": "regicide_crystal_pendant",
-  "cost": 10,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -27144,7 +27144,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:78",
+  "src": "scripts/quests/quest_viking/configs/viking.obj:79",
   "def": "scripts/quests/quest_viking/configs/viking.obj:78"
  },
  {
@@ -27155,8 +27155,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:94",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:94"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:95",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:95"
  },
  {
   "id": 3695,
@@ -27166,8 +27166,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:111",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:111"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:113",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:112"
  },
  {
   "id": 3696,
@@ -27177,19 +27177,19 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:139",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:130"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:141",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:132"
  },
  {
   "id": 3697,
   "name": "Hunters' talisman",
   "debugname": "viking_draugen_talisman_uncharged",
-  "cost": 4,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:154",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:145"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:156",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:147"
  },
  {
   "id": 3698,
@@ -27199,8 +27199,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:160",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:160"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:162",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:162"
  },
  {
   "id": 3699,
@@ -27210,8 +27210,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:183",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:183"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:185",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:185"
  },
  {
   "id": 3700,
@@ -27221,8 +27221,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:197",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:197"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:199",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:199"
  },
  {
   "id": 3701,
@@ -27232,8 +27232,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:210",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:210"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:212",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:212"
  },
  {
   "id": 3702,
@@ -27243,8 +27243,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:229",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:229"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:231",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:231"
  },
  {
   "id": 3703,
@@ -27254,8 +27254,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:242",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:242"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:244",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:244"
  },
  {
   "id": 3704,
@@ -27265,8 +27265,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:260",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:260"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:262",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:262"
  },
  {
   "id": 3705,
@@ -27276,8 +27276,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:279",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:279"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:281",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:281"
  },
  {
   "id": 3706,
@@ -27287,8 +27287,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:293",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:293"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:295",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:295"
  },
  {
   "id": 3707,
@@ -27298,8 +27298,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:309",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:309"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:311",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:311"
  },
  {
   "id": 3708,
@@ -27309,8 +27309,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:321",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:321"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:323",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:323"
  },
  {
   "id": 3709,
@@ -27320,8 +27320,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:340",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:340"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:342",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:342"
  },
  {
   "id": 3710,
@@ -27331,8 +27331,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:359",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:359"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:361",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:361"
  },
  {
   "id": 3711,
@@ -27342,8 +27342,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:378",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:378"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:380",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:380"
  },
  {
   "id": 3712,
@@ -27353,8 +27353,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:393",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:393"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:395",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:395"
  },
  {
   "id": 3713,
@@ -27364,8 +27364,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:405",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:405"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:407",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:407"
  },
  {
   "id": 3714,
@@ -27375,8 +27375,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:418",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:418"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:420",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:420"
  },
  {
   "id": 3715,
@@ -27386,8 +27386,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:431",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:431"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:433",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:433"
  },
  {
   "id": 3716,
@@ -27397,8 +27397,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:447",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:447"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:449",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:449"
  },
  {
   "id": 3717,
@@ -27408,8 +27408,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:463",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:463"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:465",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:465"
  },
  {
   "id": 3718,
@@ -27419,8 +27419,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:472",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:469"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:474",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:471"
  },
  {
   "id": 3719,
@@ -27430,8 +27430,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:483",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:483"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:485",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:485"
  },
  {
   "id": 3720,
@@ -27441,8 +27441,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:498",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:498"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:500",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:500"
  },
  {
   "id": 3721,
@@ -27452,8 +27452,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:514",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:511"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:516",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:513"
  },
  {
   "id": 3722,
@@ -27463,8 +27463,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:527",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:527"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:529",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:529"
  },
  {
   "id": 3723,
@@ -27474,8 +27474,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:539",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:539"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:541",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:541"
  },
  {
   "id": 3724,
@@ -27485,8 +27485,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:551",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:551"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:553",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:553"
  },
  {
   "id": 3725,
@@ -27496,8 +27496,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:563",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:563"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:565",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:565"
  },
  {
   "id": 3726,
@@ -27507,8 +27507,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:575",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:575"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:577",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:577"
  },
  {
   "id": 3727,
@@ -27518,8 +27518,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:587",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:587"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:589",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:589"
  },
  {
   "id": 3728,
@@ -27529,8 +27529,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:599",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:599"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:601",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:601"
  },
  {
   "id": 3729,
@@ -27540,8 +27540,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:611",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:611"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:613",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:613"
  },
  {
   "id": 3730,
@@ -27551,8 +27551,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:627",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:627"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:629",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:629"
  },
  {
   "id": 3731,
@@ -27562,8 +27562,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:643",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:643"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:645",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:645"
  },
  {
   "id": 3732,
@@ -27573,8 +27573,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:659",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:659"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:661",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:661"
  },
  {
   "id": 3733,
@@ -27584,8 +27584,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:675",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:675"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:677",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:677"
  },
  {
   "id": 3734,
@@ -27595,8 +27595,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:693",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:693"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:695",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:695"
  },
  {
   "id": 3735,
@@ -27606,8 +27606,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:708",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:708"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:710",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:710"
  },
  {
   "id": 3736,
@@ -27617,8 +27617,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:723",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:723"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:725",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:725"
  },
  {
   "id": 3737,
@@ -27628,8 +27628,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:738",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:738"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:740",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:740"
  },
  {
   "id": 3738,
@@ -27639,8 +27639,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:751",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:751"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:753",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:753"
  },
  {
   "id": 3739,
@@ -27650,8 +27650,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:766",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:766"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:768",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:768"
  },
  {
   "id": 3740,
@@ -27661,8 +27661,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:781",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:781"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:783",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:783"
  },
  {
   "id": 3741,
@@ -27672,8 +27672,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:796",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:796"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:798",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:798"
  },
  {
   "id": 3742,
@@ -27683,8 +27683,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:810",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:810"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:812",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:812"
  },
  {
   "id": 3743,
@@ -27694,8 +27694,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:830",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:830"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:832",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:832"
  },
  {
   "id": 3744,
@@ -27705,8 +27705,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:847",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:847"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:849",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:849"
  },
  {
   "id": 3745,
@@ -27716,8 +27716,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:864",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:864"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:866",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:866"
  },
  {
   "id": 3746,
@@ -27727,8 +27727,8 @@
   "members": false,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:880",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:880"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:882",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:882"
  },
  {
   "id": 3748,
@@ -27738,8 +27738,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:913",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:892"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:915",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:894"
  },
  {
   "id": 3749,
@@ -27749,8 +27749,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:930",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:927"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:932",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:929"
  },
  {
   "id": 3751,
@@ -27760,8 +27760,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:966",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:963"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:968",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:965"
  },
  {
   "id": 3753,
@@ -27771,8 +27771,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:999",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:996"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1001",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:998"
  },
  {
   "id": 3755,
@@ -27782,8 +27782,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1032",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1029"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1034",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1031"
  },
  {
   "id": 3757,
@@ -27793,8 +27793,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1077",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1064"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1079",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1066"
  },
  {
   "id": 3758,
@@ -27804,8 +27804,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1106",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1093"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1108",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1095"
  },
  {
   "id": 3759,
@@ -27815,8 +27815,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1125",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1121"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1127",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1123"
  },
  {
   "id": 3761,
@@ -27826,8 +27826,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1147",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1143"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1149",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1145"
  },
  {
   "id": 3763,
@@ -27837,8 +27837,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1169",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1165"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1171",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1167"
  },
  {
   "id": 3765,
@@ -27848,8 +27848,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1191",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1187"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1193",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1189"
  },
  {
   "id": 3767,
@@ -27859,8 +27859,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1218",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1209"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1220",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1211"
  },
  {
   "id": 3769,
@@ -27870,8 +27870,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1246",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1237"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1248",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1239"
  },
  {
   "id": 3771,
@@ -27881,8 +27881,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1274",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1265"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1276",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1267"
  },
  {
   "id": 3773,
@@ -27892,8 +27892,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1301",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1293"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1303",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1295"
  },
  {
   "id": 3775,
@@ -27903,8 +27903,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1329",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1321"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1331",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1323"
  },
  {
   "id": 3777,
@@ -27914,8 +27914,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1353",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1349"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1355",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1351"
  },
  {
   "id": 3779,
@@ -27925,8 +27925,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1375",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1371"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1377",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1373"
  },
  {
   "id": 3781,
@@ -27936,8 +27936,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1397",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1393"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1399",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1395"
  },
  {
   "id": 3783,
@@ -27947,8 +27947,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1419",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1415"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1421",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1417"
  },
  {
   "id": 3785,
@@ -27958,8 +27958,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1441",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1437"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1443",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1439"
  },
  {
   "id": 3787,
@@ -27969,8 +27969,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1463",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1459"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1465",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1461"
  },
  {
   "id": 3789,
@@ -27980,8 +27980,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1485",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1481"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1487",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1483"
  },
  {
   "id": 3791,
@@ -27991,8 +27991,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1512",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1503"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1514",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1505"
  },
  {
   "id": 3793,
@@ -28002,8 +28002,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1535",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1524"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1537",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1526"
  },
  {
   "id": 3795,
@@ -28013,8 +28013,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1555",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1546"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1557",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1548"
  },
  {
   "id": 3797,
@@ -28024,8 +28024,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1575",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1565"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1577",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1567"
  },
  {
   "id": 3799,
@@ -28035,8 +28035,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1595",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1588"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1597",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1590"
  },
  {
   "id": 3801,
@@ -28046,8 +28046,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1623",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1612"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1625",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1614"
  },
  {
   "id": 3803,
@@ -28057,8 +28057,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1640",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1628"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1642",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1630"
  },
  {
   "id": 3805,
@@ -28068,8 +28068,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1655",
-  "def": "scripts/quests/quest_viking/configs/viking.obj:1646"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1657",
+  "def": "scripts/quests/quest_viking/configs/viking.obj:1648"
  },
  {
   "id": 3807,
@@ -28427,7 +28427,7 @@
   "id": 3839,
   "name": "Damaged book",
   "debugname": "unfinished_saradominbook",
-  "cost": 200,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -28449,7 +28449,7 @@
   "id": 3841,
   "name": "Damaged book",
   "debugname": "unfinished_zamorakbook",
-  "cost": 200,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -28460,7 +28460,7 @@
   "id": 3842,
   "name": "Unholy book",
   "debugname": "zamorakbook_complete",
-  "cost": 200,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -28471,7 +28471,7 @@
   "id": 3843,
   "name": "Damaged book",
   "debugname": "unfinished_guthixbook",
-  "cost": 200,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -28482,7 +28482,7 @@
   "id": 3844,
   "name": "Book of balance",
   "debugname": "guthixbook_complete",
-  "cost": 200,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
@@ -28530,7 +28530,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:545",
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:546",
   "def": "scripts/quests/quest_horror/configs/quest_horror.obj:545"
  },
  {
@@ -28541,8 +28541,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:560",
-  "def": "scripts/quests/quest_horror/configs/quest_horror.obj:560"
+  "src": "scripts/quests/quest_horror/configs/quest_horror.obj:561",
+  "def": "scripts/quests/quest_horror/configs/quest_horror.obj:561"
  },
  {
   "id": 3850,
@@ -29575,7 +29575,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:683",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:684",
   "def": "scripts/quests/quest_mm/configs/quest_mm.obj:683"
  },
  {
@@ -29586,8 +29586,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:696",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:696"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:698",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:697"
  },
  {
   "id": 4006,
@@ -29597,8 +29597,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:715",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:711"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:717",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:713"
  },
  {
   "id": 4007,
@@ -29608,8 +29608,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:731",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:725"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:733",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:727"
  },
  {
   "id": 4008,
@@ -29619,8 +29619,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:746",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:742"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:748",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:744"
  },
  {
   "id": 4010,
@@ -29630,8 +29630,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:759",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:755"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:761",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:757"
  },
  {
   "id": 4012,
@@ -29641,8 +29641,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:774",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:769"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:776",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:771"
  },
  {
   "id": 4014,
@@ -29652,8 +29652,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:788",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:783"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:790",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:785"
  },
  {
   "id": 4016,
@@ -29663,8 +29663,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:805",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:798"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:807",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:800"
  },
  {
   "id": 4018,
@@ -29674,8 +29674,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:818",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:814"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:820",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:816"
  },
  {
   "id": 4020,
@@ -29685,8 +29685,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:831",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:827"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:833",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:829"
  },
  {
   "id": 4021,
@@ -29696,8 +29696,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:845",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:841"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:847",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:843"
  },
  {
   "id": 4022,
@@ -29707,19 +29707,19 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:861",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:857"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:863",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:859"
  },
  {
   "id": 4023,
   "name": "Monkey talisman",
   "debugname": "mm_monkey_talisman",
-  "cost": 1000,
+  "cost": 1,
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:873",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:869"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:875",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:871"
  },
  {
   "id": 4024,
@@ -29729,8 +29729,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:894",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:884"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:896",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:886"
  },
  {
   "id": 4025,
@@ -29740,8 +29740,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:927",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:917"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:929",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:919"
  },
  {
   "id": 4026,
@@ -29751,8 +29751,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:958",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:948"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:960",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:950"
  },
  {
   "id": 4027,
@@ -29762,8 +29762,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:991",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:981"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:993",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:983"
  },
  {
   "id": 4028,
@@ -29773,8 +29773,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1023",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1013"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1025",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1015"
  },
  {
   "id": 4029,
@@ -29784,8 +29784,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1055",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1045"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1057",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1047"
  },
  {
   "id": 4030,
@@ -29795,8 +29795,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1088",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1078"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1090",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1080"
  },
  {
   "id": 4031,
@@ -29806,8 +29806,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1121",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1111"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1123",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1113"
  },
  {
   "id": 4032,
@@ -29817,8 +29817,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1142",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1142"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1144",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1144"
  },
  {
   "id": 4033,
@@ -29828,8 +29828,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1150",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1150"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1153",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1152"
  },
  {
   "id": 4034,
@@ -29839,8 +29839,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1164",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1164"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1167",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1167"
  },
  {
   "id": 4035,
@@ -29850,8 +29850,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1178",
-  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1178"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1182",
+  "def": "scripts/quests/quest_mm/configs/quest_mm.obj:1181"
  },
  {
   "id": 4037,
@@ -30202,7 +30202,7 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:33",
+  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:34",
   "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:33"
  },
  {
@@ -30213,8 +30213,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:46",
-  "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:46"
+  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:48",
+  "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:47"
  },
  {
   "id": 4079,
@@ -30246,8 +30246,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:61",
-  "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:61"
+  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:63",
+  "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:63"
  },
  {
   "id": 4082,
@@ -30257,8 +30257,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:84",
-  "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:84"
+  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:86",
+  "def": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:86"
  },
  {
   "id": 4083,
@@ -30268,8 +30268,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/_unpack/289/all.obj:677",
-  "def": "scripts/_unpack/289/all.obj:665"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:13",
+  "def": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:1"
  },
  {
   "id": 4084,
@@ -30279,8 +30279,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/_unpack/289/all.obj:700",
-  "def": "scripts/_unpack/289/all.obj:680"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:36",
+  "def": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:16"
  },
  {
   "id": 4085,
@@ -30290,8 +30290,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/_unpack/289/all.obj:718",
-  "def": "scripts/_unpack/289/all.obj:704"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:61",
+  "def": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:47"
  },
  {
   "id": 4086,
@@ -30301,8 +30301,8 @@
   "members": true,
   "tradeable": false,
   "stackable": false,
-  "src": "scripts/_unpack/289/all.obj:744",
-  "def": "scripts/_unpack/289/all.obj:721"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:87",
+  "def": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:64"
  },
  {
   "id": 4087,

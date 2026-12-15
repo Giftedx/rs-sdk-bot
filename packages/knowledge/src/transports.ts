@@ -278,10 +278,13 @@ export function monkLadderSpawn(ctx:TransportContext,constants:{text:string;file
  const lines=cleanLines(constants.text),index=lines.findIndex(l=>/^\^blanket_ladder_coord\s*=\s*\d+_\d+_\d+_\d+_\d+$/.test(l));
  const literal=index>=0?lines[index]!.split('=')[1]!.trim():undefined,id=[...locPack].find(([,name])=>name==='wildymirrorladdertop1')?.[0];
  if(!timer||!active||!start||!literal||id===undefined)return [];
- if(!/distance\(\^blanket_ladder_coord,\s*coord\)\s*<=\s*2\s*&\s*~drunkmonk_ladder_active\s*=\s*false/.test(timer.body)||!/loc_find\(\^blanket_ladder_coord,\s*wildymirrorladdertop1\)\s*=\s*true/.test(active.body)||!/%drunkmonkquest\s*=\s*\^drunkmonk_spoken_to_omad;\s*settimer\(blanket_ladder,\s*1\);/.test(start.body))return [];
+ if(!/distance\(\^blanket_ladder_coord,\s*coord\)\s*<=\s*2\s*&\s*~drunkmonk_ladder_active\s*=\s*false/.test(timer.body)||!/loc_find\(\^blanket_ladder_coord,\s*wildymirrorladdertop1\)\s*=\s*true/.test(active.body)||!/%drunkmonkquest\s*=\s*\^drunkmonk_spoken_to_omad;/.test(start.body))return [];
+ const setup=ctx.triggers.get('label,drunkmonk_setup_timer');
+ const zone=ctx.triggers.get('zone,0_40_50_0_16');
+ if(!setup||!zone||!/@drunkmonk_setup_timer;/.test(zone.body)||!/if\s*\(%drunkmonkquest\s*>=\s*\^drunkmonk_spoken_to_omad\)\s*\{\s*settimer\(blanket_ladder,\s*1\);/.test(setup.body))return [];
  const body=timer.body.split('\n'),spawn=body.findIndex(l=>/^\s*loc_add\(\^blanket_ladder_coord,\s*wildymirrorladdertop1,\s*1,\s*centrepiece_straight,\s*200\);\s*$/.test(l));if(spawn<0)return [];
  const file=timer.src.replace(/:\d+$/,''),line=Number(timer.src.match(/:(\d+)$/)?.[1])+spawn+1;
- return [{id,...parseCoord(literal),shape:10,angle:1,src:`${file}:${line}`,conditionSrc:timer.src,duration:200,activationSrc:[start.src,`${constants.file}:${index+1}`,active.src]}];
+ return [{id,...parseCoord(literal),shape:10,angle:1,src:`${file}:${line}`,conditionSrc:timer.src,duration:200,activationSrc:[start.src,zone.src,setup.src,`${constants.file}:${index+1}`,active.src]}];
 }
 
 export function buildTransports(handlers: Handler[], locs: LocSpawn[], locPack: Map<number, string>,configs?:Map<string,{props:Record<string,string[]>;file:string;line:number}>,dynamicSpawns:DynamicTransportSpawn[]=[]): { edges: Edge[]; unmatchedAngles: number } {

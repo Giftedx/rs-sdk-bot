@@ -142022,7 +142022,7 @@
      "trigger": "queue",
      "subject": "drunkmonk_complete",
      "places": [],
-     "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:88",
+     "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:103",
      "gate": "quest script: may give the item once or only at a quest stage",
      "blocked": null,
      "cost": {

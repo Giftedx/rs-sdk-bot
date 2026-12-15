@@ -95,8 +95,12 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
         if(pinnedSha&&actualSha&&actualSha!==pinnedSha){
             if(!flags.has('--reset-vendor')){step('submodule',`MISMATCH: vendor/rs-sdk is at ${actualSha.slice(0,12)}, expected ${pinnedSha.slice(0,12)}. Run again with --reset-vendor to reset.`);failed=true;}
             else if(dry)step('submodule',`would reset vendor/rs-sdk from ${actualSha.slice(0,12)} to ${pinnedSha.slice(0,12)}`);
-            else if(ok(vendor,['git','checkout','--detach',pinnedSha]))step('submodule',`reset to ${pinnedSha.slice(0,12)}`);
-            else act('submodule',root,['git','submodule','update','--init','vendor/rs-sdk']);
+            else {
+                // A failed transition must never restore tracked files or apply a patch to the previous SDK.
+                if(!act('SDK URL',root,['git','submodule','sync','--','vendor/rs-sdk']))return 1;
+                if(ok(vendor,['git','checkout','--detach',pinnedSha]))step('submodule',`reset to ${pinnedSha.slice(0,12)}`);
+                else if(!act('submodule',root,['git','submodule','update','--init','--','vendor/rs-sdk']))return 1;
+            }
         }else step('submodule','present');
     }
     else{
@@ -106,6 +110,7 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
         else act('submodule',root,['git','submodule','update','--init','--depth','1','vendor/rs-sdk']);
     }
 
+    if(failed)return 1;
     // 2. The SDK patch of this commit. The gate refuses to start without it.
     if(existsSync(join(vendor,'package.json'))){
         const state=patchState(ok(vendor,['git','apply','--check','-R',patch]),ok(vendor,['git','apply','--check',patch]));

@@ -228,7 +228,7 @@
    {
     "skill": "woodcutting",
     "xp": 2000,
-    "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:89"
+    "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:104"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:152"
@@ -702,7 +702,7 @@
    {
     "skill": "crafting",
     "xp": 3875,
-    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1632"
+    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1635"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:236"

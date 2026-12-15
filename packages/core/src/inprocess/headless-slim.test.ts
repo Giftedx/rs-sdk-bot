@@ -306,8 +306,9 @@ test('slimmed IfType stores defaults on prototype with zero own properties on ne
     expect(com.layerId).toBe(-1);
     expect(com.hide).toBe(false);
     expect(com.colour).toBe(0);
-    expect(com.modelAnim).toBe(-1);
-    expect(com.targetMask).toBe(-1);
+    expect(com.modelAnim).toBe(0);
+    expect(com.modelAnim2).toBe(0);
+    expect(com.targetMask).toBe(0);
     expect(com.text).toBeNull();
     com.text = 'Hello';
     expect(new IfType().text).toBeNull();

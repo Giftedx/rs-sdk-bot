@@ -179,7 +179,8 @@ test('no list of the public file places a fleet account: roster, board rows, cla
   lookups:{worker:{name:'Worker',online:true,x:3101,z:3102,plane:0,wild:{wild:5}},zezima:{name:'Zezima',online:true,x:3001,z:3002,plane:0}},
  };
  const p=publicView(s);
- const text=JSON.stringify(p);
+ expect(p.hosted.at).toBeNumber();
+ const text=JSON.stringify({...p,hosted:{...p.hosted,at:0}});
  for(const tile of ['3101','3102','3111','3112','3121','3122'])expect(text).not.toContain(tile);
  expect(p.roster).toEqual([['Zezima',3001,3002,0,99]]);
  expect(p.rivals[0].rows.map((r:any)=>[r.name,r.x,r.z])).toEqual([['Zezima',3001,3002],['Worker',null,null],['CloudOne',null,null]]);

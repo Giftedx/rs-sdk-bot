@@ -1,8 +1,32 @@
 import {expect,test} from 'bun:test';
-import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {hookSwitchText,patchNewFiles,patchState,restorePinned} from './worktree-setup';
+import {hookSwitchText,patchNewFiles,patchState,restorePinned,runWorktreeSetup} from './worktree-setup';
+
+test('a failed SDK switch leaves the previous checkout and its local edits alone',()=>{
+    const root=mkdtempSync(join(tmpdir(),'sdk-switch-'));
+    const vendor=join(root,'vendor','rs-sdk');
+    const git=(cwd:string,...args:string[])=>{
+        const r=Bun.spawnSync(['git','-c','user.name=Fixture','-c','user.email=test@example.com',...args],{cwd,windowsHide:true});
+        if(r.exitCode!==0)throw Error(r.stderr.toString());
+    };
+    try{
+        mkdirSync(vendor,{recursive:true});
+        git(root,'init','--quiet');
+        git(vendor,'init','--quiet');
+        const file=join(vendor,'package.json');
+        writeFileSync(file,'{}');
+        git(vendor,'add','--','package.json');
+        git(vendor,'commit','--quiet','-m','SDK');
+        writeFileSync(file,'{"local":true}');
+        // The requested object is missing and there is no remote to fetch it from.
+        git(root,'update-index','--add','--cacheinfo','160000,'+'1'.repeat(40)+',vendor/rs-sdk');
+        git(root,'commit','--quiet','-m','bot');
+        expect(runWorktreeSetup(['--reset-vendor'],root)).toBe(1);
+        expect(readFileSync(file,'utf8')).toBe('{"local":true}');
+    }finally{rmSync(root,{recursive:true,force:true});}
+},8000);
 
 test('hookSwitchText carries only disableAllHooks from the main checkout and keeps the keys of the worktree',()=>{
     const main=JSON.stringify({disableAllHooks:true,permissions:{allow:['Bash(bun *)']},enabledPlugins:{x:true}});
@@ -58,10 +82,12 @@ test('patchNewFiles lists only the files that a patch creates',()=>{
     expect(patchNewFiles(patch.replace(/\n/g,'\r\n'))).toEqual(['new/b.ts']);
 });
 
-test('the checked-in SDK patch creates the files that a vendor restore must remove',()=>{
-    const files=patchNewFiles(readFileSync(join(import.meta.dir,'..','patches','rs-sdk-working.patch'),'utf8'));
-    expect(files).toContain('server/engine/src/simseed.ts');
-    for(const f of files)expect(f.startsWith('/')||f.includes('..')).toBe(false);
+test('the bot overlay only installs the lite session observer and creates no fork files',()=>{
+    const patch=readFileSync(join(import.meta.dir,'..','patches','rs-sdk-working.patch'),'utf8');
+    expect(patchNewFiles(patch)).toEqual([]);
+    expect(patch.match(/^diff --git .+$/gm)).toEqual([
+        'diff --git a/server/webclient/src/lite/session.ts b/server/webclient/src/lite/session.ts',
+    ]);
 });
 
 test('patchState names the patch as applied, clean to apply, or a different edit',()=>{
@@ -71,7 +97,6 @@ test('patchState names the patch as applied, clean to apply, or a different edit
 });
 
 import {Database} from 'bun:sqlite';
-import {mkdirSync} from 'node:fs';
 import {ROUTE_CACHES,seedRouteCaches} from './worktree-setup';
 test('seedRouteCaches copies the caches a worktree lacks, keeps the ones it holds and takes a whole copy of the walk lengths',()=>{
     const dir=mkdtempSync(join(tmpdir(),'seed-')),from=join(dir,'main'),to=join(dir,'tree');
