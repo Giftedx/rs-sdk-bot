@@ -11,13 +11,16 @@ export interface PacketCounts {
     stop(tick: number): void;
 }
 
-// BENCH_PACKET_COUNTS=1 with lockstep profiling. A fresh file per main session beside its .ack.
+// BENCH_PACKET_COUNTS=1 with lockstep profiling. A fresh file per actor session beside its .ack.
 // A drain closes the preceding tick's output interval and measures the incoming batch before publication.
 // Counts describe client framing and socket calls only. Missing end, split or merged ticks need review.
 export function practicePacketCounts(client: ClientLike, host: string, name: string,
     env: Readonly<Record<string, string | undefined>> = process.env): PacketCounts | undefined {
     if (env.BENCH_PACKET_COUNTS !== '1' || env.SIM_LOCKSTEP !== '1' || !env.SIM_ACK_FILE ||
-        !name || env.SIM_PACKET_MAIN !== name || !isLocalServer(host)) return;
+        !name || !env.SIM_PACKET_MAIN || !isLocalServer(host)) return;
+    const partner = (env.SIM_PACKET_PARTNERS ?? '').split(',').indexOf(name);
+    if (name !== env.SIM_PACKET_MAIN && partner === -1) return;
+    const actor = name === env.SIM_PACKET_MAIN ? 'main' : `partner-${partner + 1}`;
     const { conn, socket } = transportParts(client);
     const out = conn?.out as { p1Enc?: (opcode: number) => void } | undefined;
     const encode = out?.p1Enc;
@@ -25,7 +28,8 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
 
     let fd: number;
     try {
-        fd = openSync(join(dirname(env.SIM_ACK_FILE), `packets-${randomUUID()}.jsonl`), 'wx', 0o600);
+        const prefix = actor === 'main' ? '' : actor + '-';
+        fd = openSync(join(dirname(env.SIM_ACK_FILE), `${prefix}packets-${randomUUID()}.jsonl`), 'wx', 0o600);
     } catch { return; }
     let failed = false, stopped = false, lines = '';
     const write = (row: object, final = false) => {
@@ -39,11 +43,17 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
         } catch { failed = true; }
     };
     let encoded = 0, keepalives = 0, socketReturns = 0, socketErrors = 0;
+    // Local sequence only. Writes record the last encoded ordinal and socket
+    // outcome. They cannot prove which messages reached an engine handler.
+    let ordinal = 0;
+    const opcodes: number[] = [], writes: [number, boolean][] = [];
     const own = Object.hasOwn(out, 'p1Enc');
     // Movement writes directly to the outbound packet, bypassing LiteClient.writeOpcode.
     const wrapped = function (this: unknown, opcode: number) {
         const result = encode.call(this, opcode);
         encoded++;
+        ordinal++;
+        opcodes.push(opcode);
         if (opcode === ClientProt.NO_TIMEOUT) keepalives++;
         return result;
     };
@@ -58,6 +68,7 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
         observer = observeClientTransport(client, row => {
             const { kind, outcome, readyState } = row as { kind: string; outcome?: string; readyState?: number };
             if (kind !== 'write') return;
+            writes.push([ordinal, outcome === 'returned' && readyState === 1]);
             if (outcome === 'returned' && readyState === 1) socketReturns++;
             else socketErrors++;
         }, { limit: Number.MAX_SAFE_INTEGER });
@@ -68,7 +79,7 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
     }
 
     let previous = client.packetsReceived, split = false;
-    write({ kind: 'start', version: 1, at: Date.now(), priorReceived: previous });
+    write({ kind: 'start', version: 1, actor, at: Date.now(), priorReceived: previous });
     function record(tick: number, published: number, interrupted: boolean, end: boolean) {
         const current = client.packetsReceived;
         const received = current == null || current < previous ? null : current - previous;
@@ -76,10 +87,13 @@ export function practicePacketCounts(client: ClientLike, host: string, name: str
         const ambiguous = interrupted || split || received == null || received < published || socketErrors > 0 ||
             (encoded > 0 && !socketReturns) || (end ? received !== 0 : published !== 1);
         write({ kind: end ? 'end' : 'drain', outputTick: tick, encoded, keepalives, socketReturns, socketErrors,
+            ...(encoded ? { first: ordinal - encoded + 1, opcodes } : {}),
+            ...(writes.length ? { writes } : {}),
             published, inputTick: published === 1 && !ambiguous ? tick + 1 : null, received, ambiguous }, end);
         split = !published || interrupted;
         previous = current ?? previous;
         encoded = keepalives = socketReturns = socketErrors = 0;
+        opcodes.length = writes.length = 0;
     }
     return {
         drain(tick, published, interrupted = false) {

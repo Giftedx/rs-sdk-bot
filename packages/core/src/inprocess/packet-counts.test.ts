@@ -48,6 +48,26 @@ test('packet counts require a local, profiled, opted-in lockstep main session', 
     } finally { cleanup(); }
 });
 
+test('a declared partner has a separate frame stream without account or packet payloads', async () => {
+    const { client, out, socket, name, dir, env, rows, cleanup } = await fixture();
+    const config = { ...env, SIM_PACKET_PARTNERS: name + 'p' };
+    try {
+        expect(practicePacketCounts(client, 'localhost', name + 'q', config)).toBeUndefined();
+        expect(practicePacketCounts(client, 'localhost', name + 'p', { ...config, SIM_PACKET_MAIN: '' })).toBeUndefined();
+        const capture = practicePacketCounts(client, 'localhost', name + 'p', config)!;
+        out.p1Enc(ClientProt.MOVE_GAMECLICK);
+        socket.send('private-marker');
+        capture.drain(0, 1);
+        out.p1Enc(ClientProt.NO_TIMEOUT);
+        capture.stop(1);
+        expect(readdirSync(dir)[0]).toStartWith('partner-1-packets-');
+        const records = rows();
+        expect(records[0]).toMatchObject({ actor: 'partner-1' });
+        expect(records[1]).toMatchObject({ first: 1, opcodes: [ClientProt.MOVE_GAMECLICK], writes: [[1, true]] });
+        expect(records[2]).toMatchObject({ first: 2, opcodes: [ClientProt.NO_TIMEOUT], socketReturns: 0 });
+    } finally { cleanup(); }
+});
+
 test('drained packets precede publication and batched movement plus keepalive leave one socket write', async () => {
     const { client, out, socket, name, env, rows, cleanup } = await fixture();
     const send = socket.send, encode = out.p1Enc;
@@ -65,6 +85,8 @@ test('drained packets precede publication and batched movement plus keepalive le
         expect(out.p1Enc).toBe(encode);
         const records = rows();
         expect(records.map(r => r.kind)).toEqual(['start', 'drain', 'drain', 'end']);
+        expect(records[0].actor).toBe('main');
+        expect(records[2]).toMatchObject({ first: 1, opcodes: [ClientProt.MOVE_GAMECLICK, ClientProt.NO_TIMEOUT], writes: [[2, true]] });
         expect(records[1]).toMatchObject({ outputTick: 0, inputTick: 1, received: 3, encoded: 0 });
         expect(records[2]).toMatchObject({ outputTick: 1, inputTick: 2, received: 3, encoded: 2, keepalives: 1, socketReturns: 1, ambiguous: false });
         expect(records[3]).toMatchObject({ outputTick: 2, encoded: 0, received: 0 });
@@ -97,6 +119,6 @@ test('split and coalesced batches stay ambiguous, failed sends and partial tails
         expect(records[520]).toMatchObject({ socketReturns: 1, keepalives: 1, inputTick: 520 });
         for (const row of records.slice(521)) expect(row).toMatchObject({ ambiguous: true, inputTick: null });
         expect(records[523]).toMatchObject({ received: 5, published: 2 });
-        expect(records[524]).toMatchObject({ kind: 'end', encoded: 1, socketErrors: 1 });
+        expect(records[524]).toMatchObject({ kind: 'end', encoded: 1, socketErrors: 1, first: 521, writes: [[520, false]] });
     } finally { capture.stop(523); cleanup(); }
 });
