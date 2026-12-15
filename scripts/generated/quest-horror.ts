@@ -257,7 +257,7 @@ try {
                 await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
                 await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
                 if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
-                // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
+                // The guard covers junior's melee and the mother's double missiles.
                 if (!q.prayerGuardOn()) await prayer(true);
                 const JR_IDS = [NPC.junior, 1344, 1345, 1346];
                 const attackLvl = q.s.sdk.getSkill('Attack')?.baseLevel ?? q.s.sdk.getSkill('Attack')?.level ?? 1;

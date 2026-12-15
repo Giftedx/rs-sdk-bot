@@ -12,5 +12,7 @@ export function motherTarget(n: { id: number; x: number; z: number; tileX?: numb
     if (n.id < 1351 || n.id > 1356) return null;
     const x = n.tileX ?? n.x - 1, z = n.tileZ ?? n.z - 1;
     const edgeDist = meleeGap({ x, z, size: 3 }, st);
-    return { mx: x + 1, mz: z + 1, edgeDist, protection: edgeDist <= 1 ? PROTECT.melee : PROTECT.missiles };
+    // horror_dagannoth.rs2:62–109 switches a blocked melee swing to double
+    // missiles even at point blank. Keep missiles covered while kiting.
+    return { mx: x + 1, mz: z + 1, edgeDist, protection: PROTECT.missiles };
 }
