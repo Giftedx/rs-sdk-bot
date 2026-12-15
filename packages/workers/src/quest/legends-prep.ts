@@ -1369,6 +1369,14 @@ function summonPrayer(q: QuestPrepHandle, fight: LegendsSummon, count = (id: num
     return legendsSummonPrayer(fight, base, q.st()?.prayers?.prayerPoints ?? 0, count);
 }
 
+export async function enterLegendsOctagram(q: QuestPrepHandle, cross: () => Promise<void>): Promise<void> {
+    await prepareLegendsSummon(q, 'fire');
+    await cross();
+    // legends_fire_wall_walk teleports then calls p_delay(1). World processes inputs
+    // before clearing the delay on tick +2, so the book first works on +3.
+    await q.waitTicks(2);
+}
+
 // Summoning can delay the player through the first attack. Verify the dose and the points before the trigger.
 export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSummon): Promise<void> {
     const points = () => q.st()?.prayers?.prayerPoints ?? 0;

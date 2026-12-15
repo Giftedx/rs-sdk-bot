@@ -13,7 +13,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
-import { prepareLegendsSummon } from '../src/quest/legends-prep';
+import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -206,6 +206,22 @@ describe('Nezikchened summons', () => {
             expect(a.points() - drain).toBeGreaterThan(0);
             expect(a.remaining()).toBe(doses - used);
         }
+    });
+    test('fire wall gets the dose before teleport and the book on the first unblocked input cycle', async () => {
+        const a = actor(54, 1);
+        let tick = 0;
+        a.q.waitTicks = async (n: number) => { tick += n; };
+        await enterLegendsOctagram(a.q, async () => {
+            expect(a.points()).toBe(81);
+            expect(a.remaining()).toBe(0);
+            tick = 3114;
+        });
+        expect(tick + 1).toBe(3117);
+        expect(a.sent).toEqual([6]);
+        const rejected = actor(54, 1, 'inventory');
+        let crossed = false;
+        await expect(enterLegendsOctagram(rejected.q, async () => { crossed = true; })).rejects.toThrow('unconfirmed prayer dose');
+        expect(crossed).toBe(false);
     });
     test('a missing or unverified dose cannot start a summon or trigger a duplicate input', async () => {
         await expect(prepareLegendsSummon(actor(62, 0).q, 'final')).rejects.toThrow('insufficient Prayer');

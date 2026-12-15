@@ -436,14 +436,14 @@ try {
         // fills at the pool south of the belt.
         if (!q.has(ITEM.bowlPure)) await pureWater();
         await enterCave('cave B fight');
-        await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
-        if (!q.has(ITEM.bowlPure)) await q.fail(`LEG_B2 at the fire wall without the pure-water bowl: pack ${q.inv().map((it: any) => it.id).join(',')}`);
-        await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
         await summonFight();
     };
     const summonFight = async () => {
+        await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
+        if (!q.has(ITEM.bowlPure)) await q.fail(`LEG_B2 at the fire wall without the pure-water bowl: pack ${q.inv().map((it: any) => it.id).join(',')}`);
         await topUp(0.85, 0);
-        await prepareSummon('fire');
+        await (await loadPrep()).enterLegendsOctagram(q as any, () =>
+            useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30));
         const m4 = mark();
         await withPfm(async () => {
             await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
@@ -559,8 +559,6 @@ try {
             await segBFight();
             return;
         }
-        await walk('fire wall 2', { x: 2787, z: 9326 }, 0);
-        await useUntil('octagram', ITEM.bowlPure, LOC.fireWall, () => x() >= 2789, [], 30);
         await summonFight();
     };
     const trialsBack = async () => {
