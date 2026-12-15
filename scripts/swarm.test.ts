@@ -1259,6 +1259,7 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     const pvp = parseOk({ account: 'Nockitoff', script: 'scripts/aio-pvp.ts', args: ['roam'], enabled: true });
     const protectedAcct = parseOk({ account: 'haggis', script: 'scripts/aio-skiller.ts', enabled: true });
     const specialistAcct = parseOk({ account: 'TipMyShaft', script: 'scripts/aio-skiller.ts', enabled: true });
+    const liveRunner = parseOk({ account: 'IronKilt', script: 'scripts/ironman-live-run/live-runner.ts', args: ['--account', 'IronKilt'], maxRestarts: 0, enabled: true, repeat: false });
 
     expect(canUseHostPool(brainSkiller, {})).toBe(true);
     expect(canUseHostPool(brainChain, {})).toBe(true);
@@ -1269,6 +1270,8 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(canUseHostPool(pvp, {})).toBe(false);
     expect(canUseHostPool(protectedAcct, {})).toBe(false);
     expect(canUseHostPool(specialistAcct, {})).toBe(false);
+    // A pool host's argv shadows the live runner's per-step argv: plan-02 read '--pool' as the account.
+    expect(canUseHostPool(liveRunner, {})).toBe(false);
 
     // Pool selection packs fullest matching-source live pool, ignoring draining, full, dead, or stale-source pools.
     const slots = [
