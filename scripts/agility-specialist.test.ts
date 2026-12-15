@@ -57,7 +57,9 @@ describe('Agility specialist supply bills and item IDs', () => {
 
     test('every trade batch and companion inventory fits within 28 slots and covers tourist bank demand', () => {
         expect(inventorySlotsNeeded(TOURIST_TRADE_1, STACKABLE_IDS)).toBeLessThanOrEqual(26);
-        expect(inventorySlotsNeeded(TOURIST_TRADE_2, STACKABLE_IDS)).toBeLessThanOrEqual(25);
+        // Both Varrock trades allow six occupied slots before the supplier hands over the batch.
+        expect(inventorySlotsNeeded(TOURIST_TRADE_2, STACKABLE_IDS)).toBeLessThanOrEqual(22);
+        expect(inventorySlotsNeeded(TOURIST_TRADE_2B, STACKABLE_IDS)).toBeLessThanOrEqual(22);
         expect(inventorySlotsNeeded(TOURIST_TRADE_3, STACKABLE_IDS)).toBeLessThanOrEqual(24);
         expect(inventorySlotsNeeded(MONKEYBARS_TRADE_1, STACKABLE_IDS)).toBe(26);
         expect(inventorySlotsNeeded(MONKEYBARS_TRADE_1_NOPOT, STACKABLE_IDS)).toBe(21);
