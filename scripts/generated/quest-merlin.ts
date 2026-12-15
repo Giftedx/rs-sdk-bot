@@ -209,27 +209,32 @@ try {
         await ms(7);
     }
 
-    // 8. Camelot teleport (or GE Spirit Tree -> Gnome Stronghold when out of teleport runes); bat bones on the symbol.
+    // 8. Camelot teleport or GE spirit tree via the village to Khazard. Drop the bones on the symbol.
     if (FROM < 8) {
         if (q.canCast('magic:camelot_teleport')) {
             await tele('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
         } else {
             const treeUnlocked = questFlags((q.s as any).client)?.some(f => /^tree gnome village$/i.test(f.name) && f.state === 'complete') === true;
-            // The trees go Grand Exchange -> village -> Stronghold; from Camelot or Seers' (a resume) a walk is shorter.
+            // The Stronghold tree is behind a fence. The village's Khazard option lands on open ground
+            // (spirit_tree.rs2, spirit_tree.constant) with a direct walking corridor to the symbol.
+            const atKhazard = () => q.near(2555, 3259, 2);
+            const atVillage = () => q.near(2542, 3169, 8);
             if (treeUnlocked && !q.near(SYMBOL.x, SYMBOL.z, SYMBOL_WALK_RADIUS)) {
-                await q.travel('to ge spirit tree', { x: 3184, z: 3508, level: 0, tol: 3 });
-                const geTree = () => q.findLoc(l => l.id === 1317 && l.distance <= 12);
-                if (geTree()) {
-                    await q.step('ge tree', () => { const tr = geTree(); return tr ? q.opLoc(tr, 1) : q.waitTicks(1); }, () => q.dialogOpen() || q.near(2542, 3169, 8), 10, 3);
-                    await q.converse([/^yes please\.?$/i], () => q.near(2542, 3169, 8) && !q.dialogOpen(), 20);
+                if (!atKhazard() && !atVillage()) {
+                    await q.travel('to ge spirit tree', { x: 3184, z: 3508, level: 0, tol: 3 });
+                    const geTree = () => q.findLoc(l => l.id === 1317 && l.distance <= 12);
+                    if (geTree()) {
+                        await q.step('ge tree', () => { const tr = geTree(); return tr ? q.opLoc(tr, 1) : q.waitTicks(1); }, () => q.dialogOpen() || atVillage(), 10, 3);
+                        await q.converse([/^yes please\.?$/i], () => atVillage() && !q.dialogOpen(), 20);
+                    }
                 }
-                if (q.near(2542, 3169, 10)) {
+                if (atVillage()) {
                     const vilTree = () => q.findLoc(l => /spirit tree/i.test(l.name) && l.distance <= 12);
-                    await q.step('village tree', () => { const tr = vilTree(); return tr ? q.opLoc(tr, 1) : q.waitTicks(1); }, () => q.dialogOpen() || q.near(2461, 3499, 8), 10, 3);
-                    await q.converse([/where can i go/i, /gnome stronghold/i], () => q.near(2461, 3499, 8) && !q.dialogOpen(), 20);
+                    await q.step('village tree', () => { const tr = vilTree(); return tr ? q.opLoc(tr, 1) : q.waitTicks(1); }, () => q.dialogOpen() || atKhazard(), 10, 3);
+                    await q.converse([/where can i go/i, /battlefield of khazard/i], () => atKhazard() && !q.dialogOpen(), 20);
                 }
             }
-            await q.travel('to symbol travel', { x: SYMBOL.x, z: SYMBOL.z, level: 0, tol: 1 });
+            if (!atKhazard()) await q.travel('to symbol travel', { x: SYMBOL.x, z: SYMBOL.z, level: 0, tol: 1 });
         }
         await q.walk('to symbol', [{ x: SYMBOL.x, z: SYMBOL.z, tol: 0 }]);
         await q.step('drop bat bones', () => q.s.sdk.sendDropItem(q.slot(ITEM.bones)!), () => q.dialogOpen() || !q.has(ITEM.bones), 6, 3);
