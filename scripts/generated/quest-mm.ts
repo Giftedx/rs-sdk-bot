@@ -17,6 +17,9 @@ import {
     bridgeStagingWaypoints,
     dungeonStops,
     sigilEntryHp,
+    GARDEN_BEND,
+    gardenEntryHp,
+    gardenCrossingReady,
     auntGardenExitTicks,
     auntTicksToGarden,
     jailDashBranch,
@@ -118,13 +121,13 @@ const tickOffs: (() => void)[] = [];
 const addTick = (cb: () => void): (() => void) => { const u = q.s.onTick(cb); tickOffs.push(u); return u; };
 try {
     const meals = (): number => MEALS.reduce((n, id) => n + q.cnt(id), 0);
-    let eatCool = 0, sharks = -1;
+    let eatCool = 0, sharks = -1, gardenReserve = 0;
     addTick(() => {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (eatCool > 0) { eatCool--; return; }
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
-        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: MM_EAT_AT });
+        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: Math.max(MM_EAT_AT, gardenReserve - 1) });
         if (!c) return;
         eatCool = 2; sharks = meals();
         void q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
@@ -1003,13 +1006,14 @@ try {
         for (let i = 0; i < JAIL_FALLBACK_ITER + 150 && inCell(); i++) {
             await q.guard(`${label} lock`);
             // Wait on 2771,2794: a guard on 2771,2796 knocks back a bot on the door tile 2771,2795 (practice seed 9).
-            if (!q.near(2771, 2794, 0) && jailStagingWalkReady(ravineArrival, q.T())) {
+            const inputReady = jailStagingWalkReady(ravineArrival, q.T());
+            if (!q.near(2771, 2794, 0) && inputReady) {
                 void q.s.direct({ type: 'walkTo', x: 2771, z: 2794, running: true, reason: 'SDK' });
             }
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
             const guards = jailGuards();
-            const branch = jailPickBranch(guards, i);
+            const branch = inputReady ? jailPickBranch(guards, i) : 'wait';
             if (branch === 'wait') { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
             if (!door) { await q.waitTicks(1); continue; }
@@ -1790,8 +1794,31 @@ try {
                         templeOutPfm?.release();
                     }
                 }
-                await walkStop('temple yard out', [{ x: 2786, z: 2788, tol: 1 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2787);
-                await walkStop('temple archers out', [{ x: 2760, z: 2793, tol: 2 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2762);
+            }
+            if (!inCell() && !greegree() && level() === 0 && (q.pos()?.worldX ?? 0) > GARDEN_BEND.x) {
+                // Let the existing tick eater build the reserve during the temple exit.
+                // No second food sender and no assumption that an accepted click healed.
+                gardenReserve = gardenEntryHp(q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99);
+                const previous = want;
+                let cover: { release(): void } | undefined;
+                try {
+                    if ((q.pos()?.worldX ?? 0) >= 2788) {
+                        await walkStop('temple yard out', [{ x: 2786, z: 2788, tol: 1 }], () => inCell() || (q.pos()?.worldX ?? 9999) <= 2787);
+                    }
+                    if (!inCell()) {
+                        want = PFMISS;
+                        cover = q.protectPrayer(PFMISS);
+                        const ready = () => gardenCrossingReady(q.hp(), gardenReserve, pts(), prayOn(PFMISS));
+                        if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < gardenReserve && !meals()), 12);
+                        if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${gardenReserve} prayer=${pts()}`);
+                        if (!inCell()) await walkStop('temple archers out', [GARDEN_BEND], inCell);
+                        if (!inCell() && !q.near(GARDEN_BEND.x, GARDEN_BEND.z, 0)) await q.fail('garden north bend not reached');
+                    }
+                } finally {
+                    cover?.release();
+                    want = previous;
+                    gardenReserve = 0;
+                }
             }
             if (!q.near(OUTSIDE.x, OUTSIDE.z, 1) && !meInA()) await walkAtoll('to garden', [{ x: 2749, z: 2800, tol: 1 }, { x: OUTSIDE.x, z: OUTSIDE.z, tol: 0 }]);
         };

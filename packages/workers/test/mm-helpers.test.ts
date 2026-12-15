@@ -4,6 +4,9 @@ import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import {
     dungeonStops,
     sigilEntryHp,
+    gardenEntryHp,
+    gardenCrossingReady,
+    GARDEN_BEND,
     auntGardenExitTicks,
     auntTicksToGarden,
     bridgeStagingWaypoints,
@@ -25,6 +28,37 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('all nine temple yard approaches turn north of the fatal market lane', () => {
+        for (const startX of [2785,2786,2787]) for (const startZ of [2787,2788,2789]) {
+            let x=startX, z=startZ;
+            for (const target of [GARDEN_BEND, { x:2749, z:2800 }, { x:2746, z:2800 }]) {
+                for (const turn of findLongPath(0,x,z,target.x,target.z)) {
+                    while (x!==turn.x || z!==turn.z) {
+                        x+=Math.sign(turn.x-x);
+                        z+=Math.sign(turn.z-z);
+                        if (x<=2762) expect(z).toBeGreaterThanOrEqual(2799);
+                    }
+                }
+                expect([x,z]).toEqual([target.x,target.z]);
+            }
+        }
+    });
+    test('a full mixed volley at the garden cannot be covered by the general 22 HP eater', () => {
+        const floor = gardenEntryHp(77);
+        expect(floor).toBe(53);
+        expect(gardenCrossingReady(24, floor, 46, true)).toBe(false);
+        expect(gardenCrossingReady(33, floor, 46, true)).toBe(false);
+        expect(gardenCrossingReady(floor - 1, floor, 46, true)).toBe(false);
+        expect(gardenCrossingReady(floor, floor, 46, true)).toBe(true);
+        expect(gardenCrossingReady(77, floor, 0, true)).toBe(false);
+        expect(gardenCrossingReady(77, floor, 46, false)).toBe(false);
+    });
+
+    test('lower HP entrants cannot count an unobserved heal or just one protected hit', () => {
+        expect(gardenEntryHp(37)).toBe(37);
+        expect(gardenEntryHp(24)).toBeGreaterThan(24);
+        expect(gardenCrossingReady(36, gardenEntryHp(37), 22, true)).toBe(false);
+    });
     test('sigil entry leaves room for a full hit while retaining the higher-level reserve', () => {
         expect(sigilEntryHp(37, true)).toBe(33);
         expect(sigilEntryHp(37, false)).toBe(29);
