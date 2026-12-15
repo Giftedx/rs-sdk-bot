@@ -256,7 +256,7 @@ test('facades preserve every external/test export and keep internal-only helpers
     const dangerExports = new Set(declaredExports('packages/core/src/danger.ts'));
     const expectedDangerRuntime = [
         'accountCombatLevel', 'combatLevel', 'inWilderness', 'onEntrana', 'wildernessLevel', 'parseHunter', 'CAGED', 'parseRoamer', 'loadRoamers', 'loadHunters',
-        'hunts', 'isThrowerTroll', 'deadly', 'PROTECT_MELEE_LEVEL', 'meleeOnly', 'deadlyTo', 'protectedFromMelee', 'liveHunters',
+        'hunts', 'isThrowerTroll', 'deadly', 'PROTECT_MELEE_LEVEL', 'meleeOnly', 'deadlyTo', 'guardProtectsMelee', 'protectedFromMelee', 'liveHunters',
         'pack', 'unpack', 'dangerSet', 'dangerTiles', 'activeDanger', 'withDanger', 'withOpened', 'closedOf', 'escapeTiles', 'guardRoute', 'guardWalk',
         'cornerTiles', 'cornersOf', 'dangerSummary', 'foodHealOf', 'harmSet', 'harmSpawns', 'harmThreats', 'harmlessHunter', 'huntersNear', 'isMulti', 'npcReach', 'planAroundHarm',
         'routeDanger', 'routeDangerAccountKey', 'routeExposure', 'routeHarmKeep', 'routeHarmSet', 'runTiles', 'stateWalkProfile', 'walkExposure', 'walkFloorLine', 'walkProfile',

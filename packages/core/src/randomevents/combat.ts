@@ -1,5 +1,5 @@
 import { hasPlainFood } from '../eat-guard';
-import { protectedFromMelee } from '../danger';
+import { guardProtectsMelee, protectedFromMelee } from '../danger';
 import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
 import { isHostedPool } from '../route-query';
@@ -240,6 +240,8 @@ export function createFleeJob(ctx: WatcherContext, idx: number, onSafe?: (detail
 export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSafe(detail: string): void; plannedLowHp?: () => boolean }) {
     let fleeing = false;
     let fleeKey: string | null = null;
+    // Hitpoints when the current attack began; the flicked-protection credit ends once HP falls below it.
+    let attackHp: number | null = null;
 
     const seeFled = () => {
         if (!fleeing || ctx.hostiles.size === 0) return;
@@ -263,10 +265,15 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         if (max <= 0 || hp <= 0) return;
         const selfSlot = (ctx.session.client as { selfSlot?: unknown } | undefined)?.selfSlot;
         const attackers = (st?.nearbyNpcs ?? []).filter((x: any) => targetsMe(st, x, selfSlot) && canAttack(x));
-        if (attackers.length === 0) return;
+        if (attackers.length === 0) { attackHp = null; return; }
+        const since = (attackHp ??= hp);
         // The line holds FLEE_HITS hits of the hardest hitter, so a 10-13 Hitpoints account runs before one hit kills it.
         const protectedMelee = protectedFromMelee(st);
-        const strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
+        let strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
+        // The prayer guard flicks Protect from Melee, so most states show it off. Against melee-only attackers it counts
+        // while no hit has got through since the attack began and one more hit cannot kill; a hit ends the credit.
+        if (strongest > 0 && hp >= since && hp > strongest && guardProtectsMelee(st)
+            && attackers.every((x: any) => fleeHit(x, true) === 0)) strongest = 0;
         if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
         if (hasPlainFood(invOf(st))) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];
