@@ -3147,8 +3147,10 @@ export function druidTripOptions(opts: HerbloreDruidsOptions, prepared?: ColdTri
 // shop progress only for that handoff, never for a fresh run or a site switch.
 const DRUID_SHOPS_BY_TRIP = new WeakMap<ColdTrip, boolean>();
 
-export function rememberDruidTripTimeout(trip: ColdTrip, sites: readonly DruidSite[] | undefined, checkedEyes: boolean) {
-    if (druidBankAlternative(sites, trip.key)) trip.gatherAlternatives = true;
+export function rememberDruidTripTimeout(trip: ColdTrip, sites: readonly DruidSite[] | undefined, checkedEyes: boolean, failure: string) {
+    const room = failure.includes('trip walk failed: route-service timeout');
+    if (!room && !/combat gear (?:startup )?bank walk failed: route-service timeout/.test(failure)) return;
+    if (room && druidBankAlternative(sites, trip.key)) trip.gatherAlternatives = true;
     DRUID_SHOPS_BY_TRIP.set(trip, checkedEyes);
 }
 
@@ -3479,9 +3481,7 @@ export async function runHerbloreDruids(
         }
     } catch (e) {
         failure = String(e);
-        if (scope?.trip && failure.includes('trip walk failed: route-service timeout')) {
-            rememberDruidTripTimeout(scope.trip, opts.sites, checkedEyes);
-        }
+        if (scope?.trip) rememberDruidTripTimeout(scope.trip, opts.sites, checkedEyes, failure);
     }
 
     const level = currentLevel();

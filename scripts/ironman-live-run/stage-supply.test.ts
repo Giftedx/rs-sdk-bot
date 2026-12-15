@@ -13,7 +13,9 @@ test('Watchtower logout resumes the Yanille bank leg without restarting the shop
     const from = { x: player.worldX, z: player.worldZ, level: player.level };
     const acct = { items: [], skills: {}, varps: {} };
     const plan = { cost: 82, legs: [] };
-    for (const checkedEyes of [false, true]) {
+    for (const label of ['Yanille trip', 'combat gear bank', 'combat gear startup bank']) {
+        const checkedEyes = label !== 'combat gear startup bank';
+        const failure = `Error: ${label} walk failed: route-service timeout (2000 ms)`;
         const outcome = await withOfflineTrip(async () => {
             const scope = coldTripScope.getStore()!;
             const trip = scope.prepared;
@@ -22,11 +24,13 @@ test('Watchtower logout resumes the Yanille bank leg without restarting the shop
                     scope.trip!.take = preparedLeg(from, YANILLE_BANK, acct, { coins: 50 }, plan);
                     return 'ok';
                 } };
-                rememberDruidTripTimeout(scope.trip, ['yanille', 'edgeville'], checkedEyes);
+                rememberDruidTripTimeout(scope.trip, ['yanille', 'edgeville'], checkedEyes, failure);
                 expect(resumeDruidSupplies(scope.trip, player, YANILLE_BANK)).toBeUndefined();
-                return 'RESULT fail herblore-druids Yanille trip walk failed: route-service timeout (2000 ms)';
+                return `RESULT fail herblore-druids ${failure}`;
             }
-            expect(resumeDruidSupplies({ ...trip }, player, YANILLE_BANK)).toBeUndefined();
+            const unrelated = { ...trip };
+            rememberDruidTripTimeout(unrelated, ['yanille'], true, 'refresh bank walk failed: route-service timeout');
+            expect(resumeDruidSupplies(unrelated, player, YANILLE_BANK)).toBeUndefined();
             expect(resumeDruidSupplies(trip, { ...player, level: 1 }, YANILLE_BANK)).toBeUndefined();
             expect(resumeDruidSupplies(trip, player, EDGEVILLE_BANK)).toBeUndefined();
             const retry = resumeDruidSupplies(trip, player, YANILLE_BANK);
@@ -56,8 +60,9 @@ test('a failed Yanille bank search only selects local druids after logout and a 
             const next = druidTripOptions(opts, scope.prepared);
             events.push(next.site!);
             if (scope.prepared) return 'RESULT ok';
-            scope.trip = { key, gatherAlternatives: !!druidBankAlternative(opts.sites, key),
+            scope.trip = { key,
                 prepare: async () => { events.push('plan'); return status; } };
+            rememberDruidTripTimeout(scope.trip, opts.sites, false, 'Yanille trip walk failed: route-service timeout');
             return 'RESULT fail herblore-druids Yanille trip walk failed: route-service timeout (2000 ms)';
         }, async () => { events.push('logout'); return true; }, () => {});
         const retry = status === 'ok' ? ['yanille'] : status === 'budget' || status === 'no_route' ? ['taverley'] : [];
