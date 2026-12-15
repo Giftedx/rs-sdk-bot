@@ -629,17 +629,27 @@ async function loadClaimAsync(git: FleetGitAsync, account: string, server: strin
     return { ref, head, claim };
 }
 
-async function commitClaimWithFallbackAsync(git: FleetGitAsync, head: string | undefined, message: string, cachedTree?: string) {
-    const tree = cachedTree ?? (head ? EMPTY_TREE : undefined);
-    if (tree) {
-        try { return await commitFleetGitRecordAsync(git, head, tree, message); }
-        catch (error) { if (!missingGitObject(error)) throw error; }
-    }
-    return commitFleetGitRecordAsync(git, head, await git(['hash-object', '-w', '-t', 'tree', '--stdin'], ''), message);
+// Concurrent first claims can race to publish the same loose object on Windows.
+// Share only the in-flight write. A later claim must work after a checkout is replaced.
+const emptyTreeWrites = new Map<string, Promise<string>>();
+function writeEmptyTree(root: string, checkout: string | undefined, git: FleetGitAsync): Promise<string> {
+    const key = `${resolve(root)}\0${checkout ?? ''}`;
+    const pending = emptyTreeWrites.get(key);
+    if (pending) return pending;
+    const write = git(['hash-object', '-w', '-t', 'tree', '--stdin'], '').finally(() => {
+        emptyTreeWrites.delete(key);
+    });
+    emptyTreeWrites.set(key, write);
+    return write;
 }
 
-function commitClaimAsync(git: FleetGitAsync, head: string | undefined, subject: string, claim: FleetAccountClaim) {
-    return commitClaimWithFallbackAsync(git, head, subject + '\n\n' + JSON.stringify(claim));
+async function commitClaimAsync(root: string, git: FleetGitAsync, head: string | undefined, subject: string, claim: FleetAccountClaim) {
+    const message = subject + '\n\n' + JSON.stringify(claim);
+    if (head) {
+        try { return await commitFleetGitRecordAsync(git, head, EMPTY_TREE, message); }
+        catch (error) { if (!missingGitObject(error)) throw error; }
+    }
+    return commitFleetGitRecordAsync(git, head, await writeEmptyTree(root, claim.checkout, git), message);
 }
 
 async function commitAndPushTradeClaimAsync(
@@ -651,7 +661,7 @@ async function commitAndPushTradeClaimAsync(
     claim: FleetAccountClaim,
     { wait = asyncClaimPause, gitWindow = fleetGitWindowAsync }: TradePushAsyncOptions,
 ) {
-    const next = await commitClaimAsync(git, head, subject, claim);
+    const next = await commitClaimAsync(root, git, head, subject, claim);
     await retryAttemptAsync(() => pushFleetGitRecordAsync(gitForTradeAsync(root, SWARM_CLAIM_PUSH_MS, gitWindow), ref, next), fleetPushRetryable, SWARM_CLAIM_TRIES, wait);
     return next;
 }
@@ -868,7 +878,7 @@ export async function acquireFleetSwarmClaimAsync(
             let owned: string;
             if (!patient) {
                 try {
-                    owned = await commitClaimAsync(git, head, subject, record);
+                    owned = await commitClaimAsync(root, git, head, subject, record);
                     await retryAttemptAsync(() => pushFleetGitRecordAsync(git, ref, owned), isRemoteBusyPush, SWARM_CLAIM_TRIES, wait, REMOTE_BUSY_PAUSE_MS);
                 } catch (error) {
                     markPendingAbandoned(root, record.nonce, now);
@@ -876,7 +886,7 @@ export async function acquireFleetSwarmClaimAsync(
                 }
             } else {
                 try {
-                    owned = await commitClaimAsync(gitWindow(root, authority, SWARM_CLAIM_READ_MS), head, subject, record);
+                    owned = await commitClaimAsync(root, gitWindow(root, authority, SWARM_CLAIM_READ_MS), head, subject, record);
                 } catch (error) {
                     markPendingAbandoned(root, record.nonce, now);
                     throw error;
@@ -909,10 +919,10 @@ export async function acquireFleetSwarmClaimAsync(
                     const releaseBody = restore ?? { ...record, phase: 'released', at: now() };
                     if (!patient) {
                         const releaseGit = gitWindow(root, authority, 4000);
-                        const rel = await commitClaimAsync(releaseGit, owned, releaseSubject, releaseBody);
+                        const rel = await commitClaimAsync(root, releaseGit, owned, releaseSubject, releaseBody);
                         await retryAttemptAsync(() => pushFleetGitRecordAsync(releaseGit, ref, rel), isRemoteBusyPush, SWARM_CLAIM_TRIES, wait, REMOTE_BUSY_PAUSE_MS);
                     } else {
-                        const rel = await commitClaimAsync(gitWindow(root, authority, SWARM_CLAIM_READ_MS), owned, releaseSubject, releaseBody);
+                        const rel = await commitClaimAsync(root, gitWindow(root, authority, SWARM_CLAIM_READ_MS), owned, releaseSubject, releaseBody);
                         await again(() => pushFleetGitRecordAsync(gitWindow(root, authority, SWARM_CLAIM_PUSH_MS), ref, rel), fleetPushRetryable);
                     }
                     released = true;
