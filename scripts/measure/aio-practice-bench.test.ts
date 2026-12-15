@@ -17,11 +17,11 @@ test('Elvarg escape requires emergency food, a real lair exit, survival and conf
   const proof = [
     'HP_FLOOR escape hp=28/99 floor=20 maxHit=10 food=2 refusedEats=0 by=Elvarg#742 at=2849,9634,0',
     'LOGOUT logged-out',
-    'RESULT ok Elvarg hp=22 pos=2840,9636 stop=hp-floor hp=22/99 escape=lair-exit at=2840,9636,0',
+    'RESULT ok Elvarg hp=22 pos=2833,3257 stop=hp-floor hp=22/99 escape=lair-rope at=2833,3257,0',
   ].join('\n');
   expect(pass(proof)).toBe(true);
   for (const [from, to] of [['food=2','food=0'], ['Elvarg#742','unseen'], ['logged-out','timeout'],
-      ['lair-exit','lair-exit-timeout'], ['hp=22 pos','hp=0 pos'], ['HP_FLOOR escape','HP_FLOOR dead']] as const) {
+      ['lair-rope','lair-rope-timeout'], ['2833,3257','2840,9636'], ['hp=22 pos','hp=0 pos'], ['HP_FLOOR escape','HP_FLOOR dead']] as const) {
     expect(pass(proof.replace(from, to))).toBe(false);
   }
   expect(pass('DEATH\n' + proof)).toBe(false);

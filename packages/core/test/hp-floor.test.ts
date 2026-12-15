@@ -94,8 +94,16 @@ test('Elvarg escape goes through the gate while a dry pack still has several bre
     expect(w.sent.at(-1)).toMatchObject({type:'interactLoc',locId:2607,x:2847,z:9636,reason:'hp-floor'});
     w.x=2846;w.z=9636;advance(4);
     expect(w.sent.filter(a=>a.type==='interactLoc')).toHaveLength(1);
-    expect(w.sent.every(a=>a.type!=='walkTo'||a.x<2847)).toBe(true);
+    expect(w.sent.filter(a=>a.type==='walkTo')).toEqual([{ type:'walkTo', x:2833, z:9658, running:true, reason:'hp-floor' }]);
+    w.npcs=[attacker({id:93,name:'Skeleton',combatLevel:25})];
+    s.sdk.getState=()=>({...state(), nearbyLocs:[{id:2610,x:2833,z:9657}]});
+    advance(4);
+    expect(w.sent.filter(a=>a.locId===2610)).toEqual([{type:'interactLoc', x:2833, z:9657,locId:2610,optionIndex:1,reason:'hp-floor'}]);
     expect(stops).toHaveLength(0);
+    w.npcs=[];w.x=2833;w.z=3257;w.target=null;
+    advance(CALM_TICKS + 1);
+    expect(w.sent.at(-1).locId).toBe(2610);
+    expect(stops[0]).toContain('escape=lair-rope at=2833,3257,0');
     floor.stop();
 });
 

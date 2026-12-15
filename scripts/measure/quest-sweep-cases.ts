@@ -527,7 +527,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1540, count: 1, slot: 5 }], inventory: [{ id: 1891, count: 1 }, { id: 2309, count: 1 }] },
       pass: s => loggedOutOnce(s) && !/^(?:DEATH|HP_FLOOR dead|RESULT fail)/m.test(s) &&
         /^HP_FLOOR escape hp=[1-9]\d?\/99 .* food=2 refusedEats=0 by=Elvarg#742 at=/m.test(s) &&
-        /^RESULT ok Elvarg hp=[1-9]\d* pos=\d+,\d+ stop=hp-floor .* escape=lair-exit /m.test(s) },
+        /^RESULT ok Elvarg hp=[1-9]\d* pos=2833,3257 stop=hp-floor .* escape=lair-rope /m.test(s) },
     EARLY_DRAGON_CASE,
     { ...EARLY_DRAGON_CASE, key: 'extra:dragon-post-mm-return', scriptArgs: ['dragon', 'DS_RETURN=varrock'], pass: earlyDragonReturnPass,
       presetConfig: { ...EARLY_DRAGON_CASE.presetConfig!, inventory: [...EARLY_DRAGON_CASE.presetConfig!.inventory!, { id: 554, count: 1 }] } },
