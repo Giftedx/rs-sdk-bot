@@ -20,6 +20,7 @@ import { PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseS
 import { canShareLiveSession, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { runStageModule } from './run-module';
+import { liveHold, livePair } from './owner-hold';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
@@ -260,15 +261,6 @@ function writeReceipt(receipt: StageReceipt): string {
     writeFileSync(file, JSON.stringify(receipt, null, 2) + '\n');
     appendFileSync(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
     return file;
-}
-
-function checkStopFiles(account: string, alt?: string): string | null {
-    const checks = ['stop-all', 'stop-swarm', `stop-${account}`, ...(alt ? [`stop-${alt}`] : [])];
-    for (const name of checks) {
-        const p = join(ROOT, '.practice', name);
-        if (existsSync(p)) return p;
-    }
-    return null;
 }
 
 function parseStageMarkers(logText: string): { checkpoint?: unknown; loopMarkers?: Record<string, unknown> } {
@@ -559,14 +551,19 @@ async function main(): Promise<void> {
     }
 
     for (const stage of stages) assertStageGuards(liveStageEnv(stage, process.env, 'preflight'));
+    const { account, alt } = livePair(args);
+    const hold = liveHold(account);
+    if (hold) throw Error(hold);
     mkdirSync(LOGS_DIR, { recursive: true });
-    const account = flagValue(args, '--account') ?? 'IrnBru';
-    const alt = flagValue(args, '--alt') ?? 'Mightyrod';
     const state = loadState(account, alt, args.includes('--accept-legacy-state'));
     state.account = account;
     state.alt = alt;
     const plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
+    if (plan.some(stage => stage.needsAlt)) {
+        const pairHold = liveHold(account, alt);
+        if (pairHold) throw Error(pairHold);
+    }
 
     await warmStaticBotTables();
     await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR });
@@ -619,10 +616,10 @@ async function main(): Promise<void> {
                 await settleCarried(true, `stopped before gap ${stage.id}`);
                 throw new Error(`Stopped before ${stage.id}: no worker plays this planner row yet (${gap})`);
             }
-            const stopFile = checkStopFiles(account, stage.needsAlt ? alt : undefined);
-            if (stopFile) {
-                await settleCarried(true, `stop file before ${stage.id}`);
-                throw new Error(`Aborted before ${stage.id}: stop file present at ${stopFile}`);
+            const stageHold = liveHold(account, stage.needsAlt ? alt : undefined);
+            if (stageHold) {
+                await settleCarried(true, `held before ${stage.id}`);
+                throw new Error(`Aborted before ${stage.id}: ${stageHold}`);
             }
 
             // The same failure twice in a row stops the stage before another login (repeat-failure.ts).
@@ -673,6 +670,9 @@ async function main(): Promise<void> {
                 await settleCarried(true, `session boundary before ${stage.id}`);
             }
 
+            // The release check and session settlement can both wait across an owner pause.
+            const launchHold = liveHold(account, stage.needsAlt ? alt : undefined);
+            if (launchHold) throw new Error(`Aborted before ${stage.id}: ${launchHold}`);
             const logPath = join(LOGS_DIR, `${stage.id}.log`);
             const startMs = Date.now();
             appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
@@ -688,7 +688,7 @@ async function main(): Promise<void> {
             const env = liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH);
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
-            const nextStop = nextStage ? checkStopFiles(account, nextStage.needsAlt ? alt : undefined) : null;
+            const nextStop = nextStage ? liveHold(account, nextStage.needsAlt ? alt : undefined) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
             const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
             const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {

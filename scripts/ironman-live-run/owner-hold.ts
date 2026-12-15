@@ -1,0 +1,53 @@
+// Checks account names, stop files and the reserved Ironman assignment before a live launch.
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { isFleetAccountName, matchesLogin } from '../../packages/core/src/account-name';
+import { findStopFile } from '../../packages/core/src/practice-paths';
+
+const reserved = 'Iron_Haggis';
+const script = 'scripts/ironman-live-run/live-runner.ts';
+const root = resolve(import.meta.dir, '../..');
+const config = resolve(root, 'swarm.json');
+
+function stopped(flag: string): string | null {
+    const active = findStopFile(flag, root);
+    if (active) return active;
+    // An interrupted chain can leave an owner hold in the legacy hand-off path.
+    const name = matchesLogin(flag, reserved) ? reserved : flag;
+    const held = resolve(root, '.practice', 'ironman-live-run', 'stop-' + name + '.held');
+    return existsSync(held) ? held : null;
+}
+
+// Both live entry points must check the same identities they pass to the worker.
+export function livePair(args: readonly string[]) {
+    const name = (flag: string, fallback: string) => {
+        const i = args.indexOf(flag);
+        if (i !== args.lastIndexOf(flag) || args.some(a => a.startsWith(flag + '='))) throw Error('Expected one ' + flag + ' <name>');
+        const value = i < 0 ? fallback : args[i + 1];
+        if (!isFleetAccountName(value)) throw Error('Invalid account name for ' + flag);
+        return value;
+    };
+    return { account: name('--account', 'IrnBru'), alt: name('--alt', 'Mightyrod') };
+}
+
+// Read on each launch and stage boundary. A controller may pause a run during prewarm or retry.
+export function liveHold(account: string, alt?: string,
+    readConfig: () => string = () => readFileSync(config, 'utf8'),
+    stop: (flag: string) => string | null = stopped): string | null {
+    const names = alt ? [account, alt] : [account];
+    for (const flag of ['all', 'swarm', 'ironman-chain', ...names]) {
+        const file = stop(flag);
+        if (file) return 'stop file present at ' + file;
+    }
+    if (names.some(n => matchesLogin(n, reserved))) {
+        try {
+            const { jobs } = JSON.parse(readConfig());
+            const rows = jobs.filter((j: { account?: unknown }) => matchesLogin(j.account, reserved));
+            if (rows.length === 1 && rows[0].script === script && rows[0].enabled === true) return null;
+        } catch {
+            return reserved + ' held: cannot read the live assignment in swarm.json';
+        }
+        return reserved + ' held: expected one enabled live-runner assignment in swarm.json';
+    }
+    return null;
+}
