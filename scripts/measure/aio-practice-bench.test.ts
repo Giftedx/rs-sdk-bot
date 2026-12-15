@@ -48,6 +48,23 @@ describe('post-Dragon Slayer cannon route', () => {
   });
 });
 
+test('MM guide recovery needs a lost view, reacquired wizard, foot exit, reward and logout', () => {
+  const {pass} = byKey('extra:mm-guide-recovery');
+  const proof = [
+    'NOTE demon down after 85 ticks casts=0 melee=12',
+    'MM_GUIDE_LOST from=2703,9173 to=2721,9173',
+    'MM_GUIDE_APPROACH target=^zooknock$ visible=true',
+    'NOTE battle zone left on foot at 123',
+    'MILESTONE training 321',
+    'LOGOUT logged-out',
+    'RESULT ok qp=3 questMsg=true died=false',
+  ];
+  expect(pass(proof.join('\n'))).toBe(true);
+  for (const missing of proof) expect(pass(proof.filter(line => line !== missing).join('\n'))).toBe(false);
+  expect(pass(proof.join('\n').replace('visible=true','visible=false'))).toBe(false);
+  expect(pass(proof.join('\n').replace('zooknock','garkor'))).toBe(false);
+});
+
 describe('Dragon Slayer before the combat top-ups', () => {
   const completed = 'LOGOUT logged-out\nRESULT ok questMsg=true xp=strength=466250,defence=466250 at=2857,9638,0 ticks=1400 died=false milestones=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16';
 

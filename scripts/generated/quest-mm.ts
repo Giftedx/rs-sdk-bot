@@ -104,6 +104,7 @@ export interface QuestMMOptions {
     burst?: boolean;
     keepAlive?: boolean;
     daeroOption?: 1 | 2;
+    onBattleOrders?: (s: Session) => Promise<void>;
 }
 
 export async function runQuestMM(opts: QuestMMOptions = {}): Promise<void> {
@@ -2440,6 +2441,7 @@ try {
         };
         await approachGuide(/^garkor$/i);
         await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
+        if (opts.onBattleOrders) await opts.onBattleOrders(q.s);
         await approachGuide(/^zooknock$/i);
         if (inBattle() && !q.npc(/^zooknock$/i) && !q.dialogOpen()) {
             // A resumed battle may have no landing. Garkor checks for the owned wizard
