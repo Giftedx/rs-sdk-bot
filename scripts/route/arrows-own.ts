@@ -245,7 +245,9 @@ export async function makeArrowsOwn(
         const off = hasDirectChannel(s)
             ? s.onTick(() => {
                   const now = s.tick();
-                  if (now === lastBurstTick || now - doorTick <= 2 || over()) return;
+                  // walkPath resolves on this same arrival tick. Let burstAssemble
+                  // own its five actions instead of queuing four more on stale stock.
+                  if (now === lastBurstTick || now - doorTick <= 2 || over() || near(to, tol)) return;
                   const sSlot = inv().find(i => i.id === SHAFT)?.slot;
                   const fSlot = inv().find(i => i.id === FEATHER)?.slot;
                   const hSlot = inv().find(i => i.id === HEADLESS)?.slot;
