@@ -652,12 +652,25 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     }
     const seen = new Map<string, number>();
     for (const i of allLying()) seen.set(`${i.x},${i.z}`, (seen.get(`${i.x},${i.z}`) ?? 0) + 1);
+    // Rev 289 chaos_druid.rs2 adds bones and rolls the herb in the same turn.
+    // A new drop at the last observed kill tile settles an otherwise empty roll.
+    const druid = npc.id === 181 && g.id === 207;
+    const bones = () => (st()?.groundItems ?? []).filter((i: any) => i.id === 526);
+    const priorBones = druid ? bones() : [];
+    const level = here().level;
+    let lastTile = npc;
+    const atKill = (i: { x: number; z: number }) =>
+        i.x === (lastTile.tileX ?? lastTile.x) && i.z === (lastTile.tileZ ?? lastTile.z);
     const cast = () => s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: componentId(spell!.component), reason: 'SDK' });
     const r: any = spell ? await cast() : await s.bot.attack(npc);
     if (!r?.success) { await waitTicks(s, 2); return 'continue'; }
     tally.fights++;
     const currentTarget = () => st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
-    const gone = () => !currentTarget();
+    const gone = () => {
+        const current = currentTarget();
+        if (current) lastTile = current;
+        return !current;
+    };
     const drop = () => {
         const now = new Map<string, number>();
         for (const i of allLying()) now.set(`${i.x},${i.z}`, (now.get(`${i.x},${i.z}`) ?? 0) + 1);
@@ -696,12 +709,19 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         return { error: `kill of ${npc.name} abandoned at ${hp()?.level} of ${hp()?.baseLevel} hitpoints` };
     }
     // The drop lands as the animal dies; a kill without one (123 of 128 goblins) moves on after three ticks.
-    if (gone()) tally.kills++;
-    if (!await waitUntil(s, () => !!drop(), { timeoutTicks: 3 })) return 'continue';
-    tally.drops++;
+    const disappeared = gone();
+    if (disappeared) tally.kills++;
+    const settled = () => {
+        if (!druid || !disappeared || here().level !== level) return false;
+        const pile = bones().filter(atKill);
+        return pile.length > priorBones.filter(atKill).length && pile.some((i: any) => canSessionLootGroundItem(s, i));
+    };
+    await waitUntil(s, () => !!drop() || settled(), { timeoutTicks: 3 });
     const got = drop();
-    const pr: any = got ? await s.bot.pickupItem(got) : undefined;
-    if (got && pr && pr.success === false && (isOwnKillLootBlockedResult(pr) || pr.reason === 'cant_reach')) {
+    if (!got) return 'continue';
+    tally.drops++;
+    const pr: any = await s.bot.pickupItem(got);
+    if (pr && pr.success === false && (isOwnKillLootBlockedResult(pr) || pr.reason === 'cant_reach')) {
         blockedGround.add(groundKey(got));
         return 'continue';
     }

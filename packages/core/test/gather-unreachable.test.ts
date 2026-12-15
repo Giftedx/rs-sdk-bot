@@ -413,6 +413,39 @@ test('kill gather with active OwnKillLootGuard skips pre-existing unowned drops 
     }
 });
 
+test('a confirmed Chaos druid drop closes only the matching ranarr search window', async () => {
+    for (const mode of ['fresh', 'old', 'elsewhere', 'late', 'herb', 'plane', 'render', 'pile'] as const) {
+        let tick = 0, picked = false;
+        const attacks: number[] = [];
+        const druid = { id: 181, index: 12, name: 'Chaos druid', x: 2936, z: 9850, distance: 1, inCombat: false, reachable: true };
+        const bones = { id: 526, x: druid.x, z: druid.z + Number(mode === 'elsewhere'), distance: 1 };
+        const state = () => ({
+            tick, player: { worldX: 2936, worldZ: 9851, level: Number(tick > 0 && mode === 'plane') },
+            inventory: picked ? [{ id: 207, count: 1, slot: 0 }] : [],
+            nearbyLocs: [], skills: [{ name: 'Hitpoints', level: 70, baseLevel: 74 }],
+            groundItems: [
+                ...(mode === 'pile' ? [bones] : []),
+                ...(mode === 'old' || tick >= (mode === 'late' ? 2 : 1) ? [{ ...bones, reachable: tick > 0 }] : []),
+                ...(!picked && ((mode === 'herb' && tick >= 1) || attacks.length === 2) ? [{ ...bones, id: 207 }] : []),
+            ],
+            nearbyNpcs: [{ ...druid, tileX: druid.x + Number(mode === 'render'), tileZ: druid.z, index: tick === 0 ? 12 : 13 }],
+        });
+        const session = {
+            sdk: { getState: state, getEquipment: () => [], getSkill: () => ({ level: 70, baseLevel: 74 }) },
+            tick: () => tick,
+            onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+            bot: {
+                attack: async () => { attacks.push(tick); return { success: true }; },
+                pickupItem: async (item: { id: number }) => { expect(item.id).toBe(207); picked = true; return { success: true }; },
+            },
+        } as unknown as Session;
+        const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+            [{ id: 207, count: 1, how: 'kill' }], async () => ({ ok: true }));
+        expect(result).toBeNull();
+        expect(attacks).toEqual(mode === 'herb' ? [0] : [0, mode === 'fresh' || mode === 'pile' ? 1 : mode === 'late' ? 2 : 4]);
+    }
+});
+
 test('a level-up window at zero target HP waits for the delayed beef before engaging another cow', async () => {
     const pos = { x: 3030, z: 3311 };
     let tick = 0, dialog = false, attacks = 0, picked = false;
