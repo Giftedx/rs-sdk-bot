@@ -4245,6 +4245,13 @@
  },
  {
   "domain": "area/shilo",
+  "trigger": "opnpc3",
+  "subject": "shilofishowner",
+  "name": "Fernahei",
+  "src": "scripts/areas/area_shilo/scripts/fernahei.rs2:15"
+ },
+ {
+  "domain": "area/shilo",
   "trigger": "oploc1",
   "subject": "paramayaladderup",
   "src": "scripts/areas/area_shilo/scripts/kaleb_paramaya.rs2:1"
@@ -4268,6 +4275,13 @@
   "subject": "shilogeneralstore",
   "name": "Obli",
   "src": "scripts/areas/area_shilo/scripts/obli.rs2:1"
+ },
+ {
+  "domain": "area/shilo",
+  "trigger": "opnpc3",
+  "subject": "shilogeneralstore",
+  "name": "Obli",
+  "src": "scripts/areas/area_shilo/scripts/obli.rs2:14"
  },
  {
   "domain": "area/shilo",
@@ -4343,7 +4357,7 @@
   "trigger": "opnpcu",
   "subject": "shiloantiques",
   "name": "Yanni Salika",
-  "src": "scripts/areas/area_shilo/scripts/yanni_salika.rs2:52"
+  "src": "scripts/areas/area_shilo/scripts/yanni_salika.rs2:56"
  },
  {
   "domain": "area/shilo",
@@ -4356,7 +4370,7 @@
   "domain": "area/shilo",
   "trigger": "oploc1",
   "subject": "shilofurnacedoor",
-  "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:38"
+  "src": "scripts/areas/area_shilo/scripts/yohnus.rs2:39"
  },
  {
   "domain": "area/taverly",
@@ -8369,38 +8383,38 @@
  },
  {
   "domain": "minigame/duelarena",
+  "trigger": "oploc1",
+  "subject": "loc_3193",
+  "name": "Closed chest",
+  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:10"
+ },
+ {
+  "domain": "minigame/duelarena",
   "trigger": "oploc2",
   "subject": "duel_chestopen",
   "name": "Open chest",
-  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:11"
+  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:14"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "oploc3",
   "subject": "duel_chestopen",
   "name": "Open chest",
-  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:15"
+  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:18"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "oploc1",
   "subject": "loc_3197",
   "name": "Gate",
-  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:19"
+  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:22"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "oploc1",
   "subject": "loc_3198",
   "name": "Gate",
-  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:26"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "oploc1",
-  "subject": "loc_3193",
-  "name": "Closed chest",
-  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:7"
+  "src": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:29"
  },
  {
   "domain": "minigame/duelarena",
@@ -9920,7 +9934,7 @@
   "domain": "minigame/trail",
   "trigger": "opheld1",
   "subject": "_trail_casket_easy",
-  "src": "scripts/minigames/game_trail/scripts/easy/trail_clue_easy.rs2:31"
+  "src": "scripts/minigames/game_trail/scripts/easy/trail_clue_easy.rs2:36"
  },
  {
   "domain": "minigame/trail",
@@ -10057,7 +10071,7 @@
   "domain": "minigame/trail",
   "trigger": "opheld1",
   "subject": "_trail_casket_medium",
-  "src": "scripts/minigames/game_trail/scripts/medium/trail_clue_medium.rs2:210"
+  "src": "scripts/minigames/game_trail/scripts/medium/trail_clue_medium.rs2:219"
  },
  {
   "domain": "minigame/trail",
@@ -10269,56 +10283,56 @@
   "trigger": "oploc1",
   "subject": "trawlernet_l",
   "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:47"
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:51"
  },
  {
   "domain": "minigame/trawler",
   "trigger": "oploc1",
   "subject": "trawlernet_r",
   "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:52"
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:56"
  },
  {
   "domain": "minigame/trawler",
   "trigger": "oplocu",
   "subject": "trawlernet_l",
   "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:57"
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:61"
  },
  {
   "domain": "minigame/trawler",
   "trigger": "oplocu",
   "subject": "trawlernet_r",
   "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:58"
- },
- {
-  "domain": "minigame/trawler",
-  "trigger": "oploc1",
-  "subject": "trawlernet_top_l",
-  "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:60"
- },
- {
-  "domain": "minigame/trawler",
-  "trigger": "oploc1",
-  "subject": "trawlernet_top_r",
-  "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:61"
- },
- {
-  "domain": "minigame/trawler",
-  "trigger": "oplocu",
-  "subject": "trawlernet_top_l",
-  "name": "Trawler net",
   "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:62"
  },
  {
   "domain": "minigame/trawler",
+  "trigger": "oploc1",
+  "subject": "trawlernet_top_l",
+  "name": "Trawler net",
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:64"
+ },
+ {
+  "domain": "minigame/trawler",
+  "trigger": "oploc1",
+  "subject": "trawlernet_top_r",
+  "name": "Trawler net",
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:65"
+ },
+ {
+  "domain": "minigame/trawler",
+  "trigger": "oplocu",
+  "subject": "trawlernet_top_l",
+  "name": "Trawler net",
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:66"
+ },
+ {
+  "domain": "minigame/trawler",
   "trigger": "oplocu",
   "subject": "trawlernet_top_r",
   "name": "Trawler net",
-  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:63"
+  "src": "scripts/minigames/game_trawler/scripts/trawler_net.rs2:67"
  },
  {
   "domain": "minigame/trawler",
@@ -12938,6 +12952,30 @@
   "trigger": "if_button",
   "subject": "questlist:drunkmonk",
   "src": "scripts/quests/quest_drunkmonk/scripts/drunkmonk_journal.rs2:1"
+ },
+ {
+  "domain": "quest/drunkmonk",
+  "trigger": "zone",
+  "subject": "0_39_50_56_16",
+  "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:1"
+ },
+ {
+  "domain": "quest/drunkmonk",
+  "trigger": "zone",
+  "subject": "0_39_50_56_24",
+  "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:2"
+ },
+ {
+  "domain": "quest/drunkmonk",
+  "trigger": "zone",
+  "subject": "0_40_50_0_16",
+  "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:3"
+ },
+ {
+  "domain": "quest/drunkmonk",
+  "trigger": "zone",
+  "subject": "0_40_50_0_24",
+  "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:4"
  },
  {
   "domain": "quest/eadgar",
@@ -17937,17 +17975,17 @@
  },
  {
   "domain": "quest/legends",
-  "trigger": "opnpcu",
-  "subject": "radimus_erkle",
-  "name": "Radimus Erkle",
-  "src": "scripts/quests/quest_legends/scripts/radimus_erkle.rs2:36"
- },
- {
-  "domain": "quest/legends",
   "trigger": "opnpc1",
   "subject": "radimus_erkle",
   "name": "Radimus Erkle",
   "src": "scripts/quests/quest_legends/scripts/radimus_erkle.rs2:4"
+ },
+ {
+  "domain": "quest/legends",
+  "trigger": "opnpcu",
+  "subject": "radimus_erkle",
+  "name": "Radimus Erkle",
+  "src": "scripts/quests/quest_legends/scripts/radimus_erkle.rs2:44"
  },
  {
   "domain": "quest/legends",
@@ -18080,70 +18118,70 @@
   "trigger": "oploc1",
   "subject": "multicannon_base",
   "name": "Cannon base",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:133"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:156"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oplocu",
   "subject": "multicannon_base",
   "name": "Cannon base",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:144"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:167"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oploc1",
   "subject": "multicannon_stand",
   "name": "Cannon stand",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:166"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:190"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oplocu",
   "subject": "multicannon_stand",
   "name": "Cannon stand",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:177"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:201"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oploc1",
   "subject": "multicannon_barrels",
   "name": "Cannon base",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:198"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:223"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oplocu",
   "subject": "multicannon_barrels",
   "name": "Cannon base",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:209"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:234"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oploc2",
   "subject": "dwarf_multicannon1",
   "name": "Dwarf MultiCannon",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:230"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:256"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oploc1",
   "subject": "dwarf_multicannon1",
   "name": "Dwarf MultiCannon",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:246"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:272"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "oplocu",
   "subject": "dwarf_multicannon1",
   "name": "Dwarf MultiCannon",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:264"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:290"
  },
  {
   "domain": "quest/mcannon",
   "trigger": "opheld1",
   "subject": "twpart1",
   "name": "Cannon base",
-  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:52"
+  "src": "scripts/quests/quest_mcannon/scripts/cannon_setup.rs2:74"
  },
  {
   "domain": "quest/mcannon",
@@ -24024,286 +24062,286 @@
   "trigger": "oploc1",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1066"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1069"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1079"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1082"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1120"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1123"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqberviriusscroll2",
   "name": "Bervirius notes",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1151"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1154"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1159"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1162"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbevsword",
   "name": "Sword pommel",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1162"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1165"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqcrystal",
   "name": "Locating crystal",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1166"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1169"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqberviriusscroll2",
   "name": "Bervirius notes",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1178"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1181"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1182"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1185"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbonebeads",
   "name": "Bone beads",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1193"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1196"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqdeadbeads",
   "name": "Beads of the dead",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1197"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1200"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqcrystal",
   "name": "Locating crystal",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1207"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1210"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqbevsword",
   "name": "Sword pommel",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1246"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1249"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqbonebeads",
   "name": "Bone beads",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1263"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1266"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1283"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1286"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbonekey",
   "name": "Bone key",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1302"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1305"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqhandholds",
   "name": "Climbing rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1313"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1316"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opobj3",
   "subject": "fake_coins",
   "name": "Coins",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1334"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1337"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc1",
+  "subject": "_zqtombdoor",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc2",
+  "subject": "_zqtombdoor",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1379"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqquest_hidytree",
   "name": "Palm tree",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:135"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc1",
-  "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1351"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
-  "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1376"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:138"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1399"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1402"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zq_rashrocks",
   "name": "Rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1457"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1460"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqrashdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1504"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1507"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqrashdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1505"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1508"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_rashiliyia_tomb_door_closed",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:155"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:158"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opobj3",
   "subject": "zqcorpse",
   "name": "Rashiliya corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1579"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1582"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqcorpse",
   "name": "Rashiliya corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1598"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1601"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "_rashiliyia_tomb_door_closed",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:161"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:164"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_rashiliyia_tomb_door_closed",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:168"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:171"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_rashiliyia_tomb_door_opened",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:177"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:180"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_rashiliyia_tomb_door_opened",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:178"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:181"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
-  "subject": "hillsideexitclosedl",
-  "name": "Tomb exit",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:201"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc1",
-  "subject": "hillsideexitclosedr",
-  "name": "Tomb exit",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:202"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
   "subject": "hillsideexitclosedl",
   "name": "Tomb exit",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:204"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
+  "trigger": "oploc1",
   "subject": "hillsideexitclosedr",
   "name": "Tomb exit",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:205"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oplocu",
+  "trigger": "oploc2",
   "subject": "hillsideexitclosedl",
   "name": "Tomb exit",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:207"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oplocu",
+  "trigger": "oploc2",
   "subject": "hillsideexitclosedr",
   "name": "Tomb exit",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:208"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oploc1",
-  "subject": "zombiequeengateclosedl",
-  "name": "Ancient metal gate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:246"
+  "trigger": "oplocu",
+  "subject": "hillsideexitclosedl",
+  "name": "Tomb exit",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:210"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oplocu",
+  "subject": "hillsideexitclosedr",
+  "name": "Tomb exit",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:211"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
-  "subject": "zombiequeengateclosedr",
-  "name": "Ancient metal gate",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:247"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
   "subject": "zombiequeengateclosedl",
   "name": "Ancient metal gate",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:249"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
+  "trigger": "oploc1",
   "subject": "zombiequeengateclosedr",
   "name": "Ancient metal gate",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:250"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc2",
+  "subject": "zombiequeengateclosedl",
+  "name": "Ancient metal gate",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:252"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc2",
+  "subject": "zombiequeengateclosedr",
+  "name": "Ancient metal gate",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:253"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24316,28 +24354,28 @@
   "trigger": "oploc1",
   "subject": "ahzarhoon_entrance",
   "name": "Mound of earth",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:314"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:317"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "ahzarhoon_entrance",
   "name": "Mound of earth",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:329"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:332"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "ahzarhoon_entrance_fissure",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:346"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:349"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "ahzarhoon_entrance_fissure",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:359"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:362"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24351,202 +24389,202 @@
   "trigger": "oplocu",
   "subject": "ahzarhoon_entrance",
   "name": "Mound of earth",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:408"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:411"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "ahzarhoon_entrance_fissure",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:445"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:448"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "ahzarhoon_entrance_fissure_withrope",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:485"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:488"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "ahzarhoon_entrance_fissure_withrope",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:497"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:500"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "ahzarhoon_entrance_fissure_withrope",
   "name": "Fissure",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:510"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:513"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqclimbingrocks",
   "name": "Rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:519"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:522"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "zone",
   "subject": "0_43_46_24_32",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:561"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:564"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
-  "subject": "zqrocks",
-  "name": "Well stacked rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:610"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
   "subject": "zqrocks",
   "name": "Well stacked rocks",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:613"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oploc1",
-  "subject": "zqtableraft",
-  "name": "Smashed table",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:651"
+  "trigger": "oploc2",
+  "subject": "zqrocks",
+  "name": "Well stacked rocks",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:616"
  },
  {
   "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
+  "trigger": "oploc1",
   "subject": "zqtableraft",
   "name": "Smashed table",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:654"
  },
  {
   "domain": "quest/zombiequeen",
+  "trigger": "oploc2",
+  "subject": "zqtableraft",
+  "name": "Smashed table",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:657"
+ },
+ {
+  "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:769"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:772"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:776"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:779"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:783"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:786"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqplaque",
   "name": "Stone-plaque",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:808"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:811"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqplaque",
   "name": "Stone-plaque",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:815"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:818"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "secretrubble",
   "name": "Cave in",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:826"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:829"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "secretrubblebook",
   "name": "Loose rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:837"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:840"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqberviriusscroll",
   "name": "Tattered scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:862"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:865"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqberviriusscroll",
   "name": "Tattered scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:871"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:874"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqsacks",
   "name": "Old sacks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:882"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:885"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqrashiliyiascroll",
   "name": "Crumpled scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:894"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:897"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqrashiliyiascroll",
   "name": "Crumpled scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:903"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:906"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqgallows",
   "name": "Ancient gallows",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:914"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:917"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqgallows",
   "name": "Ancient gallows",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:922"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:925"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqzadimusbones",
   "name": "Zadimus corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:945"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:948"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqzadimusbones",
   "name": "Zadimus corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:946"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:949"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
-  "subject": "zqwaterfallrocks",
-  "name": "Waterfall rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:974"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "oploc2",
   "subject": "zqwaterfallrocks",
   "name": "Waterfall rocks",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:977"
+ },
+ {
+  "domain": "quest/zombiequeen",
+  "trigger": "oploc2",
+  "subject": "zqwaterfallrocks",
+  "name": "Waterfall rocks",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:980"
  },
  {
   "domain": "quest/zombiequeen",

@@ -97,7 +97,6 @@ test('patchState names the patch as applied, clean to apply, or a different edit
 });
 
 import {Database} from 'bun:sqlite';
-import {mkdirSync} from 'node:fs';
 import {ROUTE_CACHES,seedRouteCaches} from './worktree-setup';
 test('seedRouteCaches copies the caches a worktree lacks, keeps the ones it holds and takes a whole copy of the walk lengths',()=>{
     const dir=mkdtempSync(join(tmpdir(),'seed-')),from=join(dir,'main'),to=join(dir,'tree');

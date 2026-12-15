@@ -931,7 +931,7 @@
    "quest": "Shilo Village",
    "item": "zqdeadbeads",
    "id": 616,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1276"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1279"
   }
  ],
  "clue": [

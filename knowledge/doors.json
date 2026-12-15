@@ -6045,7 +6045,7 @@
   "z": 2963,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/areas/area_shilo/scripts/yohnus.rs2:38",
+  "trigger": "scripts/areas/area_shilo/scripts/yohnus.rs2:39",
   "src": "maps/m44_46.jm2:7054"
  },
  {
@@ -6241,7 +6241,7 @@
   "z": 9480,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1351",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
   "src": "maps/m45_148.jm2:4622"
  },
  {
@@ -6251,7 +6251,7 @@
   "z": 9497,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1351",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
   "src": "maps/m45_148.jm2:4632"
  },
  {
@@ -6261,7 +6261,7 @@
   "z": 9480,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1351",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
   "src": "maps/m45_148.jm2:4652"
  },
  {
@@ -6271,7 +6271,7 @@
   "z": 9497,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1351",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
   "src": "maps/m45_148.jm2:4664"
  },
  {
@@ -6281,7 +6281,7 @@
   "z": 9516,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:246",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:249",
   "src": "maps/m45_148.jm2:6005"
  },
  {
@@ -6291,7 +6291,7 @@
   "z": 9516,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:247",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:250",
   "src": "maps/m45_148.jm2:6032"
  },
  {
@@ -27098,7 +27098,7 @@
   "z": 3234,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:19",
+  "trigger": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:22",
   "src": "maps/m51_50.jm2:4979"
  },
  {
@@ -27108,7 +27108,7 @@
   "z": 3235,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:26",
+  "trigger": "scripts/minigames/game_duelarena/scripts/misc_locs.rs2:29",
   "src": "maps/m51_50.jm2:4980"
  },
  {

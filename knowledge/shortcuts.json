@@ -22298,108 +22298,32 @@
     "level": 0
    },
    "exact": true,
+   "requires": {
+    "varps": [
+     {
+      "varp": "zombiequeen",
+      "op": ">=",
+      "value": 15,
+      "quest": true,
+      "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:17"
+     }
+    ]
+   },
    "choices": [
-    "~p_choice2(2 options) = 1 (scripts/areas/area_shilo/scripts/vigroy.rs2:20)"
+    "~p_choice2(2 options) = 1 (scripts/areas/area_shilo/scripts/vigroy.rs2:24)"
    ],
    "conditions": [
     "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
     "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
     "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)",
-    "inv_total(inv, coins) < $amount = false (scripts/areas/area_shilo/scripts/vigroy.rs2:23)"
+    "inv_total(inv, coins) < $amount = false (scripts/areas/area_shilo/scripts/vigroy.rs2:27)"
    ],
    "twoWay": true,
    "src": "maps/m44_46.jm2:5880",
-   "toSrc": "scripts/areas/area_shilo/scripts/vigroy.rs2:31",
-   "handler": "scripts/areas/area_shilo/scripts/vigroy.rs2:3"
-  },
-  {
-   "kind": "passage",
-   "locName": "shilocart",
-   "id": 2265,
-   "option": "op2",
-   "optionText": "Board",
-   "from": {
-    "x": 2831,
-    "z": 2952,
-    "level": 0
-   },
-   "starts": [
-    {
-     "x": 2831,
-     "z": 2951,
-     "level": 0
-    },
-    {
-     "x": 2832,
-     "z": 2951,
-     "level": 0
-    },
-    {
-     "x": 2833,
-     "z": 2951,
-     "level": 0
-    },
-    {
-     "x": 2830,
-     "z": 2952,
-     "level": 0
-    },
-    {
-     "x": 2834,
-     "z": 2952,
-     "level": 0
-    },
-    {
-     "x": 2830,
-     "z": 2953,
-     "level": 0
-    },
-    {
-     "x": 2834,
-     "z": 2953,
-     "level": 0
-    },
-    {
-     "x": 2831,
-     "z": 2954,
-     "level": 0
-    },
-    {
-     "x": 2832,
-     "z": 2954,
-     "level": 0
-    },
-    {
-     "x": 2833,
-     "z": 2954,
-     "level": 0
-    }
-   ],
-   "to": {
-    "x": 2776,
-    "z": 3214,
-    "level": 0
-   },
-   "exact": true,
-   "requires": {
-    "items": [],
-    "coins": 200
-   },
-   "fee": 200,
-   "choices": [
-    "~p_choice2(2 options) = 1 (scripts/areas/area_shilo/scripts/vigroy.rs2:20)"
-   ],
-   "conditions": [
-    "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
-    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
-    "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)"
-   ],
-   "twoWay": true,
-   "src": "maps/m44_46.jm2:5880",
-   "toSrc": "scripts/areas/area_shilo/scripts/vigroy.rs2:31",
+   "toSrc": "scripts/areas/area_shilo/scripts/vigroy.rs2:35",
    "handler": "scripts/areas/area_shilo/scripts/vigroy.rs2:3",
    "requireSrc": [
-    "scripts/areas/area_shilo/scripts/vigroy.rs2:23"
+    "scripts/areas/area_shilo/scripts/vigroy.rs2:17"
    ]
   },
   {
@@ -22472,12 +22396,121 @@
    },
    "exact": true,
    "requires": {
+    "varps": [
+     {
+      "varp": "zombiequeen",
+      "op": ">=",
+      "value": 15,
+      "quest": true,
+      "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:17"
+     }
+    ],
+    "items": [],
+    "coins": 200
+   },
+   "fee": 200,
+   "choices": [
+    "~p_choice2(2 options) = 1 (scripts/areas/area_shilo/scripts/vigroy.rs2:24)"
+   ],
+   "conditions": [
+    "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
+    "$cost < 10 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = false (scripts/areas/area_brimhaven/scripts/hajedy.rs2:52)",
+    "$cost > 200 [arithmetic on ?(arithmetic on inv_total(inv, coins) * 5) / 100] = true (scripts/areas/area_brimhaven/scripts/hajedy.rs2:54)"
+   ],
+   "twoWay": true,
+   "src": "maps/m44_46.jm2:5880",
+   "toSrc": "scripts/areas/area_shilo/scripts/vigroy.rs2:35",
+   "handler": "scripts/areas/area_shilo/scripts/vigroy.rs2:3",
+   "requireSrc": [
+    "scripts/areas/area_shilo/scripts/vigroy.rs2:17",
+    "scripts/areas/area_shilo/scripts/vigroy.rs2:27"
+   ]
+  },
+  {
+   "kind": "passage",
+   "locName": "shilocart",
+   "id": 2265,
+   "option": "op2",
+   "optionText": "Board",
+   "from": {
+    "x": 2831,
+    "z": 2952,
+    "level": 0
+   },
+   "starts": [
+    {
+     "x": 2831,
+     "z": 2951,
+     "level": 0
+    },
+    {
+     "x": 2832,
+     "z": 2951,
+     "level": 0
+    },
+    {
+     "x": 2833,
+     "z": 2951,
+     "level": 0
+    },
+    {
+     "x": 2830,
+     "z": 2952,
+     "level": 0
+    },
+    {
+     "x": 2834,
+     "z": 2952,
+     "level": 0
+    },
+    {
+     "x": 2830,
+     "z": 2953,
+     "level": 0
+    },
+    {
+     "x": 2834,
+     "z": 2953,
+     "level": 0
+    },
+    {
+     "x": 2831,
+     "z": 2954,
+     "level": 0
+    },
+    {
+     "x": 2832,
+     "z": 2954,
+     "level": 0
+    },
+    {
+     "x": 2833,
+     "z": 2954,
+     "level": 0
+    }
+   ],
+   "to": {
+    "x": 2776,
+    "z": 3214,
+    "level": 0
+   },
+   "exact": true,
+   "requires": {
+    "varps": [
+     {
+      "varp": "zombiequeen",
+      "op": ">=",
+      "value": 15,
+      "quest": true,
+      "src": "scripts/areas/area_shilo/scripts/vigroy.rs2:17"
+     }
+    ],
     "items": [],
     "coins": 10
    },
    "fee": 10,
    "choices": [
-    "~p_choice2(2 options) = 1 (scripts/areas/area_shilo/scripts/vigroy.rs2:20)"
+    "~p_choice2(2 options) = 1 (scripts/areas/area_shilo/scripts/vigroy.rs2:24)"
    ],
    "conditions": [
     "npc_find(coord, shilocartdriver, 7, 0) = true (scripts/areas/area_shilo/scripts/vigroy.rs2:6)",
@@ -22485,10 +22518,11 @@
    ],
    "twoWay": true,
    "src": "maps/m44_46.jm2:5880",
-   "toSrc": "scripts/areas/area_shilo/scripts/vigroy.rs2:31",
+   "toSrc": "scripts/areas/area_shilo/scripts/vigroy.rs2:35",
    "handler": "scripts/areas/area_shilo/scripts/vigroy.rs2:3",
    "requireSrc": [
-    "scripts/areas/area_shilo/scripts/vigroy.rs2:23"
+    "scripts/areas/area_shilo/scripts/vigroy.rs2:17",
+    "scripts/areas/area_shilo/scripts/vigroy.rs2:27"
    ]
   },
   {

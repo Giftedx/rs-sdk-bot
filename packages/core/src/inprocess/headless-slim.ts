@@ -245,14 +245,14 @@ export function slimIfTypeSource(src: string): string {
     model1Id: number = 0;
     model2Id: number = 0;
     model2Type: number = 0;
-    modelAnim: number = -1;
-    modelAnim2: number = -1;
+    modelAnim: number = 0;
+    modelAnim2: number = 0;
     modelZoom: number = 0;
     modelXAn: number = 0;
     modelYAn: number = 0;
     targetVerb: string | null = null;
     targetBase: string | null = null;
-    targetMask: number = -1;
+    targetMask: number = 0;
     buttonText: string | null = null;`,
             `    declare animFrame: number;
     declare animCycle: number;
@@ -324,8 +324,8 @@ export function slimIfTypeSource(src: string): string {
             invBackgroundX: null, invBackgroundY: null, invBackground: null, iop: null,
             fill: false, centre: false, font: null, shadow: false, text: null, text2: null,
             colour: 0, colour2: 0, colourOver: 0, colour2Over: 0, graphic: null, graphic2: null,
-            model1Type: 0, model1Id: 0, model2Id: 0, model2Type: 0, modelAnim: -1, modelAnim2: -1,
-            modelZoom: 0, modelXAn: 0, modelYAn: 0, targetVerb: null, targetBase: null, targetMask: -1, buttonText: null,
+            model1Type: 0, model1Id: 0, model2Id: 0, model2Type: 0, modelAnim: 0, modelAnim2: 0,
+            modelZoom: 0, modelXAn: 0, modelYAn: 0, targetVerb: null, targetBase: null, targetMask: 0, buttonText: null,
         });
     }`,
         ],
@@ -339,7 +339,7 @@ export function slimIfTypeSource(src: string): string {
             com.clientCode = data.g2();
             com.width = data.g2();
             com.height = data.g2();
-            com.trans = data.g1();
+            com.trans = data.g1b();
 
             com.overLayerId = data.g1();
             if (com.overLayerId === 0) {
@@ -563,8 +563,9 @@ export function slimIfTypeSource(src: string): string {
                 }
                 if (data.g1() !== 0) data.pos += 1;
                 const anim: number = data.g1();
-                if (anim !== 0) com.modelAnim = ((anim - 1) << 8) + data.g1();
-                if (data.g1() !== 0) data.pos += 1;
+                com.modelAnim = anim === 0 ? -1 : ((anim - 1) << 8) + data.g1();
+                const anim2: number = data.g1();
+                com.modelAnim2 = anim2 === 0 ? -1 : ((anim2 - 1) << 8) + data.g1();
                 data.pos += 6;
             }
 
@@ -1825,7 +1826,7 @@ export class BotStateCollector implements ScanProvider {`,
 
         return {
             tick: currentTick,
-            combatTargetTelemetryVersion: 1,
+            combatTargetTelemetryVersion: 2,
             revision: this.publicationRevision,
             player: this.collectPlayerState(currentTick, clientCycle),
             skills: this.collectSkills(),
@@ -1855,6 +1856,8 @@ export class BotStateCollector implements ScanProvider {`,
             // head icon or blindly click a control that might already be set.
             isSkulled: (c.var?.[78] ?? 0) > 0,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
+            specialEnergy: specialEnergyPercent(c.var),
+            specialActive: specialAttackActive(c.var),
             opFeedback: this.collectOpFeedback(currentTick)
         };`,
             `        if ((c.chatModalId ?? -1) !== -1 && typeof this.client.captureDialogToHistory === 'function') {
@@ -1863,7 +1866,7 @@ export class BotStateCollector implements ScanProvider {`,
         const activateIf = () => { (c as { interfaces?: { activate?: () => void } }).interfaces?.activate?.(); };
         const state: BotState = {
             tick: currentTick,
-            combatTargetTelemetryVersion: 1,
+            combatTargetTelemetryVersion: 2,
             revision: this.publicationRevision,
             player: this.collectPlayerState(currentTick, clientCycle),
             skills: null as unknown as SkillState[],
@@ -1890,6 +1893,8 @@ export class BotStateCollector implements ScanProvider {`,
             prayers: null as unknown as PrayerState,
             isSkulled: (c.var?.[78] ?? 0) > 0,
             autoRetaliateEnabled: (c.var?.[172] ?? 1) === 0,
+            specialEnergy: specialEnergyPercent(c.var),
+            specialActive: specialAttackActive(c.var),
             opFeedback: this.collectOpFeedback(currentTick)
         };
         const lazyProp = <K extends keyof BotState>(key: K, compute: () => BotState[K]) => {
@@ -2262,6 +2267,13 @@ export class BotStateCollector implements ScanProvider {`,
                 combatTargetType: target.type,
                 combatTargetIndex: target.index,
                 inCombat: corroborated,
+                animId: player.primaryAnim ?? -1,
+                spotanimId: player.spotanimId ?? -1,
+                weaponId: (player.appearance?.[3] ?? 0) >= 512 ? player.appearance[3]! - 512 : null,
+                weaponName: (player.appearance?.[3] ?? 0) >= 512 ? ObjType.list(player.appearance[3]! - 512).name ?? 'Unknown' : 'Unarmed',
+                headicons: player.headicons ?? 0,
+                hp: corroborated && player.totalHealth > 0 ? player.health : null,
+                maxHp: corroborated && player.totalHealth > 0 ? player.totalHealth : null,
                 reachable: probeReadyPlayers
                     ? this.reachProbe.canReachEntity(player.routeX?.[0] ?? (player.x || 0) >> 7, player.routeZ?.[0] ?? (player.z || 0) >> 7, 1)
                     : undefined
@@ -2279,6 +2291,13 @@ export class BotStateCollector implements ScanProvider {`,
                 combatTargetType: target.type,
                 combatTargetIndex: target.index,
                 inCombat: corroborated,
+                animId: player.primaryAnim ?? -1,
+                spotanimId: player.spotanimId ?? -1,
+                weaponId: (player.appearance?.[3] ?? 0) >= 512 ? player.appearance[3]! - 512 : null,
+                weaponName: (player.appearance?.[3] ?? 0) >= 512 ? ObjType.list(player.appearance[3]! - 512).name ?? 'Unknown' : 'Unarmed',
+                headicons: player.headicons ?? 0,
+                hp: corroborated && player.totalHealth > 0 ? player.health : null,
+                maxHp: corroborated && player.totalHealth > 0 ? player.totalHealth : null,
                 reachable: undefined
             };
             Object.defineProperty(pEntry, 'reachable', {

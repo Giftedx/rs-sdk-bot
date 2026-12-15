@@ -23,7 +23,7 @@
    "width": 1,
    "height": 1,
    "blockAccessFlags": 0,
-   "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:5",
+   "src": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:20",
    "configSrc": "scripts/_unpack/225/all.loc:9934"
   },
   "requires": {
@@ -34,13 +34,15 @@
     "level": 0
    }
   },
-  "requireSrc": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:1",
+  "requireSrc": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:16",
   "dynamic": {
-   "spawnSrc": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:5",
+   "spawnSrc": "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:20",
    "activationSrc": [
     "scripts/areas/area_ardougne_east/scripts/brother_omad.rs2:31",
+    "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:3",
+    "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:11",
     "scripts/quests/quest_drunkmonk/configs/quest_drunkmonk.constant:1",
-    "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:8"
+    "scripts/quests/quest_drunkmonk/scripts/quest_drunkmonk.rs2:23"
    ],
    "duration": 200
   }

@@ -154,7 +154,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 12,
+  "cost": 1,
   "src": "scripts/quests/quest_ikov/configs/quest_ikov.obj:160"
  },
  {
@@ -183,7 +183,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 12,
+  "cost": 1,
   "src": "scripts/quests/quest_ikov/configs/quest_ikov.obj:180"
  },
  {
@@ -364,7 +364,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:40"
+  "src": "scripts/quests/quest_waterfall/configs/waterfall.obj:41"
  },
  {
   "id": 421,
@@ -1142,7 +1142,7 @@
   },
   "members": false,
   "tradeable": false,
-  "cost": 35,
+  "cost": 1,
   "src": "scripts/quests/quest_priest/configs/quest_priest.obj:1"
  },
  {
@@ -2005,7 +2005,7 @@
   "members": true,
   "tradeable": false,
   "cost": 2,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:432"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:433"
  },
  {
   "id": 746,
@@ -2035,7 +2035,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:515"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:519"
  },
  {
   "id": 747,
@@ -2065,7 +2065,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:542"
+  "src": "scripts/quests/quest_legends/configs/quest_legends.obj:547"
  },
  {
   "id": 751,
@@ -2127,7 +2127,7 @@
   "members": false,
   "tradeable": true,
   "cost": 4,
-  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:69"
+  "src": "scripts/quests/quest_blackarmgang/configs/quest_blackarmgang.obj:70"
  },
  {
   "id": 772,
@@ -2273,7 +2273,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:70"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:71"
  },
  {
   "id": 777,
@@ -2302,7 +2302,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:98"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:100"
  },
  {
   "id": 778,
@@ -2331,7 +2331,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:126"
+  "src": "scripts/quests/quest_crest/configs/quest_crest.obj:129"
  },
  {
   "id": 800,
@@ -12058,8 +12058,8 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 6,
-  "src": "scripts/quests/quest_upass/configs/upass.obj:221"
+  "cost": 1,
+  "src": "scripts/quests/quest_upass/configs/upass.obj:222"
  },
  {
   "id": 1506,
@@ -12148,7 +12148,7 @@
   },
   "members": true,
   "tradeable": true,
-  "cost": 350,
+  "cost": 1,
   "src": "scripts/quests/quest_fluffs/configs/quest_fluffs.obj:35"
  },
  {
@@ -13400,8 +13400,8 @@
   },
   "members": false,
   "tradeable": false,
-  "cost": 50,
-  "src": "scripts/quests/quest_demon/configs/demon.obj:43"
+  "cost": 1,
+  "src": "scripts/quests/quest_demon/configs/demon.obj:44"
  },
  {
   "id": 2405,
@@ -17446,7 +17446,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:20"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:21"
  },
  {
   "id": 2980,
@@ -17475,7 +17475,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:49"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:51"
  },
  {
   "id": 2981,
@@ -17504,7 +17504,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:76"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:79"
  },
  {
   "id": 2982,
@@ -17533,7 +17533,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:103"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:107"
  },
  {
   "id": 2983,
@@ -17562,7 +17562,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:130"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:135"
  },
  {
   "id": 2984,
@@ -17591,7 +17591,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:157"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:163"
  },
  {
   "id": 2985,
@@ -17620,7 +17620,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:176"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:183"
  },
  {
   "id": 2986,
@@ -17649,7 +17649,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:205"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:213"
  },
  {
   "id": 2987,
@@ -17678,7 +17678,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:232"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:241"
  },
  {
   "id": 2988,
@@ -17707,7 +17707,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:259"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:269"
  },
  {
   "id": 2989,
@@ -17736,7 +17736,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:286"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:297"
  },
  {
   "id": 2990,
@@ -17765,7 +17765,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:313"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:325"
  },
  {
   "id": 2991,
@@ -17794,7 +17794,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:332"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:345"
  },
  {
   "id": 2992,
@@ -17823,7 +17823,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:361"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:375"
  },
  {
   "id": 2993,
@@ -17852,7 +17852,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:388"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:403"
  },
  {
   "id": 2994,
@@ -17881,7 +17881,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:415"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:431"
  },
  {
   "id": 2995,
@@ -17910,7 +17910,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:442"
+  "src": "scripts/quests/quest_chompybird/configs/cbhat.obj:459"
  },
  {
   "id": 2997,
@@ -19237,7 +19237,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 10,
+  "cost": 1,
   "src": "scripts/quests/quest_regicide/configs/quest_regicide.obj:30"
  },
  {
@@ -20275,7 +20275,7 @@
   "members": true,
   "tradeable": false,
   "cost": 5000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:892"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:894"
  },
  {
   "id": 3749,
@@ -20310,7 +20310,7 @@
   "members": true,
   "tradeable": true,
   "cost": 60000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:927"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:929"
  },
  {
   "id": 3751,
@@ -20345,7 +20345,7 @@
   "members": true,
   "tradeable": true,
   "cost": 60000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:963"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:965"
  },
  {
   "id": 3753,
@@ -20380,7 +20380,7 @@
   "members": true,
   "tradeable": true,
   "cost": 60000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:996"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:998"
  },
  {
   "id": 3755,
@@ -20415,7 +20415,7 @@
   "members": true,
   "tradeable": true,
   "cost": 60000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1029"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1031"
  },
  {
   "id": 3757,
@@ -20449,7 +20449,7 @@
   "members": true,
   "tradeable": false,
   "cost": 5000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1064"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1066"
  },
  {
   "id": 3758,
@@ -20482,7 +20482,7 @@
   "members": true,
   "tradeable": false,
   "cost": 5000,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1093"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1095"
  },
  {
   "id": 3759,
@@ -20511,7 +20511,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1121"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1123"
  },
  {
   "id": 3761,
@@ -20540,7 +20540,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1143"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1145"
  },
  {
   "id": 3763,
@@ -20569,7 +20569,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1165"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1167"
  },
  {
   "id": 3765,
@@ -20598,7 +20598,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1187"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1189"
  },
  {
   "id": 3767,
@@ -20629,7 +20629,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1209"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1211"
  },
  {
   "id": 3769,
@@ -20660,7 +20660,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1237"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1239"
  },
  {
   "id": 3771,
@@ -20691,7 +20691,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1265"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1267"
  },
  {
   "id": 3773,
@@ -20722,7 +20722,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1293"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1295"
  },
  {
   "id": 3775,
@@ -20753,7 +20753,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1321"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1323"
  },
  {
   "id": 3777,
@@ -20782,7 +20782,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1349"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1351"
  },
  {
   "id": 3779,
@@ -20811,7 +20811,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1371"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1373"
  },
  {
   "id": 3781,
@@ -20840,7 +20840,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1393"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1395"
  },
  {
   "id": 3783,
@@ -20869,7 +20869,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1415"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1417"
  },
  {
   "id": 3785,
@@ -20898,7 +20898,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1437"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1439"
  },
  {
   "id": 3787,
@@ -20927,7 +20927,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1459"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1461"
  },
  {
   "id": 3789,
@@ -20956,7 +20956,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1481"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1483"
  },
  {
   "id": 3791,
@@ -20985,7 +20985,7 @@
   "members": true,
   "tradeable": true,
   "cost": 500,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1503"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1505"
  },
  {
   "id": 3793,
@@ -21016,7 +21016,7 @@
   "members": true,
   "tradeable": true,
   "cost": 500,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1524"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1526"
  },
  {
   "id": 3795,
@@ -21045,7 +21045,7 @@
   "members": true,
   "tradeable": true,
   "cost": 500,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1546"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1548"
  },
  {
   "id": 3797,
@@ -21074,7 +21074,7 @@
   "members": true,
   "tradeable": true,
   "cost": 500,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1565"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1567"
  },
  {
   "id": 3799,
@@ -21103,7 +21103,7 @@
   "members": true,
   "tradeable": true,
   "cost": 500,
-  "src": "scripts/quests/quest_viking/configs/viking.obj:1588"
+  "src": "scripts/quests/quest_viking/configs/viking.obj:1590"
  },
  {
   "id": 3839,
@@ -21131,7 +21131,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 200,
+  "cost": 1,
   "src": "scripts/quests/quest_horror/configs/quest_horror.obj:301"
  },
  {
@@ -21189,7 +21189,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 200,
+  "cost": 1,
   "src": "scripts/quests/quest_horror/configs/quest_horror.obj:362"
  },
  {
@@ -21218,7 +21218,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 200,
+  "cost": 1,
   "src": "scripts/quests/quest_horror/configs/quest_horror.obj:389"
  },
  {
@@ -21247,7 +21247,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 200,
+  "cost": 1,
   "src": "scripts/quests/quest_horror/configs/quest_horror.obj:423"
  },
  {
@@ -21276,7 +21276,7 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 200,
+  "cost": 1,
   "src": "scripts/quests/quest_horror/configs/quest_horror.obj:450"
  },
  {
@@ -21628,7 +21628,7 @@
   "members": true,
   "tradeable": false,
   "cost": 550,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:841"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:843"
  },
  {
   "id": 4023,
@@ -21657,8 +21657,8 @@
   },
   "members": true,
   "tradeable": false,
-  "cost": 1000,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:869"
+  "cost": 1,
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:871"
  },
  {
   "id": 4024,
@@ -21688,7 +21688,7 @@
   "members": true,
   "tradeable": false,
   "cost": 3000,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:884"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:886"
  },
  {
   "id": 4025,
@@ -21718,7 +21718,7 @@
   "members": true,
   "tradeable": false,
   "cost": 6000,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:917"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:919"
  },
  {
   "id": 4026,
@@ -21748,7 +21748,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1000,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:948"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:950"
  },
  {
   "id": 4027,
@@ -21778,7 +21778,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1500,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:981"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:983"
  },
  {
   "id": 4028,
@@ -21808,7 +21808,7 @@
   "members": true,
   "tradeable": false,
   "cost": 10000,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1013"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1015"
  },
  {
   "id": 4029,
@@ -21838,7 +21838,7 @@
   "members": true,
   "tradeable": false,
   "cost": 500,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1045"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1047"
  },
  {
   "id": 4030,
@@ -21868,7 +21868,7 @@
   "members": true,
   "tradeable": false,
   "cost": 2000,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1078"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1080"
  },
  {
   "id": 4031,
@@ -21898,7 +21898,7 @@
   "members": true,
   "tradeable": false,
   "cost": 500,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1111"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1113"
  },
  {
   "id": 4032,
@@ -21928,7 +21928,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1142"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1144"
  },
  {
   "id": 4035,
@@ -21957,7 +21957,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1178"
+  "src": "scripts/quests/quest_mm/configs/quest_mm.obj:1181"
  },
  {
   "id": 4037,
@@ -22294,7 +22294,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
-  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:61"
+  "src": "scripts/quests/quest_hauntedmine/configs/hauntedmine.obj:63"
  },
  {
   "id": 4083,
@@ -22324,7 +22324,7 @@
   "members": true,
   "tradeable": false,
   "cost": 150,
-  "src": "scripts/_unpack/289/all.obj:665"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:1"
  },
  {
   "id": 4084,
@@ -22356,7 +22356,7 @@
   "members": true,
   "tradeable": false,
   "cost": 175,
-  "src": "scripts/_unpack/289/all.obj:680"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:16"
  },
  {
   "id": 4085,
@@ -22385,7 +22385,7 @@
   "members": true,
   "tradeable": false,
   "cost": 15,
-  "src": "scripts/_unpack/289/all.obj:704"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:47"
  },
  {
   "id": 4086,
@@ -22415,7 +22415,7 @@
   "members": true,
   "tradeable": false,
   "cost": 5,
-  "src": "scripts/_unpack/289/all.obj:721"
+  "src": "scripts/quests/quest_troll_love/configs/quest_troll_love.obj:64"
  },
  {
   "id": 4087,
