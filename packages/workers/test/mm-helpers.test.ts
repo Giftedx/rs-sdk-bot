@@ -5,8 +5,10 @@ import {
     dungeonStops,
     sigilEntryHp,
     gardenEntryHp,
+    atollEatAt,
     gardenCrossingReady,
     GARDEN_BEND,
+    templeEdgeStall,
     auntGardenExitTicks,
     auntTicksToGarden,
     bridgeStagingWaypoints,
@@ -28,6 +30,34 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
+        for (const [worldX, worldZ, hp] of [[2726,2743,25], [2765,2704,23], [2772,2801,28], [2801,2785,36]]) {
+            const pos = { worldX, worldZ };
+            const line = atollEatAt(pos, false);
+            expect(line).toBeGreaterThanOrEqual(hp);
+            expect(line + 1 - 14 - 2).toBeGreaterThan(2 * 14);
+            expect(atollEatAt(pos, true)).toBe(0);
+        }
+        expect(atollEatAt({ worldX: 2765, worldZ: 9104 }, false)).toBe(0);
+        expect(atollEatAt({ worldX: 2445, worldZ: 3501 }, false)).toBe(0);
+        expect(atollEatAt(null, false)).toBe(0);
+    });
+    test('a stalled temple edge stops after two movement ticks and suppresses both retries', () => {
+        const stalled = templeEdgeStall();
+        const tile = { worldX: 2801, worldZ: 2785 };
+        let clicks = 0;
+        for (let t = 5970; t < 6174; t++) {
+            if (!stalled(tile,t) && !stalled(tile,t)) clicks++;
+        }
+        expect(clicks).toBe(2);
+        expect(stalled({ ...tile, worldZ: 2784 },6174)).toBe(true);
+        const south = templeEdgeStall();
+        expect(south(tile,1)).toBe(false);
+        expect(south(undefined,2)).toBe(false);
+        expect(south(tile,3)).toBe(false);
+        expect(south({ ...tile, worldZ:2784 },4)).toBe(false);
+        expect(south({ ...tile, worldZ:2783 },5)).toBe(false);
+    });
     test('all nine temple yard approaches turn north of the fatal market lane', () => {
         for (const startX of [2785,2786,2787]) for (const startZ of [2787,2788,2789]) {
             let x=startX, z=startZ;

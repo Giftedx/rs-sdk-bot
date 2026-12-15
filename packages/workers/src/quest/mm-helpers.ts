@@ -33,6 +33,31 @@ export function sigilEntryHp(maxHp: number, melee: boolean): number {
 // westward target sent the player south of the jail into overlapping attacks.
 export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
 
+// The flee guard can act before a meal lands. Stay above its two-hit line
+// after a market hit (14) and poison (2), even on the west gate approach.
+export function atollEatAt(pos: { worldX: number; worldZ: number } | null | undefined, transformed: boolean): number {
+    if (!pos || transformed || pos.worldX < 2688 || pos.worldX > 2816 ||
+        pos.worldZ < 2688 || pos.worldZ > 2816) return 0;
+    return 2 * 14 + 14 + 2;
+}
+
+// walkStop checks its predicate both inside walkPath and before a retry.
+// Latch a stalled exit across retries and count published ticks, not calls.
+export function templeEdgeStall() {
+    let x: number | undefined, z: number | undefined, since = 0, stuck = false;
+    return (p: { worldX: number; worldZ: number } | undefined, tick: number): boolean => {
+        if (stuck) return true;
+        if (!p || p.worldX !== x || p.worldZ !== z) {
+            x = p?.worldX;
+            z = p?.worldZ;
+            since = tick;
+            return false;
+        }
+        stuck = tick - since >= 2;
+        return stuck;
+    };
+}
+
 // Padulah (14), three posted archers (12 each) and a poison tick (2).
 // Low-level entrants need full health and observed missile protection.
 export function gardenEntryHp(maxHp: number): number {

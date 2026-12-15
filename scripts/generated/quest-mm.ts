@@ -18,7 +18,9 @@ import {
     dungeonStops,
     sigilEntryHp,
     GARDEN_BEND,
+    templeEdgeStall,
     gardenEntryHp,
+    atollEatAt,
     gardenCrossingReady,
     auntGardenExitTicks,
     auntTicksToGarden,
@@ -38,7 +40,7 @@ import {
     MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
 } from '../../packages/workers/src/quest/mm-helpers';
-import { hpFloorOf } from '../../packages/core/src/hp-floor';
+import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -109,12 +111,14 @@ const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-mm';
 // The shared eater stops the run on a bite the server drops, and a knockout's p_delay drops one (mm_jail.rs2:3-15, a shark
 // at 20 HP on the jail lane), so eatAt 0 turns it off and the tick below eats at MM_EAT_AT.
+let eatBananas = false;
 const q = await openQuest({
     session: opts.session,
     stop: opts.stop,
     cap: opts.cap ?? Number(process.env.MM_CAP ?? 9000),
     eatAt: opts.eatAt ?? 0,
     food: opts.food ?? MEALS,
+    reservedFood: () => eatBananas ? {} : { [ITEM.banana]: 5 },
     burst: opts.burst ?? true,
     keepAlive: opts.keepAlive,
 });
@@ -122,16 +126,18 @@ const tickOffs: (() => void)[] = [];
 const addTick = (cb: () => void): (() => void) => { const u = q.s.onTick(cb); tickOffs.push(u); return u; };
 try {
     const meals = (): number => MEALS.reduce((n, id) => n + q.cnt(id), 0);
-    let eatCool = 0, sharks = -1, gardenReserve = 0;
+    let nextBite = 0, sharks = -1, gardenReserve = 0;
+    const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
+    const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     addTick(() => {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
-        if (eatCool > 0) { eatCool--; return; }
-        if (hpFloorOf(q.s)?.mealInFlight()) return;
+        if (mealBusy()) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
-        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: Math.max(MM_EAT_AT, gardenReserve - 1) });
+        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree()));
+        const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
-        eatCool = 2; sharks = meals();
+        nextBite = q.T() + EAT_TICKS; sharks = meals();
         void q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
     });
     // STATUS every 100 ticks: HP, prayer points, the active prayer, potions and sharks left.
@@ -367,11 +373,10 @@ try {
         if (pot !== undefined) { antipoisons++; void q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }); }
     });
     // Bananas (2 HP) go in on the walks at 31 HP or less, before the sharks (eaten at 22, quest-lib), not in a talk.
-    let bananaCool = 0, eatBananas = false;   // eatBananas: after the child has the quest's five
     addTick(() => {
-        if (bananaCool > 0) { bananaCool--; return; }
+        if (mealBusy()) return;
         if (!eatBananas || !walking || q.hp() > 31 || q.hp() <= 0 || q.dialogOpen() || !q.has(ITEM.banana)) return;
-        bananaCool = 2;
+        nextBite = q.T() + EAT_TICKS;
         void q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.banana)!, optionIndex: 1, reason: 'SDK' });
     });
     const PFM = 14;
@@ -663,7 +668,6 @@ try {
     }
 
     const MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
-    const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     // A hit closes the open dialog even at 0 damage (npc_combat_melee.rs2:36, npc_combat_ranged.rs2:48), so
     // aggressive pests within `r` tiles (scorpions 15, warehouse spiders 2, snakes 35) die by fire spell before a
     // dialog step. Not as a monkey: the greegree hides the spellbook (quest_mm.rs2:1148-1155).
@@ -1413,14 +1417,14 @@ try {
     }
     const topUp = async (min: number): Promise<void> => {
         for (let i = 0; i < 4 && q.hp() < min && meals() > 0; i++) {
-            if (hpFloorOf(q.s)?.mealInFlight() || eatCool > 0) {
-                await q.waitUntil(() => q.hp() >= min || (!hpFloorOf(q.s)?.mealInFlight() && !eatCool), 3);
+            if (mealBusy()) {
+                await q.waitUntil(() => q.hp() >= min || !mealBusy(), EAT_TICKS);
                 if (q.hp() >= min || !meals()) break;
-                if (hpFloorOf(q.s)?.mealInFlight() || eatCool > 0) continue;
+                if (mealBusy()) continue;
             }
             const h0 = q.hp();
             const id = MEALS.find(m => q.has(m))!;
-            eatCool = 2;
+            nextBite = q.T() + EAT_TICKS;
             await q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' });
             await q.waitUntil(() => q.hp() > h0, 3);
             if (q.hp() > h0) q.stats.eats++;
@@ -1790,11 +1794,18 @@ try {
                         if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);
                         const gs = templeBlockingGuards<any>(q.st()?.nearbyNpcs ?? []);
                         const hit = (x: number, zz: number) => gs.some(g => x >= g.x && x < g.x + g.size && zz >= g.z && zz < g.z + g.size);
-                        const northClear = (p.worldZ >= 2788 || !hit(2801, 2787)) && !hit(2801, 2788);
-                        const way = northClear
-                            ? [{ x: 2801, z: 2788, tol: 0 }, { x: 2797, z: 2789, tol: 1 }]
-                            : [{ x: 2801, z: 2783, tol: 0 }, { x: 2797, z: 2783, tol: 1 }];
-                        await walkStop('temple edge out', way, () => inCell() || (q.pos()?.worldX ?? 9999) <= 2798);
+                        const northClear = [2786, 2787, 2788].every(z => p.worldZ >= z || !hit(2801, z));
+                        const north = [{ x: 2801, z: 2788, tol: 0 }, { x: 2797, z: 2789, tol: 1 }];
+                        const way = northClear ? north : [{ x: 2801, z: 2783, tol: 0 }, { x: 2797, z: 2783, tol: 1 }];
+                        const stalled = templeEdgeStall();
+                        await walkStop('temple edge out', way, () => inCell() || (q.pos()?.worldX ?? 9999) <= 2798 || stalled(q.pos(), q.T()));
+                        // The yard walk below approaches from the south. If that side
+                        // stalled first, try the north edge once before the yard.
+                        if (!northClear && !inCell() && stalled(q.pos(), q.T())) {
+                            const stopNorth = templeEdgeStall();
+                            await walkStop('temple alternate edge', north,
+                                () => inCell() || (q.pos()?.worldX ?? 9999) <= 2798 || stopNorth(q.pos(), q.T()));
+                        }
                     } finally {
                         templeOutPfm?.release();
                     }
