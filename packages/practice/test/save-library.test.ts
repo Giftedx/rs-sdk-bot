@@ -4,8 +4,70 @@ import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import {advanceWhileOffline, handleSaveRequest, observeQuestPoints, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
+import {advanceWhileOffline, frameReceiptsEnabled, handleSaveRequest, observePracticeFrames, observeQuestPoints, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
 import {addEntry, endpointBase, entryBytes, findEntry, loadSnapshot, readLibrary, replaceCheckpoint, summarize} from '../src/save-library';
+
+test('server receipts require an instrumented lockstep action trace', () => {
+    const env = { SIM_LOCKSTEP: '1', BENCH_PACKET_COUNTS: '1', SIM_ACTION_FILE: 'trace.actions' };
+    expect(frameReceiptsEnabled(env)).toBe(true);
+    for (const key of Object.keys(env)) expect(frameReceiptsEnabled({ ...env, [key]: '' })).toBe(false);
+    expect(frameReceiptsEnabled({ ...env, BENCH_PACKET_COUNTS: '0' })).toBe(false);
+});
+
+test('frame receipts count complete reads per connection, preserve dispatch and omit payloads', () => {
+    class MoveClick { secret = 'never logged'; }
+    let tick = 7;
+    const lines: string[] = [];
+    const decoder = { calls: 0, decode() { this.calls++; return new MoveClick(); } };
+    const handler = { calls: 0, handle(_message: object, player: { delayed: boolean }) {
+        this.calls++;
+        player.delayed = true;
+        return this.calls === 1;
+    } };
+    const repo = {
+        decoders: new Map([[77, decoder]]), handlers: new Map([[77, handler]]),
+        getDecoder(prot: { id: number }) { return this.decoders.get(prot.id); },
+    };
+    class Player {
+        client = {};
+        delayed = false;
+        opcode = 77;
+        constructor(public username: string) {}
+        read() {
+            if (this.opcode < 0) return false;
+            const codec = repo.getDecoder({ id: this.opcode });
+            if (codec) repo.handlers.get(this.opcode)?.handle(codec.decode(), this);
+            return true;
+        }
+    }
+    const reset = observePracticeFrames(Player.prototype, repo, 181, () => tick, line => lines.push(line));
+    const a = new Player('runner'), b = new Player('other');
+    expect(a.read()).toBe(true);
+    a.opcode = -1;
+    expect(a.read()).toBe(false);
+    a.opcode = 181;
+    expect(a.read()).toBe(true);
+    b.opcode = 99;
+    b.read();
+    tick++;
+    a.client = {};
+    a.opcode = -1;
+    expect(a.read()).toBe(false);
+    a.client = {};
+    a.opcode = 77;
+    a.read();
+    reset();
+    a.read();
+    expect(decoder.calls).toBe(3);
+    expect(handler.calls).toBe(3);
+    expect(lines).toEqual([
+        't=7 runner frame session=1 ordinal=1 opcode=77 kind=MoveClick ok=true delayed=true',
+        't=7 runner frame session=1 ordinal=2 opcode=181 kind=NoTimeout ok=false delayed=true',
+        't=7 other frame session=1 ordinal=1 opcode=99 kind=Undecoded ok=false delayed=false',
+        't=8 runner frame session=3 ordinal=1 opcode=77 kind=MoveClick ok=false delayed=true',
+        't=8 runner frame session=1 ordinal=1 opcode=77 kind=MoveClick ok=false delayed=true',
+    ]);
+});
 
 test('practice snapshots carry the QP transition clock only for the player who changed QP', async () => {
     class Player {

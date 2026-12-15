@@ -10,6 +10,79 @@ import {isMainThread} from 'node:worker_threads';
 
 export const SAVE_PORT_ENV = 'PRACTICE_SAVE_PORT';
 
+interface FrameReader {
+    username: string;
+    client: object;
+    delayed: boolean;
+    read(): boolean;
+}
+interface FrameRepository {
+    getDecoder(prot: { id: number }): unknown;
+    decoders: Map<number, { decode(packet: unknown, size: number): object }>;
+    handlers: Map<number, { handle(message: object, player: FrameReader): boolean }>;
+}
+
+export const frameReceiptsEnabled = (env: Readonly<Record<string, string | undefined>>) =>
+    env.SIM_LOCKSTEP === '1' && env.BENCH_PACKET_COUNTS === '1' && !!env.SIM_ACTION_FILE;
+
+// NetworkPlayer.read is synchronous. It resolves a decoder only after a complete body arrives,
+// then clears the opcode before returning. Preserve the original handler and the engine's "in" rows.
+export function observePracticeFrames(proto: FrameReader, repo: FrameRepository, noTimeout: number,
+        now: () => number, write: (line: string) => void) {
+    const counts = new Map<string, number>();
+    // A reconnect can swap the client on the same player object.
+    let sessions = new WeakMap<object, { session: number; ordinal: number }>();
+    let active: { opcode: number; kind: string; ok: boolean } | undefined;
+    const getDecoder = repo.getDecoder;
+    repo.getDecoder = function (prot) {
+        if (active) {
+            active.opcode = prot.id;
+            if (prot.id === noTimeout) active.kind = 'NoTimeout';
+        }
+        return getDecoder.call(this, prot);
+    };
+    for (const decoder of new Set(repo.decoders.values())) {
+        const decode = decoder.decode;
+        decoder.decode = function (packet, size) {
+            const message = decode.call(this, packet, size);
+            if (active) active.kind = message.constructor.name;
+            return message;
+        };
+    }
+    for (const handler of new Set(repo.handlers.values())) {
+        const handle = handler.handle;
+        handler.handle = function (message, player) {
+            const ok = handle.call(this, message, player);
+            if (active) active.ok = ok;
+            return ok;
+        };
+    }
+    const read = proto.read;
+    proto.read = function () {
+        // Reserve the session even for an empty first read, so an idle connection never
+        // shifts the following connection's frames onto an earlier client session.
+        let cursor = sessions.get(this.client);
+        if (!cursor) {
+            const session = (counts.get(this.username) ?? 0) + 1;
+            counts.set(this.username, session);
+            cursor = { session, ordinal: 0 };
+            sessions.set(this.client, cursor);
+        }
+        const previous = active;
+        const frame = { opcode: -1, kind: 'Undecoded', ok: false };
+        active = frame;
+        try {
+            const complete = read.call(this);
+            if (!complete || frame.opcode < 0) return complete;
+            write(`t=${now()} ${this.username} frame session=${cursor.session} ordinal=${++cursor.ordinal} opcode=${frame.opcode} kind=${frame.kind} ok=${frame.ok} delayed=${this.delayed}`);
+            return complete;
+        } finally {
+            active = previous;
+        }
+    };
+    return () => { counts.clear(); sessions = new WeakMap(); };
+}
+
 export interface QuestClock { before: number; qp: number; playtime: number; playtimeMs: number }
 interface QuestPlayer {
     vars: Int32Array;
@@ -246,10 +319,18 @@ async function installFromEngine(engineRoot: string, port: number) {
     // Same import order as shark-fishing-diagnostic.ts: the pack tools first, then World.
     await load('tools/pack/PackAll.ts');
     const World = (await load('src/engine/World.ts')).default as SaveWorld;
+    let resetFrames: (() => void) | undefined;
     if (process.env.SIM_LOCKSTEP === '1') {
         const Player = (await load('src/engine/entity/Player.ts')).default;
         const VarPlayerType = (await load('src/cache/config/VarPlayerType.ts')).default;
         observeQuestPoints(Player.prototype, () => VarPlayerType.getId('qp'));
+        if (frameReceiptsEnabled(process.env)) {
+            const { NetworkPlayer } = await load('src/engine/entity/NetworkPlayer.ts');
+            const repo = (await load('src/network/game/client/ClientGameProtRepository.ts')).default;
+            const prot = (await load('src/network/game/client/ClientGameProt.ts')).default;
+            const { simAction } = await load('src/simseed.ts');
+            resetFrames = observePracticeFrames(NetworkPlayer.prototype, repo, prot.NO_TIMEOUT.id, () => World.currentTick, simAction);
+        }
     }
     const GameMap = (await load('src/engine/GameMap.ts')).default as new (members: boolean) => {init(): void};
     const Environment = (await load('src/util/Environment.ts')).default as {node: {members: boolean}};
@@ -269,6 +350,7 @@ async function installFromEngine(engineRoot: string, port: number) {
             routefinderMod.default.collisionFlags = new CollisionEngine();
         },
         resetSharedState: target => {
+            resetFrames?.();
             if (target.invs) {
                 target.invs.clear();
                 for (let id = 0; id < InvType.count; id++) {
