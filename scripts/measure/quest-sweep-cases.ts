@@ -20,6 +20,11 @@ export const STRICT_SWEEP_CASE_ENV = [
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
+const mmDemonPreset = (id: number) => ({
+  ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }],
+  inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }],
+});
+const mmDemonPass = (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s);
 
 // The bank of extra:legends-strict: every Legends supply except the gems, the prayer potions and the bowl.
 const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
@@ -457,14 +462,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     // bronze sword, the sigil and the Karamjan greegree, no runes, no prayer potions, no food. With no law rune the bot
     // leaves by Zooknock, Lumdo and Waydar and ends at Daero's reward.
     { key: 'extra:ironman-mm-demon', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
-      pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s) },
+      presetConfig: mmDemonPreset(1277), pass: mmDemonPass },
+    { key: 'extra:mm-guide-recovery', script: 'scripts/measure/mm-guide-recovery.ts', preset: 'quest_mm_s130', scriptArgs: [], timeoutMs: 90_000,
+      presetConfig: mmDemonPreset(1277),
+      pass: s => mmDemonPass(s) && loggedOutOnce(s) && /^MILESTONE training /m.test(s) &&
+        /^MM_GUIDE_LOST .*\n[^]*?^MM_GUIDE_APPROACH target=\^zooknock\$ visible=true\s*$/m.test(s) &&
+        /^RESULT ok qp=3 .* died=false\b/m.test(s) },
     // The same fight with a shop weapon in place of the bronze sword: Zeke's mithril scimitar (Al Kharid, beside the
     // Tourist Trap row) and the Varrock sword shop's adamant sword.
     ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([weapon, id]) => ({
       key: `extra:ironman-mm-demon-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }], inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }] },
-      pass: (s: string) => ok(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) && /^NOTE battle zone left on foot /m.test(s),
+      presetConfig: mmDemonPreset(id), pass: mmDemonPass,
     }) as BenchCase),
     // Digsite from the Al Kharid bank (the dig-site row after Tourist Trap) with the preset's items banked: with no rope
     // the sweep fetches 2 ropes on its way; with 2 ropes banked it does not. The staged milestone gives the ticks to the
