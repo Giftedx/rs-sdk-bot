@@ -177,6 +177,42 @@ describe('talk-plans.json integrity', () => {
         expect(beyondTreusDoor(2808, 4453)).toBe(true);
     });
 
+    test('mine landing delays are limited to the cart and flooded lift tiles', async () => {
+        const { mineLandingTicks } = await import('../../packages/workers/src/quest/treus');
+        expect(mineLandingTicks(3444, 3236)).toBe(3);
+        expect(mineLandingTicks(3443, 3236)).toBe(0);
+        expect(mineLandingTicks(2725, 4452)).toBe(1);
+        expect(mineLandingTicks(2725, 4456)).toBe(0);
+    });
+
+    test('Treus requires the journal reward instruction when the kill page is missed', async () => {
+        const { treusDefeated } = await import('../../packages/workers/src/quest/treus');
+        expect(treusDefeated('@str@I found a key in the lower levels. I had to fight a powerful|@str@ghost who tried to prevent me from taking it.|@dbl@I should now find where to use this @dre@key@dbl@.|')).toBe(true);
+        expect(treusDefeated('@dbl@Now I can continue my @dre@search@dbl@ for the @dre@crystals@dbl@.|')).toBe(false);
+        expect(treusDefeated('I found a key in the lower levels.')).toBeUndefined();
+        expect(treusDefeated('')).toBeUndefined();
+    });
+
+    test('Haunted Mine cuts on arrival in the same step, unless the reward is already observed', async () => {
+        const { cutMineCrystal } = await import('../../packages/workers/src/quest/treus');
+        for (const start of ['visible', 'approach', 'done on arrival', 'missing', 'complete']) {
+            let visible = start === 'visible', complete = start === 'complete';
+            const actions: string[] = [];
+            await cutMineCrystal(
+                () => visible ? { id: 4928 } : undefined,
+                async () => {
+                    actions.push('walk');
+                    visible = start !== 'missing';
+                    complete = start === 'done on arrival';
+                },
+                () => complete,
+                c => actions.push('cut ' + c.id),
+            );
+            expect(actions, start).toEqual(start === 'complete' ? [] : start === 'visible' ? ['cut 4928']
+                : start === 'approach' ? ['walk', 'cut 4928'] : ['walk']);
+        }
+    });
+
     test('Haunted Mine makes room before taking the key and cutting the shard', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-hauntedmine.ts'), 'utf8');
         expect(src).toMatch(/await makeRewardSpace\(\);\s+const k = keyNpc\(\);/);
