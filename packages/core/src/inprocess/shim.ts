@@ -5,6 +5,7 @@ import { assertActionScope } from '../action-scope';
 import { setEquipmentObserved } from '../container-observation';
 import type { TickRecorder } from '../tick-record';
 import { createLockstepClock } from './lockstep';
+import { prepareCharacterDesign } from '../character-design';
 import type { PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 
@@ -308,6 +309,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             if (!stopped && reply?.success === true && reply.phase === 'dispatch') client.flush?.();
             return result;
         };
+        if ((action as { type?: string } | null)?.type === 'acceptCharacterDesign') prepareCharacterDesign(client);
         const result = client.executeBotAction(action);
         return result && typeof (result as { then?: unknown }).then === 'function'
             ? Promise.resolve(result).then(dispatched) : dispatched(result);
