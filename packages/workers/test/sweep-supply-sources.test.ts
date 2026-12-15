@@ -146,6 +146,16 @@ test('the Pirate’s Treasure return leg clears both shop doors after the flour 
     expect(wydinRoom(3008, 3204)).toBeUndefined();
 });
 
+test('Mortton uses serum when the shopkeeper changes form on the way back from Ulsquire', async () => {
+    const { morttonNpcOption } = await import('../src/quest/sweep-plan');
+    for (const requested of [1, 3, 4] as const) {
+        const forms = ['Razmire Keelgan', 'Afflicted(Razmire)', 'Razmire Keelgan'];
+        expect(forms.map(name => morttonNpcOption(name, requested))).toEqual([requested, null, requested]);
+    }
+    expect(morttonNpcOption('Afflicted(Ulsquire)', 1)).toBeNull();
+    expect(morttonNpcOption('Ulsquire Shauncy', 1)).toBe(1);
+});
+
 test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
     const { razmirePlanks } = await import('../src/quest/sweep-plan');
     const coins = { id: 995, count: 900 }, plank = { id: 960, count: 1 };
