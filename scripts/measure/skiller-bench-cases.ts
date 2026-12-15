@@ -2013,6 +2013,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // The dragon-slayer row's nail trip from the Falador West bank at the row's levels (Mining 56, Smithing 82, Doric's
     // Quest complete), with and without the mithril axe for wc-3t-draynor on the same Dwarven Mine pass.
+    {
+      key: 'extra:morytania-steel-full',
+      script: 'scripts/measure/morytania-steel.ts',
+      scriptArgs: [],
+      preset: 'fresh_lumbridge',
+      timeoutMs: 60000,
+      presetConfig: {
+        position: { x: 3032, z: 9737, level: 0 },
+        skills: { Mining: 99, Smithing: 99, Hitpoints: 99 },
+        inventory: [[440, 8], [453, 15], [1623, 2], [1265, 1], [2347, 1], [946, 1]].flatMap(([id, n]) =>
+          Array.from({ length: n! }, () => ({ id: id!, count: 1 }))),
+      },
+      pass: s => loggedOutOnce(s) && /^RESULT ok morytania-steel bars=7 iron=1 coal=1 gems=2 hp=[1-9]\d* ticks=[1-9]\d*$/m.test(s),
+    },
     ...([['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']]] as const).map(([name, extra]) => ({
       key: `extra:${name}`,
       script: 'scripts/route/steel-nails.ts',

@@ -429,6 +429,30 @@ export function steelOreBatch(remaining: number, free: number, iron: number, coa
     return { ready, bars, ironNeeded: Math.max(0, bars - iron), coalNeeded: Math.max(0, bars * 2 - coal) };
 }
 
+export async function finishSteelLoad(s: Session, batchBars: number) {
+    const mineTarget = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0, held(s, IRON_ORE) >= batchBars);
+    if (s.sdk.getInventory().length < 28 && (held(s, IRON_ORE) < batchBars || held(s, COAL) < batchBars * 2))
+        await walkNoSpells(s, mineTarget, 'dwarven mine');
+    for (const [id, goal] of [[IRON_ORE, batchBars], [COAL, batchBars * 2]] as const) {
+        for (let round = 0; round < 4 && held(s, id) < goal && s.sdk.getInventory().length < 28; round++) {
+            try {
+                await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
+            } catch {
+                if (s.sdk.getInventory().length >= 28) break;
+                if (held(s, id) < goal) await walkNoSpells(s, mineTarget, 'dwarven mine retry');
+            }
+        }
+        if (s.sdk.getInventory().length >= 28) break;
+        if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}`);
+    }
+
+    const { ready } = steelOreBatch(batchBars, 0, held(s, IRON_ORE), held(s, COAL));
+    if (!ready) throw Error('no complete steel recipe in full pack');
+    await walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace');
+    if (await smelt(s, 'steel', COAL, ready, STEEL_BAR) !== ready) throw Error('steel smelt short');
+    return ready;
+}
+
 async function smeltAndSmithAllNails(
     s: Session,
     targetNails: number,
@@ -512,26 +536,7 @@ async function smeltAndSmithAllNails(
         }
         await s.bot.closeBank();
 
-        const mineTarget = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0, held(s, IRON_ORE) >= batchBars);
-        if (held(s, IRON_ORE) < batchBars || held(s, COAL) < batchBars * 2)
-            await walkNoSpells(s, mineTarget, 'dwarven mine');
-        for (const [id, goal] of [[IRON_ORE, batchBars], [COAL, batchBars * 2]] as const) {
-            for (let round = 0; round < 4 && held(s, id) < goal; round++) {
-                try {
-                    await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
-                } catch {
-                    if (s.sdk.getInventory().length >= 28) break;
-                    if (held(s, id) < goal) await walkNoSpells(s, mineTarget, 'dwarven mine retry');
-                }
-            }
-            if (s.sdk.getInventory().length >= 28) break;
-            if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}`);
-        }
-
-        const { ready } = steelOreBatch(batchBars, 0, held(s, IRON_ORE), held(s, COAL));
-        if (!ready) throw Error('no complete steel recipe in full pack');
-        await walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace');
-        if (await smelt(s, 'steel', COAL, ready, STEEL_BAR) !== ready) throw Error('steel smelt short');
+        await finishSteelLoad(s, batchBars);
 
         if (bankedBars + held(s, STEEL_BAR) < needBarsTotal || bankedBars > 0) {
             await walkNoSpells(s, FALADOR_WEST_BANK, 'Falador bank steel bars');
