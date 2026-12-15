@@ -36,6 +36,7 @@ import {
     templeGuardToClear,
     tutabTravelBudget,
     atollRestock,
+    battleGuideApproach,
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
@@ -2227,6 +2228,7 @@ try {
     };
     const inBattle = (): boolean => { const p = q.pos(); return !!p && p.level === 1 && p.worldX >= 2688 && p.worldX < 2752 && p.worldZ >= 9152 && p.worldZ < 9216; };
     let fightTicks = 0, casts = 0, blows = 0;
+    let battleLanding: { x: number; z: number } | undefined;
     // A pack with no fire runes (fireCast: a strict account, whose rune shops other bot farms empty) fights the demon in
     // melee. Its stab and crush defence are 0 (quest_mm.npc [mm_demon]: slash and magic +50 only), and it melees only at
     // range < 3 (mm_demon.rs2:332-340). A cast sets its next attack 4 ticks on (npc_spell_cast(..., 4),
@@ -2335,6 +2337,8 @@ try {
             // no walking exit. The existing kite must own movement on arrival.
             if (meleeFight) q.planLowHp(true);
             q.milestone('battle');
+            const landing = q.pos();
+            if (landing) battleLanding = { x: landing.worldX, z: landing.worldZ };
             const demon = () => q.npc(/^jungle demon$/i);
             // The staff, then the start weapon, go into the weapon slot here and not at Garkor (the greegree kept the bot
             // a monkey beside the elder guards). OpHeld is refused while delayed (OpHeldHandler.ts), so each op repeats,
@@ -2423,7 +2427,27 @@ try {
     // (mm_lumdo.rs2:5-16), and Waydar "I need to return to your kingdom." to 2393,3466 by the Gnomeball pitch
     // (mm_waydar.rs2:43-60, 120-127).
     const battleOnFoot = async (): Promise<void> => {
+        const approachGuide = async (name: RegExp) => {
+            if (!inBattle() || q.dialogOpen()) return;
+            const to = battleGuideApproach(battleLanding, q.pos(), !!q.npc(name));
+            if (!to) return;
+            await q.guard('battle guide approach');
+            const sent = await q.s.direct({ type: 'walkTo', x: to.x, z: to.z, running: true, reason: 'SDK' });
+            if (!(sent && typeof sent === 'object' && 'success' in sent && sent.success === false)) {
+                await q.waitUntil(() => !!q.npc(name) || q.near(to.x, to.z, 0) || !inBattle(), 8);
+            }
+            console.log(`MM_GUIDE_APPROACH target=${name.source} visible=${!!q.npc(name)}`);
+        };
+        await approachGuide(/^garkor$/i);
         await talk1('garkor leave', /^garkor$/i, [], () => q.sawText(/speak to zooknock/i) && !q.dialogOpen(), 40, undefined, 4, true, 4);
+        await approachGuide(/^zooknock$/i);
+        if (inBattle() && !q.npc(/^zooknock$/i) && !q.dialogOpen()) {
+            // A resumed battle may have no landing. Garkor checks for the owned wizard
+            // again and spawns one nearby if absent. Old dialogue cannot prove this handoff.
+            await approachGuide(/^garkor$/i);
+            await talk1('garkor locate wizard', /^garkor$/i, [],
+                () => !!q.npc(/^zooknock$/i) && !q.dialogOpen(), 40, undefined, 1, false, 4);
+        }
         const dropPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
             if (q.prayerGuardOn()) await q.waitUntil(() => prayOn(PFM), 4);

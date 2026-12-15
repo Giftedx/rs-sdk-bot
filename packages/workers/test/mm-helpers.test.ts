@@ -25,11 +25,23 @@ import {
     templeGuardToClear,
     tutabTravelBudget,
     atollRestock,
+    battleGuideApproach,
     waiterTrading,
     tutabTravelOrder,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('reacquire the missing squad guide near the actual sigil landing without leaving the arena', () => {
+        for (const [x, z] of [[2702, 9173], [2729, 9200], [2700, 9202], [2729, 9173]] as const) {
+            const entry = { x, z };
+            const afterTalk = { worldX: x + 5, worldZ: z - 5, level: 1 };
+            expect(battleGuideApproach(entry, afterTalk, false)).toEqual(entry);
+            expect(battleGuideApproach(entry, afterTalk, true)).toBeNull();
+            expect(battleGuideApproach(entry, { ...afterTalk, level: 0 }, false)).toBeNull();
+            expect(battleGuideApproach(entry, { worldX: x, worldZ: z, level: 1 }, false)).toBeNull();
+            expect(battleGuideApproach(undefined, afterTalk, false)).toBeNull();
+        }
+    });
     test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
         for (const [worldX, worldZ, hp] of [[2726,2743,25], [2765,2704,23], [2772,2801,28], [2801,2785,36]]) {
             const pos = { worldX, worldZ };
