@@ -7,6 +7,7 @@ import { classifyRawWorkerExit } from '../../brain/src/outcome-classifier';
 import { classify as classifyHost, keptHostLine, superviseHost } from '../../practice/src/supervise-host';
 import { isHpFloorLine, isHpFloorStop, supervise } from '../../practice/src/supervise';
 import { startEatGuard } from '../src/eat-guard';
+import { FLEE_HP } from '../src/death-recovery';
 import { CALM_TICKS, ESCAPE_BUDGET, anyPlannedLowHp, floorLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
 import { startPrayerGuard } from '../src/prayer-guard';
 import { startInProcessSession } from '../src/inprocess';
@@ -95,6 +96,54 @@ test('Elvarg escape goes through the gate while a dry pack still has several bre
     expect(w.sent.filter(a=>a.type==='interactLoc')).toHaveLength(1);
     expect(w.sent.every(a=>a.type!=='walkTo'||a.x<2847)).toBe(true);
     expect(stops).toHaveLength(0);
+    floor.stop();
+});
+
+test('Elvarg takes the gate at the flee line with cake left, before a generic walk can take over', () => {
+    const { w, s, advance, attacker, hit, client } = world({
+        hp: 34, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(1893, 1), { id: 35, slot: 2, count: 1 }],
+    });
+    const state = s.sdk.getState;
+    s.sdk.getState = () => ({ ...state(), equipment: [{ id: 1540, slot: 5 }] as any,
+        nearbyLocs: [{ id: 2607, x: 2847, z: 9636, optionsWithIndex: [{ opIndex: 1, text: 'Open' }] }] });
+    w.npcs = [attacker({ id: 742, name: 'Elvarg', combatLevel: 83 })];
+    let takeovers = 0;
+    const { floor } = start(s, { fleeActive: () => false, takeOver: () => { takeovers++; } });
+    advance();
+    hit(w.hp - Math.floor(w.max * FLEE_HP) - 1);
+    advance();
+    expect(floor.escaping()).toBe(false);
+    hit(1);
+    advance();
+    expect(w.hp).toBe(29);
+    expect(takeovers).toBe(1);
+    expect(w.sent.at(-1)).toMatchObject({ type: 'interactLoc', locId: 2607, x: 2847, z: 9636, reason: 'hp-floor' });
+    expect(client.executeBotAction({ type: 'walkTo', x: 2857, z: 9626, reason: 'random-event' }).success).toBe(false);
+    hit(13);
+    advance();
+    expect(w.sent.at(-1)).toMatchObject({ type: 'useInventoryItem', reason: 'hp-floor' });
+    expect(takeovers).toBe(1);
+    floor.stop();
+});
+
+test('a busy watcher alone, plain food, or a different attacker cannot trigger the cake retreat', () => {
+    const { w, s, advance, attacker, hit } = world({
+        hp: 29, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1895, 0)],
+    });
+    const dragon = attacker({ id: 742, name: 'Elvarg', combatLevel: 83 });
+    w.npcs = [dragon];
+    const { floor } = start(s, { fleeActive: () => true });
+    advance();
+    expect(floor.escaping()).toBe(false);
+    w.inventory.push(food(SHARK, 1));
+    hit(1);
+    advance();
+    expect(floor.escaping()).toBe(false);
+    w.inventory.pop();
+    w.npcs = [attacker()];
+    hit(1);
+    advance();
+    expect(floor.escaping()).toBe(false);
     floor.stop();
 });
 

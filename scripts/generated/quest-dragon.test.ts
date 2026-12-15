@@ -1,6 +1,27 @@
 import {expect, test} from 'bun:test';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import Module from 'node:module';
+import {readFileSync} from 'node:fs';
+import {elvargApproach} from '../../packages/workers/src/quest/sweep-plan';
+
+test('Elvarg can switch off ranged breath from the gate-side contact despite the skull',()=>{
+ const file=resolve('vendor/rs-sdk/server/vendor/rsmod-pathfinder/rsmod-pathfinder.js');
+ const m:any=new Module(file);m.filename=file;m._compile(readFileSync(file,'utf8'),file);
+ const ray=m.exports;
+ for(let x=2846;x<=2851;x++)for(let z=9633;z<=9637;z++){ray.allocateIfAbsent(x,z,0);ray.__set(x,z,0,0);}
+ // m44_150.jm2, 736 animalskull_burnt. Elvarg tests the single SW tile, not the nearest edge.
+ ray.changeLoc(2848,9634,0,1,1,true,false,true);
+ const line=(x:number,z:number)=>ray.hasLineOfWalk(0,2847,9635,x,z,1,1,1,1,0);
+ expect(line(2849,9634)).toBe(false);
+ const contact=elvargApproach({x:2847,z:9635},{worldX:2847,worldZ:9636});
+ expect(contact).toEqual({x:2847,z:9634});
+ expect(line(contact!.x,contact!.z)).toBe(true);
+ expect(elvargApproach({tileX:2847,tileZ:9635},{worldX:2849,worldZ:9634})).toEqual(contact);
+ expect(elvargApproach({x:2847,z:9635},{worldX:2847,worldZ:9634})).toBeNull();
+ expect(elvargApproach({x:2854,z:9638},{worldX:2847,worldZ:9636})).toBeNull();
+ expect(elvargApproach(undefined,{worldX:2847,worldZ:9636})).toBeNull();
+});
 
 // Elvarg's lair, where the kill leaves the player, and a tile above ground.
 const LAIR = {x: 2846, z: 9636}, SURFACE = {x: 3212, z: 3424};

@@ -21,7 +21,7 @@ import { openQuest } from './quest-lib';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
-import { dragonSailingMeals, DRAGON_GNOME_MEALS } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonSailingMeals, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -473,6 +473,11 @@ try {
         const cover = q.protectPrayer(PFM);
         try {
             await q.step('elvarg gate', () => { const g = gate(); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 0) >= ELVARG_GATE.x, 8, 4);
+            const contact = elvargApproach(npcId(NPC.elvarg), q.pos());
+            if (contact) {
+                await q.walk('Elvarg south contact', [{ ...contact, tol: 0 }]);
+                console.log('DRAGON_CONTACT south');
+            }
             await kill('elvarg', NPC.elvarg, undefined, 400);
         } finally { cover.release(); }
         // dragon_complete is a normal queue (elvarg.rs2:13-15): it waits while a level-up dialog is open, so close

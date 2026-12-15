@@ -507,6 +507,18 @@ export const DRAGON_CAKE_RESERVE = DRAGON_CAKES - 9;
 // Premade Gianne meals use consume_effect_stat with no action delay. Each cake bite
 // adds three ticks to action_delay (consume.rs2). The quest eater scans in slot order.
 export const DRAGON_GNOME_MEALS = [2229, 2231, 2233, 2235, 2219, 2221, 2223, 2225, 2227];
+
+// Elvarg's AP -> OP roll requires lineofwalk(npc_coord, coord) from the SW corner.
+// The skull at 2848,9634 blocks that ray to 2849,9634 despite valid melee contact.
+export function elvargApproach(
+    npc: { x?: number; z?: number; tileX?: number; tileZ?: number } | undefined,
+    player: { worldX: number; worldZ: number } | undefined,
+) {
+    if (!npc || !player || (npc.tileX ?? npc.x) !== 2847 || (npc.tileZ ?? npc.z) !== 9635) return null;
+    if (player.worldX === 2847 && player.worldZ === 9634) return null;
+    return { x: 2847, z: 9634 };
+}
+
 export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
     const requests: { id: number; amount: number }[] = [];
     let free = 26 - occupied;
