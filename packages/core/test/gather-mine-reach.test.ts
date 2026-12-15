@@ -25,6 +25,30 @@ function mineSession(rock:{reachable?:boolean},reply:{success:boolean;reason?:st
 
 const near=(a:{x:number;z:number},b:{x:number;z:number})=>Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))<=20;
 
+test('a full pack stops mining before another click, including gems gained mid-cycle', async () => {
+ for (const mode of ['full','knife','knife deadline','ordinary','last ore']) {
+  const f=mineSession({}, {success:true});
+  const ids:number[]=[BRONZE_PICKAXE,...(mode.startsWith('knife')?[946,1511]:[])];
+  while(ids.length<(mode==='full'?28:27))ids.push(453);
+  const state=f.session.sdk.getState.bind(f.session.sdk);
+  const s:any=f.session;
+  s.sdk.getState=()=>({...state(),inventory:ids.map((id,slot)=>({id,slot,count:1}))});
+  let swings=0;
+  if(mode==='knife deadline'){
+   const clock=s.tick;
+   s.tick=()=>clock()+30*swings;
+  }
+  const swing=async()=>{ swings++;ids.push(mode==='last ore'?CLAY:1621);return {success:true}; };
+  s.direct=async(a:any)=>a.type==='interactLoc'?swing():{success:true};
+  s.bot.interactLoc=swing;
+  const result=await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk);
+  if(mode==='last ore')expect(result).toBeNull();
+  else expect(result).toContain('inventory full mining');
+  expect(swings).toBe(mode==='full'?0:1);
+  if(mode==='knife deadline')expect(s.tick()).toBe(30);
+ }
+});
+
 test('a rock with no route is never clicked, and its cluster is left at once',async()=>{
  const f=mineSession({reachable:false},{success:true});
  const result=await gatherItems(f.session,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk);

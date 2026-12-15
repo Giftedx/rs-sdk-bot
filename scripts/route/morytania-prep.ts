@@ -420,6 +420,15 @@ export async function ensureVialsOfWater(s: Session, wantTotal: number, deps: Vi
     return held(s, VIAL_WATER);
 }
 
+// One iron and two coal per bar. An incidental gem can end a mining trip
+// early. Credit the leftover ores when sizing the next trip.
+export function steelOreBatch(remaining: number, free: number, iron: number, coal: number) {
+    const ready = Math.min(remaining, iron, Math.floor(coal / 2));
+    let bars = ready;
+    while (bars < remaining && Math.max(0, bars + 1 - iron) + Math.max(0, 2 * (bars + 1) - coal) <= free) bars++;
+    return { ready, bars, ironNeeded: Math.max(0, bars - iron), coalNeeded: Math.max(0, bars * 2 - coal) };
+}
+
 async function smeltAndSmithAllNails(
     s: Session,
     targetNails: number,
@@ -482,7 +491,8 @@ async function smeltAndSmithAllNails(
     while (bankedBars + held(s, STEEL_BAR) < needBarsTotal) {
         const stillNeedBars = needBarsTotal - bankedBars - held(s, STEEL_BAR);
         const freeSlots = 28 - s.sdk.getInventory().length;
-        const batchBars = Math.min(stillNeedBars, Math.floor(freeSlots / 3));
+        const batch = steelOreBatch(stillNeedBars, freeSlots, held(s, IRON_ORE), held(s, COAL));
+        const batchBars = batch.bars;
         if (batchBars <= 0) {
             // Deposit currently held bars so the next Dwarven Mine trip has full ore capacity.
             const heldBar = s.sdk.getInventory().find(i => i.id === STEEL_BAR);
@@ -492,31 +502,35 @@ async function smeltAndSmithAllNails(
             bankedBars = bankCount(s, STEEL_BAR);
             continue;
         }
-        const ironBankRow = s.sdk.getState()?.bank?.items.find(i => i.id === IRON_ORE && i.count > 0);
-        if (ironBankRow) {
-            const takeIron = Math.min(ironBankRow.count, batchBars);
-            await s.bot.withdrawItem(ironBankRow, takeIron);
-            await waitUntil(s, () => held(s, IRON_ORE) >= takeIron, { timeoutTicks: 4 });
+        for (const [id, need] of [[IRON_ORE, batch.ironNeeded], [COAL, batch.coalNeeded]] as const) {
+            if (!need) continue;
+            const row = s.sdk.getState()?.bank?.items.find(i => i.id === id && i.count > 0);
+            if (!row) continue;
+            const take = Math.min(row.count, need), goal = held(s, id) + take;
+            await s.bot.withdrawItem(row, take);
+            await waitUntil(s, () => held(s, id) >= goal, { timeoutTicks: 4 });
         }
         await s.bot.closeBank();
 
-        const needIronMine = Math.max(0, batchBars - held(s, IRON_ORE));
-        await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine');
-        for (const [id, want] of [[IRON_ORE, needIronMine], [COAL, batchBars * 2]] as const) {
-            if (want <= 0) continue;
-            const goal = held(s, id) + want;
+        if (held(s, IRON_ORE) < batchBars || held(s, COAL) < batchBars * 2)
+            await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine');
+        for (const [id, goal] of [[IRON_ORE, batchBars], [COAL, batchBars * 2]] as const) {
             for (let round = 0; round < 4 && held(s, id) < goal; round++) {
                 try {
                     await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
                 } catch {
+                    if (s.sdk.getInventory().length >= 28) break;
                     if (held(s, id) < goal) await walkNoSpells(s, DWARVEN_MINE_IRON, 'dwarven mine retry');
                 }
             }
+            if (s.sdk.getInventory().length >= 28) break;
             if (held(s, id) < goal) throw Error(`mined ${held(s, id)} of ${goal} item ${id}`);
         }
 
+        const { ready } = steelOreBatch(batchBars, 0, held(s, IRON_ORE), held(s, COAL));
+        if (!ready) throw Error('no complete steel recipe in full pack');
         await walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace');
-        await smelt(s, 'steel', COAL, batchBars, STEEL_BAR);
+        if (await smelt(s, 'steel', COAL, ready, STEEL_BAR) !== ready) throw Error('steel smelt short');
 
         if (bankedBars + held(s, STEEL_BAR) < needBarsTotal || bankedBars > 0) {
             await walkNoSpells(s, FALADOR_WEST_BANK, 'Falador bank steel bars');
@@ -534,9 +548,7 @@ async function smeltAndSmithAllNails(
                 await s.bot.closeBank();
                 break;
             }
-            const heldBar = s.sdk.getInventory().find(i => i.id === STEEL_BAR);
-            if (heldBar) await s.bot.depositItem(heldBar, held(s, STEEL_BAR));
-            await waitTicks(s, 1);
+            await depositPack(s, i => [STEEL_NAILS, KNIFE, NORMAL_LOG, HAMMER, IRON_ORE, COAL, ...PICKAXES].includes(i.id));
             bankedBars = bankCount(s, STEEL_BAR);
         } else {
             break;

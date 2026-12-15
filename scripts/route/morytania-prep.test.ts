@@ -1,6 +1,15 @@
 import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, tarrominTrip } from './morytania-prep';
+import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip } from './morytania-prep';
+
+test('two gems in the second steel batch keep the 18-bar job at three trips without losing ore', () => {
+    expect(steelOreBatch(18, 25, 0, 0)).toEqual({ ready: 0, bars: 8, ironNeeded: 8, coalNeeded: 16 });
+    const full = steelOreBatch(8, 0, 8, 15);
+    expect(full.ready).toBe(7);
+    expect(steelOreBatch(18 - 8 - full.ready, 23, 1, 1)).toEqual({ ready: 0, bars: 3, ironNeeded: 2, coalNeeded: 5 });
+    expect(steelOreBatch(8, 0, 8, 16).ready).toBe(8);
+    expect(steelOreBatch(2, 0, 0, 4).ready).toBe(0);
+});
 
 test('the first Morytania visit can use the herb table and a resume keeps the druid fallback', () => {
     expect(morttonTableAvailable(new Set())).toBe(true);

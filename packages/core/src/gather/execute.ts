@@ -189,6 +189,8 @@ async function stepChop(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
 async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, depletedHere: boolean): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = MINE_SOURCES[g.id]!, inv = st()?.inventory ?? [];
+    const full = { error: `inventory full mining ${src.name}` };
+    if (inv.length >= 28) return full;
     if (!PICKAXES.some(id => inv.some((i: any) => i.id === id) || s.sdk.getEquipment().some((i: any) => i.id === id))) {
         return { error: `${src.name} needs a pickaxe in the pack` };
     }
@@ -236,6 +238,8 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
         const start = s.tick();
         let nextCutTick = start;
         while (s.tick() - start < 30 && held(g.id) <= before) {
+            // A bonus gem can occupy the last slot without depleting the rock.
+            if (curInv().length >= 28) return full;
             const liveRock = (st()?.nearbyLocs ?? []).find((l: any) =>
                 l.x === rock.x && l.z === rock.z && l.id === rock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)),
             );
@@ -268,20 +272,24 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
                 s,
                 () =>
                     held(g.id) > before
+                    || curInv().length >= 28
                     || (s.tick() > sentTick && !!(st()?.dialog?.isOpen || st()?.modalOpen))
                     || !(st()?.nearbyLocs ?? []).some((l: any) => l.x === liveRock.x && l.z === liveRock.z && l.id === liveRock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text))),
                 { timeoutTicks: waitLeft },
             );
         }
+        if (held(g.id) <= before && curInv().length >= 28) return full;
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), knife: true })}`);
         return 'wait';
     }
+    if (curInv().length >= 28) return full;
     const r: any = await s.bot.interactLoc(rock, /^mine$/i);
     if (!r?.success && r?.reason === 'cant_reach') {
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: r.message })}`);
         return 'unreachable';
     }
-    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 30 });
+    await waitUntil(s, () => held(g.id) > before || curInv().length >= 28, { timeoutTicks: 30 });
+    if (held(g.id) <= before && curInv().length >= 28) return full;
     console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
     return 'wait';
 }
