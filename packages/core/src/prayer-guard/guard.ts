@@ -27,6 +27,7 @@ import {
     windowOpen,
 } from './interactions';
 import { isGameText } from '../game-messages';
+import { isInputDelayed, postDelayActionInTick, postDelayActionPending } from '../sustain';
 import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
@@ -133,6 +134,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const resend = (st: any) => {
         const now = s.tick();
         if (resentAt === now) return;
+        // OpNpc cannot pass an OpHeld delay. Keep flicking, but leave the unlock tick to the combat scheduler.
+        if ((gameFight(now) || (pending.kind === 'attack' && pending.action.type === 'interactNpc'))
+            && (isInputDelayed(s, now) || postDelayActionInTick(s, now))) return;
         if (gameFight(now) && retaliate) {
             const n = (st?.nearbyNpcs ?? []).find((n: any) => n.index === retaliate!.action.npcIndex);
             if (n && !npcDead(n, st)) { resentAt = now; send({ ...retaliate.action }); stats.resends++; }
@@ -234,6 +238,11 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         // A held guard keeps no attack to send again after the hold.
         if (holders > 0) { pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null; return; }
+        // The scheduler owns this re-attack, including cancellation on retreat. Drop the pre-item target.
+        if (a.type === 'useInventoryItem' && pending.kind === 'attack' && pending.action.type === 'interactNpc'
+            && isInputDelayed(s, now) && postDelayActionPending(s)) {
+            pending = { kind: 'none' }; retaliate = null; lastEngagedNpcIndex = null;
+        }
         // A click on a dialog option or level-up/dying NPC starts no world interaction that a prayer toggle could cancel.
         if (NEUTRAL.has(a.type) || a.type === 'clickDialogOption') { if (!LOCAL_NEUTRAL.has(a.type)) inputs++; return; }
         const st0 = s.sdk.getState();

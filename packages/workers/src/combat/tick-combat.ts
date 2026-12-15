@@ -794,8 +794,10 @@ export async function weaveCooldownTick(
 
     // 2. Bury bones held in inventory during cooldown.
     // bury_bone.rs2:10 runs `p_stopaction; p_delay(0);` (blocks T..T+1, unlocks T+2).
-    // Schedule reAttack on exact unlock tick T+2.
-    if (opts.allowBury && (!opts.cooldownState || now - opts.cooldownState.lastBuryTick >= 3)) {
+    // Four prayer buttons and a re-attack fill all five inputs. A sixth input buries a tick late,
+    // so its scheduled T+2 OpNpc would arrive during the delay. Never interrupt a pending pickup either.
+    const attackInTick = postDelayActionInTick(s, now) || postDelayActionPending(s) || guardAttackSentAt(s.sdk) === now;
+    if (opts.allowBury && !attackInTick && (!opts.cooldownState || now - opts.cooldownState.lastBuryTick >= 3)) {
         const boneIds = opts.buryBoneIds ?? BURY_BONES_IDS;
         const bone = inv.find(i => boneIds.includes(i.id));
         const buryOp = bone?.optionsWithIndex?.find((o: any) => BURY_OP_RE.test(o.text));
@@ -815,7 +817,6 @@ export async function weaveCooldownTick(
     // A re-attack that goes out in this tick (the one scheduled after an earlier pickup, or the prayer guard's after a
     // flick) is also a target input: a pickup next to it makes a same-tick OpNpc + OpObj pair, and the server keeps one.
     // A scheduled re-attack still waiting means an earlier pickup is under way: a second pickup would only move it.
-    const attackInTick = postDelayActionInTick(s, now) || postDelayActionPending(s) || guardAttackSentAt(s.sdk) === now;
     if (opts.allowLoot && opts.lootFilter && !attackInTick) {
         const maxDist = opts.maxLootDistance ?? 0;
         const p = st.player;
