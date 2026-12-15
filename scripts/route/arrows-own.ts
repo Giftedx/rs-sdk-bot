@@ -35,6 +35,11 @@ export const FEATHER = 314;
 export const SHAFT = 52;
 export const IRON_BAR = 2351;
 export const DEFAULT_ARROWS_TARGET = 1578;
+// Rev 289 arrows.rs2 consumes up to 15 feathers and shafts per action.
+// The iron arrow recipe uses the same size for headless arrows and tips.
+export function arrowAssemblyClicks(pairs: number, cap = USER_EVENT_CAP) {
+    return Math.min(cap, Math.ceil(pairs / 15));
+}
 export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
@@ -196,7 +201,7 @@ export async function makeArrowsOwn(
             const fSlot = inv().find(i => i.id === FEATHER)?.slot;
             const headlessCount = Math.min(held(SHAFT), held(FEATHER));
             if (sSlot !== undefined && fSlot !== undefined && headlessCount > 0) {
-                const n = Math.min(USER_EVENT_CAP, headlessCount);
+                const n = arrowAssemblyClicks(headlessCount);
                 if (hasDirectChannel(s)) {
                     await burstUseItemOnItem(s, Array.from({ length: n }, () => ({ sourceSlot: fSlot, targetSlot: sSlot })), n);
                 } else {
@@ -209,7 +214,7 @@ export async function makeArrowsOwn(
             const tSlot = inv().find(i => i.id === IRON_TIP)?.slot;
             const tipCount = Math.min(held(HEADLESS), held(IRON_TIP));
             if (hSlot !== undefined && tSlot !== undefined && tipCount > 0) {
-                const n = Math.min(USER_EVENT_CAP, tipCount);
+                const n = arrowAssemblyClicks(tipCount);
                 if (hasDirectChannel(s)) {
                     await burstUseItemOnItem(s, Array.from({ length: n }, () => ({ sourceSlot: tSlot, targetSlot: hSlot })), n);
                 } else {
@@ -256,7 +261,7 @@ export async function makeArrowsOwn(
                   }
                   if (!pair || countAvail < 1) return;
                   lastBurstTick = now;
-                  const n = Math.min(4, countAvail);
+                  const n = arrowAssemblyClicks(countAvail, 4);
                   weavingChain = weavingChain.then(async () => {
                       await Promise.all(
                           Array.from({ length: n }, () =>

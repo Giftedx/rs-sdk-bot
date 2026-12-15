@@ -1,6 +1,20 @@
 import { expect, test } from 'bun:test';
-import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, isSafeDraynorTree, planArrowsOwn, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
+import { DRAYNOR_JAIL_GUARD, LUMBRIDGE_CHICKENS, arrowAssemblyClicks, isSafeDraynorTree, planArrowsOwn, shaftChopMode, shaftLogsStillNeeded } from './arrows-own';
+import { nativeArrowProfile } from '../../packages/workers/src/bank-artisan/fletching';
 import { parsePen } from '../../packages/workers/src/gather';
+
+test('arrow assembly uses only the batches present while walking and standing', () => {
+    const { units } = nativeArrowProfile('iron');
+    expect(units).toBe(15);
+    for (const cap of [4, 5]) {
+        for (let pairs = 0; pairs <= 106 * units; pairs++) {
+            const n = cap === 5 ? arrowAssemblyClicks(pairs) : arrowAssemblyClicks(pairs, cap);
+            expect(n).toBeLessThanOrEqual(cap);
+            expect(n * units).toBeGreaterThanOrEqual(Math.min(pairs, cap * units));
+            expect((n - 1) * units).toBeLessThan(pairs);
+        }
+    }
+});
 
 test('the Varrock tree at 3145,3403 uses the server approach from 3139,3410 before knife resets', () => {
     expect(shaftChopMode(7, true)).toBe('chop');
