@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797214006278,
+ "at": 1797376027597,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -39,10 +39,9 @@
   },
   {
    "account": "Iron_Haggis",
-   "script": "scripts/ironman-live-run/live-runner.ts",
+   "script": "",
    "enabled": false,
-   "repeat": false,
-   "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account Iron_Haggis --plan optimized",
+   "goal": "owner hold: dead Ironman run (died at the Fight Arena approach); keep offline",
    "role": "rehearsal"
   },
   {
