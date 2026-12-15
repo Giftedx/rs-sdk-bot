@@ -1,9 +1,9 @@
 import { expect, test as bunTest, spyOn, afterAll } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import * as childProcess from 'node:child_process';
-import { cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { acquireFleetSwarmClaim, acquireFleetTradeClaim, readAllFleetAccountClaims, readFleetAccountClaim, readFleetTradeClaim, readHeldFleetTradeClaims, releaseFleetTradeClaim } from '../src/fleet-trade-claim';
@@ -893,6 +893,16 @@ test('a non-patient swarm claim retries remote-busy acquire and release pushes i
     });
 }, 60_000);
 
+// Git for Windows' cmd/git.exe starts another process for every command. Only the
+// disposable claim workers prefer the same installation's Git binary directly.
+export function claimWorkerEnv(env: NodeJS.ProcessEnv, launcher: string | null, installed: (path: string) => boolean = existsSync) {
+    const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
+    if (!key || !launcher || !/[\\/]Git[\\/]cmd[\\/]git\.exe$/i.test(launcher)) return env;
+    const bin = win32.join(win32.dirname(launcher), '..', 'mingw64', 'bin');
+    if (!installed(win32.join(bin, 'git.exe'))) return env;
+    return { ...env, [key]: bin + ';' + env[key] };
+}
+
 // Registers part `part` of `parts` of the cases above (every parts-th case in the order above) with bun test, run in a
 // pool of worker processes. Each part is its own test file (fleet-trade-claim.test.ts, fleet-trade-claim-2.test.ts):
 // CI runs the files in different test parts, on different runners. A Windows case starts about 50 Git processes,
@@ -904,12 +914,13 @@ export function runClaimCases(part: number, parts: number) {
     // the part that ends last.
     const tpl = createRepoTemplate();
     const scriptPath = fileURLToPath(import.meta.url);
+    const env = process.platform === 'win32' && process.arch === 'x64' ? claimWorkerEnv(process.env, Bun.which('git')) : process.env;
     const spawnSlot = () => Bun.spawn([process.execPath, 'run', scriptPath], {
         stdin: 'pipe',
         stdout: 'pipe',
         stderr: 'pipe',
         windowsHide: true,
-        env: { ...process.env, FLEET_CLAIM_WORKER: '1', FLEET_CLAIM_TEMPLATE: JSON.stringify(tpl) },
+        env: { ...env, FLEET_CLAIM_WORKER: '1', FLEET_CLAIM_TEMPLATE: JSON.stringify(tpl) },
     });
     // A case's timeout counts from its dispatch to a worker. Every case starts at once under bun test.concurrent and
     // waits here for a free worker, so a bun timeout alone also counts the queue: on the 2 workers of a 4-vCPU runner
