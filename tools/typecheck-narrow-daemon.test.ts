@@ -63,10 +63,18 @@ test('warm tsc-daemon session catches same-mtime 2-hop barrel mutations, tsconfi
 test('runNarrowCheckAsync spawns warm loopback daemon, catches 2-hop barrel + tsconfig mutations, and shuts down cleanly', async () => {
     const {runNarrowCheckAsync,shutdownWarmDaemon}=await import('./typecheck-narrow');
     const repoRoot=join(import.meta.dir,'..');
-    const modules=join(repoRoot,'node_modules');
     const root=mkdtempSync(join(tmpdir(),'narrow-daemon-e2e-'));
     const cacheDir=join(root,'.practice','tc');
+    const modules=join(root,'node_modules');
     try{
+        // Assert startup order without injecting a slow compiler or a timing threshold.
+        const lib=join(modules,'typescript','lib');
+        mkdirSync(lib,{recursive:true});
+        writeFileSync(join(lib,'typescript.js'),`
+            const state=JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(cacheDir,'daemon.json'))},'utf8'));
+            if(state.pid!==process.pid)throw Error('daemon must publish before compiler load');
+            module.exports=require(${JSON.stringify(join(repoRoot,'node_modules','typescript','lib','typescript.js'))});
+        `);
         mkdirSync(join(root,'scripts'),{recursive:true});
         const leaf=join(root,'scripts','leaf.ts');
         const barrel=join(root,'scripts','barrel.ts');
