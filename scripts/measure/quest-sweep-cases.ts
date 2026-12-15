@@ -117,7 +117,7 @@ const shilopRecoveryPass = (s: string) => {
   const [, retry, reopened, charge, clue] = paid.map(Number);
   return closed! > opened! && drained === opened! + 5 && settled === Math.max(drained, closed! + 2)
     && retry === settled && reopened! >= retry && charge! > reopened! && clue! >= charge!
-    && /^RESULT ok qp=1 .*\bdied=false milestones=1,2,3,4,5,6(?: |$)/m.test(s);
+    && /^RESULT ok qp=1 +xp=\S*\bcooking=38125\b .*\bdied=false milestones=1,2,3,4,kitten,5,6(?: |$)/m.test(s);
 };
 
 const earlyDragonPass = (s: string) => {

@@ -70,7 +70,7 @@ test('Gertrude recovery requires a closed unpaid plan, timely retry, one charge,
     'SHILOP_UNPAID opened=100 closed=101 drained=105 settled=105 coins=100',
     'SHILOP_PAID retry=105 opened=106 charge=110 clue=111 coins=0',
     'LOGOUT logged-out',
-    'RESULT ok qp=1 xp=cooking=38125 at=3150,3410,0 ticks=300 died=false milestones=1,2,3,4,5,6 jumps= msgs=',
+    'RESULT ok qp=1  xp=magic=875,cooking=38125 at=3151,3411,0 ticks=313 hpMin=99 eats=0 walkTicks=116 retries=1 died=false milestones=1,2,3,4,kitten,5,6 jumps= msgs=',
   ];
   const log = proof.join('\n');
   expect(pass(log)).toBe(true);
@@ -78,7 +78,7 @@ test('Gertrude recovery requires a closed unpaid plan, timely retry, one charge,
   for (const [from, to] of [
     ['coins=100','coins=0'], ['coins=0','coins=1'], ['drained=105','drained=104'], ['closed=101','closed=104'],
     ['retry=105','retry=104'], ['retry=105','retry=106'], ['charge=110','charge=105'], ['clue=111','clue=109'],
-    ['died=false','died=true'], ['5,6','5'], ['qp=1','qp=0'],
+    ['died=false','died=true'], ['5,6','5'], ['qp=1','qp=0'], ['kitten,',''], ['38125','0'],
   ] as const) expect(pass(log.replace(from,to))).toBe(false);
   expect(pass([proof[1], proof[0], ...proof.slice(2)].join('\n'))).toBe(false);
   expect(pass(log+'\n'+proof[1])).toBe(false);
