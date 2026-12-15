@@ -278,6 +278,7 @@ export async function runRunecraftCli(
         const s = await open(account, { onStop: async () => { stopped = true; } });
         try {
             const r = await runStrictFireRunecraft(s, target, {
+                finishAtAltar: env.IRONMAN_LIVE_STAGE === '1' && env.FINISH_AT_ALTAR === '1',
                 cap: Number(env.CAP ?? 60000),
                 stop: () => stopped || isStopFilePresent(account),
                 deps: { runecraftDeps: deps },

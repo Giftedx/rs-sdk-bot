@@ -70,6 +70,7 @@ export interface StrictFireDeps {
 }
 
 export interface StrictFireOptions {
+    finishAtAltar?: boolean;
     cap?: number;
     site?: EssenceSite;
     xpRate?: number;
@@ -856,6 +857,7 @@ export async function runStrictFireRunecraft(
             }
             const fireRes = await craft(s, targetLevel, {
                 altar: 'fire',
+                finishAtAltar: options.finishAtAltar,
                 cap: remainingCap(),
                 stop,
                 deps: deps.runecraftDeps,
@@ -863,7 +865,7 @@ export async function runStrictFireRunecraft(
             totalConsumed += fireRes.consumed;
             totalCrafted += fireRes.crafted;
             totalTrips += fireRes.trips;
-            if (!fireRes.ok && rcLevel() < targetLevel) {
+            if (!fireRes.ok && (rcLevel() < targetLevel || options.finishAtAltar)) {
                 const msg = 'failure' in fireRes && fireRes.failure ? String(fireRes.failure) : 'strict fire craft phase failed';
                 if (/needs\d+ essence|shortage/i.test(msg)) continue;
                 throw Error(msg);
