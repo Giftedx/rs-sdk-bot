@@ -160,11 +160,15 @@ try {
     await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424, { walkTo: { x: 3150, z: 3413 } });
     if (!q.near(3150, 3413, 2)) await q.walk('to gertrude', [{ x: 3150, z: 3413, tol: 1 }]);
     await q.openDoor('gertrude door in', 3150, 3412);
-    await q.talk('gertrude 2', gert, [], () => questDone, GERTRUDE, 60, true);
+    // gertrude.rs2 closes the final kitten page before the pet, food and queued
+    // quest reward. A second talk during those delays cannot advance the quest.
+    const handedIn = () => questDone || (!q.dialogOpen() && q.sawText(/Gertrude gives you a kitten/i));
+    await q.talk('gertrude 2', gert, [], handedIn, GERTRUDE, 60, true);
+    if (!questDone && !await q.waitUntil(() => questDone, 16)) await q.fail('missing Gertrude quest completion');
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(6);
     off();
-    await q.end(questDone, 'qp=1');
+    await q.end(questDone, `qp=1 questMsg=${questDone}`);
 } catch (e) { await q.fail(String(e)); }
 }
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) await runQuestFluffs();

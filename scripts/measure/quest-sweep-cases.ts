@@ -109,7 +109,7 @@ export const questSlug = (script: string) => script.replace('scripts/generated/'
 
 const shilopRecoveryPass = (s: string) => {
   const rows = s.match(/^SHILOP_.*$/gm) ?? [];
-  if (rows.length !== 2 || !loggedOutOnce(s) || /^(?:DEATH|RESULT fail)/m.test(s)) return false;
+  if (rows.length !== 2 || !loggedOutOnce(s) || /^(?:DEATH|RESULT fail|QUEST_RETRY )/m.test(s)) return false;
   const unpaid = /^SHILOP_UNPAID opened=(\d+) closed=(\d+) drained=(\d+) settled=(\d+) coins=100$/.exec(rows[0]!);
   const paid = /^SHILOP_PAID retry=(\d+) opened=(\d+) charge=(\d+) clue=(\d+) coins=0$/.exec(rows[1]!);
   if (!unpaid || !paid) return false;
@@ -117,7 +117,7 @@ const shilopRecoveryPass = (s: string) => {
   const [, retry, reopened, charge, clue] = paid.map(Number);
   return closed! > opened! && drained === opened! + 5 && settled === Math.max(drained, closed! + 2)
     && retry === settled && reopened! >= retry && charge! > reopened! && clue! >= charge!
-    && /^RESULT ok qp=1 +xp=\S*\bcooking=38125\b .*\bdied=false milestones=1,2,3,4,kitten,5,6(?: |$)/m.test(s);
+    && /^RESULT ok qp=1 questMsg=true +xp=\S*\bcooking=38125\b .*\bretries=0 died=false milestones=1,2,3,4,kitten,5,6(?: |$)/m.test(s);
 };
 
 const earlyDragonPass = (s: string) => {
