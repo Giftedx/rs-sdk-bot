@@ -14,6 +14,8 @@ import {
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
+    legendsSummonPrayer,
+    type LegendsSummon,
     guildLawTarget,
     missingLegendsSupplies,
     shiloSwapLoadout,
@@ -1361,6 +1363,30 @@ export async function soloRefillBowlBars(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
+function summonPrayer(q: QuestPrepHandle, fight: LegendsSummon, count = (id: number) => q.cnt(id)) {
+    const base = q.s.sdk.getSkill('Prayer')?.baseLevel;
+    if (!base) throw Error('Legends summon needs observed base Prayer');
+    return legendsSummonPrayer(fight, base, q.st()?.prayers?.prayerPoints ?? 0, count);
+}
+
+// Summoning can delay the player through the first attack. Verify the dose and the points before the trigger.
+export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSummon): Promise<void> {
+    const points = () => q.st()?.prayers?.prayerPoints ?? 0;
+    let plan = summonPrayer(q, fight);
+    while (plan.needed && plan.doses) {
+        await q.guard(`prepare ${fight} summon`);
+        const pot = [...LEGENDS_PRAYER_POTS].reverse().find(id => q.has(id));
+        const slot = pot === undefined ? undefined : q.slot(pot);
+        if (slot === undefined) return q.fail(`missing prayer dose before ${fight} summon`);
+        const before = points();
+        await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'Legends summon prayer' });
+        const observed = await q.waitUntil(() => points() > before && summonPrayer(q, fight).doses === plan.doses - 1, 5);
+        if (!observed) return q.fail(`unconfirmed prayer dose before ${fight} summon`);
+        plan = summonPrayer(q, fight);
+    }
+    if (points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);
+}
+
 export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg B fight', SHILO_BANK);
@@ -1369,11 +1395,13 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     if ((bank[LEGENDS_ITEMS.book] ?? 0) < 1 || !(bank[LEGENDS_ITEMS.bowlPure] || bank[LEGENDS_ITEMS.bowlBless])) {
         await q.fail('LEG_B2 needs the Book of binding and the blessed golden bowl in the bank');
     }
-    await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank));
+    const altarTrip = !summonPrayer(q, 'fire', id => bank[id] ?? 0).covered;
+    await withdrawIdsChecked(q, shiloSwapLoadout('B_FIGHT', bank, altarTrip));
     await closeBankChecked(q);
     if (!q.has(LEGENDS_ITEMS.book) || !(q.has(LEGENDS_ITEMS.bowlPure) || q.has(LEGENDS_ITEMS.bowlBless))) {
         await q.fail(`LEG_B2 swap left the book or the bowl behind: pack ${q.inv().map((it) => it.id).join(',')}`);
     }
+    if (altarTrip) return rechargeAtAltar(q);
     await exitShiloVillage(q);
 }
 
@@ -1384,10 +1412,12 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('C', bank));
     await closeBankChecked(q);
-    // The first summon drains 90% of current Prayer. Recharge before the
+    // The first summon drains 90% of base Prayer. Recharge before the
     // crystal caves while the ship fare and teleport runes are available.
-    if (!LEGENDS_PRAYER_POTS.some(id => q.has(id)) && (q.st()?.prayers?.prayerPoints ?? 0) < 35) {
-        await rechargePrayerForBlessing(q);
+    const points = q.st()?.prayers?.prayerPoints ?? 0;
+    const water = summonPrayer(q, 'water');
+    if (!water.covered || (!water.doses && points < 35)) {
+        await rechargeAtAltar(q);
         return;
     }
     await exitShiloVillage(q);
@@ -1395,9 +1425,8 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
 
 export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     const foodHave = LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0);
-    const hasPot = LEGENDS_PRAYER_POTS.some((id) => q.has(id));
-    const prayPts = q.st()?.prayers?.prayerPoints ?? 0;
-    if (foodHave >= 10 && hasPot && prayPts >= 35) return;
+    const carried = summonPrayer(q, 'final');
+    if (foodHave >= 10 && carried.doses && carried.covered) return;
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg E', SHILO_BANK);
     await depositAllExcept(q, new Set([]));
@@ -1405,8 +1434,8 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     await withdrawIdsChecked(q, shiloSwapLoadout('E', bank));
     await closeBankChecked(q);
     await equipFirstOwned(q, MELEE_WEPS);
-    if (!LEGENDS_PRAYER_POTS.some((id) => q.has(id)) && (q.st()?.prayers?.prayerPoints ?? 0) < 35) {
-        await rechargePrayerForBlessing(q);
+    if (!summonPrayer(q, 'final').covered) {
+        await rechargeAtAltar(q);
         return;
     }
     await exitShiloVillage(q);
@@ -1465,6 +1494,10 @@ export async function rechargePrayerForBlessing(q: QuestPrepHandle): Promise<voi
             return;
         }
     }
+    await rechargeAtAltar(q);
+}
+
+async function rechargeAtAltar(q: QuestPrepHandle): Promise<void> {
     await leaveKaramjaForAltar(q);
     await q.travel('seers altar recharge', { x: 2694, z: 3462, tol: 2 });
     const basePrayer = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;

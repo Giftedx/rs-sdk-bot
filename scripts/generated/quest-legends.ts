@@ -18,7 +18,10 @@ import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientPr
 import {
     LEGENDS_BLESS_MAX_PRAYER,
     LEGENDS_FOOD_PRIORITY,
+    LEGENDS_PRAYER_POTS,
     LEGENDS_SUPER_STRENGTH as SUPER_STR,
+    legendsSummonPrayer,
+    type LegendsSummon,
     createTrainingPicker,
     decideKharaziBeltStep,
     quietBullroarerSpot,
@@ -46,7 +49,7 @@ const ITEM = {
     dagger: 746, daggerDone: 747, hat: 740, totem: 749, gift: 750,
 };
 const GEMS: Array<[number, number, number]> = [[1611, 2771, 9303], [1609, 2764, 9309], [1605, 2757, 9297], [1603, 2767, 9289], [1601, 2774, 9287], [1607, 2781, 9291], [1613, 2772, 9295]];
-const PRAYER_POT = [143, 141, 139, 2434];
+const PRAYER_POT = [...LEGENDS_PRAYER_POTS].reverse();
 const SUPER_ATT = [149, 147, 145, 2436];
 const NPC = { guards: [398, 399], radimus: 400, foresters: [401, 402], barnaby: 381, hajedy: 510, gujuo: 928, ungadulu: 929, nez: 934, viyeldi: 935, san: 936, irvig: 937, ranalph: 938, boulder: 939, deathwing: 79 };
 const ANIMALS = [48, 143, 931];
@@ -141,6 +144,8 @@ try {
             await q.waitTicks(3);
         }
     };
+    const summonPlan = (fight: LegendsSummon) => legendsSummonPrayer(fight, prMax(), prayer(), id => q.cnt(id));
+    const prepareSummon = async (fight: LegendsSummon) => (await loadPrep()).prepareLegendsSummon(q as any, fight);
     // Answers pages until ok(): the first pattern in list order wins, an unplanned menu takes its exit. `start` is sent every
     // `every` ticks while no page is open. A page that stays open for 8 ticks with no change is closed.
     const drive = async (label: string, pats: RegExp[] | (() => RegExp[]), ok: () => boolean, ticks: number, start?: () => unknown, every = 6): Promise<boolean> => {
@@ -437,7 +442,8 @@ try {
         await summonFight();
     };
     const summonFight = async () => {
-        await topUp(0.85, 0.1);
+        await topUp(0.85, 0);
+        await prepareSummon('fire');
         const m4 = mark();
         await withPfm(async () => {
             await must('summon', drive('summon', [], () => npcsOf([NPC.nez]).length > 0 && !open(), 60, () => { const n = npcsOf([NPC.ungadulu])[0]; return n ? q.useOnNpc(ITEM.book, n) : undefined; }, 5));
@@ -546,9 +552,8 @@ try {
         await walk('jagged back', { x: 2789, z: 9296 }, 0);
         await opUntil('jagged back', LOC.jagged, 2, () => z() <= 9295, [], 40, 8);
         await trialsBack();
-        // The summon drains 90% of current Prayer. The gem trip leaves only
-        // a few meals. Reuse the Shilo fight loadout if there is no dose left.
-        if (SOLO && !pots() && LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10) {
+        // A partly used potion can be too small for the fire summon even with a full pack of food.
+        if (SOLO && (!summonPlan('fire').covered || (!pots() && LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10))) {
             await leaveCave();
             await beltNorth('out B fight');
             await segBFight();
@@ -748,6 +753,7 @@ try {
         };
         await goPushStand('push stand');
         await topUp(0.7, 0.5);
+        await prepareSummon('water');
         const m = mark();
         const pushBoulder = () => { const b = npcsOf([NPC.boulder]).filter(n => q.cheb(n.x, n.z) <= 4)[0]; return b ? q.s.direct({ type: 'interactNpc', npcIndex: b.index, optionIndex: 1, reason: 'SDK' }) : undefined; };
         await withPfm(async () => {
@@ -813,14 +819,14 @@ try {
                 return it ? q.s.bot.equipItem(it) : undefined;
             }, 3));
         }
-        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || !pots())) {
+        if (SOLO && (LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) < 10 || !pots() || !summonPlan('final').covered)) {
             await beltNorth('out final');
             await (await loadPrep()).soloRestockE(q as any);
             await beltSouth('in final');
         }
-        // Keep doses for after the final 75% drain (nezikchened.rs2).
         await topUp(0.8, 0);
         await walk('pole', { x: 2792, z: 2909 }, 2);
+        await prepareSummon('final');
         const m5 = mark();
         await withPfm(async () => {
             await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
