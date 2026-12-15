@@ -7,6 +7,7 @@
 import { openQuest } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { FLUFFS_FENCE, fluffsExit, fluffsKittenGiven } from '../../packages/workers/src/quest/sweep';
+import { fluffsTalkSettled } from '../../packages/workers/src/quest/sweep-plan';
 
 const GERTRUDE = { x: 3151, z: 3410 };
 const SHILOP = { x: 3221, z: 3434 };
@@ -72,16 +73,24 @@ try {
         await q.openDoor('gertrude door', 3150, 3412);
         await q.walk('to shilop', [{ x: SHILOP.x, z: SHILOP.z, tol: 3 }]);
         const paid = () => q.sawText(/broken fence/i);
+        const coins = q.cnt(995);
+        const charged = () => q.cnt(995) < coins;
         for (let tries = 0; tries < 8 && !paid(); tries++) {
             await q.guard('shilop');
+            if (charged() || paid()) break;
             const s = q.npc(/^shilop$/i), w = q.npc(/^wilough$/i);
             const together = s && w && Math.max(Math.abs(s.x - w.x), Math.abs(s.z - w.z)) <= 3;
             if (!together) { await q.waitTicks(1); tries--; if (q.T() > 600) break; continue; }
             const boy = s.distance <= w.distance ? s : w;
-            await q.talkTo(boy);
-            await q.waitUntil(() => q.dialogOpen(), 12);
-            const plan = Math.max(Math.abs(s.x - w.x), Math.abs(s.z - w.z)) <= 3 ? SHILOP_PLAN : undefined;
-            await q.converse([/what will make you tell me/i, /okay then, i'll pay/i], () => paid() && !q.dialogOpen(), 80, true, plan);
+            const plan = q.dialogOpen() ? undefined : SHILOP_PLAN;
+            if (plan) {
+                await q.talkTo(boy);
+                if (!await q.waitUntil(() => q.dialogOpen(), 12)) continue;
+            }
+            const settled = fluffsTalkSettled(q.T() + Math.ceil((plan?.length ?? 0) / 5));
+            await q.converse([/what will make you tell me/i, /okay then, i'll pay/i],
+                () => settled(q.T(), q.dialogOpen(), paid(), charged()), 80, !!plan, plan);
+            if (q.dialogOpen()) await q.fail('shilop dialogue still open');
         }
         if (!paid()) await q.fail('shilop not paid');
         q.milestone(2);

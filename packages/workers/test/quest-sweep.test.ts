@@ -2590,6 +2590,25 @@ test('Plague City\'s buckets of water are filled at the sink by the Ardougne ban
 });
 
 import {fluffsExit,fluffsKittenGiven,inLumberYard,FLUFFS_FENCE} from '../src/quest/sweep';
+test("Gertrude's Cat retries a closed unpaid Shilop talk only after the plan drains",async()=>{
+ const {fluffsTalkSettled}=await import('../src/quest/sweep-plan');
+ const settled=fluffsTalkSettled(105);
+ expect(settled(100,true,false,false)).toBe(false);
+ for(const tick of [101,102,103,104])expect(settled(tick,false,false,false)).toBe(false);
+ expect(settled(105,false,false,false)).toBe(true);
+ const resumed=fluffsTalkSettled(105);
+ for(const tick of [105,105,105,106])expect(resumed(tick,false,false,false)).toBe(false);
+ expect(resumed(107,true,false,false)).toBe(false);
+ expect(resumed(108,false,false,false)).toBe(false);
+ expect(resumed(109,false,false,false)).toBe(false);
+ expect(resumed(110,false,false,false)).toBe(true);
+ const charged=fluffsTalkSettled(105);
+ for(const tick of [105,106,107,108])expect(charged(tick,false,false,true)).toBe(false);
+ expect(charged(109,true,true,true)).toBe(false);
+ expect(charged(110,false,true,true)).toBe(true);
+ expect(fluffsTalkSettled(105)(101,false,true,true)).toBe(true);
+});
+
 test('Gertrude\'s Cat without Varrock Teleport climbs the yard fence, and a kitten-given journal resumes at the exit',()=>{
  const stuck={worldX:3296,worldZ:3497,level:0},upstairs={worldX:3306,worldZ:3511,level:1},outside={worldX:3305,worldZ:3492,level:0};
  expect(FLUFFS_FENCE).toEqual({id:2618,x:3305,z:3493});

@@ -1889,6 +1889,20 @@ export function downward<L extends DownLoc>(locs: readonly L[]): { loc: L; opInd
 }
 
 export const FLUFFS_FENCE = { id: 2618, x: 3305, z: 3493 };
+// The boy takes the coins several pages before the fence clue (quest_fluffs.rs2).
+// A closed page can also be a transition. Count distinct ticks, not predicate calls.
+export function fluffsTalkSettled(planDrainedAt: number) {
+    let closedAt: number | undefined;
+    return (tick: number, open: boolean, clue: boolean, charged: boolean) => {
+        if (open) {
+            closedAt = undefined;
+            return false;
+        }
+        if (clue) return true;
+        closedAt ??= tick;
+        return !charged && tick >= planDrainedAt && tick - closedAt >= 2;
+    };
+}
 type YardPos = { worldX: number; worldZ: number; level: number };
 export const inLumberYard = (p?: YardPos | null) =>
     !!p && p.level >= 0 && p.level <= 1 && p.worldX >= 3293 && p.worldX <= 3313 && p.worldZ >= FLUFFS_FENCE.z && p.worldZ <= 3517;
