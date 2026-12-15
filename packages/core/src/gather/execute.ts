@@ -841,6 +841,13 @@ export async function gatherItems(
             sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), tourCostToGo(rest, destination));
         }
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
+        // The enclosed rat spawns beat the southern site by distance but have no path
+        // from the cow fields. Keep them as fallbacks if the southern leg fails.
+        if (g.how === 'kill' && g.id === 2134 && gathers[i + 1]?.id === 2136 &&
+            sources[0] && sameCluster(sources[0], { x: 2935, z: 3248, level: 0 })) {
+            const south = sources.findIndex(t => t.x === 2999 && t.z === 3194 && t.level === 0);
+            if (south > 0) sources.unshift(...sources.splice(south, 1));
+        }
         let noRoute = noRouteBySession.get(s);
         sources = noRouteLast(sources, noRoute);
         const scope = opts.offlineTravel ? coldTripScope.getStore() : undefined;
