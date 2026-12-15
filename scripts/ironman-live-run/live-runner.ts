@@ -80,6 +80,7 @@ export interface RoutePrewarmStartupOptions {
     logsDir?: string;
     swarmLogsDir?: string;
     waitServiceMs?: number;
+    deadline?: number;
     prewarmBudgetMs?: number;
     log?: (line: string) => void;
     deps?: {
@@ -189,7 +190,7 @@ export async function prepareIronmanRoutes(options: RoutePrewarmStartupOptions =
     if (!ready.serviceReady || !info) throw Error('Ironman route service unavailable before login');
     const response = await fetch(`http://127.0.0.1:${info.port}/plan`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(Math.min(60_000, Math.max(0, (options.deadline ?? Infinity) - Date.now()))),
         body: JSON.stringify({ from: { x: 3222, z: 3222, level: 0 }, to: { x: 3255, z: 3263, level: 0 },
             acct: { skills: {}, varps: {}, items: [] }, priority: 'low' }),
     });

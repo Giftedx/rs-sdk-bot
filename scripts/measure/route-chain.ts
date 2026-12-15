@@ -28,6 +28,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { planStages } from '../ironman-live-run/plan-stages';
@@ -161,7 +162,7 @@ export function hydrateCacheFromManifestDir(
   return hydrated;
 }
 
-type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string; parallelCheckpoints?: boolean; probeFile?: string };
+type ChainOpts = { from?: string; to?: string; cache: boolean; verify: boolean; trace: boolean; sets: string[]; hydrateFrom?: string; parallelCheckpoints?: boolean; probeFile?: string; deadline?: number };
 type BenchResult = { ok: boolean; savedTicks?: number; endPlaytime?: number; endFingerprint?: string; endSettled?: boolean; result: string | null };
 
 // The bench environment of a chain, and the bench modules it reads, loaded once.
@@ -269,16 +270,46 @@ export async function resetWarmEngine(
 export const shouldUseWarmSegments = (traceDir: string | null, env: Readonly<Record<string, string | undefined>> = process.env): boolean =>
   !traceDir && env.ROUTE_CHAIN_WARM_REUSE !== '0';
 
+// Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
+export function probeDeadline(start: number, limit = '90000'): number {
+  const ms = Number(limit);
+  if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
+  return start + Math.min(ms, 90_000);
+}
+
+export async function withinProbeDeadline<T>(deadline: number, run: () => Promise<T>, stop: () => Promise<void>) {
+  const left = deadline - Date.now();
+  if (left <= 0) throw Error('Probe deadline expired during setup');
+  let stopping: Promise<void> | undefined;
+  const timer = setTimeout(() => { stopping = stop(); }, left);
+  try {
+    const result = await run();
+    if (stopping || Date.now() >= deadline) throw Error('Probe deadline expired during replay');
+    return result;
+  } finally {
+    clearTimeout(timer);
+    await stopping;
+  }
+}
+
 // Runs the bench case of one segment in a child aio-practice-bench process (used for --trace or ROUTE_CHAIN_WARM_REUSE=0).
-async function benchSegmentSubprocess(o: { key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
-  const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
-    cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
-    env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? { BENCH_TRACE: resolve(root, o.traceDir), BENCH_PROFILE_DIR: resolve(root, o.traceDir) } : {}) },
-  });
-  const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-  await proc.exited;
+async function benchSegmentSubprocess(o: { deadline?: number; key: string; seed: number; sets: readonly string[]; traceDir: string | null; start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string; force?: boolean; env?: Record<string, string> }) {
+  let pid: number | undefined;
+  const read = async () => {
+    const proc = Bun.spawn(['bun', 'scripts/measure/aio-practice-bench.ts', `^${o.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, '--seed', String(o.seed), '--parallel', '1', ...(o.traceDir ? ['--profile'] : []), ...(o.force ? ['--force'] : []), ...o.sets.flatMap(s => ['--set', s])], {
+      cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+      env: { ...process.env, ...o.env, BENCH_START_SAVE: resolve(root, o.start), BENCH_END_SAVE: resolve(root, o.endSave), BENCH_MODULES_OUT: resolve(root, o.modules), BENCH_OUTPUT_DIR: o.outDir, BENCH_OUT: o.benchOut, BENCH_ALL: '1', ...(o.traceDir ? { BENCH_TRACE: resolve(root, o.traceDir), BENCH_PROFILE_DIR: resolve(root, o.traceDir) } : {}) },
+    });
+    pid = proc.pid;
+    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    await proc.exited;
+    pid = undefined;
+    writeFileSync(o.benchLog, out + err);
+    return { out, err };
+  };
+  const { out, err } = o.deadline === undefined ? await read() :
+    await withinProbeDeadline(o.deadline, read, async () => { if (pid !== undefined) await killTree(pid); });
   // The bench's own lines (phase times, AIO_BENCH_PROFILE under --trace) say where the segment's wall time went.
-  writeFileSync(o.benchLog, out + err);
   const res = /^AIO_BENCH_RESULT (\{.*\})$/m.exec(out);
   const r = res ? JSON.parse(res[1]!) as BenchResult : undefined;
   const workerLog = join(o.outDir, `${o.key.replace(/[^a-z0-9-]/gi, '_')}.log`);
@@ -419,13 +450,13 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
   const runSegment = async (o: {
     c: BenchCase; key: string; sets: readonly string[]; traceDir: string | null;
     start: string; endSave: string; modules: string; outDir: string; benchOut: string; benchLog: string;
-    slot: number; force?: boolean;
+    slot: number; force?: boolean; deadline?: number;
   }) => {
     if (!shouldUseWarmSegments(o.traceDir)) {
       return benchSegmentSubprocess({
         key: o.key, seed, sets: o.sets, traceDir: o.traceDir, start: o.start, endSave: o.endSave,
         modules: o.modules, outDir: o.outDir, benchOut: o.benchOut, benchLog: o.benchLog,
-        force: o.force, env: { BENCH_SLOT_BASE: String(o.slot) },
+        force: o.force, deadline: o.deadline, env: { BENCH_SLOT_BASE: String(o.slot) },
       });
     }
     await ensureInit(o.slot);
@@ -856,7 +887,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
         const pending = pool.runSegment({
           c, key, sets: opts.sets, traceDir: opts.trace ? join(dir, 'trace', name) : null, start, endSave, modules,
           outDir: join(dir, 'output'), benchOut: join(dir, `${name}.json`), benchLog: join(dir, `${name}.bench.log`),
-          slot: chainSlot,
+          slot: chainSlot, deadline: opts.deadline,
         });
         const { run, caseHash } = precomputed === null
           ? await joinProbeHash(pending, () => tools.caseHashOf(c))
@@ -968,6 +999,7 @@ if (import.meta.main) {
   const trace = has('--trace'), noCache = has('--no-cache'), verify = has('--verify'), noSpeculate = has('--no-speculate'), parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
   const requestedProbe = argv.includes('--probe');
   const probe = value('--probe');
+  const deadline = probe ? probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS) : undefined;
   if (requestedProbe) {
     if (!probe || !hydrateFrom || seeds || from || to || sets.length || verify || guessSlice || parallelCheckpoints || fastSim ||
         process.env.IRONMAN_SESSION_CHAIN === '1') throw Error('Use --probe <stage> --hydrate-from <seed directory> --seed <n> alone');
@@ -1010,7 +1042,7 @@ if (import.meta.main) {
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
   const opts: ChainOpts = probe
-    ? { from: probe, to: probe, cache: false, verify: false, trace: true, sets, hydrateFrom, probeFile: probeStart(hydrateFrom!, seed, probe) }
+    ? { from: probe, to: probe, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeStart(hydrateFrom!, seed, probe) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
   if (parallelCheckpoints && !guessSlice) {
@@ -1027,12 +1059,25 @@ if (import.meta.main) {
     process.exit(parallelCheckpoints && res.failed > 0 ? 1 : 0);
   }
   const jobs = guesses ? speculateJobs() : 0;
-  if (route.name === 'ironman-plan-stages' && sets.includes('ROUTE_SERVICE=1')) {
-    const { prepareIronmanRoutes } = await import('../ironman-live-run/live-runner');
-    await prepareIronmanRoutes({ env: { ...process.env, ROUTE_SERVICE: '1' } });
-  }
-  if (jobs > 1) await speculate(route, seed, opts, jobs);
-  const { summary, rows } = await runChain(route, seed, opts);
+  let owned: { stop(why: string): void } | undefined;
+  const execute = async () => {
+    if (route.name === 'ironman-plan-stages' && sets.includes('ROUTE_SERVICE=1')) {
+      const { prepareIronmanRoutes } = await import('../ironman-live-run/live-runner');
+      const env = { ...process.env, ROUTE_SERVICE: '1' };
+      if (deadline !== undefined) {
+        // A probe borrows a healthy service or owns a temporary one. Leave a borrowed service alone.
+        const { claimLaunch, serveRoutes } = await import('../../packages/core/src/route-service');
+        await prepareIronmanRoutes({
+          deadline,
+          env: { ...env, ROUTE_PREWARM: '0' }, waitServiceMs: Math.max(0, Math.min(10_000, deadline - Date.now())),
+          deps: { launchService: () => { if (Date.now() < deadline && claimLaunch()) owned = serveRoutes(); } },
+        });
+      } else await prepareIronmanRoutes({ env });
+    }
+    if (jobs > 1) await speculate(route, seed, opts, jobs);
+    return runChain(route, seed, opts);
+  };
+  const { summary, rows } = await execute().finally(() => owned?.stop('probe complete'));
   if ('independent' in summary) process.exit(summary.ok ? 0 : 1);
   console.log(`\n${route.name} seed ${seed} (${route.rules})\n${table(rows)}\n${summary.ok ? `route ${summary.ticks} ticks` : `stopped at ${summary.failed}`}`);
   process.exit(summary.ok ? 0 : 1);
