@@ -121,13 +121,20 @@ const RESEND_TICKS = 3;
 // The client routes inside its build area; a farther trail tile only gives a walk to the scene edge.
 const TRAIL_REACH = 40;
 
+// A shared Bun test process can keep another file's name in argv[1].
+// A PvP test filename cannot opt unrelated sessions out of their guards.
+export function isPvpWorkerScript(script: string): boolean {
+    const file = script.split(/[\\/]/).at(-1) ?? '';
+    return !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(file) && /pk|pvp|spar|gang/i.test(file);
+}
+
 /**
  * True when a session gets no floor. Only on a local practice server: with SESSION_HP_FLOOR=0, and for a PvP worker
  * (the file-name rule of the flee guard in bot/open.ts), whose benches measure fights to a death. A live session always
  * gets the floor.
  */
 export const hpFloorOff = (env: Readonly<Record<string, string | undefined>>, local: boolean, script: string): boolean =>
-    local && (env.SESSION_HP_FLOOR === '0' || /pk|pvp|spar|gang/i.test(script.split(/[\\/]/).at(-1) ?? ''));
+    local && (env.SESSION_HP_FLOOR === '0' || isPvpWorkerScript(script));
 
 /** An estimate of a player's max hit from its combat level: level 100 hits up to 26. */
 export const playerMaxHitEstimate = (combatLevel: number | null | undefined): number =>

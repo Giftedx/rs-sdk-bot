@@ -174,7 +174,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         huntersMod,
         opponentMod,
         eatGuardMod,
-        { hpFloorOf },
+        { hpFloorOf, isPvpWorkerScript },
     ] = await Promise.all([
         import('../inprocess'),
         import('../ledger'),
@@ -210,7 +210,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     // two estimated hits of the attacker) or less, with no PLAIN_FOOD in the pack, the bot runs
     // out of the attacker's reach and the session ends there instead of in a death. FLEE_GUARD=0 turns it off; a record
     // run and a PvP script (it fights on purpose at low Hitpoints) get none.
-    const fleeOn = process.env.FLEE_GUARD !== '0' && !recordRun(name) && !/pk|pvp|spar|gang/i.test(scriptFile.split(/[\\/]/).at(-1) ?? '');
+    const fleeOn = process.env.FLEE_GUARD !== '0' && !recordRun(name) && !isPvpWorkerScript(scriptFile);
     const needRandomEvents = events || lootOn || deathOn || guardOn || fleeOn;
     const randomEventsMod = needRandomEvents ? await import('../randomevents') : null;
     const lootTables = lootOn ? (cachedSharedLootTables ??= sharedLootTables()) : null;
