@@ -15,7 +15,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -277,6 +277,7 @@ try {
     await q.step('valve', () => q.useOnLoc(ITEM.liftKey, at(LOC.valve!)), () => q.msgCount(/you open the valve|already open/i) > 0, 20, 4);
     q.milestone(4);
     const inLift = () => sq() === '42_69';
+    await approachMineLift(q, run);
     await q.step('lift', async () => {
         await q.opLoc(at(LOC.lift!));
         await followMineTarget(q, inLift);
