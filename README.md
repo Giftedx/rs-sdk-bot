@@ -1,10 +1,30 @@
 # rs-sdk-bot
 
-Bot scripts and tooling for the rs-sdk (MaxBittker/rs-sdk, MIT) demo and local practice server. Built on the pinned rs-sdk submodule.
+This project uses the MIT-licensed rs-sdk for [Max Bittker’s live server](GLOSSARY.md) and a local practice server.
 
 Start with [the working guide](AGENTS.md), [current plan](docs/plans/joined-plan.md), [fleet operations runbook](docs/fleet-operations.md), and [research map](research/INDEX.md).
 Use the [swarm script contract](docs/script-contract.md) for reusable scripts, account admission, progress and recovery.
 Open the [Fleet System Map](docs/fleet-system-map.html) in a browser for the control paths, job choices, recovery and shared fleet data.
+
+## Game revision and SDK updates
+
+Revision 289 is the compatibility target for the server, client and game content. Max operates the live server.
+Our local server changes affect practice only.
+
+[MaxBittker/rs-sdk](https://github.com/MaxBittker/rs-sdk) is upstream.
+[Giftedx/rs-sdk](https://github.com/Giftedx/rs-sdk) is our fork.
+Merge upstream changes into the fork. Keep our optimizations and customizations on top.
+If a change conflicts with revision 289, resolve the conflict before release.
+
+For each bot build, the Git submodule entry and `rs-sdk.pin` identify the exact SDK commit.
+CI and practice use that commit and the same local patch.
+Advance both references together when the next SDK build passes its checks.
+
+The [submodule configuration](.gitmodules) identifies the repository that supplies the commit.
+The [SDK notes](patches/rs-sdk.md) describe the local changes.
+Check both before an upgrade. When the fork supplies a local change, remove the duplicate patch after testing it.
+Run `bun run check-pin` to check the selected commit and observer patch.
+Compare the fork with upstream separately to find missing changes.
 
 ## Setup
 
