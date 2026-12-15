@@ -10,6 +10,10 @@ updates:
         update-types: ["minor", "patch"]
   - package-ecosystem: "bun"
     directory: "/"
+    # The compiler API powers the daemon and worker release graph. The native CLI tracks majors separately.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     schedule:
       interval: "daily"
     open-pull-requests-limit: 5

@@ -2,7 +2,8 @@
 // whole project. Imported files are loaded for types, but their own diagnostics are reported only when they are
 // targets; the full CI type check covers the rest. Uses a warm local TypeScript LanguageService daemon (`tools/tsc-daemon.mjs`)
 // for sub-second checks across edits, with automatic fallback to `tools/fast-tsc.mjs`.
-// Usage: bun tools/typecheck-narrow.ts [--heap MB] [--no-cache] [--no-daemon] [file ...]
+// Usage: bun tools/typecheck-narrow.ts [--native] [--heap MB] [--no-cache] [--no-daemon] [file ...]
+// --native runs TypeScript 7 on the selected files and their imports, without the JS diagnostic cache.
 //   No file: the changed and untracked files relative to the merge base with origin/master.
 //   --heap  memory cap hint in MB (default 2560), bounded by available memory above the floor (tools/heavy-admission.ts).
 // The whole-project check stays `bun run typecheck`. Run it on GitHub Actions CI.
@@ -614,6 +615,7 @@ export async function runNarrowCheckAsync(opts:{
     root:string;
     listed:readonly string[];
     modules:string;
+    native?:boolean;
     cacheDir?:string;
     heap?:number;
     noCache?:boolean;
@@ -627,6 +629,22 @@ export async function runNarrowCheckAsync(opts:{
     const {changed,deleted,files}=narrowTargets(opts.listed,opts.root,candidates,graphCachePath);
     if(!files.length){
         return {exitCode:0,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0};
+    }
+    const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
+    const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
+    if(opts.native){
+        const config=join(dir,`native-${randomBytes(8).toString('hex')}.json`);
+        mkdirSync(dir,{recursive:true});
+        try{
+            const project=narrowConfig(opts.root,files,join(opts.modules,'@types'));
+            writeFileSync(config,JSON.stringify(project));
+            const result=Bun.spawnSync(['node',join(opts.modules,'typescript-native','bin','tsc'),'-p',config,'--pretty','false'],{
+                cwd:opts.root,windowsHide:true,stdout:'pipe',stderr:'pipe',
+                env:{...process.env,GOMEMLIMIT:`${limit}MiB`},
+            });
+            opts.onDiagnosticText?.(result.stdout.toString()+result.stderr.toString());
+            return {exitCode:result.exitCode??1,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0,admissionNote};
+        }finally{rmSync(config,{force:true});}
     }
     const passCachePath=join(dir,'pass-cache.json');
     const targetKey=createHash('sha256').update(files.join('\0')).digest('hex').slice(0,24);
@@ -643,9 +661,6 @@ export async function runNarrowCheckAsync(opts:{
             }
         }
     }
-
-    const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
-    const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
 
     let exitCode:number;
     let diagText:string;
@@ -692,7 +707,9 @@ export async function runNarrowCheckAsync(opts:{
 
 if(import.meta.main){
     const root=join(import.meta.dir,'..'),argv=process.argv.slice(2);
-    if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--heap MB] [--no-cache] [--no-daemon] [file ...]');process.exit(0);}
+    if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--native] [--heap MB] [--no-cache] [--no-daemon] [file ...]');process.exit(0);}
+    const nativeIdx=argv.indexOf('--native');
+    const native=nativeIdx>=0?(argv.splice(nativeIdx,1),true):false;
     const h=argv.indexOf('--heap');
     const heap=h>=0?Number(argv.splice(h,2)[1]):2560;
     if(!Number.isInteger(heap)||heap<256){console.error('typecheck-narrow: --heap needs a number of MB, 256 or more');process.exit(2);}
@@ -716,6 +733,7 @@ if(import.meta.main){
         root,
         listed,
         modules,
+        native,
         heap,
         noCache,
         daemon:noDaemon?false:undefined,
