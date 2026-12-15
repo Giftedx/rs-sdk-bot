@@ -338,7 +338,8 @@ export function vendorWorkingTreeDigest(vendorDir = resolve(root, 'vendor', 'rs-
   if (head.status !== 0) return 'unreadable';
   const h = createHash('sha256');
   h.update('head\0' + head.stdout.trim() + '\0');
-  const diff = spawnSync('git', ['-C', vendorDir, 'diff', 'HEAD', '--', ...VENDOR_DIGEST_PATHS], {
+  // Full blob IDs keep the SDK patch identity independent of clone depth and core.abbrev.
+  const diff = spawnSync('git', ['-C', vendorDir, 'diff', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', ...VENDOR_DIGEST_PATHS], {
     maxBuffer: 64 * 1024 * 1024,
     windowsHide: true,
   });
