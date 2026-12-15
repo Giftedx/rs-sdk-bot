@@ -14,9 +14,9 @@ export { LOGOUT_QUIET_TICKS, logoutQuiet };
 // Before logout: the retreat walk ends the player's own attack, then the wait runs until no hit lands for the
 // logout window. `between` runs before each tick of the wait (scripts/magic-order.ts eats there). The result is
 // observed, never assumed.
-export async function awaitLogoutQuiet(s: TickSource, o: { lastHit: () => number; retreat: () => Promise<void>; between: () => Promise<unknown>; timeoutTicks: number }) {
+export async function awaitLogoutQuiet(s: TickSource, o: { lastHit: () => number; retreat: () => Promise<void>; between: () => Promise<unknown>; timeoutTicks: number; targeted?: () => boolean }) {
     let ended = false; void s.ended?.then(() => { ended = true; });
-    const start = s.tick(), quiet = () => logoutQuiet(s.tick(), o.lastHit(), !!s.sdk.getState()?.player?.combat?.inCombat);
+    const start = s.tick(), quiet = () => logoutQuiet(s.tick(), o.lastHit(), !!s.sdk.getState()?.player?.combat?.inCombat || !!o.targeted?.());
     if (quiet()) return { quiet: true, retreated: false, ticks: 0 };
     await o.retreat();
     while (!ended && !quiet() && s.tick() - start < o.timeoutTicks) { await o.between(); await waitTicks(s, 1); }
@@ -112,6 +112,8 @@ export type LeaveDeps = EatPolicy & {
     walk?: (to: Tile) => Promise<boolean>;
     pathLength?: (from: Tile, to: Tile) => number | null;
     data?: Parameters<typeof combatSquares>[3];
+    // A second monster can be following the account before its first hit reaches player.combat.
+    targeted?: () => boolean;
     log?: (line: string) => void;
     walkTicks?: number; quietTicks?: number; moves?: number;
 };
@@ -159,7 +161,7 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
         const seen = st()?.player?.combat?.lastDamageTick;
         if (typeof seen === 'number' && seen > lastHit) lastHit = seen;
     });
-    const quiet = () => logoutQuiet(s.tick(), lastHit, !!st()?.player?.combat?.inCombat);
+    const quiet = () => logoutQuiet(s.tick(), lastHit, !!st()?.player?.combat?.inCombat || !!deps.targeted?.());
     try {
         if (quiet() || !me()) return { underAttack: false, left: false, quiet: quiet(), ticks: 0, moves: 0, tiles: 0, eats: 0 };
         const from = me()!, retaliated = st()?.autoRetaliateEnabled;
@@ -192,7 +194,7 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
                 if (cheb(at, target) > 0 && !await walk(target)) { failed.push(target); detail = 'walk to the safe tile did not arrive'; continue; }
                 left = true; detail = undefined;
                 // The eater of the step runs on each tick, so the wait has nothing more to do between two ticks.
-                const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, retreat: async () => {}, between: async () => {}, timeoutTicks: deps.quietTicks ?? 60 });
+                const waited = await awaitLogoutQuiet(s, { lastHit: () => lastHit, targeted: deps.targeted, retreat: async () => {}, between: async () => {}, timeoutTicks: deps.quietTicks ?? 60 });
                 if (waited.quiet) break;
                 // Mark the tile that failed to quiet as tried so the next move picks a different tile instead of
                 // repeating another quiet window in place.

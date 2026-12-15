@@ -38,11 +38,12 @@ export function componentId(name: string): number {
 // retrying through the combat window until the server ends the session or the timeout/tick budget runs out.
 // One click is not enough: World.ts:844-853 drops a logout request made inside the combat window
 // (preventLogoutUntil, 16 ticks after combat per logout.rs2:27) instead of keeping it. No click is ever
-// awaited past the deadline, so a stuck action queue cannot hang this. Returns the end reason or 'timeout'.
+// awaited past the deadline, so a stuck action queue cannot hang this. A caller with a retreat can interrupt retries
+// when an attacker follows. An interrupted window is never a server end reason.
 export async function logout(
     s: { sdk: { sendClickComponent(id: number): Promise<unknown> }; ended: Promise<{ reason: string }>; onTick?: (cb: () => void) => () => void },
     ms: number,
-    opts: { retryMs?: number; lockstep?: boolean } = {},
+    opts: { retryMs?: number; lockstep?: boolean; interrupt?: () => boolean } = {},
 ): Promise<string> {
     const id = componentId('logout:try_logout');
     // A click in every live tick (LOGOUT_RETRY_MS). try_logout ends silently while the player is delayed (p_finduid ->
@@ -93,6 +94,7 @@ export async function logout(
     await Promise.resolve(); // let an already-ended session show before the first click
     let ticks = 0;
     while (ended === null && Date.now() < deadline && (!tickMode || ticks < maxTicks)) {
+        if (ticks > 0 && opts.interrupt?.()) return 'interrupted';
         void s.sdk.sendClickComponent(id).catch(() => {});
         ticks++;
         const wait = Math.min(retry, Math.max(0, deadline - Date.now()));
