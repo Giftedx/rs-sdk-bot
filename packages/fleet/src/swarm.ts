@@ -972,6 +972,10 @@ export function supervisorCommand(parsed: ParsedJob, accounts: string[]): string
         : ['bun', '--smol', 'packages/practice/src/supervise.ts', accounts[0]!, job.script, maxRestarts, ...(job.orchestrate ? accounts.slice(1) : []), ...(job.args ?? [])];
 }
 
+// Scripts that run other workers in-process and give each its own process.argv (live-runner.ts installs a getter that
+// a pool host's context shadows, so a quest step read '--pool' as its account). They run in their own supervise.ts.
+export const OWN_PROCESS_SCRIPTS: ReadonlySet<string> = new Set(['scripts/ironman-live-run/live-runner.ts']);
+
 export function hostPoolEnabled(env: Record<string, string | undefined> = process.env): boolean {
     return env.SWARM_HOST_POOL !== '0';
 }
@@ -983,7 +987,7 @@ export function canUseHostPool(parsed: ParsedJob, env: Record<string, string | u
     if (parsed.host || parsed.job.orchestrate || parsed.job.standing || parsed.accounts.length !== 1) return false;
     const account = parsed.accounts[0]!.toLowerCase();
     if (PROTECTED_ACCOUNTS.includes(account) || isActiveSpecialist(account)) return false;
-    if (PVP_DEATH_SCRIPTS.has(scriptKey(parsed.job.script))) return false;
+    if (PVP_DEATH_SCRIPTS.has(scriptKey(parsed.job.script)) || OWN_PROCESS_SCRIPTS.has(scriptKey(parsed.job.script))) return false;
     return true;
 }
 
