@@ -146,6 +146,9 @@ export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * m
 // quest_dragon.rs2 checks this rectangle on completion. The west gate is the
 // only walk out. Breath still hits up to 10 through melee protection and shield.
 export const ELVARG_GATE = { x: 2847, z: 9636 } as const;
+// m44_150 has skeletons on both sides of the approach. The Crandor rope returns to the surface
+// without the quest completion or unlocked secret wall that the southern exit can require.
+const CRANDOR_ROPE = { x: 2833, z: 9657, id: 2610 } as const;
 // Shared with the random-event flee guard. Both guards must agree when to yield the fight.
 export const FLEE_HP = 0.3;
 const insideLair = (p: Tile) => p.level === 0 && p.x >= ELVARG_GATE.x && p.x <= 2863 && p.z >= 9628 && p.z <= 9646;
@@ -591,21 +594,37 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         if (e.lair && me.level === 0 && me.z > 9600 && me.z < 9670) {
             if (!e.took) { cfg.takeOver?.(); e.took = true; }
             const outside = me.x < ELVARG_GATE.x;
-            if (now - e.sentAt < RESEND_TICKS && !(outside && e.how === 'lair-gate')) return;
+            if (outside) {
+                const rope = st.nearbyLocs?.find((l: any) =>
+                    l.id === CRANDOR_ROPE.id && l.x === CRANDOR_ROPE.x && l.z === CRANDOR_ROPE.z);
+                const how = rope ? 'lair-rope' : 'lair-exit';
+                if (e.how === how && (now - e.sentAt < RESEND_TICKS || now - e.lastMoveAt < STUCK_TICKS)) return;
+                e.sentAt = now;
+                e.how = how;
+                if (rope) {
+                    void ownSend({ type: 'interactLoc', x: rope.x, z: rope.z, locId: rope.id, optionIndex: 1, reason: 'hp-floor' });
+                } else {
+                    stats.walks++;
+                    void ownSend({ type: 'walkTo', x: CRANDOR_ROPE.x, z: CRANDOR_ROPE.z + 1, running: true, reason: 'hp-floor' });
+                }
+                return;
+            }
+            if (now - e.sentAt < RESEND_TICKS) return;
             e.sentAt = now;
-            const gate = !outside && st.nearbyLocs?.find((l: any) =>
+            const gate = st.nearbyLocs?.find((l: any) =>
                 l.x === ELVARG_GATE.x && (l.z === ELVARG_GATE.z || l.z === ELVARG_GATE.z + 1) &&
                 (l.id === 2607 || l.id === 2608));
             if (gate) {
                 e.how = 'lair-gate';
                 void ownSend({ type: 'interactLoc', x: gate.x, z: gate.z, locId: gate.id, optionIndex: 1, reason: 'hp-floor' });
             } else {
-                e.how = outside ? 'lair-exit' : 'lair-approach';
+                e.how = 'lair-approach';
                 stats.walks++;
-                void ownSend({ type: 'walkTo', x: outside ? 2840 : ELVARG_GATE.x + 1, z: ELVARG_GATE.z, running: true, reason: 'hp-floor' });
+                void ownSend({ type: 'walkTo', x: ELVARG_GATE.x + 1, z: ELVARG_GATE.z, running: true, reason: 'hp-floor' });
             }
             return;
         }
+        if (e.how === 'lair-rope' && me.level === 0 && me.x === CRANDOR_ROPE.x && me.z === CRANDOR_ROPE.z - 6400 && !pursuing) return;
         // The flee guard's walk goes first while it moves the player.
         if (!e.took && cfg.fleeActive?.() && now - e.lastMoveAt < STUCK_TICKS) { e.how = 'flee-guard'; return; }
         if (!e.took) { cfg.takeOver?.(); e.took = true; }
