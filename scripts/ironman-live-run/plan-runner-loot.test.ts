@@ -10,6 +10,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
+import { liveHold, livePair } from './owner-hold';
 import {
     adoptStopRoute,
     borrowSession,
@@ -104,6 +105,44 @@ function makeFakeSession(opts: {
         getReleaseCalls: () => releaseCalls,
     };
 }
+
+describe('Ironman live owner hold', () => {
+    const row = { account: 'Iron_Haggis', script: 'scripts/ironman-live-run/live-runner.ts', enabled: true };
+    const clear = () => null;
+    const enabled = () => JSON.stringify({ jobs: [row] });
+
+    test('the chain and direct command use unambiguous account names', () => {
+        expect(livePair([])).toEqual({ account: 'IrnBru', alt: 'Mightyrod' });
+        expect(livePair(['--resume', '--account', row.account, '--alt', 'Partner'])).toEqual({ account: row.account, alt: 'Partner' });
+        for (const args of [['--account'], ['--alt', '--resume'], ['--account', 'Iron Haggis'],
+            ['--account=Iron_Haggis'], ['--account', 'Other', '--account', row.account]]) {
+            expect(() => livePair(args)).toThrow();
+        }
+    });
+
+    test('the reserved login needs one explicit enabled assignment in either role', () => {
+        for (const jobs of [[], [row, row], [{ ...row, enabled: false }], [{ ...row, enabled: 'true' }],
+            [{ ...row, script: '' }], [{ ...row, account: 'IronHaggis' }], [{}]]) {
+            const config = () => JSON.stringify({ jobs });
+            expect(liveHold('iron_haggis', undefined, config, clear)).toContain('held');
+            expect(liveHold('Other', 'IRON_HAGGIS', config, clear)).toContain('held');
+        }
+        expect(liveHold(row.account, undefined, () => '{', clear)).toContain('cannot read');
+        expect(liveHold(row.account, undefined, () => { throw Error('missing'); }, clear)).toContain('cannot read');
+        expect(liveHold('IronHaggis', undefined, () => '{', clear)).toBeNull();
+    });
+
+    test('stop files take priority and changes are observed between retries', () => {
+        let allowed = true;
+        const config = () => allowed ? enabled() : JSON.stringify({ jobs: [] });
+        expect(liveHold(row.account, 'Partner', config, clear)).toBeNull();
+        for (const name of ['all', 'swarm', 'ironman-chain', row.account, 'Partner']) {
+            expect(liveHold(row.account, 'Partner', config, n => n === name ? 'stop-' + name : null)).toContain('stop-' + name);
+        }
+        allowed = false;
+        expect(liveHold(row.account, 'Partner', config, clear)).toContain('held');
+    });
+});
 
 describe('Track 2B: borrowSession', () => {
     test('a concurrent and later settlement both retain the failed logout', async () => {
