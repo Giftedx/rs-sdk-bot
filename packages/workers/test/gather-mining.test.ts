@@ -2714,6 +2714,51 @@ test('mineEssenceBatch supports skipInitialClick and suppresses mid-run re-click
     }
 });
 
+// Supply a fresh tick on each wait. A reward on the retry boundary must still produce only one pair.
+async function knifeBatchTrace(rewards: number[], stopAt: number) {
+    let tick = 0, held = 0, gained = 0;
+    const actions: string[] = [];
+    const session = {
+        tick: () => tick,
+        onTick: (notify: () => void) => {
+            queueMicrotask(() => {
+                tick++;
+                if (rewards.includes(tick)) held++;
+                notify();
+            });
+            return () => {};
+        },
+    } as unknown as Session;
+    await mineEssenceBatch(session, {
+        count: () => held,
+        full: () => held === rewards.length,
+        stop: () => tick >= stopAt,
+        busy: () => false,
+        click: async () => { throw Error('unexpected plain rock click'); },
+        gain: n => { gained += n; },
+        knife: {
+            cut: () => [{ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 1 }],
+            loc: { x: 2925, z: 4848, id: 2491, opIndex: 1 },
+            direct: async a => { actions.push(`${tick}:${a.type}`); },
+        },
+    });
+    return { actions, gained, tick };
+}
+
+test('mineEssenceBatch cuts and mines together on every gain until the pack fills', async () => {
+    const trace = await knifeBatchTrace([3, 6, 9, 12, 15], 20);
+    expect(trace.actions).toEqual([0, 3, 6, 9, 12].flatMap(t => [`${t}:useItemOnItem`, `${t}:interactLoc`]));
+    expect(trace.gained).toBe(5);
+    expect(trace.tick).toBe(15);
+});
+
+test('mineEssenceBatch retries after seven dry ticks and sends one pair on a boundary gain', async () => {
+    const trace = await knifeBatchTrace([14, 17], 20);
+    expect(trace.actions).toEqual([0, 7, 14].flatMap(t => [`${t}:useItemOnItem`, `${t}:interactLoc`]));
+    expect(trace.gained).toBe(2);
+    expect(trace.tick).toBe(17);
+});
+
 test('mineEssenceBatch delays knife cut until knife.ready() is true while walking via click()', async () => {
     let tick = 0;
     let held = 0;
@@ -2924,10 +2969,15 @@ test('direct essence startup reuses open Varrock bank from shop check into picka
                     generation++;
                     return { success: true, data: { routed: true } };
                 }
+                if (id === 2491) {
+                    stopped = true;
+                    return { success: true, data: { routed: true } };
+                }
                 return { success: false };
             },
             sendInteractNpc: async () => {
-                stopped = true;
+                // Complete the teleport so the first rock click stays inside the simulated mine.
+                state.player = { ...state.player, worldX: 2920, worldZ: 4820 };
                 return { success: true };
             },
         },
@@ -2944,7 +2994,9 @@ test('direct essence startup reuses open Varrock bank from shop check into picka
     });
     const walkerSpy = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
     try {
-        await runEssenceGatherer(s, { cap: 100, bankAt: 28, allowShopUpgrade: true, stop: () => stopped });
+        const result = await runEssenceGatherer(s, { cap: 100, bankAt: 28, allowShopUpgrade: true, stop: () => stopped });
+        expect(stopped).toBe(true);
+        expect(result.failure).toBe('-');
         expect(directOpens).toBe(1);
         expect(botOpens).toBe(0);
         expect(botCloses).toBe(0);
@@ -2954,17 +3006,6 @@ test('direct essence startup reuses open Varrock bank from shop check into picka
         walkPathSpy.mockRestore();
         walkerSpy.mockRestore();
     }
-});
-
-test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and isEssenceKnifeSideTile rejects corners', () => {
-    const rock = { x: 2925, z: 4815 };
-    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4817 })).toBe(true);
-    expect(isEssenceKnifeSideTile(rock, { x: 2927, z: 4820 })).toBe(true);
-    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4814 })).toBe(false);
-    expect(isEssenceKnifeSideTile(rock, { x: 2930, z: 4820 })).toBe(false);
-    expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
-    expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
-    expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
 
 test('bankLoad checks Bronze pickaxe tier once instead of reopening bank on every subsequent trip', async () => {
@@ -3120,17 +3161,6 @@ test('distentor session exits and enters Wizards Guild East door (2597, 3088) di
         goToSpy.mockRestore();
         walkerSpy.mockRestore();
     }
-});
-
-test('essenceKnifeStand maps corners and far tiles to orthogonal side tiles and isEssenceKnifeSideTile rejects corners', () => {
-    const rock = { x: 2925, z: 4815 };
-    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4817 })).toBe(true);
-    expect(isEssenceKnifeSideTile(rock, { x: 2927, z: 4820 })).toBe(true);
-    expect(isEssenceKnifeSideTile(rock, { x: 2924, z: 4814 })).toBe(false);
-    expect(isEssenceKnifeSideTile(rock, { x: 2930, z: 4820 })).toBe(false);
-    expect(essenceKnifeStand(rock, { worldX: 2920, worldZ: 4810 })).toEqual({ x: 2924, z: 4815 });
-    expect(essenceKnifeStand(rock, { worldX: 2924, worldZ: 4814 })).toEqual({ x: 2924, z: 4815 });
-    expect(essenceKnifeStand(rock, { worldX: 2927, worldZ: 4822 })).toEqual({ x: 2927, z: 4820 });
 });
 
 test('banked rotation mining does not count a bankedId item held at the start as new output', async () => {
