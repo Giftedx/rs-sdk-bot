@@ -749,6 +749,23 @@ describe('tick-combat efficiency', () => {
             tracker.dispose();
         });
 
+        test('a full guard flick leaves burial for the next cooldown slot and the attack for its actual unlock', async () => {
+            const { s, directActions, advanceTick } = makeDirectHarness({
+                tick: 400,
+                inventory: [{ id: 532, name: 'Big bones', count: 1, slot: 1, optionsWithIndex: [{ text: 'Bury', opIndex: 1 }] }],
+            });
+            const tracker = createCombatSwingTracker(s);
+            tracker.markSwing(400);
+            const weave = () => weaveCooldownTick(s, { target: { npcIndex: 12, optionIndex: 1 }, tracker, allowBury: true });
+            markGuardAttackSent(s.sdk, 400);
+            expect((await weave()).acted).toBe(false);
+            advanceTick();
+            expect((await weave()).kind).toBe('bury');
+            advanceTick(2);
+            expect(directActions.map(a => [a.tick, a.type])).toEqual([[401, 'useInventoryItem'], [403, 'interactNpc']]);
+            tracker.dispose();
+        });
+
         test('no weave pickup in a tick in which the prayer guard sent its re-attack', async () => {
             const { s, directActions } = makeDirectHarness({
                 tick: 400,

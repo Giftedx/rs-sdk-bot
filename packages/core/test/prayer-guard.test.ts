@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { BONE_BURY_INPUT_DELAY, recordOpHeldInputDelay, schedulePostDelayAction } from '../src/sustain';
 import { npcAttackStyles } from '../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../knowledge/src/npc-hunters';
 import { afterToggle, holdSessionPrayer, protectByStyle, protectSessionPrayer, startPrayerGuard, wildernessLevel, PROTECT, type AttackStyle, type Hunter } from '../src/prayer-guard';
@@ -78,6 +79,43 @@ function world(init: { prayers?: number[]; level?: number; points?: number; equi
 }
 const on = (w: { active: boolean[] }) => w.active.flatMap((v, i) => (v ? [i] : []));
 const cow = (target: number) => ({ index: 3, id: 81, hp: 8, targetIndex: target, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+
+test('burial keeps the flick but leaves the first legal NPC input to the scheduled re-attack', async () => {
+    const { w, s, advance } = world({ prayers: [PROTECT.melee, 10] });
+    w.npcs.push(cow(32768 + 7));
+    const sent: { tick: number; type: string }[] = [];
+    const direct = s.direct;
+    s.direct = async a => { sent.push({ tick: s.tick(), type: a.type }); return direct(a); };
+    startPrayerGuard(s, { protect: false, every: 2 });
+    const attack = { type: 'interactNpc', npcIndex: 3, optionIndex: 2 };
+    await s.direct(attack);
+    advance();
+    const tick = s.tick();
+    const unlock = recordOpHeldInputDelay(s, tick, BONE_BURY_INPUT_DELAY);
+    schedulePostDelayAction(s, unlock, attack);
+    await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    advance(2);
+    expect(sent.filter(a => a.tick === tick + 1 && a.type === 'togglePrayer')).toHaveLength(4);
+    expect(sent.filter(a => a.tick > tick && a.type === 'interactNpc').map(a => a.tick)).toEqual([tick + 2]);
+    expect(w.active[PROTECT.melee]).toBe(true);
+    expect(w.most).toBeLessThanOrEqual(5);
+});
+
+test('a cancelled post-burial attack cannot be revived by the next flick', async () => {
+    const { w, s, advance } = world({ prayers: [PROTECT.melee] });
+    w.npcs.push(cow(32768 + 7));
+    const guard = startPrayerGuard(s, { protect: false, every: 2 });
+    const attack = { type: 'interactNpc', npcIndex: 3, optionIndex: 2 };
+    await s.direct(attack);
+    advance();
+    const unlock = recordOpHeldInputDelay(s, s.tick(), BONE_BURY_INPUT_DELAY);
+    schedulePostDelayAction(s, unlock, attack, () => false);
+    await s.direct({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    w.interaction = null; // p_stopaction
+    advance(4);
+    expect(guard.stats().resends).toBe(0);
+    expect(w.interaction).toBeNull();
+});
 
 test('an active prayer costs no points over 200 ticks', () => {
     const { w, s, advance } = world({ prayers: [PROTECT.melee] });
