@@ -915,11 +915,7 @@ export async function runControlledDispatchOne(
     opts: ControlledDispatchOneOptions,
 ): Promise<ControlledDispatchResult> {
     const resolvedRoot = resolve(opts.root);
-    const nowFn = opts.now ?? Date.now;
-    const timeoutMs = opts.timeoutMs ?? 180_000;
-    const pollMs = opts.pollMs ?? 500;
-    const liveDir = liveRoot(resolvedRoot);
-    const runDir = join(liveDir, 'fleet-runs', opts.runId);
+    const runDir = join(liveRoot(resolvedRoot), 'fleet-runs', opts.runId);
     mkdirSync(runDir, { recursive: true });
 
     const holderProc = typeof opts.ownerPid === 'number'
@@ -932,8 +928,23 @@ export async function runControlledDispatchOne(
             stdout: 'ignore',
             stderr: 'ignore',
         });
-    const ownerPid = opts.ownerPid ?? holderProc?.pid ?? process.pid;
+    try {
+        return await dispatchWithOwner(opts, resolvedRoot, runDir, opts.ownerPid ?? holderProc?.pid ?? process.pid);
+    } finally {
+        // The private holder owns a Windows directory handle even before the lease exists.
+        if (holderProc) {
+            holderProc.kill('SIGKILL');
+            await holderProc.exited;
+        }
+    }
+}
 
+async function dispatchWithOwner(
+    opts: ControlledDispatchOneOptions, resolvedRoot: string, runDir: string, ownerPid: number,
+): Promise<ControlledDispatchResult> {
+    const nowFn = opts.now ?? Date.now;
+    const timeoutMs = opts.timeoutMs ?? 180_000;
+    const pollMs = opts.pollMs ?? 500;
     const recoveryRecord = {
         status: 'running',
         runId: opts.runId,
@@ -982,7 +993,6 @@ export async function runControlledDispatchOne(
             },
         );
     } catch (err) {
-        try { holderProc?.kill(); } catch { /* ignore */ }
         atomicJson(join(runDir, 'recovery.json'), { ...recoveryRecord, status: 'failed' });
         // Another recovery holds the one repair lease: this account was not touched, so the attempt waits for a later pass.
         return { ok: false, deferred: true, detail: `repair lease busy: ${String(err).slice(0, 120)}` };
@@ -1077,7 +1087,6 @@ export async function runControlledDispatchOne(
                 rmSync(leaseFile, { force: true });
             }
         } catch { /* ignore */ }
-        try { holderProc?.kill(); } catch { /* ignore */ }
         atomicJson(join(runDir, 'recovery.json'), { ...recoveryRecord, status: finalStatus });
     }
 }
