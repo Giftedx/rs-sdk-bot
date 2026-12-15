@@ -195,7 +195,8 @@ describe('talk-plans.json integrity', () => {
             let tick = 0;
             const clicks: number[][] = [];
             await approachMineLift({
-                pos: () => mode === 'elsewhere' || tick >= 30 ? { worldX: 2807, worldZ: 4493 }
+                pos: () => mode === 'elsewhere' ? { worldX: 2807, worldZ: 4493 }
+                    : tick >= 28 ? { worldX: 2803, worldZ: 4495 }
                     : { worldX: 2807 - (mode === 'stalled' ? 0 : tick), worldZ: 4496 },
                 waitTicks: async n => { tick += n; },
             }, async (x, z) => {
@@ -203,7 +204,7 @@ describe('talk-plans.json integrity', () => {
                 return { success: mode !== 'rejected' };
             });
             expect(clicks, mode).toEqual(mode === 'elsewhere' ? [] : [[2807, 4493]]);
-            expect(tick, mode).toBe(mode === 'arrival' ? 30 : mode === 'stalled' ? 2 : 0);
+            expect(tick, mode).toBe(mode === 'arrival' ? 28 : mode === 'stalled' ? 2 : 0);
         }
     });
 

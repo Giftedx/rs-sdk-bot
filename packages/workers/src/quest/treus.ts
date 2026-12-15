@@ -14,7 +14,9 @@ export async function approachMineLift(
     if (result && typeof result === 'object' && 'success' in result && result.success === false) return;
     await followMineTarget(q, () => {
         const p = q.pos();
-        return p?.worldX === 2807 && p.worldZ === 4493;
+        // Target on the final diagonal so the operation is queued before
+        // arrival. The valve side also lies within four tiles of the lift.
+        return !!p && p.worldX >= 2803 && p.worldX <= 2807 && p.worldZ >= 4493 && p.worldZ <= 4495;
     });
 }
 
