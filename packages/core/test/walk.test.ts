@@ -197,6 +197,18 @@ test('goTo does not turn account policy into persistent SDK refusal walls', asyn
     expect(blocked).toEqual([]); // Synchronous per-actor query masks own policy; TTLs own actual refusals only.
 });
 
+test('a rejected walk backs off only between attempts and counts the ticks it waited', async () => {
+    const g = fakeGame({ x: 3205, z: 3209, level: 0 });
+    const attempts: number[] = [];
+    g.bot.walkTo = async () => { attempts.push(g.tick()); return { success: false }; };
+    try {
+        const result = await walkRoute(g as any, [{ kind: 'walk', to: { x: 3222, z: 3218, level: 0 } }], { maxRetriesPerLeg: 3 });
+        expect(attempts.map(t => t - attempts[0]!)).toEqual([0, 2, 6]);
+        expect(g.tick()).toBe(attempts[2]!);
+        expect(result).toMatchObject({ ok: false, reason: 'rejected', ticks: 6 });
+    } finally { g.stop(); }
+});
+
 test('a walk refused right after a climb (arrival delay) waits before retrying, then succeeds', async () => {
     const g = fakeGame({ x: 3205, z: 3209, level: 0 });
     const startTick = g.tick();

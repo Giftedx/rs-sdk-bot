@@ -224,12 +224,14 @@ test('remote sendFindPath, sessionWalker, interactionApproach and routeHarm use 
         import { mock } from 'bun:test';
         import { resolve } from 'node:path';
         const seen = [];
+        let policy;
         const server = Bun.serve({
             hostname: '127.0.0.1',
             port: 0,
             fetch: async req => {
                 const body = await req.json();
                 seen.push(body.kind);
+                if (body.kind === 'sdk-find-path') policy = body.policy;
                 if (body.kind === 'sdk-find-path') return Response.json({ result: { success: true, waypoints: [{ x: body.to.x, z: body.to.z, level: 0 }], reachedDestination: true } });
                 if (body.kind === 'walk-plan') return Response.json({ result: [{ x: body.to.x, z: body.to.z }] });
                 if (body.kind === 'walk-danger') return Response.json({ result: { verdict: 'clear', start: false, summary: { zone: '-', damage: 0, need: 0, needHeal: 0, eatFirst: 0, floorLine: 0, tiles: 0, zones: [] } } });
@@ -252,7 +254,7 @@ test('remote sendFindPath, sessionWalker, interactionApproach and routeHarm use 
         process.env.ROUTE_SERVICE = '1';
         const rsmod = await import('./vendor/rs-sdk/server/vendor/rsmod-pathfinder');
         const { installRemoteSendFindPath, interactionApproach } = await import('./packages/core/src/world/pathfinding');
-        const { sessionWalker, routeHarm } = await import('./packages/core/src/walk');
+        const { sessionWalker, routeHarm, walkRoute } = await import('./packages/core/src/walk');
         const state = {
             player: { worldX: 3222, worldZ: 3218, level: 0, runEnergy: 100, runWeight: 0, hp: 10, maxHp: 10 },
             skills: [{ name: 'Hitpoints', level: 10 }],
@@ -274,6 +276,17 @@ test('remote sendFindPath, sessionWalker, interactionApproach and routeHarm use 
         assert.equal(path.waypoints[0].x, 3240);
         assert.equal(localCalls, 0);
 
+        // No goTo or sessionWalker has run on this fresh SDK. Even a short first leg must carry the actor's danger profile.
+        let tick;
+        const probeLeg = await walkRoute({
+            sdk, tick: () => 0, onTick(cb) { tick = cb; return () => {}; },
+            bot: { async walkTo(x, z) { await sdk.sendFindPath(x, z, 500); state.player.worldX = x; tick(); } },
+        }, [{ kind: 'walk', to: { x: 3224, z: 3218, level: 0 } }], { maxRetriesPerLeg: 1 });
+        assert.equal(probeLeg.ok, true);
+        state.player.worldX = 3222;
+        assert.equal(policy.profile.hp, 10);
+        assert.equal(localCalls, 0);
+
         const deps = await sessionWalker({ sdk, onTick: () => () => {}, direct: async () => ({}) }, { noFareFloat: true });
         const corners = await deps.planAsync(0, { x: 3222, z: 3218 }, { x: 3235, z: 3220 });
         assert.deepEqual(corners, [{ x: 3235, z: 3220 }]);
@@ -289,7 +302,7 @@ test('remote sendFindPath, sessionWalker, interactionApproach and routeHarm use 
             { cost: 50, legs: [{ kind: 'walk', to: { x: 2895, z: 3445, level: 0 } }] },
             async () => null);
         assert.equal(harm.action, 'clear');
-        assert.deepEqual(seen, ['sdk-find-path', 'walk-plan', 'walk-danger', 'approach', 'route-exposure']);
+        assert.deepEqual(seen, ['sdk-find-path', 'sdk-find-path', 'walk-plan', 'walk-danger', 'approach', 'route-exposure']);
         assert.equal(rsmod.__wasm, undefined, 'remote queries must never initialize local rsmod WASM');
 
         // Fallback when service goes down: ROUTE_SERVICE=1 must fall back to off-thread route-worker.ts, never sync local WASM.
