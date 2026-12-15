@@ -231,7 +231,7 @@ try {
                 if (!n || n.distance > 6 || q.T() - progress >= 16) break;
                 await q.guard(`fight ${n.name}`);
                 if (q.xp('Hitpoints') !== xp) { xp = q.xp('Hitpoints'); progress = q.T(); }
-                if (t % 4 === 0 && q.pos()?.targetIndex !== n.index) await attack(n);
+                if (t % 4 === 0 && !q.engaged(n)) await attack(n);
                 await q.waitTicks(1);
             }
             if ((q.pos()?.worldZ ?? 0) >= 9940) await approach();

@@ -140,8 +140,8 @@ try {
             await q.guard(label);
             if (drop && ground(drop)) break;
             const n = (q.st()?.nearbyNpcs ?? []).find((x: any) => x.index === n0.index);
-            if (!n) break;
-            if (t % 4 === 0 && !(q.pos()?.targetIndex >= 0 && q.pos()?.targetIndex === n.index)) await attack(n);
+            if (!n || n.id !== id) break;
+            if (t % 4 === 0 && !q.engaged(n)) await attack(n);
             await q.waitTicks(1);
         }
         if (drop) {

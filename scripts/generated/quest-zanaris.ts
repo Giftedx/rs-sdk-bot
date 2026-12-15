@@ -209,7 +209,7 @@ try {
                     const n = q.npc(/^zombie$/i);
                     if (!n) { if (t % 10 === 0) await q.dash('to zombies', ZOMBIES.x, ZOMBIES.z, 3); }
                     else if (windBolt ? q.cnt(562) > axeRuneFloor && t % 5 === 0 :
-                        q.pos()?.targetIndex !== n.index && t % 4 === 0) {
+                        t % 4 === 0 && !q.engaged(n)) {
                         if (n.index !== lastZombie) zombies++;
                         lastZombie = n.index;
                         if (windBolt) await castWindBolt(n.index);
@@ -246,7 +246,7 @@ try {
                     const n = q.npc(/^tree spirit$/i);
                     if (n && windBolt && q.cnt(562) > 0) {
                         if (t % 5 === 0) await castWindBolt(n.index);
-                    } else if (n && q.pos()?.targetIndex !== n.index && t % 4 === 0) await attack(n);
+                    } else if (n && t % 4 === 0 && !q.engaged(n)) await attack(n);
                     await q.waitTicks(1);
                 }
             } finally {

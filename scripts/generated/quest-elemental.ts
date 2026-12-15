@@ -115,16 +115,15 @@ try {
     const pfm = q.prayerGuardOn() ? q.protectPrayer(14) : null;
     try {
         let pickedTick = -10;
-        let attackedTick = -10;
         for (let t = 0; t < 240 && !q.has(ITEM.ore); t++) {
             await q.guard('ore');
             const g = ground();
             const e = mine !== undefined ? elems().find(n => n.index === mine) : undefined;
             if (g) { if (t - pickedTick >= 3) { pickedTick = t; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
-            else if (e) { if (q.pos()?.targetIndex !== e.index || t - attackedTick >= 4) { attackedTick = t; await attack(e); } }
+            else if (e) { if (!q.engaged(e)) await attack(e); }
             else {
                 const fresh = elems().find(n => !seen.has(n.index) && n.distance <= 2);
-                if (fresh) { mine = fresh.index; attackedTick = t; console.log(`MILESTONE spawn ${q.T()}`); await attack(fresh); }
+                if (fresh) { mine = fresh.index; console.log(`MILESTONE spawn ${q.T()}`); if (!q.engaged(fresh)) await attack(fresh); }
                 else if (t % 5 === 0) { seen = new Set(elems().map(n => n.index)); mine = undefined; await q.opLoc(q.findLoc(l => l.id === ROCK.id) ?? ROCK, 1); }
             }
             await q.waitTicks(1);

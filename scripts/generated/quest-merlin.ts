@@ -137,7 +137,7 @@ try {
         for (let t = 0; t < 200 && !q.dialogOpen(); t++) {
             await q.guard('mordred');
             const n = mordred();
-            if (n && t % 4 === 0 && q.pos()?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+            if (n && t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
             await q.waitTicks(1);
         }
         await q.converse([/tell me how to untrap merlin/i, /ok i will go do all that/i], () => q.sawText(/morgan le faye vanishes/i) && !q.dialogOpen(), 60);

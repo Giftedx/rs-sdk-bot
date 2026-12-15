@@ -91,7 +91,7 @@ async function killAndLoot(q: Q, label: string, re: RegExp, home: { x: number; z
         else {
             const n = q.npc(re);
             if (!n) { if (t % 10 === 0) await q.dash(`${label} approach`, home.x, home.z, 3); }
-            else if (t % 4 === 0 && q.pos()?.targetIndex !== n.index) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp(n), reason: 'SDK' });
+            else if (t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp(n), reason: 'SDK' });
         }
         await q.waitTicks(1);
     }
@@ -189,7 +189,7 @@ async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<voi
     for (let i = 0; i < 100 && q.cnt(ITEM.crossbow) < 2; i++) {
         await q.guard('crossbows');
         const w = q.npc(NPC.weaponsmaster);
-        if (w) { if (q.pos()?.targetIndex !== w.index) await q.s.direct({ type: 'interactNpc', npcIndex: w.index, optionIndex: attackOp(w), reason: 'SDK' }); }
+        if (w) { if (!q.engaged(w)) await q.s.direct({ type: 'interactNpc', npcIndex: w.index, optionIndex: attackOp(w), reason: 'SDK' }); }
         else { const g = ground(q, ITEM.crossbow)[0]; if (g && i - pickedAt >= 1) { pickedAt = i; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
         await q.waitTicks(1);
     }

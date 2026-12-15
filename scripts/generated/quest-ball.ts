@@ -286,7 +286,7 @@ try {
                             reason: 'SDK',
                         });
                     }
-                } else if (n && (n.index !== lastTarget || t % 6 === 0) && q.pos()?.targetIndex !== n.index) {
+                } else if (n && (n.index !== lastTarget || t % 6 === 0) && !q.engaged(n)) {
                     await attack(n);
                     lastTarget = n.index;
                 }

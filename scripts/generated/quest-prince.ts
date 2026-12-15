@@ -49,7 +49,7 @@ try {
         for (let t = 0; t < 150; t++) {
             const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name) && n.inCombat && n.distance <= 3 && n.reachable !== false);
             if (!g) return;
-            if (q.pos()?.targetIndex !== g.index || t % 3 === 0) await q.attackNpc(g);
+            await q.attackNpc(g, { keepTarget: true });
             await q.waitTicks(1);
         }
     };
@@ -131,7 +131,7 @@ try {
                 await protectMelee(true);
                 for (let t = 0; t < 150 && guardInside(); t++) {
                     const g: any = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^jail guard$/i.test(n.name ?? '') && inJail(n.x, n.z));
-                    if (g && (q.pos()?.targetIndex !== g.index || t % 3 === 0)) await q.attackNpc(g);
+                    if (g) await q.attackNpc(g, { keepTarget: true });
                     await q.waitTicks(1);
                 }
                 continue;

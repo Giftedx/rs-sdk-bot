@@ -181,7 +181,7 @@ try {
             for (let k = 0; k < 12 && !q.has(ITEM.key) && here(); k++) {
                 if (preferMelee) {
                     const cur = here();
-                    if (cur && q.pos()?.targetIndex !== cur.index) await q.attack(cur);
+                    if (cur && !q.engaged(cur)) await q.attack(cur);
                     await q.waitUntil(() => q.has(ITEM.key) || !here(), 4);
                 } else {
                     await q.attackNpc(here());

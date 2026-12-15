@@ -249,7 +249,7 @@ try {
         const worn = (): any[] => q.s.sdk.getEquipment();
         const jailer = await fightForDrop({
             tick: () => q.s.tick(), worn, pack: () => q.st()?.inventory ?? [], ranged: () => skill('Ranged'), magic: () => skill('Magic'),
-            target: () => npcId(NPC.jailer), engaged: n => q.pos()?.targetIndex === n.index,
+            target: () => npcId(NPC.jailer), engaged: n => q.engaged(n),
             drop: () => ground(ITEM.jailKey), held: () => q.has(ITEM.jailKey),
             equip: async item => {
                 const equipped = await q.s.bot.equipItem(item as any);
