@@ -4,8 +4,8 @@
 // --changed runs only the test files that a change since <git ref> can reach (affectedTests below).
 // --part i/n runs part i of n of the files (partFiles below): CI runs the parts on n runners at once.
 // TEST_SHARDS_JUNIT=<path prefix> also writes a JUnit file for each shard, to measure the time of each file.
-// Windows runs each file in a fresh process inside its shard. Bun 1.3.14's cached sync-spawn clock can otherwise
-// spend a child's timeout on idle time in another file. The shard count still bounds concurrent processes.
+// Windows uses a fresh process per file except for one audited batch of pure tests with fresh globals.
+// Sync-spawn tests stay separate so idle time in another file cannot exhaust a child's timeout.
 // A file that fails in a shard runs once more alone: a test that fails only beside other processes then passes,
 // and a real failure fails twice and is reported. A file that throws outside a test runs alone too (shardFailure).
 import { Glob } from 'bun';
@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type TS from 'typescript';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
+import { auditedBatch, completeBatch, groupWindowsBatch, WINDOWS_BATCH } from './windows-test-batch';
 
 const root = resolve(import.meta.dir, '..');
 let runs = 0;
@@ -59,7 +60,7 @@ const CLAIM_POOLS = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/c
 export function testParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, platform: string): string[][] {
     const solo = platform === 'win32' && count > CLAIM_POOLS.length ? CLAIM_POOLS.filter(f => files.includes(f)) : [];
     if (!solo.length || files.length <= count) return shard(files, count, seconds);
-    return [...solo.map(f => [f]), ...shard(files.filter(f => !solo.includes(f)), count - solo.length, seconds)];
+    return [...solo.map(f => [f]), ...groupWindowsBatch(shard(files.filter(f => !solo.includes(f)), count - solo.length, seconds))];
 }
 
 export function partFiles(files: readonly string[], part: Part, seconds: Readonly<Record<string, number>> = {}, platform: string = process.platform): string[] {
@@ -381,8 +382,12 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
     if (process.platform === 'win32' && files.length > 1) {
         let code = 0, output = '', unknownFailure = false;
         const unknownFailedFiles: string[] = [];
+        const batch = process.env.WINDOWS_HEADLESS_TESTS === 'true' && !!process.env.TEST_SHARDS_JUNIT
+            && WINDOWS_BATCH.every(file => files.includes(file)) && auditedBatch(root);
         for (const file of files) {
-            const result = await runShard([file]);
+            const grouped = batch && WINDOWS_BATCH.includes(file);
+            if (grouped && file !== WINDOWS_BATCH[0]) continue;
+            const result = grouped ? await runProcess(WINDOWS_BATCH, true) : await runProcess([file]);
             if (result.code !== 0) code = 1;
             unknownFailure ||= result.unknownFailure;
             unknownFailedFiles.push(...result.unknownFailedFiles);
@@ -390,16 +395,28 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
         }
         return { code, output, unknownFailure, unknownFailedFiles };
     }
+    return runProcess(files);
+}
+
+async function runProcess(files: string[], isolated = false) {
     const junit = process.env.TEST_SHARDS_JUNIT;
     if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
     const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
     const t0 = performance.now();
     const runtime = process.env.WINDOWS_HEADLESS_TESTS === 'true' ? ['--no-install'] : [];
-    const child = Bun.spawn(['bun', ...runtime, 'test', '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const child = Bun.spawn(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
-    if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: Math.round(performance.now() - t0) }));
+    const elapsed = performance.now() - t0;
+    if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: isolated ? Math.ceil(elapsed) : Math.round(elapsed), ...(isolated && { isolated }) }));
     const output = out + err;
+    if (isolated) {
+        const xml = resolve(root, `${name}.xml`);
+        if (code || !existsSync(xml) || !completeBatch(readFileSync(xml, 'utf8'))) {
+            // The ordinary retry queue runs every member in a separate process.
+            return { code: 1, output: output + '\nIncomplete isolated batch, retrying each file alone\n', unknownFailure: true, unknownFailedFiles: files };
+        }
+    }
     return { code, output, ...shardFailure(files, code, output) };
 }
 
@@ -499,7 +516,7 @@ if (import.meta.main) {
     }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
     const work = shard(files, shards, seconds);
-    const order = part && process.platform === 'win32' ? staggerWindowsStarts(work, seconds) : work;
+    const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
     const results = files.length ? await Promise.all(order.map(runShard)) : [];
     for (const r of results) process.stdout.write(r.output);
     const again = [...new Set(results.filter(r => r.code !== 0).flatMap(r => [...failedFiles(r.output), ...r.unknownFailedFiles]))];

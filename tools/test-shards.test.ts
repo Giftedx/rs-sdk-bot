@@ -1,8 +1,49 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { affectedTests, failedFiles, parsePorcelainPaths, runShard, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart } from './test-shards';
+import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
+
+test('only the complete audited group moves together across Windows parts and worker queues', () => {
+    const files = ['packages/core/test/fleet-trade-claim.test.ts', ...WINDOWS_BATCH, ...Array.from({ length: 40 }, (_, i) => `${i}.test.ts`)];
+    const parts = Array.from({ length: 12 }, (_, i) => partFiles(files, { index: i + 1, count: 12 }, {}, 'win32'));
+    expect(parts.flat().sort()).toEqual([...files].sort());
+    expect(parts[0]).toEqual([files[0]!]);
+    const part = parts.find(p => p.includes(WINDOWS_BATCH[0]!))!;
+    const queues = groupWindowsBatch(shard(part, 4));
+    expect(queues.some(q => WINDOWS_BATCH.every(f => q.includes(f)))).toBe(true);
+    expect(queues.flat().sort()).toEqual([...part].sort());
+    const partial = shard(WINDOWS_BATCH.slice(1), 3);
+    expect(groupWindowsBatch(partial)).toEqual(partial);
+    expect(auditedBatch(tmpdir())).toBe(false);
+});
+
+test.skipIf(process.platform !== 'win32')('the Windows pure batch requires all standalone cases and assertions', async () => {
+    const root = resolve(import.meta.dir, '..');
+    const dir = mkdtempSync(join(tmpdir(), 'isolated-tests-'));
+    const junit = process.env.TEST_SHARDS_JUNIT, headless = process.env.WINDOWS_HEADLESS_TESTS;
+    try {
+        process.env.TEST_SHARDS_JUNIT = join(dir, 'report');
+        process.env.WINDOWS_HEADLESS_TESTS = 'true';
+        const result = await runShard(WINDOWS_BATCH);
+        expect(result.code).toBe(0);
+        const reports = readdirSync(dir).filter(f => f.endsWith('.xml'));
+        if (!auditedBatch(root)) {
+            expect(reports).toHaveLength(WINDOWS_BATCH.length);
+            return;
+        }
+        expect(reports).toHaveLength(1);
+        const xml = readFileSync(join(dir, reports[0]!), 'utf8');
+        expect(completeBatch(xml)).toBe(true);
+        expect(completeBatch(xml.replace(/<testcase\b[^>]*>/, ''))).toBe(false);
+        expect(completeBatch(xml.replace(/(<testcase\b[^>]*assertions=")\d+/, '$1999'))).toBe(false);
+    } finally {
+        if (junit === undefined) delete process.env.TEST_SHARDS_JUNIT; else process.env.TEST_SHARDS_JUNIT = junit;
+        if (headless === undefined) delete process.env.WINDOWS_HEADLESS_TESTS; else process.env.WINDOWS_HEADLESS_TESTS = headless;
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 
 test('Windows isolates each Git worker pool without losing or duplicating ordinary test files', () => {
     const claims = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];

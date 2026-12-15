@@ -3,6 +3,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { junitSuites, predictParts, processCosts, readTimes, timingDownload, timingRuns, windowsMedian, windowsParts } from './test-times';
+import { WINDOWS_BATCH } from './windows-test-batch';
+
+test('isolated Windows files each bear the full process wall time in both readers', () => {
+  const save = (files: string[]) => writeFileSync(join(dir, 'batch.json'), JSON.stringify({ files, isolated: true, wallMs: 13001 }));
+  save(WINDOWS_BATCH);
+  const expected = Object.fromEntries(WINDOWS_BATCH.map(f => [f, 13.001]));
+  expect(readTimes(dir)).toEqual(expected);
+  expect(readTimes(dir, 'windows-wall')).toEqual(expected);
+  save(WINDOWS_BATCH.slice(1));
+  expect(() => readTimes(dir)).toThrow('invalid isolated');
+  expect(() => readTimes(dir, 'windows-wall')).toThrow('invalid isolated');
+});
 
 test('single-run mode stays distinct from five independent Windows samples', () => {
   expect(timingRuns([])).toEqual([]);

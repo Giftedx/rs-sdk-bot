@@ -3,8 +3,8 @@
 //
 // Each test process of a CI test part writes a JUnit file and a JSON file with its files and wall time
 // (test-shards.ts runShard, TEST_SHARDS_JUNIT). A file's cost is its JUnit time plus an equal share of the process time
-// that JUnit leaves out (process start and imports). A Windows process runs one file, so there the cost is the file's
-// whole wall time.
+// that JUnit leaves out (process start and imports). Windows charges each member
+// of the isolated batch its entire process wall time as a conservative bound.
 //
 // Usage: bun tools/test-times.ts [--run <id>] [--write]
 //   --run    the CI run to read (default: the newest successful run that kept test times)
@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { testParts, timesFor } from './test-shards';
+import { WINDOWS_BATCH } from './windows-test-batch';
 
 const root = resolve(import.meta.dir, '..');
 const TIMES_FILE = join(import.meta.dir, 'test-shards.times.json');
@@ -53,9 +54,15 @@ export function readTimes(dir: string, mode: 'junit' | 'windows-wall' = 'junit')
       const p = join(d, e.name);
       if (e.isDirectory()) { walk(p); continue; }
       if (!e.name.endsWith('.json')) continue;
-      let rec: { files: string[]; wallMs: number };
+      let rec: { files: string[]; wallMs: number; isolated?: boolean };
       try { rec = JSON.parse(readFileSync(p, 'utf8')); } catch (error) {
         if (mode === 'windows-wall') throw error;
+        continue;
+      }
+      if (rec?.isolated === true) {
+        if (JSON.stringify(rec.files) !== JSON.stringify(WINDOWS_BATCH) || !Number.isFinite(rec.wallMs) || rec.wallMs < 0)
+          throw new Error(`invalid isolated Windows timing record in ${p}`);
+        for (const file of rec.files) out[file] = Math.max(out[file] ?? 0, rec.wallMs / 1000);
         continue;
       }
       // Concurrent suites can sum to more than their process wall time.
