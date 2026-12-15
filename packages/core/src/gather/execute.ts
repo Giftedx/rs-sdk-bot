@@ -655,10 +655,12 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // Rev 289 chaos_druid.rs2 adds bones and rolls the herb in the same turn.
     // A new drop at the last observed kill tile settles an otherwise empty roll.
     const druid = npc.id === 181 && g.id === 207;
-    const bones = () => (st()?.groundItems ?? []).filter((i: any) => i.id === 526 && canSessionLootGroundItem(s, i));
+    const bones = () => (st()?.groundItems ?? []).filter((i: any) => i.id === 526);
     const priorBones = druid ? bones() : [];
+    const level = here().level;
     let lastTile = npc;
-    const atKill = (i: Tile) => i.x === lastTile.x && i.z === lastTile.z;
+    const atKill = (i: { x: number; z: number }) =>
+        i.x === (lastTile.tileX ?? lastTile.x) && i.z === (lastTile.tileZ ?? lastTile.z);
     const cast = () => s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: componentId(spell!.component), reason: 'SDK' });
     const r: any = spell ? await cast() : await s.bot.attack(npc);
     if (!r?.success) { await waitTicks(s, 2); return 'continue'; }
@@ -709,7 +711,11 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // The drop lands as the animal dies; a kill without one (123 of 128 goblins) moves on after three ticks.
     const disappeared = gone();
     if (disappeared) tally.kills++;
-    const settled = () => druid && disappeared && bones().filter(atKill).length > priorBones.filter(atKill).length;
+    const settled = () => {
+        if (!druid || !disappeared || here().level !== level) return false;
+        const pile = bones().filter(atKill);
+        return pile.length > priorBones.filter(atKill).length && pile.some((i: any) => canSessionLootGroundItem(s, i));
+    };
     await waitUntil(s, () => !!drop() || settled(), { timeoutTicks: 3 });
     const got = drop();
     if (!got) return 'continue';
