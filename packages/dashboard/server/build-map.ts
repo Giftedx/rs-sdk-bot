@@ -14,7 +14,7 @@ export interface MapSpec {
     readonly scale: number;
 }
 
-export function buildMapBytesFromCollision(collisionFile: string, map: MapSpec): Uint8Array {
+export function buildMapBytesFromCollision(collisionFile: string, map: MapSpec): Uint8Array<ArrayBuffer> {
     const data = JSON.parse(readFileSync(collisionFile, 'utf8'));
     const counts = new Uint16Array(map.w * map.h * 4);
     const zoneLand = new Uint8Array(map.w * map.h);
@@ -57,7 +57,7 @@ export function encodeMapCache(bytes: Uint8Array, collisionSize: number, collisi
     return out;
 }
 
-export function readCachedMapBytes(cacheFile: string, collisionFile: string, map: MapSpec): Uint8Array | null {
+export function readCachedMapBytes(cacheFile: string, collisionFile: string, map: MapSpec): Uint8Array<ArrayBuffer> | null {
     try {
         const st = statSync(collisionFile);
         const raw = readFileSync(cacheFile);
@@ -79,7 +79,7 @@ export function readCachedMapBytes(cacheFile: string, collisionFile: string, map
     }
 }
 
-export function writeMapCacheFile(collisionFile: string, cacheFile: string, map: MapSpec): Uint8Array {
+export function writeMapCacheFile(collisionFile: string, cacheFile: string, map: MapSpec): Uint8Array<ArrayBuffer> {
     const st = statSync(collisionFile);
     const bytes = buildMapBytesFromCollision(collisionFile, map);
     const encoded = encodeMapCache(bytes, st.size, st.mtimeMs, map);

@@ -7,7 +7,7 @@ import { configTable, loadContentTable } from './appearance';
 import { compactExpiredOrderSummary, fleetSidesView } from './fleet-view';
 import { scanJsonlTail, tailJsonlFile, tailLines } from './jsonl-tail';
 import { pushDue, withoutClocksHashValue, withoutClocksValue } from './publish-relay';
-import { encodeMapCache, readCachedMapBytes, type MapSpec } from './server/build-map';
+import { encodeMapCache, readCachedMapBytes, writeMapCacheFile, type MapSpec } from './server/build-map';
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -44,6 +44,19 @@ describe('dashboard memory caches', () => {
         expect(scanned[0]!.i).toBe(4252);
         expect(scanned[scanned.length - 1]!.i).toBe(4500);
         expect(tailJsonlFile<{ i: number }>(file, 10).map(r => r.i)).toEqual([4492, 4493, 4494, 4495, 4496, 4497, 4498, 4499, 4500]);
+    });
+
+    test('fresh and cached map bytes are directly usable as binary response bodies', async () => {
+        const dir = scratch();
+        const collision = join(dir, 'collision.json'), cache = join(dir, 'map.bin');
+        const map: MapSpec = { x0: 0, z0: 0, w: 2, h: 1, scale: 2 };
+        writeFileSync(collision, JSON.stringify({ zones: [[0, 0, 0]], tiles: [[0, 2, 0, 2097152], [0, 3, 0, 2097152]] }));
+        const fresh = writeMapCacheFile(collision, cache, map);
+        const cached = readCachedMapBytes(cache, collision, map);
+        for (const body of [fresh, cached]) {
+            expect(body).not.toBeNull();
+            expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(new Uint8Array([1, 2]));
+        }
     });
 
     test('readCachedMapBytes validates collision stat and MAP dimensions', () => {
