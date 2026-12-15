@@ -31,6 +31,19 @@ test('planSmithFurnaceLoop sizes iron bars and platebodies to reach 99 while res
     expect(xp87 + gained).toBeGreaterThanOrEqual(xpForLevel(99));
 });
 
+test('a short Shilo round finishes at the anvil with whole bars, the arrow order and the reserve intact', () => {
+    const input = { xpNow: 756247, barsHave: 404, oresHave: 0, reserveIronBars: 14, ironArrowTarget: 1578 };
+    const finish = planSmithFurnaceLoop(input);
+    expect(finish).toMatchObject({ tipBars: 108, platesToSmith: 56, ironBarsToSmelt: 0, ironOresNeeded: 0 });
+    expect(input.xpNow + (finish.tipBars + 5 * finish.platesToSmith) * 625).toBe(998747);
+    expect(planSmithFurnaceLoop({ ...input, barsHave: 402 }).ironOresNeeded).toBe(0);
+    expect(planSmithFurnaceLoop({ ...input, barsHave: 401 }).ironOresNeeded).toBeGreaterThan(0);
+    expect(planSmithFurnaceLoop({ ...input, ironTipsHave: 1620, barsHave: 296, xpNow: 823747 }))
+        .toMatchObject({ tipBars: 0, platesToSmith: 56, ironBarsToSmelt: 0 });
+    const atTarget = { ...input, xpNow: xpForLevel(99), barsHave: 119 };
+    expect(planSmithFurnaceLoop(atTarget).ironBarsToSmelt).toBe(1);
+});
+
 test('the arrow order replaces plate XP while keeping the Horror and splash bars', () => {
     const base = { xpNow: 629997, barsHave: 0, oresHave: 0, reserveIronBars: 14, ironArrowTarget: 1578 };
     const plan = planSmithFurnaceLoop(base);

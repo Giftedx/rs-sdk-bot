@@ -159,6 +159,27 @@ try {
         await q.s.sdk.sendCloseModal();
         await q.waitTicks(1);
         q.milestone(5);
+        // The one-use table beside the diary gives two unidentified tarromin and a rogue's purse
+        // (quest_mortton.rs2, oploc5). Search only for doses missing from the pack.
+        const need = Math.max(0, 2 - q.cnt(3410));
+        if (q.cnt(ITEM.tarromin) < need) {
+            const dirty = 203, purse = 1533;
+            if (q.cnt(ITEM.tarromin) + q.cnt(dirty) < need) {
+                if (q.inv().length > 25) await q.fail('Mortton table needs three free slots');
+                const before = q.cnt(dirty), other = q.cnt(purse);
+                await q.step('herb table', () => q.opLoc({ id: 4064, x: 3482, z: 3278 }, 5),
+                    () => q.cnt(dirty) >= before + 2 && q.cnt(purse) > other, 8, 2);
+                await shut();
+                await q.step('free table slot', () => q.s.direct({ type: 'dropItem', slot: q.slot(purse)!, reason: 'SDK' }),
+                    () => q.cnt(purse) === other, 4, 2);
+            }
+            while (q.cnt(ITEM.tarromin) < need) {
+                const clean = q.cnt(ITEM.tarromin);
+                await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(dirty)!, optionIndex: 1, reason: 'SDK' }),
+                    () => q.cnt(ITEM.tarromin) > clean, 5, 2);
+            }
+            console.log(`MORTTON_TABLE clean=${q.cnt(ITEM.tarromin)}`);
+        }
         // 2a. The vials of water the pack lacks: the sweep withdraws banked ones and buys none (sweep-plan.ts QUEST_FINDS),
         // because live vial shelves read 0 on most visits. Two empty vials spawn in this house (maps/m54_51.jm2 OBJ
         // "0 25 14" and "0 25 15": 229) and the Mort'ton sink fills them (loc mortton_sink 4063 at 3495,3288,
@@ -187,7 +208,8 @@ try {
                 if (!sink) { await q.waitTicks(1); continue; }
                 const w0 = q.cnt(ITEM.vial);
                 await q.useOnLoc(VIAL_EMPTY, sink);
-                await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8);
+                // fill_container_water changes the item before p_delay(0) releases the next input.
+                if (await q.waitUntil(() => q.cnt(ITEM.vial) > w0, 8)) await q.waitTicks(1);
             }
             console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
         }

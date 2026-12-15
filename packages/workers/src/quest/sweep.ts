@@ -865,6 +865,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 base.delete(id);
             }
         }
+        // A prior visit can consume the one-use table. Take both herbs when available.
+        if (quest === 'mortton') food.set(253, 2);
         for (const i of QUEST_ALT_PACK[quest] ?? []) base.set(i.id, Math.max(i.count, base.get(i.id) ?? 0));
         base = fireQuestPack(quest, base, baseLevel);
         base = rollQuestPack(quest, base, baseLevel);

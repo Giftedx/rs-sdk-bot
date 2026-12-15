@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, tarrominTrip } from './morytania-prep';
+import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, tarrominTrip } from './morytania-prep';
+
+test('the first Morytania visit can use the herb table and a resume keeps the druid fallback', () => {
+    expect(morttonTableAvailable(new Set())).toBe(true);
+    expect(morttonTableAvailable(undefined)).toBe(false);
+    for (const quest of ['priest in peril', 'nature spirit', 'shades of mortton']) {
+        expect(morttonTableAvailable(new Set([quest]))).toBe(false);
+    }
+});
 import { selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 
 test('tarromin hunts match herb IDs, see internal deposits and reserve the bank return', () => {

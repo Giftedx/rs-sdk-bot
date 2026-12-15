@@ -81,6 +81,27 @@ const FIRE_STRIKE = componentId('magic:fire_strike');
 const WIND_BOLT = componentId('magic:wind_bolt');
 const SUPERHEAT = componentId('magic:superheat_item');
 
+// Both hunts start at the same cutscene spawn. Once there, Tamayu is an actor,
+// and a closed chat box during p_delay is no reason to send another talk.
+export async function watchTamayuHunt(
+    q: Pick<Awaited<ReturnType<typeof openQuest>>, 'talk' | 'pos' | 'converse' | 'dialogOpen' | 'fail'>,
+    assessment?: () => boolean,
+): Promise<void> {
+    const label = assessment ? 'tamayu 2' : 'tamayu 3';
+    const options = assessment ? [/when will you succeed/i, /^yes$/i] : [/take me on your next hunt/i];
+    await q.talk(label, /^tamayu$/i, options, () => {
+        const p = q.pos();
+        return p?.worldX === 2520 && p.worldZ === 4568;
+    }, T.tamayu, 120);
+    const returned = await q.converse([], () => {
+        const p = q.pos();
+        if (!p || q.dialogOpen()) return false;
+        if (!assessment) return p.worldX === 2848 && p.worldZ === 3039;
+        return Math.max(Math.abs(p.worldX - T.tamayu.x), Math.abs(p.worldZ - T.tamayu.z)) <= 9 && assessment();
+    }, 120);
+    if (!returned) await q.fail(`${label}: no hunt return`);
+}
+
 export async function runTbwt(): Promise<void> {
 const q = await openQuest({ cap: Number(process.env.CAP ?? 15000), burst: true });
 try {
@@ -695,17 +716,15 @@ try {
     const tam = /^tamayu$/i;
     m = mark();
     await q.talk('tamayu 1', tam, [], () => seen(/pitiful whining tires me|tell me more of the shaikahan/i, m) && !q.dialogOpen(), T.tamayu, 40);
-    let away = false;
     m = mark();
-    await q.talk('tamayu 2', tam, [/when will you succeed/i, /^yes$/i], () => { if (z() > 4000) away = true; return away && z() < 4000 && seen(/healing too quickly|extremely sick|quite sick/i, m) && !q.dialogOpen(); }, T.tamayu, 120);
+    await watchTamayuHunt(q, () => seen(/healing too quickly|extremely sick|quite sick/i, m));
     q.milestone('hunt watched');
     m = mark();
     await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
     const kpId = heldKpSpear();
     if (!kpId) { await q.fail('missing kp spear for tamayu'); throw new Error('missing kp spear for tamayu'); }
     await give('tamayu spear', kpId, tam, T.tamayu, [], () => !heldKpSpear(), 30);
-    away = false;
-    await q.talk('tamayu 3', tam, [/take me on your next hunt/i], () => { if (z() > 4000) away = true; return away && z() < 4000 && !q.dialogOpen(); }, T.tamayu, 120);
+    await watchTamayuHunt(q);
     q.milestone('tamayu');
     await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
     await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);

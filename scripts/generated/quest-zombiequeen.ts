@@ -11,6 +11,7 @@
 // ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
+import { stoneInputLocked } from '../../packages/core/src/walk';
 import { ZQ_FOOD } from '../route/zombiequeen-food';
 
 const ITEM = { belt: 625, spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, zbones: 610,
@@ -37,7 +38,7 @@ const FROM = process.env.ZQ_FROM ?? 'start';
 const STAGES = ['start', 'mound', 'azr', 'cairn', 'bury', 'door', 'tomb', 'final'];
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 
-const q = await openQuest({ cap: 9000, eatAt: 45, food: FOOD, burst: true });
+const q = await openQuest({ cap: 9000, eatAt: 45, food: FOOD, burst: true, inputLocked: stoneInputLocked });
 try {
     let questDone = false;
     let fallsFellAt = -Infinity;
@@ -136,31 +137,24 @@ try {
         }
     };
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e.id === id);
-    // The jungle north-east of Shilo (the mound, the waterfall's north exit, Rashiliyia's doors) is cut off by vines
-    // and trees; the stepping stones (zqrockjump 2333-2335 at 2925,2948-2950) cross the river, 1 tile per Cross
-    // (skill_agility/scripts/shortcuts.rs2:228-271; a slip washes the bot back to the bank, so it tries again).
-    const stones = async (north: boolean) => {
-        let started = false;
-        const done = () => started && (north ? z() >= 2951 : z() <= 2947);
-        await q.walk(`to stones ${north ? 'n' : 's'}`, [{ x: 2925, z: north ? 2947 : 2951, tol: 0 }]);
-        started = true;
-        for (let i = 0; i < 16 && !done(); i++) {
+    // Southbound from the waterfall or tomb, cross one stone at a time. A slip lands on the south bank.
+    const stonesSouth = async () => {
+        await q.walk('to stones s', [{ x: 2925, z: 2951, tol: 0 }]);
+        for (let i = 0; i < 16 && z() > 2947; i++) {
             await q.guard('stones');
-            if (x() !== 2925 || (north ? z() < 2947 : z() > 2951)) {
-                // A slip swims the bot about 6 ticks and leaves it on the far bank at x 2931 (shortcuts.rs2:245-268).
-                await q.waitTicks(8);
-                if (done()) break;
-                await q.walk('stones bank', [{ x: 2925, z: north ? 2947 : 2951, tol: 0 }]);
+            if (x() !== 2925 || z() > 2951) {
+                await q.walk('stones bank', [{ x: 2925, z: 2951, tol: 0 }]);
                 continue;
             }
-            const nz = z() + (north ? 1 : -1);
+            const z0 = z(), nz = z0 - 1;
             const st = q.findLoc((l: any) => l.id >= 2333 && l.id <= 2335 && l.x === 2925 && l.z === nz);
-            const z0 = z();
             if (st) await q.opLoc(st, 1);
             else await q.s.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
             await q.waitUntil(() => z() !== z0 && !q.pos()?.isMoving, 8);
+            const ready = () => !stoneInputLocked(q.st() ?? {}, q.s.tick());
+            if (!ready() && !await q.waitUntil(ready, 20)) await q.fail('stone landing');
         }
-        if (!done()) await q.fail('stones');
+        if (z() > 2947) await q.fail('stones');
     };
     // Cairn Isle: the climbing rocks from the east (2 columns, x 2794 and 2792), the log bridge west along z 2979
     // (a timer rolls Agility every 20 ticks on it, :561-608), the stacked rocks; "Yes Please" crawls to 2760,9389.
@@ -244,7 +238,7 @@ try {
         // 3. The mound: Search sets 3; the spade digs it to the fissure (4); the lit candle into the fissure (5); the
         // rope on the fissure (6); Search > "Yes, I'll give it a go!" lowers the bot into Ah Za Rhoon (7; Agility
         // 32), 2898,9401 (quest_zombiequeen.rs2:329-483).
-        if (from('start')) await stones(true);
+        // Route to the mound directly. A mandatory south-bank waypoint crosses away from the north approach.
         await q.walk('to mound', [{ x: MOUND.x, z: MOUND.z - 2, tol: 2 }]);
         const mound = () => q.findLoc((l: any) => l.id >= 2217 && l.id <= 2219 && Math.abs(l.x - MOUND.x) <= 1 && Math.abs(l.z - MOUND.z) <= 1) ?? { id: 2217, x: MOUND.x, z: MOUND.z };
         let t0 = q.s.tick();
@@ -293,7 +287,7 @@ try {
                 fallsFellAt = q.T();
                 await q.waitTicks(8);
             }
-            if (z() >= 2951) await stones(false);
+            if (z() >= 2951) await stonesSouth();
         } finally {
             if (fallsFellAt < 0) q.planLowHp(false);
         }
@@ -324,7 +318,6 @@ try {
         // 7. The palm trees (2915,3092) reveal the doors; Search on the doors sets bit 4 (:161-166); the chisel on the
         // shard makes the bone key (:1283-1299); the key on the doors sets 10 and opens them (:168-199); Open walks
         // into the tomb, 2929,9525 (:180-192).
-        if (from('bury')) await stones(true);
         await q.walk('to trees', [{ x: TREES.x + 1, z: TREES.z + 1, tol: 2 }]);
         const door = () => q.findLoc((l: any) => [2240, 2241, 2238, 2239].includes(l.id));
         await act('trees', () => q.opLoc(loc(TREES), 2), [], () => !!door(), 10, 4);
@@ -430,7 +423,7 @@ try {
     }
     if (from('final')) {
         // 10. Back in Bervirius' tomb, the remains on the dolmen queue the completion (:1120-1143, 1630-1635).
-        if (from('tomb')) await stones(false);
+        if (from('tomb')) await stonesSouth();
         await toBervirius();
         await q.walk('to dolmen 2', [{ x: DOLMEN.x - 1, z: DOLMEN.z + 2, tol: 2 }]);
         await act('remains on dolmen', () => q.useOnLoc(ITEM.corpse, loc(DOLMEN)), [], () => questDone, 25, 4);

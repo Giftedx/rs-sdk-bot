@@ -1924,6 +1924,21 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && new RegExp(`"barType":"${barType}","smithingLevel":99,`).test(s),
     })),
+    {
+      key: 'extra:smith-iron-anvil-finish',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/smith-iron-furnace.ts 99 14 iron IRON_ARROW_TARGET=1578'],
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Mining: 99, Smithing: 95, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 2351, count: 404 }, { id: 2347, count: 1 }],
+      },
+      output: /RESULT ok smith-iron-furnace .*?"ticks":(\d+)/,
+      pass: s => ok(s) && s.includes('"smithingLevel":99') && s.includes('"ironBarsBanked":17')
+        && s.includes('"ironTipsBanked":1605') && s.includes('"oresMined":0') && s.includes('"barsSmelted":0')
+        && !/SMITH_FURNACE_LEG .*"leg":"(?:mine|smelt|walk-furnace)"/.test(s),
+    },
     // Strict end-to-end smith-iron-furnace worker (reserving 119 iron bars for arrows-own + magic-curse-99).
     {
       key: 'extra:smith-iron-furnace-99',
