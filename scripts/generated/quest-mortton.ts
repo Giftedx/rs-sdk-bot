@@ -11,7 +11,7 @@
 import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
-import { razmirePlanks } from '../../packages/workers/src/quest/sweep-plan';
+import { morttonNpcOption, razmirePlanks } from '../../packages/workers/src/quest/sweep-plan';
 
 const ITEM = {
     book: 3395, remains: 3396, serum: [3414, 3412, 3410, 3408], tarromin: 253, vial: 227, ashes: 592, unf: 95,
@@ -69,7 +69,7 @@ try {
     const visible = (who: 'razmire' | 'ulsquire') => !/^afflicted/i.test(npcOf(who)?.name ?? 'Afflicted');
     // Opens a talk: the serum on the afflicted form (the NPC turns for 200 ticks, razmire_keelgan.rs2:33-48), or
     // Talk-to while the serum still works.
-    const open = async (label: string, who: 'razmire' | 'ulsquire', op = 1) => {
+    const open = async (label: string, who: 'razmire' | 'ulsquire', requested: 1 | 3 | 4 = 1) => {
         const home = who === 'razmire' ? RAZMIRE : ULSQUIRE;
         for (let i = 0; i < 4 && !q.dialogOpen() && !q.st()?.shop?.isOpen; i++) {
             await q.guard(label);
@@ -78,8 +78,13 @@ try {
             if (!n) { await q.waitTicks(1); continue; }
             // Razmire and Ulsquire stand in different houses: a use or talk from the other house cannot route
             // (the client's cant_reach), so the bot walks next to the NPC first (walkPath opens doors).
-            if (n.distance > 2 || i > 0) { await q.walk(`${label} to npc`, [{ x: n.x, z: n.z, tol: 1 }]); n = npcOf(who) ?? n; }
-            if (op === 1 && !visible(who)) {
+            if (n.distance > 2 || i > 0) {
+                await q.walk(`${label} to npc`, [{ x: n.x, z: n.z, tol: 1 }]);
+                n = npcOf(who);
+                if (!n) { await q.waitTicks(1); continue; }
+            }
+            const op = morttonNpcOption(n.name, requested);
+            if (op === null) {
                 const sv = serum();
                 if (!sv) await q.fail(`${label}: no serum`);
                 await q.useOnNpc(sv!, n);
@@ -98,7 +103,7 @@ try {
         // (flamtaer_temple.rs2:274-278).
         // A temple page ("~ Repairing the temple ~", flamtaer_temple.rs2:254-272) can still be open: close it first,
         // or open() takes it for Razmire's talk.
-        if (!q.st()?.shop?.isOpen) { await shut(); await open(label, 'razmire', visible('razmire') ? 4 : 1); }
+        if (!q.st()?.shop?.isOpen) { await shut(); await open(label, 'razmire', 4); }
         // From stage 55 Razmire's talk menu has "Can you open a store for me?" before the store menu (razmire_keelgan.rs2:205-208).
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         if (!q.st()?.shop?.isOpen) await q.fail(`${label}: store not open`);
@@ -121,13 +126,13 @@ try {
         if (wantOliveNow) {
             await q.s.bot.closeShop();
             await q.waitTicks(1);
-            await open(`${label} general`, 'razmire', visible('razmire') ? 3 : 1);
+            await open(`${label} general`, 'razmire', 3);
             if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
             await q.s.bot.buyFromShop(/olive oil/i, 1);
             await q.waitUntil(() => !!first(ITEM.olive), 4);
             await q.s.bot.closeShop();
             await q.waitTicks(1);
-            await open(label, 'razmire', visible('razmire') ? 4 : 1);
+            await open(label, 'razmire', 4);
             if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         }
         const freeNow = 28 - q.inv().length;
@@ -136,7 +141,7 @@ try {
         for (const [re, id, n] of [[/^plank$/i, ITEM.plank, sets], [/limestone brick/i, ITEM.brick, sets], [/swamp paste/i, ITEM.paste, 5 * sets]] as Array<[RegExp, number, number]>) {
             for (let k = 0; k < 4 && q.cnt(id) < n; k++) {
                 if (!q.st()?.shop?.isOpen) {
-                    await open(label, 'razmire', visible('razmire') ? 4 : 1);
+                    await open(label, 'razmire', 4);
                     if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
                 }
                 const r: any = await q.s.bot.buyFromShop(re, n - q.cnt(id));
@@ -392,7 +397,7 @@ try {
     await q.step('light altar', () => { const a = altar(); return a ? q.opLoc(a, q.opIndex(a, /light/i)) : q.waitTicks(1); }, () => altar()?.id === 4090, 20, 4);
     q.milestone('altar');
     if (!first(ITEM.olive)) {
-        await open('general store', 'razmire', visible('razmire') ? 3 : 1);
+        await open('general store', 'razmire', 3);
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
         await q.s.bot.buyFromShop(/olive oil/i, 1);
         await q.s.bot.closeShop();
@@ -422,7 +427,7 @@ try {
     off();
     const planks = razmirePlanks(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.inv(), q.s.bankView?.());
     if (questDone && planks && (visible('razmire') || serum())) {
-        await open('Myreque planks', 'razmire', visible('razmire') ? 4 : 1);
+        await open('Myreque planks', 'razmire', 4);
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         if (q.st()?.shop?.isOpen) {
             try { await q.s.bot.buyFromShop(/^plank$/i, planks); }

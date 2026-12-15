@@ -2035,6 +2035,12 @@ export function wydinBeforeBank(at: Tile, pack: readonly Item[], shop: { buys: r
     return at.level === 0 && wydinRoom(at.x, at.z) === 'shop' && shop.buys.length === 1 &&
         buy?.npcId === 557 && buy.id === 1951 && 28 - pack.length >= buy.count && countItems(pack, COINS) >= shop.coins;
 }
+// Re-read the NPC after walking. Serum can expire during the approach and
+// the afflicted form has neither shop option. A null option means use serum.
+export function morttonNpcOption(name: string, requested: 1 | 3 | 4) {
+    return /^afflicted/i.test(name) ? null : requested;
+}
+
 export function razmirePlanks(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
     if (next !== 'routequest' || !bank) return 0;
     const want = upcomingQuestNeeds(next, pack, bank).get(960) ?? 0;
