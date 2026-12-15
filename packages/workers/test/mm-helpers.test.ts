@@ -11,6 +11,7 @@ import {
     JAIL_FALLBACK_ITER,
     jailDashBranch,
     jailPickBranch,
+    jailStagingWalkReady,
     minderRetryTile,
     planTempleEscape,
     templeBlockingGuards,
@@ -211,6 +212,18 @@ describe('Monkey Madness pure helpers', () => {
     // (2772,2801) west at 2771,2801, walks down the column to stop 11 (2770,2798) and on to stop 12 (2768,2798); the
     // other guard rests at 2768,2803.
     const REST = { x: 2768, z: 2803, prevX: 2767, prevZ: 2803 };
+    test('ravine staging skips exactly five delayed input passes, even if polling misses a tick', () => {
+        const arrival = 24084;
+        for (let t = arrival; t < arrival + 5; t++) expect(jailStagingWalkReady(arrival, t)).toBe(false);
+        expect(jailStagingWalkReady(arrival, arrival + 5)).toBe(true);
+        expect(jailStagingWalkReady(arrival, arrival + 7)).toBe(true);
+    });
+
+    test('guard re-jails and starts inside the cell accept staging on the first tick', () => {
+        expect(jailStagingWalkReady(undefined, 24297)).toBe(true);
+        expect(jailStagingWalkReady(undefined, 0)).toBe(true);
+    });
+
     test('jailPickBranch picks only behind the active guard as it leaves the lane', () => {
         expect(jailPickBranch([{ x: 2771, z: 2801, prevX: 2772, prevZ: 2801 }, REST], 0)).toBe('outbound');
         expect(jailPickBranch([{ x: 2770, z: 2800, prevX: 2770, prevZ: 2801 }, REST], 0)).toBe('outbound');

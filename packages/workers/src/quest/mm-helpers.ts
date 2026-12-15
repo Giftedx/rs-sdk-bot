@@ -241,6 +241,12 @@ export function templeGuardToClear<G extends GuardFootprint>(pos: { x: number; z
     return ladder;
 }
 
+/** After the ravine teleport, mm_archer.rs2 p_delay(4) rejects the arrival input and four more.
+ * A guard teleport (aa_monkey_guard.rs2) has no such delay. */
+export function jailStagingWalkReady(ravineArrival: number | undefined, tick: number): boolean {
+    return ravineArrival === undefined || tick - ravineArrival >= 5;
+}
+
 /** A jail patrol guard's SW tile (2x2, quest_mm.npc) and the last different SW tile it stood on. */
 export interface PatrolGuardState {
     x: number;
