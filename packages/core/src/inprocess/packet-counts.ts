@@ -1,0 +1,97 @@
+import { randomUUID } from 'node:crypto';
+import { closeSync, openSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import { isLocalServer } from '../localserver';
+import { observeClientTransport, transportParts } from './transport';
+import type { ClientLike } from './types';
+
+export interface PacketCounts {
+    drain(tick: number, published: number, interrupted?: boolean): void;
+    stop(tick: number): void;
+}
+
+// BENCH_PACKET_COUNTS=1 with lockstep profiling. A fresh file per main session beside its .ack.
+// A drain closes the preceding tick's output interval and measures the incoming batch before publication.
+// Counts describe client framing and socket calls only. Missing end, split or merged ticks need review.
+export function practicePacketCounts(client: ClientLike, host: string, name: string,
+    env: Readonly<Record<string, string | undefined>> = process.env): PacketCounts | undefined {
+    if (env.BENCH_PACKET_COUNTS !== '1' || env.SIM_LOCKSTEP !== '1' || !env.SIM_ACK_FILE ||
+        !name || env.SIM_PACKET_MAIN !== name || !isLocalServer(host)) return;
+    const { conn, socket } = transportParts(client);
+    const out = conn?.out as { p1Enc?: (opcode: number) => void } | undefined;
+    const encode = out?.p1Enc;
+    if (!out || !encode || !socket?.send || !client.pumpPackets || client.packetsReceived == null) return;
+
+    let fd: number;
+    try {
+        fd = openSync(join(dirname(env.SIM_ACK_FILE), `packets-${randomUUID()}.jsonl`), 'wx', 0o600);
+    } catch { return; }
+    let failed = false, stopped = false, lines = '';
+    const write = (row: object, final = false) => {
+        if (failed) return;
+        try {
+            lines += JSON.stringify(row) + '\n';
+            if (final || lines.length >= 32768) {
+                writeFileSync(fd, lines);
+                lines = '';
+            }
+        } catch { failed = true; }
+    };
+    let encoded = 0, keepalives = 0, socketReturns = 0, socketErrors = 0;
+    const own = Object.hasOwn(out, 'p1Enc');
+    // Movement writes directly to the outbound packet, bypassing LiteClient.writeOpcode.
+    const wrapped = function (this: unknown, opcode: number) {
+        const result = encode.call(this, opcode);
+        encoded++;
+        if (opcode === ClientProt.NO_TIMEOUT) keepalives++;
+        return result;
+    };
+    let observer: ReturnType<typeof observeClientTransport>;
+    const restore = () => {
+        if (out.p1Enc !== wrapped) return;
+        if (own) out.p1Enc = encode;
+        else delete out.p1Enc;
+    };
+    try {
+        out.p1Enc = wrapped;
+        observer = observeClientTransport(client, row => {
+            const { kind, outcome, readyState } = row as { kind: string; outcome?: string; readyState?: number };
+            if (kind !== 'write') return;
+            if (outcome === 'returned' && readyState === 1) socketReturns++;
+            else socketErrors++;
+        }, { limit: Number.MAX_SAFE_INTEGER });
+    } catch {
+        restore();
+        closeSync(fd);
+        return;
+    }
+
+    let previous = client.packetsReceived, split = false;
+    write({ kind: 'start', version: 1, at: Date.now(), priorReceived: previous });
+    function record(tick: number, published: number, interrupted: boolean, end: boolean) {
+        const current = client.packetsReceived;
+        const received = current == null || current < previous ? null : current - previous;
+        if (!end && !published && received === 0 && !interrupted) return;
+        const ambiguous = interrupted || split || received == null || received < published || socketErrors > 0 ||
+            (encoded > 0 && !socketReturns) || (end ? received !== 0 : published !== 1);
+        write({ kind: end ? 'end' : 'drain', outputTick: tick, encoded, keepalives, socketReturns, socketErrors,
+            published, inputTick: published === 1 && !ambiguous ? tick + 1 : null, received, ambiguous }, end);
+        split = !published || interrupted;
+        previous = current ?? previous;
+        encoded = keepalives = socketReturns = socketErrors = 0;
+    }
+    return {
+        drain(tick, published, interrupted = false) {
+            if (!stopped) record(tick, published, interrupted, false);
+        },
+        stop(tick) {
+            if (stopped) return;
+            stopped = true;
+            record(tick, 0, false, true);
+            restore();
+            observer.restore();
+            try { closeSync(fd); } catch { /* A failed sink cannot interrupt logout. */ }
+        },
+    };
+}

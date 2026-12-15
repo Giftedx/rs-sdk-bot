@@ -5,6 +5,7 @@ import { assertActionScope } from '../action-scope';
 import { setEquipmentObserved } from '../container-observation';
 import type { TickRecorder } from '../tick-record';
 import { createLockstepClock } from './lockstep';
+import type { PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 
 type Queued = { actionId: string; action: { type: string; ticks?: number } };
@@ -112,7 +113,7 @@ function createInventoryTracker(client: ClientLike, isStopped: () => boolean, ge
 // Runs BotSDK + BotActions in the same process as a LiteClient, with no gateway.
 // BotSDK only speaks WebSocket (sdk/index.ts:272), so the shim fakes a connected socket and feeds it the
 // same messages the gateway would (see research/phase2-recon.md section 1).
-export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unknown) => string | null): Shim {
+export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unknown) => string | null, packets?: PacketCounts): Shim {
     const s = sdk as any;
     let tick = 0;
     let stopped = false;
@@ -353,17 +354,21 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         // PLAYER_INFO can precede interface packets in the same socket batch.
         // LiteClient also snaps authoritative positions only after draining it.
         if (pumpingPackets) pendingTicks++;
-        else publishTick();
+        else {
+            packets?.drain(tick, 1, true);
+            publishTick();
+        }
     };
     const drainOnce = originalPacketPump ? async () => {
         pumpingPackets = true;
         const t0 = performance.now();
         lockstep.beforePacketPump();
         try { await originalPacketPump.call(client); }
-        catch (error) { pendingTicks = 0; throw error; }
+        catch (error) { packets?.drain(tick, 0, true); pendingTicks = 0; throw error; }
         finally { pumpingPackets = false; lockstep.recordPumpMs(performance.now() - t0); }
         const count = pendingTicks;
         pendingTicks = 0;
+        packets?.drain(tick, count);
         for (let i = 0; i < count && !stopped; i++) publishTick();
     } : undefined;
     // One pump at a time: the session loop and the lockstep socket listener both ask for one.
@@ -427,7 +432,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         stop(reason: string) {
             if (stopped) return;
             stopped = true;
-            lockstep.stop();
+            try { lockstep.stop(); } finally { packets?.stop(tick); }
             inventory.restore();
             client.setOnGameTickCallback(null);
             lockstep.stopEagerRead();

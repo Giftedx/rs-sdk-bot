@@ -230,6 +230,8 @@ const SLOT_PORT = Number(process.env.BENCH_PORT_BASE ?? 21000);
 const SLOT_BASE = Math.max(0, Number(process.env.BENCH_SLOT_BASE ?? 0));
 // BENCH_OUTPUT_DIR: the folder of the whole output of each case (one folder for each child of `--seed-jobs`).
 const OUTPUT_DIR = process.env.BENCH_OUTPUT_DIR ?? '.practice/sim/aio-bench/output';
+// BENCH_PACKET_COUNTS=1 plus --profile records per-session client counts beside .ack. Use fresh
+// --trace --no-cache route segments. Socket returns are batches, never proof of engine acceptance.
 const TRACE_DIR = process.env.BENCH_TRACE;
 
 // Kept results: a lockstep case on a fresh engine with one seed gives the same row each time, so the row is stored
