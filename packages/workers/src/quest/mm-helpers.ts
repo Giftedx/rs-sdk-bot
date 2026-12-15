@@ -29,6 +29,20 @@ export function sigilEntryHp(maxHp: number, melee: boolean): number {
     return melee ? Math.max(33, maxHp - 8) : maxHp - 8;
 }
 
+// The north bend keeps the approach out of Padulah's market lane. The old
+// westward target sent the player south of the jail into overlapping attacks.
+export const GARDEN_BEND = { x: 2760, z: 2801, tol: 0 } as const;
+
+// Padulah (14), three posted archers (12 each) and a poison tick (2).
+// Low-level entrants need full health and observed missile protection.
+export function gardenEntryHp(maxHp: number): number {
+    return Math.max(14 + 12 + 2 + 1, Math.min(maxHp, 14 + 3 * 12 + 2 + 1));
+}
+
+export function gardenCrossingReady(hp: number, minimum: number, points: number, missiles: boolean): boolean {
+    return hp >= minimum && points > 0 && missiles;
+}
+
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
 // the same clicks changes which tiles get sampled. Each leg ends on an
 // exact tile to align the next run, even on the return trip without runes.
