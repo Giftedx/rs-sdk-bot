@@ -220,7 +220,16 @@ export function steelPackSpace(pack: readonly { id: number; slot: number }[], mi
     return { kind: 'blocked' } as const;
 }
 
-export async function makeSteelSpace(s: Session, missing: number, spareLog: boolean) {
+async function bankSteelGems(s: Session) {
+    const bank = OVERWORLD_BANKS.find(b => b.name === 'Falador East')!.coord;
+    await walk(s, bank, 'steel gem deposit');
+    if (!(await ensureBankOpen(s, { targetBank: bank, boundsRadius: 4 })).ok) throw Error('steel gem bank did not open');
+    await depositPack(s, i => !incidentalMiningGems.includes(i.id));
+    await s.bot.closeBank();
+}
+
+export async function makeSteelSpace(s: Session, missing: number, spareLog: boolean, target: typeof DWARVEN_MINE_IRON,
+    deposit = bankSteelGems, travel = walk) {
     const action = steelPackSpace(s.sdk.getInventory(), missing, spareLog);
     if (action.kind === 'ready') return;
     if (action.kind === 'log') {
@@ -232,13 +241,11 @@ export async function makeSteelSpace(s: Session, missing: number, spareLog: bool
     }
     if (s.sdk.getInventory().length < 28) return;
     if (!s.sdk.getInventory().some(i => incidentalMiningGems.includes(i.id))) throw Error('no spare space for steel ores');
-    const bank = OVERWORLD_BANKS.find(b => b.name === 'Falador East')!.coord;
-    await walk(s, bank, 'steel gem deposit');
-    if (!(await ensureBankOpen(s, { targetBank: bank, boundsRadius: 4 })).ok) throw Error('steel gem bank did not open');
-    await depositPack(s, i => !incidentalMiningGems.includes(i.id));
-    await s.bot.closeBank();
+    await deposit(s);
     if (s.sdk.getInventory().length >= 28) throw Error('no free slot after steel gem deposit');
     console.log('STEEL_NAILS_SPACE banked-gems');
+    // Gather ranks by coordinates. From the surface the underground rocks fall outside its candidate list.
+    await travel(s, target, 'return to mine after steel gem deposit');
 }
 
 export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean } = {}) {
@@ -372,7 +379,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
                 for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
                     if (s.sdk.getInventory().length >= 28) {
                         const missing = goals.reduce((sum, [item, want]) => sum + Math.max(0, want - held(s, item)), 0);
-                        await makeSteelSpace(s, missing, spareLog);
+                        await makeSteelSpace(s, missing, spareLog, target);
                     }
                     try {
                         await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
