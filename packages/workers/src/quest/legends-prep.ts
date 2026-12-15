@@ -3,6 +3,7 @@ import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { isShopItemDrained } from '../../../core/src/shop-memory';
+import { POTION_INPUT_DELAY, recordOpHeldInputDelay } from '../../../core/src/sustain';
 
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
@@ -1387,9 +1388,13 @@ export async function prepareLegendsSummon(q: QuestPrepHandle, fight: LegendsSum
         const slot = pot === undefined ? undefined : q.slot(pot);
         if (slot === undefined) return q.fail(`missing prayer dose before ${fight} summon`);
         const before = points();
+        const sent = q.s.tick();
         await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'Legends summon prayer' });
         const observed = await q.waitUntil(() => points() > before && summonPrayer(q, fight).doses === plan.doses - 1, 5);
         if (!observed) return q.fail(`unconfirmed prayer dose before ${fight} summon`);
+        // Both another sip and the wall input are blocked until the potion delay clears.
+        const remaining = recordOpHeldInputDelay(q.s, sent, POTION_INPUT_DELAY) - q.s.tick();
+        if (remaining > 0) await q.waitTicks(remaining);
         plan = summonPrayer(q, fight);
     }
     if (points() <= plan.drain) return q.fail(`insufficient Prayer for ${fight} summon: ${points()} <= ${plan.drain}`);

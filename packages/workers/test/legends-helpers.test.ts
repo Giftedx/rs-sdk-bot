@@ -169,24 +169,30 @@ describe('decideKharaziBeltStep', () => {
 });
 
 describe('Nezikchened summons', () => {
-    const actor = (points: number, doses: number, effect: 'both' | 'points' | 'inventory' = 'both') => {
+    const actor = (points: number, doses: number, effect: 'both' | 'points' | 'inventory' = 'both', receiptTicks = 1) => {
         const held = (id: number) => LEGENDS_PRAYER_POTS[4 - doses] === id;
         const sent: number[] = [];
+        const inputs: number[] = [];
+        let tick = 0;
         const q = {
             st: () => ({ prayers: { prayerPoints: points } }),
             has: held, cnt: (id: number) => Number(held(id)), slot: (id: number) => held(id) ? 6 : undefined,
             guard: async () => {}, waitUntil: async (f: () => boolean) => f(),
+            waitTicks: async (n: number) => { tick += n; },
             fail: async (message: string) => { throw Error(message); },
             s: {
+                tick: () => tick,
                 sdk: { getSkill: () => ({ baseLevel: 83 }) },
                 direct: async (action: { slot: number }) => {
                     sent.push(action.slot);
+                    inputs.push(tick);
+                    tick += receiptTicks;
                     if (effect !== 'inventory') points = Math.min(83, points + 27);
                     if (effect !== 'points') doses--;
                 },
             },
         };
-        return { q: q as any, sent, remaining: () => doses, points: () => points };
+        return { q: q as any, sent, inputs, remaining: () => doses, points: () => points };
     };
     test('scripted losses use base Prayer even when partly depleted, and partial bottles count by dose', () => {
         const count = (id: number) => Number(id === 141 || id === 143);
@@ -207,16 +213,26 @@ describe('Nezikchened summons', () => {
             expect(a.remaining()).toBe(doses - used);
         }
     });
+    test('seed 8 spaces both doses and the wall click by the potion input delay, counting receipt time once', async () => {
+        for (const receipt of [1, 2, 3, 4]) {
+            const a = actor(49, 3, 'both', receipt);
+            const spacing = Math.max(3, receipt);
+            await enterLegendsOctagram(a.q, async () => {
+                expect(a.inputs).toEqual([0, spacing]);
+                expect(a.q.s.tick()).toBe(2 * spacing);
+                expect(a.remaining()).toBe(1);
+                expect(a.points()).toBe(83);
+            });
+        }
+    });
     test('fire wall gets the dose before teleport and the book on the first unblocked input cycle', async () => {
         const a = actor(54, 1);
-        let tick = 0;
-        a.q.waitTicks = async (n: number) => { tick += n; };
         await enterLegendsOctagram(a.q, async () => {
             expect(a.points()).toBe(81);
             expect(a.remaining()).toBe(0);
-            tick = 3114;
+            expect(a.q.s.tick()).toBe(3);
         });
-        expect(tick + 1).toBe(3117);
+        expect(a.q.s.tick() + 1).toBe(6);
         expect(a.sent).toEqual([6]);
         const rejected = actor(54, 1, 'inventory');
         let crossed = false;
