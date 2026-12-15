@@ -64,6 +64,51 @@ test('flee guard: Giant 117 hits four, with the full two-hit margin and only act
     f.w.stop();
 });
 
+// Fight Arena approach: the prayer guard flicks Protect from Melee, so the state shows it off between hit ticks. A
+// forced Khazard Scorpion attack on a 10 Hitpoints account with Prayer 47 fled at 10/10 and failed the stage.
+const scorpionAt = (hp: number, prayer: { base: number; points: number }) => {
+    const f = fake({ hp, maxHp: 10 });
+    f.st.nearbyNpcs[0] = { ...wizard(7, 44), name: 'Khazard Scorpion', id: 271 };
+    f.st.skills = [{ name: 'Prayer', level: prayer.points, baseLevel: prayer.base }];
+    f.st.prayers = { activePrayers: { 14: false }, prayerPoints: prayer.points };
+    return f;
+};
+
+test('flee guard: a flicking prayer guard holds a melee-only attacker until a hit gets through', async () => {
+    const f = scorpionAt(10, { base: 47, points: 47 });
+    await f.step(3);
+    expect(f.w.busy()).toBe(false);
+    f.st.player.hp = 9;
+    await f.step();
+    expect(f.w.busy()).toBe(true);
+    expect(f.lines.some(l => /^EVENT flee_guard flee t=\d+ hp=9\/10 /.test(l))).toBe(true);
+    f.w.stop();
+});
+
+test('flee guard: no flicked-protection credit below Prayer 43, at 0 points, with the guard off or beside an unknown attacker', async () => {
+    for (const prayer of [{ base: 42, points: 42 }, { base: 47, points: 0 }]) {
+        const f = scorpionAt(10, prayer);
+        await f.step();
+        expect(f.w.busy()).toBe(true);
+        f.w.stop();
+    }
+    const mixed = scorpionAt(10, { base: 47, points: 47 });
+    mixed.st.nearbyNpcs.push({ ...wizard(8, 28), id: 999999 });
+    await mixed.step();
+    expect(mixed.w.busy()).toBe(true);
+    mixed.w.stop();
+    const saved = process.env.PRAYER_GUARD;
+    process.env.PRAYER_GUARD = '0';
+    try {
+        const off = scorpionAt(10, { base: 47, points: 47 });
+        await off.step();
+        expect(off.w.busy()).toBe(true);
+        off.w.stop();
+    } finally {
+        if (saved === undefined) delete process.env.PRAYER_GUARD; else process.env.PRAYER_GUARD = saved;
+    }
+});
+
 test('flee guard: melee prayer cannot hide an unknown attacker alongside the Giant', async () => {
     const f = fake({ hp: 8, maxHp: 10, combatLevel: 28 });
     Object.assign(f.st.nearbyNpcs[0], { id: 117, name: 'Giant' });

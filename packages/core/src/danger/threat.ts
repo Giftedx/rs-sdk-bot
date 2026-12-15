@@ -30,6 +30,16 @@ export function hasProtectMelee(acct: Pick<Account, 'skills' | 'baseSkills'>): b
         && (acct.skills.prayer ?? 1) > 0
         && guardProtects();
 }
+// The guard flicks Protect from Melee on hit ticks only, so `protectedFromMelee` of one state is often false while the
+// guard protects. This reads whether the guard can pray it: guard on, base Prayer 43 or more and points above 0.
+export function guardProtectsMelee(state: {
+    skills?: readonly { name?: string; level?: number; baseLevel?: number }[];
+    prayers?: { prayerPoints?: number };
+} | null | undefined): boolean {
+    const prayer = state?.skills?.find(k => k.name === 'Prayer');
+    return guardProtects() && (prayer?.baseLevel ?? 1) >= PROTECT_MELEE_LEVEL
+        && (state?.prayers?.prayerPoints ?? prayer?.level ?? 0) > 0;
+}
 export const deadlyTo = (h: Hunter, skills: Record<string, number>, styles?: ReadonlyMap<number, readonly string[]>) =>
     deadly(h, combatLevel(skills), skills.hitpoints ?? 10) && !((skills.prayer ?? 1) >= PROTECT_MELEE_LEVEL && guardProtects() && meleeOnly(h, styles));
 
