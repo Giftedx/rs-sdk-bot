@@ -1,3 +1,4 @@
+// Checks account names, stop files and the reserved Ironman assignment before a live launch.
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isFleetAccountName, matchesLogin } from '../../packages/core/src/account-name';
