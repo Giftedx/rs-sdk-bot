@@ -290,20 +290,26 @@ export function benchHarnessFiles(): string[] {
   return [...new Set([...closure, ...direct])].filter(f => !isHarnessExcluded(f)).sort();
 }
 
+export function harnessDigest(files: readonly string[], bytes: (path: string) => Buffer): string {
+  const h = createHash('sha256');
+  for (const rel of files) {
+    h.update(rel + '\0');
+    h.update(bytes(rel));
+  }
+  return h.digest('hex');
+}
+
 export function benchHarnessHash(): string {
   if (harnessHashCache && harnessHashCache.sigs.every(([f, s]) => statSig(f) === s)) {
     return harnessHashCache.digest;
   }
   const files = benchHarnessFiles();
-  const h = createHash('sha256');
   const sigs: [string, string][] = [];
-  for (const rel of files) {
+  const digest = harnessDigest(files, rel => {
     const abs = resolve(root, rel);
     sigs.push([abs, statSig(abs) ?? '']);
-    h.update(rel + '\0');
-    h.update(fileBytes(abs));
-  }
-  const digest = h.digest('hex');
+    return fileBytes(abs);
+  });
   harnessHashCache = { sigs, digest };
   return digest;
 }
@@ -415,6 +421,17 @@ export function entryClosureFiles(entries: readonly string[]): string[] {
 // closure: false leaves out the case's import closure; a caller that keys on the files a run loaded
 // (route-chain.ts with dep-cache.ts) checks those itself.
 export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv, opts: { closure?: boolean } = {}): string {
+  const h = caseHashPrefix(c, ctx, benchHarnessHash(), sdkAndPatchesDigest());
+  if (opts.closure !== false) {
+    for (const rel of caseClosureFiles(c)) {
+      h.update(rel + '\0');
+      h.update(fileBytes(resolve(root, rel)));
+    }
+  }
+  return h.digest('hex').slice(0, 32);
+}
+
+export function caseHashPrefix(c: BenchCase, ctx: CaseHashEnv, harness: string, sdk: string) {
   const envSrc = ctx.env ?? process.env;
   const forwardedEnv = Object.entries(envSrc)
     .filter(([k, v]) => v !== undefined && isHashableEnvKey(k, ctx.setKeys))
@@ -438,14 +455,7 @@ export function computeCaseHashWith(c: BenchCase, ctx: CaseHashEnv, opts: { clos
     timeoutMs: c.timeoutMs ?? ctx.timeout,
     env: forwardedEnv,
   }));
-  h.update(benchHarnessHash());
-  h.update(sdkAndPatchesDigest());
-  if (opts.closure === false) return h.digest('hex').slice(0, 32);
-  for (const rel of caseClosureFiles(c)) {
-    h.update(rel + '\0');
-    h.update(fileBytes(resolve(root, rel)));
-  }
-  return h.digest('hex').slice(0, 32);
+  return h.update(harness).update(sdk);
 }
 
 function pinLoopbackToIpv4(envPath: string, enginePort = 8888) {
