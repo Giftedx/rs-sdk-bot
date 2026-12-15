@@ -3,6 +3,29 @@ import { journalText } from '../../../core/src/quest-journal';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
+// The cart runs keep the same destination until the player reaches a safe tile.
+// Retry a stalled walk without interrupting an active path or the next leg.
+export async function runMineLane(
+    q: Parameters<typeof followMineTarget>[0], run: (x: number, z: number) => Promise<unknown>,
+    x: number, z: number, ticks: number,
+) {
+    let still = 0;
+    for (let i = 0; i <= ticks; i++) {
+        const p = q.pos();
+        if (p?.worldX === x && p.worldZ === z) return true;
+        if (i === ticks) break;
+        const px = p?.worldX, pz = p?.worldZ;
+        if (i === 0 || still >= 2) {
+            await run(x, z);
+            still = 0;
+        }
+        await q.waitTicks(1);
+        const next = q.pos();
+        still = px === next?.worldX && pz === next?.worldZ ? still + 1 : 0;
+    }
+    return false;
+}
+
 // The wall separates the valve from the lift. Prayer toggles clear the
 // interaction but preserve movement, so queue only the walk around the wall.
 export async function approachMineLift(
