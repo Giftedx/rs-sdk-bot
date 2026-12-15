@@ -2,6 +2,7 @@ import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle,
 import { existsSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
+import { passingAltarPrayOp, PRAYER_ALTARS } from '../../../core/src/altar-catalog';
 import { hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, type BoatSession } from '../../../core/src/boat';
 import { accountOf, countItems, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
@@ -646,6 +647,43 @@ export function prayerGoalFromEnv(env: Record<string, string | undefined>): numb
 
 export function prayerGoalMet(s: { sdk: { getSkill(name: string): { baseLevel?: number } | null | undefined } }, goal: number | undefined): boolean {
     return goal !== undefined && (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) >= goal;
+}
+
+// A single giant is safe at full HP, but the Prayer finish can take over a hundred kills.
+// Restore on departure from the bone bank only. Edgeville bank returns keep the normal food and gear policy.
+export async function rechargeGiantDeparture(
+    s: CombatSession,
+    stop: () => boolean,
+    approach = async (to: PathPoint): Promise<{ ok: boolean; detail?: string }> => walkPath(await localSurfaceWalker(s), [to],
+        { stop, noPassingAltar: true, maxTicks: 32 }),
+): Promise<number> {
+    const player = () => s.sdk.getState()?.player;
+    const p = player();
+    const base = s.sdk.getSkill('Prayer')?.baseLevel ?? 0;
+    const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? -1;
+    const before = points();
+    if (!p || p.level !== 0 || p.isDead || p.combat?.inCombat || stop() || base < 43 || base >= 99 ||
+        before < 0 || before >= Math.floor(base * 0.7) || Math.max(Math.abs(p.worldX - 2615), Math.abs(p.worldZ - 3332)) > 6) return 0;
+    const altar = PRAYER_ALTARS.find(a => a.name === 'East Ardougne Church Altar')!;
+    const start = s.tick();
+    // The entrance is south of the altar. Hand the last steps inside the aisle to Pray-at.
+    const arrived = await approach({ x: altar.stand.x, z: altar.stand.z, tol: 3 });
+    const here = player();
+    if (stop() || !here || here.isDead) return s.tick() - start;
+    const loc = s.sdk.getState()?.nearbyLocs?.find(l => l.id === altar.id && l.level === altar.level && l.x === altar.x && l.z === altar.z);
+    const op = loc && passingAltarPrayOp(loc, here.level);
+    if (!arrived.ok) throw Error(`giant departure: altar walk ${arrived.detail} at ${here.worldX},${here.worldZ}`);
+    if (here.level !== altar.level || here.combat?.inCombat || !op) {
+        throw Error(`giant departure: no safe Ardougne altar at ${here.worldX},${here.worldZ} combat=${here.combat?.inCombat} loc=${loc?.id} op=${op}`);
+    }
+    if (points() < base) {
+        await s.direct({ type: 'interactLoc', x: altar.x, z: altar.z, locId: altar.id, optionIndex: op, reason: 'giant departure' });
+        await waitUntil(s, () => stop() || points() >= base, { timeoutTicks: 6 });
+    }
+    const ticks = s.tick() - start;
+    if (!stop() && points() < base) throw Error(`giant departure: unconfirmed altar recharge ${points()}/${base}`);
+    console.log(`GIANT_PRAYER_DEPARTURE ${JSON.stringify({ before, after: points(), base, ticks })}`);
+    return ticks;
 }
 
 export function cowTraining(skill = 'Attack', targetLevel?: number) {
@@ -3206,6 +3244,9 @@ export async function runGenericCombatSession(
         const noFood0 = combatEntryNoFood(TARGET_KEY, hp(), maxHp(), combatFoodHeld(s.sdk.getInventory()), foodWant);
         if (noFood0) throw Error(noFood0);
         let needInitLoadoutBank = false;
+        if (!opts.walk && dungeonGiant && bankPack && allowBury && prayerGoal === 99 && !untilTargets) {
+            walkTicks += await rechargeGiantDeparture(s, () => travelStop() || lifeDied());
+        }
         if (loadoutOn() && !stopCheck() && !lifeDied()) {
             const initGear = await reconcileCombatLoadout(s as Session, {
                 ...openBoardLoadoutOptions(loadoutStyle, 'all-melee'),
@@ -3803,6 +3844,9 @@ export async function runMeleeGatherCli(
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
         console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
+        if (dungeonGiant && bankPack && allowBury && prayerGoal === 99 && !untilTargets) {
+            walkTicks += await rechargeGiantDeparture(s, () => travelStop() || lifeDied());
+        }
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
         const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
         const startPos = pos();
