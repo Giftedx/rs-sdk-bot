@@ -110,6 +110,20 @@ export function nearestHunter(st: any, p: any, hunters?: ReadonlyMap<number, Hun
     return best;
 }
 
+// quest_mm.npc gives the level-38 jungle scorpion a 15 max hit (roll 9676) against
+// the level-86 ravine archer's 12 (7616). The scorpion can hunt and hit before
+// its target appears in state. Keep missiles for a volley, allowing a step for
+// each mobile archer. The monkey archer attacks at 10 despite hunting at 6.
+function scorpionContact(st: any, p: any, n: any, attacker: any): boolean {
+    if (attacker.id !== 1457 || n.id !== 1477 || n.targetIndex !== -1) return false;
+    if (Math.abs(n.tileX - p.worldX) + Math.abs(n.tileZ - p.worldZ) !== 1) return false;
+    return !st.nearbyNpcs.some((other: any) => {
+        if (other === attacker) return false;
+        const reach = other.id === 1456 ? 11 : other.id === 1457 ? 16 : other.id === 1458 ? 6 : 0;
+        return reach > 0 && meleeGap(other, st) <= reach && !npcDead(other, st);
+    });
+}
+
 function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: ReadonlyMap<number, Hunter> | undefined, protect: PrayerGuardOptions['protect'] | undefined, attacker: any): any | null {
     if (!protect) return null;
     const wild = wildernessLevel(p.worldX, p.worldZ) > 0;
@@ -123,6 +137,7 @@ function strongestAdjacentMeleeHunter(st: any, p: any, self: unknown, hunters: R
         // The stationary guards flank the plateau path. Mere proximity must not drop missile
         // protection while rocks are being thrown. A guard actually attacking still competes.
         if (!attackingMe && (n.id === 1097 || n.id === 1098) && isThrowerTroll(attacker.id)) continue;
+        if (h && !hasGreegree && scorpionContact(st, p, n, attacker)) return n;
         const level = h?.level ?? n.combatLevel ?? 0;
         if (level > bestLevel) { best = n; bestLevel = level; }
     }

@@ -99,6 +99,21 @@ test('Tarjan SCC detector catches direct, multi-node, and self cycles while acce
     expect(findSccs(new Map([['top.ts', ['mid.ts', 'leaf.ts']], ['mid.ts', ['leaf.ts']], ['leaf.ts', []]]))).toEqual([]);
 });
 
+// Outside this directory a path to a submodule must name prayer-guard.
+// Let TypeScript decode numeric escapes. Identity escapes and continued
+// lines may split the directory name, even in a re-export.
+function mayNameGuard(source: string): boolean {
+    return source.includes('prayer-guard') || (source.includes('\\') &&
+        (/\\[ux0-7]/.test(source) || source.replace(/\\(?:\r\n?|[\n\u2028\u2029])?/g, '').includes('prayer-guard')));
+}
+
+test('prayer guard prefilter keeps escaped and re-exported paths for the import check', () => {
+    expect(mayNameGuard("import './unrelated';")).toBe(false);
+    for (const name of ['prayer-guard', 'prayer-\\u0067uard', 'pr\\x61yer-guard', 'pray\\er-guard', 'prayer-\\\nguard']) {
+        expect(mayNameGuard(`export * from '../src/${name}/threats';`)).toBe(true);
+    }
+});
+
 test('prayer-guard splits into >= 3 acyclic submodules behind a facade with zero back-imports or direct external imports', () => {
     const facade = 'packages/core/src/prayer-guard.ts';
     const subDirPrefix = 'packages/core/src/prayer-guard/';
@@ -128,7 +143,9 @@ test('prayer-guard splits into >= 3 acyclic submodules behind a facade with zero
     for (const rel of allModules) {
         if (rel === facade || rel.startsWith(subDirPrefix)) continue;
         const abs = join(repoRoot, rel);
-        const info = ts.preProcessFile(readFileSync(abs, 'utf8'), true, true);
+        const source = readFileSync(abs, 'utf8');
+        if (!mayNameGuard(source)) continue;
+        const info = ts.preProcessFile(source, true, true);
         for (const imp of info.importedFiles) {
             const spec = imp.fileName;
             if (!spec.startsWith('.')) {

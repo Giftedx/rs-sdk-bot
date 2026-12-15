@@ -1704,6 +1704,50 @@ test('packet-counted practice keeps same-tick unknown hits separate without inve
     }
 });
 
+test('Ape Atoll switches before a jungle scorpion hunts on contact, then returns to the archer', () => {
+    const { w, s, advance } = world({ points: 32 });
+    startPrayerGuard(s, { hunters: npcHunters(), protect: protectByStyle(npcAttackStyles()) });
+    w.x = 2745; w.z = 2761;
+    const archer = { ...npc(1457, 15), tileX: 2731, tileZ: 2753 };
+    const scorpion = { ...idle(1477, 2), index: 7777, tileX: 2747, tileZ: 2759 };
+    w.npcs = [archer, scorpion];
+    advance(3);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    w.x = 2746; w.z = 2759;
+    advance(); // The server hunts before the player moves on to 2748.
+    w.x = 2748;
+    w.npcs = [archer];
+    advance();
+    expect(on(w)).toEqual([PROTECT.melee]);
+    advance();
+    expect(on(w)).toEqual([PROTECT.missiles]);
+    expect(w.most).toBeLessThanOrEqual(2);
+    w.equipment = [{ id: 4024, count: 1 }];
+    w.npcs = [archer, scorpion];
+    advance(2);
+    expect(on(w)).toEqual([PROTECT.missiles]);
+});
+
+test('Ape Atoll keeps missile cover for an unavailable scorpion or multiple archers in reach', () => {
+    const scorpion = { ...idle(1477, 1), index: 7777, tileX: 2747, tileZ: 2759 };
+    const archer = npc(1457, 15);
+    for (const other of [
+        [{ ...scorpion, tileZ: 2760 }],
+        [{ ...scorpion, reachable: false }],
+        [{ ...scorpion, targetIndex: 32768 + 8 }],
+        [{ ...scorpion, hp: 0, lastCombatTick: 0 }],
+        [scorpion, { ...idle(1458, 6), index: 22 }],
+        [scorpion, { ...npc(1457, 14), index: 23 }],
+    ]) {
+        const { w, s, advance } = world();
+        startPrayerGuard(s, { hunters: npcHunters(), protect: protectByStyle(npcAttackStyles()) });
+        w.x = 2746; w.z = 2759;
+        w.npcs = [archer, ...other];
+        advance(3);
+        expect(on(w)).toEqual([PROTECT.missiles]);
+    }
+});
+
 test('ranged attacker takes precedence over non-adjacent melee attacker and simultaneous ranged+melee excludes forced off-style hit from protectableTaken', () => {
     const lines: string[] = [];
     const hunters = new Map<number, Hunter>([[1458, { range: 6, wander: 0, level: 86, tooStrong: false }], [1477, { range: 1, wander: 5, level: 38, tooStrong: false }]]);
