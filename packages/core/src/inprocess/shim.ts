@@ -5,7 +5,7 @@ import { assertActionScope } from '../action-scope';
 import { setEquipmentObserved } from '../container-observation';
 import type { TickRecorder } from '../tick-record';
 import { createLockstepClock } from './lockstep';
-import { prepareCharacterDesign } from './character-design';
+import { prepareCharacterDesign } from '../character-design';
 import type { PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 

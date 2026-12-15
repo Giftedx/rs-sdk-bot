@@ -13,7 +13,7 @@ import {cachedLaunchRevision} from './worker-release';
 import {waitUntil} from './ticks';
 import {leaveCombat} from './combat-end';
 import type {BotAction} from '../../../vendor/rs-sdk/sdk/types';
-import {prepareCharacterDesign} from './inprocess/character-design';
+import {prepareCharacterDesign} from './character-design';
 
 // The logout of a recovery. The server takes no logout while a monster attacks the account, so an account under attack
 // leaves the fight first: leaveCombat walks it off the monsters' ground with auto-retaliate off, eats if it must, and
