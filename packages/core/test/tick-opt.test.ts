@@ -926,7 +926,12 @@ test('ensureBankOpen and tryOpenBankerNpc prefer Banker NPC within apnpc3 range 
     const directCalls: any[] = [];
     const listeners = new Set<() => void>();
     const npcOpts = [{ text: 'Talk-to', opIndex: 1 }, { text: 'Bank', opIndex: 3 }];
+    const lookalike = {
+        index: 10, name: 'Banker', x: 3185, z: 3436, tileX: 3185, tileZ: 3436, distance: 1,
+        optionsWithIndex: [{ text: 'Bank-all', opIndex: 3 }],
+    };
     let npcs = [
+        lookalike,
         { index: 11, name: 'Banker', x: 3187, z: 3436, tileX: 3187, tileZ: 3436, distance: 3, optionsWithIndex: npcOpts },
         { index: 12, name: 'Banker', x: 3186, z: 3437, tileX: 3186, tileZ: 3437, distance: 2, optionsWithIndex: npcOpts },
     ];
@@ -963,9 +968,18 @@ test('ensureBankOpen and tryOpenBankerNpc prefer Banker NPC within apnpc3 range 
             { tick: 0, type: 'interactNpc', npcIndex: 12, optionIndex: 3, reason: 'SDK' },
         ]);
 
-        // When only a range-3 banker or opnpc3-only fairy banker at dist 2 exists, fall back to openBank.
         bankOpen = false;
         directCalls.length = 0;
+        // Reject a partial option match even when there is no valid alternative.
+        npcs = [lookalike];
+        const targetBank = { x: 3185, z: 3436, level: 0 };
+        expect(await tryOpenBankerNpc(s, { targetBank })).toBe(false);
+        npcs = [{ ...lookalike, optionsWithIndex: npcOpts }];
+        expect(await tryOpenBankerNpc(s, { targetBank: { ...targetBank, level: 1 } })).toBe(false);
+        expect(await tryOpenBankerNpc(s, { targetBank: { ...targetBank, x: 3189 } })).toBe(false);
+        expect(directCalls).toEqual([]);
+
+        // A fairy banker needs adjacency even when the normal banker range is two tiles.
         npcs = [{ index: 99, name: 'Fairy Banker', x: 2445, z: 4424, tileX: 2445, tileZ: 4424, distance: 2, optionsWithIndex: npcOpts }];
         expect(pickNearestDirectBankerNpc(npcs, { x: 2445, z: 4424, level: 0 }, { worldX: 2447, worldZ: 4424, level: 0 })).toBeUndefined();
         expect(await tryOpenBankerNpc(s, { targetBank: { x: 2445, z: 4424, level: 0 } })).toBe(false);
