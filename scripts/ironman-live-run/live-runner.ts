@@ -66,6 +66,15 @@ export function liveStageEnv(
     };
 }
 
+// The stages run the launch release (no WORKER_ENTRY, as liveStageEnv sets). A swarm job's WORKER_ENTRY names only this
+// runner's import closure, so the check before a stage drops it; with it, the check compares another file set and fails.
+export function releaseCheckEnv(
+    base: Readonly<Record<string, string | undefined>>,
+    release: string,
+): Record<string, string | undefined> {
+    return { ...base, WORKER_RELEASE: release, WORKER_ENTRY: undefined };
+}
+
 function hasAnyLogFile(dir: string): boolean {
     if (!existsSync(dir)) return false;
     try {
@@ -645,10 +654,7 @@ async function main(): Promise<void> {
             for (let attempt = 1; ; attempt++) {
                 release = await cachedReleaseForAsync([], ROOT);
                 try {
-                    await assertLiveWorkerReleaseAsync(LIVE_SERVER, {
-                        ...process.env,
-                        WORKER_RELEASE: release,
-                    });
+                    await assertLiveWorkerReleaseAsync(LIVE_SERVER, releaseCheckEnv(process.env, release));
                     break;
                 } catch (e) {
                     if (attempt >= 6 || !String(e).includes('release peer state unknown')) {

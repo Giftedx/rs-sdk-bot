@@ -10,7 +10,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
 import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
-import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, restoreInProcessEnv } from './live-runner';
+import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import { liveHold, livePair } from './owner-hold';
 import {
@@ -997,4 +997,15 @@ test('a same-tick conflict in a fight that still makes progress does not abort t
     expect(shouldAbortForAnomalies(report(1600), 2)).toBe(true);
     // A jump of 3 or more is immediate and aborts at once.
     expect(shouldAbortForAnomalies(report(1676, true), 1)).toBe(true);
+});
+
+// A swarm job carries WORKER_ENTRY=<this runner's closure>; the check before each stage must compare the launch release
+// the stages run (liveStageEnv drops WORKER_ENTRY too), or every swarm launch stops with 'release source changed'.
+test('the release check before a stage drops the swarm job entry and keeps the rest of the environment', () => {
+    const base = { WORKER_ENTRY: 'scripts/ironman-live-run/live-runner.ts', WORKER_RELEASE: 'f'.repeat(64), FLEET_SIDE: 'local' };
+    const env = releaseCheckEnv(base, 'a'.repeat(64));
+    expect(env).toEqual({ WORKER_ENTRY: undefined, WORKER_RELEASE: 'a'.repeat(64), FLEET_SIDE: 'local' });
+    expect('WORKER_ENTRY' in env).toBe(true);
+    expect(base.WORKER_ENTRY).toBe('scripts/ironman-live-run/live-runner.ts');
+    expect(liveStageEnv({ needsAlt: false, extraEnv: {} }, base, 'a'.repeat(64)).WORKER_ENTRY).toBe(env.WORKER_ENTRY);
 });
