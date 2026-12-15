@@ -19,7 +19,7 @@ import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle,
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
 import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
-import { sharkSpot } from '../../packages/workers/src/gather/fishing';
+import { catchSharks } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { leaveKoscheiArena, leaveLighthouse, recoverLowHpInRellekka } from '../../packages/workers/src/quest/sweep-travel';
@@ -319,31 +319,8 @@ async function prepSharks(s: Session, deadlineTick: number) {
             await buyFromShopNpc(s, /^harry$/i, HARPOON, 1, 'harpoon');
         }
         await walk(s, CATHERBY_SHARKS, 'Catherby sharks');
-        let activeSpot: { index: number; x: number; z: number } | null = null;
-        let idleTicks = 0;
-        while (held(s, RAW_SHARK) < 1 && s.tick() < deadlineTick) {
-            await clearDialog(s, deadlineTick);
-            const st = s.sdk.getState();
-            const npcs = st?.nearbyNpcs ?? [];
-            const stillSame = activeSpot && npcs.some(n => n.index === activeSpot!.index && n.x === activeSpot!.x && n.z === activeSpot!.z && sharkSpot(n));
-            if (!stillSame || idleTicks >= 4) {
-                idleTicks = 0;
-                const spots = npcs.filter(n => sharkSpot(n) && n.reachable !== false).sort((a, b) => a.distance - b.distance);
-                const spot = spots[0] ?? npcs.filter(sharkSpot).sort((a, b) => a.distance - b.distance)[0];
-                if (!spot) {
-                    activeSpot = null;
-                    await waitTicks(s, 1);
-                    continue;
-                }
-                activeSpot = { index: spot.index, x: spot.x, z: spot.z };
-                await s.sdk.sendInteractNpc(spot.index, 3);
-                await waitTicks(s, 2);
-            } else {
-                const anim = st?.player?.animId ?? -1;
-                idleTicks = anim === -1 ? idleTicks + 1 : 0;
-                await waitTicks(s, 1);
-            }
-        }
+        await clearDialog(s, deadlineTick);
+        await catchSharks(s, 1, () => s.tick() >= deadlineTick || s.sdk.getState()?.player?.isDead === true);
         if (held(s, RAW_SHARK) < 1) throw Error('failed to catch raw shark');
         hasShark = true;
     }

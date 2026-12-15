@@ -2705,12 +2705,16 @@ test('catchSharks automatically uses delayed 3t knife reset when knife and norma
         const f = sharkKnifeServer(knife);
         const st = f.s.sdk.getState()! as any;
         st.player.worldX = 2836;
+        st.player.worldZ = 3432;
         const visible = st.nearbyNpcs;
         st.nearbyNpcs = [];
         const direct = f.s.direct!.bind(f.s);
         const walks: number[] = [];
+        const arrived = f.tick();
         f.s.direct = async a => {
             if (a.type === 'walkTo') {
+                expect(f.tick()).toBe(arrived);
+                expect(a.z).toBe(3431);
                 walks.push(a.x as number);
                 st.player.worldX = a.x;
                 st.nearbyNpcs = visible;
