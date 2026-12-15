@@ -158,6 +158,8 @@ test('an offline plan belongs to one identical request and cannot survive a supp
     const take = preparedLeg(from, to, acct, undefined, plan)!;
     expect(take({...from,level:1},to,acct)).toBeUndefined();
     expect(take(from,to,{...acct,coins:29})).toBeUndefined();
+    expect(take(from,to,{...acct,unlocks:['complete:quest']})).toBeUndefined();
+    expect(take({...from,x:from.x+1},to,acct)).toBeUndefined();
     expect(take(from,to,acct,{coins:100,items:{}})).toBeUndefined();
     expect(take(from,to,acct)).toBe(plan);
     expect(take(from,to,acct)).toBeUndefined();

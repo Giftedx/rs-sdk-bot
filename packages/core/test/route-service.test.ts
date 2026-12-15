@@ -946,7 +946,7 @@ test('the service answers a repeated trip from its plan cache, and reports where
         while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
         const w = FakeWorker.made[0]!;
         const plan = { cost: 332, legs: [{ kind: 'walk', to: trip.to }] };
-        const preparing = post({ ...trip, priority: 'low' });
+        const preparing = post({ priority: 'low', to: trip.to, from: trip.from, acct: { coins: 0, ...Object.fromEntries(Object.entries(trip.acct).reverse()) } });
         for (let i = 0; i < 100; i++) {
             const health = await (await fetch(`${base}/health`)).json() as { planJoins: number };
             if (health.planJoins === 1) break;
@@ -954,7 +954,8 @@ test('the service answers a repeated trip from its plan cache, and reports where
         }
         w.reply(w.requests[0].id, { plan, timing: { worldMs: 0, searchMs: 8000 } });
         expect(await first).toMatchObject({ plan, timing: { worldMs: 0, searchMs: 8000 } });
-        expect(await preparing).toMatchObject({ plan, timing: { worldMs: 0, searchMs: 8000 } });
+        expect(w.requests.length).toBe(1);
+        expect(await preparing).toMatchObject({ plan, timing: { worldMs: 0, searchMs: 8000, joined: true } });
         // The same trip with an item that no route reads: no new search.
         expect(await post({ ...trip, acct: { ...trip.acct, counts: { bones: 5 } } })).toEqual({ plan, timing: { cached: true } });
         expect(w.requests.length).toBe(1);
