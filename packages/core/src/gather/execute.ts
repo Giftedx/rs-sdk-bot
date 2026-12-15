@@ -7,9 +7,9 @@ import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { coldTripScope } from '../route-plan';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
-import { goTo } from '../walk';
+import { goTo, walkRoute } from '../walk';
 import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
-import type { World } from '../world';
+import { loadTransports, type World } from '../world';
 import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../vendor/rs-sdk/sdk/action-quantity';
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
 import {
@@ -477,6 +477,19 @@ export async function climbDownToGround(s: Session, st: () => any, here: () => T
             .filter((l: any) => (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text)))
             .sort((a: any, b: any) => a.distance - b.distance)[0];
         if (!down) break;
+        // An anchor click can strand the player on a blocked corner of a wide staircase.
+        // Use the mapped approach and landing when the visible option identifies one descent.
+        const op = down.optionsWithIndex.find((o: any) => /climb-down/i.test(o.text)).opIndex;
+        const routes = loadTransports().filter(t => t.from.level === lvl && down.level === lvl &&
+            t.from.x === down.x && t.from.z === down.z && t.interaction?.id === down.id &&
+            t.option === `op${op}` && t.to.level < lvl && !t.entry && !t.unplaced);
+        if (routes.length === 1) {
+            const t = routes[0]!;
+            const result = await walkRoute(s, [{ ...t, kind: 'transport', loc: t.locName, at: t.from }],
+                { maxRetriesPerLeg: 1, legTimeoutTicks: 30 });
+            if (!result.ok || here().level >= lvl) break;
+            continue;
+        }
         await s.bot.interactLoc(down, /climb-down/i);
         await waitUntil(s, () => here().level < lvl, { timeoutTicks: 30 });
     }

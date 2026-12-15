@@ -1,11 +1,33 @@
 import {test,expect,spyOn} from 'bun:test';
 import * as world from '../src/world';
 import {walkRoute} from '../src/walk';
+import {climbDownToGround} from '../src/gather';
 import {fakeGame} from './fakegame';
 const at={x:3059,z:3376,level:0},endpoint={x:3062,z:3376,level:0},to={x:3058,z:9776,level:0};
 const geometry={id:1733,shape:10,angle:1,width:2,height:3,blockAccessFlags:14,src:'map:1',configSrc:'config:1'};
 const leg:any={kind:'transport',loc:'stairs_cellar',option:'op1',at,to,exact:true,interaction:geometry};
 function stubApproach(fn:(...a:any[])=>Promise<any>){return typeof (world as any).interactionApproach==='function'?spyOn(world as any,'interactionApproach').mockImplementation(fn):null;}
+test('the Magic Guild shop exit uses the north face instead of waiting at the northwest corner',async()=>{
+ const loc={id:1723,x:2590,z:3090,level:1,optionsWithIndex:[{text:'Climb-down',opIndex:1}]};
+ const g=fakeGame({x:2595,z:3088,level:1,nearbyLocs:[loc]});
+ const here=()=>({x:g.state.player.worldX,z:g.state.player.worldZ,level:g.state.player.level});
+ const face={x:2590,z:3092,level:1};
+ const landing={x:2590,z:3088,level:0};
+ const sent:unknown[]=[];
+ const native=g.bot.interactLoc.bind(g.bot);
+ g.quirks.climbTo=landing;
+ g.bot.interactLoc=async()=>{throw Error('anchor approach ends on an unusable corner');};
+ (g.sdk as any).sendInteractLoc=async(x:number,z:number,id:number,op:number)=>{
+  sent.push({from:here(),x,z,id,op});
+  return native({x,z},op);
+ };
+ const spy=stubApproach(async()=>face);
+ try{
+  await climbDownToGround(g as any,()=>g.state,here);
+  expect(sent).toEqual([{from:face,x:2590,z:3090,id:1723,op:1}]);
+  expect(here()).toEqual(landing);
+ }finally{spy?.mockRestore();g.stop();}
+});
 test('geometry climb walks exact operable face then dispatches without anchor prewalk',async()=>{
  const g=fakeGame({x:3059,z:3375,level:0,nearbyLocs:[{id:1733,...at}]});g.quirks.climbTo=to;const native=g.bot.interactLoc.bind(g.bot);let legacy=0,direct=0;
  g.bot.interactLoc=async()=>{legacy++;return{success:false,message:"Can't reach Staircase"};};
