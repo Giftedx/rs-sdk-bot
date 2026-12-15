@@ -413,6 +413,36 @@ test('kill gather with active OwnKillLootGuard skips pre-existing unowned drops 
     }
 });
 
+test('a level-up window at zero target HP waits for the delayed beef before engaging another cow', async () => {
+    const pos = { x: 3030, z: 3311 };
+    let tick = 0, dialog = false, attacks = 0, picked = false;
+    const cow = { id: 81, index: 12, name: 'Cow', ...pos, distance: 1, inCombat: false, reachable: true };
+    const state = () => ({
+        tick, dialog: { isOpen: dialog }, player: { worldX: pos.x, worldZ: pos.z, level: 0 },
+        inventory: picked ? [{ id: 2132, count: 1, slot: 0 }] : [],
+        groundItems: tick >= 3 && !picked ? [{ id: 2132, ...pos, distance: 1, reachable: true }] : [],
+        nearbyLocs: [], skills: [{ name: 'Hitpoints', level: 70, baseLevel: 74 }],
+        nearbyNpcs: [...(tick < 3 ? [{ ...cow, hp: attacks ? 0 : 8, inCombat: attacks > 0 }] : []),
+            { ...cow, index: 13, distance: 2, hp: 8 }],
+    });
+    const session = {
+        sdk: { getState: state, getEquipment: () => [], getSkill: () => ({ level: 70, baseLevel: 74 }) },
+        tick: () => tick,
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+        bot: {
+            attack: async () => { if (++attacks > 1) throw Error('second cow before drop'); dialog = true; return { success: true }; },
+            dismissBlockingUI: async () => { dialog = false; tick++; },
+            pickupItem: async () => { picked = true; return { success: true }; },
+        },
+    } as unknown as Session;
+    const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1],
+        [{ id: 2132, count: 1, how: 'kill' }], async () => ({ ok: true }));
+    expect(result).toBeNull();
+    expect(attacks).toBe(1);
+    expect(picked).toBe(true);
+    expect(tick).toBe(3);
+});
+
 test('kill gather backs off immediately when bot.pickupItem returns a message-only OwnKillLootGuard block', async () => {
     const RAW_CHICKEN = 2138;
     const CHICKEN_TILE = { x: 3235, z: 3298 };

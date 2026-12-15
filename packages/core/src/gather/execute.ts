@@ -656,7 +656,8 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const r: any = spell ? await cast() : await s.bot.attack(npc);
     if (!r?.success) { await waitTicks(s, 2); return 'continue'; }
     tally.fights++;
-    const gone = () => !(st()?.nearbyNpcs ?? []).some((n: any) => n.index === npc.index);
+    const currentTarget = () => st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
+    const gone = () => !currentTarget();
     const drop = () => {
         const now = new Map<string, number>();
         for (const i of allLying()) now.set(`${i.x},${i.z}`, (now.get(`${i.x},${i.z}`) ?? 0) + 1);
@@ -677,8 +678,11 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             await s.bot.dismissBlockingUI();
             if (finished()) break;
             if (isAnyWindowOpen(st())) return { error: 'window blocks kill gather' };
-            const current = st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
-            if (!current || current.reachable === false || current.hp === 0) return 'continue';
+            const current = currentTarget();
+            // A lethal hit can open a level banner before the NPC disappears and its loot arrives.
+            // Use the same bounded drop check as a normal kill before picking another target.
+            if (!current || current.hp === 0) break;
+            if (current.reachable === false) return 'continue';
             resumed = true;
             if (spell) await cast();
             else if (st()?.player?.combat?.targetIndex !== npc.index && !current.inCombat) await s.bot.attack(current);
