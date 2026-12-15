@@ -91,6 +91,7 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number): 
 const TOUR_REPS = 16;
 const TOUR_SPREAD = 8;
 const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+const sameCluster = (a: Tile, b: Tile) => a.level === b.level && cheb(a, b) <= CLUSTER;
 const placeless = (g: Gather) => g.how === 'combine' || g.how === 'burn' || g.how === 'identify';
 const killSeries = (g: Gather) => g.how === 'kill' && (KILL_SOURCES[g.id]?.chance ?? 1) < 1;
 const tableSources = (g: Gather) => g.how === 'mine' || g.how === 'chop' || g.how === 'use' || g.how === 'npc' || g.how === 'loc' || g.how === 'pick' || g.how === 'milk';
@@ -819,10 +820,11 @@ export async function gatherItems(
         sources = noRouteLast(sources, noRoute);
         const scope = opts.offlineTravel ? coldTripScope.getStore() : undefined;
         const prepared = scope?.prepared;
-        if (prepared?.preferOtherSource) {
-            const origin = tileKey(here());
-            const failed = sources.find(at => prepared.key === origin + ',' + tileKey(at));
-            if (failed) sources = noRouteLast(sources, new Set([tileKey(failed)]));
+        // A relog may move the player within the same area. Reorder this gather's
+        // candidates only. A successful prepared route still requires its exact origin.
+        const miss = prepared?.preferOtherSource && prepared.gatherMiss;
+        if (miss && miss.item === g.id && sameCluster(here(), miss.origin)) {
+            sources = noRouteLast(sources, new Set(sources.filter(t => sameCluster(t, miss.source)).map(tileKey)));
         }
         // The southern snape grass is a single spawn. Collect the pair on the
         // way north to Falador, keeping the first spot as a fallback.
@@ -836,7 +838,7 @@ export async function gatherItems(
         let walks = 0;
         for (const at of sources) {
             if (held(g.id) >= target || walks >= SOURCE_WALKS) break;
-            if (unreachable.some(u => u.level === at.level && Math.max(Math.abs(u.x - at.x), Math.abs(u.z - at.z)) <= CLUSTER)) continue;
+            if (unreachable.some(u => sameCluster(u, at))) continue;
             walks++;
             const beforeTrip = scope?.trip;
             const origin = scope ? tileKey(here()) : '';
@@ -848,8 +850,8 @@ export async function gatherItems(
                 if (trip && trip !== beforeTrip && !scope.unsafe && !prepared &&
                     walked.reason === 'timeout' && walked.detail?.startsWith('route-service timeout') &&
                     origin === tileKey(here()) && trip.key === origin + ',' + tileKey(at)) {
-                    trip.gatherAlternatives = walks < SOURCE_WALKS && sources.some(other =>
-                        other.level !== at.level || Math.max(Math.abs(other.x - at.x), Math.abs(other.z - at.z)) > CLUSTER);
+                    trip.gatherAlternatives = walks < SOURCE_WALKS && sources.some(other => !sameCluster(other, at));
+                    if (trip.gatherAlternatives) trip.gatherMiss = { item: g.id, origin: here(), source: at };
                     return walked.detail;
                 }
                 unreachable.push(at);

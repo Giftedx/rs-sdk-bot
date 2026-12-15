@@ -88,6 +88,32 @@ test('seaweed keeps alternate sources after an offline route miss, but a service
     }
 });
 
+test('Druidic Ritual uses the next rat site after an offline miss and nearby relog', async () => {
+    const player = { worldX: 3030, worldZ: 3309, level: 0 };
+    const inventory: { id: number; count: number }[] = [];
+    const s = { sdk: { getState: () => ({ player, inventory, groundItems: [] }) }, tick: () => 1 };
+    const sites: number[][] = [];
+    const result = await withOfflineTrip(async () => {
+        const why = await gatherItems(s as any, {} as any, [
+            { id: 2134, how: 'kill', count: 1 },
+            { id: 2136, how: 'kill', count: 1 },
+            { id: 2138, how: 'kill', count: 1 },
+        ], async to => {
+            sites.push([to.x, to.z]);
+            if (to.x === 2935 && to.z === 3248) {
+                const key = [player.worldX, player.worldZ, 0, to.x, to.z, to.level].join(',');
+                coldTripScope.getStore()!.trip = { key, prepare: async () => 'no_route' };
+                return { ok: false, reason: 'timeout', detail: 'route-service timeout (2001 ms)' };
+            }
+            for (const id of [2134, 2136, 2138]) inventory.push({ id, count: 1 });
+            return { ok: true };
+        }, { offlineTravel: true, destination: { x: 2925, z: 3487, level: 0 } });
+        return why ? 'RESULT fail ' + why : 'RESULT ok';
+    }, async () => { player.worldZ = 3323; return true; }, () => {});
+    expect(result).toBe('RESULT ok');
+    expect(sites).toEqual([[2935, 3248], [2999, 3194]]);
+});
+
 test('a stale, unsafe, unrelated or already-prepared trip cannot cut off gather alternatives', async () => {
     for (const mode of ['stale','unsafe','moved','unrelated','prepared','no route','outside','disabled']) {
         let count = 0;
