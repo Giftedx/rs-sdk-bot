@@ -15,7 +15,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -119,11 +119,7 @@ try {
         await q.fail(`cart wait ${label} ${JSON.stringify(carts)}`);
     };
     const run = (x0: number, z0: number) => q.s.direct({ type: 'walkTo', x: x0, z: z0, running: true, reason: 'SDK' });
-    const runTo = async (label: string, x0: number, z0: number, ticks: number) => {
-        await run(x0, z0);
-        for (let i = 0; i < ticks && !q.near(x0, z0, 0); i++) { await q.waitTicks(1); if (i % 4 === 3 && !q.near(x0, z0, 0)) await run(x0, z0); }
-        return q.near(x0, z0, 0);
-    };
+    const runTo = (label: string, x0: number, z0: number, ticks: number) => runMineLane(q, run, x0, z0, ticks);
     // Cart 1 lane, north to south (to the fungus-area ladder) or south to north.
     const lane1 = async (south: boolean) => {
         for (let a = 0; a < 5; a++) {

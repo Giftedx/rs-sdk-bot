@@ -224,6 +224,27 @@ describe('talk-plans.json integrity', () => {
         expect(treusDefeated('')).toBeUndefined();
     });
 
+    test('Haunted Mine cart runs keep a moving path and retry only before the deadline', async () => {
+        const { runMineLane } = await import('../../packages/workers/src/quest/treus');
+        for (const [path, expected, arrived] of [
+            [[0], [], true],
+            [[8, 6, 4, 2, 1, 0], [0], true],
+            [[8, 6, 6, 4, 2, 0], [0], true],
+            [[8, 6, 6, 6, 4, 2, 0], [0, 3], true],
+            [[8, 8, 8, 8, 8], [0, 2], false],
+        ] as const) {
+            const sends: number[] = [];
+            let i = 0;
+            const ok = await runMineLane({
+                pos: () => ({ worldX: 2726, worldZ: 4496 + path[i]! }),
+                waitTicks: async n => { i += n; },
+            }, async () => sends.push(i), 2726, 4496, path.length - 1);
+            expect(ok).toBe(arrived);
+            expect(sends).toEqual([...expected]);
+            expect(i).toBe(path.length - 1);
+        }
+    });
+
     test('Haunted Mine cuts on arrival in the same step, unless the reward is already observed', async () => {
         const { cutMineCrystal } = await import('../../packages/workers/src/quest/treus');
         for (const start of ['visible', 'approach', 'done on arrival', 'missing', 'complete']) {
