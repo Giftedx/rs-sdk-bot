@@ -60,7 +60,9 @@ export function fitIronmanSeed(order: readonly string[], activities: readonly Ir
     return slideToFeasible([...known, ...missing], byId, mode);
 }
 
-function compareSchedule(a: IronmanScheduleResult, b: IronmanScheduleResult): number {
+type ScheduleScore = Pick<IronmanScheduleResult, 'unfinishedBoards' | 'boardTickSum' | 'rankSum' | 'overallFinish' | 'qpFinish' | 'endTick'>;
+
+export function compareSchedule(a: ScheduleScore, b: ScheduleScore): number {
     if (a.unfinishedBoards !== b.unfinishedBoards) return a.unfinishedBoards - b.unfinishedBoards;
     // The goal is the multi-hiscore speedrun (owner decision OD-1, AGENTS.md): each of the 21 boards is timed on its
     // own, from the first login to the tick that board completes, and each logged-in tick counts on every open board.

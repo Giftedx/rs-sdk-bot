@@ -7,9 +7,9 @@ disable-model-invocation: true
 # Ironman hill climb
 
 <context>
-The goal is the best rank on all 21 hiscore boards (19 skills, Overall, Quest Points) for a strict solo Ironman, and a finish ahead of the last finished Ironman run on every board. A board ranks by level, then by the logged-in playtime of the last level-up, so only logged-in ticks count.
+Race all 21 hiscore boards (19 skills, Overall and Quest Points) on one strict solo Ironman clock. Each logged-in tick costs one board-tick for each open board.
 
-The **score** of a plan is its rank sum first and its board-tick sum second, from `packages/planner/src/ironman-cli.ts` on one hiscore **snapshot**. Compare a before and an after score only on the same snapshot file: rivals move, so two snapshots give two different scores for one plan.
+Use the [multi-hiscore speedrun score](../../../GLOSSARY.md#accounts-and-goals) from `packages/planner/src/ironman-cli.ts`. Compare both plans on the same hiscore **snapshot**. A change in rival times can change the rank of the same plan.
 
 **Strict** means items come only from shops, spawns, kills and the account's own skills. The co-op partner of Shield of Arrav and Heroes' Quest is the only second account.
 
@@ -60,7 +60,7 @@ Steps 5 and 6 take most of the hours. Start each hosted run as soon as its code 
 </instructions>
 
 <constraints>
-- A speed-up pays when it lowers the rank sum, or the tick sum at the same rank sum. Count every board that it delays.
+- Compare plans with the same number of completed boards. Count a speed-up only when the board-tick sum falls. Count every board that the change delays.
 - A strict price that replaces an estimate can raise the tick sum. Keep the true price, and report that change apart from the speed-ups.
 - Plan every shop item as if the shop is empty. Treat live stock as a bonus.
 - Stop each skill at 99, unless the extra XP buys an item the plan needs, such as coins.

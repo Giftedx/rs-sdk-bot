@@ -7,11 +7,24 @@ import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
-    validateIronmanActivities,
+    compareSchedule, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
+
+test('schedule compares completion and board ticks before rank or last tick', () => {
+    const base = { unfinishedBoards: 0, boardTickSum: 2100, rankSum: 42, overallFinish: 100, qpFinish: 100, endTick: 100 };
+    // Save one tick on all boards and then spend ten on Overall alone.
+    const faster = { ...base, boardTickSum: 2089, rankSum: 43, overallFinish: 109, qpFinish: 99, endTick: 109 };
+    expect(compareSchedule(faster, base)).toBeLessThan(0);
+    expect(compareSchedule({ ...faster, unfinishedBoards: 1 }, base)).toBeGreaterThan(0);
+    expect(compareSchedule({ ...faster, boardTickSum: 2100 }, base)).toBeGreaterThan(0);
+    expect(compareSchedule({ ...base, qpFinish: 99, endTick: 101 }, base)).toBeLessThan(0);
+    expect(compareSchedule({ ...base, endTick: 101 }, base)).toBeGreaterThan(0);
+    expect(compareSchedule(base, base)).toBe(0);
+});
+
 // One optimizer run per mode shared by every test that reads the optimized schedule. The optimizer searches 2 seeds x 2
 // block sizes and the slid ungated seed, each with chain moves, then 48 kicks; a busy host needs the headroom.
 const OPTIMIZER_TIMEOUT_MS = 120_000;

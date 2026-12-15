@@ -38,6 +38,7 @@ _Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards
 
 **Multi-hiscore speedrun**:
 The IronHaggis goal (owner decision OD-1): one strict solo Ironman account races all 21 boards at once. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), so each logged-in tick counts on every open board and logged-out time counts on none. IrnBru's board times are the times to beat.
+Prefer fewer unfinished boards, then a lower sum of the 21 board times. For ties, compare the rank sum, then the combined Overall and Quest Points times, then the last tick. Lower wins at each step.
 _Avoid_: speedrun (for one stage or one skill), finishing time (without naming the board)
 _Source_: [AGENTS.md](AGENTS.md#project-working-guide), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
 
