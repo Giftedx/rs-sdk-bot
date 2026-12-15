@@ -1,25 +1,134 @@
 // Offline audit of downloaded, uncached ironman-plan-stages runs. No client or campaign starts.
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
+// Append --qualify to check the full three-seed rehearsal against this clean, patched checkout.
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { MAX_QP } from '../packages/planner/src/haggis/model';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { planStages, stageGameplay } from '../scripts/ironman-live-run/plan-stages';
+import { planStages, stageGameplay, STAGE_GUARDS } from '../scripts/ironman-live-run/plan-stages';
+import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
 import type { SegmentRow } from '../scripts/measure/route-chain';
-import { SKILLS } from './route-runs';
+import { buildRouteManifest, manifestMatches, ROUTE_MANIFEST_FILE, segmentSignature,
+  type ManifestCheckTarget, type RouteManifest } from '../scripts/measure/route-manifest';
+import { fileDigest, segmentDeps } from '../scripts/measure/dep-cache';
+import { checkPin } from './check-pin';
+import { ROOT, SKILLS } from './route-runs';
 
 const route = 'ironman-plan-stages';
 const tick = String(LIVE_TICK_MS);
 const groups = sessionGroups(planStages());
 const segments = planRouteSegments(true);
+const profile = {
+  BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1',
+  BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,
+};
+const sets = Object.entries(profile).map(([k, v]) => k + '=' + v);
+const patched = ['vendor/rs-sdk'];
+
+// Reconstruct hosted Linux checkout bytes only for SDK files Git reports as LF in
+// the index and CRLF in this worktree. Mixed endings and binary files stay exact.
+export function hostedSdkBytes(eol: string, read: (file: string) => Buffer) {
+  const crlf = new Set(eol.split('\0').filter(s => /^i\/lf\s+w\/crlf\s/.test(s))
+    .map(s => 'vendor/rs-sdk/' + s.split('\t')[1]));
+  return (file: string) => {
+    const bytes = read(file);
+    return crlf.has(file) ? Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1') : bytes;
+  };
+}
+
+// Resolve expected inputs independently of the downloaded files. Load the bench only
+// for qualification so historical replay needs neither a matching checkout nor an engine.
+async function qualification(sha: string): Promise<(seed: number) => Target> {
+  deepStrictEqual(sourceRevision(ROOT), { sha, dirty: patched }, 'expected tested checkout with only the SDK patch');
+  const sdk = join(ROOT, patched[0]!);
+  const pin = checkPin(sdk, join(ROOT, 'rs-sdk.pin'), ROOT);
+  ok(pin.ok && /^[a-f0-9]{40}$/.test(pin.actual), 'SDK HEAD, gitlink, pin or observer patch mismatch');
+  eq(Bun.spawnSync(['git', '-C', sdk, 'apply', '--reverse', '--check', join(ROOT, 'patches/rs-sdk-working.patch')],
+    { windowsHide: true }).exitCode, 0, 'SDK patch not applied');
+  const { benchHarnessFiles, caseClosureFiles, caseHashPrefix, entryClosureFiles, harnessDigest, resolveCaseEntries,
+    sdkAndPatchesDigest, sdkAndPatchesFiles, vendorWorkingTreeDigest } = await import('../scripts/measure/bench-exec');
+  const { BENCH_JOB_FILES } = await import('../scripts/measure/skiller-bench-cases');
+  const { PRESETS } = await import('../packages/practice/src/presets');
+  const { IRONMAN_PLAN_STAGES, segmentKey } = await import('../scripts/measure/route-cases');
+  const plan = { ...IRONMAN_PLAN_STAGES, segments };
+  const segmentSignatures = segments.map((s, i) => ({ key: segmentKey(plan, i), signature: segmentSignature(s) }));
+  const vendorTreeDigest = vendorWorkingTreeDigest();
+  ok(/^[a-f0-9]{64}$/.test(vendorTreeDigest), 'unreadable SDK tree');
+  const harnessFiles = benchHarnessFiles(), sdkPatchFiles = sdkAndPatchesFiles().map(p => relative(ROOT, p).replaceAll('\\', '/'));
+  const eol = Bun.spawnSync(['git', '-C', sdk, 'ls-files', '--eol', '-z', '--', 'sdk', 'server/engine/src',
+    'server/webclient/src', 'server/vendor', 'server/content/pack', 'server/content/scripts', 'server/content/maps'],
+    { windowsHide: true });
+  eq(eol.exitCode, 0, 'SDK file identity unavailable');
+  const bytes = hostedSdkBytes(eol.stdout.toString(), file => readFileSync(join(ROOT, file)));
+  const harness = harnessDigest(harnessFiles, bytes), sdkDigest = sdkAndPatchesDigest();
+  const vendorHashes = new Map<string, string>();
+  const digestOf = (path: string) => {
+    ok(!path.includes('\\') && !path.includes(':') && !path.startsWith('/') && !path.split('/').includes('..'), 'bad dependency path');
+    if (!path.startsWith('vendor/rs-sdk/') || fileDigest(ROOT, path) === '-') return fileDigest(ROOT, path);
+    if (!vendorHashes.has(path)) vendorHashes.set(path, createHash('sha256').update(bytes(path)).digest('hex'));
+    return vendorHashes.get(path)!;
+  };
+  const modules = (i: number, recorded: string[]) => {
+    const s = segments[i]!;
+    const c = { script: s.script, scriptArgs: s.args };
+    ok(recorded.includes(s.script), s.id + ' missing loaded script');
+    return segmentDeps(recorded, resolveCaseEntries(c), () => caseClosureFiles(c),
+      () => entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']), entryClosureFiles);
+  };
+  return (seed: number) => ({
+    sdk: pin.actual, route, seed, sets, env: Object.entries(profile), segmentSignatures, harnessFiles,
+    sdkPatchFiles, vendorTreeDigest, digestOf, modules,
+    caseHashes: segments.map((s, i) => caseHashPrefix({
+      key: segmentSignatures[i]!.key, script: s.script, scriptArgs: s.args, preset: 'fresh_lumbridge',
+      pass: s.pass, timeoutMs: s.timeoutMs, companions: s.companions,
+    }, { seed, runs: 1, timeout: 600000, env: profile, setKeys: [], presets: PRESETS, sharedJobFiles: BENCH_JOB_FILES },
+    harness, sdkDigest).digest('hex').slice(0, 32)),
+  });
+}
+
+type Target = ManifestCheckTarget & {
+  sdk: string;
+  caseHashes: string[];
+  modules: (i: number, recorded: string[]) => ReturnType<typeof segmentDeps>;
+};
+
+export function checkPracticeManifest(manifest: RouteManifest, expected: ManifestCheckTarget & { caseHashes: string[] }, rows: SegmentRow[]) {
+  const match = manifestMatches(manifest, expected);
+  if (!match.ok) throw Error(match.reason);
+  deepStrictEqual(manifest, buildRouteManifest(manifest), 'inconsistent manifest inputs');
+  eq(manifest.segments.length, rows.length);
+  for (const [i, s] of manifest.segments.entries()) {
+    const row = rows[i]!;
+    eq(s.caseHash, expected.caseHashes[i], s.key + ' case hash');
+    ok(/^[a-f0-9]{64}$/.test(s.deps['scripts/ironman-live-run/run-module.ts'] ?? ''), s.key + ' missing bot source');
+    deepStrictEqual([s.i, s.id, s.key, s.caseHash, s.startFingerprint, s.endFingerprint, s.ticks, s.ok, false],
+      [row.i, row.id, row.key, row.caseHash, row.startFingerprint, row.endFingerprint, row.ticks, row.ok, row.cached], s.key + ' manifest row');
+    for (const [file, digest] of Object.entries(s.deps)) eq(manifest.allDeps[file], digest, file);
+  }
+  for (const [file, digest] of Object.entries({ ...manifest.harness, ...manifest.sdkAndPatches })) {
+    ok(/^[a-f0-9]{64}$/.test(digest), file + ' missing digest');
+    eq(manifest.allDeps[file], digest, file);
+  }
+}
+
+export function checkBenchIdentity(text: string, row: SegmentRow, seed: number) {
+  deepStrictEqual(text.match(/^AIO_BENCH start .+$/gm), [
+    `AIO_BENCH start cases=1 runs=1 concurrency=1 timeoutMs=600000 lockstep seed=${seed} xpRate=25`,
+  ], row.key + ' lockstep profile');
+  const results = Array.from(text.matchAll(/^AIO_BENCH_RESULT (.+)$/gm), m => JSON.parse(m[1]!));
+  eq(results.length, 1, row.key + ' result count');
+  const r = results[0];
+  deepStrictEqual([r.case, r.ok, r.passes, r.runs, r.savedTicks, r.endPlaytime, r.endFingerprint, r.endSettled],
+    [row.key, true, 1, 1, row.ticks, row.endPlaytime, row.endFingerprint, true], row.key + ' settled result');
+}
 const kinds = new Set(Object.keys({
   xp: true, inventory: true, move: true, anim: true, dialog: true, stun: true, idle: true,
 } satisfies Record<TickKind, boolean>));
@@ -108,11 +217,11 @@ export function scoreBoards(boards: ReturnType<typeof boardClocks>, ends: StageE
   return { ...boards, questPoints, questRange: range, score, scoreRange: [base + range[0], base + range[1]], stages };
 }
 
-export function verifyPractice(folder: string, sha: string, seed: number) {
-  return verifyPracticeSeed(join(folder, `route-chain-${route}-s${seed}-${sha}`, 'seed-' + seed), sha, seed);
+export function verifyPractice(folder: string, sha: string, seed: number, target?: Target) {
+  return verifyPracticeSeed(join(folder, `route-chain-${route}-s${seed}-${sha}`, 'seed-' + seed), sha, seed, target);
 }
 
-export function verifyPracticeSeed(root: string, sha: string, seed: number) {
+export function verifyPracticeSeed(root: string, sha: string, seed: number, target?: Target) {
   ok(/^[a-f0-9]{40}$/.test(sha) && Number.isSafeInteger(seed) && seed >= 0, 'invalid commit or seed');
   const report = JSON.parse(readFileSync(join(root, 'report.json'), 'utf8'));
   eq(report.route, route);
@@ -120,6 +229,19 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number) {
   eq(report.ok, true, 'incomplete practice');
   eq(report.rows.length, groups.length);
   eq(segments.length, groups.length);
+  if (target) {
+    eq(target.seed, seed);
+    deepStrictEqual([report.cached, report.segments, report.of, report.failed, report.partialTicks],
+      [0, groups.length, groups.length, null, report.ticks], 'incomplete or cached report');
+    const manifest: RouteManifest = JSON.parse(readFileSync(join(root, ROUTE_MANIFEST_FILE), 'utf8'));
+    checkPracticeManifest(manifest, target, report.rows);
+    for (const [i, s] of manifest.segments.entries()) {
+      const file = String(i).padStart(2, '0') + '-' + segments[i]!.id + '.modules.json';
+      const closure: ReturnType<typeof segmentDeps> = target.modules(i, JSON.parse(readFileSync(join(root, file), 'utf8')));
+      eq(s.depSource, closure.source, s.key + ' dependency source');
+      deepStrictEqual(Object.keys(s.deps).sort(), closure.files, s.key + ' dependency set');
+    }
+  }
   let clock = 0, fingerprint = 'new-account', logins = 0, receipts = 0;
   const timings = [];
   const ends: StageEnd[] = [];
@@ -145,6 +267,11 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number) {
       HERO_HELPER_ASSIST: partner === 'quest_hero_assist' ? '1' : '0',
     } : {}) };
     deepStrictEqual(records('IRONMAN_GAMEPLAY'), [JSON.parse(JSON.stringify(env))]);
+    if (target) {
+      checkBenchIdentity(readFileSync(join(root, name + '.bench.log'), 'utf8'), row, seed);
+      deepStrictEqual(records('IRONMAN_STAGE_GUARDS'), [STAGE_GUARDS]);
+      deepStrictEqual(records('PLAN_ROW_START').map(s => s.row), group.map(s => s.args![1]));
+    }
     const states = records('STAGE_STATE');
     deepStrictEqual(states.map(s => s.stage), ids);
     deepStrictEqual(records('PLAN_ROW_START').map(s => s.stage), ids);
@@ -152,13 +279,27 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number) {
     ok(account.length > 0);
     for (const [j, receipt] of records('STAGE_RECEIPT').entries()) {
       eq(receipt.source.sha, sha, name + ' source');
+      if (target) {
+        deepStrictEqual(receipt.source.dirty, patched, name + ' source changes');
+        eq(receipt.alt, null, name + ' unstaged partner');
+        deepStrictEqual(receipt.state.skills, states[j].skills, name + ' receipt XP');
+        eq(receipt.state.qp, states[j].qp, name + ' receipt QP');
+      }
       eq(receipt.exitCode, 0);
       eq(receipt.account.toLowerCase(), account);
       eq(states[j].account.toLowerCase(), account);
       receipts++;
     }
     const dir = join(root, 'trace', name);
-    const files = readdirSync(dir).filter(f => f.toLowerCase().startsWith(account + '-') && f.endsWith('.ticks'));
+    const entries = readdirSync(dir);
+    const files = entries.filter(f => f.toLowerCase().startsWith(account + '-') && f.endsWith('.ticks'));
+    if (target) {
+      const traces = entries.filter(f => f.endsWith('.ticks'));
+      const actors = new Set(traces.map(f => f.split('-')[0]!.toLowerCase()));
+      deepStrictEqual(actors, new Set([account, ...(segment.companions ?? []).map(c => account + c.suffix)]), name + ' trace identities');
+      for (const f of traces) if (!files.includes(f)) traceLength(readFileSync(join(dir, f), 'utf8'));
+      eq(entries.filter(f => /^packets-.+\.jsonl$/.test(f)).length, files.length, name + ' packet captures');
+    }
     ok(files.length, name + ' missing trace');
     for (const f of files) clock += traceLength(readFileSync(join(dir, f), 'utf8'));
     logins += files.length;
@@ -201,15 +342,30 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number) {
   }
   ok(boards);
   eq(clock, report.ticks);
-  return { seed, clock, logins, receipts, boards: scoreBoards(boards, ends), timings };
+  const scored = scoreBoards(boards, ends);
+  if (target) {
+    eq(receipts, 71);
+    ok(scored.score !== null, 'missing exact quest finish');
+  }
+  return { seed, clock, logins, receipts, boards: scored, timings };
 }
 
 if (import.meta.main) {
   const start = performance.now();
-  const [folder, sha, list = '7,8,9'] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const strict = args.at(-1) === '--qualify';
+  if (strict) args.pop();
+  ok(args.length <= 3, 'unexpected arguments');
+  const [folder, sha, list = '7,8,9'] = args;
   ok(folder && sha && /^\d+(,\d+)*$/.test(list), 'expected artifact parent, commit and optional seeds');
   const seeds = list.split(',').map(Number);
   eq(seeds.length, new Set(seeds).size, 'duplicate seed');
-  const runs = seeds.map(seed => verifyPractice(folder, sha, seed));
-  console.log(JSON.stringify({ proof: 'saved practice only', sha, runs, elapsedMs: Math.round(performance.now() - start) }));
+  if (strict) deepStrictEqual(seeds, [7, 8, 9], 'qualification needs seeds 7,8,9');
+  const target = strict ? await qualification(sha) : undefined;
+  const targets = seeds.map(seed => target?.(seed));
+  const runs = seeds.map((seed, i) => verifyPractice(folder, sha, seed, targets[i]));
+  console.log(JSON.stringify({ proof: strict ? 'uncached practice identity and clocks' : 'saved practice only',
+    sha, sdk: targets[0]?.sdk, vendorTreeDigest: targets[0]?.vendorTreeDigest, profile: targets[0]?.sets,
+    packetAudit: 'not evaluated', liveAuthorized: false,
+    runs, elapsedMs: Math.round(performance.now() - start) }));
 }
