@@ -3,6 +3,7 @@
 import type { BankStock, TripPlan } from './trip';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Account, Tile } from './world-types';
+import { routeRequestKey } from './route-request-key';
 import {
     WORKER_IDLE_MS, discoverRouteService, isHostedPool, isServiceUnavailableError, isTimeoutError,
     markRouteServiceFailed, noteHostedPoolNoLocalWasm, offThreadRouteWanted, pendingLocalRouteWork,
@@ -32,7 +33,7 @@ export const pendingRouteWork = (youngerThanMs = Infinity): number =>
 export type PlanTripStatus = 'ok' | 'no_route' | 'budget' | 'unavailable' | 'timeout';
 // Where the plan's time went (route-service.ts PlanTiming): the pool queue, the worker's world build, the search, or
 // the service's plan cache.
-export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean };
+export type PlanTiming = import('./route-service').PlanTiming;
 export type PlanTripOutcome =
     | { status: 'ok'; plan: TripPlan; timing?: PlanTiming }
     | { status: Exclude<PlanTripStatus, 'ok'>; plan: null; timing?: PlanTiming };
@@ -99,8 +100,7 @@ export function preparedLeg(from: Tile, to: Tile, acct: Account, stock: BankStoc
     const key = (from: Tile, to: Tile, actor: Account, stock?: BankStock) => {
         const { visibleLocs, ...acct } = actor;
         const visible = witnesses.map(w => !!visibleLocs?.some(l => l.id === w.id && l.x === w.x && l.z === w.z && l.level === w.level));
-        return JSON.stringify({from,to,acct,stock,visible}, (_, v) =>
-            v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+        return routeRequestKey({from,to,acct,stock,visible});
     };
     const request = key(from,to,acct,stock);
     let used = false;
@@ -130,9 +130,14 @@ export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: Ba
         // A background request can queue behind foreground work. Allow queue time only
         // after settlement, keeping the search budget and the online deadline unchanged.
         prepare: async () => {
-            const result = await prepareOfflineLeg(args.stock, inventory => planTripOffThreadOutcome(
-                args.from, args.to, args.acct, inventory, DEFAULT_PLAN_BUDGET_MS, 0,
-                { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS }));
+            const result = await prepareOfflineLeg(args.stock, async inventory => {
+                const start = performance.now();
+                const out = await planTripOffThreadOutcome(args.from, args.to, args.acct, inventory,
+                    DEFAULT_PLAN_BUDGET_MS, 0, { priority: 'low', timeoutMs: MAX_PLAN_TIMEOUT_MS });
+                console.log('PLAN_ROW_OFFLINE_SEARCH ' + JSON.stringify({ key: trip.key, bank: !!inventory,
+                    status: out.status, elapsedMs: Math.round(performance.now() - start), ...out.timing }));
+                return out;
+            });
             if (result.status === 'ok') trip.take = preparedLeg(args.from, args.to, args.acct, args.stock, result.plan);
             return result.status;
         },
@@ -159,8 +164,15 @@ export async function planTripOffThreadOutcome(
     if (process.env.IRONMAN_LIVE_STAGE !== '1' || opts.priority === 'low') {
         return requestPlan(from, to, acct, stock, budgetMs, opts, signal);
     }
-    const prepared = coldTripScope.getStore()?.prepared?.take?.(from, to, acct, stock);
-    if (prepared) return { status: 'ok', plan: prepared, timing: { cached: true } };
+    const retry = coldTripScope.getStore()?.prepared;
+    if (retry?.take) {
+        const start = performance.now();
+        const prepared = retry.take(from, to, acct, stock);
+        if (prepared) {
+            console.log('PLAN_ROW_PREPARED ' + JSON.stringify({ key: retry.key, consumeMs: performance.now() - start }));
+            return { status: 'ok', plan: prepared, timing: { cached: true } };
+        }
+    }
     const limit = new AbortController();
     const waitMs = Math.min(LIVE_PLAN_WAIT_MS, opts.timeoutMs ?? LIVE_PLAN_WAIT_MS);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;

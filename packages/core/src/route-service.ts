@@ -13,6 +13,7 @@ import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } fro
 import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
 import { createPlanCache } from './plan-cache';
+import { routeRequestKey } from './route-request-key';
 import type { TripPlan } from './trip';
 import {
     SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
@@ -88,7 +89,7 @@ function launchDetached(): void {
 
 // Where a plan's time went: waiting in the pool's queue, building the worker's world, and searching (route-worker.ts).
 // cached: the service answered from its plan cache (plan-cache.ts).
-export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean };
+export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean; joined?: boolean };
 type WorkerReply = { id: number; plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
 type PoolReply = { plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; timing?: PlanTiming };
 type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };
@@ -508,12 +509,13 @@ export function serveRoutes(opts: {
                     planCount++;
                     return Response.json({ ...kept, timing: { cached: true } });
                 }
-                const key = (p: PlanPriority) => JSON.stringify({ ...body, priority: p });
+                const identity = routeRequestKey({ ...body, priority: undefined });
+                const key = (p: PlanPriority) => p + identity;
                 const pendingKey = key(priority);
                 const pending = searching.get(pendingKey) ?? (priority === 'low' ? searching.get(key('normal')) : undefined);
                 if (pending) {
                     planJoins++;
-                    return planResponse(pending);
+                    return planResponse(pending.then(out => ({ ...out, timing: { ...out.timing, joined: true } })));
                 }
                 const search = pool.plan({ ...body, priority }).then(out => {
                     recordLatency(planLatencies, performance.now() - startedAt);
