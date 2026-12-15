@@ -36,6 +36,9 @@ const CRATES: ReadonlyArray<{
 ];
 const SHILOP_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
+type ObserveTalk = (q: Awaited<ReturnType<typeof openQuest>>, sent: number, drained: number) => Promise<() => void>;
+
+export async function runQuestFluffs(observeTalk?: ObserveTalk): Promise<void> {
 const q = await openQuest({ cap: 1500, burst: true });
 try {
     let questDone = false;
@@ -83,14 +86,18 @@ try {
             if (!together) { await q.waitTicks(1); tries--; if (q.T() > 600) break; continue; }
             const boy = s.distance <= w.distance ? s : w;
             const plan = q.dialogOpen() ? undefined : SHILOP_PLAN;
+            const sent = q.T();
             if (plan) {
                 await q.talkTo(boy);
                 if (!await q.waitUntil(() => q.dialogOpen(), 12)) continue;
             }
-            const settled = fluffsTalkSettled(q.T() + Math.ceil((plan?.length ?? 0) / 5));
+            const drained = q.T() + Math.ceil((plan?.length ?? 0) / 5);
+            const settled = fluffsTalkSettled(drained);
+            const observed = observeTalk ? await observeTalk(q, sent, drained) : undefined;
             await q.converse([/what will make you tell me/i, /okay then, i'll pay/i],
                 () => settled(q.T(), q.dialogOpen(), paid(), charged()), 80, !!plan, plan);
             if (q.dialogOpen()) await q.fail('shilop dialogue still open');
+            observed?.();
         }
         if (!paid()) await q.fail('shilop not paid');
         q.milestone(2);
@@ -153,9 +160,15 @@ try {
     await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424, { walkTo: { x: 3150, z: 3413 } });
     if (!q.near(3150, 3413, 2)) await q.walk('to gertrude', [{ x: 3150, z: 3413, tol: 1 }]);
     await q.openDoor('gertrude door in', 3150, 3412);
-    await q.talk('gertrude 2', gert, [], () => questDone, GERTRUDE, 60, true);
+    // gertrude.rs2 closes the final kitten page before the pet, food and queued
+    // quest reward. A second talk during those delays cannot advance the quest.
+    const handedIn = () => questDone || (!q.dialogOpen() && q.sawText(/Gertrude gives you a kitten/i));
+    await q.talk('gertrude 2', gert, [], handedIn, GERTRUDE, 60, true);
+    if (!questDone && !await q.waitUntil(() => questDone, 16)) await q.fail('missing Gertrude quest completion');
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(6);
     off();
-    await q.end(questDone, 'qp=1');
+    await q.end(questDone, `qp=1 questMsg=${questDone}`);
 } catch (e) { await q.fail(String(e)); }
+}
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) await runQuestFluffs();

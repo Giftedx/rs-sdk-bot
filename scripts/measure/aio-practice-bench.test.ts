@@ -63,6 +63,30 @@ describe('post-Dragon Slayer cannon route', () => {
   });
 });
 
+test('Gertrude recovery requires a closed unpaid plan, timely retry, one charge, clue, quest and logout', () => {
+  const {pass, preset} = byKey('extra:shilop-recovery');
+  expect(preset).toBe('quest_fluffs');
+  const proof = [
+    'SHILOP_UNPAID opened=100 closed=101 drained=105 settled=105 coins=100',
+    'SHILOP_PAID retry=105 opened=106 charge=110 clue=111 coins=0',
+    'LOGOUT logged-out',
+    'RESULT ok qp=1 questMsg=true  xp=magic=875,cooking=38125 at=3151,3411,0 ticks=313 hpMin=99 eats=0 walkTicks=116 retries=0 died=false milestones=1,2,3,4,kitten,5,6 jumps= msgs=',
+  ];
+  const log = proof.join('\n');
+  expect(pass(log)).toBe(true);
+  for (const missing of proof) expect(pass(proof.filter(line => line !== missing).join('\n'))).toBe(false);
+  for (const [from, to] of [
+    ['coins=100','coins=0'], ['coins=0','coins=1'], ['drained=105','drained=104'], ['closed=101','closed=104'],
+    ['retry=105','retry=104'], ['retry=105','retry=106'], ['charge=110','charge=105'], ['clue=111','clue=109'],
+    ['died=false','died=true'], ['5,6','5'], ['qp=1','qp=0'], ['kitten,',''], ['38125','0'],
+    ['retries=0','retries=1'], ['questMsg=true','questMsg=false'],
+  ] as const) expect(pass(log.replace(from,to))).toBe(false);
+  expect(pass([proof[1], proof[0], ...proof.slice(2)].join('\n'))).toBe(false);
+  expect(pass(log+'\n'+proof[1])).toBe(false);
+  expect(pass(log+'\nRESULT fail')).toBe(false);
+  expect(pass('QUEST_RETRY {"kind":"talk","label":"gertrude 2","attempt":1}\n'+log)).toBe(false);
+});
+
 test('MM guide recovery needs a lost view, reacquired wizard, foot exit, reward and logout', () => {
   const {pass} = byKey('extra:mm-guide-recovery');
   const proof = [
