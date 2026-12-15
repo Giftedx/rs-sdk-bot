@@ -54,6 +54,8 @@ for (const inherited of [false, true]) test(`one lockstep acknowledgement per ti
   c.writeOpcode(heartbeat);
   c.fire();
   await wait;
+  shim.onTick(()=>shim.stop('closed-during-tick'));
+  c.fire();
  }finally{shim.stop('fixture-ended');}
  expect(writes).toHaveLength(2);
  expect(c.flush).toBe(methods.flush);

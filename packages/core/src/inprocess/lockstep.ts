@@ -287,7 +287,7 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
             ackStat.stateMs += stateMs; ackStat.scriptMs += scriptElapsedMs;
         },
         afterTickPublish() {
-            if (lockstep) { holdFlush(); acknowledgeTick(); }
+            if (lockstep && !state.isStopped()) { holdFlush(); acknowledgeTick(); }
         },
         setActionPending(pending: boolean) {
             actionPending = pending;
