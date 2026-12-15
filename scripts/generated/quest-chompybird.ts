@@ -155,7 +155,7 @@ try {
                     .filter(n => optOf(n, /attack/i) !== undefined)
                     .sort((a, b) => Number(!!a.inCombat) - Number(!!b.inCombat) || q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
                 if (!wolf) { await q.walk('to wolves', [{ x: WOLVES.x + (t % 2 === 0 ? 0 : 8), z: WOLVES.z, tol: 3 }]); await q.waitTicks(2); continue; }
-                if (q.pos()?.targetIndex !== wolf.index) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
+                if (!q.engaged(wolf)) await q.s.direct({ type: 'interactNpc', npcIndex: wolf.index, optionIndex: optOf(wolf, /attack/i)!, reason: 'SDK' });
                 await q.waitUntil(() => !!ground(ITEM.bones) || !npcs(/^wolf$/i).some(n => n.index === wolf.index), 4);
             }
             if (q.cnt(ITEM.tips) < targetTips && !q.has(ITEM.tips)) await q.fail('wolf bones');
@@ -309,7 +309,7 @@ try {
             if (dead) { await q.s.direct({ type: 'interactNpc', npcIndex: dead.index, optionIndex: optOf(dead, /pluck/i)!, reason: 'SDK' }); await q.waitUntil(() => !!ground(ITEM.raw), 8); continue; }
             const c = liveChompy();
             if (c) {
-                if (q.pos()?.targetIndex !== c.index) await q.s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: optOf(c, /attack/i)!, reason: 'SDK' });
+                if (!q.engaged(c)) await q.s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: optOf(c, /attack/i)!, reason: 'SDK' });
                 await q.waitTicks(2);
                 continue;
             }

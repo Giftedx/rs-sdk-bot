@@ -84,11 +84,10 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
             await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
             q.milestone('count');
             const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-            let attackedAt = -10;
             for (let t = 0; t < 200 && !done(); t++) {
                 await q.guard('count');
                 const n = q.npc(/^count draynor$/i);
-                if (n && q.has(ITEM.stake) && (q.pos()?.targetIndex !== n.index || t - attackedAt >= 4)) { attackedAt = t; await attack(n); }
+                if (n && q.has(ITEM.stake) && !q.engaged(n)) await attack(n);
                 if (!n && q.has(ITEM.stake) && t % 10 === 9) await q.opLoc(COFFIN, 1);
                 await q.waitTicks(1);
             }

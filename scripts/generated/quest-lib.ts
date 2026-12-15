@@ -9,7 +9,8 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { sessionWalker, walkPath, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
@@ -418,7 +419,25 @@ export const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', '
 // runes and no melee weapon in the pack), the fight returns a refusal. The bows are GIANT_BOWS: the core BOWS list of attackNpc
 // stops at oak, and the Attack option of a worn magic shortbow with no arrows gives only "There is no ammo left in your quiver."
 export type DropFightItem = { id: number; count: number; slot?: number };
-export type DropFightTarget = { index: number };
+export type DropFightTarget = { index: number; id?: number };
+
+// Call at each automatic attack opportunity. False requests a new click. The SDK can retain a facing
+// target while we take damage, so retry after eight ticks without an outgoing hit (including a miss).
+export function createQuestEngagement() {
+    let index = -1, id: number | undefined, contact = -Infinity;
+    return (npc: DropFightTarget, combat: Pick<PlayerCombatState, 'inCombat' | 'targetType' | 'targetIndex'> | undefined,
+        events: Parameters<typeof arenaContactTick>[0], tick: number): boolean => {
+        if (npc.index === index && npc.id === id && tick >= contact && combat?.inCombat &&
+            combat.targetType === 'npc' && combat.targetIndex === npc.index && npc.index >= 0) {
+            contact = arenaContactTick(events, index, contact, tick);
+            if (tick - contact < 8) return true;
+        }
+        index = npc.index;
+        id = npc.id;
+        contact = tick;
+        return false;
+    };
+}
 export type DropFightGround = { x: number; z: number; id: number };
 export type DropFightIO = {
     tick(): number; worn(): DropFightItem[]; pack(): DropFightItem[]; ranged(): number; magic(): number;
@@ -486,7 +505,7 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
                 await io.equip(m.wield);
                 if (!io.worn().some(i => i.id === m.wield!.id && i.count > 0)) return { ok: false, detail: `equipment not observed: ${m.wield.id}`, methods, ticks: io.tick() - t0 };
             }
-            else if (m.kind !== 'magic') { if (t % 5 === 0 || !io.engaged(n)) await io.attack(n); }
+            else if (m.kind !== 'magic') { if (!io.engaged(n)) await io.attack(n); }
             else if (io.tick() - lastCast >= 5) { lastCast = io.tick(); await io.cast(n, m.kit.component); }
         }
         await io.wait();
@@ -629,6 +648,11 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     }
     const st = (): any => s.sdk.getState();
     const pos = (): any => st()?.player;
+    const checkEngagement = createQuestEngagement();
+    const engaged = (n: DropFightTarget) => {
+        const state = s.sdk.getState();
+        return checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+    };
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
     const xp = (k: string): number => s.sdk.getSkillXp(k) ?? 0;
@@ -1357,7 +1381,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
         return magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, 1);
     };
-    const attackNpc = async (n: any) => {
+    const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         const hasBow = BOWS.some(id => worn().includes(id) || (st()?.inventory ?? []).some((i: any) => i.id === id));
         const kit = hasBow ? null : strikeKit();
@@ -1368,6 +1392,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             await s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(kit.component), reason: 'SDK' });
             return;
         }
+        if (opts?.keepTarget && engaged(n)) return;
         if (hasBow) await wieldBow();
         return s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     };
@@ -1439,7 +1464,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         prayerGuardOn() ? holdSessionPrayer(s.sdk) : { release() {} };
     return {
         stageFrom, stageName,
-        s, st, pos, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
+        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
         step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,

@@ -12,11 +12,58 @@ import {
  clickDialoguePage,
  converseDialogue,
  createDialogueBurster,
+ createQuestEngagement,
+ fightForDrop,
  isContinueOnlyOptions,
  liveDialoguePage,
  safeContinueRunLength,
  type DialoguePage,
 } from './quest-lib';
+
+test('quest attacks resume after a lost target or slot reuse, without repeating on every retained swing',()=>{
+ const engaged=createQuestEngagement();
+ const npc={id:742,index:7};
+ const combat={inCombat:true,targetType:'npc' as const,targetIndex:7};
+ const check=(tick:number)=>engaged(npc,combat,[],tick);
+ expect(engaged(npc,undefined,[],1)).toBe(false);
+ expect(check(2)).toBe(true);
+ expect(engaged(npc,{...combat,targetType:'player'},[],3)).toBe(false);
+ expect(engaged(npc,{...combat,inCombat:false},[],4)).toBe(false);
+ expect(engaged(npc,{...combat,targetIndex:9},[],5)).toBe(false);
+ expect(check(6)).toBe(true);
+ expect(engaged({...npc,id:13},combat,[],7)).toBe(false);
+ expect(check(8)).toBe(false);
+ expect(check(9)).toBe(true);
+});
+
+test('a zero-damage outgoing splat renews contact, incoming damage and stale facing cannot stall a quest',()=>{
+ const engaged=createQuestEngagement();
+ const npc={id:742,index:7};
+ const combat={inCombat:true,targetType:'npc' as const,targetIndex:7};
+ const hit={type:'damage_dealt',targetIndex:7,targetType:'npc',tick:105,damage:0};
+ expect(engaged(npc,undefined,[],100)).toBe(false);
+ expect(engaged(npc,combat,[hit],108)).toBe(true);
+ const other=[{...hit,tick:112,targetIndex:12},{...hit,tick:112,type:'damage_taken'},{...hit,tick:112,targetType:'player'}];
+ expect(engaged(npc,combat,other,113)).toBe(false);
+ expect(engaged(npc,combat,other,114)).toBe(true);
+});
+
+test('a drop fight restores a broken attack and picks up the drop without periodic extra clicks',async()=>{
+ const engaged=createQuestEngagement();
+ let tick=0, held=false;
+ const clicks:number[]=[];
+ const result=await fightForDrop({
+  tick:()=>tick, worn:()=>[], pack:()=>[], ranged:()=>1, magic:()=>1,
+  target:()=>({index:0,id:13}),
+  engaged:n=>engaged(n,{inCombat:tick!==7,targetType:'npc',targetIndex:0},[],tick),
+  drop:()=>tick>=12?{x:1,z:1,id:1591}:undefined, held:()=>held,
+  equip:async()=>{throw Error('unexpected equip');},cast:async()=>{throw Error('unexpected spell');},
+  attack:async()=>{clicks.push(tick);}, pickup:async()=>{held=true;}, wait:async()=>{tick++;},
+ },16);
+ expect(result.ok).toBe(true);
+ expect(clicks).toEqual([0,7]);
+ expect(held).toBe(true);
+});
 
 test.each([
  "You're a sailor? Could you take me to the island of Crandor?",
