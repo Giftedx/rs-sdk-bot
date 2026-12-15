@@ -5,6 +5,7 @@ import {
     dungeonStops,
     sigilEntryHp,
     gardenEntryHp,
+    atollEatAt,
     gardenCrossingReady,
     GARDEN_BEND,
     templeEdgeStall,
@@ -29,6 +30,18 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
+    test('heal before two archer hits or a market hit can force flight on the exposed approach', () => {
+        for (const [worldX, worldZ, hp] of [[2726,2743,25], [2765,2704,23], [2772,2801,28], [2801,2785,36]]) {
+            const pos = { worldX, worldZ };
+            const line = atollEatAt(pos, false);
+            expect(line).toBeGreaterThanOrEqual(hp);
+            expect(line + 1 - 14 - 2).toBeGreaterThan(2 * 14);
+            expect(atollEatAt(pos, true)).toBe(0);
+        }
+        expect(atollEatAt({ worldX: 2765, worldZ: 9104 }, false)).toBe(0);
+        expect(atollEatAt({ worldX: 2445, worldZ: 3501 }, false)).toBe(0);
+        expect(atollEatAt(null, false)).toBe(0);
+    });
     test('a stalled temple edge stops after two movement ticks and suppresses both retries', () => {
         const stalled = templeEdgeStall();
         const tile = { worldX: 2801, worldZ: 2785 };

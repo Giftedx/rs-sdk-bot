@@ -20,6 +20,7 @@ import {
     GARDEN_BEND,
     templeEdgeStall,
     gardenEntryHp,
+    atollEatAt,
     gardenCrossingReady,
     auntGardenExitTicks,
     auntTicksToGarden,
@@ -126,13 +127,15 @@ const addTick = (cb: () => void): (() => void) => { const u = q.s.onTick(cb); ti
 try {
     const meals = (): number => MEALS.reduce((n, id) => n + q.cnt(id), 0);
     let nextBite = 0, sharks = -1, gardenReserve = 0;
+    const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     addTick(() => {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (mealBusy()) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
-        const c = selectQuestFood(q.st(), { food: MEALS, eatAt: Math.max(MM_EAT_AT, gardenReserve - 1) });
+        const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree()));
+        const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
         if (!c) return;
         nextBite = q.T() + EAT_TICKS; sharks = meals();
         void q.s.direct({ type: 'useInventoryItem', slot: c.item.slot, optionIndex: c.opIndex, reason: 'SDK' });
@@ -665,7 +668,6 @@ try {
     }
 
     const MELEE = /scorpion|spider|snake|zombie|skeleton|^monkey guard$/i;
-    const greegree = (): boolean => (q.st()?.equipment ?? []).some((e: any) => e?.id === ITEM.greegree);
     // A hit closes the open dialog even at 0 damage (npc_combat_melee.rs2:36, npc_combat_ranged.rs2:48), so
     // aggressive pests within `r` tiles (scorpions 15, warehouse spiders 2, snakes 35) die by fire spell before a
     // dialog step. Not as a monkey: the greegree hides the spellbook (quest_mm.rs2:1148-1155).
