@@ -324,7 +324,7 @@ jobs:
       - name: Save static route caches
         if: ${{ !cancelled() && steps.static-ready.outputs.ready == 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache/rsmod-pathfinding.snap
@@ -337,7 +337,7 @@ jobs:
       - name: Save the walk lengths
         if: ${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/route-legs-v3.sqlite
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
@@ -692,7 +692,7 @@ jobs:
       - name: Save the segment cache
         if: ${{ !cancelled() && steps.seg-changed.outputs.changed == 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/route-chain/cache
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
@@ -708,7 +708,7 @@ jobs:
       - name: Save static route caches
         if: ${{ !cancelled() && steps.static-ready.outputs.ready == 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache/rsmod-pathfinding.snap
@@ -723,7 +723,7 @@ jobs:
       - name: Save the walk lengths
         if: ${{ !cancelled() && steps.legs-changed.outputs.changed == 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/route-legs-v3.sqlite
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
@@ -907,7 +907,7 @@ jobs:
       - name: Save incremental tsc buildinfo
         if: ${{ success() && matrix.role == 'typecheck' && steps.tsc-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/ci.tsbuildinfo
           key: tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
@@ -922,7 +922,7 @@ jobs:
       - name: Save the content-keyed caches
         if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache
@@ -1034,7 +1034,7 @@ jobs:
       - name: Save the content-keyed caches
         if: ${{ !cancelled() && steps.cache-changed.outputs.changed == 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache
@@ -1100,7 +1100,7 @@ jobs:
       - name: Save static route caches
         if: always() && steps.setup.outputs.route-static-hit != 'true'
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache/rsmod-pathfinding.snap
@@ -1113,7 +1113,7 @@ jobs:
       - name: Save walk lengths cache
         if: always() && steps.legs-changed.outputs.changed == 'true'
         continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/route-legs-v3.sqlite
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-prep
