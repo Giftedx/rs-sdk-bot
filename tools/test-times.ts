@@ -8,10 +8,12 @@
 //
 // Usage: bun tools/test-times.ts [--run <id>] [--write]
 //   --run    the CI run to read (default: the newest successful run that kept test times)
+//            Repeat --run with five distinct successful CI runs for Windows-only median weights.
 //   --write  write tools/test-shards.times.json; without it, print the predicted part times only
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { shard, timesFor } from './test-shards';
 
 const root = resolve(import.meta.dir, '..');
@@ -44,7 +46,7 @@ export function processCosts(files: readonly string[], wallMs: number, suites: R
 
 // Every process record (<name>.json beside <name>.xml) under `dir`; a file run twice (the retry of a failure) keeps
 // its larger cost.
-export function readTimes(dir: string): Record<string, number> {
+export function readTimes(dir: string, mode: 'junit' | 'windows-wall' = 'junit'): Record<string, number> {
   const out: Record<string, number> = {};
   const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
@@ -52,7 +54,18 @@ export function readTimes(dir: string): Record<string, number> {
       if (e.isDirectory()) { walk(p); continue; }
       if (!e.name.endsWith('.json')) continue;
       let rec: { files: string[]; wallMs: number };
-      try { rec = JSON.parse(readFileSync(p, 'utf8')); } catch { continue; }
+      try { rec = JSON.parse(readFileSync(p, 'utf8')); } catch (error) {
+        if (mode === 'windows-wall') throw error;
+        continue;
+      }
+      // Concurrent suites can sum to more than their process wall time.
+      if (mode === 'windows-wall') {
+        if (!Array.isArray(rec?.files) || rec.files.length !== 1 || !rec.files[0] || !Number.isFinite(rec.wallMs) || rec.wallMs < 0)
+          throw new Error(`expected a single-file Windows timing record in ${p}`);
+        const file = norm(rec.files[0]);
+        out[file] = Math.max(out[file] ?? 0, rec.wallMs / 1000);
+        continue;
+      }
       if (!Array.isArray(rec.files) || !(rec.wallMs >= 0)) continue;
       const xml = p.replace(/\.json$/, '.xml');
       const suites = existsSync(xml) ? junitSuites(readFileSync(xml, 'utf8')) : {};
@@ -71,6 +84,42 @@ export function predictParts(files: readonly string[], count: number, seconds: R
 
 const round = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
 
+type Times = Record<string, number>;
+
+export function timingRuns(argv: string[]): string[] {
+  const ids = argv.flatMap((arg, i) => arg === '--run' ? [argv[i + 1] ?? ''] : []);
+  if (ids.some(id => !/^[1-9]\d*$/.test(id))) throw new Error('expected a numeric run ID after --run');
+  if (new Set(ids).size !== ids.length) throw new Error('use distinct CI runs');
+  if (ids.length > 1 && ids.length !== 5) throw new Error('provide one run or five Windows runs');
+  return ids;
+}
+
+export function windowsParts(parts: Times[]): Times {
+  if (parts.length !== CI_PARTS.windows) throw new Error(`expected ${CI_PARTS.windows} Windows parts`);
+  const times: Times = {};
+  for (const part of parts) {
+    if (!Object.keys(part).length) throw new Error('empty Windows timing part');
+    for (const [file, cost] of Object.entries(part)) {
+      if (Object.hasOwn(times, file)) throw new Error(`duplicate Windows timing part for ${file}`);
+      times[file] = cost;
+    }
+  }
+  return times;
+}
+
+// Each run contributes at most one sample per file. Missing observations are not zeroes.
+export function windowsMedian(runs: Times[], files: string[], prior: Times): Times {
+  const next: Times = {};
+  for (const file of files) {
+    const values = runs.flatMap(run => run[file] === undefined ? [] : [run[file]]).sort((a, b) => a - b);
+    if (values.length) {
+      const mid = Math.floor(values.length / 2);
+      next[file] = values.length % 2 ? values[mid]! : (values[mid - 1]! + values[mid]!) / 2;
+    } else if (prior[file] !== undefined) next[file] = prior[file];
+  }
+  return round(next);
+}
+
 // gh extracts one named artifact directly into --dir and multiple artifacts into named children.
 export function timingDownload(run: string, slug: string, names: string[], dir: string): string[] {
   if (!names.length) throw new Error(`no test times for run ${run}`);
@@ -84,13 +133,42 @@ function gh(args: string[]): string {
   return r.stdout;
 }
 
+const execute = promisify(execFile);
+async function windowsSample(slug: string, id: string): Promise<Times> {
+  const options = { cwd: root, windowsHide: true, timeout: 30_000 };
+  const { stdout } = await execute('gh', ['api', `repos/${slug}/actions/runs/${id}`], options);
+  const run = JSON.parse(stdout);
+  if (run.path !== '.github/workflows/ci.yml' || run.conclusion !== 'success') throw new Error(`expected successful CI run ${id}`);
+  const parent = join(root, '.practice', 'test-times');
+  mkdirSync(parent, { recursive: true });
+  const dir = mkdtempSync(join(parent, `run-${id}-`));
+  const names = Array.from({ length: CI_PARTS.windows }, (_, i) => `test-times-Windows-${i + 2}`);
+  try {
+    await execute('gh', timingDownload(id, slug, names, dir), options);
+    return windowsParts(names.map(name => readTimes(join(dir, name), 'windows-wall')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 if (import.meta.main) {
   const argv = process.argv.slice(2);
-  const at = argv.indexOf('--run');
+  const ids = timingRuns(argv);
   const write = argv.includes('--write');
   const slug = gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).trim();
+  const old = existsSync(TIMES_FILE) ? JSON.parse(readFileSync(TIMES_FILE, 'utf8')) : {};
+  if (ids.length > 1) {
+    const runs = await Promise.all(ids.map(id => windowsSample(slug, id)));
+    const files = (await execute('git', ['ls-files', '-z', '--', 'scripts', 'packages', 'tools'], { cwd: root, windowsHide: true }))
+      .stdout.split('\0').filter(f => /\.test\.tsx?$/.test(f));
+    if (!files.length) throw new Error('no tracked test files');
+    const windows = windowsMedian(runs, files, timesFor(old, 'win32'));
+    console.log(`test-times: Windows median from ${ids.join(', ')} for ${Object.keys(windows).length}/${files.length} tracked files`);
+    if (write) writeFileSync(TIMES_FILE, JSON.stringify({ linux: timesFor(old, 'linux'), windows }, null, 1) + '\n');
+    process.exit(0);
+  }
   const artifactsOf = (id: string) => (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${id}/artifacts?per_page=100`])) as { artifacts: { name: string }[] }).artifacts.map(a => a.name).filter(n => /^test-times-(Linux|Windows)-\d+$/.test(n));
-  let run = at >= 0 ? argv[at + 1] : undefined;
+  let run: string | undefined = ids[0];
   if (!run) {
     const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?status=success&per_page=30`])) as { workflow_runs: { id: number }[] }).workflow_runs;
     run = runs.map(r => String(r.id)).find(id => artifactsOf(id).length);
@@ -101,7 +179,6 @@ if (import.meta.main) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   gh(timingDownload(run, slug, names, dir));
-  const old = existsSync(TIMES_FILE) ? JSON.parse(readFileSync(TIMES_FILE, 'utf8')) : {};
   const next: Record<Os, Record<string, number>> = { linux: {}, windows: {} };
   for (const os of ['linux', 'windows'] as Os[]) {
     const tag = os === 'linux' ? 'Linux' : 'Windows';

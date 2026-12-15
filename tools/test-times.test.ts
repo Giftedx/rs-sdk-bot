@@ -2,7 +2,33 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { junitSuites, predictParts, processCosts, readTimes, timingDownload } from './test-times';
+import { junitSuites, predictParts, processCosts, readTimes, timingDownload, timingRuns, windowsMedian, windowsParts } from './test-times';
+
+test('single-run mode stays distinct from five independent Windows samples', () => {
+  expect(timingRuns([])).toEqual([]);
+  expect(timingRuns(['--run', '7', '--write'])).toEqual(['7']);
+  const ids = ['7', '5', '8', '4', '6'];
+  expect(timingRuns(ids.flatMap(id => ['--run', id]))).toEqual(ids);
+  expect(() => timingRuns(['--run', '7', '--run', '7'])).toThrow('distinct');
+  expect(() => timingRuns(['--run', '1', '--run', '2'])).toThrow('five');
+  expect(() => timingRuns(['--run', '--write'])).toThrow('run ID');
+});
+
+test('Windows timing runs require all eight populated, disjoint parts', () => {
+  const parts = Array.from({ length: 8 }, (_, i) => ({ [`case-${i}`]: i }));
+  expect(Object.keys(windowsParts(parts))).toHaveLength(8);
+  expect(() => windowsParts(parts.slice(1))).toThrow('8');
+  expect(() => windowsParts([{}, ...parts.slice(1)])).toThrow('empty');
+  expect(() => windowsParts([parts[1]!, ...parts.slice(1)])).toThrow('case-1');
+});
+
+test('Windows weights round the median, ignore deleted files and retain a missing weight', () => {
+  const runs = [11, 1, 3.28, 4, 0].map(n => ({ a: n, retired: 7 }));
+  const samples = [{ ...runs[0]!, b: 0, fresh: 1 }, { ...runs[1]!, b: 3 }, ...runs.slice(2)];
+  const old = { a: 25, retained: 6, retired: 5 };
+  expect(windowsMedian(samples, ['a', 'b', 'fresh', 'retained', 'unseen'], old))
+    .toEqual({ a: 3.3, b: 1.5, fresh: 1, retained: 6 });
+});
 
 test('one gh invocation preserves per-part paths for a single artifact and a whole matrix', () => {
   const prefix = ['run', 'download', '12', '--repo', 'owner/repo', '--dir'];
@@ -35,6 +61,18 @@ test('readTimes pairs each process record with its JUnit file and keeps the larg
   writeFileSync(join(dir, 'part', 'junit-1-2.json'), JSON.stringify({ files: ['a.test.ts'], wallMs: 6000 }));
   writeFileSync(join(dir, 'part', 'torn.json'), '{');
   expect(readTimes(dir)).toEqual({ 'a.test.ts': 6, 'b.test.ts': 2 });
+});
+
+test('a Windows sample uses process wall time when concurrent suites overlap', () => {
+  const save = (n: number, files: string[], wallMs: number) =>
+    writeFileSync(join(dir, `junit-${n}.json`), JSON.stringify({ files, wallMs }));
+  save(1, ['x.test.ts'], 2500);
+  save(2, ['x.test.ts'], 2000);
+  writeFileSync(join(dir, 'junit-1.xml'), xml([['x.test.ts', 4.5]]));
+  expect(readTimes(dir)).toEqual({ 'x.test.ts': 4.5 });
+  expect(readTimes(dir, 'windows-wall')).toEqual({ 'x.test.ts': 2.5 });
+  save(3, ['x.test.ts', 'y.test.ts'], 2000);
+  expect(() => readTimes(dir, 'windows-wall')).toThrow('single-file');
 });
 
 test('predictParts measures a split made from one set of times with the real costs', () => {
