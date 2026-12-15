@@ -278,6 +278,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
                 { timeoutTicks: waitLeft },
             );
         }
+        if (held(g.id) <= before && curInv().length >= 28) return full;
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), knife: true })}`);
         return 'wait';
     }
