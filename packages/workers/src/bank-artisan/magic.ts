@@ -59,6 +59,7 @@ import {
     type Recipe,
 } from './recipes';
 import type { ArtisanExternalDeps, Session } from './types';
+import { earthPortal } from './earth-portal';
 import { countById } from '../../../core/src/inventory-count';
 
 export {
@@ -3015,22 +3016,7 @@ export async function runEarthProduction(
         await s.bot.equipItem(item);
         if (!await waitUntil(s, () => over() || eq().some(i => i.id === id), { timeoutTicks: 10 }) || over()) throw Error('earth production equip unobserved');
     };
-    const insideEarth = () => !!pos() && pos()!.level === 0 && pos()!.worldX >= 2645 && pos()!.worldX <= 2670 && pos()!.worldZ >= 4820 && pos()!.worldZ <= 4845;
-    const exitEarth = async () => {
-        const p = st()?.nearbyLocs.find(l => l.id === 2468 && l.optionsWithIndex.some(o => o.opIndex === 1 && /^use$/i.test(o.text)));
-        if (!p) throw Error('earth exit portal unobserved');
-        const edge = [{ x: p.x, z: p.z + 1 }, { x: p.x + 1, z: p.z }, { x: p.x, z: p.z - 1 }, { x: p.x - 1, z: p.z }].find(
-            t => s.sdk.findPath(t.x, t.z).reachedDestination === true,
-        );
-        if (!edge) throw Error('earth exit face unavailable');
-        await s.bot.walkTo(edge.x, edge.z, 0, { timeout: 10000 });
-        check();
-        if (pos()?.worldX !== edge.x || pos()?.worldZ !== edge.z) throw Error('earth exit face unobserved');
-        if (!(await s.sdk.sendInteractLoc(p.x, p.z, p.id, 1)).success || !await waitUntil(s, () => over() || !insideEarth(), { timeoutTicks: 20 }) || insideEarth()) {
-            throw Error('earth exit unobserved');
-        }
-        check();
-    };
+    const { insideEarth, exitEarth } = earthPortal(s, over, check);
     const enterEarth = async () => {
         await travel({ x: 3303, z: 3477 });
         await s.bot.dismissBlockingUI();
