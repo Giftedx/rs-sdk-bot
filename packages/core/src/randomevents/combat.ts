@@ -1,4 +1,4 @@
-import { PLAIN_FOOD } from '../eat-guard';
+import { hasPlainFood } from '../eat-guard';
 import { protectedFromMelee } from '../danger';
 import { fleeHit, npcMaxHitEstimate } from '../hp-floor';
 import { npcTooStrongSkipped } from '../loot';
@@ -268,8 +268,7 @@ export function createFleeGuard(ctx: WatcherContext, fleeOpt: { hp: number; onSa
         const protectedMelee = protectedFromMelee(st);
         const strongest = Math.max(...attackers.map((x: any) => fleeHit(x, protectedMelee)));
         if (strongest === 0 || hp > fleeHpLine(max, fleeOpt.hp, null, strongest)) return;
-        // Only food that the eat guard eats (PLAIN_FOOD) turns the flee off: the guard never eats cake, bread or a pie.
-        if (invOf(st).some(i => i && PLAIN_FOOD.includes(i.id))) return;
+        if (hasPlainFood(invOf(st))) return;
         const n = attackers.sort((a: any, b: any) => a.distance - b.distance)[0];
         fleeing = true;
         fleeKey = `flee:${n.index}`;

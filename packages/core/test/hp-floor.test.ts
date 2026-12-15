@@ -99,9 +99,9 @@ test('Elvarg escape goes through the gate while a dry pack still has several bre
     floor.stop();
 });
 
-test('Elvarg takes the gate at the flee line with cake left, before a generic walk can take over', () => {
+test.each([1893, 2309])('Elvarg takes the gate at the flee line with cake and item %i before a generic walk can take over', secondFood => {
     const { w, s, advance, attacker, hit, client } = world({
-        hp: 34, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(1893, 1), { id: 35, slot: 2, count: 1 }],
+        hp: 34, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1891, 0), food(secondFood, 1), { id: 35, slot: 2, count: 1 }],
     });
     const state = s.sdk.getState;
     s.sdk.getState = () => ({ ...state(), equipment: [{ id: 1540, slot: 5 }] as any,
@@ -126,7 +126,7 @@ test('Elvarg takes the gate at the flee line with cake left, before a generic wa
     floor.stop();
 });
 
-test('a busy watcher alone, plain food, or a different attacker cannot trigger the cake retreat', () => {
+test('a busy watcher alone, plain food, or a different attacker cannot trigger the lair retreat', () => {
     const { w, s, advance, attacker, hit } = world({
         hp: 29, max: 99, at: { x: 2849, z: 9634 }, inventory: [food(1895, 0)],
     });

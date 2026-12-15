@@ -70,6 +70,11 @@ export const PLAIN_FOOD: readonly number[] = [
     385, // shark
 ];
 
+/** Only food the default eat guard consumes suppresses the generic flee. */
+export function hasPlainFood(inventory: readonly ({ id: number } | null | undefined)[]): boolean {
+    return inventory.some(item => item && PLAIN_FOOD.includes(item.id));
+}
+
 // True for a script that gets no eat guard, by its file name: a quest script, where a fish can be a quest item, and
 // a microbot script, which counts each piece of its food.
 export const noGuardScript = (script: string): boolean => /quest|microbot/i.test(basename(script));
