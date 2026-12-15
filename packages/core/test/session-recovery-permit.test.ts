@@ -16,6 +16,7 @@ import {noteStatusLine,startStatus} from '../src/status';
 import {missionSignature,liveLogoutRef} from '../src/session-admission';
 import {budgetRefusal,MAX_WAITS,spentAttempts,waitedAttempts,retainedRecoveryTasks} from '../../../scripts/cloud-recover';
 import * as recoveryProcesses from '../src/proc';
+import * as takeover from '../src/session-takeover';
 import {cachedReleaseFor} from '../src/worker-release';
 const source='a'.repeat(64),runner='b'.repeat(64),now=1793258000000;
 import {useScratch} from './recovery-scratch';
@@ -61,7 +62,11 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
    const code=`import {readFileSync,existsSync} from 'node:fs';
     import {consumeRecoveryConnection,spendRecoveryConnection,recoveryPermitPaths} from ${JSON.stringify(resolve(import.meta.dir,'../src/session-recovery-permit.ts'))};
     import {acquireFleetSwarmClaim} from ${JSON.stringify(resolve(import.meta.dir,'../src/fleet-trade-claim.ts'))};
-    const {request,base,clock,source}=JSON.parse(readFileSync(process.argv[1],'utf8'));
+    import * as takeover from ${JSON.stringify(resolve(import.meta.dir,'../src/session-takeover.ts'))};
+    import {spyOn} from 'bun:test';
+    const {request,base,clock,source,exited}=JSON.parse(readFileSync(process.argv[1],'utf8'));
+    const alive=takeover.savedProcessAlive;
+    spyOn(takeover,'savedProcessAlive').mockImplementation((pid,at,...args)=>!exited.some(c=>c.pid===pid&&c.at===at)&&alive(pid,at,...args));
     const deadline=Date.now()+5000;
     while(!existsSync(recoveryPermitPaths(request,base).child)){if(Date.now()>deadline)throw Error('fixture child binding timed out');await Bun.sleep(10);}
     const options={now:()=>clock,pidAlive:()=>false,matches:()=>true,source:()=>source,capability:()=>source};
@@ -69,14 +74,22 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
     acquireFleetSwarmClaim(base,{account:request.account,server:request.server,side:'cloud'},{recover:true,admission,now:()=>clock});
     process.exit(0);`;
    let interrupted:NonNullable<ReturnType<typeof readFleetAccountClaim>>|undefined,childPid=0;
+   const exited:{pid:number;at:number}[]=[];
+   // The lease clock runs ahead of wall time. Windows can reuse an exited child's PID
+   // before that clock, so the start time of its replacement cannot prove the exit.
+   // Both the next child and the final retry use only exact exits witnessed below.
+   const alive=takeover.savedProcessAlive;
+   const owners=spyOn(takeover,'savedProcessAlive').mockImplementation((pid,at,...args)=>!exited.some(c=>c.pid===pid&&c.at===at)&&alive(pid,at,...args));
+   try{
    for(const nonce of ['one','two']){
     f.request.nonce=nonce;f.put('.practice/swarm-repair.json.lease',{pid:10,runId:'task-run',nonce});
-    issueRecoveryPermit(f.request,f.base,options);writeFileSync(input,JSON.stringify({request:f.request,base:f.base,clock,source}));
+    issueRecoveryPermit(f.request,f.base,options);writeFileSync(input,JSON.stringify({request:f.request,base:f.base,clock,source,exited}));
     const child=Bun.spawn([process.execPath,'-e',code,input],{cwd:f.base,stdout:'pipe',stderr:'pipe',windowsHide:true});
     bindRecoveryChild(f.request,child.pid,f.base,options);
     const [exit,out,err]=await Promise.all([child.exited,new Response(child.stdout).text(),new Response(child.stderr).text()]);expect({exit,output:out+err}).toEqual({exit:0,output:''});
     const prior=interrupted;interrupted=readFleetAccountClaim(f.base,target)!;childPid=child.pid;
     expect(interrupted.host).toBe(hostname());expect(interrupted.pid).toBe(child.pid);expect(interrupted.nonce).not.toBe(prior?.nonce??claim.nonce);
+    expect(interrupted.at).toBe(clock);exited.push({pid:child.pid,at:clock});
     expect(readFileSync(pointer)).toEqual(latest);
     expect(()=>acquireFleetSwarmClaim(f.base,target,{recover:true,now:()=>clock,ownerAlive:()=>false})).toThrow();
     clock+=150001;f.put('.practice/swarm-state.json',{at:clock,controllerPid:process.pid,jobs:[{account:'Rod',state:'disabled'}]});
@@ -96,6 +109,7 @@ if(process.env.HOST_RECOVERY_FIXTURE==='1')test('qualified cross-host fixture bo
    const recovered=retry();
    recovered.abortBeforeNetwork();expect(body()).toBe(original);expect(readFileSync(pointer)).toEqual(latest);
    console.log('QUALIFIED_HOST_INTERRUPTED_PASS two real child exits after push, durable original Git witness, ordinary refusal, supported expired lease retirement, qualified retry, exact inherited hold restored');return;
+   }finally{owners.mockRestore();}
   }
   issueRecoveryPermit(f.request,f.base,options);bindRecoveryChild(f.request,process.pid,f.base,options);
   const {admission}=consumeRecoveryConnection(f.request,f.base,options);spendRecoveryConnection(admission,f.request);

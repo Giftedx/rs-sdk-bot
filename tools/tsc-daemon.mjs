@@ -317,7 +317,9 @@ if (isMain) {
     const token = randomBytes(16).toString('hex');
     const scriptHash = daemonScriptHash();
 
-    const session = createWarmTypecheckSession({ root, tsconfigPath, modulesDir });
+    // Publish the listening socket before the cold TypeScript load. Otherwise a busy
+    // runner can start a second compiler when the four-second discovery window ends.
+    let session;
     let idleTimer = null;
     const cleanup = () => {
         try {
@@ -326,7 +328,7 @@ if (isMain) {
                 if (cur?.pid === process.pid) rmSync(stateFile, { force: true });
             }
         } catch { /* ignore */ }
-        session.dispose();
+        session?.dispose();
     };
     const shutdown = () => {
         if (idleTimer) clearTimeout(idleTimer);
@@ -363,6 +365,7 @@ if (isMain) {
             req.on('end', () => {
                 try {
                     const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+                    session ??= createWarmTypecheckSession({ root, tsconfigPath, modulesDir });
                     const result = session.check(body);
                     res.writeHead(200, { 'content-type': 'application/json' });
                     res.end(JSON.stringify(result));
