@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
-import Packet from '../../../../vendor/rs-sdk/server/webclient/src/io/Packet';
 import { practicePacketCounts } from './packet-counts';
 import { createShim } from './shim';
+import { vendor } from './transport';
 
-function fixture() {
+async function fixture() {
+    const Packet = (await import(vendor('server/webclient/src/io/Packet.ts'))).default as
+        new (data: Uint8Array) => { p1Enc(opcode: number): void };
     const dir = mkdtempSync(join(tmpdir(), 'lockstep-counts-'));
     const name = 'main-fixture';
     const env = { SIM_LOCKSTEP: '1', BENCH_PACKET_COUNTS: '1', SIM_ACK_FILE: join(dir, 'case.ack'), SIM_PACKET_MAIN: name };
@@ -34,8 +36,8 @@ function fixture() {
     return { client, out, socket, dir, name, env, rows, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-test('packet counts require a local, profiled, opted-in lockstep main session', () => {
-    const { client, dir, name, env, cleanup } = fixture();
+test('packet counts require a local, profiled, opted-in lockstep main session', async () => {
+    const { client, dir, name, env, cleanup } = await fixture();
     try {
         for (const key of Object.keys(env)) {
             expect(practicePacketCounts(client, 'localhost', name, { ...env, [key]: '' })).toBeUndefined();
@@ -47,7 +49,7 @@ test('packet counts require a local, profiled, opted-in lockstep main session', 
 });
 
 test('drained packets precede publication and batched movement plus keepalive leave one socket write', async () => {
-    const { client, out, socket, name, env, rows, cleanup } = fixture();
+    const { client, out, socket, name, env, rows, cleanup } = await fixture();
     const send = socket.send, encode = out.p1Enc;
     const sdk = new BotSDK({ botUsername: name, password: 'private-marker', autoLaunchBrowser: false, autoReconnect: false });
     const shim = createShim(client, sdk, undefined, practicePacketCounts(client, '127.0.0.1:8888', name, env));
@@ -69,8 +71,8 @@ test('drained packets precede publication and batched movement plus keepalive le
     } finally { shim.stop('stopped'); cleanup(); }
 });
 
-test('split and coalesced batches stay ambiguous, failed sends and partial tails survive the normal trace limit', () => {
-    const { client, out, socket, name, env, rows, cleanup } = fixture();
+test('split and coalesced batches stay ambiguous, failed sends and partial tails survive the normal trace limit', async () => {
+    const { client, out, socket, name, env, rows, cleanup } = await fixture();
     const capture = practicePacketCounts(client, 'localhost', name, env)!;
     try {
         for (let i = 0; i < 520; i++) {
