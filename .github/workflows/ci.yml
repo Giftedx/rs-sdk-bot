@@ -463,7 +463,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Restore Bun install cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -474,7 +474,7 @@ jobs:
           bun tools/checkout-sdk.ts --sparse --apply-patch
           bun install --frozen-lockfile
       - name: Restore primary seed segment cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/route-chain/cache
           key: route-chain-${{ inputs.route_chain }}-s${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7'))[0] }}-${{ github.run_id }}
@@ -527,7 +527,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-practice
       - name: Restore the segment cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/route-chain/cache
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
@@ -611,7 +611,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Restore Bun install cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
@@ -622,7 +622,7 @@ jobs:
           git -C vendor/rs-sdk apply --check "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" && git -C vendor/rs-sdk apply "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" || true
           bun install --frozen-lockfile
       - name: Restore the segment cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/route-chain/cache
           key: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.run_id }}
@@ -840,7 +840,7 @@ jobs:
       - name: Restore incremental tsc buildinfo
         id: tsc-cache
         if: matrix.role == 'typecheck'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .practice/cache/ci.tsbuildinfo
           key: tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-${{ github.sha }}
@@ -851,7 +851,7 @@ jobs:
       # (tools/cache-stamp.ts) so PRs stay read-only and never churn the 10 GB repo cache budget.
       - name: Restore the content-keyed caches
         if: matrix.tests != ''
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache
@@ -1003,7 +1003,7 @@ jobs:
         run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore the content-keyed caches
         if: contains(matrix.gate, '--part')
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .practice/cache
