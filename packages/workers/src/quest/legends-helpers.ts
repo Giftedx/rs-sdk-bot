@@ -75,6 +75,18 @@ export const LEGENDS_ITEMS = {
 } as const;
 
 export const LEGENDS_PRAYER_POTS = [2434, 139, 141, 143] as const;
+export type LegendsSummon = 'fire' | 'water' | 'final';
+
+// PlayerOps.STAT_SUB uses base level for the percentages in ungadulu.rs2 and nezikchened.rs2.
+// Echned removes 18 points. The potion effect in consume_effects.dbrow restores 7 + 25% of base.
+export function legendsSummonPrayer(fight: LegendsSummon, base: number, points: number, count: (id: number) => number) {
+    const drain = fight === 'water' ? 18 : Math.floor(base * (fight === 'fire' ? 90 : 75) / 100);
+    // Leave a margin for the summoning dialogue. The final challenge can include three heroes before the drain.
+    const target = Math.min(base, drain + (fight === 'final' ? 15 : 4));
+    const doses = LEGENDS_PRAYER_POTS.reduce((sum, id, index) => sum + (4 - index) * count(id), 0);
+    const needed = Math.max(0, Math.ceil((target - points) / (7 + Math.floor(base / 4))));
+    return { drain, target, doses, needed, covered: doses >= needed };
+}
 export const LEGENDS_ANTIPOS = [2446, 175, 177, 179, 2448, 181, 183, 185] as const;
 export const LEGENDS_FOOD_PRIORITY = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 export const LEGENDS_SUPER_STRENGTH = [161, 159, 157, 2440];
@@ -363,6 +375,7 @@ function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>
 export function shiloSwapLoadout(
     seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'E',
     bank: Readonly<Record<number, number>>,
+    altarTrip = false,
 ): ItemAmount[] {
     const out: ItemAmount[] = [];
     const pickId = [1275, 1273, 1271, 1269, 1267, 1265].find((id) => (bank[id] ?? 0) > 0) ?? LEGENDS_ITEMS.pick;
@@ -436,8 +449,7 @@ export function shiloSwapLoadout(
         addFood(out, bank, 8);
         return out;
     }
-    // Seg B fight (LEG_B2=1): the summon of the first Nezikchened again, after a stop past the book. The summon takes 90% of
-    // the prayer points (ungadulu.rs2 opnpcu book_of_binding), so food and every prayer potion fill the pack.
+    // Seg B fight (LEG_B2=1): carry the altar fare only if the bank cannot cover the fire summon.
     if (seg === 'B_FIGHT') {
         addIfAvail(out, bank, LEGENDS_ITEMS.book, 1);
         const bowl = (bank[LEGENDS_ITEMS.bowlPure] ?? 0) > 0 ? LEGENDS_ITEMS.bowlPure : LEGENDS_ITEMS.bowlBless;
@@ -447,7 +459,12 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         addPrayerPot(out, bank, 4);
-        addFood(out, bank, 27 - out.reduce((sum, it) => sum + it.amount, 0));
+        if (altarTrip) {
+            addIfAvail(out, bank, LEGENDS_ITEMS.law, 1);
+            addIfAvail(out, bank, LEGENDS_ITEMS.air, 5);
+            addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
+        }
+        addFood(out, bank, 27 - out.reduce((sum, it) => sum + (it.id === LEGENDS_ITEMS.coins || it.id === LEGENDS_ITEMS.air ? 1 : it.amount), 0));
         return out;
     }
     // Seg E (Final Nezikchened + Camelot turn-in)

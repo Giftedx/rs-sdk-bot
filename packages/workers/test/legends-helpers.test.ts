@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
     LEGENDS_ITEMS,
+    LEGENDS_PRAYER_POTS,
+    legendsSummonPrayer,
     quietBullroarerSpot,
     watchGujuoMeditation,
     legendsGateLanding,
@@ -11,6 +13,7 @@ import {
     missingLegendsSupplies,
     shiloSwapLoadout,
 } from '../src/quest/legends-helpers';
+import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -162,6 +165,92 @@ describe('decideKharaziBeltStep', () => {
                 () => false,
             ),
         ).toEqual({ kind: 'wait_respawn', x: 2816, z: 2937 });
+    });
+});
+
+describe('Nezikchened summons', () => {
+    const actor = (points: number, doses: number, effect: 'both' | 'points' | 'inventory' = 'both', receiptTicks = 1) => {
+        const held = (id: number) => LEGENDS_PRAYER_POTS[4 - doses] === id;
+        const sent: number[] = [];
+        const inputs: number[] = [];
+        let tick = 0;
+        const q = {
+            st: () => ({ prayers: { prayerPoints: points } }),
+            has: held, cnt: (id: number) => Number(held(id)), slot: (id: number) => held(id) ? 6 : undefined,
+            guard: async () => {}, waitUntil: async (f: () => boolean) => f(),
+            waitTicks: async (n: number) => { tick += n; },
+            fail: async (message: string) => { throw Error(message); },
+            s: {
+                tick: () => tick,
+                sdk: { getSkill: () => ({ baseLevel: 83 }) },
+                direct: async (action: { slot: number }) => {
+                    sent.push(action.slot);
+                    inputs.push(tick);
+                    tick += receiptTicks;
+                    if (effect !== 'inventory') points = Math.min(83, points + 27);
+                    if (effect !== 'points') doses--;
+                },
+            },
+        };
+        return { q: q as any, sent, inputs, remaining: () => doses, points: () => points };
+    };
+    test('scripted losses use base Prayer even when partly depleted, and partial bottles count by dose', () => {
+        const count = (id: number) => Number(id === 141 || id === 143);
+        expect(legendsSummonPrayer('fire', 83, 0, count)).toMatchObject({ drain: 74, doses: 3, needed: 3, covered: true });
+        expect(legendsSummonPrayer('water', 83, 18, count).drain).toBe(18);
+        expect(legendsSummonPrayer('final', 83, 61, count)).toMatchObject({ drain: 62, needed: 1 });
+        expect(legendsSummonPrayer('fire', 83, 42, id => Number(id === 143)).covered).toBe(false);
+        expect(legendsSummonPrayer('fire', 43, 43, count)).toMatchObject({ drain: 38, needed: 0 });
+    });
+    test('each summon verifies the minimum sips, leaves positive Prayer after the drain and skips redundant drinks', async () => {
+        for (const [fight, points, doses, used, drain] of [
+            ['fire', 42, 3, 2, 74], ['water', 18, 2, 1, 18], ['final', 61, 1, 1, 62], ['final', 83, 1, 0, 62],
+        ] as const) {
+            const a = actor(points, doses);
+            await prepareLegendsSummon(a.q, fight);
+            expect(a.sent).toEqual(Array(used).fill(6));
+            expect(a.points() - drain).toBeGreaterThan(0);
+            expect(a.remaining()).toBe(doses - used);
+        }
+    });
+    test('seed 8 spaces both doses and the wall click by the potion input delay, counting receipt time once', async () => {
+        for (const receipt of [1, 2, 3, 4]) {
+            const a = actor(49, 3, 'both', receipt);
+            const spacing = Math.max(3, receipt);
+            await enterLegendsOctagram(a.q, async () => {
+                expect(a.inputs).toEqual([0, spacing]);
+                expect(a.q.s.tick()).toBe(2 * spacing);
+                expect(a.remaining()).toBe(1);
+                expect(a.points()).toBe(83);
+            });
+        }
+    });
+    test('fire wall gets the dose before teleport and the book on the first unblocked input cycle', async () => {
+        const a = actor(54, 1);
+        await enterLegendsOctagram(a.q, async () => {
+            expect(a.points()).toBe(81);
+            expect(a.remaining()).toBe(0);
+            expect(a.q.s.tick()).toBe(3);
+        });
+        expect(a.q.s.tick() + 1).toBe(6);
+        expect(a.sent).toEqual([6]);
+        const rejected = actor(54, 1, 'inventory');
+        let crossed = false;
+        await expect(enterLegendsOctagram(rejected.q, async () => { crossed = true; })).rejects.toThrow('unconfirmed prayer dose');
+        expect(crossed).toBe(false);
+    });
+    test('a missing or unverified dose cannot start a summon or trigger a duplicate input', async () => {
+        await expect(prepareLegendsSummon(actor(62, 0).q, 'final')).rejects.toThrow('insufficient Prayer');
+        for (const effect of ['points', 'inventory'] as const) {
+            const a = actor(42, 2, effect);
+            await expect(prepareLegendsSummon(a.q, 'fire')).rejects.toThrow('unconfirmed prayer dose');
+            expect(a.sent).toEqual([6]);
+        }
+    });
+    test('altar fallback carries the return fare and keeps the book, bowl and food within 27 slots', () => {
+        const bank = { 730: 1, 726: 1, 715: 1, 716: 1, 975: 1, 1359: 1, 143: 1, 385: 25, 995: 400, 556: 10, 563: 2 };
+        const kit = Object.fromEntries(shiloSwapLoadout('B_FIGHT', bank, true).map(it => [it.id, it.amount]));
+        expect(kit).toMatchObject({ 730: 1, 726: 1, 143: 1, 995: 250, 556: 5, 563: 1, 385: 17 });
     });
 });
 
