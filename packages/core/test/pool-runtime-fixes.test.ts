@@ -125,11 +125,15 @@ test('startStatus captures HostedScope.env for goal/role/release even when tick 
             state.tick = tick;
             for (const cb of tickCbs) cb();
         }
-        await Bun.sleep(60);
+        await status.drain();
         const live = JSON.parse(readFileSync(file, 'utf8'));
         expect(live.tick).toBe(13);
         expect(live.goal).toBe('aio-market:shop-buy/ranging_guild_bowshop');
         expect(live.role).toBe('gatherer');
+        expect(live.workRevision).toBe(initial.workRevision);
+        expect(live.workEntry).toBe(initial.workEntry);
+        expect(live.coordinatorRunId).toBe(initial.coordinatorRunId);
+        expect(live.env).toEqual(initial.env);
     } finally {
         status.stop();
     }
