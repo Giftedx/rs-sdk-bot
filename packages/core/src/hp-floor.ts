@@ -146,6 +146,9 @@ export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * m
 // quest_dragon.rs2 checks this rectangle on completion. The west gate is the
 // only walk out. Breath still hits up to 10 through melee protection and shield.
 export const ELVARG_GATE = { x: 2847, z: 9636 } as const;
+// Shared with the random-event flee guard. Both guards must agree when to yield the fight.
+export const FLEE_HP = 0.3;
+const CAKE_BITES = new Set([1891, 1893, 1895, 1897, 1899, 1901]);
 const insideLair = (p: Tile) => p.level === 0 && p.x >= ELVARG_GATE.x && p.x <= 2863 && p.z >= 9628 && p.z <= 9646;
 
 type Tile = { x: number; z: number; level: number };
@@ -478,7 +481,8 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         }
         for (const q of att.players) estimate += playerMaxHitEstimate(q.combatLevel);
         curMaxHit = Math.max(biggest, estimate);
-        const lair = insideLair(me) && att.npcs.some((n: any) => n.id === 742);
+        const elvarg = insideLair(me) && att.npcs.find((n: any) => n.id === 742);
+        const lair = !!elvarg;
         // Allow the approach from the far wall, gate delay and another breath after crossing.
         curFloor = Math.max(floorLine(curMaxHit), lair && !food ? 60 : 0);
         const attacked = now - lastDropTick <= ATTACK_TICKS || activeNpcAttackers > 0 || att.players.length > 0;
@@ -504,7 +508,12 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         // An escape needs a hit that landed: aggressive NPCs that target the player without damage give a floor from
         // estimates alone, which can reach full Hitpoints while the player walks past them.
         const hitLanded = now - lastDropTick <= ATTACK_TICKS;
-        if (!escape && h.hp <= curFloor && hitLanded && !(holdsFood(st) && refusedStreak < REFUSED_EATS)) {
+        // The generic flee ignores cake and walks away from the dragon, into the lair wall. Take the gate at
+        // its two-hit / 30% line, keeping the emergency eat above independent of movement ownership.
+        const cakeRetreat = !escape && hitLanded && lair && food > 0 &&
+            h.hp <= Math.max(h.max * FLEE_HP, floorLine(fleeHit(elvarg, false))) &&
+            !(st.inventory ?? []).some((i: any) => i && edible.has(i.id) && !CAKE_BITES.has(i.id));
+        if (!escape && hitLanded && (cakeRetreat || (h.hp <= curFloor && !(holdsFood(st) && refusedStreak < REFUSED_EATS)))) {
             stats.escapes++;
             escape = {
                 at: now, from: me, lair, dest: null, sentAt: -Infinity, sentFrom: '', refused: new Set(), teleport: 'none', teleportAt: -Infinity,
