@@ -6,7 +6,23 @@ import { join } from 'node:path';
 import { withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeStart, speculationPlan, verifyLine } from './route-chain';
+import { auditStart, cacheKey, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeDeadline, probeStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+
+test('probe deadline covers setup and drains a timed out replay before returning', async () => {
+  expect(probeDeadline(100, '89000')).toBe(89100);
+  expect(probeDeadline(100, '1200000')).toBe(90100);
+  for (const invalid of ['0', '-1', 'NaN']) expect(() => probeDeadline(0, invalid)).toThrow('BENCH_TIMEOUT_MS');
+  const log: string[] = [];
+  let end!: () => void;
+  const run = () => new Promise<void>(resolve => { log.push('start'); end = resolve; });
+  const stop = async () => { end(); await Bun.sleep(1); log.push('drained'); };
+  await expect(withinProbeDeadline(0, run, stop)).rejects.toThrow('setup');
+  expect(log).toEqual([]);
+  await expect(withinProbeDeadline(Date.now() + 25, run, stop)).rejects.toThrow('replay');
+  expect(log).toEqual(['start', 'drained']);
+  expect(await withinProbeDeadline(Date.now() + 1000, async () => 71, stop)).toBe(71);
+  expect(log).toEqual(['start', 'drained']);
+});
 
 test('an uncached probe hashes during the run and drains the child even when hashing fails', async () => {
   const order: string[] = [];
