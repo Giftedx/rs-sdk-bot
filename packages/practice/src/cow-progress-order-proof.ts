@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {freemem} from 'node:os';
 import {startStack} from './stack';
 import {createBot} from './bots';
-import {applyPreset,type SaveConfig} from './presets';
+import {applyPreset} from './presets';
 import {runBotName} from './prove';
 import {killTree} from '../../core/src/proc';
 import {simBotsDir, simStopFile} from '../../core/src/practice-paths';
@@ -14,22 +14,17 @@ import {readPracticeSave,setPracticeSkills,waitPracticeSave} from './fleet-playe
 import {verifyCompletedRecoveryDelivery} from './session-recovery-proof';
 import { FREE_FLOOR_GB, PRACTICE_RESERVE_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
 import { countById } from '../../core/src/inventory-count';
+import { SWORDINHAND, cases, cowEntry, cowFixture } from './cow-fixture';
+export { SWORDINHAND, cases, cowEntry, cowFixture };
 
 type Save=ReturnType<typeof readPracticeSave>;
 type Kind=typeof cases[number];
 const root=resolve(import.meta.dir,'../../..');
-const owned=['scripts/aio-fighter.ts','packages/workers/src/combat/melee-gather.ts','packages/workers/test/combat.test.ts','scripts/quest-sustain.ts','scripts/quest-sustain.test.ts','packages/practice/src/cow-progress-order-proof.ts','packages/practice/test/cow-progress-order-proof.test.ts'];
+const owned=['packages/practice/src/cow-fixture.ts','scripts/aio-fighter.ts','packages/workers/src/combat/melee-gather.ts','packages/workers/test/combat.test.ts','scripts/quest-sustain.ts','scripts/quest-sustain.test.ts','packages/practice/src/cow-progress-order-proof.ts','packages/practice/test/cow-progress-order-proof.test.ts'];
 const source=()=>({runtime:workerSourceRevision(),files:Object.fromEntries(owned.map(p=>[p,createHash('sha256').update(readFileSync(join(root,p))).digest('hex')]))});
 const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
-const DROPS=[1739,526,2132],TROUT=333,SWORD=1277,SHIELD=1171;
+const DROPS=[1739,526,2132],TROUT=333;
 const BANK={x:2654,z:3283};
-// Swordinhand status: Attack9/900, Defence20/3200, Strength20/3300, HP19/20 (3385XP) at Ardougne south bank.
-export const SWORDINHAND={position:{x:2655,z:3283,level:0},
- skills:[{level:9,xp:900},{level:20,xp:3200},{level:20,xp:3300},{level:19,xp:3385},...Array.from({length:17},()=>({level:1,xp:0}))],
- inventory:[{id:995,count:140},{id:TROUT,count:1},{id:315,count:1},{id:TROUT,count:1},{id:TROUT,count:1},{id:2309,count:1},{id:TROUT,count:1},{id:TROUT,count:1},{id:TROUT,count:1},{id:SWORD,count:1},{id:SHIELD,count:1}],
- equipment:[{id:SWORD,count:1,slot:3},{id:SHIELD,count:1,slot:5}],
- bank:[{id:995,count:25},{id:1351,count:1},{id:590,count:1},{id:303,count:1},{id:1925,count:1},{id:1931,count:1},{id:1265,count:1},{id:1205,count:1},{id:841,count:1},{id:882,count:25},{id:556,count:25},{id:558,count:15},{id:555,count:6},{id:557,count:4},{id:559,count:2},{id:1739,count:8},{id:526,count:8},{id:2132,count:8}]};
-export const cases=['nofood','nokit','entry','stopped','partial','restarted'] as const;
 // The native fixture follows the finite south-bank consumer, regardless of the parent profile.
 export function cowChildConfiguration(name:string,inherited:NodeJS.ProcessEnv=process.env,kind:Kind='entry'){
  return {cmd:['bun','scripts/aio-fighter.ts',name,'cow','1500'],cwd:root,
@@ -49,24 +44,9 @@ export function retainCowStop(stop:CowStop,_evidence?:string){
  return stop.path;
 }
 const refusal:Partial<Record<Kind,RegExp>>={nofood:/^RESULT fail .*cow prerequisite: stage2unnoted Trout/m,nokit:/^RESULT fail .*cow prerequisite: missing owned wearable melee weapon/m};
-// The cow worker wields the best melee weapon that the pack, the worn gear and the bank hold (reconcileLoadout), so a
-// case with no kit holds none: no sword, no dagger, and no axe or pickaxe that can be wielded.
-const WIELDABLE=[1205,1265,1351];
-export function cowFixture(kind:Kind):SaveConfig{
- const inventory=SWORDINHAND.inventory.filter((i,n)=>kind==='nofood'?i.id!==TROUT||n===1:kind==='nokit'?i.id!==SWORD:true);
- return {position:SWORDINHAND.position,skills:{Attack:9,Defence:20,Strength:20,Hitpoints:20},inventory,
-  equipment:SWORDINHAND.equipment.filter(i=>kind!=='nokit'||i.id!==SWORD),bank:SWORDINHAND.bank.filter(i=>kind!=='nokit'||!WIELDABLE.includes(i.id))};
-}
 const count=(s:Save,container:number,id:number)=>countById((s.inventories[container]??[]), id);
 const total=(s:Save,id:number)=>countById(Object.values(s.inventories).flat(), id);
 export function cowResult(log:string){try{return JSON.parse(log.split(/\r?\n/).filter(l=>l.startsWith('COW_RESULT ')).at(-1)?.slice(11)??'null');}catch{return null;}}
-// Dated source entry. The restarted case starts from the unstopped partial save.
-export function cowEntry(before:Save,kind:Kind){
- const p=before.position,expectedTrout=kind==='nofood'?1:6;
- return p.level===0&&p.x===2655&&p.z===3283&&SWORDINHAND.skills.every((v,i)=>before.skills[i]?.level===v.level&&before.skills[i]?.xp===v.xp)
-  &&total(before,TROUT)===expectedTrout&&count(before,93,TROUT)===expectedTrout&&count(before,95,TROUT)===0
-  &&total(before,SWORD)===(kind==='nokit'?0:2)&&total(before,SHIELD)===2&&total(before,995)===165&&DROPS.every(id=>count(before,95,id)===8&&count(before,93,id)===0);
-}
 // A refusal ends before any cow work. The worker reports it either as no result or as a result of 0 kills and 0 XP whose
 // failure is a prerequisite error (the worker reports its own failure in COW_RESULT).
 export const refusedCow=(result:any)=>result===null||result?.ok===false&&result.creditedKills===0&&result.selectedXp===0&&result.attackXp===0&&result.preserved===true&&/^Error: cow prerequisite/.test(String(result.failure??''));

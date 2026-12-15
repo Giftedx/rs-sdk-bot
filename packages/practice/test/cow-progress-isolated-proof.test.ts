@@ -107,6 +107,17 @@ test('dated Swordinhand entry matches the work order and refusal fixtures differ
  expect(cowEntry(save('nokit'),'nokit')).toBe(true);expect(cowEntry(save('nokit'),'entry')).toBe(false);
  const fresh=save();fresh.skills[0].level=1;expect(cowEntry(fresh,'entry')).toBe(false);
 });
+test('a no-kit entry rejects extra gear in the bank, pack or equipment and missing supplies', () => {
+    for (const [container, id] of [[95, 1205], [95, 1351], [93, 1265], [94, 1205]] as const) {
+        const s = save('nokit');
+        const items = s.inventories[container];
+        items.push({ slot: container === 94 ? 3 : items.length, id, count: 1 });
+        expect(cowEntry(s, 'nokit')).toBe(false);
+    }
+    const missing = save('nokit');
+    missing.inventories[95] = missing.inventories[95].filter((i: { id: number }) => i.id !== 590);
+    expect(cowEntry(missing, 'nokit')).toBe(false);
+});
 test('Attack20 order needs saved level, matching XP, banked drops, eaten food and preserved kit',()=>{
  const {before,after,result}=finished();expect(Object.values(cowSaveChecks(before,after,result,'entry')).every(Boolean)).toBe(true);
  const mutations:((a:any,r:any)=>void)[]=[
