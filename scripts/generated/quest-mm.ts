@@ -40,6 +40,7 @@ import {
     waiterTrading,
     MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
+    tutabBananas,
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -374,10 +375,13 @@ try {
         const pot = ANTIPOISON.find(id => q.has(id));
         if (pot !== undefined) { antipoisons++; void q.s.direct({ type: 'useInventoryItem', slot: q.slot(pot)!, optionIndex: 1, reason: 'SDK' }); }
     });
-    // Bananas (2 HP) go in on the walks at 31 HP or less, before the sharks (eaten at 22, quest-lib), not in a talk.
+    // On the zoo walk use the same eating cooldown to heal and make room for teleport runes.
+    let zooBites = 0;
     addTick(() => {
         if (mealBusy()) return;
-        if (!eatBananas || !walking || q.hp() > 31 || q.hp() <= 0 || q.dialogOpen() || !q.has(ITEM.banana)) return;
+        if (!eatBananas || !walking || q.hp() <= 0 || q.dialogOpen() || !q.has(ITEM.banana)) return;
+        if (q.hp() > 31 && (!zooBites || q.hp() + 2 > (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0))) return;
+        if (zooBites) zooBites--;
         nextBite = q.T() + EAT_TICKS;
         void q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.banana)!, optionIndex: 1, reason: 'SDK' });
     });
@@ -2149,9 +2153,12 @@ try {
         await talk1('minder out', minder, [], () => !inCage(), 40, undefined, 20, true, 6, { postWait: 10 });
         await q.waitUntil(() => q.dialogOpen(), 6);
         q.milestone('zoo');
+        if (travelCoins) zooBites = tutabBananas(28 - q.inv().length, id => q.cnt(id), q.cnt(ITEM.banana),
+            (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0) - q.hp());
         // The stronghold's south gate (gnome_areagate 190 at 2459,3383, gnome_gate.rs2) is not a door in the SDK
         // collision, so the walk goes to it, through it by op, then north to the Grand Tree.
         await walk('zoo to gate', [{ x: 2604, z: 3294, tol: 2 }, { x: 2593, z: 3306, tol: 2 }, { x: 2571, z: 3322, tol: 2 }, { x: 2559, z: 3337, tol: 2 }, { x: 2512, z: 3340, tol: 2 }, { x: 2482, z: 3358, tol: 2 }, { x: 2463, z: 3369, tol: 2 }, { x: 2461, z: 3381, tol: 1 }]);
+        zooBites = 0;
         // Femi asks for help with her boxes at the gate the first time (femi.rs2:75-90): "Sorry, I'm a bit busy."
         for (let i = 0; i < 8 && z() < 3385; i++) {
             await q.guard('stronghold gate');
