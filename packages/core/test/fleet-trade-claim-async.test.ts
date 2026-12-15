@@ -51,6 +51,40 @@ test('failed claims drain outstanding work and surface the original error before
     expect(finished).toBe(true);
 });
 
+test('overlapping initial claims share only the empty tree write in one checkout and forget failed writes', async () => {
+    await withRepos(async (a, b) => {
+        const writes: string[] = [];
+        const failure = new Error('fixture tree write failed');
+        const stop = new Error('verified tree before commit');
+        let fail = true;
+        const gitWindow: typeof fleetGitWindowAsync = (root, authority, budgetMs) => {
+            const run = fleetGitWindowAsync(root, authority, budgetMs);
+            return async (args, input) => {
+                if (args[0] === 'ls-remote') return ''; // Synchronize first reads on empty refs.
+                if (args.includes('commit-tree')) throw stop;
+                if (args[0] === 'hash-object') {
+                    writes.push(root);
+                    if (fail) {
+                        await new Promise<void>(resolve => setImmediate(resolve));
+                        throw failure;
+                    }
+                }
+                return run(args, input);
+            };
+        };
+        const claim = (root: string, account: string) =>
+            acquireFleetSwarmClaimAsync(root, { account, server, side: 'local' }, { gitWindow });
+        const results = await Promise.allSettled([claim(a, 'First'), claim(a, 'Second'), claim(b, 'Third')]);
+        for (const result of results) expect(result).toEqual({ status: 'rejected', reason: failure });
+        expect(writes.sort()).toEqual([a, b]);
+        fail = false;
+        writes.length = 0;
+        await expect(claim(a, 'First')).rejects.toBe(stop);
+        await expect(claim(a, 'Second')).rejects.toBe(stop);
+        expect(writes).toEqual([a, a]); // Neither failed nor successful writes are cached.
+    });
+}, 10_000);
+
 test('concurrent acquireFleetSwarmClaimAsync runs distinct accounts in parallel without convoy while serializing same account', async () => {
     await withRepos(async (a) => {
         let ticks = 0;
@@ -105,6 +139,7 @@ test('concurrent acquireFleetSwarmClaimAsync runs distinct accounts in parallel 
             for (const account of accounts) {
                 expect(readFleetAccountClaim(a, { account, server })?.phase).toBe('released');
             }
+            git(a, 'fsck', '--strict');
         } finally {
             clearInterval(timer);
         }
