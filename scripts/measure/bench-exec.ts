@@ -11,6 +11,7 @@ import { parseStep } from '../../packages/core/src/chain-step';
 import { parsePracticeSave, SAVE_FINGERPRINT_VERSION, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
 import { simBenchDir, simBotsDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
+import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { releaseFiles, workerEntries, type ReleaseMemo } from '../../packages/core/src/worker-release';
 import { createBot } from '../../packages/practice/src/bots';
 import { applyPreset, type SaveConfig } from '../../packages/practice/src/presets';
@@ -553,6 +554,12 @@ export async function runBenchCase(
             const minPlaytime = exitCode === 0 ? minEndPlaytime(startPlaytime, out + err, name) : startPlaytime + 1;
             try { saved = await keepEndSave(name, opts.endSave, startPlaytime, minPlaytime); }
             catch (error) { console.log(`AIO_BENCH_END_SAVE none: ${String(error)}`); }
+            if (exitCode === 0 && saved?.settled && c.key.startsWith('extra:route:ironman-plan-stages:') &&
+                (process.env.IRONMAN_SESSION_CHAIN === '1' || process.env.IRONMAN_AUDIT_SAVES === '1')) {
+              const shop = /^IRONMAN_SHOPS (\{.*\})\r?$/m.exec(out);
+              if (!shop) throw Error('Missing practice shop checkpoint');
+              writePracticeShops(opts.endSave, JSON.parse(shop[1]!));
+            }
           }
           return { stdout: out + err, exitCode };
         } finally {

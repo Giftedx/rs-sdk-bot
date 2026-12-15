@@ -2287,7 +2287,7 @@ export function drainedBuyText(b: { count: number; name: string }, sellers: numb
  * A mark lasts the shop memory cooldown (packages/core/src/shop-memory.ts). The server restocks on its own ticks, so a
  * seller whose mark has ended is walked to again.
  */
-export function drainedSellersWait(sellers: readonly { npcId: number }[], itemId: number, nowMs = Date.now()): number {
+export function drainedSellersWait(sellers: readonly { npcId: number }[], itemId: number, nowMs?: number): number {
     let least = Infinity;
     for (const c of sellers) {
         const ms = shopItemDrainedRemainingMs(c.npcId, itemId, nowMs);
