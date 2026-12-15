@@ -173,7 +173,7 @@ jobs:
           bun run bench '^(?!quester:quest:(cook|imp|doric|gobdip|sheep|hetty|rj)$)' --smoke --parallel 1 --budget 10 | tee .practice/pvp-sweep/smoke-b.log
       - name: Retain the source-bound PvP evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pvp-practice-shard-${{ matrix.shard }}-${{ github.sha }}
           include-hidden-files: true
@@ -343,7 +343,7 @@ jobs:
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
       - name: Retain the bench evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-${{ matrix.id }}-${{ github.sha }}
           include-hidden-files: true
@@ -427,7 +427,7 @@ jobs:
         env:
           STAGE: ${{ steps.source.outputs.stage }}
         run: bun scripts/measure/route-chain.ts ironman-plan-stages --probe "$STAGE" --hydrate-from "$RUNNER_TEMP/rehearsal/seed-$SEED" --seed "$SEED"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: route-probe-s${{ matrix.seed }}-${{ github.sha }}
@@ -578,7 +578,7 @@ jobs:
         run: |
           mkdir -p .practice/route-chain/guess-out
           if [ -s "$LIST" ]; then tar -czf .practice/route-chain/guess-out/guess.tgz -C .practice/route-chain/cache -T "$LIST"; fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: route-chain-guess-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ matrix.slice }}
@@ -729,7 +729,7 @@ jobs:
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-${{ strategy.job-index }}
       - name: Retain the route evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: route-chain-${{ inputs.route_chain }}-s${{ matrix.seed }}-${{ github.sha }}
           include-hidden-files: true
@@ -774,7 +774,7 @@ jobs:
           '
       - name: Retain the measure evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: measure-${{ github.run_id }}-${{ github.sha }}
           include-hidden-files: true
@@ -944,7 +944,7 @@ jobs:
       # The time of each test file (tools/test-times.ts makes tools/test-shards.times.json from these).
       - name: Retain the test times
         if: ${{ !cancelled() && matrix.tests != '' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-times-${{ runner.os }}-${{ matrix.part }}
           include-hidden-files: true
@@ -1052,7 +1052,7 @@ jobs:
         run: bun tools/test-budget.ts .practice/test-times
       - name: Retain the test times
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-times-${{ runner.os }}-${{ matrix.part }}
           include-hidden-files: true
@@ -1119,7 +1119,7 @@ jobs:
           key: ${{ steps.setup.outputs.route-cache-key }}-${{ github.run_id }}-prep
       - name: Retain preparation and smoke evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shared-preparation-${{ github.sha }}
           include-hidden-files: true
@@ -1163,7 +1163,7 @@ jobs:
           DELIVERY_DIR=.practice/deliveries/coin-courier-ci bun packages/practice/src/coin-courier-proof.ts
       - name: Retain the source-bound practice evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-practice-${{ github.sha }}
           include-hidden-files: true
@@ -1247,7 +1247,7 @@ jobs:
           bun tools/feedback-budget.ts --audit-run "${{ github.run_id }}" --warn-cache --summary "$GITHUB_STEP_SUMMARY" --json ".practice/telemetry/run-${{ github.run_id }}.json"
       - name: Retain commit latency telemetry
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-telemetry-${{ github.sha }}
           include-hidden-files: true
