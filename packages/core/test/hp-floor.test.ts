@@ -392,6 +392,9 @@ test('only a local server runs a session with no floor', () => {
     expect(hpFloorOff({ SESSION_HP_FLOOR: '0' }, true, 'scripts/woodcutting.ts')).toBe(true);
     expect(hpFloorOff({}, true, 'C:\\repo\\scripts\\measure\\pk-spar-climb.ts')).toBe(true);
     expect(hpFloorOff({}, true, 'scripts/gather-combat.ts')).toBe(false);
+    expect(hpFloorOff({}, true, 'packages/workers/test/pvp-kill-feed.test.ts')).toBe(false);
+    expect(hpFloorOff({}, true, 'C:\\repo\\scripts\\pk-spar.spec.ts')).toBe(false);
+    expect(hpFloorOff({}, true, 'scripts/ironman-live-run/run-module.ts')).toBe(false);
 });
 
 test('a hp-floor end is a defect: the supervisor blocks the job and the brain quarantines the activity', async () => {
