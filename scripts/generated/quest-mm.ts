@@ -21,6 +21,7 @@ import {
     auntTicksToGarden,
     jailDashBranch,
     jailPickBranch,
+    jailStagingWalkReady,
     minderRetryTile,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
@@ -971,15 +972,21 @@ try {
     let rejails = 0;
     const knockout = async (label: string): Promise<void> => {
         want = 'auto';   // the archers win in auto; jungle spiders and snakes on the way get Protect from Melee
+        let ravineArrival: number | undefined;
         if (!inCell()) {
             const p0 = q.pos();
             if (p0 && p0.worldX > 2736 && p0.worldZ < 2755) {
                 await walkStop(`${label} to jungle edge`, [{ x: 2735, z: 2732, tol: 2 }], inCell);
             }
-            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], inCell);
+            const reachedCell = (): boolean => {
+                if (!inCell()) return false;
+                ravineArrival ??= q.T();
+                return true;
+            };
+            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], reachedCell);
             const ravinePfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
             try {
-                for (let t = 0; t < 400 && !inCell(); t++) {
+                for (let t = 0; t < 400 && !reachedCell(); t++) {
                     await q.guard(label);
                     await q.waitTicks(1);
                 }
@@ -996,7 +1003,7 @@ try {
         for (let i = 0; i < JAIL_FALLBACK_ITER + 150 && inCell(); i++) {
             await q.guard(`${label} lock`);
             // Wait on 2771,2794: a guard on 2771,2796 knocks back a bot on the door tile 2771,2795 (practice seed 9).
-            if (!q.near(2771, 2794, 0)) {
+            if (!q.near(2771, 2794, 0) && jailStagingWalkReady(ravineArrival, q.T())) {
                 void q.s.direct({ type: 'walkTo', x: 2771, z: 2794, running: true, reason: 'SDK' });
             }
             const d: any = q.s.sdk.getDialog();
