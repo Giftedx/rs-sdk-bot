@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { liveRoot, liveStatusDir, practiceRoot } from '../../core/src/practice-paths';
@@ -149,6 +149,26 @@ describe('fleet perf cache and index invariants', () => {
         expect(ownerReads).toBe(1);
     });
 
+    test('dispatch joins its private holder even if owner publication fails before the lease', async () => {
+        const root = scratch(), runId = 'holder-write-failure';
+        mkdirSync(join(liveRoot(root), 'fleet-runs', runId, 'owner.json'), { recursive: true });
+        const events: string[] = [];
+        const spawn = spyOn(Bun, 'spawn').mockImplementation((() => ({
+            pid: 43210,
+            kill() { events.push('kill'); },
+            get exited() { return Bun.sleep(1).then(() => { events.push('exit'); return 0; }); },
+        })) as any);
+        try {
+            await expect(runControlledDispatchOne({
+                root, runId, account: 'worker1', server: 'localhost:8888', nonce: 'holder-1', endedAt: Date.now(),
+                source: 'a'.repeat(64), qualification: { delivery: { path: 'a', sha256: '0'.repeat(64) }, proof: { path: 'b', sha256: '1'.repeat(64) } },
+            })).rejects.toThrow();
+            expect(events).toEqual(['kill', 'exit']);
+        } finally {
+            spawn.mockRestore();
+        }
+    });
+
     test('runControlledDispatchOne incremental tail finds result appended after prior non-matching lines', async () => {
         const root = scratch();
         const server = 'rs-sdk-demo.fly.dev';
@@ -200,6 +220,10 @@ describe('fleet perf cache and index invariants', () => {
                 pollMs: 15,
             });
             expect(res.ok).toBe(true);
+            const owner = JSON.parse(readFileSync(join(liveRoot(root), 'fleet-runs', runId, 'owner.json'), 'utf8'));
+            expect(owner.pid).toBeGreaterThan(0);
+            expect(owner.pid).not.toBe(process.pid);
+            expect(() => process.kill(owner.pid, 0)).toThrow();
             expect(findCurrentNativeRecoveryQualification(root, source, 0, Date.now(), capRev)).toBeNull();
         } finally {
             clearTimeout(timer);
