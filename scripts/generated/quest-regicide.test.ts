@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildSpikeGridReplayTiles, crossSpikeGrid, gridRunTargets, gridTrials, passGrid, spikeGridBandZ, spikeGridColumnTiles, withPracticeGrid } from '../../packages/workers/src/quest/upass-grid';
+import { buildSpikeGridReplayTiles, crossSpikeGrid, gridRunTargets, gridTrials, passGrid, practiceGrid, spikeGridBandZ, spikeGridColumnTiles } from '../../packages/workers/src/quest/upass-grid';
+import { handOver } from '../../packages/workers/src/quest/sweep-travel';
+import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, ambushBusy, crossingRecoveryTicks, regicideBankWithdrawals, keepForRegicide, returnMeals } from './quest-regicide';
@@ -60,17 +62,45 @@ describe('Regicide cooked rabbit', () => {
         expect(QUICKLIME_RESERVE - 8).toBeGreaterThan(45);
     });
 
-    test('a rehearsal can replay its own crossing across a logout but never across seeds', async () => {
-        const local = (name: string) => passGrid({ name, lifecycle: { server: '127.0.0.1:43594' } });
-        await withPracticeGrid('One', async () => {
-            local('One')!.save([5,5,4]);
-            await Promise.resolve();
-            expect(local('one')!.read()).toEqual([5,5,4]);
-            expect(local('Two')).toBeUndefined();
-            withPracticeGrid('One', () => expect(local('One')!.read()).toBeNull());
-            expect(local('One')!.read()).toEqual([5,5,4]);
-        });
-        expect(local('One')).toBeUndefined();
+    test('the generated quest handoff sees the same crossing after a borrowed logout and a new session', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'grid-handoff-'));
+        const quest = join(dir, 'observe.ts');
+        try {
+            writeFileSync(quest, 'globalThis.QUEST_SESSION.observe();');
+            for (const bands of [[4,4,4], [4,3,4], [5,5,5]]) {
+                const bind = practiceGrid('One');
+                for (const stage of ['pass', 'regicide']) {
+                    let observed = false;
+                    const owner = { name: 'one', lifecycle: { server: '127.0.0.1:43594' }, observe() {
+                        const grid = passGrid(loan.session)!;
+                        expect(grid.read()).toEqual(stage === 'pass' ? null : bands);
+                        if (stage === 'pass') grid.save(bands);
+                        observed = true;
+                    } };
+                    bind(owner);
+                    const loan = borrowSession(owner as unknown as Parameters<typeof borrowSession>[0]);
+                    try {
+                        expect(loan.session.lifecycle).toBeUndefined();
+                        await handOver(loan.session, quest, stage + bands.join(''));
+                        expect(observed).toBe(true);
+                    } finally { loan.cleanup(); }
+                }
+            }
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+    test('rehearsal records stay on one character, world and run', () => {
+        const bind = practiceGrid('One');
+        const local = (name: string, server = '127.0.0.1:43594') => {
+            const session = { name, lifecycle: { server } };
+            bind(session);
+            return passGrid(session);
+        };
+        local('One')!.save([5,5,4]);
+        expect(local('one')!.read()).toEqual([5,5,4]);
+        expect(local('Two')).toBeUndefined();
+        expect(passGrid({ name: 'One', lifecycle: { server: '127.0.0.1:43594' } })).toBeUndefined();
+        expect(local('One', '127.0.0.1:43595')!.read()).toBeNull();
+        expect(local('One')!.read()).toBeNull();
     });
     test('refill uses banked fish and reserves five slots for the second pass', () => {
         const pack = Array.from({ length: 12 }, () => ({ id: 952, count: 1 }));
@@ -166,6 +196,9 @@ describe('Regicide spike grid replay helper', () => {
             expect(grid('One', '127.0.0.1:43594')).toBeUndefined();
             expect(passGrid({ name: 'One' }, dir)).toBeUndefined();
             grid('One')!.save([5, 4, 5]);
+            const loan = borrowSession({ name: 'One', lifecycle: { server: 'world.example' } } as Parameters<typeof borrowSession>[0]);
+            try { expect(passGrid(loan.session, dir)!.read()).toEqual([5, 4, 5]); }
+            finally { loan.cleanup(); }
             expect(grid('one')!.read()).toEqual([5, 4, 5]);
             expect(grid('Two')!.read()).toBeNull();
             expect(grid('One', 'other.example')!.read()).toBeNull();
