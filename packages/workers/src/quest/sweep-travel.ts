@@ -1408,8 +1408,31 @@ export function treeExitFor(at: Tile, to: Tile) {
         : at.level === 0 && at.x >= 2464 && at.x <= 2467 && at.z >= 3493 && at.z <= 3495;
 }
 
+// An overland corridor from Ardougne reaches the outside of the east fence.
+// The eastern and western Blurberry counters share the gate, not the stairs.
+export function barmanGateEntry(from: Tile, to: Tile): boolean {
+    return from.level === 0 && from.z < 3383 && from.z >= 3200 && from.x >= 2450 && from.x <= 2700 &&
+        to.level === 1 && ((to.x === 2482 && (to.z === 3487 || to.z === 3489)) || (to.x === 2417 && to.z === 3498));
+}
+
+export function westBarExit(from: Tile, to: Tile) {
+    if (to.level !== 0 || to.z >= 3385) return;
+    if (from.level === 1 && from.x >= 2414 && from.x <= 2421 && from.z >= 3490 && from.z <= 3500) return 'stairs';
+    if (from.level === 0 && from.x === 2419 && from.z === 3491) return 'gate';
+}
+
 async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: ReadonlyMap<number, number>): Promise<Walked> {
     const at = atTile(s);
+    const west = westBarExit(at, to);
+    if (west) {
+        if (west === 'stairs') {
+            await s.direct({ type: 'interactLoc', x: 2418, z: 3491, locId: 1744, optionIndex: 1, reason: 'SDK' });
+            if (!await waitUntil(s, () => westBarExit(atTile(s), to) === 'gate', { timeoutTicks: 15 })) {
+                return { ok: false, detail: 'West bar stair landing 2419,3491,0 unobserved' };
+            }
+        }
+        return leaveStronghold(s);
+    }
     if (!treeExitFor(at, to)) return { ok: true };
     if (at.level === 1) {
         const down = await descendGrandTree(heckelIO(s, world, reserve));
@@ -1467,6 +1490,11 @@ async function walkFarLegs(
     };
     const curPos = atTile(s);
     const straight = cheb(curPos, to);
+    if (!routerOverride && barmanGateEntry(curPos, to)) {
+        const entered = await enterStronghold(heckelIO(s, world, reserve));
+        if (!entered.ok || stopped()) return stopped() ? STOPPED : entered;
+        return router(to);
+    }
     // A ground corridor cannot cross a dungeon boundary. Keep the exit in the plan and
     // preserve the original tile for an offline replan if the search times out.
     if (curPos.z >= UNDERGROUND && to.z < UNDERGROUND) {

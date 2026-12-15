@@ -604,6 +604,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && s.includes('phoenix-ready half=1 bows=2') && !s.includes('MILESTONE trade') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
+    { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
+      // qp-troll-chain uses sweep('death') with the stage shop setting.
+      scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
+      presetConfig: { ...PRESETS.quest_death!, position: { x: 2615, z: 3332, level: 0 }, coins: 15060,
+        inventory: [], bank: [{ id: 333, count: 288 }, { id: 2351, count: 5 }] },
+      pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && /^QUEST_SWEEP_GATE .*"ok":true/m.test(s)
+          && /^QUEST_SWEEP_BUY .*"item":2028,.*"after":1,/m.test(s)
+          && /^QUEST_SWEEP_BUY .*"item":2309,.*"after":10,/m.test(s)
+          && /^QUEST_SWEEP_BUY .*"item":1905,.*"after":1,/m.test(s) },
     { key: 'extra:quest-death-from-upstairs', script: 'scripts/aio-quester.ts', preset: 'quest_death', scriptArgs: ['death'], timeoutMs: 900_000,
       pass: s => ok(s) && /QUEST_CORRIDOR_ROUTE \{[^\n]*"ok":true/.test(s),
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2905, z: 3536, level: 1 } } },
