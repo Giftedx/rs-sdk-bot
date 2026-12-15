@@ -893,11 +893,11 @@ test('a non-patient swarm claim retries remote-busy acquire and release pushes i
     });
 }, 60_000);
 
-// Git for Windows' cmd/git.exe starts another process for every command. Only the
+// Git for Windows' cmd and bin launchers start another process for every command. Only the
 // disposable claim workers prefer the same installation's Git binary directly.
 export function claimWorkerEnv(env: NodeJS.ProcessEnv, launcher: string | null, installed: (path: string) => boolean = existsSync) {
     const key = Object.keys(env).find(k => k.toUpperCase() === 'PATH');
-    if (!key || !launcher || !/[\\/]Git[\\/]cmd[\\/]git\.exe$/i.test(launcher)) return env;
+    if (!key || !launcher || !/[\\/]Git[\\/](?:cmd|bin)[\\/]git\.exe$/i.test(launcher)) return env;
     const bin = win32.join(win32.dirname(launcher), '..', 'mingw64', 'bin');
     if (!installed(win32.join(bin, 'git.exe'))) return env;
     return { ...env, [key]: bin + ';' + env[key] };
