@@ -38,12 +38,18 @@ test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fr
     const junit = process.env.TEST_SHARDS_JUNIT;
     // Under an AI agent (CLAUDECODE set) bun test prints no (pass) lines, and the checks below read them.
     const agent = process.env.CLAUDECODE;
+    const headless = process.env.WINDOWS_HEADLESS_TESTS;
     try {
         delete process.env.CLAUDECODE;
+        process.env.WINDOWS_HEADLESS_TESTS = 'true';
         process.env.TEST_SHARDS_JUNIT = join(base, 'fixture-junit');
         const files = ['first', 'second'].map(name => {
             const file = join(base, `${name}.test.ts`);
-            writeFileSync(file, `import {expect,test} from 'bun:test';test('${name} context is fresh',()=>{expect((globalThis as any).__shardFixture).toBeUndefined();(globalThis as any).__shardFixture=true;});`);
+            writeFileSync(file, `import {expect,test} from 'bun:test';test('${name} context is fresh',()=>{
+                expect(process.execArgv).toContain('--no-install');
+                expect((globalThis as any).__shardFixture).toBeUndefined();
+                (globalThis as any).__shardFixture=true;
+            });`);
             return relative(root, file).replaceAll('\\', '/');
         });
         const result = await runShard(files);
@@ -69,6 +75,8 @@ test.skipIf(process.platform !== 'win32')('Windows shards run every file in a fr
         expect(mixed.output).toContain('(pass) third still runs');
     } finally {
         if (agent !== undefined) process.env.CLAUDECODE = agent;
+        if (headless === undefined) delete process.env.WINDOWS_HEADLESS_TESTS;
+        else process.env.WINDOWS_HEADLESS_TESTS = headless;
         if (junit === undefined) delete process.env.TEST_SHARDS_JUNIT;
         else process.env.TEST_SHARDS_JUNIT = junit;
         expect(dirname(base)).toBe(scratch);

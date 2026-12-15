@@ -1008,6 +1008,7 @@ jobs:
       GIT_CONFIG_VALUE_0: 'false'
       GIT_CONFIG_KEY_1: checkout.workers
       GIT_CONFIG_VALUE_1: '0'
+      WINDOWS_HEADLESS_TESTS: ${{ contains(matrix.gate, '--part') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1016,9 +1017,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      # Sparse SDK checkout skips client-only binary media folders on NTFS, applies the SDK patch, and runs all 3
-      # frozen-lockfile installs concurrently in one step without Bun cache tar extraction.
+      # Only the test shards omit SDK CLI and browser packages. The checks runner verifies the full runtime install.
       - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+        timeout-minutes: 1
         run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
       - name: Restore the content-keyed caches
         if: contains(matrix.gate, '--part')
