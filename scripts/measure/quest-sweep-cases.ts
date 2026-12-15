@@ -107,6 +107,19 @@ export const lostCityKeepsBuild = (s: string) => {
 
 export const questSlug = (script: string) => script.replace('scripts/generated/', '').replace(/^quest-/, '').replace(/\.ts$/, '');
 
+const shilopRecoveryPass = (s: string) => {
+  const rows = s.match(/^SHILOP_.*$/gm) ?? [];
+  if (rows.length !== 2 || !loggedOutOnce(s) || /^(?:DEATH|RESULT fail)/m.test(s)) return false;
+  const unpaid = /^SHILOP_UNPAID opened=(\d+) closed=(\d+) drained=(\d+) settled=(\d+) coins=100$/.exec(rows[0]!);
+  const paid = /^SHILOP_PAID retry=(\d+) opened=(\d+) charge=(\d+) clue=(\d+) coins=0$/.exec(rows[1]!);
+  if (!unpaid || !paid) return false;
+  const [, opened, closed, drained, settled] = unpaid.map(Number);
+  const [, retry, reopened, charge, clue] = paid.map(Number);
+  return closed! > opened! && drained === opened! + 5 && settled === Math.max(drained, closed! + 2)
+    && retry === settled && reopened! >= retry && charge! > reopened! && clue! >= charge!
+    && /^RESULT ok qp=1 .*\bdied=false milestones=1,2,3,4,5,6(?: |$)/m.test(s);
+};
+
 const earlyDragonPass = (s: string) => {
   const line = s.match(/^RESULT ok\b.*$/m)?.[0];
   if (!line || !loggedOutOnce(s) || !/\bquestMsg=true\b/.test(line) || !/\bdied=false\b/.test(line)) return false;
@@ -463,6 +476,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // leaves by Zooknock, Lumdo and Waydar and ends at Daero's reward.
     { key: 'extra:ironman-mm-demon', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
       presetConfig: mmDemonPreset(1277), pass: mmDemonPass },
+    { key: 'extra:shilop-recovery', script: 'scripts/measure/quest-fluffs.ts', preset: 'quest_fluffs', scriptArgs: [], timeoutMs: 90_000, pass: shilopRecoveryPass },
     { key: 'extra:mm-guide-recovery', script: 'scripts/measure/mm-guide-recovery.ts', preset: 'quest_mm_s130', scriptArgs: [], timeoutMs: 90_000,
       presetConfig: mmDemonPreset(1277),
       pass: s => mmDemonPass(s) && loggedOutOnce(s) && /^MILESTONE training /m.test(s) &&

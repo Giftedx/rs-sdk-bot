@@ -36,6 +36,9 @@ const CRATES: ReadonlyArray<{
 ];
 const SHILOP_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2472, 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2462, 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
+type ObserveTalk = (q: Awaited<ReturnType<typeof openQuest>>, sent: number, drained: number) => Promise<() => void>;
+
+export async function runQuestFluffs(observeTalk?: ObserveTalk): Promise<void> {
 const q = await openQuest({ cap: 1500, burst: true });
 try {
     let questDone = false;
@@ -83,14 +86,18 @@ try {
             if (!together) { await q.waitTicks(1); tries--; if (q.T() > 600) break; continue; }
             const boy = s.distance <= w.distance ? s : w;
             const plan = q.dialogOpen() ? undefined : SHILOP_PLAN;
+            const sent = q.T();
             if (plan) {
                 await q.talkTo(boy);
                 if (!await q.waitUntil(() => q.dialogOpen(), 12)) continue;
             }
-            const settled = fluffsTalkSettled(q.T() + Math.ceil((plan?.length ?? 0) / 5));
+            const drained = q.T() + Math.ceil((plan?.length ?? 0) / 5);
+            const settled = fluffsTalkSettled(drained);
+            const observed = observeTalk ? await observeTalk(q, sent, drained) : undefined;
             await q.converse([/what will make you tell me/i, /okay then, i'll pay/i],
                 () => settled(q.T(), q.dialogOpen(), paid(), charged()), 80, !!plan, plan);
             if (q.dialogOpen()) await q.fail('shilop dialogue still open');
+            observed?.();
         }
         if (!paid()) await q.fail('shilop not paid');
         q.milestone(2);
@@ -159,3 +166,5 @@ try {
     off();
     await q.end(questDone, 'qp=1');
 } catch (e) { await q.fail(String(e)); }
+}
+if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) await runQuestFluffs();
