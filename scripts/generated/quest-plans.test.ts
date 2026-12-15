@@ -177,6 +177,18 @@ describe('talk-plans.json integrity', () => {
         expect(beyondTreusDoor(2808, 4453)).toBe(true);
     });
 
+    test('mine interaction follows a long walk, releases a stalled target and stops at the first effect', async () => {
+        const { followMineTarget } = await import('../../packages/workers/src/quest/treus');
+        for (const [lastMove, effect, expected] of [[43, 44, 44], [13, 99, 15], [0, 99, 2], [3, 1, 1], [99, 99, 48]] as const) {
+            let tick = 0;
+            await followMineTarget({
+                pos: () => ({ worldX: 2780, worldZ: 4506 + Math.min(tick, lastMove) }),
+                waitTicks: async (n: number) => { tick += n; },
+            }, () => tick === effect);
+            expect(tick).toBe(expected);
+        }
+    });
+
     test('mine landing delays are limited to the cart and flooded lift tiles', async () => {
         const { mineLandingTicks } = await import('../../packages/workers/src/quest/treus');
         expect(mineLandingTicks(3444, 3236)).toBe(3);

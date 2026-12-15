@@ -3,6 +3,25 @@ import { journalText } from '../../../core/src/quest-journal';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
 
+// A lever across the tunnel can take 43 running ticks. Preserve the queued
+// interaction during movement, and let the normal quest retry handle a stop.
+export async function followMineTarget(q: {
+    pos(): { worldX: number; worldZ: number } | undefined;
+    waitTicks(ticks: number): Promise<void>;
+}, observed: () => boolean) {
+    let still = 0;
+    for (let i = 0; i < 48 && !observed(); i++) {
+        const before = q.pos();
+        if (!before) return;
+        const { worldX, worldZ } = before;
+        await q.waitTicks(1);
+        const after = q.pos();
+        if (!after) return;
+        still = worldX === after.worldX && worldZ === after.worldZ ? still + 1 : 0;
+        if (still === 2) return;
+    }
+}
+
 // Rev 289 exact movement over the cart and the last step of the forced wade.
 export function mineLandingTicks(x: number, z: number) {
     if (x === 3444 && z === 3236) return 3;
