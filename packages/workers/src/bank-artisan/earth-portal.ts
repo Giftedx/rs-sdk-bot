@@ -10,10 +10,11 @@ export function earthPortal(s: Session, over: () => boolean, check: () => void) 
         const p = pos();
         return !!p && p.level === 0 && p.worldX >= 2645 && p.worldX <= 2670 && p.worldZ >= 4820 && p.worldZ <= 4845;
     };
+    // The Earth exit in runecraft.dbrow has one destination and zero search radius.
     const arrived = () => {
         const p = pos();
         return !!p && p.level === earth.outside.level &&
-            Math.max(Math.abs(p.worldX - earth.outside.x), Math.abs(p.worldZ - earth.outside.z)) <= 2;
+            p.worldX === earth.outside.x && p.worldZ === earth.outside.z;
     };
     const portal = () => st()?.nearbyLocs.find(l => l.id === earth.portal && l.optionsWithIndex.some(o => o.opIndex === 1 && /^use$/i.test(o.text)));
     // Normal production and its finally block share the same budget until landing.

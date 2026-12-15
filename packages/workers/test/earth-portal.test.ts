@@ -4,9 +4,10 @@ import { earthPortal } from '../src/bank-artisan/earth-portal';
 const edge = { worldX: 2657, worldZ: 4831, level: 0 };
 const outside = { worldX: 3303, worldZ: 3477, level: 0 };
 
-function fixture(replies: (boolean | Error)[], arrival: number, stopAt = 100, missingAt = -1) {
+function fixture(replies: (boolean | Error)[], arrival: number, stopAt = 100) {
     let tick = 0;
     const sent: number[] = [];
+    const frames = new Map<number, typeof edge | undefined>();
     const portal = { id: 2468, x: 2657, z: 4830, optionsWithIndex: [{ opIndex: 1, text: 'Use' }] };
     const stopped = () => tick >= stopAt;
     const s = {
@@ -24,7 +25,7 @@ function fixture(replies: (boolean | Error)[], arrival: number, stopAt = 100, mi
         },
         sdk: {
             getState: () => ({
-                player: tick === missingAt ? undefined : tick >= arrival ? outside : edge,
+                player: frames.has(tick) ? frames.get(tick) : tick >= arrival ? outside : edge,
                 nearbyLocs: tick >= arrival ? [] : [portal],
             }),
             findPath: () => ({ reachedDestination: true }),
@@ -41,7 +42,7 @@ function fixture(replies: (boolean | Error)[], arrival: number, stopAt = 100, mi
     const { exitEarth } = earthPortal(s as unknown as Parameters<typeof earthPortal>[0], stopped, () => {
         if (stopped()) throw Error('stopped');
     });
-    return { exitEarth, sent, tick: () => tick };
+    return { exitEarth, sent, frames, tick: () => tick };
 }
 
 test('a rejected Earth portal click can recover on a fresh tick', async () => {
@@ -52,10 +53,28 @@ test('a rejected Earth portal click can recover on a fresh tick', async () => {
 });
 
 test('a delayed arrival including a missing player frame needs one portal click', async () => {
-    const f = fixture([true], 20, 100, 1);
+    const f = fixture([true], 20);
+    f.frames.set(1, undefined);
     await f.exitEarth();
     expect(f.sent).toEqual([0]);
     expect(f.tick()).toBe(20);
+});
+
+test('the Earth portal requires the exact landing tile and plane', async () => {
+    const f = fixture([true], 4);
+    f.frames.set(1, { ...outside, worldX: outside.worldX + 1 });
+    f.frames.set(2, { ...outside, worldZ: outside.worldZ - 1 });
+    f.frames.set(3, { ...outside, level: 1 });
+    await f.exitEarth();
+    expect(f.tick()).toBe(4);
+    expect(f.sent).toEqual([0]);
+});
+
+test('a near miss at the Earth portal retry boundary permits no second dispatch', async () => {
+    const f = fixture([true], Infinity);
+    f.frames.set(20, { ...outside, worldX: outside.worldX + 1 });
+    await expect(f.exitEarth()).rejects.toThrow('earth exit face unobserved');
+    expect(f.sent).toEqual([0]);
 });
 
 test('an ACK without movement keeps its full arrival window before retrying', async () => {
@@ -67,7 +86,8 @@ test('an ACK without movement keeps its full arrival window before retrying', as
 });
 
 test('a missing position at the retry boundary permits no second dispatch', async () => {
-    const f = fixture([true], Infinity, 100, 20);
+    const f = fixture([true], Infinity);
+    f.frames.set(20, undefined);
     await expect(f.exitEarth()).rejects.toThrow('earth exit face unobserved');
     expect(f.sent).toEqual([0]);
 });
