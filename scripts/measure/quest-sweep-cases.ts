@@ -521,6 +521,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 2555, z: 3324, level: 0 }, coins: 300, varps: { ...PRESETS.quest_biohazard!.varps, 68: 7 },
         equipment: [...PRESETS.quest_biohazard!.equipment!.filter(item => item.slot !== 4), { id: 430, count: 1, slot: 4 }],
         inventory: [{ id: 426, count: 1 }, { id: 428, count: 1 }, { id: 420, count: 1 }, { id: 423, count: 1 }, { id: 563, count: 4 }, { id: 379, count: 1 }, { id: 379, count: 1 }] } },
+    { key: 'extra:elvarg-escape', script: 'scripts/measure/elvarg-escape.ts', preset: 'quest_dragon_s15', scriptArgs: [], timeoutMs: 90_000,
+      presetConfig: { position: { x: 2849, z: 9634, level: 0 }, varps: PRESETS.quest_dragon_s15!.varps,
+        skills: { Attack: 1, Strength: 1, Defence: 1, Prayer: 47, Hitpoints: 99 },
+        equipment: [{ id: 1540, count: 1, slot: 5 }], inventory: [{ id: 1891, count: 1 }, { id: 2309, count: 1 }] },
+      pass: s => loggedOutOnce(s) && !/^(?:DEATH|HP_FLOOR dead|RESULT fail)/m.test(s) &&
+        /^HP_FLOOR escape hp=[1-9]\d?\/99 .* food=2 refusedEats=0 by=Elvarg#742 at=/m.test(s) &&
+        /^RESULT ok Elvarg hp=[1-9]\d* pos=\d+,\d+ stop=hp-floor .* escape=lair-exit /m.test(s) },
     EARLY_DRAGON_CASE,
     { ...EARLY_DRAGON_CASE, key: 'extra:dragon-post-mm-return', scriptArgs: ['dragon', 'DS_RETURN=varrock'], pass: earlyDragonReturnPass,
       presetConfig: { ...EARLY_DRAGON_CASE.presetConfig!, inventory: [...EARLY_DRAGON_CASE.presetConfig!.inventory!, { id: 554, count: 1 }] } },

@@ -12,6 +12,21 @@ const byKey = (key: string): BenchCase => {
   return found;
 };
 
+test('Elvarg escape requires emergency food, a real lair exit, survival and confirmed logout', () => {
+  const {pass} = byKey('extra:elvarg-escape');
+  const proof = [
+    'HP_FLOOR escape hp=28/99 floor=20 maxHit=10 food=2 refusedEats=0 by=Elvarg#742 at=2849,9634,0',
+    'LOGOUT logged-out',
+    'RESULT ok Elvarg hp=22 pos=2840,9636 stop=hp-floor hp=22/99 escape=lair-exit at=2840,9636,0',
+  ].join('\n');
+  expect(pass(proof)).toBe(true);
+  for (const [from, to] of [['food=2','food=0'], ['Elvarg#742','unseen'], ['logged-out','timeout'],
+      ['lair-exit','lair-exit-timeout'], ['hp=22 pos','hp=0 pos'], ['HP_FLOOR escape','HP_FLOOR dead']] as const) {
+    expect(pass(proof.replace(from, to))).toBe(false);
+  }
+  expect(pass('DEATH\n' + proof)).toBe(false);
+});
+
 describe('post-Dragon Slayer cannon route', () => {
   const completed = 'LOGOUT logged-out\nRESULT ok cannon-fight spot=spiders ticks=2100 levels=Ranged:99,Defence:99,Hitpoints:99 done=Ranged:2100,Defence:400,Hitpoints:2050 died=false picked=true clear=true stop=-';
 
