@@ -38,6 +38,7 @@ import {
     MM_MEAL_COINS as MEAL_COINS,
     tutabTravelOrder,
 } from '../../packages/workers/src/quest/mm-helpers';
+import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -126,6 +127,7 @@ try {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
         if (eatCool > 0) { eatCool--; return; }
+        if (hpFloorOf(q.s)?.mealInFlight()) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt: Math.max(MM_EAT_AT, gardenReserve - 1) });
         if (!c) return;
@@ -759,11 +761,8 @@ try {
 
     // ---- Ape Atoll (stages 80-120). A human is attacked by most of the island; the overhead prayer follows the
     // nearest threat (ranged: archers; melee: guards, zombies, scorpions, spiders), and a prayer potion goes in at 6 points.
-    // The session HP floor stays out of the atoll: it counts each attacker's max hit (4 monkey guards 56, an archer 18)
-    // whatever the overhead prayer blocks, so at Hitpoints 37 it ate a meal every 3 ticks beside archers it took 0 from and
-    // then walked off the route with the pack empty (hosted run 47454881143, seeds 7 and 8). The script's own eater (22)
-    // and topUp keep the Hitpoints here, as they did before the floor.
-    q.planLowHp(true);
+    // The session floor excludes protected single-style attackers. Leave it in charge
+    // of emergency eating and escape even while the quest builds a crossing reserve.
     const PFMISS = 13;
     const prayOn = (i: number): boolean => !!q.st()?.prayers?.activePrayers?.[i];
     const setPrayer = async (i: number, on: boolean): Promise<void> => {
@@ -1414,11 +1413,17 @@ try {
     }
     const topUp = async (min: number): Promise<void> => {
         for (let i = 0; i < 4 && q.hp() < min && meals() > 0; i++) {
+            if (hpFloorOf(q.s)?.mealInFlight() || eatCool > 0) {
+                await q.waitUntil(() => q.hp() >= min || (!hpFloorOf(q.s)?.mealInFlight() && !eatCool), 3);
+                if (q.hp() >= min || !meals()) break;
+                if (hpFloorOf(q.s)?.mealInFlight() || eatCool > 0) continue;
+            }
             const h0 = q.hp();
             const id = MEALS.find(m => q.has(m))!;
+            eatCool = 2;
             await q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 1, reason: 'SDK' });
             await q.waitUntil(() => q.hp() > h0, 3);
-            q.stats.eats++;
+            if (q.hp() > h0) q.stats.eats++;
         }
     };
     const wear = async (label: string, id: number): Promise<void> => {
@@ -2191,7 +2196,6 @@ try {
 
     // The atoll helpers stop here: the battle keeps its own prayer and potions.
     want = null; offWant(); offPot(); offFlick();
-    q.planLowHp(false);
     console.log(`NOTE atoll done antipoisons=${antipoisons} potions=${potionsAtoll} pestCasts=${pestCasts} rejails=${rejails} flicks=${flicksAtoll} prayer=${pts()} meals=${meals()}`);
     // 140. Wear the sigil (OPHELD2, mm_demon.rs2:1-5; timer 10, then the battle zone 1_42_143, a corner by player count,
     // :35-92). The jungle demon spawns 5-10 tiles away (:160). Its waves (max 31) are 0 under Protect from Magic
