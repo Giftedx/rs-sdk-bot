@@ -970,28 +970,36 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # Part 1 runs the gate's checks and no test file; parts 2-9 each run an eighth of the test files so the top 8
-      # slowest Windows test files land on separate runners. Part 1 skips tsc: linux (1) runs it.
+      # Part 1 runs the checks except tsc (Linux). Each claim pool has a runner,
+      # and the other ten test parts split the remaining files by measured cost.
       matrix:
         include:
           - part: 1
             gate: --checks --skip typecheck
           - part: 2
-            gate: --no-checks --part 1/8
+            gate: --no-checks --part 1/12
           - part: 3
-            gate: --no-checks --part 2/8
+            gate: --no-checks --part 2/12
           - part: 4
-            gate: --no-checks --part 3/8
+            gate: --no-checks --part 3/12
           - part: 5
-            gate: --no-checks --part 4/8
+            gate: --no-checks --part 4/12
           - part: 6
-            gate: --no-checks --part 5/8
+            gate: --no-checks --part 5/12
           - part: 7
-            gate: --no-checks --part 6/8
+            gate: --no-checks --part 6/12
           - part: 8
-            gate: --no-checks --part 7/8
+            gate: --no-checks --part 7/12
           - part: 9
-            gate: --no-checks --part 8/8
+            gate: --no-checks --part 8/12
+          - part: 10
+            gate: --no-checks --part 9/12
+          - part: 11
+            gate: --no-checks --part 10/12
+          - part: 12
+            gate: --no-checks --part 11/12
+          - part: 13
+            gate: --no-checks --part 12/12
     # Git settings for every git process of the job, with no step.
     # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes files in parallel across CPUs.
     env:

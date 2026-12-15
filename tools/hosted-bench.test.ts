@@ -140,17 +140,15 @@ test('ci.yml bench-plan node planner matches benchPlan and enforces arg checks',
     expect(bad.exitCode).not.toBe(0);
 });
 
-test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-parity, and 8 Windows test parts', () => {
+test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-parity, and 12 Windows test parts', () => {
     const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
     const setupAction = readFileSync(resolve(import.meta.dir, '../.github/actions/setup-practice/action.yml'), 'utf8');
-    // One Windows runner runs the gate's checks only (less tsc, which linux (1) runs); the test parts --part 1/8 .. 8/8
-    // each run on their own runner.
+    // The check runner is separate. Every test part needs its own artifact ID.
     const winSection = /\n  windows:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
     expect(winSection).toContain('${{ matrix.gate }}');
     expect([...winSection.matchAll(/gate: --checks --skip typecheck\s*$/gm)].length).toBe(1);
-    const parts = [...winSection.matchAll(/gate: --no-checks --part (\d+)\/(\d+)/g)];
-    expect(parts.map(m => Number(m[1]))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(parts.every(m => m[2] === '8')).toBe(true);
+    const parts = [...winSection.matchAll(/- part: (\d+)\s+gate: --no-checks --part (\d+)\/(\d+)/g)];
+    expect(parts.map(m => m.slice(1).map(Number))).toEqual(Array.from({length: 12}, (_, i) => [i+2, i+1, 12]));
 
     expect(setupAction).toContain('~/.bun/install/cache');
     expect(setupAction).toContain('actions/cache/restore@');

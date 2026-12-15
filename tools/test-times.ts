@@ -14,12 +14,12 @@ import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { shard, timesFor } from './test-shards';
+import { testParts, timesFor } from './test-shards';
 
 const root = resolve(import.meta.dir, '..');
 const TIMES_FILE = join(import.meta.dir, 'test-shards.times.json');
-// The parts ci.yml runs: linux parts 2-4 split the files in 3, Windows parts 2-9 in 8.
-export const CI_PARTS = { linux: 3, windows: 8 } as const;
+// Part 1 checks each platform. The other parts run the tests.
+export const CI_PARTS = { linux: 3, windows: 12 } as const;
 type Os = keyof typeof CI_PARTS;
 
 const norm = (p: string) => p.replaceAll('\\', '/').replace(/^\.\//, '');
@@ -78,8 +78,8 @@ export function readTimes(dir: string, mode: 'junit' | 'windows-wall' = 'junit')
 
 // The predicted seconds of each part for `files` split `count` ways with `seconds` (unknown files cost 1 s, as in
 // test-shards.ts), measured with the `actual` costs.
-export function predictParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, actual: Readonly<Record<string, number>>): number[] {
-  return shard(files, count, seconds).map(part => +part.reduce((n, f) => n + (actual[f] ?? 1), 0).toFixed(1));
+export function predictParts(files: readonly string[], count: number, seconds: Readonly<Record<string, number>>, actual: Readonly<Record<string, number>>, os: Os = 'linux'): number[] {
+  return testParts(files, count, seconds, os === 'windows' ? 'win32' : 'linux').map(part => +part.reduce((n, f) => n + (actual[f] ?? 1), 0).toFixed(1));
 }
 
 const round = (m: Record<string, number>) => Object.fromEntries(Object.entries(m).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, Math.round(v * 10) / 10]));
@@ -186,8 +186,8 @@ if (import.meta.main) {
     const files = Object.keys(next[os]).sort();
     if (!files.length) { next[os] = timesFor(old, os === 'linux' ? 'linux' : 'win32'); console.log(`test-times: ${os}: no records in run ${run}; the old times stay`); continue; }
     const total = files.reduce((n, f) => n + next[os][f]!, 0);
-    const before = predictParts(files, CI_PARTS[os], timesFor(old, os === 'linux' ? 'linux' : 'win32'), next[os]);
-    const after = predictParts(files, CI_PARTS[os], next[os], next[os]);
+    const before = predictParts(files, CI_PARTS[os], timesFor(old, os === 'linux' ? 'linux' : 'win32'), next[os], os);
+    const after = predictParts(files, CI_PARTS[os], next[os], next[os], os);
     console.log(`test-times: ${os}: ${files.length} files, ${total.toFixed(0)} s in all; ${CI_PARTS[os]} parts with the old times ${before.join(' / ')} s, with these ${after.join(' / ')} s`);
   }
   if (write) {
