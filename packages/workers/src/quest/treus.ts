@@ -1,6 +1,23 @@
 import { totalAvailableHeal } from '../../../core/src/sustain';
+import { journalText } from '../../../core/src/quest-journal';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
+
+// Rev 289 exact movement over the cart and the last step of the forced wade.
+export function mineLandingTicks(x: number, z: number) {
+    if (x === 3444 && z === 3236) return 3;
+    if (x === 2725 && z === 4452) return 1;
+    return 0;
+}
+
+// hauntedmine_journal.rs2 distinguishes boss_found from boss_defeated even
+// when the kill page closes. Zero HP alone does not establish defeat.
+export function treusDefeated(body: string): boolean | undefined {
+    const text = journalText(body);
+    if (/I should now find where to use this key\./i.test(text)) return true;
+    if (/Now I can continue my search for the crystals\./i.test(text)) return false;
+    return undefined;
+}
 
 // Walking only reveals the crystal. Send the cut in this attempt so the
 // quest step never spends its result timeout waiting for an unsent action.

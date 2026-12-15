@@ -177,6 +177,22 @@ describe('talk-plans.json integrity', () => {
         expect(beyondTreusDoor(2808, 4453)).toBe(true);
     });
 
+    test('mine landing delays are limited to the cart and flooded lift tiles', async () => {
+        const { mineLandingTicks } = await import('../../packages/workers/src/quest/treus');
+        expect(mineLandingTicks(3444, 3236)).toBe(3);
+        expect(mineLandingTicks(3443, 3236)).toBe(0);
+        expect(mineLandingTicks(2725, 4452)).toBe(1);
+        expect(mineLandingTicks(2725, 4456)).toBe(0);
+    });
+
+    test('Treus requires the journal reward instruction when the kill page is missed', async () => {
+        const { treusDefeated } = await import('../../packages/workers/src/quest/treus');
+        expect(treusDefeated('@str@I found a key in the lower levels. I had to fight a powerful|@str@ghost who tried to prevent me from taking it.|@dbl@I should now find where to use this @dre@key@dbl@.|')).toBe(true);
+        expect(treusDefeated('@dbl@Now I can continue my @dre@search@dbl@ for the @dre@crystals@dbl@.|')).toBe(false);
+        expect(treusDefeated('I found a key in the lower levels.')).toBeUndefined();
+        expect(treusDefeated('')).toBeUndefined();
+    });
+
     test('Haunted Mine cuts on arrival in the same step, unless the reward is already observed', async () => {
         const { cutMineCrystal } = await import('../../packages/workers/src/quest/treus');
         for (const start of ['visible', 'approach', 'done on arrival', 'missing', 'complete']) {

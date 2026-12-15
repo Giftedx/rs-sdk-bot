@@ -13,9 +13,9 @@
 //   fungus area (43_70 west): the glowing mushrooms, the cart start, the points controls and the 8 levers.
 // A fungus crumbles when its carrier crawls out to the surface (hauntedmine_fungus.rs2:38-52), and the fungus area
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
-import { openQuest } from './quest-lib';
+import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { beyondTreusDoor, cutMineCrystal, MINE_FOOD, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { beyondTreusDoor, cutMineCrystal, mineLandingTicks, MINE_FOOD, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
 
 type L = { id: number; x: number; z: number };
 const ZEALOT = { x: 3444, z: 3258 };
@@ -180,7 +180,14 @@ try {
     q.milestone('key');
 
     // 2. Over the cart to the secondary entrance (3); area 1 to the ledge by back entrance 1; back entrance 2 to area 2.
-    await go('cart jump', LOC.cartJump!, () => x() <= 3444 && z() < 3240, { x: 3446, z: 3236 });
+    let cartLanding: number | undefined;
+    await go('cart jump', LOC.cartJump!, () => {
+        if (x() > 3444 || z() >= 3240) return false;
+        cartLanding ??= q.T();
+        return true;
+    }, { x: 3446, z: 3236 });
+    const cartFree = (cartLanding ?? q.T()) + mineLandingTicks(x(), z());
+    if (cartFree > q.T()) await q.waitTicks(cartFree - q.T());
     await go('secondary entrance', LOC.secondary!, () => z() > 9000, { x: 3441, z: 3232 });
     q.milestone(3);
     await go('back 1 out', LOC.back1In!, () => z() < 4000, { x: 3405, z: 9631 });
@@ -265,8 +272,20 @@ try {
     await q.walk('to valve', [{ x: 2807, z: 4496, tol: 1 }]);
     await q.step('valve', () => q.useOnLoc(ITEM.liftKey, at(LOC.valve!)), () => q.msgCount(/you open the valve|already open/i) > 0, 20, 4);
     q.milestone(4);
-    await q.step('lift', () => q.opLoc(at(LOC.lift!)), () => sq() === '42_69', 15, 4);
+    const inLift = () => sq() === '42_69';
+    await q.step('lift', async () => {
+        await q.opLoc(at(LOC.lift!));
+        // The lift is two tiles away across a wall. Keep the pending interaction
+        // while the server walks around it. A stop returns control to step's retry.
+        for (let i = 0; i < 32 && !inLift(); i++) {
+            const beforeX = x(), beforeZ = z();
+            await q.waitTicks(1);
+            if (x() === beforeX && z() === beforeZ) break;
+        }
+    }, inLift, 15, 4);
     await q.waitUntil(() => z() <= 4452, 6);
+    const wade = mineLandingTicks(x(), z());
+    if (wade) await q.waitTicks(wade);
     q.milestone(5);
 
     // 7. The east dark stairs with the fungus (7) to the boss level (hauntedmine_darkstairs.rs2:34-47).
@@ -298,7 +317,8 @@ try {
     if (removedArmor.length) console.log(`BOSS stripped armor=[${removedArmor.join(',')}] inv=${q.st()?.inventory?.length ?? '?'}`);
     const keyNpc = () => q.npc(/^innocent looking key$/i);
     const boss = () => q.npc(/^treus dayth$/i);
-    const killed = () => q.sawText(/killing strike/i);
+    let journalKill = false;
+    const killed = () => journalKill || q.sawText(/killing strike/i);
     await q.step('boss key', () => { const k = keyNpc(); return k ? q.s.direct({ type: 'interactNpc', npcIndex: k.index, optionIndex: q.opIndex(k, /take/i), reason: 'SDK' }) : q.waitTicks(1); },
         () => q.dialogOpen() || !!boss(), 20, 4);
     await q.converse([], () => !!boss() && !q.dialogOpen(), 40);
@@ -505,6 +525,14 @@ try {
                 console.log(`BOSS ${q.T()} me ${mx},${mz} npc ${g?.name}@${g?.tileX ?? g?.x},${g?.tileZ ?? g?.z} hp=${g?.hp}/${g?.maxHp} casts=${casts} moves=${moves} pushes=${pushes} bad=${bad.size} myhp=${q.hp()} pray=${q.st()?.prayers?.prayerPoints}`);
             }
             await q.waitTicks(1);
+        }
+        if (!killed() && !q.dialogOpen() && !boss() && !stuckGhost && q.near(HOME.x, HOME.z, 0) && q.T() - seenT >= 15) {
+            try {
+                journalKill = await readQuestJournalStage(q, 'hauntedmine', /Haunted Mine/i, treusDefeated);
+            } catch (error) {
+                if (!(error instanceof Error) || error.message !== 'hauntedmine stage unobserved within deadline') throw error;
+                console.log(`WARN Treus journal unconfirmed: ${String(error)}`);
+            }
         }
         if (!killed() && (reserve(true).leave || round + 1 >= rounds)) {
             await leaveBossRoom();
