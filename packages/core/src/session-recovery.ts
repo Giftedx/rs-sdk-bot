@@ -13,6 +13,7 @@ import {cachedLaunchRevision} from './worker-release';
 import {waitUntil} from './ticks';
 import {leaveCombat} from './combat-end';
 import type {BotAction} from '../../../vendor/rs-sdk/sdk/types';
+import {prepareCharacterDesign} from './inprocess/character-design';
 
 // The logout of a recovery. The server takes no logout while a monster attacks the account, so an account under attack
 // leaves the fight first: leaveCombat walks it off the monsters' ground with auto-retaliate off, eats if it must, and
@@ -134,29 +135,6 @@ export function recoveryWireTrace(s:Session){
   restore(){if(!client||typeof original!=='function')return;if(own)client.activate=original;else delete client.activate;},
  };
 }
-// Pinned content/pack/idk.pack and scripts/player/configs/{man,woman}.idk:
-// enabled inclusive ranges in hair, jaw, torso, arms, hands, legs, feet order.
-// IdkSaveDesignHandler permits -1 only for the female jaw (encoded as 255).
-const recoveryDesignKits=[
- [[0,8],[10,17],[18,25],[26,31],[33,34],[36,40],[42,43]],
- [[45,54],[-1,-1],[56,60],[61,65],[67,68],[70,77],[79,80]],
-] as const;
-// engine/src/engine/entity/Player.ts DESIGN_BODY_COLORS lengths.
-const recoveryDesignColours=[12,16,16,6,8] as const;
-function prepareRecoveryDesign(s:Session){
- const client=s.client as {designGender?:boolean;designKits?:number[];designColours?:number[]}|undefined;
- if(!client)return;
- if(typeof client.designGender!=='boolean')client.designGender=true;
- const ranges=recoveryDesignKits[client.designGender?0:1];
- const kits=client.designKits;
- const validKit=(id:unknown,i:number)=>Number.isInteger(id)&&Number(id)>=ranges[i]![0]&&Number(id)<=ranges[i]![1];
- if(!Array.isArray(kits)||kits.length!==7||ranges.some((_,i)=>!validKit(kits[i],i)))
-  client.designKits=ranges.map(([first],i)=>validKit(kits?.[i],i)?kits![i]!:first);
- const colours=client.designColours;
- const validColour=(id:unknown,i:number)=>Number.isInteger(id)&&Number(id)>=0&&Number(id)<recoveryDesignColours[i]!;
- if(!Array.isArray(colours)||colours.length!==5||recoveryDesignColours.some((_,i)=>!validColour(colours[i],i)))
-  client.designColours=recoveryDesignColours.map((_,i)=>validColour(colours?.[i],i)?colours![i]!:0);
-}
 // The client can replay buffered ticks before the server's closure response arrives, so a tick count
 // cannot bound this wait. Only an observed closed modal passes. The budget or session end refuses.
 export const RECOVERY_MODAL_BUDGET_MS=2000;
@@ -192,7 +170,7 @@ export async function recoveryCloseModal(s:Session,budgetMs=RECOVERY_MODAL_BUDGE
  record('before-dispatch',wire(()=>({design:trace!.design()})));
  try{
   if(action.type==='acceptCharacterDesign'){
-   prepareRecoveryDesign(s);
+   prepareCharacterDesign(s.client);
    record('design-prepared',wire(()=>({design:trace!.design()})));
   }
   try{

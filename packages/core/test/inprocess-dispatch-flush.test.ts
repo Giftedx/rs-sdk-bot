@@ -25,6 +25,43 @@ test('a direct dispatch transmits ordered bytes before its promise continuation 
  }finally{shim.stop('fixture-ended');}
 });
 
+test('a fresh tutorial dispatch repairs zero kits before encoding once on the same tick', async () => {
+ const {client,sdk}=fixture();
+ const colours=[0,0,0,0,0];
+ const c=Object.assign(client,{designGender:true,designKits:[0,0,0,0,0,0,0],designColours:colours});
+ const encode=c.executeBotAction;
+ c.executeBotAction=action=>{
+  expect(c.designKits).toEqual([0,10,18,26,33,36,42]);
+  expect(c.designColours).toBe(colours);
+  return encode(action);
+ };
+ const shim=createShim(client,sdk);shim.start();
+ try {
+  await shim.direct({type:'acceptCharacterDesign',reason:'test'});
+  expect(c.sent).toEqual([[10,20]]);
+  expect(shim.tick()).toBe(0);
+ } finally {shim.stop('fixture-ended');}
+});
+
+test.each([-1,255])('queued design preserves valid selections including jaw %i and repairs only invalid parts', async jaw => {
+ const {client,sdk}=fixture();
+ const kits=[54,jaw,60,65,68,77,80],colours=[11,15,15,5,7];
+ const c=Object.assign(client,{designGender:false,designKits:kits,designColours:colours});
+ const shim=createShim(client,sdk);shim.start();
+ try {
+  await sdk.sendAcceptCharacterDesign();
+  expect(c.designKits).toBe(kits);
+  expect(c.designColours).toBe(colours);
+  c.designKits=[55,jaw,60,66,68,77,81];
+  c.designColours=[12,15,16,6,7];
+  await sdk.sendAcceptCharacterDesign();
+  expect(c.designGender).toBe(false);
+  expect(c.designKits).toEqual([45,jaw,60,61,68,77,79]);
+  expect(c.designColours).toEqual([0,15,0,0,7]);
+  expect(c.sent).toHaveLength(2);
+ } finally {shim.stop('fixture-ended');}
+});
+
 test('queued SDK dispatch transmits before its action result is observed',async()=>{
  const {client,sdk}=fixture(),shim=createShim(client,sdk);shim.start();
  try{
