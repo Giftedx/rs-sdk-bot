@@ -4,8 +4,41 @@ import {mkdirSync, mkdtempSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {createSaveData} from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import {advanceWhileOffline, handleSaveRequest, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
+import {advanceWhileOffline, handleSaveRequest, observeQuestPoints, serveSaveRequest, type SaveWorld} from '../src/save-endpoint';
 import {addEntry, endpointBase, entryBytes, findEntry, loadSnapshot, readLibrary, replaceCheckpoint, summarize} from '../src/save-library';
+
+test('practice snapshots carry the QP transition clock only for the player who changed QP', async () => {
+    class Player {
+        vars = new Int32Array(102);
+        playtime = 11;
+        playtimeMs = 4400;
+        setVar(id: number, value: number | string) {
+            if (typeof value === 'number') this.vars[id] = value;
+        }
+        save() { return new Uint8Array([23]); }
+    }
+    let qpId = -1;
+    observeQuestPoints(Player.prototype, () => qpId);
+    const player = new Player();
+    const get = (p: Player) => handleSaveRequest({ currentTick: 99, getPlayerByUsername: () => p },
+        new Request('http://127.0.0.1:8912/save/runner'));
+    player.setVar(4, 7);
+    expect(player.vars[4]).toBe(7);
+    qpId = 101;
+    player.vars[101] = 144;
+    player.setVar(101, 144);
+    expect(get(player).headers.get('x-quest-clock')).toBeNull();
+    player.setVar(101, 145);
+    player.playtime += 3;
+    player.playtimeMs += 1200;
+    player.setVar(101, 145);
+    player.setVar(101, 'ignored');
+    player.setVar(100, 145);
+    const response = get(player);
+    expect(await response.bytes()).toEqual(new Uint8Array([23]));
+    expect(JSON.parse(response.headers.get('x-quest-clock')!)).toEqual({ before: 144, qp: 145, playtime: 11, playtimeMs: 4400 });
+    expect(get(new Player()).headers.get('x-quest-clock')).toBeNull();
+});
 
 test('offline wait starts after pending logout clears and advances only once', async () => {
     const world: SaveWorld = { currentTick: 7, logoutRequests: new Map([['runner', {}]]), cycle() { this.currentTick++; }, getPlayerByUsername: () => undefined };

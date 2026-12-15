@@ -522,7 +522,8 @@ async function practiceSession(account: string, start: string, end: string): Pro
                     if (replayShops) writePracticeShops(join(trace, stage.id + '.sav'), practiceShopSnapshot());
                     sha256 = createHash('sha256').update(bytes).digest('hex');
                 }
-                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime, sha256 }));
+                const questClock = JSON.parse(response.headers.get('x-quest-clock') ?? 'null');
+                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime, sha256, questClock }));
             },
         });
         if (!result.ok || !result.receipt?.pass) throw Error('Session receipt failed at ' + stage.id);
