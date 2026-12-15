@@ -1,7 +1,18 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { parseSubmoduleUrl, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
+import { needsSdkRuntime, parseSubmoduleUrl, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
+
+test('only headless shards can omit the SDK CLI packages and new runtime dependencies restore the install', () => {
+  const dependencies = { '@inquirer/prompts': '9', '@modelcontextprotocol/sdk': '1', open: '11' };
+  const manifest = { dependencies, peerDependencies: { typescript: '5' } };
+  expect(needsSdkRuntime(manifest, false)).toBe(true);
+  expect(needsSdkRuntime(manifest, true)).toBe(false);
+  expect(needsSdkRuntime({}, true)).toBe(true);
+  expect(needsSdkRuntime({ dependencies: { ...dependencies, newRuntime: '1' } }, true)).toBe(true);
+  expect(needsSdkRuntime({ dependencies, optionalDependencies: { native: '1' } }, true)).toBe(true);
+  expect(needsSdkRuntime({ dependencies, peerDependencies: { newPeer: '1' } }, true)).toBe(true);
+});
 
 test('parseSubmoduleUrl extracts vendor/rs-sdk URL from .gitmodules', () => {
   const raw = readFileSync(join(resolve(import.meta.dir, '..'), '.gitmodules'), 'utf8');

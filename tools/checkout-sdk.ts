@@ -62,6 +62,20 @@ async function runAsync(cwd: string, cmd: string[]): Promise<void> {
   if (code !== 0) throw new Error(`${cmd.join(' ')} in ${cwd} failed (${code})`);
 }
 
+// Headless tests use the bot and webclient installs. SDK prompts, MCP and browser launch are separate entry points.
+// Fall back to the full frozen install when a new dependency could be needed by the in-process client.
+export function needsSdkRuntime(manifest: {
+  dependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+}, headless: boolean): boolean {
+  if (!headless) return true;
+  const known = ['@inquirer/prompts', '@modelcontextprotocol/sdk', 'open'];
+  return !manifest.dependencies || Object.keys(manifest.dependencies).some(name => !known.includes(name))
+    || Object.keys(manifest.optionalDependencies ?? {}).length > 0
+    || Object.keys(manifest.peerDependencies ?? {}).some(name => name !== 'typescript');
+}
+
 export async function checkoutSdk(opts: {
   repoRoot: string;
   sparse?: boolean;
@@ -114,9 +128,12 @@ export async function checkoutSdk(opts: {
   if (opts.install) {
     // Check jobs import client source directly. Bundling and linting belong to the SDK build.
     const runtimeInstall = ['bun', 'install', '--frozen-lockfile', '--production'];
+    const installSdk = needsSdkRuntime(JSON.parse(readFileSync(join(vendorDir, 'package.json'), 'utf8')),
+      process.env.WINDOWS_HEADLESS_TESTS === 'true');
+    console.log(`checkout-sdk: runtime=${installSdk ? 'full' : 'headless'}`);
     await Promise.all([
       rootInstall,
-      runAsync(vendorDir, runtimeInstall),
+      installSdk && runAsync(vendorDir, runtimeInstall),
       runAsync(join(vendorDir, 'server', 'webclient'), runtimeInstall),
     ]);
   }

@@ -394,7 +394,8 @@ export async function runShard(files: string[]): Promise<{ code: number; output:
     if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
     const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
     const t0 = performance.now();
-    const child = Bun.spawn(['bun', 'test', '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const runtime = process.env.WINDOWS_HEADLESS_TESTS === 'true' ? ['--no-install'] : [];
+    const child = Bun.spawn(['bun', ...runtime, 'test', '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: { ...process.env }, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
     if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: Math.round(performance.now() - t0) }));
