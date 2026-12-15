@@ -22,6 +22,7 @@ import {
     createTrainingPicker,
     decideKharaziBeltStep,
     quietBullroarerSpot,
+    watchGujuoMeditation,
     legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
 } from '../../packages/workers/src/quest/legends-helpers';
@@ -278,10 +279,11 @@ try {
     let lastSwing = -100, gujuoAt = -1;
     const gujuo = async (label: string, pats: RegExp[], ok: () => boolean, ticks: number) => {
         await walk(`${label} spot`, GUJUO_SPOT, 0);
+        const meditating = label === 'bless' ? watchGujuoMeditation(texts) : undefined;
         const start = async () => {
             const a = attackers()[0];
             if (a) return fightOff(label);
-            if (tick() - lastHit < 13) return;
+            if (meditating?.(tick()) || tick() - lastHit < 13) return;
             const g = npcsOf([NPC.gujuo])[0];
             if (!g) gujuoAt = -1; else if (gujuoAt < 0) gujuoAt = tick();
             if (g && (g.distance <= 2 || tick() - gujuoAt >= 9)) return talkTo(g);

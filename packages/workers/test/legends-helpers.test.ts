@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     LEGENDS_ITEMS,
     quietBullroarerSpot,
+    watchGujuoMeditation,
     legendsGateLanding,
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
@@ -22,6 +23,20 @@ test('a stale hit bar does not hold the druid camp after the kill', () => {
     expect(campFightActive({ player }, 11, 4)).toBe(true);
     expect(campFightActive({ player, nearbyNpcs: [{ index: 11, hp: 1 }] }, 11, 4)).toBe(true);
     expect(campFightActive({ player, nearbyNpcs: [{ index: 12, targetType: 'player', targetIndex: 4 }] }, 11, 4)).toBe(true);
+});
+
+test('Gujuo suppresses six three-tick restarts per fresh ritual, never extending on stale text', () => {
+    const line = 'Gujuo places the bowl on the floor in front of you, and leads you into a deep';
+    const texts = ['#1:' + line];
+    const meditating = watchGujuoMeditation(texts);
+    expect(meditating(46864)).toBe(false);
+    texts.push('#46866:' + line, '#46866:meditation...');
+    for (let t = 46867; t <= 46882; t += 3) expect(meditating(t)).toBe(true);
+    texts.push('Would you like to try again?');
+    expect(meditating(46885)).toBe(false);
+    texts.push('#46889:' + line);
+    expect(meditating(46890)).toBe(true);
+    expect(meditating(46908)).toBe(false);
 });
 
 test('bullroarer avoids animals inside the inclusive ten-tile retaliation radius', () => {

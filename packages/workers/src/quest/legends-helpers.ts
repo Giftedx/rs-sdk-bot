@@ -470,6 +470,18 @@ export function shiloSwapLoadout(
 
 export const LEGENDS_BLESS_MAX_PRAYER = 57;
 
+// gujuo_bless_bowl closes the interface for six p_delay(2) calls.
+// A fresh ritual can follow a failed roll in the same conversation.
+export function watchGujuoMeditation(texts: readonly string[]) {
+    let next = texts.length, until = -1;
+    return (tick: number) => {
+        while (next < texts.length) {
+            if (/Gujuo places the bowl on the floor in front of you/i.test(texts[next++]!)) until = tick + 18;
+        }
+        return tick < until;
+    };
+}
+
 // A wandering guard can take the player north of the gate while still outside its eastern wall.
 export function legendsGateLanding(x: number, z: number): boolean {
     return (x === 2728 || x === 2729) && z === 3350;
