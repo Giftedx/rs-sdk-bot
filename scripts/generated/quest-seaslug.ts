@@ -206,7 +206,9 @@ try {
     q.milestone(7);
 
     // 8-11. Upstairs: Kennith, the panel, Kennith, the crane.
-    await q.walk('to ladder 2', [{ x: LADDER.x, z: LADDER.z - 1, tol: 1 }]);
+    // End Bailey's approach on the west face. A queued step south takes
+    // the player off the ladder face and drops the pending climb.
+    await q.walk('to ladder 2', [{ x: LADDER.x - 1, z: LADDER.z, tol: 0 }]);
     await q.climb('ladder up 2', ladder(/climb-up/i), /climb-up/i, () => q.lvl() === 1);
     await shout('2', () => q.sawText(/figure another way to get you out/i), SHOUT2_PLAN);
     q.milestone(8);
