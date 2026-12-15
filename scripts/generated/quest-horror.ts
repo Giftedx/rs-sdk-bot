@@ -10,6 +10,8 @@
 // HD_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
+import { juniorDefeated, motherTarget } from '../../packages/workers/src/quest/horror';
 
 const ITEM = { plank: 960, nails: 1539, key: 3848, tar: 1939, glass: 1775, tinder: 590, dagger: 1205, arrow: 882, fire: 554, water: 555, air: 556, earth: 557 };
 const LARRISSA = { x: 2508, z: 3635 };
@@ -232,20 +234,21 @@ try {
         // sets 5 and calls the mother (horror_dagannoth.rs2:15-36, 230-256).
         const npcId = (ids: number[]) => (q.st()?.nearbyNpcs ?? []).find((n: any) => ids.includes(n.id));
         let motherProt: { release(): void } | null = null;
-        let motherProtIdx = -1;
+        let motherProtIdx = -1, steady = false;
         const releaseMotherProt = () => {
             motherProt?.release();
             motherProt = null;
             motherProtIdx = -1;
         };
-        const setMotherProt = (idx: number) => {
+        const setMotherProt = (idx: number, entry = false) => {
             if (!q.prayerGuardOn()) return;
             const prayerLvl = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 1;
             const picked = idx === 14 && prayerLvl >= 43 ? 14 : prayerLvl >= 40 ? 13 : -1;
-            if (picked < 0 || picked === motherProtIdx) return;
+            if (picked < 0 || (picked === motherProtIdx && entry === steady)) return;
             releaseMotherProt();
-            motherProt = q.protectPrayer(picked);
+            motherProt = protectSessionPrayer(q.s.sdk, picked, entry ? 'steady' : undefined);
             motherProtIdx = picked;
+            steady = entry;
         };
         try {
             const MOTHER = [NPC.air, NPC.water, NPC.fire, NPC.earth, NPC.ranged, NPC.melee, 1348, 1349, 1350];
@@ -254,7 +257,7 @@ try {
                 await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/back any minute now/i), JOSSIK, 80);
                 await q.waitUntil(() => !!npcId([NPC.junior, 1344, 1345, 1346]), 12);
                 if (!npcId([NPC.junior, 1344, 1345, 1346])) { console.log(`NPCS ${JSON.stringify((q.st()?.nearbyNpcs ?? []).map((n: any) => [n.id, n.name, n.x, n.z]))}`); await q.fail('no junior'); }
-                // Let prayer-guard choose per-form protection (melee for junior; distance-aware for mother) when active.
+                // The guard covers junior's melee and the mother's double missiles.
                 if (!q.prayerGuardOn()) await prayer(true);
                 const JR_IDS = [NPC.junior, 1344, 1345, 1346];
                 const attackLvl = q.s.sdk.getSkill('Attack')?.baseLevel ?? q.s.sdk.getSkill('Attack')?.level ?? 1;
@@ -275,7 +278,9 @@ try {
                 for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
                     await q.guard('junior');
                     const n = npcId(JR_IDS);
-                    if (n && !q.dialogOpen()) {
+                    if (juniorDefeated(n, q.st())) {
+                        setMotherProt(13, true);
+                    } else if (n && !q.dialogOpen()) {
                         const spell = jrSpell();
                         const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
                         if (spell && q.T() - jrAtkAt >= 5) {
@@ -290,10 +295,11 @@ try {
                 }
                 if (npcId(JR_IDS)) await q.fail('junior alive');
                 q.milestone(5);
+                setMotherProt(13, true);
                 // She arrives a few ticks after the junior's death dialog (spawn_dagmother: p_delay 0, 1, 1, 1).
                 await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
             } else {
-                setMotherProt(13);
+                setMotherProt(13, true);
                 if (!npcId(MOTHER)) {
                     await q.talk('jossik', /^jossik$/i, [], () => q.sawText(/one of its babies|not the creature/i) || !!npcId(MOTHER), JOSSIK, 80);
                     await q.converse([], () => !!npcId(MOTHER) && !q.dialogOpen(), 60);
@@ -302,7 +308,6 @@ try {
             }
             // 9. The mother changes form every 30 ticks (air, water, melee, earth, fire, ranged); each form takes only its
             // own style (npc_combat.rs2:402-437).
-            setMotherProt(13);
             let lastCast = -10, lastKite = -10, kiteIdx = -1, casts = 0, absent = 0, recalls = 0;
             const KITE_PTS = [{ x: 2515, z: 4636 }, { x: 2526, z: 4636 }, { x: 2528, z: 4651 }, { x: 2515, z: 4651 }];
             const motherSpell = (id: number): string | undefined => {
@@ -339,11 +344,11 @@ try {
                     continue;
                 }
                 absent = 0;
-                const mx = n.x + 1, mz = n.z + 1;
+                const target = motherTarget(n, q.st());
+                if (!target) { await q.waitTicks(1); continue; }
+                const { mx, mz, edgeDist, protection } = target;
                 const distToMother = Math.max(Math.abs(x() - mx), Math.abs(z() - mz));
-                // Mother is size=3 (x..x+2, z..z+2), so melee-adjacent is Chebyshev distance <= 1 from her footprint edge.
-                const edgeDist = Math.max(n.x - x(), x() - (n.x + 2), n.z - z(), z() - (n.z + 2));
-                setMotherProt(edgeDist <= 1 ? 14 : 13);
+                setMotherProt(protection);
                 const scoreCorner = (idx: number) => {
                     const pt = KITE_PTS[idx]!;
                     const dx = pt.x - x(), dz = pt.z - z();
@@ -387,7 +392,7 @@ try {
                         lastCast = q.T();
                         await q.attack(n);
                     }
-                } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
+                } else if (target.kite && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
                     lastKite = q.T();
                     const dest = KITE_PTS[kiteIdx]!;
                     await q.s.direct({ type: 'walkTo', x: dest.x, z: dest.z, running: true, reason: 'SDK' });
