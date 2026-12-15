@@ -10,7 +10,7 @@ import {
   analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, DIRTY_TREE_STATUS_ARGS, dirtyTreeRefusal,
   dispatchBatch, findModuleRunsAsync, formatCompare, formatImpact, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
   orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickBaseRun, pickContentAddressedRun, planClosureReuse,
-  prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, staticFullChainRefusal, type ClosureCacheSnapshot,
+  materializeAt, prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, staticFullChainRefusal, type ClosureCacheSnapshot,
 } from './route-impact';
 import type { SeedRun } from './route-runs';
 
@@ -424,6 +424,12 @@ test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry
     mkdirSync(join(dir, 'src'), { recursive: true });
     mkdirSync(join(dir, 'patches'), { recursive: true });
     writeFileSync(join(dir, 'src/a.ts'), 'export const x = 1;\n');
+    mkdirSync(join(dir, 'src/sub'));
+    mkdirSync(join(dir, 'knowledge'));
+    writeFileSync(join(dir, 'knowledge/gear.json'), '[]');
+    writeFileSync(join(dir, 'src/table.ts'), "import './sub'; import './absent'; const path = './data.json'; join(ROOT, 'knowledge', 'gear.json');");
+    writeFileSync(join(dir, 'src/sub/index.ts'), "import '../a'; import '../table'; // café");
+    writeFileSync(join(dir, 'src/data.json'), '{"price":7}');
     writeFileSync(join(dir, 'rs-sdk.pin'), 'abc123\n');
     writeFileSync(join(dir, 'patches/a.patch'), 'diff1\n');
     writeFileSync(join(dir, 'README.md'), 'v1\n');
@@ -446,6 +452,12 @@ test('gitBlobDigestAt, changedFilesBetween, gitSdkPatchFilesAt, and gitTreeEntry
     expect(gitBlobDigestAt(c1, 'README.md', dir)).not.toBe(gitBlobDigestAt(c2, 'README.md', dir));
     expect(gitBlobDigestAt(c1, 'missing.ts', dir)).toBe('-');
     expect(gitTreeEntry(c1, 'src/a.ts', dir)).toBe(gitTreeEntry(c2, 'src/a.ts', dir));
+    writeFileSync(join(dir, 'src/a.ts'), 'uncommitted');
+    const table = materializeAt(c1, 'src/table.ts', dir);
+    expect(readFileSync(join(table, '../sub/index.ts'), 'utf8')).toContain('café');
+    expect(readFileSync(join(table, '../a.ts'), 'utf8')).toContain('export const x = 1;');
+    expect(readFileSync(join(table, '../data.json'), 'utf8')).toBe('{"price":7}');
+    expect(readFileSync(join(table, '../../knowledge/gear.json'), 'utf8')).toBe('[]');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

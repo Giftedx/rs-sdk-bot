@@ -33,7 +33,7 @@ import {
   diffSaves, fetchRun, fetchRunAsync, fetchRunsParallel, formatDiff, gh, ghAsync, outcomeChanged, parseArtifactName,
   readCachedRun, readSave, repo, ROOT, runFetchKey, RUNS_DIR, segmentModules, type SaveDiff, type SeedRun, type SegmentFiles,
 } from './route-runs';
-import { materializeAt } from './route-table-at';
+import { gitBlobsAt, materializeAt } from './route-table-at';
 export { materializeAt };
 
 const git = (args: string[], cwd = ROOT) => {
@@ -65,27 +65,12 @@ const blobDigestMemo = new Map<string, string>();
 export function prefetchGitBlobDigestsAt(sha: string, relPaths: readonly string[], cwd = ROOT): void {
   const missing = [...new Set(relPaths)].filter(p => !blobDigestMemo.has(`${cwd}\0${sha}\0${p}`));
   if (!missing.length) return;
-  const input = missing.map(p => `${sha}:${p}\n`).join('');
-  const r = spawnSync('git', ['cat-file', '--batch'], { cwd, input, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-  if (r.status !== 0 || !r.stdout) return;
-  const buf = Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.from(r.stdout);
-  let pos = 0;
-  for (const relPath of missing) {
-    const nl = buf.indexOf(0x0a, pos);
-    if (nl < 0) break;
-    const header = buf.subarray(pos, nl).toString('utf8');
-    pos = nl + 1;
-    const key = `${cwd}\0${sha}\0${relPath}`;
-    if (header.endsWith(' missing')) {
-      blobDigestMemo.set(key, '-');
-      continue;
-    }
-    const parts = header.split(' ');
-    const size = Number(parts[2]);
-    if (!Number.isFinite(size) || size < 0 || pos + size > buf.length) break;
-    const content = buf.subarray(pos, pos + size);
-    pos += size + 1; // trailing newline
-    blobDigestMemo.set(key, parts[1] === 'blob' ? createHash('sha256').update(content).digest('hex') : '-');
+  let blobs: Map<string, Buffer>;
+  try { blobs = gitBlobsAt(sha, missing, cwd); }
+  catch { return; } // A failed prefetch leaves the per-file fallback in place.
+  for (const path of missing) {
+    const content = blobs.get(path);
+    blobDigestMemo.set(`${cwd}\0${sha}\0${path}`, content ? createHash('sha256').update(content).digest('hex') : '-');
   }
 }
 
