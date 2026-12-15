@@ -1,7 +1,36 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { lightSeaSlugTorch } from './generated/quest-seaslug';
+import { lightSeaSlugTorch, takeSeaSlugBoat } from './generated/quest-seaslug';
 import { parseJm2 } from '../packages/knowledge/src/jm2';
+
+test('Holgart needs fresh boarding, actual arrival and a closed page before the next NPC', async () => {
+    for (const leg of ['holgart platform', 'holgart home', 'holgart island', 'holgart 2'] as const) {
+        let count = 1, arrived = false, open = true, closes = 0;
+        const nextTalk = leg === 'holgart platform' || leg === 'holgart home';
+        const q = {
+            msgCount: (re: RegExp) => re.test(leg === 'holgart platform' ? 'You board the row boat.' : 'You board the small row boat.') ? count : 0,
+            talk: async (_label: string, _npc: RegExp, _answers: RegExp[], done: () => boolean) => {
+                expect(done()).toBe(false);
+                count++;
+                expect(done()).toBe(true);
+            },
+            waitUntil: async (ok: () => boolean) => {
+                if (!arrived) arrived = true;
+                else open = false;
+                return ok();
+            },
+            dialogOpen: () => open,
+            s: { direct: async () => { expect(arrived).toBe(true); closes++; } },
+            fail: async (why: string) => { throw Error(why); },
+        } as unknown as Parameters<typeof takeSeaSlugBoat>[0];
+        await takeSeaSlugBoat(q, leg, () => arrived);
+        expect(closes).toBe(1);
+        expect(open).toBe(!nextTalk);
+        arrived = false;
+        q.waitUntil = async () => false;
+        await expect(takeSeaSlugBoat(q, leg, () => false)).rejects.toThrow('did not arrive');
+    }
+});
 
 function fixture(torch = false) {
     const pack = new Set([1468, ...(torch ? [596] : [])]);

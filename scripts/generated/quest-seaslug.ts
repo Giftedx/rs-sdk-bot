@@ -26,7 +26,7 @@ const CRANE = { x: 2768, z: 3286 };                        // fishingcrane (2520
 const STICKS = { x: 2784, z: 3289 };                       // damp sticks (1467) spawn
 const GLASS_DOOR = { x: 2765, z: 3287 };                  // loc_1533 east wall; broken glass (1469) at 2765,3289
 const ITEM = { paste: 1941, torch: 596, lit: 594, damp: 1467, glass: 1469, dry: 1468, food: 379 };
-const CAROLINE1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R'] as const;
+const CAROLINE1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R', 'R'] as const;
 const HOLGART2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 2462, 'R'] as const;
 const SHOUT1_PLAN = ['R', 'R', 'R', 'R', 'R', 'R'] as const;
 const SHOUT2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
@@ -36,10 +36,33 @@ const KENT_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const HOLGART_ISLAND_PLAN = ['R', 'R'] as const;
 const BAILEY_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 const HOLGART_HOME_PLAN = ['R', 'R', 'R'] as const;
-const CAROLINE2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
+const CAROLINE2_PLAN = ['R', 'R', 'R', 'R', 'R', 'R', 'R', 'R', 'R'] as const;
 
 type TorchQuest = Pick<Awaited<ReturnType<typeof openQuest>>,
     'has' | 'talk' | 'converse' | 'dialogOpen' | 'guard' | 'fail' | 's' | 'slot' | 'waitUntil' | 'msgCount'>;
+
+// Holgart closes the conversation before p_delay(2). The next NPC's plan
+// must not run against the arrival mesbox on the island or shore.
+export async function takeSeaSlugBoat(
+    q: Pick<TorchQuest, 'talk' | 'msgCount' | 'waitUntil' | 'fail' | 'dialogOpen' | 's'>,
+    label: 'holgart 2' | 'holgart platform' | 'holgart island' | 'holgart home', arrived: () => boolean,
+) {
+    const [home, plan] = ({
+        'holgart 2': [HOLGART_LAND, HOLGART2_PLAN],
+        'holgart platform': [PLATFORM, HOLGART_PLATFORM_PLAN],
+        'holgart island': [ISLAND, HOLGART_ISLAND_PLAN],
+        'holgart home': [PLATFORM, HOLGART_HOME_PLAN],
+    } as const)[label];
+    const boarded = /you board the (?:small )?row boat/i;
+    const before = q.msgCount(boarded);
+    await q.talk(label, /^holgart$/i, home === HOLGART_LAND ? [/okay, lets do it/i] : [],
+        () => arrived() || q.msgCount(boarded) > before, home, 40, true, plan);
+    if (!arrived() && !await q.waitUntil(arrived, 5)) await q.fail(label + ' did not arrive');
+    if (q.dialogOpen()) {
+        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (home === PLATFORM && !await q.waitUntil(() => !q.dialogOpen(), 3)) await q.fail(label + ' arrival still open');
+    }
+}
 
 // Pinned bailey.rs2 stage seaslug_spoken_kent gives torch_unlit (596); m43_51.jm2 NPC 695 at 2763,3276,0.
 // Acquire before rubbing: quest_seaslug.rs2 advances stage even when successful rubbing has no torch to light.
@@ -136,12 +159,11 @@ try {
     await takeSeaSlugPaste(q);
 
     // 1-3. Caroline; Holgart twice (the paste); the row boat to the platform.
-    await q.talk('caroline 1', /^caroline$/i, [/i suppose so/i], () => q.sawText(/i'll reward you for your time/i), CAROLINE, 40, true, CAROLINE1_PLAN);
+    await q.talk('caroline 1', /^caroline$/i, [/i suppose so/i], () => q.sawText(/i'll reward you for your time/i), CAROLINE, 40, false, CAROLINE1_PLAN);
     q.milestone(1);
     await q.talk('holgart 1', /^holgart$/i, [], () => q.sawText(/i'll give you a ride in my boat/i), HOLGART_LAND, 40);
     q.milestone(2);
-    await q.talk('holgart 2', /^holgart$/i, [/okay, lets do it/i], () => q.near(PLATFORM.x, PLATFORM.z, 6), HOLGART_LAND, 40, true, HOLGART2_PLAN);
-    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    await takeSeaSlugBoat(q, 'holgart 2', () => q.near(PLATFORM.x, PLATFORM.z, 6));
     q.milestone(3);
 
     // The damp sticks and the broken glass on the platform; dried at once (no stage check, quest_seaslug.rs2:29-40).
@@ -166,27 +188,33 @@ try {
     await q.climb('ladder down 1', ladder(/climb-down/i), /climb-down/i, () => q.lvl() === 0);
 
     // 5-6. Holgart to the island; Kent; Holgart back.
-    await q.talk('holgart platform', /^holgart$/i, [], () => q.near(ISLAND.x, ISLAND.z, 8), PLATFORM, 40, true, HOLGART_PLATFORM_PLAN);
-    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    await takeSeaSlugBoat(q, 'holgart platform', () => q.near(ISLAND.x, ISLAND.z, 8));
     q.milestone(5);
     // Kent sets stage 6 after "get my boy", then closes the talk (if_close, p_delay) before the slug part (kent.rs2:14-17).
     await q.talk('kent', /^kent$/i, [], () => q.sawText(/thanks kent|please go back and get my boy/i), { x: 2793, z: 3321 }, 60, true, KENT_PLAN);
-    await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 20, true, ['R', 'R', 'R']);
+    // Only "Traveller wait!" is ready before the three p_delay(1) effects.
+    await q.converse([], () => q.msgCount(/Kent reaches behind your neck/i) > 0 || q.sawText(/thanks kent/i), 12, true, ['R']);
+    if (!q.sawText(/thanks kent/i)) {
+        await q.waitUntil(() => q.dialogOpen(), 9);
+        await q.converse([], () => q.sawText(/thanks kent/i) && !q.dialogOpen(), 12, true, ['R', 'R']);
+    }
     q.milestone(6);
-    await q.talk('holgart island', /^holgart$/i, [], () => q.near(PLATFORM.x, PLATFORM.z, 6), ISLAND, 40, true, HOLGART_ISLAND_PLAN);
-    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    await takeSeaSlugBoat(q, 'holgart island', () => q.near(PLATFORM.x, PLATFORM.z, 6));
 
     // 7. The free Bailey torch also supports normal prepared entry at Firemaking 30.
     await lightSeaSlugTorch(q);
     q.milestone(7);
 
     // 8-11. Upstairs: Kennith, the panel, Kennith, the crane.
-    await q.walk('to ladder 2', [{ x: LADDER.x, z: LADDER.z - 1, tol: 1 }]);
+    // End Bailey's approach on the west face. A queued step south takes
+    // the player off the ladder face and drops the pending climb.
+    await q.walk('to ladder 2', [{ x: LADDER.x - 1, z: LADDER.z, tol: 0 }]);
     await q.climb('ladder up 2', ladder(/climb-up/i), /climb-up/i, () => q.lvl() === 1);
     await shout('2', () => q.sawText(/figure another way to get you out/i), SHOUT2_PLAN);
     q.milestone(8);
     await q.walk('to panel', [{ x: PANEL.x + 1, z: PANEL.z, tol: 1 }]);
-    await locOp('kick panel', 2518, PANEL, () => q.msgCount(/crumbles away/i) > 0, 12);
+    // The wood crumbles halfway through the kick. Only the opening releases movement.
+    await locOp('kick panel', 2518, PANEL, () => q.msgCount(/opening big enough for Kennith/i) > 0, 12);
     q.milestone(9);
     await shout('3', () => q.sawText(/when you have i'll come out/i), SHOUT3_PLAN);
     q.milestone(10);
@@ -197,8 +225,7 @@ try {
     await q.climb('ladder down 2', ladder(/climb-down/i), /climb-down/i, () => q.lvl() === 0);
 
     // Holgart to the shore; Caroline.
-    await q.talk('holgart home', /^holgart$/i, [], () => q.near(SHORE.x, SHORE.z, 6), PLATFORM, 40, true, HOLGART_HOME_PLAN);
-    if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    await takeSeaSlugBoat(q, 'holgart home', () => q.near(SHORE.x, SHORE.z, 6));
     await q.talk('caroline 2', /^caroline$/i, [], () => questDone, CAROLINE, 60, true, CAROLINE2_PLAN);
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');
