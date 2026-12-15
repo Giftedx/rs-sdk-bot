@@ -12,13 +12,16 @@ import { createHash } from 'node:crypto';
 import { dirname, join, relative } from 'node:path';
 import { Database } from 'bun:sqlite';
 
-// SQLite rewrites its -shm file on read and holds no durable data. `.practice/cache/release/` and the four
+// SQLite rewrites its -shm file on read and holds no durable data. Release stamp records and the four
 // mtimeMs-stamped index JSONs (`shop-sellers.json`, `danger-v1.json`, `travel-v8.json`, `obj-spawns.json`) record
 // runner-local git checkout mtimes that differ on every fresh runner and never hit across CI runners; `ci.tsbuildinfo`
 // has its own dedicated cache key.
 const SKIP_SHM = /-shm$/;
 const SKIP_WAL = /-wal$/;
 const SKIP_RELEASE = /(?:^|\/)release(?:\/|$)/;
+// Only these two release tables key each entry by source bytes and extension
+// and check the compiler and digest format versions on read.
+const PORTABLE_RELEASE = new Set(['release/digests.json', 'release/links.json']);
 const SKIP_VOLATILE_RE = /^knowledge\/item-sources-static-.*\.json$/;
 const SKIP_VOLATILE_FILES = new Set([
   'shop-sellers.json',
@@ -71,13 +74,13 @@ export function folderSnapshot(dir: string, only?: ReadonlySet<string>): FolderS
       const p = join(d, e.name);
       const rel = relative(dir, p).replaceAll('\\', '/');
       if (e.isDirectory()) {
-        if (!SKIP_RELEASE.test(rel)) walk(p);
+        if (rel === 'release' || !SKIP_RELEASE.test(rel)) walk(p);
         continue;
       }
       if (
         !e.isFile()
         || SKIP_SHM.test(e.name)
-        || SKIP_RELEASE.test(rel)
+        || (SKIP_RELEASE.test(rel) && !PORTABLE_RELEASE.has(rel))
         || (!only && (SKIP_VOLATILE_FILES.has(rel) || SKIP_VOLATILE_RE.test(rel)))
         || !matchesOnly(rel)
       ) continue;

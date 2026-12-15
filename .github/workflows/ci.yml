@@ -847,15 +847,21 @@ jobs:
           restore-keys: |
             tsc-buildinfo-${{ runner.os }}-${{ hashFiles('tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs') }}-
       # The caches under .practice/cache (route legs, the path snapshot, built tables) key each entry by the data it was
-      # built from, so an older copy is safe. Saves run only on master when checkpointed non-release cache bytes change
+      # built from. Include only the two versioned release tables, leaving checkout timestamps on the originating runner.
+      # Saves run only on master or dispatch when checkpointed cache bytes change
       # (tools/cache-stamp.ts) so PRs stay read-only and never churn the 10 GB repo cache budget.
       - name: Restore the content-keyed caches
         if: matrix.tests != ''
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .practice/cache
+            .practice/cache/*
             !.practice/cache/release
+            !.practice/cache/release/**
+            .practice/cache/release/digests.json
+            .practice/cache/release/links.json
+            !.practice/cache/knowledge
+            .practice/cache/knowledge/*
             !.practice/cache/ci.tsbuildinfo
             !.practice/cache/shop-sellers.json
             !.practice/cache/danger-v1.json
@@ -925,8 +931,13 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .practice/cache
+            .practice/cache/*
             !.practice/cache/release
+            !.practice/cache/release/**
+            .practice/cache/release/digests.json
+            .practice/cache/release/links.json
+            !.practice/cache/knowledge
+            .practice/cache/knowledge/*
             !.practice/cache/ci.tsbuildinfo
             !.practice/cache/shop-sellers.json
             !.practice/cache/danger-v1.json
@@ -1006,8 +1017,13 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .practice/cache
+            .practice/cache/*
             !.practice/cache/release
+            !.practice/cache/release/**
+            .practice/cache/release/digests.json
+            .practice/cache/release/links.json
+            !.practice/cache/knowledge
+            .practice/cache/knowledge/*
             !.practice/cache/ci.tsbuildinfo
             !.practice/cache/shop-sellers.json
             !.practice/cache/danger-v1.json
@@ -1037,8 +1053,13 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .practice/cache
+            .practice/cache/*
             !.practice/cache/release
+            !.practice/cache/release/**
+            .practice/cache/release/digests.json
+            .practice/cache/release/links.json
+            !.practice/cache/knowledge
+            .practice/cache/knowledge/*
             !.practice/cache/ci.tsbuildinfo
             !.practice/cache/shop-sellers.json
             !.practice/cache/danger-v1.json

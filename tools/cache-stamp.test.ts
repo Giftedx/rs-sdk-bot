@@ -33,6 +33,19 @@ test('folderDigest changes with a new file or new bytes, and ignores SQLite -shm
   expect(folderDigest(join(dir, 'missing'))).toBe(folderDigest(join(dir, 'missing2')));
 });
 
+test('only portable TypeScript digests and import records trigger a release cache save', () => {
+  const c = join(dir, 'c'), release = join(c, 'release');
+  mkdirSync(release);
+  for (const name of ['digests', 'links', 'source-scan', 'local-stamp']) {
+    writeFileSync(join(release, name + '.json'), '{}');
+  }
+  const before = folderSnapshot(c);
+  expect(Object.keys(before.hashes ?? {}).sort()).toEqual(['release/digests.json', 'release/links.json']);
+  writeFileSync(join(release, 'links.json'), '{"links":{}}');
+  expect(folderSnapshot(c).digest).not.toBe(before.digest);
+  expect(Object.keys(folderSnapshot(c, new Set(['legs.sqlite'])).hashes ?? {})).toEqual([]);
+});
+
 test('SQLite WAL checkpointing keeps read-only digests stable and detects real row writes', () => {
   const c = join(dir, 'c'), dbPath = join(c, 'route-legs-v3.sqlite');
   const db = new Database(dbPath);
@@ -104,6 +117,12 @@ test('ci.yml: test parts save caches only on master/dispatch when changed with m
     // actions/cache hashes `path:` into the cache version: restore and save MUST share identical path blocks.
     expect(save?.[1]?.trim()).toBe(restore?.[1]?.trim());
     expect(save?.[1]).toContain('!.practice/cache/release');
+    const paths = save![1]!.trim().split(/\s+/);
+    expect(paths).toContain('.practice/cache/*');
+    expect(paths).not.toContain('.practice/cache');
+    expect(paths.filter(p => p.startsWith('.practice/cache/release'))).toEqual([
+      '.practice/cache/release/digests.json', '.practice/cache/release/links.json',
+    ]);
     expect(save?.[1]).toContain('!.practice/cache/knowledge/item-sources-static-*.json');
     const at = (s: string) => job.indexOf(s);
     expect(at('cache-stamp.ts .practice/cache --save')).toBeGreaterThan(at('Restore the content-keyed caches'));
