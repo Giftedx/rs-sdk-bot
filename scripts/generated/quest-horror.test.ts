@@ -21,9 +21,9 @@ test('kite from the true centre and retain double-shot protection even at all fo
     for (const id of [1351, 1352, 1353, 1354, 1355, 1356]) {
         const npc = { id, x: 2522, z: 4645, tileX: 2521, tileZ: 4644 };
         for (const [dx, dz] of [[0, 1], [1, 0], [0, -1], [-1, 0]] as const) {
-            for (const d of [2, 3]) {
+            for (const d of [2, 3, 6, 7, 11]) {
                 const player = { worldX: 2522 + d * dx, worldZ: 4645 + d * dz };
-                const target = { mx: 2522, mz: 4645, edgeDist: d - 1, protection: 13 } as const;
+                const target = { mx: 2522, mz: 4645, edgeDist: d - 1, kite: d <= 6, protection: 13 } as const;
                 expect(motherTarget(npc, { player })).toEqual(target);
                 expect(motherTarget({ ...npc, x: 2523, z: 4646 }, { player })).toEqual(target);
                 expect(motherTarget({ id, x: 2522, z: 4645 }, { player })).toEqual(target);

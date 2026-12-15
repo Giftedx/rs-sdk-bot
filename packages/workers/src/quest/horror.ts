@@ -14,5 +14,7 @@ export function motherTarget(n: { id: number; x: number; z: number; tileX?: numb
     const edgeDist = meleeGap({ x, z, size: 3 }, st);
     // horror_dagannoth.rs2:62–109 switches a blocked melee swing to double
     // missiles even at point blank. Keep missiles covered while kiting.
-    return { mx: x + 1, mz: z + 1, edgeDist, protection: PROTECT.missiles };
+    // One cast cycle is five ticks. Beyond five tiles the mother must
+    // approach first. Retreating there can carry us out of spell range.
+    return { mx: x + 1, mz: z + 1, edgeDist, kite: edgeDist <= 5, protection: PROTECT.missiles };
 }

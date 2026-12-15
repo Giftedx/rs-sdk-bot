@@ -392,7 +392,7 @@ try {
                         lastCast = q.T();
                         await q.attack(n);
                     }
-                } else if (distToMother <= 11 && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
+                } else if (target.kite && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
                     lastKite = q.T();
                     const dest = KITE_PTS[kiteIdx]!;
                     await q.s.direct({ type: 'walkTo', x: dest.x, z: dest.z, running: true, reason: 'SDK' });
