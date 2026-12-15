@@ -497,7 +497,7 @@ export async function runSmeltBatch(
         ) {
             throw Error('local furnace requires observed completed Fremennik Trials');
         }
-        if (shilo && ((s.client as { membersAccount?: number }).membersAccount !== 1 || !questFlags(s.client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete'))) {
+        if (shilo && !shiloAccess(s.client)) {
             throw Error('Shilo furnace requires observed member and completed Shilo Village');
         }
     };
@@ -2869,6 +2869,24 @@ const SHILO_FURNACE_LOC = { id: 2781, x: 2856, z: 2966, level: 0 } as const;
 const SHILO_FURNACE_STAND = { x: 2856, z: 2965, level: 0 } as const;
 const WOOD_AXE_IDS = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;
 
+function shiloAccess(client: unknown): boolean {
+    return (client as { membersAccount?: number } | null)?.membersAccount === 1 &&
+        questFlags(client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') === true;
+}
+
+export function smithFurnaceBank(
+    p: { worldX: number; worldZ: number; level: number } | null | undefined,
+    client: unknown,
+    fallback: SmeltTile,
+): SmeltTile {
+    if (!p) return fallback;
+    const distance = (b: SmeltTile) => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ));
+    // knownBanks excludes gated banks. Preserve a prepared onward trip when resuming at Shilo's bank.
+    if (p.level === SHILO_BANK.level && distance(SHILO_BANK) <= 3 && shiloAccess(client)) return SHILO_BANK;
+    const nearest = knownBanks().filter(b => b.level === p.level).sort((a, b) => distance(a) - distance(b))[0];
+    return nearest && distance(nearest) <= 80 ? nearest : fallback;
+}
+
 export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnacePlan {
     const barType = input.barType ?? 'iron';
     const targetLevel = input.targetLevel ?? 99;
@@ -3031,13 +3049,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         }
     };
     const openNearestOrTargetBank = async (fallback: { x: number; z: number; level: number }) => {
-        const p = s.sdk.getState()?.player;
-        const nearest = p
-            ? knownBanks()
-                  .filter(b => b.level === p.level)
-                  .sort((a, b) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) - Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)))[0]
-            : undefined;
-        const target = nearest && p && Math.max(Math.abs(nearest.x - p.worldX), Math.abs(nearest.z - p.worldZ)) <= 80 ? nearest : fallback;
+        const target = smithFurnaceBank(s.sdk.getState()?.player, s.client, fallback);
         await walkTo(target, 'bank');
         const opened = await split.time('bank', () => ensureBankOpen(s as any, { targetBank: target, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: over }));
         if (!opened.ok) throw Error(`smith-furnace bank ${target.x},${target.z} failed: ${opened.message ?? 'unknown'}`);
@@ -3191,9 +3203,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         leg('mine-coal', coalRes.banked);
     }
 
-    const shiloUnlocked =
-        (s.client as { membersAccount?: number }).membersAccount === 1 &&
-        (questFlags(s.client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') ?? false);
+    const shiloUnlocked = shiloAccess(s.client);
     const shiloMaxEntries = Math.ceil((Math.max(1, plan.ironBarsToSmelt) * 2 + 120) / 27) + 8;
     const shiloCoinReserve = 200;
     const needFurnace = !superheat && (plan.ironBarsToSmelt > 0 || plan.steelBarsToSmelt > 0);

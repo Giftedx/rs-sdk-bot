@@ -1,8 +1,21 @@
 import { expect, test } from 'bun:test';
-import { ironOreTopUp, planSmithFurnaceLoop, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { ironOreTopUp, planSmithFurnaceLoop, smithFurnaceBank, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
+
+test('a relog after smelting inspects Shilo stock without walking back to Ardougne before the prepared Draynor leg', () => {
+    const at = { worldX: 2853, worldZ: 2956, level: 0 };
+    const fallback = { x: 2655, z: 3283, level: 0 };
+    const member = { ingame: true, membersAccount: 1, ifType: (id: number) => ({ colour: id === 7376 ? 0x00f800 : 0xf80000 }) };
+    expect(smithFurnaceBank(at, member, fallback)).toEqual({ x: 2852, z: 2955, level: 0 });
+    expect(smithFurnaceBank(at, { ...member, membersAccount: 0 }, fallback)).toEqual(fallback);
+    expect(smithFurnaceBank(at, { ...member, ifType: () => ({ colour: 0xf8f800 }) }, fallback)).toEqual(fallback);
+    expect(smithFurnaceBank(at, { ...member, ingame: false }, fallback)).toEqual(fallback);
+    expect(smithFurnaceBank({ ...at, level: 1 }, member, fallback)).toEqual(fallback);
+    expect(smithFurnaceBank({ ...at, worldX: 2856 }, member, fallback)).toEqual(fallback);
+    expect(smithFurnaceBank({ ...at, worldX: 3092, worldZ: 3243 }, member, fallback)).toEqual({ x: 3092, z: 3243, level: 0 });
+});
 
 test('a short furnace batch can leave enough ore to finish without another mining trip', () => {
     expect(ironOreTopUp(405 - 17, 845)).toBe(0);
