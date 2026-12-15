@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
@@ -14,6 +14,15 @@ import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
 const server = 'rs-sdk-demo.fly.dev';
 
+// A rejected claim must not start fixture cleanup while its siblings still own Git processes.
+async function drain<T>(pending: Promise<T>[]): Promise<T[]> {
+    const results = await Promise.allSettled(pending);
+    return results.map(result => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+    });
+}
+
 async function withRepos(run: (a: string, b: string) => Promise<void>) {
     const base = mkdtempSync(join(tmpdir(), 'fleet-claim-async-'));
     try {
@@ -22,20 +31,25 @@ async function withRepos(run: (a: string, b: string) => Promise<void>) {
         const a = join(base, 'a');
         const b = join(base, 'b');
         git(base, 'init', '--bare', remote);
-        git(remote, 'config', 'receive.autogc', 'false');
-        git(remote, 'config', 'gc.auto', '0');
-        for (const d of [a, b]) {
-            mkdirSync(d);
-            git(d, 'init');
-            git(d, 'remote', 'add', 'origin', remoteUrl);
-            git(d, 'config', 'gc.auto', '0');
-            git(d, 'config', 'maintenance.auto', 'false');
-        }
+        appendFileSync(join(remote, 'config'), '\n[receive]\n\tautogc = false\n[gc]\n\tauto = 0\n');
+        git(base, 'init', a);
+        git(a, 'remote', 'add', 'origin', remoteUrl);
+        appendFileSync(join(a, '.git', 'config'), '\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
+        // Copy only the empty, configured repository. Each checkout has independent refs and objects.
+        cpSync(a, b, { recursive: true });
         await run(a, b);
     } finally {
         if (dirname(base) === tmpdir()) rmSync(base, { recursive: true, force: true, maxRetries: 5 });
     }
 }
+
+test('failed claims drain outstanding work and surface the original error before repo cleanup', async () => {
+    const error = new Error('claim rejected');
+    let finished = false;
+    const result = drain([Promise.reject(error), Bun.sleep(1).then(() => { finished = true; })]);
+    await expect(result).rejects.toBe(error);
+    expect(finished).toBe(true);
+});
 
 test('concurrent acquireFleetSwarmClaimAsync runs distinct accounts in parallel without convoy while serializing same account', async () => {
     await withRepos(async (a) => {
@@ -67,13 +81,13 @@ test('concurrent acquireFleetSwarmClaimAsync runs distinct accounts in parallel 
 
         try {
             const accounts = ['PoolOne', 'PoolTwo', 'PoolThree', 'PoolFour', 'PoolFive'];
-            const claims = await Promise.all(accounts.map(account =>
+            const claims = await drain(accounts.map(account =>
                 acquireFleetSwarmClaimAsync(a, { account, server, side: 'local' }, { gitWindow: instrumentedWindow })));
             expect(claims).toHaveLength(5);
             expect(maxInFlight).toBeGreaterThan(1);
             expect(maxInFlight).toBeLessThanOrEqual(MAX_CONCURRENT_ROOT_CLAIMS);
 
-            await Promise.all(claims.map(claim => claim.abortBeforeNetwork()));
+            await drain(claims.map(claim => claim.abortBeforeNetwork()));
 
             // Same-account concurrent attempts still serialize strictly (only one succeeds, the other sees held).
             const sameAccount = await Promise.allSettled([
