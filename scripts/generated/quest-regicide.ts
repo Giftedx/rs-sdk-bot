@@ -20,6 +20,8 @@
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { openBankOrChest } from '../../packages/core/src/bank-trip';
+import { depositPack } from '../../packages/core/src/deposit';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
@@ -112,6 +114,9 @@ export function returnMeals(hp: number, pack: readonly {id: number; count: numbe
 export function regicideBankWithdrawals(hasCookedRabbit: boolean): Array<[RegExp, number]> {
     return [[/^rope$/i, 1], ...(hasCookedRabbit ? [] : [[/^cooked rabbit$/i, 1] as [RegExp, number]]), [/^coal$/i, 8]];
 }
+
+const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
+export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id);
 
 // idris.rs2 releases the player and deletes both scouts together, after the last page closes.
 export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean): boolean {
@@ -590,18 +595,12 @@ try {
             await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
         }
         await q.walk('to bank', [{ x: 2946, z: 3368, tol: 0 }]);
-        let o = await q.s.bot.openBank(2500);
-        for (let k = 0; k < 4 && !o.success; k++) {
-            await q.guard('open bank');
-            await q.waitTicks(2);
-            o = await q.s.bot.openBank(2500);
-        }
-        if (!o.success) await q.fail(`openBank ${o.message}`);
+        await q.guard('open bank');
+        const opened = await openBankOrChest(q.s);
+        if (!opened.success || !await q.waitUntil(() => !!q.st()?.bank?.isOpen && Array.isArray(q.st()?.bank?.items), 4))
+            await q.fail(`Falador bank not observed: ${opened.message ?? 'no bank rows'}`);
         // Meals and finished combat kit go in first so the pack has room for 8 coal, the second rope, rabbit and food.
-        for (const id of [385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]) {
-            const it = q.inv().find((e: any) => e.id === id);
-            if (it) await q.s.bot.depositItem(it, -1);
-        }
+        await depositPack(q.s, item => keepForRegicide(item.id));
         for (const [re, n] of regicideBankWithdrawals(q.has(ITEM.rabbit))) {
             const w = await q.s.bot.withdrawItem(re, n);
             if (!w.success && !(/rabbit/.test(re.source) && q.has(ITEM.rawRabbit))) console.log(`WARN withdraw ${re}: ${w.message}`);
@@ -614,8 +613,8 @@ try {
             if (n <= 0) break;
             await q.s.bot.withdrawItem(re, n).catch(() => {});
         }
-        await q.s.bot.closeBank();
-        await q.waitTicks(1);
+        await closeBankChecked(prepHandle(q));
+        if (q.st()?.bank?.isOpen) await q.fail('Falador bank stayed open');
         if ((needNaphtha && q.cnt(ITEM.coal) < 7) || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
         q.milestone('bank');
         // 7. Cook raw rabbit at Rimmington range if Falador bank had no cooked rabbit, then the chemist's still.

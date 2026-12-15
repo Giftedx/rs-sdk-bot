@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { buildSpikeGridReplayTiles, crossSpikeGrid, gridRunTargets, gridTrials, passGrid, spikeGridBandZ, spikeGridColumnTiles, withPracticeGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, ambushBusy, crossingRecoveryTicks, regicideBankWithdrawals, returnMeals } from './quest-regicide';
+import { REGICIDE_FOOD, REGICIDE_RESERVED_FOOD, ambushBusy, crossingRecoveryTicks, regicideBankWithdrawals, keepForRegicide, returnMeals } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
 
 test('tripwire step-over accounts for the forced move and trailing input lock', () => {
@@ -96,6 +96,10 @@ describe('Regicide cooked rabbit', () => {
     test('the Falador bank gives its cooked rabbit even when the pack holds a raw one', () => {
         expect(regicideBankWithdrawals(false).map(([re]) => re.test('Cooked rabbit'))).toEqual([false, true, false]);
         expect(regicideBankWithdrawals(true).some(([re]) => re.test('Cooked rabbit'))).toBe(false);
+    });
+    test('the Falador deposit keeps both rabbit forms, bomb parts, rope and unlisted items', () => {
+        expect([3226, 3228, 3214, 3220, 3219, 954, 453, 995, 563].filter(keepForRegicide)).toHaveLength(9);
+        expect([385, 379, 373, 365, 361, 329, 333, 2309, 2003, 1409, 554, 560, 35, 1305, 4587, 1333].filter(keepForRegicide)).toEqual([]);
     });
 });
 
