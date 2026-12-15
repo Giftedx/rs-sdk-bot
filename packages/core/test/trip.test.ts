@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { bankStopSlotsNeeded, itemsFor, planTrip, planTripOutcome, takeItems } from '../src/trip';
-import { createWorld, type PathLength } from '../src/world';
+import { createWorld, type PathLength, type World } from '../src/world';
 import { loadTravel, staffCovers, travelAllowed, type Travel } from '../src/travel';
 
 const boat: Travel = { id: 'b', kind: 'boat', name: 'A to B', from: { x: 0, z: 0, level: 0 }, to: { x: 1000, z: 0, level: 0 }, coins: 30, needs: [], runes: [], run: { how: 'npc', npc: 'Captain', op: 1, options: [], deck: true }, cost: 40 };
@@ -115,6 +115,30 @@ test('no direct route and no gain from the bank stock: no bank is searched',()=>
     expect(planTrip(g as any,from,to,poor,{coins:0,items:{bronzeaxe:1}},[bank])).toBeNull();
     // The capped direct search, the first bank, then the direct search with no cap (the bank found no route).
     expect(calls).toEqual([to.x,bank.x,to.x]);
+});
+
+test('a Watchtower trip with banks only on other planes uses one constrained carried route', () => {
+    const tower = { x: 2934, z: 4714, level: 2 };
+    const yanille = { x: 2612, z: 3093, level: 0 };
+    const stock = { coins: 5000, items: { lawrune: 2 } };
+    for (const goal of [yanille, { ...yanille, level: 2 }]) {
+        for (const status of ['ok', 'no_route', 'budget'] as const) {
+            const opts = { deadline: performance.now() + 1000, maxCost: status === 'no_route' ? 40 : 120 };
+            let calls = 0;
+            const w: World = {
+                blockedDoors: () => [],
+                lowerBounds: () => { throw Error('no banks to rank'); },
+                route: (a, b, actor, limits) => {
+                    calls++;
+                    expect([a, b, actor, limits]).toEqual([tower, goal, poor, opts]);
+                    return status === 'ok' ? { ok: true, cost: 82, legs: [] } : { ok: false, reason: status };
+                },
+            };
+            const outcome = planTripOutcome(w, tower, goal, poor, stock, [yanille, { ...bank, level: 1 }], 3, opts);
+            expect(outcome).toEqual(status === 'ok' ? { plan: { cost: 82, legs: [] } } : { plan: null, reason: status });
+            expect(calls).toBe(1);
+        }
+    }
 });
 
 test('bank fallback tries at most eight same-plane banks',()=>{
