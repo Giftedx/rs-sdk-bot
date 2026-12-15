@@ -144,7 +144,7 @@ test('watchRandomEvents records lastAction on passes(a) during exclusive work', 
     }
 });
 
-test('startStatus writes live tickStats snapshot alongside ledger counts', () => {
+test('startStatus writes live tickStats snapshot alongside ledger counts', async () => {
     const name = `TickStats${process.pid}`;
     const file = resolve(import.meta.dir, '../../../.practice/sim/status', `${name}.json`);
     const cbs: (() => void)[] = [];
@@ -158,6 +158,7 @@ test('startStatus writes live tickStats snapshot alongside ledger counts', () =>
             tick++; state.tick = tick;
             for (const cb of cbs) cb();
         }
+        await status.drain();
         const doc = JSON.parse(readFileSync(file, 'utf8'));
         expect(doc.tickStats).toMatchObject({
             ticks: 5,
