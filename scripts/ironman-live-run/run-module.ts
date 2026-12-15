@@ -487,6 +487,8 @@ async function practiceSession(account: string, start: string, end: string): Pro
         !/^aiob[a-z0-9_]+$/.test(account) || statusFileFor(account) !== resolve(simStatusDir(), account + '.json') ||
         !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Session rehearsal requires a local lockstep bench account');
     const { sessionGroups, installLiveStepArgvGetter } = await import('./session-plan');
+    const { practiceGrid } = await import('../../packages/workers/src/quest/upass-grid');
+    const bindGrid = practiceGrid(account);
     const { planRowInfo } = await import('./plan-stages');
     const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
     const { installSafeProcessHooks } = await import('./session-safety');
@@ -503,7 +505,7 @@ async function practiceSession(account: string, start: string, end: string): Pro
         const result: RunStageModuleResult = await runStageModule({
             args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!],
             session, keepSessionOpen: stage !== group.at(-1),
-            skipProcessHooks: true, onSession: s => active.add(s),
+            skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
             beforeSettle: async s => {
                 const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
                 if (!response.ok) throw Error(`Missing engine snapshot at ${stage.id} (${response.status})`);
@@ -583,8 +585,7 @@ if (import.meta.main) {
         }
         const end = flagValue(args, '--session-end');
         if (end) {
-            const { withPracticeGrid } = await import('../../packages/workers/src/quest/upass-grid');
-            await withPracticeGrid(args[0]!, () => practiceSession(args[0]!, flagValue(args, '--row')!, end));
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end);
             finishPracticeShops();
             process.exit(0);
         }
