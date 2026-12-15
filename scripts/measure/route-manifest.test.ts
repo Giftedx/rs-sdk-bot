@@ -277,6 +277,11 @@ describe('bench-exec soundness hardening', () => {
       writeFileSync(join(dir, 'server/engine/src/World.ts'), 'export const tick = 2;\n');
       const dirtyEngine = vendorWorkingTreeDigest(dir);
       expect(dirtyEngine).not.toBe(clean);
+      // A full developer clone and a shallow runner can choose different short blob IDs.
+      git(['config', 'core.abbrev', '12']);
+      expect(vendorWorkingTreeDigest(dir)).toBe(dirtyEngine);
+      git(['config', 'core.abbrev', '7']);
+      expect(vendorWorkingTreeDigest(dir)).toBe(dirtyEngine);
 
       // Revert engine edit -> matches clean.
       writeFileSync(join(dir, 'server/engine/src/World.ts'), 'export const tick = 1;\n');

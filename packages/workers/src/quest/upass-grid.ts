@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isLocalServer } from '../../../core/src/localserver';
+import { unwrapGuarded } from '../../../core/src/worker-execution';
 
 // upass_grid.rs2 picks one of five bands, then two more within one band of the
 // previous column. Probe interior bands first while another column remains:
@@ -19,16 +19,30 @@ function valid(path: unknown): path is number[] {
         Number.isInteger(b) && b >= 1 && b <= 5 && (!i || Math.abs(b - path[i - 1]) <= 1));
 }
 
-// One rehearsal owns one character across logouts. Never read or persist a grid from another seed.
-const rehearsal = new AsyncLocalStorage<{ name: string; path?: number[] }>();
-export function withPracticeGrid<T>(name: string, run: () => T): T {
-    return rehearsal.run({ name: name.toLowerCase() }, run);
+type GridOwner = { name: string; lifecycle?: { server?: string } };
+type Crossing = { name: string; server: string; path?: number[] };
+
+// A generated quest runs in a dynamic import outside the caller's async context.
+// Bind each real login to one rehearsal. Keep the observation across a relog only
+// for that rehearsal's account and engine, without reading or writing a live file.
+const rehearsals = new WeakMap<GridOwner, Crossing>();
+export function practiceGrid(account: string) {
+    const name = account.toLowerCase();
+    let crossing: Crossing | undefined;
+    return (session: GridOwner) => {
+        const owner = unwrapGuarded(session);
+        const server = owner.lifecycle?.server?.trim().toLowerCase();
+        if (!name || owner.name.toLowerCase() !== name || !server || !isLocalServer(server)) return;
+        if (crossing?.server !== server) crossing = { name, server };
+        rehearsals.set(owner, crossing);
+    };
 }
 
-export function passGrid(s: { name: string; lifecycle?: { server?: string } }, dir = resolve(import.meta.dir, '../../../../.practice/upass-grid')) {
+export function passGrid(session: GridOwner, dir = resolve(import.meta.dir, '../../../../.practice/upass-grid')) {
+    const s = unwrapGuarded(session);
     const server = s.lifecycle?.server?.trim().toLowerCase();
-    const run = rehearsal.getStore();
-    if (run && s.name && run.name === s.name.toLowerCase() && (!server || isLocalServer(server))) {
+    const run = rehearsals.get(s);
+    if (run && run.server === server && run.name === s.name.toLowerCase()) {
         return {
             read: () => run.path?.slice() ?? null,
             save(path: number[]) { if (valid(path)) run.path = path.slice(); },
@@ -132,10 +146,11 @@ export async function crossSpikeGrid(q: GridSession, climbOut: () => Promise<voi
     };
     const seg = spikeGridColumnTiles;
     let path: number[] = [];
-    if (savedGridPath && savedGridPath.length === 3) {
+    if (valid(savedGridPath)) {
         await east(band(savedGridPath[0]!));
         if (!await tread(buildSpikeGridReplayTiles(savedGridPath), true)) {
             path = [...savedGridPath];
+            console.log(`GRID replay ${path.join(',')} crossed`);
         } else {
             console.log(`GRID replay ${savedGridPath.join(',')} fell; falling back to trial`);
         }

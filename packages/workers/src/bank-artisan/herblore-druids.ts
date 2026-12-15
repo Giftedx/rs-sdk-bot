@@ -2090,8 +2090,8 @@ async function prepareHerbloreCombatGear(
     s: Session,
     bankTile: { x: number; z: number; level: number },
     stop: () => boolean,
+    startBank = nearestHerbloreBank(s, bankTile),
 ): Promise<void> {
-    const startBank = nearestHerbloreBank(s, bankTile);
     await openBankAt(s, startBank, 'combat gear startup bank', stop);
     await depositPackFastOrBot(s, stop);
     let stock = captureOpenBank(s);
@@ -3143,6 +3143,30 @@ export function druidTripOptions(opts: HerbloreDruidsOptions, prepared?: ColdTri
     return sites ? { ...opts, sites, site: sites[0] } : opts;
 }
 
+// A successful offline search hands the same trip object to the retry. Keep
+// shop progress only for that handoff, never for a fresh run or a site switch.
+const DRUID_SHOPS_BY_TRIP = new WeakMap<ColdTrip, boolean>();
+
+export function rememberDruidTripTimeout(trip: ColdTrip, sites: readonly DruidSite[] | undefined, checkedEyes: boolean, failure: string) {
+    const room = failure.includes('trip walk failed: route-service timeout');
+    if (!room && !/combat gear (?:startup )?bank walk failed: route-service timeout/.test(failure)) return;
+    if (room && druidBankAlternative(sites, trip.key)) trip.gatherAlternatives = true;
+    DRUID_SHOPS_BY_TRIP.set(trip, checkedEyes);
+}
+
+export function resumeDruidSupplies(
+    trip: ColdTrip | undefined,
+    player: { worldX: number; worldZ: number; level: number } | null | undefined,
+    hub: { x: number; z: number; level: number },
+) {
+    if (!trip?.take || !player) return;
+    const checkedEyes = DRUID_SHOPS_BY_TRIP.get(trip);
+    if (checkedEyes === undefined || trip.key !== [player.worldX, player.worldZ, player.level, hub.x, hub.z, hub.level].join(',')) return;
+    // Watchtower uses a separate map. Surface distance ranks Falador ahead
+    // of Yanille. Ask the normal walker for the prepared destination instead.
+    return { startBank: hub, checkedEyes };
+}
+
 export async function runHerbloreDruids(
     s: Session,
     opts: HerbloreDruidsOptions,
@@ -3173,6 +3197,7 @@ export async function runHerbloreDruids(
     let vialsFilled = 0;
     let secondariesGathered = 0;
     let failure = '';
+    let checkedEyes = false;
 
     const defaultBank = () => {
         const agility = s.sdk.getSkill('Agility')?.baseLevel ?? 1;
@@ -3185,7 +3210,9 @@ export async function runHerbloreDruids(
         await leaveYanilleDruidRoom(s, stop);
         const hubBank = defaultBank();
         const supplyRun = opts.shopSupplies && opts.targetLevel === 99 && !opts.reserveHighHerbsFor34;
-        const supplyBank = supplyRun && druidSupplyBank(s, hubBank, targetXp - currentXp());
+        const retry = supplyRun ? resumeDruidSupplies(scope?.prepared, s.sdk.getState()?.player, hubBank) : undefined;
+        checkedEyes = retry?.checkedEyes ?? false;
+        const supplyBank = supplyRun && !retry && druidSupplyBank(s, hubBank, targetXp - currentXp());
         if (supplyBank) {
             await refreshBankStock(s, supplyBank, stop);
             await stockDruidSupplies(s, 'ardy', targetXp, stop);
@@ -3199,14 +3226,13 @@ export async function runHerbloreDruids(
             secondariesGathered += unlockRes.eggs;
             druidTrips = 1;
         } else {
-            await prepareHerbloreCombatGear(s, hubBank, stop);
+            await prepareHerbloreCombatGear(s, hubBank, stop, retry?.startBank);
         }
 
         const reserveExclude = opts.reserveHighHerbsFor34
             ? new Set<string>(['prayer', 'super_attack', 'super_antipoison', 'fishing', 'super_str', 'weapon_poison', 'super_def', 'antifire', 'ranging', 'magic'])
             : undefined;
 
-        let checkedEyes = false;
         const runSecondaryGather = async (method: SecondarySourceKind, want: number): Promise<void> => {
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const remXp = Math.max(0, targetXp - currentXp());
@@ -3455,8 +3481,7 @@ export async function runHerbloreDruids(
         }
     } catch (e) {
         failure = String(e);
-        if (scope?.trip && failure.includes('trip walk failed: route-service timeout')
-            && druidBankAlternative(opts.sites, scope.trip.key)) scope.trip.gatherAlternatives = true;
+        if (scope?.trip) rememberDruidTripTimeout(scope.trip, opts.sites, checkedEyes, failure);
     }
 
     const level = currentLevel();

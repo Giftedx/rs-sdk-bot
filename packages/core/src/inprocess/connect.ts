@@ -52,6 +52,7 @@ export async function connectInProcess(opts: {
     if (opts.lifecycleRoot && !isLocalServer(opts.server ?? 'localhost:8888')) throw Error('lifecycle root override is local-only');
     const server = opts.server ?? 'localhost:8888';
     const live = !isLocalServer(server);
+    if (live && process.env.SIM_LOCKSTEP === '1') throw Error('lockstep requires a local practice server');
     if (!live && opts.trade) throw Error('fleet trade claim requires a live server');
     const swarm = live && !!process.env.SWARM_LEASE_HOLDER;
     const checkGate = live || isReservedAccount(opts.name);
