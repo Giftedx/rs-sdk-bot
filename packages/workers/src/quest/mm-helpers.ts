@@ -7,6 +7,18 @@ export interface Point2D {
     tol?: number;
 }
 
+// mm_demon.rs2 places the squad within five tiles of the sigil landing. Garkor can
+// select a wandering Zooknock at the fifteen-tile view boundary.
+export function battleGuideApproach(
+    landing: Point2D | undefined,
+    player: { worldX: number; worldZ: number; level: number } | undefined,
+    visible: boolean,
+): Point2D | null {
+    if (visible || !landing || !player || player.level !== 1) return null;
+    if (player.worldX === landing.x && player.worldZ === landing.z) return null;
+    return landing;
+}
+
 // The west fence can leave Talk-to queued without an approach step. The south gate has a clear tile.
 export function minderRetryTile(x: number, z: number): Point2D | undefined {
     if (x >= 2598 && x <= 2600 && z >= 3274 && z <= 3278) return { x: 2601, z: 3276, tol: 0 };
