@@ -110,15 +110,24 @@ export function tutabTravelBudget(meals: number, coins: number): number {
     return coins >= meals + 15_000 + 2_000 ? 2_000 : 0;
 }
 
+const tutabTargets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
+const tutabReserve = 6;
+
+// The greegree moves from pack to the empty weapon slot before shopping.
+// Each surplus banana frees a slot and restores two HP during the zoo walk.
+export function tutabBananas(free: number, held: (id: number) => number, bananas: number, missingHp: number): number {
+    const deficit = tutabReserve + tutabTargets.filter(([id]) => !held(id)).length - free - 1;
+    return Math.max(0, Math.min(deficit, bananas, Math.floor(missingHp / 2)));
+}
+
 // Tutab sells laws and all four elements. Allow up to five air runes per teleport.
 export function tutabTravelOrder(free: number, held: (id: number) => number): { id: number; count: number }[] {
-    const targets = [[563, 20], [556, 100], [554, 10], [555, 10], [557, 10]] as const;
     // Keep six slots for the sigil, equipment changes and rewards. Law and air
     // unlock Camelot. Fire adds the immediate Varrock exit, then water adds Falador.
-    let slots = free - 6;
+    let slots = free - tutabReserve;
     if (slots < Number(!held(563)) + Number(!held(556))) return [];
     const order: { id: number; count: number }[] = [];
-    for (const [id, total] of targets) {
+    for (const [id, total] of tutabTargets) {
         const have = held(id);
         if (have >= total || (!have && !slots)) continue;
         if (!have) slots--;

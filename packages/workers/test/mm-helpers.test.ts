@@ -28,6 +28,7 @@ import {
     battleGuideApproach,
     waiterTrading,
     tutabTravelOrder,
+    tutabBananas,
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
@@ -158,6 +159,16 @@ describe('Monkey Madness pure helpers', () => {
         expect(tutabTravelBudget(2000, 0)).toBe(0);
     });
 
+    test('use surplus bananas on the zoo walk only for HP and missing Tutab slots', () => {
+        const air = (id: number) => id === 556 ? 19 : 0;
+        expect(tutabBananas(5, air, 4, 23)).toBe(4);
+        expect(tutabBananas(4, air, 6, 22)).toBe(5);
+        expect(tutabBananas(9, air, 2, 21)).toBe(0);
+        expect(tutabBananas(4, air, 6, 5)).toBe(2);
+        expect(tutabBananas(4, air, 6, 1)).toBe(0);
+        expect(tutabBananas(4, air, 6, -1)).toBe(0);
+        expect(tutabBananas(5, () => 0, 2, 23)).toBe(2);
+    });
     test('buy the missing teleport runes only with room for the sigil and quest rewards', () => {
         const held = (id: number) => id === 556 ? 19 : 0;
         expect(tutabTravelOrder(10, held)).toEqual([
