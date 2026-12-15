@@ -1,8 +1,27 @@
 import {expect,test} from 'bun:test';
-import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,reverseImporters,tsFiles} from './typecheck-narrow';
+import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,reverseImporters,runNarrowCheckAsync,tsFiles} from './typecheck-narrow';
 import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+
+test('native checks report real diagnostics and recheck repaired files independently of JS cache',async()=>{
+    const root=mkdtempSync(join(tmpdir(),'native-ts-'));
+    try{
+        mkdirSync(join(root,'tools'));
+        writeFileSync(join(root,'tsconfig.json'),JSON.stringify({compilerOptions:{noEmit:true,strict:true,types:[]}}));
+        const target=join(root,'tools','fixture.ts');
+        const modules=join(import.meta.dir,'..','node_modules');
+        let diagnostics='';
+        const check=()=>runNarrowCheckAsync({root,modules,listed:['tools/fixture.ts'],native:true,
+            onDiagnosticText:text=>{diagnostics=text;}});
+        writeFileSync(target,'export const n: number = "bad";');
+        expect((await check()).exitCode).not.toBe(0);
+        expect(diagnostics).toContain('TS2322');
+        writeFileSync(target,'export const n: number = 7;');
+        expect(await check()).toMatchObject({exitCode:0,cached:false});
+        expect(diagnostics).toBe('');
+    }finally{rmSync(root,{recursive:true,force:true});}
+});
 
 test('explicit-file workspace uses its installed compiler without Git metadata', () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-no-git-'));
