@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {BotSDK} from '../../../vendor/rs-sdk/sdk/index';
+import {ClientProt} from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import {createShim} from '../src/inprocess';
 
 // A client whose game ticks the test fires by hand.
@@ -22,6 +23,45 @@ const saved={lockstep:process.env.SIM_LOCKSTEP,tickMs:process.env.SIM_WAIT_TICK_
 afterEach(()=>{
  if(saved.lockstep===undefined)delete process.env.SIM_LOCKSTEP;else process.env.SIM_LOCKSTEP=saved.lockstep;
  if(saved.tickMs===undefined)delete process.env.SIM_WAIT_TICK_MS;else process.env.SIM_WAIT_TICK_MS=saved.tickMs;
+});
+
+for (const inherited of [false, true]) test(`one lockstep acknowledgement per tick, inherited=${inherited}`,async()=>{
+ process.env.SIM_LOCKSTEP='1';
+ const {client,sdk}=tickClient(),pending:number[]=[],writes:number[][]=[];
+ const out={pos:0}, heartbeat=ClientProt.NO_TIMEOUT;
+ const methods={
+  writeOpcode(op:number){pending.push(op);out.pos++;},
+  flush(){if(out.pos)writes.push(pending.splice(0));out.pos=0;},
+ };
+ const c=Object.assign(inherited?Object.create(methods):{...methods},client,{conn:{out}}) as typeof client & typeof methods;
+ const shim=createShim(c,sdk);
+ const ack=()=>new Promise<void>(resolve=>setImmediate(resolve));
+ try{
+  shim.start();
+  c.fire();
+  const wait=sdk.waitForCondition(s=>s.tick>=3,30_000);
+  c.writeOpcode(heartbeat);
+  c.writeOpcode(86);
+  c.writeOpcode(heartbeat);
+  c.flush();
+  expect(writes).toEqual([]);
+  await ack();
+  expect(writes).toEqual([[86]]);
+  c.fire();
+  c.writeOpcode(heartbeat);
+  await ack();
+  expect(writes).toEqual([[86],[heartbeat]]);
+  c.writeOpcode(heartbeat);
+  c.fire();
+  await wait;
+ }finally{shim.stop('fixture-ended');}
+ expect(writes).toHaveLength(2);
+ expect(c.flush).toBe(methods.flush);
+ expect(c.writeOpcode).toBe(methods.writeOpcode);
+ expect(Object.hasOwn(c,'writeOpcode')).toBe(!inherited);
+ expect(Object.hasOwn(c,'flush')).toBe(!inherited);
+ c.writeOpcode(heartbeat);c.flush();
+ expect(writes).toHaveLength(3);
 });
 
 test('ack tracing keeps inherited SDK actions distinct from explicit overrides',()=>{
