@@ -1357,7 +1357,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
         return magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, 1);
     };
-    const attackNpc = async (n: any): Promise<void> => {
+    const attackNpc = async (n: any) => {
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         const hasBow = BOWS.some(id => worn().includes(id) || (st()?.inventory ?? []).some((i: any) => i.id === id));
         const kit = hasBow ? null : strikeKit();
@@ -1369,7 +1369,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             return;
         }
         if (hasBow) await wieldBow();
-        await s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+        return s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     };
     // One blow at a foe of a fire quest (Tree Gnome Village, The Grand Tree, Fight Arena), called each tick: the
     // strongest fire spell the pack casts (fireCast), one cast every five ticks; with no such runes (a melee account,
