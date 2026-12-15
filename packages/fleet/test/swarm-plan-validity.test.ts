@@ -26,10 +26,10 @@ describe('root swarm.json validity and Brain throttle helpers', () => {
         expect(Array.isArray(raw.jobs)).toBe(true);
 
         const byAccount = new Map(raw.jobs.map((j) => [j.account?.toLowerCase(), j]));
-        const iron = raw.jobs.filter(j => [j.account, ...(j.accounts ?? [])].some(a => a?.toLowerCase() === 'iron_haggis'));
+        const iron = raw.jobs.filter(j => [j.account, ...(j.accounts ?? [])].some(a => a?.toLowerCase() === 'ironkilt'));
         expect(iron).toHaveLength(1);
         expect(iron[0]).toMatchObject({
-            account: 'Iron_Haggis', script: 'scripts/ironman-live-run/live-runner.ts',
+            account: 'IronKilt', script: 'scripts/ironman-live-run/live-runner.ts',
             role: 'rehearsal', enabled: false, repeat: false,
         });
         for (const reserved of ['haggis', 'shaftshooter', 'polevaulter', 'mightyrod']) {

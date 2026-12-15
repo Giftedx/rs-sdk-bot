@@ -5,7 +5,7 @@
 **Server Parameters:** `25x` XP rate on every `stat_advance` call (`vendor/rs-sdk/server/engine/src/util/WorldConfig.ts:102`), `400 ms` tick rate (`NODE_TICKRATE=400`), infinite run energy (`NODE_INFINITE_RUN=true`), random events disabled (`NODE_RANDOM_EVENTS=false`), `576` bank slots (`bank.constant:1`, `bank.inv:3`), single shared bot-crowded world (zero world hopping).
 **Purpose:** Machine-parseable, dependency-verified, zero-backtrack solo Ironman blueprint for autonomous TypeScript scripts (`bots/{username}/` and `scripts/ironman-live-run/`) verified against `vendor/rs-sdk`, `knowledge/*.json`, `tools/gear.ts`, and `scripts/generated/*.ts`.
 
-**Goal: a multi-hiscore speedrun.** One strict solo Ironman account (IronHaggis) races all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. Each board has its own time on one clock: the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points, all 99s for Overall). Each logged-in tick adds one tick to every open board, and logged-out time adds none. The score of a plan is the sum of the 21 board times, and the planner minimizes it. Rank is not the objective. The full rules are in [AGENTS.md](../../AGENTS.md#project-working-guide).
+**Goal: a multi-hiscore speedrun.** One strict solo Ironman account (IronKilt) races all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. Each board has its own time on one clock: the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points, all 99s for Overall). Each logged-in tick adds one tick to every open board, and logged-out time adds none. The score of a plan is the sum of the 21 board times, and the planner minimizes it. Rank is not the objective. The full rules are in [AGENTS.md](../../AGENTS.md#project-working-guide).
 
 ---
 
@@ -34,21 +34,25 @@
 - **Sections 2–3 describe the order of the live pipeline** (`scripts/ironman-live-run/`: `sweep1`–`sweep15`, then `loop-a`, `loop-c1`, `loop-b`, `loop-c2`, `loop-d`), which uses shop runes, arrows, feathers and teleports where the shops have stock. The planner's strict order uses none of them and differs from the first step: Sheep Shearer, The Restless Ghost, Waterfall, Fight Arena, then Ardougne knights to Thieving 99. Attack reaches 99 at Vampire Slayer, Strength and Hitpoints at Monkey Madness, and Runecraft is the last 99.
 - **The stage plan plays the planner's order row by row up to its first gap row.** `scripts/ironman-live-run/plan-stages.ts` makes one stage for each planner row (`bun scripts/ironman-live-run/live-runner.ts --plan optimized --account <name>`; `chain.ts` takes the same flags). Each stage runs the row's workers through `run-module.ts`, skips a step whose quest is done or whose skill is already at the step's level (so no stage trains past 99), farms knight coins only for a row's coin shortfall, and passes on a receipt of the row's quests, levels, items, cumulative quest points and 99s. A row with no strict worker is a gap: the run stops before it. `bun scripts/ironman-live-run/plan-stages.ts` lists every stage's outputs and the gaps. Route `ironman-plan-stages` (`scripts/measure/route-cases.ts`) chains the stages before the first gap on practice. Rows priced from kit benches (every skill 99, a preset kit) are lower bounds: the strict qp-free-early chain takes `7,427–7,586` ticks against `2,903–2,988` for its kit benches (`research/quest-strict.md`).
 
-### The board times to beat (IrnBru, the finished strict run)
-Hiscore time counts logged-in ticks only (`vendor/rs-sdk/server/engine/src/engine/World.ts` `advancePlaytime` runs for players in `playerLoop`; `Player.ts` stores `levelPlaytime[stat]` at each level-up).
+### The board times to beat (IronHaggis and IrnBru, the finished strict runs)
+Hiscore time counts logged-in ticks only (`vendor/rs-sdk/server/engine/src/engine/World.ts` `advancePlaytime` runs for players in `playerLoop`; `Player.ts` stores `levelPlaytime[stat]` at each level-up). The ticks are the `title` values of each account's hiscore page (`/hiscores/player/<name>?profile=main`, 400 ms ticks). IronHaggis has the lower time on every board except Magic.
 
-| Board | Ticks | Board | Ticks | Board | Ticks |
-|---|---:|---|---:|---|---:|
-| **Overall** | 495,153 | Magic | 228,156 | Smithing | 346,260 |
-| **Quest Points** | 335,514 | Cooking | 423,867 | Mining | 333,899 |
-| Attack | 54,946 | Woodcutting | 361,709 | Herblore | 448,774 |
-| Defence | 219,270 | Fletching | 433,437 | Agility | 288,859 |
-| Strength | 158,368 | Fishing | 311,534 | Thieving | 48,792 |
-| Hitpoints | 238,932 | Firemaking | 364,415 | Runecraft | 495,153 |
-| Ranged | 394,860 | Crafting | 423,302 | | |
-| Prayer | 422,855 | | | | |
+| Board | IronHaggis | IrnBru | Board | IronHaggis | IrnBru |
+|---|---:|---:|---|---:|---:|
+| **Overall** | 381,692 | 495,153 | Woodcutting | 45,757 | 361,709 |
+| **Quest Points** | 277,133 | 335,514 | Fletching | 168,058 | 433,437 |
+| Attack | 6,686 | 54,946 | Fishing | 139,296 | 311,534 |
+| Defence | 38,423 | 219,270 | Firemaking | 44,470 | 364,415 |
+| Strength | 23,409 | 158,368 | Crafting | 150,411 | 423,302 |
+| Hitpoints | 23,409 | 238,932 | Smithing | 68,166 | 346,260 |
+| Ranged | 202,970 | 394,860 | Mining | 53,577 | 333,899 |
+| Prayer | 243,434 | 422,855 | Herblore | 381,692 | 448,774 |
+| Magic | 291,582 | 228,156 | Agility | 263,046 | 288,859 |
+| Cooking | 141,118 | 423,867 | Thieving | 25,705 | 48,792 |
+| | | | Runecraft | 347,006 | 495,153 |
+| **21-board sum** | **3,317,040** | **6,828,055** | | | |
 
-### Where the live run lost ticks
+### Where the IrnBru live run lost ticks
 The run's `LEDGER ticks=` lines (`.practice/ironman-live-run/logs/<stage>.log`, equal to `telemetry.jsonl`) against the planner's rows for the same work (`research/quest-strict.md`):
 
 | Part | Plan ticks | Live ticks | Live / plan |
