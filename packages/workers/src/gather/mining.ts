@@ -3143,7 +3143,7 @@ export function selectAvailableRuniteRock(
     return pool.sort((a, b) => a.distance - b.distance)[0];
 }
 
-type RuniteRockLoc = { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] };
+export type RuniteRockLoc = { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] };
 
 /** Records each Heroes' Guild runite rock as up or depleted; returns how many rock tiles are loaded. */
 export function observeHeroesRunite(locs: readonly RuniteRockLoc[], watch: RespawnWatch, tick: number): number {
