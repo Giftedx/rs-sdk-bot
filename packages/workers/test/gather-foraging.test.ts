@@ -30,7 +30,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { chickenTakenByOther, isOwnDrop, selectFeatherChicken } from '../src/gather/foraging';
+import { chickenTakenByOther, selectFeatherChicken } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -852,19 +852,11 @@ test('selectFeatherChicken races other players: it skips a chicken that fights a
     const far = { index: 2, name: 'Chicken', x: 3225, z: 3298, distance: 5, inCombat: false, hp: 3, targetIndex: -1 };
     const fought = { index: 3, name: 'Chicken', x: 3230, z: 3299, distance: 1, inCombat: false, hp: 3, targetIndex: 32768 + 44 };
     // A rival stands on the near chicken: the far one is ours to win.
-    expect(selectFeatherChicken([near, far, fought], pen, [{ x: 3231, z: 3299 }], 7)?.index).toBe(2);
+    expect(selectFeatherChicken([near, far, fought], pen, [{ index: 44, x: 3231, z: 3299 }])?.index).toBe(2);
     // Every free chicken contested: the nearest is still taken.
-    expect(selectFeatherChicken([near, fought], pen, [{ x: 3231, z: 3299 }], 7)?.index).toBe(1);
-    // A chicken that fights us is not taken by another player.
-    expect(chickenTakenByOther({ ...fought, targetIndex: 32768 + 7 }, 7)).toBe(false);
-    expect(chickenTakenByOther(fought, 7)).toBe(true);
-    expect(chickenTakenByOther(fought)).toBe(false);
+    expect(selectFeatherChicken([near, fought], pen, [{ index: 44, x: 3231, z: 3299 }])?.index).toBe(1);
+    // A chicken that fights back at us targets a slot that is not in the players in view.
+    expect(chickenTakenByOther({ ...fought, targetIndex: 32768 + 7 }, new Set([44]))).toBe(false);
+    expect(chickenTakenByOther(fought, new Set([44]))).toBe(true);
 });
 
-test('isOwnDrop tells our fresh kill drops from another player\'s public pile', () => {
-    const own = new Map([['3231,3298', 100]]);
-    expect(isOwnDrop(own, 3231, 3298, 104)).toBe(true);
-    expect(isOwnDrop(own, 3232, 3299, 104)).toBe(true);
-    expect(isOwnDrop(own, 3236, 3298, 104)).toBe(false);
-    expect(isOwnDrop(own, 3231, 3298, 120)).toBe(false);
-});

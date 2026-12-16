@@ -959,19 +959,20 @@ export interface FeatherChickenNpc {
 }
 
 /**
- * True when a chicken fights another player: its target is a player slot that is not ours (32768 + slot). Without
- * our own slot a chicken that fights back at us looks the same, so the answer is false.
+ * True when a chicken fights another player: its target (32768 + player slot) is a player in view. The players in
+ * view never include us, so a chicken that fights back at us is not taken.
  */
-export const chickenTakenByOther = (n: FeatherChickenNpc, self?: number): boolean =>
-    self !== undefined && (n.targetIndex ?? -1) >= 32768 && n.targetIndex !== 32768 + self;
+export const chickenTakenByOther = (n: FeatherChickenNpc, others: ReadonlySet<number>): boolean =>
+    (n.targetIndex ?? -1) >= 32768 && others.has(n.targetIndex! - 32768);
 
 /**
  * The chicken to attack: the nearest free one in the pen. Other players at the pen race for the same chickens, so a
  * chicken that another player stands nearer to is taken only when no other chicken is free.
  */
 export function selectFeatherChicken<T extends FeatherChickenNpc>(
-    npcs: readonly T[], pen: { x: number; z: number }, rivals: readonly { x: number; z: number }[] = [], self?: number,
+    npcs: readonly T[], pen: { x: number; z: number }, rivals: readonly { index?: number; x: number; z: number }[] = [],
 ): T | undefined {
+    const others = new Set(rivals.flatMap(r => r.index === undefined ? [] : [r.index]));
     let best: T | undefined, bestContested = true;
     for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i]!;
@@ -979,7 +980,7 @@ export function selectFeatherChicken<T extends FeatherChickenNpc>(
             !CHICKEN_NAME_RE.test(n.name)
             || n.reachable === false
             || n.inCombat
-            || chickenTakenByOther(n, self)
+            || chickenTakenByOther(n, others)
             || (n.hp ?? 1) <= 0
             || Math.abs(n.x - pen.x) > 10
             || Math.abs(n.z - pen.z) > 10
@@ -1014,15 +1015,7 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
  * player can see it. Live IronKilt plan-41 swept at 140 and kept 3.7 feathers per kill of the 5 that a chicken drops.
  */
 export const FEATHER_SWEEP_AGE = 90;
-/** Ticks after a kill that a new feather pile near its tile counts as our drop (death animation and drop delay). */
-const OWN_DROP_TICKS = 8;
-export const isOwnDrop = (own: ReadonlyMap<string, number>, x: number, z: number, now: number): boolean => {
-    for (const [tile, at] of own) {
-        const [ox, oz] = tile.split(',').map(Number) as [number, number];
-        if (now - at <= OWN_DROP_TICKS && Math.abs(ox - x) <= 1 && Math.abs(oz - z) <= 1) return true;
-    }
-    return false;
-};
+
 
 export async function runFeathers(
     s: Session,
@@ -1119,9 +1112,6 @@ export async function runFeathers(
     console.log(`MILESTONE pen t=${s.tick() - start} at=${st()?.player?.worldX},${st()?.player?.worldZ},${st()?.player?.level ?? 0}`);
     const skipLoot = new Map<string, number>();
     const seenAt = new Map<string, number>();
-    // Tiles of our own kills: a feather pile that shows up away from them is another player's drop, public to all.
-    const ownDrops = new Map<string, number>();
-    const publicPiles = new Set<string>();
     const deadUntil = new Map<number, number>();
     let sweepingBatch = false;
     let nextAttackTick = 0;
@@ -1148,7 +1138,6 @@ export async function runFeathers(
                 if (first === undefined) {
                     first = tickNow;
                     seenAt.set(key, tickNow);
-                    if (!isOwnDrop(ownDrops, g.x, g.z, tickNow)) publicPiles.add(key);
                 }
                 oldestAge = Math.max(oldestAge, tickNow - first);
                 piles.push(g);
@@ -1156,9 +1145,8 @@ export async function runFeathers(
             }
         }
         for (const key of seenAt.keys()) {
-            if (!activeKeys.has(key)) { seenAt.delete(key); publicPiles.delete(key); }
+            if (!activeKeys.has(key)) seenAt.delete(key);
         }
-        for (const [tile, at] of ownDrops) if (tickNow - at > OWN_DROP_TICKS) ownDrops.delete(tile);
         for (const [id, until] of deadUntil) {
             if (tickNow >= until) deadUntil.delete(id);
         }
@@ -1166,9 +1154,8 @@ export async function runFeathers(
         const npcs: FeatherChickenNpc[] = (st()?.nearbyNpcs ?? []).filter(
             (n: FeatherChickenNpc) => n.index === undefined || (deadUntil.get(n.index) ?? 0) <= tickNow,
         );
-        const self = (s.client as any)?.selfSlot as number | undefined;
-        const rivals = (st()?.nearbyPlayers ?? []).filter((q: any) => q.distance <= 15).map((q: any) => ({ x: q.x, z: q.z }));
-        const c = selectFeatherChicken(npcs, PEN, rivals, Number.isSafeInteger(self) ? self : undefined);
+        const rivals = (st()?.nearbyPlayers ?? []).filter((q: any) => q.distance <= 15).map((q: any) => ({ index: q.index, x: q.x, z: q.z }));
+        const c = selectFeatherChicken(npcs, PEN, rivals);
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
@@ -1176,15 +1163,13 @@ export async function runFeathers(
         const cooldownLeft = Math.max(0, nextAttackTick - tickNow);
         const adjCooldownLoot = !sweepingBatch && cooldownLeft >= 2 && piles.length > 0 && piles[0]!.distance === 0;
         const idleNearbyLoot = !sweepingBatch && !c && piles.length > 0 && piles[0]!.distance <= 5;
-        // Another player's drop is free to anyone now: take it before they do.
-        const publicLoot = !sweepingBatch ? piles.find(g => publicPiles.has(`${g.x},${g.z},${g.id}`) && g.distance <= 6) : undefined;
-        if (piles.length > 0 && (sweepingBatch || adjCooldownLoot || idleNearbyLoot || publicLoot)) {
-            const loot = publicLoot ?? piles[0]!;
+        if (piles.length > 0 && (sweepingBatch || adjCooldownLoot || idleNearbyLoot)) {
+            const loot = piles[0]!;
             const n0 = countItems(s, FEATHER);
             await s.direct({ type: 'pickupItem', x: loot.x, z: loot.z, itemId: loot.id, reason: 'SDK' });
             const budget = adjCooldownLoot ? Math.min(3, cooldownLeft + 1) : Math.min(14, loot.distance + 4);
             await waitUntil(s, () => countItems(s, FEATHER) > n0, { timeoutTicks: budget });
-            if ((sweepingBatch || idleNearbyLoot || publicLoot) && countItems(s, FEATHER) <= n0) {
+            if ((sweepingBatch || idleNearbyLoot) && countItems(s, FEATHER) <= n0) {
                 skipLoot.set(`${loot.x},${loot.z},${loot.id}`, s.tick() + 6);
             }
             continue;
@@ -1221,13 +1206,12 @@ export async function runFeathers(
                     if (curXp > xp0 && hitTick === attackTick) hitTick = s.tick();
                     if (curXp - xp0 >= 4) {
                         deadUntil.set(c.index!, s.tick() + 4);
-                        const at = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index) ?? c;
-                        ownDrops.set(`${at.x},${at.z}`, s.tick());
                         return true;
                     }
                     // Another player won the race for this chicken: pick the next one now, not after the timeout.
                     const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
-                    if (hitTick === attackTick && now && chickenTakenByOther(now, Number.isSafeInteger(self) ? self : undefined)) {
+                    const others = new Set<number>((x?.nearbyPlayers ?? []).map((q: any) => q.index));
+                    if (hitTick === attackTick && now && chickenTakenByOther(now, others)) {
                         lost = true;
                         lostRaces++;
                         deadUntil.set(c.index!, s.tick() + 6);
