@@ -536,6 +536,18 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
         expect(guard.canLoot(near([sword]), sword, 9900)).toBe(false);
     });
 
+    test('two whistles a quest script adds for the account are its own; two unnamed piles are not', () => {
+        const whistle = { id: 16, x: 3107, z: 3359, reachable: true, distance: 2 };
+        const room = (ground: any[]) => ({ player: { ...me, worldX: 3106, worldZ: 3361, level: 2, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
+        const named = createOwnKillLootGuard({ ironman: true });
+        const unnamed = createOwnKillLootGuard({ ironman: true });
+        for (const g of [named, unnamed]) g.observe(room([]), 10500);
+        named.expectScriptSpawn!(3107, 3359, 2, 10500, 16, 12);
+        for (const g of [named, unnamed]) g.observe(room([whistle, whistle]), 10502);
+        expect(named.canLoot(room([whistle, whistle]), whistle, 10502)).toBe(true);
+        expect(unnamed.canLoot(room([whistle, whistle]), whistle, 10502)).toBe(false);
+    });
+
     test('a drop sent straight to the SDK counts as the account\'s own', () => {
         const before = process.env.IRONMAN_ELIGIBLE;
         process.env.IRONMAN_ELIGIBLE = '1';

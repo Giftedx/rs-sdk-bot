@@ -226,6 +226,11 @@ export interface OwnKillLootGuard {
     noteAttacked(st: any, npc: any, nowTick: number): void;
     noteFiredAmmo(st: any, npc: any, ammoId: number, nowTick: number): void;
     recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void;
+    /**
+     * A script of this account is about to add up to `piles` piles of the item on the tile (obj_add gives them to the
+     * player who ran it, as with Holy Grail's whistles): they count as the account's own.
+     */
+    expectScriptSpawn?(x: number, z: number, level: number, tick: number, itemId: number, piles: number, windowTicks?: number): void;
     recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number): void;
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
     canLoot(
@@ -631,6 +636,10 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
             own?.expectDrop(x, z, tick, itemId === undefined ? undefined : [itemId], itemId === undefined ? OWN_DROP_WINDOW_TICKS : defaultMaxSelfAge);
         },
+        expectScriptSpawn(x: number, z: number, level: number, tick: number, itemId: number, piles: number, windowTicks = defaultMaxSelfAge): void {
+            selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
+            own?.expectArea({ minX: x, maxX: x, minZ: z, maxZ: z }, tick, [itemId], windowTicks, piles);
+        },
         recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number): void {
             for (let i = pendingDrops.length - 1; i >= 0; i--) {
                 if (pendingDrops[i]!.slot === slot) pendingDrops.splice(i, 1);
@@ -652,8 +661,8 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             if (own) {
                 own.observe(st?.groundItems ?? [], nowTick, playerTile(st));
                 // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
-                // there, one may be another player's drop.
-                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return own.pilesAt(item) <= 1;
+                // there, one may be another player's drop, unless the account's own script added them all.
+                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return own.pilesAt(item) <= 1 || own.isOwn(item);
                 if (!own.isOwn(item)) return false;
             } else if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
 
