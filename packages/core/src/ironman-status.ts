@@ -46,6 +46,22 @@ export async function fetchIronmanStatus(url: string, request: typeof fetch = fe
 }
 
 /**
+ * Sets IRONMAN_LEGACY=1 when the server reports the account as legacy, so the Iron Man guards stay off for it
+ * (ironmanGroundRules). Any other answer, or none, leaves the guards on. Call it before the login: it waits for the server.
+ */
+export async function markLegacyIronman(
+    account: string,
+    env: Record<string, string | undefined> = process.env,
+    read: (url: string) => Promise<IronmanStatus | null> = fetchIronmanStatus,
+    server: string | null = accountServer(account),
+): Promise<IronmanStatus | null> {
+    if (!server || env.IRONMAN_ELIGIBLE === '1') return null;
+    const status = await read(ironmanStatusUrl(server, account));
+    if (status && !status.ironman && status.reason === 'legacy') env.IRONMAN_LEGACY = '1';
+    return status;
+}
+
+/**
  * lost: the account was an Iron Man at the start of the run and is not now. legacy: it never was (an account made
  * before the rules). unknown: the server did not answer.
  */
