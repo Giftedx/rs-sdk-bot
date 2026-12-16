@@ -109,7 +109,10 @@ set (pickpocket.rs2:130), and walking is blocked too (player/scripts/movecheck.r
 writes it. It is a temporary varp (not saved), so a relog clears it.
 
 - Relog on stun: 1 playtime tick per logout+login (relog-bench.ts, practice save file); about 3.6 ticks inside the
-  bot. +17% XP over 270 ticks in practice. Authorized for live use under the current owner decision; this result is practice-only.
+  bot. +17% XP a playtime tick over 270 ticks in practice. The hiscores also charge 6 ticks per relog
+  (`RELOG_PENALTY_TICKS`), so a relog costs 7 board ticks against the 2-tick fail message and 8-tick stun it skips:
+  about 3 ticks saved for each fail. The knight worker relogs once for each fail (live IronKilt plan-08: 69 relogs
+  in 1,438 ticks; route chain 49149470696: 58, 60, 68 for Thieving 99).
 - Lockpick doors (no stun, no damage on a fail: locked_door.rs2:168). Ardougne: loc_2551 (level 16) at
   (2674,3304), loc_2550 (1) beside it, loc_2554 (46) at (2565,3356), loc_2555 (61) upstairs in the castle.
   Measured at loc_2551 from 16 (`scripts/measure/door-bench.ts`, 300 ticks): 33.8 and 28.8 XP/tick (model 64).
