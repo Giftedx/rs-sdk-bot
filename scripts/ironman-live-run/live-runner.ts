@@ -19,7 +19,7 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
-import { canShareLiveSession, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, stageAlt } from './owner-hold';
@@ -600,6 +600,8 @@ async function main(): Promise<void> {
     let carriedSession: Session | null = null;
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
+    // The release of the modules this process loaded. settleCarried resets initialRelease: this one never changes.
+    const startRelease = await cachedReleaseForAsync([], ROOT);
     let prevStage: StageDef | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;
@@ -666,8 +668,10 @@ async function main(): Promise<void> {
             }
 
             let release = await cachedReleaseForAsync([], ROOT);
-            if (carriedSession && initialRelease && release !== initialRelease) {
+            if (releaseMovedSinceStart(release, startRelease)) {
                 await settleCarried(true, `release changed before ${stage.id}`);
+                throw new Error(`Stopped before ${stage.id}: release moved from ${startRelease.slice(0, 12)} to ${release.slice(0, 12)}; `
+                    + 'a new runner process (--resume) loads it');
             }
             for (let attempt = 1; ; attempt++) {
                 release = await cachedReleaseForAsync([], ROOT);

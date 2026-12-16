@@ -41,6 +41,15 @@ export function runsInProcess(stage: StageDef, release: string, initialRelease: 
     return stage.kind === 'module' && stage.script === PLAN_ROW_SCRIPT && (initialRelease === null || release === initialRelease);
 }
 
+/**
+ * True when the release moved after the runner process started. The runner then logs out at the stage edge and stops,
+ * so that a new process (--resume) loads the whole new release with one relog. A child process for each later stage
+ * would log in once for each stage.
+ */
+export function releaseMovedSinceStart(release: string, startRelease: string | null): boolean {
+    return startRelease !== null && release !== startRelease;
+}
+
 export const stepSpawnsChild = (text: string) => text.trimStart().split(/\s+/, 1)[0] === 'scripts/route/retry-safe-stop.ts';
 
 function stageSpawnsChild(stage: StageDef): boolean {
