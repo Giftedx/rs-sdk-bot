@@ -63,6 +63,9 @@ export interface World {
     lowerBounds?(from: Tile, to: Tile, acct: Account, richer?: Account): {
         fromStart(bank: Tile, maxCost?: number): number;
         toGoal(bank: Tile, maxCost?: number): number;
+        // A lower bound of a route that takes a travel or passes a door that `richer` may and `acct` may not; Infinity
+        // when there is none. A bank stop that takes neither gives no route the direct search lacks.
+        gain?(): number;
     };
     // Set on the shared world (bot.ts getWorld): goTo plans in route-worker.ts so a long search never blocks the client.
     offThread?: boolean;

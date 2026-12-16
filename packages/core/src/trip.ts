@@ -163,7 +163,7 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
     const lb = world.lowerBounds?.(from, to, acct, richer);
     // The banks are ranked before any full search, with no cap. A bank whose bound exceeds a later best sorts after every
     // bank under it, and the loop skips it on the same bound, so the banks searched are those of a ranking under the cap.
-    const candidates = lb
+    const ranked = lb
         ? sameLevelBanks
             .map(b => {
                 const lbFrom = lb.fromStart(b);
@@ -173,8 +173,26 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
             .filter(x => Number.isFinite(x.total))
             .sort((a, b) => a.total - b.total || a.lbFrom - b.lbFrom || bankDist(a.b) - bankDist(b.b))
             .slice(0, 8)
-            .map(x => x.b)
+        : undefined;
+    const candidates = ranked
+        ? ranked.map(x => x.b)
         : [...sameLevelBanks].sort((a, b) => bankDist(a) - bankDist(b)).slice(0, 8);
+    // A bank stop beats the direct route only by a travel or door that the bank's coins or items open (lb.gain), and it
+    // costs at least its bank's two bounds plus BANK_STOP_COST. So no bank below beats a direct route that costs no more
+    // than the larger of the two floors (the direct route wins a tie), and a direct search capped there returns the
+    // plan the bank searches would return, without them. On IronKilt's 202 logged walks of 150 tiles or less, bank
+    // searches took 82.9 s of 128.5 s of search, and a bank stop won 5 of the 202 plans.
+    if (ranked && (routeOpts?.deadline === undefined || performance.now() < routeOpts.deadline)) {
+        const banksFloor = ranked.length ? ranked[0]!.total + BANK_STOP_COST : Infinity;
+        const floor = Math.max(banksFloor, (lb?.gain?.() ?? -Infinity) + BANK_STOP_COST);
+        const direct = world.route(from, to, acct, Number.isFinite(floor) ? { ...routeOpts, maxCost: floor + TIE_EPSILON } : routeOpts);
+        if (direct.ok) {
+            if (direct.cost <= floor + TIE_EPSILON) return budgetHit ? { plan: { cost: direct.cost, legs: direct.legs }, truncated: true } : { plan: { cost: direct.cost, legs: direct.legs } };
+        } else {
+            if (!Number.isFinite(floor)) return { plan: null, reason: budgetHit || direct.reason === 'budget' ? 'budget' : 'no_route' };
+            if (direct.reason === 'budget') budgetHit = true;
+        }
+    }
     const initial = Math.min(candidates.length, Math.max(0, Math.floor(nearest)));
     let bankRouteFound = false;
     let foundCost: number | undefined; // the cost of the last bank route found, before the free-slot check
