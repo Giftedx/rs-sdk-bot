@@ -94,6 +94,10 @@ const YEW_LOGS = 1515;
 const UNSTRUNG_YEW_SHORTBOW = 68;
 const YEW_SHORTBOW = 857;
 const MAGIC_SHORTBOW = 861;
+const UNSTRUNG_MAGIC_SHORTBOW = 72;
+const MAGIC_LOGS = 1513;
+/** Cutting and stringing a Magic shortbow both need Fletching 80 (cut_logs.dbrow, bows.dbrow). */
+const MAGIC_SHORTBOW_FLETCH = 80;
 const IKOV_BOWS = [MAGIC_SHORTBOW, 859, YEW_SHORTBOW, 855] as const;
 const IRON_PLATEBODY = 1115;
 // 5,300 viking + 90 misc + 20 candle + 2,080 adamant sword = 7,490 gp (+ safety buffer), satisfied in 1 Arhein trip.
@@ -186,6 +190,66 @@ async function withdrawOneOf(s: Session, ids: readonly number[], what: string): 
         return id;
     }
     throw Error(`no ${what} in bank or pack`);
+}
+
+/** Whether the Seers visit can make the Magic shortbow from what the account holds and banks. */
+export function magicShortbowMakeable(o: { fletching: number; owned: number; unstrung: number; logs: number; strings: number; knife: number }): boolean {
+    if (o.owned > 0 || o.fletching < MAGIC_SHORTBOW_FLETCH || o.strings < 1) return false;
+    return o.unstrung > 0 || (o.logs > 0 && o.knife > 0);
+}
+
+/** Knife on one log, then the first make option (the shortbow) of the two-bow menu. */
+async function cutShortbow(s: Session, logId: number, unstrungId: number, deadlineTick: number) {
+    await clearDialog(s, deadlineTick);
+    const knife = inv(s).find(i => i.id === KNIFE)!;
+    const log = inv(s).find(i => i.id === logId)!;
+    const openTick = s.tick();
+    const hadDialog = Boolean(s.sdk.getState()?.dialog?.isOpen);
+    await s.direct({ type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: log.slot, reason: 'SDK' });
+    await waitUntil(
+        s,
+        () =>
+            Boolean(
+                (s.sdk.getState()?.dialog?.isOpen && (!hadDialog || s.tick() > openTick))
+                || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen),
+            ),
+        { timeoutTicks: 6 },
+    );
+    await s.direct({ type: 'clickComponent', componentId: componentId('skill_multi2:make1_a'), reason: 'SDK' });
+    await waitUntil(s, () => held(s, unstrungId) > 0, { timeoutTicks: 8 });
+}
+
+/** Bow string on an unstrung bow. */
+async function stringBow(s: Session, unstrungId: number, bowId: number) {
+    await clearDialog(s);
+    const u = inv(s).find(i => i.id === unstrungId)!;
+    const str = inv(s).find(i => i.id === BOW_STRING)!;
+    await s.direct({ type: 'useItemOnItem', sourceSlot: u.slot, targetSlot: str.slot, reason: 'SDK' });
+    await waitUntil(s, () => held(s, bowId) > 0, { timeoutTicks: 8 });
+}
+
+// The Magic shortbow from the route's own magic log (MAGIC_LOG_STEP runs just before this step) and a banked bow
+// string, made while the Seers bank is open. Its rangeattack 69 against the yew shortbow's 47 cut the peninsula
+// hobgoblin kills from 25.8 to 22.7 ticks (extra:ikov-limps-hobgoblins, seeds 7/8/9), and it is an Ikov bow, so the
+// yew shortbow is not needed. Returns with the Seers bank open and the bow banked.
+async function makeMagicShortbow(s: Session, deadlineTick: number): Promise<boolean> {
+    await depositPack(s, i => i.id === KNIFE || i.id === MAGIC_LOGS || i.id === UNSTRUNG_MAGIC_SHORTBOW || i.id === BOW_STRING);
+    if (held(s, UNSTRUNG_MAGIC_SHORTBOW) === 0) {
+        if (banked(s, UNSTRUNG_MAGIC_SHORTBOW) > 0) await withdrawOneOf(s, [UNSTRUNG_MAGIC_SHORTBOW], 'unstrung magic shortbow');
+        else {
+            await withdrawOneOf(s, [KNIFE], 'knife');
+            await withdrawOneOf(s, [MAGIC_LOGS], 'magic logs');
+        }
+    }
+    await withdrawOneOf(s, [BOW_STRING], 'bow string');
+    await s.bot.closeBank();
+    if (held(s, UNSTRUNG_MAGIC_SHORTBOW) === 0) await cutShortbow(s, MAGIC_LOGS, UNSTRUNG_MAGIC_SHORTBOW, deadlineTick);
+    if (held(s, UNSTRUNG_MAGIC_SHORTBOW) > 0) await stringBow(s, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_SHORTBOW);
+    const made = held(s, MAGIC_SHORTBOW) > 0;
+    console.log(`NOTE ikov-magic-shortbow made=${made}`);
+    await openBankAt(s, SEERS_BANK, 'Seers bank deposit magic shortbow');
+    await depositPack(s, () => false);
+    return made;
 }
 
 async function openShopNpc(s: Session, npcRe: RegExp, what: string) {
@@ -913,6 +977,17 @@ async function prepIkov(s: Session, deadlineTick: number) {
         b => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) <= 6);
     await openBankAt(s, resumed || SEERS_BANK, resumed ? 'Ikov resume bank' : 'Seers bank');
     let bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
+    const owned = (id: number) => held(s, id) + banked(s, id);
+    if (!resumed && magicShortbowMakeable({
+        fletching: fletchingLevel(s),
+        owned: owned(MAGIC_SHORTBOW) + (equipped(s, MAGIC_SHORTBOW) ? 1 : 0),
+        unstrung: owned(UNSTRUNG_MAGIC_SHORTBOW),
+        logs: owned(MAGIC_LOGS),
+        strings: owned(BOW_STRING),
+        knife: owned(KNIFE),
+    })) {
+        if (await makeMagicShortbow(s, deadlineTick)) bowReady = true;
+    }
     let hasCandle = held(s, LIT_CANDLE) + banked(s, LIT_CANDLE) > 0 || (banked(s, UNLIT_CANDLE) > 0 && banked(s, TINDERBOX) > 0);
     let laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
     // A resumed step that already banked the Big bones goes straight to the hobgoblins: no Edgeville round trip.
@@ -965,23 +1040,7 @@ async function prepIkov(s: Session, deadlineTick: number) {
 
         if (held(s, UNSTRUNG_YEW_SHORTBOW) === 0 && held(s, YEW_SHORTBOW) === 0) {
             await chopUntilLogs(s, SEERS_YEWS, /^yew$/i, YEW_LOGS, 1, deadlineTick);
-            await clearDialog(s, deadlineTick);
-            const knife = inv(s).find(i => i.id === KNIFE)!;
-            const yew = inv(s).find(i => i.id === YEW_LOGS)!;
-            const yewOpenTick = s.tick();
-            const yewHadDlg = Boolean(s.sdk.getState()?.dialog?.isOpen);
-            await s.direct({ type: 'useItemOnItem', sourceSlot: knife.slot, targetSlot: yew.slot, reason: 'SDK' });
-            await waitUntil(
-                s,
-                () =>
-                    Boolean(
-                        (s.sdk.getState()?.dialog?.isOpen && (!yewHadDlg || s.tick() > yewOpenTick))
-                        || (!s.sdk.getState()?.bank?.isOpen && s.sdk.getState()?.interface?.isOpen),
-                    ),
-                { timeoutTicks: 6 },
-            );
-            await s.direct({ type: 'clickComponent', componentId: componentId('skill_multi2:make1_a'), reason: 'SDK' });
-            await waitUntil(s, () => held(s, UNSTRUNG_YEW_SHORTBOW) > 0, { timeoutTicks: 8 });
+            await cutShortbow(s, YEW_LOGS, UNSTRUNG_YEW_SHORTBOW, deadlineTick);
         }
 
         if (held(s, BOW_STRING) === 0 && held(s, YEW_SHORTBOW) === 0) {
@@ -1013,13 +1072,7 @@ async function prepIkov(s: Session, deadlineTick: number) {
             if (held(s, BOW_STRING) === 0) throw Error('failed to spin bow string');
         }
 
-        if (held(s, YEW_SHORTBOW) === 0) {
-            await clearDialog(s);
-            const u = inv(s).find(i => i.id === UNSTRUNG_YEW_SHORTBOW)!;
-            const str = inv(s).find(i => i.id === BOW_STRING)!;
-            await s.direct({ type: 'useItemOnItem', sourceSlot: u.slot, targetSlot: str.slot, reason: 'SDK' });
-            await waitUntil(s, () => held(s, YEW_SHORTBOW) > 0, { timeoutTicks: 8 });
-        }
+        if (held(s, YEW_SHORTBOW) === 0) await stringBow(s, UNSTRUNG_YEW_SHORTBOW, YEW_SHORTBOW);
 
         await openBankAt(s, SEERS_BANK, 'Seers bank deposit bow');
         await depositPack(s, () => false);
