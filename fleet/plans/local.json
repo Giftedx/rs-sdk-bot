@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797444032474,
+ "at": 1797444650576,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -34,7 +34,7 @@
    "account": "IrnBru",
    "script": "scripts/route/runite-spotter.ts",
    "args": [
-    "HOURS=12",
+    "HOURS=24",
     "RESPAWN=1762"
    ],
    "env": {
