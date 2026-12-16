@@ -361,11 +361,16 @@ So one account cannot finish alone in rev 289. The pair:
 - The helper joins the Phoenix Gang once, before the main arrives: Reldo; the bookcase (2402 at 3212,3493); read
   the book; Reldo; Baraek (20 coins); the cellar ladder (1754 at 3244,3383); Straven; kill Jonny the Beard (8 HP)
   for the report; Straven (key 759); the HQ door (2397 at 3247,9779) and the chest (2403 at 3235,9761); the key on
-  the weapon store door (2398 at 3251,3385); the ladder; kill the weaponsmaster (20 HP, respawn 700); take both
-  crossbows. It waits beside the tramp and gives 2 crossbows and the Phoenix half in one trade.
+  the weapon store door (2398 at 3251,3385). It waits at the store door and gives key 759 and the Phoenix half in
+  one trade. Then it goes up the ladder and kills the weaponsmaster (20 HP) while the main comes.
+- The main takes both crossbows itself: the key on the store door, the ladder, the 2 crossbows (fixed spawns at
+  3243,3383,1 and 3245,3385,1, `maps/m50_52.jm2`). It attacks the weaponsmaster first if he is back.
+  The weaponsmaster respawns after 700 ticks (`respawnrate=700`, `varrock.npc:626`). The main must not get the crossbows in a trade: crossbow 767 is not an Iron Man trade item (`Ironman.ts`), so that trade
+  would end the main's Iron Man status.
 - After the main's quest, the main trades the second certificate to the helper, and the helper claims it from the
   king. Both accounts finish Shield of Arrav. The Heroes' Quest pair needs this (`quest_hero/scripts/quest_hero.rs2:1-7`).
-- The main's extra cost is one trade (14 ticks). The certificate trade comes after the main's quest complete
+- The main's extra cost is the store visit, about 56 ticks more than a crossbow trade (curator at main tick 238
+  against 182, seed 7, `.practice/sim/aio-bench/output/extra_route_ironman-plan-stages_33-qp-free-early.log`). The certificate trade comes after the main's quest complete
   message and is not in its ticks. A helper serves only one main: after it finishes, its chest is empty (`:36`).
 
 Script `scripts/generated/quest-arrav.ts` (both roles in one process; `ARRAV_HELPER_READY=1` starts from the debug

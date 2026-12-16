@@ -12,13 +12,17 @@
 //
 // Method: the main joins the Black Arm Gang, which is the short side: the tramp (tramp.rs2:26-47), Katrine (katrine.rs2
 // :14-78), 2 Phoenix crossbows to Katrine (:90-106). The helper does the Phoenix side once: Reldo, the book, Reldo,
-// Baraek (20 coins), Straven, Jonny the Beard's report, Straven (key 759), the chest (shield half 763), the weapon store
-// (the weaponsmaster blocks the crossbow pickup while he is within 10 tiles, quest_blackarmgang.rs2:88-97 and
-// weaponsmaster.rs2:18-24, so the helper kills him first). The helper hands the main 2 crossbows and the Phoenix half in
-// one trade beside the tramp. The main takes the Black Arm half, gets 2 certificates from the curator, claims the reward
-// from King Roald (king_roald.rs2:9-28), then gives the second certificate to the helper, who claims too: both accounts
-// finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The RESULT `mainTicks` stops at the main's quest
-// complete message; the certificate trade comes after it.
+// Baraek (20 coins), Straven, Jonny the Beard's report, Straven (key 759), the chest (shield half 763).
+// Iron Man rule (engine/entity/Ironman.ts isPartnerQuestItem): a trade ends the main's Iron Man status unless every item
+// in it is a partner-quest item. The key and the shield halves are; the crossbows are not. So the helper trades the main
+// only the key and the Phoenix half, and the main takes both crossbows itself. Any player can use the key on the store
+// door (quest_blackarmgang.rs2 [oplocu,phoenixdoor2]); the crossbows are fixed level-1 spawns (maps/m50_52.jm2), which
+// the own-kill loot guard allows. The weaponsmaster blocks the pickup while he is within 10 tiles ([opobj3,
+// phoenix_crossbow], weaponsmaster.rs2:18-24), so the helper kills him just before the main arrives (helperStore).
+// The main: the tramp, the weapon store (trade, key, crossbows), Katrine twice in one visit, the Black Arm half, 2
+// certificates from the curator, the reward from King Roald (king_roald.rs2:9-28). Then it gives the second certificate
+// to the helper, who claims too: both accounts finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The
+// RESULT `mainTicks` stops at the main's quest complete message; the certificate trade comes after it.
 import { openQuest } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
@@ -33,7 +37,7 @@ const NPC = { reldo: /^reldo$/i, baraek: /^baraek$/i, straven: /^straven$/i, jon
 const AT = {
     reldo: { x: 3209, z: 3495 }, baraek: { x: 3218, z: 3435 }, straven: { x: 3246, z: 9780 }, jonny: { x: 3223, z: 3395 },
     tramp: { x: 3208, z: 3391 }, katrine: { x: 3186, z: 3385 }, curator: { x: 3255, z: 3445 }, king: { x: 3222, z: 3476 },
-    meet: { x: 3208, z: 3390 }, baMeet: { x: 3197, z: 3384 },
+    store: { x: 3251, z: 3386 },                       // outside the weapon store door, where the pair trades
 };
 const LOC = {
     bookcase: { id: 2402, x: 3212, z: 3493 },          // questbookcase op2 Check (quest_blackarmgang.rs2:1-12)
@@ -115,9 +119,51 @@ async function searchFor(q: Q, label: string, l: { id: number; x: number; z: num
     if (!q.has(item)) await q.fail(`${label}: no item ${item}`);
 }
 
+// Takes both crossbows on level 1 of the weapon store. If the weaponsmaster is back, attack him first: the pickup is
+// refused while he is within 10 tiles.
+async function takeCrossbows(q: Q): Promise<void> {
+    let pickedAt = -10;
+    for (let i = 0; i < 100 && q.cnt(ITEM.crossbow) < 2; i++) {
+        await q.guard('crossbows');
+        const w = q.npc(NPC.weaponsmaster);
+        if (w) { if (!q.engaged(w)) await q.s.direct({ type: 'interactNpc', npcIndex: w.index, optionIndex: attackOp(w), reason: 'SDK' }); }
+        else { const g = ground(q, ITEM.crossbow)[0]; if (g && i - pickedAt >= 1) { pickedAt = i; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
+        await q.waitTicks(1);
+    }
+    if (q.cnt(ITEM.crossbow) < 2) await q.fail(`crossbows ${q.cnt(ITEM.crossbow)}`);
+}
+
+const storeIn = (q: Q) => q.step('store door in', () => q.useOnLoc(ITEM.key, loc(q, LOC.storeDoor)), () => (q.pos()?.worldZ ?? 9999) <= LOC.storeDoor.z, 10, 4);
+const storeOut = async (q: Q) => {
+    await q.climb('store down', () => q.findLoc(l => l.x === LOC.storeLadder.x && l.z === LOC.storeLadder.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? { ...LOC.storeLadder, id: 1746 }, /climb-down/i, () => q.lvl() === 0);
+    await q.walk('store door out', [{ x: LOC.storeDoor.x, z: LOC.storeDoor.z, tol: 0 }]);
+    await q.step('store door out', () => q.opLoc(loc(q, LOC.storeDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.storeDoor.z, 10, 4);
+};
+
+// ---- The helper at the weapon store: clear the weaponsmaster for the main, then come out to trade ----
+// The weaponsmaster (spawn 3246,3384 level 1, maps/m50_52.jm2) respawns after his death: respawnrate=700 in
+// varrock.npc [weaponsmaster], which World.removeNpc scales down by the player count. The helper waits upstairs until
+// the main is logged in and within 60 tiles of the store, then kills him. The main's walk, the trade, the door and the
+// ladder take well under that from there, so he is still dead at the pickup; takeCrossbows covers a respawn.
+async function helperStore(q: Q, mainNear: () => boolean): Promise<void> {
+    await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
+    await storeIn(q);
+    await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+    if (!(await q.waitUntil(mainNear, 1500))) await q.fail('the main did not come near the weapon store');
+    for (let i = 0; i < 60 && q.npc(NPC.weaponsmaster); i++) {
+        await q.guard('weaponsmaster');
+        const w = q.npc(NPC.weaponsmaster);
+        if (w && !q.engaged(w)) await q.s.direct({ type: 'interactNpc', npcIndex: w.index, optionIndex: attackOp(w), reason: 'SDK' });
+        await q.waitTicks(1);
+    }
+    if (q.npc(NPC.weaponsmaster)) await q.fail('weaponsmaster still alive');
+    q.milestone('h-kill');
+    await storeOut(q);
+    q.milestone('h-ready');
+}
+
 // ---- The helper's Phoenix part (done once, before the main arrives) ----
-// `lastStretch` is called when the helper holds both crossbows and the Phoenix half: only the walk to the meeting tile
-// is left.
+// It ends outside the weapon store door with the key and the Phoenix half; `lastStretch` is called there.
 async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<void> {
     const under = () => (q.pos()?.worldZ ?? 0) > 6000;
     if (q.cnt(995) < 20) {
@@ -181,56 +227,26 @@ async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<voi
     await q.walk('hq door out', [{ x: LOC.hqDoor.x, z: LOC.hqDoor.z, tol: 0 }]);
     await q.step('hq door out', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.hqDoor.z, 10, 4);
     await upLadder('store');
-    // The weapon store: the key on the door from the north, the ladder, the weaponsmaster, both crossbows.
-    await q.walk('store door', [{ x: LOC.storeDoor.x, z: LOC.storeDoor.z + 1, tol: 0 }]);
-    await q.step('store door in', () => q.useOnLoc(ITEM.key, loc(q, LOC.storeDoor)), () => (q.pos()?.worldZ ?? 9999) <= LOC.storeDoor.z, 10, 4);
-    await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
-    let pickedAt = -10;
-    for (let i = 0; i < 100 && q.cnt(ITEM.crossbow) < 2; i++) {
-        await q.guard('crossbows');
-        const w = q.npc(NPC.weaponsmaster);
-        if (w) { if (!q.engaged(w)) await q.s.direct({ type: 'interactNpc', npcIndex: w.index, optionIndex: attackOp(w), reason: 'SDK' }); }
-        else { const g = ground(q, ITEM.crossbow)[0]; if (g && i - pickedAt >= 1) { pickedAt = i; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
-        await q.waitTicks(1);
-    }
-    if (q.cnt(ITEM.crossbow) < 2) await q.fail(`crossbows ${q.cnt(ITEM.crossbow)}`);
-    q.milestone('h-crossbows');
+    await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
+    q.milestone('h-store');
     lastStretch();
-    await q.climb('store down', () => q.findLoc(l => l.x === LOC.storeLadder.x && l.z === LOC.storeLadder.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? { ...LOC.storeLadder, id: 1746 }, /climb-down/i, () => q.lvl() === 0);
-    await q.walk('store door out', [{ x: LOC.storeDoor.x, z: LOC.storeDoor.z, tol: 0 }]);
-    await q.step('store door out', () => q.opLoc(loc(q, LOC.storeDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.storeDoor.z, 10, 4);
-    await q.walk('to meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]);
-    q.milestone('h-ready');
 }
 
 try {
     if (PREPARE) {
         await helperPart(h);
-        const half = h.cnt(ITEM.half1), bows = h.cnt(ITEM.crossbow);
-        return await h.end(half === 1 && bows === 2, `phoenix-ready half=${half} bows=${bows}`);
+        const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);
+        return await h.end(half === 1 && key === 1, `phoenix-ready half=${half} key=${key}`);
     }
-    // The main logs in only for the helper's last stretch. Its early Black Arm steps (tramp -> katrine 1 -> baMeet) are
-    // much shorter than the helper's Phoenix part, so the helper waits for the main, not the main for the helper: each
-    // logged-in tick of the main costs every open board, and a tick of the helper costs none.
+    // The main logs in when the helper reaches the weapon store door (or at once when the main is already online): its
+    // tramp and walk to the store are much shorter than the helper's Phoenix part, so the helper waits for the main, not
+    // the main for the helper. Each logged-in tick of the main costs every open board; a tick of the helper costs none.
     const mainPrep = async (q: Q) => {
         if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
         // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
         await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
         q.milestone(1);
-        // 2. Katrine: her room is reached from the east through two shut doors (loc_1530 at 3196,3384 and 3190,3384,
-        // maps/m49_52.jm2); the HQ door 3185,3388 stays shut until joined. "Ok, no problem." sets 2.
-        (q.s.sdk as any).blockDoorTemporarily?.(0, LOC.baDoor.x, LOC.baDoor.z, 120_000);
-        await q.walk('to katrine', [{ x: 3197, z: 3384, tol: 0 }]);
-        await q.openDoor('katrine door 1', 3196, 3384);
-        await q.dash('katrine room', 3191, 3384, 0, 10);
-        await q.openDoor('katrine door 2', 3190, 3384);
-        await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
-            () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
-        q.milestone(2);
-        await q.openDoor('katrine door 2 out', 3190, 3384);
-        await q.walk('to katrine door 1 out', [{ x: 3195, z: 3384, tol: 0 }]);
-        await q.openDoor('katrine door 1 out', 3196, 3384);
-        await q.walk('to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]);
+        await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
     };
     const mainReady = onceStart(async () => {
         const opened = await openQuest({ name: MAIN, cap: 1500, others: () => [h.s], burst: true });
@@ -238,26 +254,35 @@ try {
         await mainPrep(opened);
         return opened;
     });
+    let mainFailed = false;
+    const startMain = () => { mainReady().catch(() => { mainFailed = true; }); };
+    const offered = (globalThis as { QUEST_SESSION?: { name?: string } }).QUEST_SESSION;
+    if (offered?.name?.toLowerCase() === MAIN.toLowerCase()) startMain();
 
-    await Promise.all([
-        !READY ? helperPart(h, () => { mainReady().catch(() => {}); }) : h.walk('helper ready to ba meet', [{ x: AT.baMeet.x, z: AT.baMeet.z, tol: 1 }]),
-        READY ? mainReady() : Promise.resolve(),
-    ]);
+    if (!READY) await helperPart(h, startMain);
+    if (!h.has(ITEM.key) || !h.has(ITEM.half1)) await h.fail(`helper not ready key=${h.cnt(ITEM.key)} half1=${h.cnt(ITEM.half1)}`);
+    startMain();
+    await helperStore(h, () => mainFailed || (!!m && m.cheb(AT.store.x, AT.store.z) <= 60));
     const q = await mainReady();
     const mainDone = done(q), helperDone = done(h);
     let mainTicks = -1;
     const sees = (a: Q, name: string) => seesPartner(a.st()?.nearbyPlayers ?? [], name);
     const helperPrep = h.T();
-    if (!h.has(ITEM.half1) || h.cnt(ITEM.crossbow) < 2) await h.fail('helper not ready');
     console.log(`MILESTONE helper-ready ${helperPrep}`);
 
     if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
-    // 3. The trade: 2 crossbows and the Phoenix half.
+    // 2. The trade: the key and the Phoenix half only. Both are partner-quest items, so the main stays an Iron Man.
     const serve = q.s.bot.serveTrades({ from: exact(HELPER), maxTrades: 1, timeout: 60_000 });
-    const give = await h.s.bot.trade(exact(MAIN), { give: [{ item: /^phoenix crossbow$/i, amount: -1 }, { item: /^broken shield$/i, amount: -1 }], timeout: 60_000 });
+    const give = await h.s.bot.trade(exact(MAIN), { give: [{ item: /^key$/i, amount: 1 }, { item: /^broken shield$/i, amount: 1 }], timeout: 60_000 });
     await serve;
-    if (q.cnt(ITEM.crossbow) < 2 || !q.has(ITEM.half1)) await q.fail(`trade: ${give.success ? 'ok' : (give as any).message} crossbows=${q.cnt(ITEM.crossbow)} half1=${q.has(ITEM.half1)}`);
+    if (!q.has(ITEM.key) || !q.has(ITEM.half1)) await q.fail(`trade: ${give.success ? 'ok' : (give as any).message} key=${q.has(ITEM.key)} half1=${q.has(ITEM.half1)}`);
     q.milestone('trade');
+    // 3. The weapon store: the key on the door from the north, the ladder, both crossbows, out again.
+    await storeIn(q);
+    await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+    await takeCrossbows(q);
+    q.milestone('crossbows');
+    await storeOut(q);
 
     // The helper waits beside the king for the second certificate (runs beside the main's part).
     const helperTail = (async () => {
@@ -269,10 +294,17 @@ try {
         return 'ok';
     })();
 
-    await q.openDoor('katrine door 1 back', 3196, 3384);
-    await q.dash('katrine room back', 3191, 3384, 0, 10);
-    await q.openDoor('katrine door 2 back', 3190, 3384);
-    // 4. The crossbows: joined (3).
+    // 4. Katrine: her room is reached from the east through two shut doors (loc_1530 at 3196,3384 and 3190,3384,
+    // maps/m49_52.jm2); the HQ door 3185,3388 stays shut until joined. "Ok, no problem." sets 2. Her first talk does not
+    // look at the crossbows (katrine.rs2 katrine_standard), so the second talk follows in the same visit: joined (3).
+    (q.s.sdk as any).blockDoorTemporarily?.(0, LOC.baDoor.x, LOC.baDoor.z, 120_000);
+    await q.walk('to katrine', [{ x: 3197, z: 3384, tol: 0 }]);
+    await q.openDoor('katrine door 1', 3196, 3384);
+    await q.dash('katrine room', 3191, 3384, 0, 10);
+    await q.openDoor('katrine door 2', 3190, 3384);
+    await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
+        () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
+    q.milestone(2);
     await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
     q.milestone(3);
     // 5. The HQ door, the stairs, the cupboard (Open, then Search).

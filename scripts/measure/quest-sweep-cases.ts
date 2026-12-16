@@ -630,7 +630,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:arrav-helper', script: 'scripts/generated/quest-arrav.ts', preset: 'quest_arrav_helper', scriptArgs: ['--prepare-helper'],
       presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3185, z: 3436, level: 0 }, coins: 0,
         equipment: [], inventory: [], bank: [{ id: 995, count: 1000 }] },
-      pass: s => ok(s) && s.includes('phoenix-ready half=1 bows=2') && !s.includes('MILESTONE trade') },
+      pass: s => ok(s) && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE trade') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
