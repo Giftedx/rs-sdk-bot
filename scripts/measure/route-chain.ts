@@ -25,7 +25,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { parsePracticeSave, saveClock, saveFingerprint, withSavePlaytime } from '../../packages/core/src/player-save';
+import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { killTree } from '../../packages/core/src/proc';
@@ -563,6 +563,7 @@ function createWarmSegmentPool(seed: number, opts: { force?: boolean; slots?: nu
 
 // The segment's own check of its start and end saves (route-cases.ts checkSaves).
 function checkSegmentSaves(seg: Route['segments'][number], name: string, start: string, endSave: string, ok: boolean, stdout: string): boolean {
+  if (ok && !checkSegmentIronman(name, start, endSave)) return false;
   if (!ok || !seg.checkSaves) return ok;
   try {
     seg.checkSaves(parsePracticeSave(readFileSync(start)), parsePracticeSave(readFileSync(endSave)), stdout);
@@ -571,6 +572,31 @@ function checkSegmentSaves(seg: Route['segments'][number], name: string, start: 
     console.log(`ROUTE_CHAIN_SAVE_CHECK_FAIL ${name} ${String(err)}`);
     return false;
   }
+}
+
+// ROUTE_IRONMAN=1: each segment starts as an Iron Man (ironmanStart) and must end as one. The server writes the status
+// into every save it makes, so the end save shows whether the segment lost it, and why.
+export function checkSegmentIronman(name: string, start: string, endSave: string, env: Record<string, string | undefined> = process.env): boolean {
+  if (env.ROUTE_IRONMAN !== '1') return true;
+  const raw = (path: string) => (existsSync(path) ? readFileSync(path) : new Uint8Array());
+  const before = raw(start).length ? ironmanOfSave(raw(start)) : { eligible: true, reason: 'new account', pvpXp: 0, shopAdvantageGp: 0 };
+  const after = raw(endSave).length ? ironmanOfSave(raw(endSave)) : null;
+  console.log(`ROUTE_IRONMAN ${JSON.stringify({ segment: name, start: before, end: after })}`);
+  if (before?.eligible && !after?.eligible) {
+    console.log(`ROUTE_IRONMAN_LOST ${name} ${after ? after.reason : 'no Iron Man block in the end save'}`);
+    return false;
+  }
+  return true;
+}
+
+// ROUTE_IRONMAN=1: a start save the server would load as legacy (an old checkpoint, no Iron Man block) runs from a copy
+// stamped as an untouched Iron Man. An empty start is a new account, which the server makes an Iron Man by itself.
+export function ironmanStart(start: string, copy: string, env: Record<string, string | undefined> = process.env): string {
+  if (env.ROUTE_IRONMAN !== '1' || !existsSync(start)) return start;
+  const raw = readFileSync(start);
+  if (!raw.length || ironmanOfSave(raw)) return start;
+  writeFileSync(copy, withIronmanBlock(raw));
+  return copy;
 }
 
 // --parallel-checkpoints runs only the segments the cache misses, each from a cached start state. --no-cache gives it
@@ -837,6 +863,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     });
     if (n > 0) console.log(`ROUTE_CHAIN_HYDRATE ${JSON.stringify({ seed, from: opts.hydrateFrom, hydrated: n })}`);
   }
+  // --set IRONMAN_ELIGIBLE=1 plays the segments under the Iron Man guards and checks each end save for the status.
+  if (opts.sets.includes('IRONMAN_ELIGIBLE=1')) process.env.ROUTE_IRONMAN = '1';
   const dir = opts.probeFile ? join(OUT_ROOT, 'probes', `seed-${seed}`, opts.from!, String(Date.now())) : join(OUT_ROOT, route.name, `seed-${seed}`);
   mkdirSync(dir, { recursive: true });
   let start = join(dir, 'start.sav');
@@ -853,6 +881,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
     for (let i = audit ? first : 0; i <= last; i++) {
       if (audit) start = opts.probeFile ?? auditStart(opts.hydrateFrom!, route, seed, i);
       const seg = route.segments[i]!, key = segmentKey(route, i);
+      start = ironmanStart(start, join(dir, `${String(i).padStart(2, '0')}-${seg.id}.iron-start.sav`));
       const c = cases.get(key);
       if (!c) throw new Error(`no bench case ${key}`);
       const from = fingerprintOf(start);
