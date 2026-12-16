@@ -183,6 +183,6 @@ describe('stage receipts', () => {
 test('a server tick stall in play is a rerun, not a stage fault', () => {
     expect(isServerStall(1, 'RESULT fail TickStallError: tick stream stalled: no new game tick for 15000ms')).toBe(true);
     expect(isServerStall(1, 'RESULT fail Error: Seers bank walk: route-service timeout (2001 ms)')).toBe(false);
-    expect(isServerStall(1, 'RESULT fail session ended: disconnected')).toBe(true);
+    expect(isServerStall(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isServerStall(0, 'tick stream stalled')).toBe(false);
 });

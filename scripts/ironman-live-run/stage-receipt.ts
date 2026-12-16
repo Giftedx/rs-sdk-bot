@@ -277,12 +277,14 @@ export const EXIT_TRANSIENT = 75;
  * checkpoint, stage state or anomaly abort. Any other failure needs a trace and a practice repair before a retry.
  */
 /**
- * A failure in play from the server or the link: a tick stall (tick-stream.ts TickStallError) or a dropped session with no
- * server message. No repair applies, so the stage runs again.
+ * A failure in play from the server: a tick stall (tick-stream.ts TickStallError). No repair applies, so the stage runs
+ * again. A dropped session (`session ended: disconnected`) is not one: its fleet claim stays held until a controlled
+ * recovery confirms the logout (fleet-trade-claim.ts), so a rerun in this process fails with
+ * `fleet account claim held by swarm` and spends a retry.
  */
 export const STALL_RERUNS = 2;
 export function isServerStall(exitCode: number, text: string): boolean {
-    return exitCode !== 0 && /\bTickStallError\b|tick stream stalled|session ended: disconnected/.test(text);
+    return exitCode !== 0 && /\bTickStallError\b|tick stream stalled/.test(text);
 }
 
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
