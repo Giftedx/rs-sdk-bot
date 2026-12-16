@@ -49,6 +49,27 @@ test('after 64 measured nulls a scope is labelled, and legs between its areas ar
     }));
 }, 120_000);
 
+// A trip with a bank stop searches two scopes in turn: the account, and the account with the bank's items (other shut
+// doors). The labels of the first scope stay after the second is labelled, so a leg back in the first is refused without
+// a measure. With one scope kept, each turn built both labels again (IronKilt's slow trips: 27.2 s against 6.2 s).
+test('labels of two scopes searched in turn are both kept', () => {
+    const blocked = w.blockedDoors(weak), other = blocked.slice(1);
+    const area = pl.areaOf!(BURTHORPE), tiles: Tile[] = [];
+    for (let x = 2560; x < 2660 && tiles.length < 160; x++) for (let z = 3300; z < 3360 && tiles.length < 160; z += 2) {
+        const t = { x, z, level: 0 };
+        if (pl.walkable!(t) && pl.areaOf!(t) === area) tiles.push(t);
+    }
+    expect(tiles.length).toBe(160);
+    const nulls = (b: typeof blocked, from: number, to: number) => pl.withDanger!(weak, BURTHORPE, ARDOUGNE, () => pl.withPolicy!(b, () => {
+        for (const t of tiles.slice(from, to)) expect(pl(BURTHORPE, t, b, 1)).toBeNull();
+    }));
+    nulls(blocked, 0, 64);
+    nulls(other, 64, 128);
+    const before = measured;
+    nulls(blocked, 128, 160);
+    expect(measured).toBe(before);
+}, 120_000);
+
 // With 3 coins the boats are shut too, so no route exists. The lazy search proves that only after it has measured every
 // walk on the Lumbridge side: 48 s with this empty store, past the 45 s route budget (Abracadickra's shop walk logged
 // WALK_NO_ROUTE after 45866 ms). The area check (search.ts goalReachable) ends it after its first second.

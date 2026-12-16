@@ -16,8 +16,10 @@ let rsPath: { findLongPath: Function; getDoorAt: Function } | null = null;
 let rsGrid: any = null;
 let activePathPolicy: { owner: object; blocked: DoorBlock[] } | null = null;
 // Scope labels (rsPathLength labelScope): measured nulls in one scope before it is labelled, scopes kept labelled, and
-// scopes whose nulls are counted. Keeping 1 scope caps retained scope-label memory at ~20 MB per worker.
-const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = 1, SCOPE_NULL_KEYS = 256;
+// scopes whose nulls are counted. One scope holds about 20 MB. A trip with a bank stop searches two scopes (the account,
+// and the account with the bank's items), so a cap of 1 built both again for each leg search between them: IronKilt's
+// 29 slowest live trips took 27.2 s with 1 and 6.2 s with 4 kept, at a lower peak RSS (1,130 MB against 851 MB).
+const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = 4, SCOPE_NULL_KEYS = 256;
 const DYNAMIC_TARGET_LIMIT = 512;
 function* areaZones(keys: Iterable<number>): Generator<[number, number, number]> {
     const entry: [number, number, number] = [0, 0, 0];
