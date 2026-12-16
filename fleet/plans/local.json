@@ -1,13 +1,13 @@
 {
  "side": "local",
- "at": 1797460155504,
+ "at": 1797460775510,
  "jobs": [
   {
    "account": "Mightyrod",
    "script": "",
    "enabled": false,
-   "goal": "owner hold: live dagger gang pilot (session rival-dds); restore with .practice/rival-dds/hold.ts restore",
-   "role": "pvp"
+   "goal": "owner hold: HaggisIron Heroes' Quest partner (live-runner --alt); idle and logged out until the run needs it",
+   "role": "quest"
   },
   {
    "account": "Kiltlifter",
@@ -78,6 +78,13 @@
    "enabled": false,
    "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count); restore with .practice/gang-count/hold.ts restore",
    "role": "pvp"
+  },
+  {
+   "account": "Billionaire",
+   "script": "",
+   "enabled": false,
+   "goal": "owner hold: HaggisIron Shield of Arrav partner (live-runner --arrav-alt); idle and logged out until the run needs it",
+   "role": "quest"
   }
  ],
  "army": [
@@ -93,7 +100,6 @@
   "UnderMyKilt",
   "ballspinner",
   "bigpackage",
-  "billionaire",
   "bowbeforeme",
   "dipstick",
   "fatstack",
