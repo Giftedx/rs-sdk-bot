@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797462013072,
+ "at": 1797463249519,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -85,6 +85,25 @@
    "enabled": false,
    "goal": "owner hold: HaggisIron Shield of Arrav partner (live-runner --arrav-alt); idle and logged out until the run needs it",
    "role": "quest"
+  },
+  {
+   "account": "HaggisIron",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "args": [
+    "--account",
+    "HaggisIron",
+    "--alt",
+    "Mightyrod",
+    "--arrav-alt",
+    "Billionaire",
+    "--plan",
+    "optimized",
+    "--resume"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Official Iron Man multi-hiscore speedrun via scripts/ironman-live-run/live-runner.ts --account HaggisIron --plan optimized",
+   "role": "rehearsal"
   }
  ],
  "army": [
