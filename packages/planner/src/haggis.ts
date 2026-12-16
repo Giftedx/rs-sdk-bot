@@ -17,7 +17,7 @@ export type {
 export type { Tier, Unsourceable } from './haggis/boards';
 
 export {
-    BOARDS_FILE, LEVERS, SCENARIOS, SKILLS, TRICKS, XP99, applyLevers,
+    BOARDS_FILE, LEVERS, RELOG_PENALTY_TICKS, SCENARIOS, SKILLS, TRICKS, XP99, applyLevers,
 } from './haggis/model';
 
 export {

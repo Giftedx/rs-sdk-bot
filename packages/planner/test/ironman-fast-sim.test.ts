@@ -4,9 +4,9 @@ import {
     coinShelves, fastSimulateForTest, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities,
     loadIronmanActivitiesWithCandidates, loadIronmanSeeds, optimizeIronmanSchedule, shelfCostSpan, shelfUnitPrice,
     simulateIronmanSchedule, simulateResumed, slideToFeasible, stepCoins, newCoinState, createStartingXp, XP_LEVELS,
-    STARTING_XP,
+    STARTING_XP, farmRelogs,
 } from '../src/ironman-model';
-import { MAX_QP } from '../src/haggis/model';
+import { MAX_QP, RELOG_PENALTY_TICKS } from '../src/haggis/model';
 
 const FROZEN_HISCORES = join(import.meta.dir, 'fixtures', 'hiscores-frozen.json');
 
@@ -224,4 +224,28 @@ test('a shelf with a delta and a stock: prices follow shop_delta, and the stock 
             expect(fast.endTick).toBe(ref.endTick);
         }
     }
+});
+
+test('each relog delays the step and every later board by RELOG_PENALTY_TICKS in both simulators', () => {
+    const withRelogs = loadIronmanActivities();
+    const without = withRelogs.map(({ relogs: _, ...a }) => a);
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const order = guideStaticOrder(withRelogs);
+    const a = simulateIronmanSchedule(order, without, snapshot, 'realistic');
+    const b = simulateIronmanSchedule(order, withRelogs, snapshot, 'realistic');
+    const step = (r: typeof a, id: string) => r.order.find(s => s.id === id)!;
+    // thieve-knights: one relog for each 14,209 Thieving XP it trains.
+    expect(step(b, 'thieve-knights').relogs).toBe(Math.ceil(step(b, 'thieve-knights').xpGained.thieving! / 14_209));
+    const before = b.order.slice(0, b.order.findIndex(s => s.id === 'thieve-knights') + 1).reduce((n, s) => n + s.relogs, 0);
+    expect(before).toBeGreaterThan(0);
+    expect(step(b, 'thieve-knights').end - step(a, 'thieve-knights').end).toBe(before * RELOG_PENALTY_TICKS);
+    expect(b.skillsXp).toEqual(a.skillsXp);
+    const fast = fastSimulateForTest(order, withRelogs, snapshot, 'realistic');
+    expect(fast.ok && fast.boardTickSum).toBe(b.boardTickSum);
+    expect(b.boardTickSum).toBeGreaterThan(a.boardTickSum);
+});
+
+test('a coin farm relogs at its step rate: 1,000 farm ticks at 0.25 charged ticks a tick are 42 relogs', () => {
+    expect(farmRelogs(1000, 0.25)).toEqual({ relogs: 42, ticks: 252 });
+    expect(farmRelogs(1000, 0)).toEqual({ relogs: 0, ticks: 0 });
 });

@@ -318,6 +318,8 @@ export function qpSpecialistActivities(activities: Activity[]): Activity[] {
             a.requires = ['trade-start'];
             a.at = 'ardougne-market';
             a.train = { skill: 'thieving', toLevel: 50, xpPerTick: { floor: 160, realistic: 130, evidence: 'MEASURED', source: '1->50 Ardougne stun-relog tiers from thieving-specialist.ts' } };
+            // Low levels fail more often, so 1->50 makes at least this many relogs per XP.
+            a.relogs = { xpPerRelog: 7094, evidence: 'ESTIMATE', source: 'hosted-bench 44772768163 thieving specialist 1->99: 1,000,230 XP / 141 relogs (seed 9)' };
         } else if (a.id === 'thieving-25') {
             delete a.patches;
             a.requires = ['rival-fight-arena'];

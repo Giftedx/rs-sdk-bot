@@ -24,6 +24,12 @@ export interface Supply { item: string; count: number; itemId?: number; note?: s
 
 export const XP99 = xpForLevel(99);
 
+// rs-sdk server/engine/src/util/Playtime.ts RELOG_PENALTY_TICKS: every hiscore board ranks and shows playtime plus
+// this many ticks for each relog. A relog is a login after the first (World.processLogins); a takeover or a reconnect
+// is not one. Each board stamps the relog count when it reaches a level, so a relog costs every open board these
+// ticks, the same as this many more logged-in ticks.
+export const RELOG_PENALTY_TICKS = 6;
+
 export interface Activity {
     id: string;
     label: string;
@@ -47,6 +53,10 @@ export interface Activity {
     variant?: { group: string; option: string; trick?: Trick };
     // Multiplies the foreground ticks when the trick is on (for example stun relog on thieving).
     trickSpeedup?: { trick: Trick; factor: number };
+    // The relogs the activity makes. Each one adds RELOG_PENALTY_TICKS to its ticks. `count`: a fixed number.
+    // `xpPerRelog`: one relog for each this much XP of the `train` skill. `perTrickTick`: relogs for each foreground
+    // tick before `trickSpeedup`, only when the scheduler uses the speedup.
+    relogs?: { count?: Range; xpPerRelog?: number; perTrickTick?: number; evidence: Evidence; source: string };
     // Host: foreground ticks inside this activity that leave the player free for a different action (for example
     // the 8-tick pickpocket stun, which blocks only pickpocketing and walking). Guests use them.
     deadTicks?: Range;
@@ -113,7 +123,8 @@ export interface LeverPatch {
 
 // `start` is the start of the activity itself; the walk to it (`travel` ticks from `from` to `to`) ends at `start`.
 // `ticks` includes `inner`: the via legs and bank trips inside the activity.
-export interface Placed { id: string; label: string; start: number; end: number; landsAt: number; ticks: number; deadline: number; travel?: number; from?: string; to?: string; method?: string; inner?: number }
+// `relogs`: the relogs inside `ticks`, each charged RELOG_PENALTY_TICKS.
+export interface Placed { id: string; label: string; start: number; end: number; landsAt: number; ticks: number; deadline: number; travel?: number; from?: string; to?: string; method?: string; inner?: number; relogs?: number }
 export interface BoardResult {
     id: BoardId;
     label: string;
@@ -126,7 +137,8 @@ export interface BoardResult {
 }
 // `route`: the option used in each variant group (group -> option). `overallFinish`: the tick of the last 99 (null =
 // some skill never reaches 99), whether or not `boards` has an Overall board; `lastSkill`: the skill of that 99.
-export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocked: string[]; idle: number; endTick: number; qp: number; chosen: string[]; travel: number; route: Record<string, string>; overallFinish: number | null; lastSkill: Skill | null }
+// `relogs`: the relogs of the whole order (Placed.relogs summed).
+export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocked: string[]; idle: number; endTick: number; qp: number; chosen: string[]; travel: number; route: Record<string, string>; overallFinish: number | null; lastSkill: Skill | null; relogs: number }
 
 export const TRICKS: Trick[] = ['loginWine', 'stunRelog', 'sacredOil'];
 // Gap-closer choices. All techniques are authorized; retired slower variants remain available for comparison.
@@ -164,7 +176,9 @@ export const LEVERS: { id: string; owner: boolean; label: string; retired?: bool
     // Retired: Cairn's order (research/community-and-upstream.md section 7) loses 628 ticks in our model.
     // Dragon Slayer replaces the Strength and Defence top-ups, but Hitpoints then needs Witch's House at the end.
     { id: 'rival-dragon-combat', owner: false, retired: true, label: 'Dragon Slayer before the melee top-ups, Doric for the 32 QP (RETIRED: loses ticks in the model)' },
-    { id: 'pvp-relog-combat', owner: false, label: '1-tick PvP relog combat at Deserted Keep (Attack, Strength, Defence, Ranged 1->99), free Hitpoints side XP, zero pre-Overall combat/Cannon quests, standalone Thieving' },
+    // Retired: one relog per swing or cast. At RELOG_PENALTY_TICKS a swing costs about 7 ticks (1 playtime + 6 charged),
+    // no fewer than the weapon's own attack delay, and the lever loses 10,440 realistic ticks of Overall.
+    { id: 'pvp-relog-combat', owner: false, retired: true, label: '1-tick PvP relog combat at Deserted Keep (Attack, Strength, Defence, Ranged 1->99), free Hitpoints side XP, zero pre-Overall combat/Cannon quests, standalone Thieving (RETIRED: 6 ticks per relog)' },
 ];
 export const SCENARIOS: { id: string; label: string; tricks: Trick[] }[] = [
     { id: 'a', label: 'All server mechanics (default)', tricks: TRICKS },
@@ -207,10 +221,25 @@ export function speed(a: Activity, opts: ScheduleOptions): number {
     return a.trickSpeedup && opts.tricks.has(a.trickSpeedup.trick) ? a.trickSpeedup.factor : 1;
 }
 
+/** The relogs of `a` for `trainXp` XP of its train skill, before any trick (see Activity.relogs). */
+export function baseRelogs(a: Activity, mode: Mode, trainXp: number): number {
+    const r = a.relogs;
+    if (!r) return 0;
+    return (r.count ? pick(r.count, mode) : 0) + (r.xpPerRelog && trainXp > 0 ? Math.ceil(trainXp / r.xpPerRelog) : 0);
+}
+
+/** The relogs a speedup trick makes over `rawTicks` foreground ticks, when the trick is used. */
+export function trickRelogs(a: Activity, rawTicks: number): number {
+    return a.relogs?.perTrickTick ? Math.round(rawTicks * a.relogs.perTrickTick) : 0;
+}
+
 export function roughTicks(a: Activity, opts: ScheduleOptions): number {
     let t = a.ticks ? pick(a.ticks, opts.mode) : 0;
-    if (a.train) t += Math.ceil(xpForLevel(a.train.toLevel) / pick(a.train.xpPerTick, opts.mode));
-    return t * speed(a, opts) + (a.background ? pick(a.background, opts.mode) : 0);
+    const trainXp = a.train ? xpForLevel(a.train.toLevel) : 0;
+    if (a.train) t += Math.ceil(trainXp / pick(a.train.xpPerTick, opts.mode));
+    const sp = speed(a, opts);
+    const relogs = baseRelogs(a, opts.mode, trainXp) + (sp < 1 ? trickRelogs(a, t) : 0);
+    return t * sp + relogs * RELOG_PENALTY_TICKS + (a.background ? pick(a.background, opts.mode) : 0);
 }
 
 // Eligible options per variant group after the levers, the tricks and opts.force, in table order.

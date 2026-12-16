@@ -1551,6 +1551,7 @@
     {
       "id": "monkey-madness",
       "label": "Monkey Madness (Daero Option 1)",
+      "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)" },
       "guideOrder": 41,
       "kind": "quest",
       "place": "karamja",
@@ -1968,6 +1969,7 @@
     {
       "id": "knight-coins",
       "label": "Ardougne Imp Catcher beads and knight coins for Monkey Madness",
+      "relogs": { "count": { "floor": 9, "realistic": 14 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean" },
       "guideOrder": 17.6,
       "kind": "prep",
       "place": "ardougne",
@@ -2010,6 +2012,7 @@
     {
       "id": "thieve-knights",
       "label": "Loop C2 Early: 2-Tick East Ardougne Castle Knight -> Thieving 99 + Stun Dead Ticks",
+      "relogs": { "xpPerRelog": 14209, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62" },
       "guideOrder": 47,
       "kind": "skill",
       "place": "ardougne",

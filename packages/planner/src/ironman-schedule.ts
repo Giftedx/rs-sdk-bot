@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { levelForXp, xpForLevel } from './curve';
 import { defaultHiscoresPath } from './haggis/boards';
 import {
-    MAX_QP, SKILLS, XP99, type BoardId, type Evidence, type Mode, type Range, type Skill,
+    MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, type BoardId, type Evidence, type Mode, type Range, type Skill,
 } from './haggis/model';
 
 export const IRONMAN_BOARDS_FILE = join(import.meta.dir, 'ironman-boards.json');
@@ -108,6 +108,10 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
+    /** Relogs the step makes (a stun relog for each pickpocket fail). Each charges RELOG_PENALTY_TICKS on every open
+     *  board, so the step pays them before its work (stepRelogs). `count`: a fixed number; `xpPerRelog`: one for each
+     *  this much `train` XP. A coin farm at the step relogs at its rate per work tick (farmRelogTicks). */
+    relogs?: { count?: Range; xpPerRelog?: number; evidence: Evidence; source: string };
     /** Law runes this step's kills drop. Later moves may teleport (ironman-travel.json `teleport`) while they last. */
     lawRunes?: { count: number; evidence: Evidence; source: string };
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
@@ -231,8 +235,10 @@ export interface PlacedIronmanStep {
     strict: boolean;
     /** Coins held after the step. */
     coinsAfter: number;
-    /** Ticks spent farming coins for this step's cost (with a travel leg to the farm when needed). */
+    /** Ticks spent farming coins for this step's cost (with a travel leg to the farm when needed), relog charge included. */
     coinFarmTicks: number;
+    /** Relogs of the step and of its coin farm; `start` follows their RELOG_PENALTY_TICKS charge. */
+    relogs: number;
     downstreamBoards: number;
 }
 
@@ -680,8 +686,9 @@ export function stepDemandAndGain(
     mode: Mode,
     spare?: SpareState,
     trainXp?: number,
-): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>>; spareOut: [string, number][] } {
+): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>>; spareOut: [string, number][]; trainXp: number } {
     let rawWork = a.ticks?.[mode] ?? 0;
+    let trained = 0;
     let setup = 0;
     const gained: Partial<Record<Skill, number>> = {};
     const spareOut: [string, number][] = [];
@@ -690,6 +697,7 @@ export function stepDemandAndGain(
         // `trainXp`: the XP stepCoins allows (trainNeed); without it, the XP up to toLevel.
         const need = trainXp ?? Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]);
         rawWork = need > 0 ? Math.ceil(need / a.train.xpPerTick[mode]) : 0;
+        trained = need;
         if (need > 0) {
             setup = a.setupTicks?.[mode] ?? 0;
             gained[a.train.skill] = need;
@@ -723,7 +731,26 @@ export function stepDemandAndGain(
         }
     }
 
-    return { rawWork, setup, gained, spareOut };
+    return { rawWork, setup, gained, spareOut, trainXp: trained };
+}
+
+/** The relogs a step makes when it runs with `trainXp` XP of its train skill to gain (Activity.relogs). */
+export function stepRelogs(a: IronmanActivity, mode: Mode, trainXp: number): number {
+    const r = a.relogs;
+    if (!r) return 0;
+    return (r.count?.[mode] ?? 0) + (r.xpPerRelog && trainXp > 0 ? Math.ceil(trainXp / r.xpPerRelog) : 0);
+}
+
+/** Charged ticks for each tick of coin farming at `a` (its relogs per work tick x RELOG_PENALTY_TICKS). */
+export function farmRelogTicks(a: IronmanActivity, mode: Mode): number {
+    const per = a.relogs?.xpPerRelog && a.train ? a.train.xpPerTick[mode] / a.relogs.xpPerRelog : 0;
+    return per * RELOG_PENALTY_TICKS;
+}
+
+/** The relogs of `farmed` farm ticks at `perTickCharge` charged ticks a tick, and their charge. */
+export function farmRelogs(farmed: number, perTickCharge: number): { relogs: number; ticks: number } {
+    const relogs = Math.round((farmed * perTickCharge) / RELOG_PENALTY_TICKS);
+    return { relogs, ticks: relogs * RELOG_PENALTY_TICKS };
 }
 
 /** Ids of pending activities with a gate (requires edge, level or QP) that this step closes. */
@@ -883,6 +910,9 @@ export function trySimulate(
     let coins = s0 ? s0.coins : 0;
     const coinState = s0 ? { sold: new Map(s0.sold), trained: new Map(s0.trained) } : newCoinState();
     const farm: { rate: number; place?: string } = s0 ? { rate: s0.farmRate, place: s0.farmPlace } : { rate: 0 };
+    // The farm step relogs as it farms. Only a farm step sets farm.rate, so its rate names it.
+    const farmCharge = new Map<number, number>();
+    for (const f of byId.values()) if (f.coins?.farm && (f.coins.perTick ?? 0) > 0) farmCharge.set(f.coins.perTick!, farmRelogTicks(f, mode));
     let qpFinish: number | null = s0 ? s0.qpFinish : null;
     let t = s0 ? s0.t : 0;
     let currentPlace: string | undefined = s0?.currentPlace;
@@ -931,18 +961,21 @@ export function trySimulate(
         if (!gate.ok) return gate;
         recordCoins(a, xp, coinState, stepCoin.units);
         let coinFarmTicks = 0;
+        let relogs = 0;
         const shortfall = stepCoin.cost - coins;
         if (shortfall > 0) {
             const farmed = Math.ceil(shortfall / farm.rate);
+            const farmRelog = farmRelogs(farmed, farmCharge.get(farm.rate) ?? 0);
+            relogs += farmRelog.relogs;
             // The walk to the farm counts in the farm ticks, so the travel legs stay the steps' own moves.
-            coinFarmTicks = farmed + (farm.place && currentPlace && currentPlace !== farm.place ? walk(currentPlace, farm.place).ticks : 0);
+            coinFarmTicks = farmed + farmRelog.ticks + (farm.place && currentPlace && currentPlace !== farm.place ? walk(currentPlace, farm.place).ticks : 0);
             if (farm.place) currentPlace = farm.place;
             t += coinFarmTicks;
             coins += farmed * farm.rate;
         }
         coins -= stepCoin.cost;
 
-        const { rawWork, setup, gained, spareOut } = stepDemandAndGain(a, xp, mode, spare, stepCoin.need);
+        const { rawWork, setup, gained, spareOut, trainXp } = stepDemandAndGain(a, xp, mode, spare, stepCoin.need);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
 
         // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window, and only when the
@@ -982,6 +1015,9 @@ export function trySimulate(
             travelLegs++;
         }
         if (a.place && hasForeground) currentPlace = a.endPlace ?? a.place;
+        const ownRelogs = hasForeground ? stepRelogs(a, mode, trainXp) : 0;
+        relogs += ownRelogs;
+        t += ownRelogs * RELOG_PENALTY_TICKS;
 
         const start = t;
         const end = start + workTicks;
@@ -1056,6 +1092,7 @@ export function trySimulate(
             strict: a.strict !== undefined,
             coinsAfter: Math.floor(coins),
             coinFarmTicks,
+            relogs,
         };
         // Only an annotated run reads the placed steps (the search compares the board outcome alone).
         if (annotate) rawOrder.push(placed);

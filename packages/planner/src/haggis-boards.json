@@ -658,6 +658,7 @@
   {
    "id": "relog",
    "label": "Log out and in (starts the login wine timer)",
+   "relogs": { "count": {"floor": 1, "realistic": 1}, "evidence": "MEASURED", "source": "the row is one logout and login (research/tricks-plan.md)" },
    "serves": [
     "cooking"
    ],
@@ -1441,6 +1442,7 @@
   {
    "id": "pvp-magic",
    "label": "1-tick PvP relog Magic 44 -> 80 at Deserted Keep (5 tanks)",
+   "relogs": { "xpPerRelog": 1251.7, "evidence": "MEASURED", "source": "One relog for each swing or cast: hosted CI 45513849335 haggis-stage-pvp-magic.ts 247,830 XP / 198 casts" },
    "serves": [
     "magic"
    ],
@@ -1969,6 +1971,7 @@
     "trick": "stunRelog",
     "factor": 0.8547008547008548
    },
+   "relogs": { "perTrickTick": 0.01614, "evidence": "ESTIMATE", "source": "the trick saves 14.53% of the ticks; each relog skips the 2-tick fail message and the 8-tick stun (thieving.rs2) for 1 playtime tick (research/thieving-ladder.md), 9 ticks saved: 0.1453 / 9 relogs per tick" },
    "evidence": "MEASURED",
    "source": "floor: practice fresh run, 1,437-1,816 measured to 55 + about 2,400 model 55->99 = 3,850-4,200 (research/thieving-ladder.md:76-77); realistic: live mmtha0205 fresh to 99 in 6,169 ticks (research/live-thieving-2026-10-23.md:63)",
    "supplies": [
@@ -2015,6 +2018,7 @@
      "lever": "pvp-relog-combat",
      "set": {
       "label": "Standalone Ardougne stun-relog Thieving 1->99 (no quest prerequisites)",
+      "relogs": { "count": {"floor": 133, "realistic": 148}, "evidence": "MEASURED", "source": "hosted-bench 44772768163 skiller:thieving:specialist relogs=133 (seed 7, 2,077t), 148 (seed 8, 2,101t), 141 (seed 9, 2,083t): one relog for each stun" },
       "ticks": {
        "floor": 1920,
        "realistic": 1942,
@@ -3051,6 +3055,7 @@
   {
    "id": "att-40",
    "label": "1-tick PvP relog Attack 1->40 at Deserted Keep (Iron->Adamant 2h)",
+   "relogs": { "xpPerRelog": 38.6, "evidence": "ESTIMATE", "source": "One relog for each swing or cast: swings not logged; 35.2 XP/t (hosted-bench 44864025475) / 0.911 swings per tick (the Attack 40->99 row: 583 swings in 640t)" },
    "serves": [
     "strength"
    ],
@@ -3092,6 +3097,7 @@
   {
    "id": "str-top-vampire",
    "label": "1-tick PvP relog Strength 1->99 at Deserted Keep (5 tanks, Attack via Vampire Slayer)",
+   "relogs": { "xpPerRelog": 1250, "evidence": "MEASURED", "source": "One relog for each swing or cast: hosted CI 45516948511 haggis-stage-pvp-combat.ts 998,782 XP / 799 swings" },
    "serves": [
     "strength"
    ],
@@ -3207,6 +3213,7 @@
      "lever": "pvp-relog-combat",
      "set": {
       "label": "1-tick PvP relog Strength 1->99 at Deserted Keep (5 tanks)",
+      "relogs": { "xpPerRelog": 1250, "evidence": "MEASURED", "source": "One relog for each swing or cast: hosted CI 45516948511 haggis-stage-pvp-combat.ts 998,782 XP / 799 swings" },
       "at": "deserted-keep-lever",
       "variant": {
        "group": "att-unlock",
@@ -3305,6 +3312,7 @@
      "lever": "pvp-relog-combat",
      "set": {
       "label": "1-tick PvP relog Attack 40->99 at Deserted Keep (5 tanks)",
+      "relogs": { "xpPerRelog": 1514.5, "evidence": "MEASURED", "source": "One relog for each swing or cast: hosted CI 45515236383 haggis-stage-pvp-combat.ts 882,970 XP / 583 swings" },
       "at": "deserted-keep-lever",
       "requires": [
        "str-top",
@@ -3604,6 +3612,7 @@
      "lever": "pvp-relog-combat",
      "set": {
       "label": "1-tick PvP relog Ranged 1->99 at Deserted Keep (5 tanks)",
+      "relogs": { "xpPerRelog": 832.9, "evidence": "MEASURED", "source": "One relog for each swing or cast: hosted CI 45526460695 haggis-stage-pvp-combat.ts 998,690 XP / 1,199 swings" },
       "at": "deserted-keep-lever",
       "requires": [
        "def-top"
@@ -4370,6 +4379,7 @@
      "lever": "pvp-relog-combat",
      "set": {
       "label": "1-tick PvP relog Defence 1->99 at Deserted Keep (5 tanks)",
+      "relogs": { "xpPerRelog": 1541.4, "evidence": "MEASURED", "source": "One relog for each swing or cast: hosted CI 45526460695 haggis-stage-pvp-combat.ts 998,800 XP / 648 swings" },
       "at": "deserted-keep-lever",
       "requires": [
        "att-top"

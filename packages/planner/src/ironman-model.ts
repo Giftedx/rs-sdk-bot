@@ -1,7 +1,7 @@
 // Ironman schedule optimizer, FastSim, DAG relocation bounds, and optimization lever ranking.
 // Data loading and deterministic schedule simulation live in ./ironman-schedule so route stages do not load the optimizer.
 import { levelForXp, xpForLevel } from './curve';
-import { MAX_QP, SKILLS, XP99, type BoardId, type Mode, type Skill } from './haggis/model';
+import { MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, type BoardId, type Mode, type Skill } from './haggis/model';
 import {
     BLOCK_SIZES,
     CLOCKED_BOARDS,
@@ -46,6 +46,9 @@ import {
     spareState,
     stepCoins,
     stepDemandAndGain,
+    stepRelogs,
+    farmRelogTicks,
+    farmRelogs,
     travelIn,
     trySimulate,
     validateIronmanActivities,
@@ -86,9 +89,11 @@ function smithScore(
     spare: SpareState,
     trainXp?: number,
 ): number {
-    const { rawWork, setup, gained } = stepDemandAndGain(a, xp, mode, spare, trainXp);
+    const demand = stepDemandAndGain(a, xp, mode, spare, trainXp);
+    const { rawWork, setup, gained } = demand;
     let effectiveTicks = rawWork + setup;
     if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
+    effectiveTicks += stepRelogs(a, mode, demand.trainXp) * RELOG_PENALTY_TICKS;
 
     let boardsCompleted = 0;
     for (const [sk, amt] of Object.entries(gained) as [Skill, number][]) {
@@ -573,6 +578,10 @@ function compileFastSim(
     const coinGainFixed = new Float64Array(N);
     const coinPerTick = new Float64Array(N);
     const coinFarm = new Uint8Array(N);
+    // Activity.relogs (stepRelogs), and the farm charge by farm rate (only a farm step sets farmRate).
+    const relogCount = new Float64Array(N);
+    const relogXpPer = new Float64Array(N);
+    const farmCharge = new Map<number, number>();
     // Each row's shelves (coinShelves): shelf slot, unit cost, unit XP, stock (Infinity with none), the first sale at
     // the price cap (shelfCapStart) and the price prefix sums of the units before it.
     const shelfIdx: Int32Array[] = new Array(N);
@@ -640,8 +649,13 @@ function compileFastSim(
             coinCostFixed[i] = a.coins.cost ?? 0;
             coinGainFixed[i] = a.coins.gain ?? 0;
             coinPerTick[i] = a.coins.perTick ?? 0;
-            if (a.coins.farm && coinPerTick[i]! > 0) coinFarm[i] = 1;
+            if (a.coins.farm && coinPerTick[i]! > 0) {
+                coinFarm[i] = 1;
+                farmCharge.set(coinPerTick[i]!, farmRelogTicks(a, mode));
+            }
         }
+        relogCount[i] = a.relogs?.count?.[mode] ?? 0;
+        relogXpPer[i] = a.relogs?.xpPerRelog ?? 0;
         const shelves = coinShelves(a);
         const sIdx = new Int32Array(shelves.length);
         const sCost = new Float64Array(shelves.length);
@@ -996,7 +1010,7 @@ function compileFastSim(
                     ? walkTable[(walkLevel * P + currentPlace) * P + farmPlace]!
                     : 0;
                 if (farmPlace >= 0) currentPlace = farmPlace;
-                t += farmed + farmWalk;
+                t += farmed + farmWalk + farmRelogs(farmed, farmCharge.get(farmRate) ?? 0).ticks;
                 coins += farmed * farmRate;
             }
             coins -= cost;
@@ -1085,6 +1099,10 @@ function compileFastSim(
                 }
             }
             if (actPlace >= 0 && hasForeground) currentPlace = endPlaceIdx[u]!;
+            if (hasForeground) {
+                const xpRelogs = relogXpPer[u]! > 0 && hasTr && need > 0 ? Math.ceil(need / relogXpPer[u]!) : 0;
+                t += (relogCount[u]! + xpRelogs) * RELOG_PENALTY_TICKS;
+            }
 
             const start = t;
             const end = start + workTicks;
