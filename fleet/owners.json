@@ -402,6 +402,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-b35efa6a-5c2e-4c3b-ad50-40cb8fe269c7"
+  },
+  "HaggisIron": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-bd7c4c94-8f56-4fd4-9762-d99632fd2096"
   }
  }
 }
