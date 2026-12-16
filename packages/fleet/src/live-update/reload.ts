@@ -12,7 +12,7 @@ import { coordinatorHolds, LIVE_SERVER, liveRuns, planUpdate, releaseClosure, ty
 import { few } from './inspect';
 import { clearPendingUpdate, readPendingUpdate, renewedPendingUpdate, writePendingUpdate } from './pending';
 import { routeCodeChanged, startRoutePrewarm } from './prewarm';
-import { patchCollisions, resetVendor, SDK, SDK_PATCH, vendorExact, vendorReleaseFiles, vendorState } from './vendor';
+import { gitlinkAt, moveVendor, patchCollisions, planGitlinkMove, resetVendor, SDK, SDK_PATCH, vendorExact, vendorReleaseFiles, vendorState } from './vendor';
 
 export const DAEMONS: Record<string, string[]> = {
     swarm: ['scripts/swarm.ts'],
@@ -104,7 +104,14 @@ export async function runLiveUpdateCli(
         const shown = sdk === 'applied' || sdk === 'clean' ? git('show', `${target}:${SDK_PATCH}`) : null, nextPatch = shown?.ok ? shown.out + '\n' : '';
         const inTheWay = shown ? patchCollisions(root, oldPatch, nextPatch) : [];
         const resets = shown !== null && !inTheWay.length;
-        const vendorRelease = resets ? vendorReleaseFiles(oldPatch, nextPatch) : [];
+        // A pin change moves vendor/rs-sdk itself after the pull (moveVendor), so its gitlink is no local edit.
+        const linkMoves = checkout.incoming.includes(SDK);
+        const linkState = linkMoves ? (sdk ?? vendorExact(root)) : null;
+        const link = linkMoves ? planGitlinkMove(gitIn(join(root, SDK)), gitlinkAt(git, 'HEAD'), gitlinkAt(git, target), linkState) : null;
+        if (link && !link.ok) return finish(`RESULT ok live-update wait: ${link.reason} (behind ${checkout.behind})`);
+        const linkPatch = link?.ok && linkState === 'applied' ? readFileSync(join(root, SDK_PATCH), 'utf8') : '';
+        if (link?.ok) checkout.dirty = checkout.dirty.filter(d => d.path !== SDK);
+        const vendorRelease = [...(resets ? vendorReleaseFiles(oldPatch, nextPatch) : []), ...(link?.ok ? link.release : [])];
         const liveOpts: LiveRunsOptions | undefined = env.FLEET_DIR ? { fleetDir: resolve(env.FLEET_DIR) } : undefined;
         const runs = () => liveRuns(root, LIVE_SERVER, releaseClosure(root), Date.now(), liveOpts);
         const plan = planUpdate({ ...checkout, vendorRelease, ...(checkout.behind ? { ...holds(), liveRuns: runs() } : { holds: [], heldFiles: [] }) });
@@ -147,7 +154,7 @@ export async function runLiveUpdateCli(
         writeLiveUpdate(root, mark);
         // New route code or data: the slow walks of the last day are planned again in the background (prewarm.ts).
         if (routeCodeChanged(checkout.incoming, root) && startRoutePrewarm(root, env)) log('LIVE_UPDATE route prewarm started (.practice/route-prewarm/run.log)');
-        const vendor = !patchMoves || sdk === null ? null : resets ? resetVendor(root, oldPatch)
+        const vendor = link?.ok ? moveVendor(root, linkPatch, link.to) : !patchMoves || sdk === null ? null : resets ? resetVendor(root, oldPatch)
             : { ok: true, detail: inTheWay.length ? `kept: ${few(inTheWay)} in ${SDK} is in the way of the new SDK patch` : `kept: ${SDK} has edits that are not the SDK patch` };
         const note = !vendor ? '' : !vendor.ok ? ` vendor=FAILED ${vendor.detail}` : ` vendor=${vendor.detail || 'patched'}`;
         return finish(`RESULT ${vendor && !vendor.ok ? 'fail' : 'ok'} live-update moved ${from}..${to} files=${checkout.incoming.length} adopted=${plan.adopt.length} reload=${reload.join(',') || 'none'}${note}`, vendor && !vendor.ok ? 1 : 0);
