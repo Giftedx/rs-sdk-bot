@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -987,4 +987,33 @@ test('a warm pool asks slot 0 to build its world before the first plan, and only
     void cold.plan(req);
     expect(FakeWorker.made[0]!.requests.some(r => r.kind === 'warm')).toBe(false);
     cold.stop();
+});
+
+test('a slow live plan logs ROUTE_PLAN_SLOW with its timing and the pool it met; a slow low plan does not', async () => {
+    FakeWorker.made = [];
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-slow-')), file = join(dir, 'route-service.json');
+    const s = serveRoutes({ workers: 1, queryWorkers: 1, file, makeWorker: make, slowPlanMs: 10 });
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`;
+        const answer = async (body: object, n: number) => {
+            const p = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+            while ((FakeWorker.made[0]?.requests.length ?? 0) < n) await Bun.sleep(5);
+            await Bun.sleep(20);
+            FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[n - 1].id, { plan: { cost: 4, legs: [] }, timing: { worldMs: 0, searchMs: 20 } });
+            return p;
+        };
+        await answer({ ...req, budgetMs: 45_000 }, 1);
+        await answer({ ...req, to: { x: 3, z: 3, level: 0 }, priority: 'low' }, 2);
+        const slow = log.mock.calls.map(c => String(c[0])).filter(l => l.startsWith('ROUTE_PLAN_SLOW '));
+        expect(slow.length).toBe(1);
+        const row = JSON.parse(slow[0]!.slice('ROUTE_PLAN_SLOW '.length));
+        expect(row).toMatchObject({ from: req.from, to: req.to, budgetMs: 45_000, liveAhead: 0, workersOpen: 0, lowQueued: 0, worldMs: 0, searchMs: 20 });
+        expect(row.ms).toBeGreaterThanOrEqual(10);
+        expect(typeof row.queueMs).toBe('number');
+    } finally {
+        log.mockRestore();
+        s.stop('test');
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

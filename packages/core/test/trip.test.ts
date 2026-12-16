@@ -379,3 +379,67 @@ test('a first bank route that costs more than the direct route does not end the 
     expect(p.bank?.at).toEqual(banks[3]);
     expect(p.cost).toBe(1 + 10 + 20);
 });
+
+test('a direct route at or under every bank lower bound skips the bank searches and returns the same plan', () => {
+    // Direct 100. Each bank stop costs at least fromStart + BANK_STOP_COST (10) + toGoal.
+    const banks = [11, 12, 13].map(x => ({ x, z: 0, level: 0 }));
+    const make = (bound: { from: number; to: number }, legCost: { there: number; on: number }) => {
+        const searched: number[] = [];
+        const w = {
+            route: (a: { x: number }, b: { x: number }, _acct: unknown, opts?: { maxCost?: number }) => {
+                searched.push(b.x);
+                const cost = a.x === from.x && b.x === to.x ? 100 : b.x === to.x ? legCost.on : legCost.there;
+                return cost < (opts?.maxCost ?? Infinity) ? { ok: true as const, legs: [], cost } : { ok: false as const, reason: 'no_route' as const };
+            },
+            blockedDoors: () => [],
+            lowerBounds: () => ({ fromStart: () => bound.from, toGoal: () => bound.to }),
+        };
+        return { w, searched };
+    };
+    // Floor 40 + 10 + 50 = 100: a tie goes to the direct route, so no bank is searched.
+    const tie = make({ from: 40, to: 50 }, { there: 40, on: 50 });
+    const direct = planTripOutcome(tie.w as any, from, to, poor, { coins: 100 }, banks, 3);
+    expect(direct).toEqual({ plan: { cost: 100, legs: [] } });
+    expect(tie.searched.filter(x => banks.some(b => b.x === x))).toEqual([]);
+    // Floor 20 + 10 + 30 = 60 < 100: the banks are searched, and the cheaper bank stop wins as before.
+    const under = make({ from: 20, to: 30 }, { there: 20, on: 30 });
+    const banked = planTripOutcome(under.w as any, from, to, poor, { coins: 100 }, banks, 3);
+    expect(banked.plan?.bank?.at).toEqual(banks[0]);
+    expect(banked.plan?.cost).toBe(60);
+    expect(under.searched.some(x => banks.some(b => b.x === x))).toBe(true);
+});
+
+test('lowerBounds.gain bounds a route through the travel that the bank coins open, and is Infinity with nothing to open', () => {
+    const lb = world.lowerBounds!(from, to, poor, { ...poor, coins: 1000 });
+    const viaBoat = lb.fromStart(boat.from!) + boat.cost + lb.toGoal(boat.to);
+    expect(lb.gain!()).toBe(viaBoat);
+    expect(viaBoat).toBeGreaterThanOrEqual(boat.cost);
+    expect(viaBoat).toBeLessThan(boat.cost + 2 * 10 + 1);
+    expect(world.lowerBounds!(from, to, poor, poor).gain!()).toBe(Infinity);
+    expect(world.lowerBounds!(from, to, { ...poor, coins: 500 }, { ...poor, coins: 1500 }).gain!()).toBe(Infinity);
+});
+
+test('a direct route under the gain bound skips bank searches whose own bounds are lower', () => {
+    // Bank bounds give a floor of 20 + 10 + 30 = 60 < 100, but no bank stop opens a travel before cost 95: floor 105.
+    const banks = [11, 12, 13].map(x => ({ x, z: 0, level: 0 }));
+    const run = (gain: number) => {
+        const searched: number[] = [];
+        const w = {
+            route: (a: { x: number }, b: { x: number }, _acct: unknown, opts?: { maxCost?: number }) => {
+                searched.push(b.x);
+                const cost = a.x === from.x && b.x === to.x ? 100 : b.x === to.x ? 30 : 20;
+                return cost < (opts?.maxCost ?? Infinity) ? { ok: true as const, legs: [], cost } : { ok: false as const, reason: 'no_route' as const };
+            },
+            blockedDoors: () => [],
+            lowerBounds: () => ({ fromStart: () => 20, toGoal: () => 30, gain: () => gain }),
+        };
+        return { out: planTripOutcome(w as any, from, to, poor, { coins: 100 }, banks, 3), banks: searched.filter(x => banks.some(b => b.x === x)) };
+    };
+    const skipped = run(95);
+    expect(skipped.out).toEqual({ plan: { cost: 100, legs: [] } });
+    expect(skipped.banks).toEqual([]);
+    // A gain of 40 (floor 60) keeps the bank searches, and the bank stop of 20 + 10 + 30 = 60 wins.
+    const searched = run(40);
+    expect(searched.out.plan?.cost).toBe(60);
+    expect(searched.banks.length).toBeGreaterThan(0);
+});

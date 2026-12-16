@@ -38,6 +38,8 @@ export const DEFAULT_RECYCLE_COOLDOWN_MS = 5 * 60_000;
 // The service stops this long after its last request, so a host with no walking bots holds no route workers.
 export const DEFAULT_IDLE_MS = 15 * 60_000;
 const REV_POLL_MS = 30_000;
+// A live ('normal') plan this slow writes ROUTE_PLAN_SLOW: a live walk waits at most 2 s (route-plan.ts LIVE_PLAN_WAIT_MS).
+export const SLOW_LIVE_PLAN_MS = 1_000;
 const LATENCY_WINDOW = 256;
 const QUERY_KINDS = new Set(['sdk-find-path', 'walk-plan', 'walk-danger', 'route-exposure', 'approach']);
 
@@ -410,8 +412,10 @@ export function serveRoutes(opts: {
     makeWorker?: () => Worker;
     // Keep trip plans in the service (plan-cache.ts); on by default with real workers.
     planCache?: boolean;
+    slowPlanMs?: number;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
+    const slowPlanMs = opts.slowPlanMs ?? SLOW_LIVE_PLAN_MS;
     const warmWorkers = opts.warmWorkers ?? (opts.makeWorker ? 0 : Math.min(workers, DEFAULT_WORKERS));
     const queryWorkers = opts.queryWorkers ?? Math.min(DEFAULT_QUERY_WORKERS, Math.max(1, workers));
     const sharedAreas = opts.makeWorker ? undefined : () => {
@@ -517,8 +521,15 @@ export function serveRoutes(opts: {
                     planJoins++;
                     return planResponse(pending.then(out => ({ ...out, timing: { ...out.timing, joined: true } })));
                 }
+                // A live plan this slow logs where its time went and what the pool held when it came: live plans in
+                // flight before it, and the open workers.
+                const liveAhead = pool.liveInFlight(), workersOpen = pool.activeWorkers();
                 const search = pool.plan({ ...body, priority }).then(out => {
-                    recordLatency(planLatencies, performance.now() - startedAt);
+                    const ms = Math.round(performance.now() - startedAt);
+                    recordLatency(planLatencies, ms);
+                    if (priority === 'normal' && ms >= slowPlanMs) {
+                        console.log(`ROUTE_PLAN_SLOW ${JSON.stringify({ pid: process.pid, from: body.from, to: body.to, ms, budgetMs: body.budgetMs, liveAhead, workersOpen, lowQueued: pool.lowQueueDepth(), ...out.timing, ...(out.reason ? { reason: out.reason } : {}), ...(out.truncated ? { truncated: true } : {}) })}`);
+                    }
                     last = Date.now();
                     served++;
                     planCount++;

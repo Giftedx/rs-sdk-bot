@@ -751,13 +751,34 @@ function buildWorld(opts: WorldOptions): World {
                 const c = t.cost + rem;
                 if (c < bestAnywhereToGoal) bestAnywhereToGoal = c;
             }
-            return {
-                fromStart: (bank, maxCost) => startHasAnywhere ? 0 : estimateLowerBoundFromTile(fromLB, backwardLBGraph, waypointIndex, bank, from, maxCost),
-                toGoal: (bank, maxCost) => {
-                    const direct = estimateLowerBoundFromTile(toLB, forwardLBGraph, waypointIndex, bank, to, maxCost);
-                    return bestAnywhereToGoal < direct ? bestAnywhereToGoal : direct;
-                },
+            const fromStart = (tile: Tile, maxCost?: number) => startHasAnywhere ? 0 : estimateLowerBoundFromTile(fromLB, backwardLBGraph, waypointIndex, tile, from, maxCost);
+            const toGoal = (tile: Tile, maxCost?: number) => {
+                const direct = estimateLowerBoundFromTile(toLB, forwardLBGraph, waypointIndex, tile, to, maxCost);
+                return bestAnywhereToGoal < direct ? bestAnywhereToGoal : direct;
             };
+            // The first gained travel or door of a route splits it: the part before it is a route `acct` may take
+            // (fromStart), the part after it one `richer` may take (toGoal). A fixed travel is an edge of the bound
+            // graphs, so its two ends bound it exactly. The bound graphs walk through walls, so a door adds no cost;
+            // its route passes within one tile of it, and each bound may differ by PORTAL_TOL + 1 there.
+            const gain = () => {
+                if (!richer) return Infinity;
+                let best = Infinity;
+                for (const t of travel) {
+                    if (!travelAllowed(t, richer) || travelAllowed(t, acct)) continue;
+                    const before = t.from ? fromStart(t.from) : 0;
+                    if (!(before + t.cost < best)) continue;
+                    const c = before + t.cost + toGoal(t.to);
+                    if (c < best) best = c;
+                }
+                for (const d of doors) {
+                    if (!doorBlocks(d, acct) || doorBlocks(d, richer)) continue;
+                    const at = { x: d.x, z: d.z, level: d.level };
+                    const c = Math.max(0, fromStart(at) + toGoal(at) - 2 * (PORTAL_TOL + 1));
+                    if (c < best) best = c;
+                }
+                return best;
+            };
+            return { fromStart, toGoal, gain };
         },
     };
 }

@@ -508,7 +508,7 @@ test('OPT-004: fareFloatNeed relaxes bank search to 40t when detour > 2x bank wa
         1,
     );
     expect(out.plan?.bank?.at).toEqual(sameSideBridgeBank);
-    expect(searched[1]).toEqual(sameSideBridgeBank);
+    expect(searched.find(t => t.x !== goal.x)).toEqual(sameSideBridgeBank);
 });
 
 test('OPT-004: takeItems falls back to bot.withdrawItem on unresolved bankWithdraw, and travelLeg re-dispatches wandering boat NPC', async () => {
