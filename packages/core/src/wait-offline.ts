@@ -31,10 +31,21 @@ export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
  * result repeats the previous result word for word made no progress (as "bought 0 of 9 Law rune" twice), so the
  * runner stops there instead of logging in again.
  */
-export const shouldWaitOffline = (result: string, reruns: number, previous?: string): number | null =>
-    reruns < OFFLINE_WAIT_MAX_RERUNS && (previous === undefined || previous.trim() !== result.trim())
-        ? parseWaitOffline(result)
-        : null;
+export const shouldWaitOffline = (result: string, reruns: number, previous?: string): number | null => {
+    const contested = isContestedWait(result);
+    const cap = contested ? OFFLINE_CONTESTED_MAX_RERUNS : OFFLINE_WAIT_MAX_RERUNS;
+    return reruns < cap && (contested || previous === undefined || previous.trim() !== result.trim()) ? parseWaitOffline(result) : null;
+};
+
+/**
+ * A wait for a resource that another player takes on its respawn (live IronKilt plan-40: both Heroes' Guild runite
+ * rocks depleted on two logins 2402 ticks apart). The same result again is not a fault: the resource comes back by
+ * itself, and a later login finds it once the other player leaves. Each rerun costs a login and a scan, about 6
+ * logged-in ticks, so the cap allows OFFLINE_CONTESTED_MAX_RERUNS logged-out polls.
+ */
+export const CONTESTED_WORD = 'contested';
+export const OFFLINE_CONTESTED_MAX_RERUNS = 36;
+export const isContestedWait = (result: string): boolean => /(?:^|\s)contested(?=$|[\s)\],;.])/.test(result);
 
 /** Ticks added to a seen respawn so the rerun logs in after the resource is back, not on its respawn tick. */
 export const RESPAWN_MARGIN_TICKS = 2;

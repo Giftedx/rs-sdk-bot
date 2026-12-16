@@ -29,6 +29,7 @@ test('runiteDepletedError asks for the full server respawn by default: held coal
     expect(RUNITE_RESPAWN_TICKS).toBe(2400);
     const msg = runiteDepletedError(30);
     expect(msg).toContain('runite: depleted after 30t');
+    expect(msg).toMatch(/ contested$/);
     expect(parseWaitOffline(msg)).toBe(2400);
     expect(parseWaitOffline(runiteDepletedError(3, 900))).toBe(900);
     expect(parseWaitOffline(runiteDepletedError(3, RUNITE_RERUN_COST_TICKS))).toBeNull();

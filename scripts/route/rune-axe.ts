@@ -11,7 +11,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
-import { type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../packages/core/src/wait-offline';
+import { CONTESTED_WORD, type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../packages/core/src/wait-offline';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
@@ -52,7 +52,7 @@ export function runiteDepletedError(waitedTicks: number, waitTicks = RUNITE_RESP
         rerunCostTicks: RUNITE_RERUN_COST_TICKS,
         targetMet: false,
     });
-    return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask}` : ''}`;
+    return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask} ${CONTESTED_WORD}` : ''}`;
 }
 
 /**
@@ -304,7 +304,14 @@ export async function makeRuneAxe(
             const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
             if (!rock) {
                 const step = runiteNoRockStep({ locs: locs(), watch, tick: s.tick(), emptyTicks, maxOnlineWait: maxNoRockWait });
-                if (step.action === 'leave') throw Error(step.error);
+                if (step.action === 'leave') {
+                    const me = pos();
+                    const near = ((s.sdk.getState() as { nearbyPlayers?: { name?: string; x?: number; z?: number; worldX?: number; worldZ?: number }[] } | null)?.nearbyPlayers ?? [])
+                        .map(p => ({ name: p.name, x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
+                        .filter(p => p.x !== undefined && p.z !== undefined && Math.max(Math.abs(p.x - me.worldX), Math.abs(p.z - me.worldZ)) <= 10);
+                    console.log(`RUNITE_PLAYERS ${JSON.stringify(near)}`);
+                    throw Error(step.error);
+                }
                 const tBefore = s.tick();
                 await waitTicks(s, 1);
                 emptyTicks += Math.max(1, s.tick() - tBefore);
