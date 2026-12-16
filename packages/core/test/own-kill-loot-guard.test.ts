@@ -440,3 +440,64 @@ describe('OwnKillLootGuard in core loot', () => {
         expect(canSessionLootGroundItem(worker, piles[1]!)).toBe(false);
     });
 });
+
+describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s drop ends Iron Man status)', () => {
+    const me = { name: 'IronKilt', worldX: 3230, worldZ: 3297, level: 0, combat: { targetType: 'npc', targetIndex: 7 } };
+    const st = (hp: number, ground: any[]) => ({
+        player: me,
+        nearbyPlayers: [],
+        nearbyNpcs: hp >= 0 ? [{ index: 7, id: 41, tileX: 3230, tileZ: 3299, size: 1, hp }] : [],
+        groundItems: ground,
+    });
+    const pile = (id = 314, x = 3230, z = 3299) => ({ id, x, z, reachable: true, distance: 2 });
+
+    test('a pile that appears on the own kill tile at the kill is the account\'s own', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(st(3, []), 100);
+        guard.observe(st(0, []), 101);
+        guard.observe(st(-1, [pile()]), 103);
+        expect(guard.canLoot(st(-1, [pile()]), pile(), 103)).toBe(true);
+    });
+
+    test('a foreign pile of the item on the kill tile blocks the tile, because a pickup takes the first pile', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(st(3, [pile()]), 100);
+        guard.observe(st(0, [pile()]), 101);
+        guard.observe(st(-1, [pile(), pile()]), 103);
+        expect(guard.canLoot(st(-1, [pile(), pile()]), pile(), 103)).toBe(false);
+        expect(createOwnKillLootGuard({ ironman: false }).canLoot(st(-1, [pile(), pile()]), pile(), 103)).toBe(false);
+    });
+
+    test('a pile that turns public on the kill tile after the drop window is not the account\'s own', () => {
+        const strict = createOwnKillLootGuard({ ironman: true });
+        const loose = createOwnKillLootGuard({ ironman: false });
+        for (const g of [strict, loose]) {
+            g.observe(st(3, []), 100);
+            g.observe(st(0, []), 101);
+            g.observe(st(-1, []), 103);
+            g.observe(st(-1, [pile()]), 140);
+        }
+        expect(loose.canLoot(st(-1, [pile()]), pile(), 140)).toBe(true);
+        expect(strict.canLoot(st(-1, [pile()]), pile(), 140)).toBe(false);
+    });
+
+    test('a fixed spawn is taken only when it is the only pile of the item on its tile', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        const thread = { id: 1734, x: 3286, z: 3491, reachable: true, distance: 1 };
+        const at = (ground: any[]) => ({ player: { ...me, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
+        guard.observe(at([thread]), 200);
+        expect(guard.canLoot(at([thread]), thread, 200)).toBe(true);
+        guard.observe(at([thread, thread]), 201);
+        expect(guard.canLoot(at([thread, thread]), thread, 201)).toBe(false);
+    });
+
+    test('an own drop picked up again is the account\'s own', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        const at = (ground: any[]) => ({ player: { ...me, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
+        guard.observe(at([]), 300);
+        guard.recordSelfTile(3230, 3297, 0, 300, 1511);
+        const log = { id: 1511, x: 3230, z: 3297, reachable: true, distance: 0 };
+        guard.observe(at([log]), 301);
+        expect(guard.canLoot(at([log]), log, 301)).toBe(true);
+    });
+});

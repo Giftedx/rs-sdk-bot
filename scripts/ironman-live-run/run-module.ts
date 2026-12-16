@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
+import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, writePracticeShops } from '../../packages/core/src/shop-memory';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
@@ -234,7 +235,8 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const attachSessionGuards = (s: Session) => {
         if (!trackedSessions.includes(s)) trackedSessions.push(s);
         opts.onSession?.(s);
-        if (process.env.OWN_KILL_LOOT_GUARD !== '0') {
+        // An Iron Man stage keeps the guard on: a pickup of another player's drop ends Iron Man status for good.
+        if (process.env.OWN_KILL_LOOT_GUARD !== '0' || ironmanGroundRules()) {
             attachOwnKillLootGuard(s, { log: emit });
         }
         const ageShops = replayShops && s.name === account;

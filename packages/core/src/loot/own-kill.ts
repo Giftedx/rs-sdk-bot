@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../inprocess';
+import { ironmanGroundRules, OwnGroundPiles, OWN_DROP_WINDOW_TICKS } from '../ironman-ground';
 import { waitTicks } from '../ticks';
 
 export interface FixedGroundSpawn {
@@ -298,10 +299,15 @@ export const CONTESTED_VANISH_DROP_TICKS = 1;
 // A contested NPC at 0 hitpoints that stays visible longer than this is not watched for its disappearance.
 export const CONTESTED_DEATH_WATCH_TICKS = 8;
 
-export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelfTileAgeTicks?: number; maxFiredAmmoAgeTicks?: number } = {}): OwnKillLootGuard {
+export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelfTileAgeTicks?: number; maxFiredAmmoAgeTicks?: number; ironman?: boolean } = {}): OwnKillLootGuard {
     const defaultMaxKillAge = opts.maxKillAgeTicks ?? 90;
     const defaultMaxSelfAge = opts.maxSelfTileAgeTicks ?? 300;
     const defaultMaxAmmoAge = opts.maxFiredAmmoAgeTicks ?? 220;
+    // An Iron Man stage also needs the server's rule (ironman-ground.ts): a pile is the account's own only when it
+    // appeared, alone on its tile, just after the account's kill, drop or shot there.
+    const own = (opts.ironman ?? ironmanGroundRules()) ? new OwnGroundPiles() : undefined;
+    const expectKill = (k: { x: number; z: number; size: number; minX?: number; maxX?: number; minZ?: number; maxZ?: number }, tick: number) =>
+        own?.expectArea({ minX: k.minX ?? k.x, maxX: k.maxX ?? k.x + k.size - 1, minZ: k.minZ ?? k.z, maxZ: k.maxZ ?? k.z + k.size - 1 }, tick);
     const engaged = new Map<number, TrackedNpcEngagement>();
     const killSpots: OwnKillSpot[] = [];
     const selfTiles: SelfCreatedTile[] = [];
@@ -363,12 +369,14 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
         if (existing) {
             existing.firedAtTick = nowTick;
             existing.size = size;
+            own?.expectArea({ minX: gx - 1, maxX: gx + size, minZ: gz - 1, maxZ: gz + size }, nowTick, [ammoId]);
             return;
         }
         const beforeMap = preSnapshot
             ?? (npcIndex >= 0 ? engaged.get(npcIndex)?.seenGroundCountsBefore : undefined)
             ?? snapshotGroundCounts(st, level);
         const seenBeforeCount = beforeMap.get(groundPileKey({ id: ammoId, x: gx, z: gz }, level)) ?? 0;
+        own?.expectArea({ minX: gx - 1, maxX: gx + size, minZ: gz - 1, maxZ: gz + size }, nowTick, [ammoId]);
         firedAmmoSpots.push({
             npcIndex,
             ammoId,
@@ -404,6 +412,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     const cur = invBySlot.get(d.slot);
                     if (!cur || cur.id !== d.itemId || (cur.count ?? 1) < d.count) {
                         selfTiles.push({ x: curX, z: curZ, level, createdAtTick: nowTick, itemId: d.itemId });
+                        own?.expectDrop(curX, curZ, nowTick, [d.itemId], defaultMaxSelfAge);
                         pendingDrops.splice(i, 1);
                     }
                 }
@@ -488,9 +497,11 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     rec.size = cur.size ?? rec.size;
                     if (cur.hp === 0) {
                         if (rec.contestedByOther) {
+                            expectKill(rec, nowTick);
                             contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level) });
                             dyingContested.set(idx, { rec, diedAtTick: nowTick });
                         } else {
+                            expectKill(rec, nowTick);
                             killSpots.push({
                                 npcIndex: rec.index,
                                 npcId: rec.id,
@@ -514,9 +525,11 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                     const age = nowTick - rec.lastSeenTick;
                     const playerDist = Math.max(Math.abs((st.player.worldX ?? st.player.x) - rec.x), Math.abs((st.player.worldZ ?? st.player.z) - rec.z));
                     if (age <= 1 && playerDist <= 18 && rec.contestedByOther) {
+                        expectKill(rec, nowTick);
                         contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level) });
                     }
                     if (age <= 14 && playerDist <= 18 && !rec.contestedByOther) {
+                        expectKill(rec, nowTick);
                         killSpots.push({
                             npcIndex: rec.index,
                             npcId: rec.id,
@@ -544,6 +557,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
                 dyingContested.delete(idx);
                 if (rec.level !== level) continue;
+                expectKill(rec, nowTick);
                 contestedDeaths.push({ minX: rec.minX ?? rec.x, maxX: rec.maxX ?? rec.x + rec.size - 1, minZ: rec.minZ ?? rec.z, maxZ: rec.maxZ ?? rec.z + rec.size - 1, level: rec.level, killedAtTick: nowTick, seenBefore: lastGround ?? snapshotGroundCounts(st, level), windowTicks: CONTESTED_VANISH_DROP_TICKS });
             }
 
@@ -565,6 +579,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
             lastGround = groundNow;
+            own?.observe(st.groundItems ?? [], nowTick);
         },
 
         noteAttacked(st: any, npc: any, nowTick: number): void {
@@ -609,6 +624,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
 
         recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void {
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
+            own?.expectDrop(x, z, tick, itemId === undefined ? undefined : [itemId], itemId === undefined ? OWN_DROP_WINDOW_TICKS : defaultMaxSelfAge);
         },
         recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number): void {
             for (let i = pendingDrops.length - 1; i >= 0; i--) {
@@ -621,13 +637,20 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             const seenGroundCountsBefore = seenKeysBefore instanceof Map
                 ? new Map(seenKeysBefore)
                 : new Map(Array.from(seenKeysBefore, k => [k, 1]));
+            expectKill({ x, z, size: Math.max(1, size) }, tick);
             killSpots.push({ npcIndex, npcId, x, z, size: Math.max(1, size), level, killedAtTick: tick, seenGroundCountsBefore });
         },
 
         canLoot(st, item, nowTick, canOpts = {}): boolean {
             if (!item || (!canOpts.allowUnreachable && item.reachable === false)) return false;
             const level = st?.player?.level ?? 0;
-            if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
+            if (own) {
+                own.observe(st?.groundItems ?? [], nowTick);
+                // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
+                // there, one may be another player's drop.
+                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return own.pilesAt(item) <= 1;
+                if (!own.isOwn(item)) return false;
+            } else if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
 
             const maxAge = canOpts.maxAgeTicks ?? defaultMaxKillAge;
             prune(nowTick, maxAge);
@@ -703,6 +726,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             contestedDeaths.length = 0;
             dyingContested.clear();
             lastGround = undefined;
+            own?.clear();
         },
     };
 }
