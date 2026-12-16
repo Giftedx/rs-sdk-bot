@@ -2,14 +2,14 @@
 // from up to mined out to RUNITE_SPOT_PATH (packages/workers/src/gather/runite-spot.ts). scripts/route/rune-axe.ts reads
 // it to wait logged out until just before a respawn. Use a finished account: its boards are frozen, so its logged-in
 // ticks cost nothing.
-// Usage: bun scripts/route/runite-spotter.ts <account> [HOURS=12]
-import { existsSync } from 'node:fs';
+// Usage: bun scripts/route/runite-spotter.ts <account> [HOURS=12] [RESPAWN=<ticks>]
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { liveRoot } from '../../packages/core/src/practice-paths';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
-import { RUNITE_SPOT_PATH, runiteSpotter, writeRuniteSpot } from '../../packages/workers/src/gather/runite-spot';
+import { RUNITE_SPOT_PATH, runiteSpotter, writeRuniteSpot, type RuniteSpot } from '../../packages/workers/src/gather/runite-spot';
 
 /** A tile in view of both rocks that blocks neither stand tile (runite-spot.ts SNIPE_STANDS). */
 export const SPOTTER_STAND = { x: 2939, z: 9886, level: 0 };
@@ -21,10 +21,12 @@ export const SPOT_DONE_PATH = join(liveRoot(), 'runite-spot.done');
 if (import.meta.main) {
     const [account, ...rest] = process.argv.slice(2);
     if (!account) {
-        console.log('RESULT fail usage: bun scripts/route/runite-spotter.ts <account> [HOURS=12]');
+        console.log('RESULT fail usage: bun scripts/route/runite-spotter.ts <account> [HOURS=12] [RESPAWN=<ticks>]');
         process.exit(2);
     }
     const hours = Number(rest.find(a => a.startsWith('HOURS='))?.slice(6) ?? 12);
+    // A respawn delay measured before this run, used until the spotter measures one.
+    const respawnArg = Number(rest.find(a => a.startsWith('RESPAWN='))?.slice(8)) || undefined;
     let stopped = '';
     const s = await openBot(account, { onStop: async (_session, detail) => { stopped = String(detail); } });
     try {
@@ -33,7 +35,10 @@ if (import.meta.main) {
             const r = await goTo(s, await getWorld(), SPOTTER_STAND, accountOf(s));
             if (!r.ok) throw Error(`walk to the runite rocks: ${r.detail ?? r.reason}`);
         }
-        const spotter = runiteSpotter();
+        // The last measured respawn delay carries over a spotter restart: the player count moves slowly.
+        let carried: number | undefined;
+        try { carried = (JSON.parse(readFileSync(RUNITE_SPOT_PATH, 'utf8')) as RuniteSpot).respawnTicks; } catch { /* no record */ }
+        const spotter = runiteSpotter(undefined, carried ?? respawnArg);
         const endAt = Date.now() + hours * 3_600_000;
         let lastWrite = 0;
         let changes = 0;

@@ -109,3 +109,21 @@ test('a logged-out miner wakes when the spotter sees a rock up or due back withi
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('the spotter measures the respawn delay, which the server scales by the player count', async () => {
+    const { runiteSpotter, nextSnipe, measuredRespawn } = await import('../src/gather/runite-spot');
+    const rock = (id: number, x: number, z: number) => ({ id, x, z, level: 0, name: 'Rocks', optionsWithIndex: id === 2107 || id === 2106 ? [{ text: 'Mine', opIndex: 1 }] : [] });
+    const spotter = runiteSpotter(400);
+    // Live: rock 2941,9884 mined out at 1797442619531 and up again at 1797443324206, a 1762-tick respawn (about 1060 players).
+    spotter.observe([rock(2106, 2941, 9884)] as any, 1797442610000);
+    spotter.observe([rock(450, 2941, 9884)] as any, 1797442619531);
+    expect(spotter.snapshot(1797442619531).respawnTicks).toBeUndefined();
+    spotter.observe([rock(2106, 2941, 9884)] as any, 1797443324206);
+    expect(spotter.snapshot(1797443324206).respawnTicks).toBe(1762);
+    spotter.observe([rock(450, 2941, 9884)] as any, 1797443328603);
+    const spot = spotter.snapshot(1797443328603);
+    expect(nextSnipe(spot, 1797443328603)).toEqual({ x: 2941, z: 9884, dueTicks: 1762 });
+    // A spotter that missed a respawn sees a gap longer than the server's longest delay: not a measurement.
+    expect(measuredRespawn(0, 2500 * 400, 400)).toBeNull();
+    expect(runiteSpotter(400, 1700).snapshot(0).respawnTicks).toBe(1700);
+});

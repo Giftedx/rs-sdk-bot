@@ -1,5 +1,7 @@
 // A spotter account stands at the Heroes' Guild runite rocks and records the wall time each rock goes from up to mined
-// out. A rock respawns RUNITE_RESPAWN_TICKS after that (mine.dbrow runite_rock_table rock_respawnrate 2400). The miner
+// out. A rock respawns rock_respawnrate (mine.dbrow runite_rock_table, 2400) scaled by the player count after that
+// (general/scripts/player_count.rs2 scale_by_playercount: base * (4000 - players) / 4000), so the spotter measures the
+// delay from each depletion it sees to the next respawn and the record carries the last one. The miner
 // (scripts/route/rune-axe.ts) reads the record, waits logged out until just before the next respawn, logs in beside
 // that rock and mines on the respawn tick. A lost race moves it to the next rock due back. Live IronKilt plan-40 found
 // both rocks camped by five players.
@@ -24,7 +26,13 @@ export const SNIPE_ONLINE_MAX_TICKS = 40;
 export const SNIPE_LATE_TICKS = 5;
 
 export interface SpotRock { x: number; z: number; up: boolean | null; depletedAtMs?: number; upAtMs?: number }
-export interface RuniteSpot { at: number; tickMs: number; rocks: SpotRock[] }
+export interface RuniteSpot { at: number; tickMs: number; rocks: SpotRock[]; respawnTicks?: number }
+
+/** A measured respawn delay, or null outside the delays the server can give (1 to SPOT_RESPAWN_TICKS ticks). */
+export function measuredRespawn(depletedAtMs: number, upAtMs: number, tickMs: number): number | null {
+    const ticks = Math.round((upAtMs - depletedAtMs) / tickMs);
+    return ticks >= 1 && ticks <= SPOT_RESPAWN_TICKS + 2 ? ticks : null;
+}
 
 /** The stand tile beside each rock: the miner logs in or waits here before the respawn. */
 export const SNIPE_STANDS: Readonly<Record<string, { x: number; z: number; level: number }>> = {
@@ -39,7 +47,8 @@ export function rockUp(locs: readonly RuniteRockLoc[], r: { x: number; z: number
 }
 
 /** Tracks the rocks from one spotter's frames. A rock seen up and then mined out gets its depletion time. */
-export function runiteSpotter(tickMs = LIVE_TICK_MS) {
+export function runiteSpotter(tickMs = LIVE_TICK_MS, respawnTicks?: number) {
+    let respawn = respawnTicks;
     const rocks = new Map<string, SpotRock>(HEROES_RUNITE_ROCKS.map(r => [`${r.x},${r.z}`, { x: r.x, z: r.z, up: null }]));
     return {
         /** Returns the rocks whose state changed. */
@@ -51,15 +60,18 @@ export function runiteSpotter(tickMs = LIVE_TICK_MS) {
                 const prev = rocks.get(`${r.x},${r.z}`)!;
                 if (prev.up === up) continue;
                 const next: SpotRock = { x: r.x, z: r.z, up };
-                if (up) next.upAtMs = nowMs;
-                else if (prev.up === true) next.depletedAtMs = nowMs;
+                if (up) {
+                    next.upAtMs = nowMs;
+                    const measured = prev.depletedAtMs !== undefined ? measuredRespawn(prev.depletedAtMs, nowMs, tickMs) : null;
+                    if (measured !== null) respawn = measured;
+                } else if (prev.up === true) next.depletedAtMs = nowMs;
                 rocks.set(`${r.x},${r.z}`, next);
                 changed.push(next);
             }
             return changed;
         },
         snapshot(nowMs: number): RuniteSpot {
-            return { at: nowMs, tickMs, rocks: [...rocks.values()].map(r => ({ ...r })) };
+            return { at: nowMs, tickMs, rocks: [...rocks.values()].map(r => ({ ...r })), ...(respawn !== undefined ? { respawnTicks: respawn } : {}) };
         },
     };
 }
@@ -94,7 +106,7 @@ export function nextSnipe(spot: RuniteSpot, nowMs: number): { x: number; z: numb
         let due: number | null = null;
         if (r.up === true) due = 0;
         else if (r.up === false && r.depletedAtMs !== undefined) {
-            due = Math.ceil((r.depletedAtMs + SPOT_RESPAWN_TICKS * tickMs - nowMs) / tickMs);
+            due = Math.ceil((r.depletedAtMs + (spot.respawnTicks ?? SPOT_RESPAWN_TICKS) * tickMs - nowMs) / tickMs);
         }
         if (due === null) continue;
         // A respawn far in the past that the spotter did not see as up is stale.
