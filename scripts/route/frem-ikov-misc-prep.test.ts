@@ -1,7 +1,38 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ikovBowStringReserve, ikovSouthWall } from './frem-ikov-misc-prep';
+import { PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovSouthWall, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
+
+const PENINSULA_SPOT = { x: 2911, z: 3281 };
+
+test('the peninsula hobgoblin bounds hold every spawn, and the spot sees every spawn', () => {
+    for (const sp of PENINSULA_HOBGOBLIN_SPAWNS) {
+        expect(peninsulaHobgoblinInBounds(sp)).toBe(true);
+        expect(Math.max(Math.abs(sp.x - PENINSULA_SPOT.x), Math.abs(sp.z - PENINSULA_SPOT.z))).toBeLessThanOrEqual(15);
+    }
+    // The old bounds (x 2900-2916, z 3272-3296) left out the two south spawns.
+    expect(peninsulaHobgoblinInBounds({ x: 2917, z: 3269 })).toBe(true);
+    expect(peninsulaHobgoblinInBounds({ x: 2920, z: 3266 })).toBe(true);
+    expect(peninsulaHobgoblinInBounds({ x: 2946, z: 3368 })).toBe(false);
+});
+
+test('the peninsula spawn list matches the server map square m45_51', () => {
+    const map = join(import.meta.dir, '../../vendor/rs-sdk/server/content/maps/m45_51.jm2');
+    if (!existsSync(map)) return;
+    const npcSection = readFileSync(map, 'utf8').split('==== NPC ====')[1]!.split('====')[0]!;
+    const spawns = npcSection
+        .split(/\r?\n/)
+        .map(line => /^0 (\d+) (\d+): (122|123)$/.exec(line.trim()))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map(m => ({ x: 45 * 64 + Number(m[1]), z: 51 * 64 + Number(m[2]) }));
+    expect(spawns.sort((a, b) => a.x - b.x || a.z - b.z)).toEqual([...PENINSULA_HOBGOBLIN_SPAWNS].sort((a, b) => a.x - b.x || a.z - b.z));
+});
+
+test('idleRecenterTile walks back to the spot only from beyond the radius', () => {
+    expect(idleRecenterTile({ worldX: 2911, worldZ: 3283 }, PENINSULA_SPOT, 2)).toBeUndefined();
+    expect(idleRecenterTile({ worldX: 2907, worldZ: 3291 }, PENINSULA_SPOT, 2)).toEqual(PENINSULA_SPOT);
+    expect(idleRecenterTile(null, PENINSULA_SPOT, 2)).toBeUndefined();
+});
 
 test('Ikov returns to the mapped giant room from the final bone using world coordinates', () => {
     const drop = { x: 48, z: 53, worldX: 3112, worldZ: 9829, level: 0 };
