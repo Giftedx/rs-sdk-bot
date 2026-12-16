@@ -18,6 +18,7 @@ import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-a
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { HEROES_RUNITE_ROCKS, mineRock, observeHeroesRunite, oreProfileRespawnTicks, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
+import { RUNITE_SPOTTER_SCRIPT, nextSnipe, readRuniteSpot, snipeStep } from '../../packages/workers/src/gather/runite-spot';
 import { PICKAXES } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -44,6 +45,8 @@ export const RUNITE_RESPAWN_TICKS = oreProfileRespawnTicks('heroes-runite');
 // The rerun logs in beside the rock with the mined coal still held, so it repeats only the login and a short scan,
 // not the ticks this run spent.
 export const RUNITE_RERUN_COST_TICKS = 15;
+/** The logged-out wait while the spotter has timed no respawn yet: one respawn shows within 2400 ticks. */
+export const SPOT_UNKNOWN_WAIT_TICKS = 600;
 
 /** The error for depleted rocks. `waitTicks` is the respawn left: the full delay when the depletion tick is unknown. */
 export function runiteDepletedError(waitedTicks: number, waitTicks = RUNITE_RESPAWN_TICKS): string {
@@ -299,12 +302,35 @@ export async function makeRuneAxe(
         const maxNoRockWait = Math.max(1, Number(process.env.RUNITE_WAIT_TICKS ?? RUNITE_NO_ROCK_WAIT_TICKS));
         const watch = respawnWatch();
         let emptyTicks = 0;
+        let snipeLogged = '';
         console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
         while (held(RUNITE_ORE) < 1 && !halt()) {
             const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
             if (!rock) {
+                // A spotter account times the respawns (runite-spot.ts): wait beside the next rock due, else log out
+                // until just before it. A lost race moves to the next rock due back.
+                const spot = readRuniteSpot(Date.now());
+                if (spot) {
+                    const next = nextSnipe(spot, Date.now());
+                    const snipe = snipeStep(next);
+                    if (snipe?.action === 'wait') {
+                        if (snipeLogged !== `${next!.x},${next!.z}`) {
+                            snipeLogged = `${next!.x},${next!.z}`;
+                            console.log(`RUNITE_SNIPE ${JSON.stringify({ rock: snipeLogged, dueTicks: next!.dueTicks, stand: snipe.stand })}`);
+                        }
+                        await go(snipe.stand, 'walk to the next runite rock');
+                        const tBefore = s.tick();
+                        await waitTicks(s, 1);
+                        emptyTicks += Math.max(1, s.tick() - tBefore);
+                        continue;
+                    }
+                    const waitTicksOff = snipe ? snipe.waitTicks : SPOT_UNKNOWN_WAIT_TICKS;
+                    console.log(`RUNITE_SNIPE_LEAVE ${JSON.stringify({ next, waitTicks: waitTicksOff })}`);
+                    throw Error(runiteDepletedError(emptyTicks, waitTicksOff));
+                }
                 const step = runiteNoRockStep({ locs: locs(), watch, tick: s.tick(), emptyTicks, maxOnlineWait: maxNoRockWait });
                 if (step.action === 'leave') {
+                    console.log(`RUNITE_NO_SPOTTER ${JSON.stringify({ script: RUNITE_SPOTTER_SCRIPT })}`);
                     const me = pos();
                     const near = ((s.sdk.getState() as { nearbyPlayers?: { name?: string; x?: number; z?: number; worldX?: number; worldZ?: number }[] } | null)?.nearbyPlayers ?? [])
                         .map(p => ({ name: p.name, x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
