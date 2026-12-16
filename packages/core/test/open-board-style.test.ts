@@ -56,6 +56,26 @@ test('a bow keeps Rapid while Ranged is open, and takes Longrange when only Defe
     expect(openBoardStyle(bow(1), levels({ Attack: 99, Strength: 99, Defence: 99, Ranged: 99 }))).toBeUndefined();
 });
 
+const typedBow = (currentStyle: number) => ({
+    known: true,
+    currentStyle,
+    styles: [
+        { index: 0, trainsSkills: ['Ranged'], type: 'Accurate' },
+        { index: 1, trainsSkills: ['Ranged'], type: 'Rapid' },
+        { index: 2, trainsSkills: ['Ranged', 'Defence'], type: 'Longrange' },
+    ],
+});
+
+test('a bow on Accurate takes Rapid while Ranged is open: one tick less a shot for the same XP', () => {
+    const rangedOpen = levels({ Attack: 99, Strength: 99, Defence: 99, Ranged: 90 });
+    expect(openBoardStyle(typedBow(0), rangedOpen)).toBe(1);
+    expect(openBoardStyle(typedBow(1), rangedOpen)).toBeUndefined();
+    // Longrange also trains the open Defence board, so it stays; no Rapid trains Ranged and Defence.
+    expect(openBoardStyle(typedBow(2), levels({ Attack: 99, Strength: 99, Defence: 70, Ranged: 90 }))).toBeUndefined();
+    // A sword tab has no Rapid style: Accurate stays.
+    expect(openBoardStyle({ ...sword(0), styles: sword(0).styles.map((s) => ({ ...s, type: 'Accurate' })) }, levels({ Attack: 90 }))).toBeUndefined();
+});
+
 test('openBoardFocus: melee while a melee board is open, whatever kit is held', () => {
     expect(openBoardFocus(levels({ Attack: 99, Strength: 99, Defence: 98, Ranged: 60, Magic: 60 }), { ranged: true, magic: true })).toBe('melee');
 });

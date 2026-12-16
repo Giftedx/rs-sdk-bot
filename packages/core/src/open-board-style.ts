@@ -6,7 +6,7 @@ import { waitUntil, type TickSource } from './ticks';
 export type StyleTab = {
     known?: boolean;
     currentStyle: number;
-    styles: readonly { index: number; trainsSkills: readonly string[] }[];
+    styles: readonly { index: number; trainsSkills: readonly string[]; type?: string }[];
 };
 export type OpenFocus = 'melee' | 'ranged' | 'magic';
 const MELEE = ['Attack', 'Strength', 'Defence'];
@@ -34,15 +34,24 @@ export function openBoardFocus(
 // The style index to switch to, or undefined to keep the current style. The current style stays when it trains an open
 // board (Attack, Strength, Defence, Ranged or Magic), or when no style does. Otherwise the style that trains the open
 // skill with the lowest level wins, and of those the style that trains the fewest skills, so all its XP goes to that
-// board. A bow's tab therefore keeps Accurate or Rapid while Ranged is open, and takes Longrange when only Defence is.
+// board. A bow's tab therefore takes Rapid while Ranged is open, and Longrange when only Defence is. Rapid wins over
+// Accurate for the same skills: the same XP per damage, one tick less a shot (player_ranged.rs2).
 export function openBoardStyle(tab: StyleTab | null | undefined, level: (skill: string) => number): number | undefined {
     if (!tab?.known) return undefined;
     const open = (skill: string) => STYLE_SKILLS.includes(skill) && level(skill) < BOARD_DONE;
     const trainsOpen = (s: StyleTab['styles'][number]) => s.trainsSkills.some(open);
     const current = tab.styles.find((s) => s.index === tab.currentStyle);
-    if (current && trainsOpen(current)) return undefined;
+    const sameSkills = (a: StyleTab['styles'][number], b: StyleTab['styles'][number]) =>
+        a.trainsSkills.length === b.trainsSkills.length && a.trainsSkills.every((skill) => b.trainsSkills.includes(skill));
+    if (current && trainsOpen(current)) {
+        const rapid = current.type === 'Rapid' ? undefined : tab.styles.find((s) => s.type === 'Rapid' && sameSkills(s, current));
+        return rapid?.index;
+    }
     const lowest = (s: StyleTab['styles'][number]) => Math.min(...s.trainsSkills.filter(open).map(level));
-    const pick = tab.styles.filter(trainsOpen).sort((a, b) => lowest(a) - lowest(b) || a.trainsSkills.length - b.trainsSkills.length || a.index - b.index)[0];
+    const slow = (s: StyleTab['styles'][number]) => Number(s.type !== 'Rapid');
+    const pick = tab.styles
+        .filter(trainsOpen)
+        .sort((a, b) => lowest(a) - lowest(b) || a.trainsSkills.length - b.trainsSkills.length || slow(a) - slow(b) || a.index - b.index)[0];
     return pick?.index;
 }
 
