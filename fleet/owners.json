@@ -397,6 +397,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-414478cc-790f-44a6-bdb3-e2d85ee97b33"
+  },
+  "IronKilt": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-b35efa6a-5c2e-4c3b-ad50-40cb8fe269c7"
   }
  }
 }
