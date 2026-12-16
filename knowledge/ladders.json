@@ -7845,7 +7845,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 27.5,
@@ -7938,7 +7938,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 65,
@@ -8029,7 +8029,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 37.5,
@@ -8198,7 +8198,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 47.5,
@@ -8289,7 +8289,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 105,
@@ -8380,7 +8380,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 57.5,
@@ -8548,7 +8548,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 67.5,
@@ -8639,7 +8639,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 145,
@@ -8728,7 +8728,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 150,
@@ -8896,7 +8896,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 82.5,
@@ -9162,7 +9162,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 97.5,
@@ -9429,7 +9429,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 112.5,
@@ -9617,7 +9617,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 122.5,
@@ -9695,7 +9695,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 127.5,
@@ -9947,7 +9947,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 142.5,
@@ -10111,7 +10111,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 150,
@@ -10200,7 +10200,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 300,
@@ -10375,7 +10375,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 157.5,
@@ -10781,7 +10781,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 172.5,
@@ -10955,7 +10955,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 175,
@@ -11053,7 +11053,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 175,
@@ -11151,7 +11151,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 175,
@@ -11310,7 +11310,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 180,
@@ -11474,7 +11474,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 187.5,
@@ -11638,7 +11638,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 380,
@@ -11817,7 +11817,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 200,
@@ -11905,7 +11905,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 415,
@@ -11993,7 +11993,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 212.5,
@@ -12082,7 +12082,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 445,
@@ -12259,7 +12259,7 @@
      "rolls": [],
      "note": "one cast every 5 ticks (combat spell attack delay). A hit also gives 2 XP per damage (scripts/skill_combat/scripts/combat.rs2:161); the model counts only the base cast XP.",
      "src": [
-      "scripts/skill_combat/scripts/player/player_magic.rs2:188"
+      "scripts/skill_combat/scripts/player/player_magic.rs2:184"
      ]
     },
     "modelXpPerTick": 450,
@@ -27651,7 +27651,6 @@
        "taxfree",
        "generalshopogre",
        "cookeryshop",
-       "mm_general_shop",
        "regicide_general_shop",
        "regicide_general_shop_2"
       ]
@@ -27826,7 +27825,6 @@
        "taxfree",
        "generalshopogre",
        "cookeryshop",
-       "mm_general_shop",
        "regicide_general_shop",
        "regicide_general_shop_2"
       ]
@@ -27992,7 +27990,6 @@
        "taxfree",
        "generalshopogre",
        "cookeryshop",
-       "mm_general_shop",
        "regicide_general_shop",
        "regicide_general_shop_2"
       ]
@@ -28144,7 +28141,6 @@
        "taxfree",
        "generalshopogre",
        "cookeryshop",
-       "mm_general_shop",
        "regicide_general_shop",
        "regicide_general_shop_2"
       ]
@@ -28289,7 +28285,6 @@
        "taxfree",
        "generalshopogre",
        "cookeryshop",
-       "mm_general_shop",
        "regicide_general_shop",
        "regicide_general_shop_2"
       ]
@@ -28420,7 +28415,6 @@
        "taxfree",
        "generalshopogre",
        "cookeryshop",
-       "mm_general_shop",
        "regicide_general_shop",
        "regicide_general_shop_2"
       ]
@@ -28924,7 +28918,7 @@
      "note": "wheel 3 ticks + oven 6 + 1 ticks per item. The oven fire can fail; the model counts both XP parts only on a fired item.",
      "src": [
       "scripts/skill_crafting/scripts/pottery/pottery.rs2:84",
-      "scripts/skill_crafting/scripts/pottery/pottery.rs2:132",
+      "scripts/skill_crafting/scripts/pottery/pottery.rs2:136",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ],
      "rolls": [
@@ -28936,7 +28930,7 @@
        "low": 180,
        "high": 800,
        "fixedChance": null,
-       "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:142",
+       "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:146",
        "chanceAtUnlock": 0.71,
        "chanceAt99": 1
       }
@@ -29073,7 +29067,7 @@
      "rolls": [],
      "note": "make-X loop re-queues with delay 2: 3 ticks per item.",
      "src": [
-      "scripts/skill_crafting/scripts/spinning/spinning.rs2:98",
+      "scripts/skill_crafting/scripts/spinning/spinning.rs2:102",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -29398,7 +29392,7 @@
      "note": "wheel 3 ticks + oven 6 + 1 ticks per item. The oven fire can fail; the model counts both XP parts only on a fired item.",
      "src": [
       "scripts/skill_crafting/scripts/pottery/pottery.rs2:84",
-      "scripts/skill_crafting/scripts/pottery/pottery.rs2:132",
+      "scripts/skill_crafting/scripts/pottery/pottery.rs2:136",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ],
      "rolls": [
@@ -29410,7 +29404,7 @@
        "low": 180,
        "high": 800,
        "fixedChance": null,
-       "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:142",
+       "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:146",
        "chanceAtUnlock": 0.85,
        "chanceAt99": 1
       }
@@ -29619,7 +29613,7 @@
      "note": "wheel 3 ticks + oven 6 + 1 ticks per item. The oven fire can fail; the model counts both XP parts only on a fired item.",
      "src": [
       "scripts/skill_crafting/scripts/pottery/pottery.rs2:84",
-      "scripts/skill_crafting/scripts/pottery/pottery.rs2:132",
+      "scripts/skill_crafting/scripts/pottery/pottery.rs2:136",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ],
      "rolls": [
@@ -29631,7 +29625,7 @@
        "low": 180,
        "high": 800,
        "fixedChance": null,
-       "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:142",
+       "src": "scripts/skill_crafting/scripts/pottery/pottery.rs2:146",
        "chanceAtUnlock": 0.88,
        "chanceAt99": 1
       }
@@ -29867,7 +29861,7 @@
      "rolls": [],
      "note": "make-X loop re-queues with delay 2: 3 ticks per item.",
      "src": [
-      "scripts/skill_crafting/scripts/spinning/spinning.rs2:98",
+      "scripts/skill_crafting/scripts/spinning/spinning.rs2:102",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -30510,7 +30504,7 @@
      "rolls": [],
      "note": "make-X loop re-queues with delay 2: 3 ticks per item. Silver items.",
      "src": [
-      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:324",
+      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:325",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -30590,7 +30584,7 @@
      "rolls": [],
      "note": "make-X loop re-queues with delay 2: 3 ticks per item. Silver items.",
      "src": [
-      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:324",
+      "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:325",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -34502,9 +34496,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -34628,8 +34622,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -34749,8 +34742,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -34860,8 +34852,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -34971,8 +34962,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35080,8 +35070,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35193,8 +35182,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35302,8 +35290,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35416,8 +35403,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35530,8 +35516,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35641,8 +35626,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35752,8 +35736,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35861,8 +35844,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -35972,8 +35954,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36083,8 +36064,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36194,8 +36174,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36306,8 +36285,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36417,8 +36395,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36526,8 +36503,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36639,8 +36615,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -36733,16 +36708,16 @@
        "low": null,
        "high": null,
        "fixedChance": 0.5,
-       "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:202",
+       "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:206",
        "chanceAtUnlock": 0.5,
        "chanceAt99": 0.5
       }
      ],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar. Iron fails half the time without a ring of forging.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -36916,8 +36891,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37027,8 +37001,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37138,8 +37111,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37251,8 +37223,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37369,8 +37340,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37481,8 +37451,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37589,8 +37558,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37695,8 +37663,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37805,8 +37772,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -37895,9 +37861,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -37998,8 +37964,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38109,8 +38074,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38217,8 +38181,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38325,8 +38288,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38431,8 +38393,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38539,8 +38500,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38647,8 +38607,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38758,8 +38717,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38867,8 +38825,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -38975,8 +38932,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39081,8 +39037,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39191,8 +39146,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39286,9 +39240,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -39405,8 +39359,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39514,8 +39467,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39622,8 +39574,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39730,8 +39681,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39846,8 +39796,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -39955,8 +39904,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40061,8 +40009,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40165,8 +40112,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40269,8 +40215,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40377,8 +40322,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40486,8 +40430,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40595,8 +40538,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40701,8 +40643,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40805,8 +40746,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -40911,8 +40851,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41015,8 +40954,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41121,8 +41059,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41227,8 +41164,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41313,9 +41249,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -41430,8 +41366,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41537,8 +41472,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41643,8 +41577,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41747,8 +41680,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41855,8 +41787,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -41961,8 +41892,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42067,8 +41997,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42174,8 +42103,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42267,9 +42195,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -42384,8 +42312,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42488,8 +42415,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42604,8 +42530,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42710,8 +42635,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42814,8 +42738,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -42922,8 +42845,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43031,8 +42953,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43140,8 +43061,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43246,8 +43166,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43352,8 +43271,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43456,8 +43374,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43562,8 +43479,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43668,8 +43584,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43777,8 +43692,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43884,8 +43798,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -43988,8 +43901,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44092,8 +44004,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44200,8 +44111,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44306,8 +44216,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44412,8 +44321,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44519,8 +44427,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44612,9 +44519,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -44729,8 +44636,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44833,8 +44739,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -44949,8 +44854,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45055,8 +44959,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45159,8 +45062,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45267,8 +45169,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45374,8 +45275,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45480,8 +45380,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45586,8 +45485,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45692,8 +45590,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45796,8 +45693,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -45900,8 +45796,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46006,8 +45901,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46112,8 +46006,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46218,8 +46111,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46322,8 +46214,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46426,8 +46317,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46534,8 +46424,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46627,9 +46516,9 @@
      "rolls": [],
      "note": "each bar: start_smelt_ore after 1 tick, then smelting_ore after 4: 5 ticks per bar.",
      "src": [
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:205",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:209",
       "scripts/skill_smithing/scripts/smelting/smelting.rs2:164",
-      "scripts/skill_smithing/scripts/smelting/smelting.rs2:188",
+      "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
       "vendor/rs-sdk/server/engine/src/engine/entity/Player.ts:975"
      ]
     },
@@ -46742,8 +46631,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46848,8 +46736,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -46954,8 +46841,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47058,8 +46944,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47174,8 +47059,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47280,8 +47164,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47384,8 +47267,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47488,8 +47370,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47596,8 +47477,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47703,8 +47583,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47809,8 +47688,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -47915,8 +47793,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48019,8 +47896,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48123,8 +47999,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48227,8 +48102,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48333,8 +48207,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48437,8 +48310,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48543,8 +48415,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48647,8 +48518,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48751,8 +48621,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48855,8 +48724,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -48961,8 +48829,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -49067,8 +48934,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],
@@ -49173,8 +49039,7 @@
        "viking_general_store",
        "lighthouseshop",
        "taxfree",
-       "generalshopogre",
-       "mm_general_shop"
+       "generalshopogre"
       ]
      }
     ],

@@ -2,98 +2,98 @@
  {
   "inv": "razmiregeneralstore",
   "file": "scripts/_unpack/274/all.inv",
-  "src": "scripts/_unpack/274/all.inv:6",
+  "src": "scripts/_unpack/274/all.inv:3",
   "stock": [
    {
     "item": "pot_empty",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:12"
+    "src": "scripts/_unpack/274/all.inv:9"
    },
    {
     "item": "jug_empty",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:13"
+    "src": "scripts/_unpack/274/all.inv:10"
    },
    {
     "item": "shears",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:14"
+    "src": "scripts/_unpack/274/all.inv:11"
    },
    {
     "item": "bucket_empty",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:15"
+    "src": "scripts/_unpack/274/all.inv:12"
    },
    {
     "item": "tinderbox",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:16"
+    "src": "scripts/_unpack/274/all.inv:13"
    },
    {
     "item": "chisel",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:17"
+    "src": "scripts/_unpack/274/all.inv:14"
    },
    {
     "item": "hammer",
     "count": 5,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:18"
+    "src": "scripts/_unpack/274/all.inv:15"
    },
    {
     "item": "oliveoil3",
     "count": 150,
     "restockTicks": 10,
-    "src": "scripts/_unpack/274/all.inv:19"
+    "src": "scripts/_unpack/274/all.inv:16"
    },
    {
     "item": "vial_water",
     "count": 100,
     "restockTicks": 100,
-    "src": "scripts/_unpack/274/all.inv:20"
+    "src": "scripts/_unpack/274/all.inv:17"
    },
    {
     "item": "pot_flour",
     "count": 100,
     "restockTicks": 10,
-    "src": "scripts/_unpack/274/all.inv:21"
+    "src": "scripts/_unpack/274/all.inv:18"
    },
    {
     "item": "flamtaer_hammer",
     "count": 3,
     "restockTicks": 10,
-    "src": "scripts/_unpack/274/all.inv:22"
+    "src": "scripts/_unpack/274/all.inv:19"
    }
   ]
  },
  {
   "inv": "razmirebuildingstore",
   "file": "scripts/_unpack/274/all.inv",
-  "src": "scripts/_unpack/274/all.inv:28",
+  "src": "scripts/_unpack/274/all.inv:25",
   "stock": [
    {
     "item": "woodplank",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/_unpack/274/all.inv:34"
+    "src": "scripts/_unpack/274/all.inv:31"
    },
    {
     "item": "limestonebrick",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/_unpack/274/all.inv:35"
+    "src": "scripts/_unpack/274/all.inv:32"
    },
    {
     "item": "swamppaste",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/_unpack/274/all.inv:36"
+    "src": "scripts/_unpack/274/all.inv:33"
    }
   ]
  },
@@ -1072,43 +1072,43 @@
  {
   "inv": "karamja_fishrestaurant",
   "file": "scripts/areas/area_brimhaven/configs/brimhaven.inv",
-  "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:31",
+  "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:30",
   "stock": [
    {
     "item": "herring",
     "count": 5,
     "restockTicks": 900,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:39"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:36"
    },
    {
     "item": "cod",
     "count": 5,
     "restockTicks": 1100,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:40"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:37"
    },
    {
     "item": "tuna",
     "count": 5,
     "restockTicks": 2300,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:41"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:38"
    },
    {
     "item": "lobster",
     "count": 3,
     "restockTicks": 2600,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:42"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:39"
    },
    {
     "item": "swordfish",
     "count": 2,
     "restockTicks": 2900,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:43"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:40"
    },
    {
     "item": "tbwt_cooked_karambwan",
     "count": 3,
     "restockTicks": 900,
-    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:44"
+    "src": "scripts/areas/area_brimhaven/configs/brimhaven.inv:41"
    }
   ]
  },
@@ -7146,203 +7146,179 @@
     "item": "firerune",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:9"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:15"
    },
    {
     "item": "waterrune",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:10"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:16"
    },
    {
     "item": "airrune",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:11"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:17"
    },
    {
     "item": "earthrune",
     "count": 1000,
     "restockTicks": 10,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:12"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:18"
    },
    {
     "item": "lawrune",
-    "count": 250,
-    "restockTicks": 300,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:13"
+    "count": 1000,
+    "restockTicks": 100,
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:19"
    },
    {
     "item": "mm_eye_of_gnome",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:14"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:20"
    },
    {
     "item": "mm_monkey_dentures",
     "count": 100,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:15"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:21"
    },
    {
     "item": "mm_monkey_talisman",
     "count": 50,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:16"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:22"
    }
   ]
  },
  {
   "inv": "mm_scimitar_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:18",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:24",
   "stock": [
    {
     "item": "bronze_scimitar",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:20"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:30"
    },
    {
     "item": "iron_scimitar",
     "count": 10,
     "restockTicks": 200,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:21"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:31"
    },
    {
     "item": "steel_scimitar",
     "count": 8,
     "restockTicks": 600,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:22"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:32"
    },
    {
     "item": "mithril_scimitar",
     "count": 6,
     "restockTicks": 400,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:23"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:33"
    }
   ]
  },
  {
   "inv": "mm_food_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:25",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:35",
   "stock": [
    {
     "item": "mm_monkey_nuts",
     "count": 200,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:27"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:41"
    },
    {
     "item": "banana",
-    "count": 10,
+    "count": 1000,
     "restockTicks": 1000,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:28"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:42"
    },
    {
     "item": "mm_banana_stew",
     "count": 10,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:29"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:43"
    },
    {
     "item": "mm_monkey_bar",
     "count": 20,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:30"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:44"
    }
   ]
  },
  {
   "inv": "mm_crafting_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:32",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:46",
   "stock": [
    {
     "item": "chisel",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:34"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:52"
    },
    {
     "item": "ring_mould",
     "count": 4,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:35"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:53"
    },
    {
     "item": "necklace_mould",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:36"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:54"
    },
    {
     "item": "mm_monkey_amulet_mould",
     "count": 2,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:37"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:55"
    },
    {
     "item": "needle",
     "count": 3,
     "restockTicks": 100,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:38"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:56"
    },
    {
     "item": "thread",
     "count": 100,
     "restockTicks": 5,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:39"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:57"
    },
    {
     "item": "ball_of_wool",
     "count": 100,
     "restockTicks": 5,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:40"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:58"
    }
   ]
  },
  {
   "inv": "mm_general_shop",
   "file": "scripts/quests/quest_mm/configs/quest_mm.inv",
-  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:42",
+  "src": "scripts/quests/quest_mm/configs/quest_mm.inv:60",
   "stock": [
    {
     "item": "pot_empty",
     "count": 3,
     "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:44"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:66"
    },
    {
     "item": "jug_empty",
     "count": 2,
     "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:45"
-   },
-   {
-    "item": "rope",
-    "count": 8,
-    "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:46"
-   },
-   {
-    "item": "bucket_empty",
-    "count": 2,
-    "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:47"
-   },
-   {
-    "item": "tinderbox",
-    "count": 2,
-    "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:48"
-   },
-   {
-    "item": "hammer",
-    "count": 5,
-    "restockTicks": 50,
-    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:49"
+    "src": "scripts/quests/quest_mm/configs/quest_mm.inv:67"
    }
   ]
  },

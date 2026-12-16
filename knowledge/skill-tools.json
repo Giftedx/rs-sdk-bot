@@ -862,7 +862,7 @@
      ],
      "hold": "worn",
      "role": "bonus",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:200",
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:204",
      "note": "iron bar: no 50% impure fail while worn (members world)"
     },
     {
@@ -874,7 +874,7 @@
      ],
      "hold": "worn",
      "role": "bonus",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:216",
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:220",
      "note": "gold bar XP x2.5 while worn"
     }
    ],
@@ -883,7 +883,7 @@
      "item": "(rung input)",
      "id": null,
      "perAction": null,
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:192",
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:196",
      "note": "ores per the ladder rung inputs"
     }
    ],
@@ -902,11 +902,11 @@
     },
     {
      "text": "if ($product = iron_bar) {",
-     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:198"
+     "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:202"
     }
    ],
    "gaps": [],
-   "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:200"
+   "src": "scripts/skill_smithing/scripts/smelting/smelting.rs2:204"
   },
   {
    "id": "smithing/cannonball",
@@ -1118,7 +1118,7 @@
      "item": "molten_glass",
      "id": 1775,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:100"
+     "src": "scripts/skill_crafting/scripts/glass/glass.rs2:102"
     }
    ],
    "locs": [],
@@ -1397,7 +1397,7 @@
      "item": "silver_bar",
      "id": 2355,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:332"
+     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:337"
     }
    ],
    "locs": [
@@ -1450,7 +1450,7 @@
      "item": "silver_bar",
      "id": 2355,
      "perAction": 1,
-     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:332"
+     "src": "scripts/skill_crafting/scripts/jewellery/jewellery.rs2:337"
     }
    ],
    "locs": [
@@ -2904,7 +2904,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:22",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:23",
      "note": "one is removed per catch"
     }
    ],
@@ -2980,7 +2980,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:16",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:17",
      "note": "one is removed per catch"
     }
    ],
@@ -3449,7 +3449,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:16",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:17",
      "note": "one is removed per catch"
     }
    ],
@@ -3523,7 +3523,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:16",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:17",
      "note": "one is removed per catch"
     }
    ],
@@ -3711,7 +3711,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:16",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:17",
      "note": "one is removed per catch"
     }
    ],
@@ -3778,7 +3778,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:16",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:17",
      "note": "one is removed per catch"
     }
    ],
@@ -3848,7 +3848,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:22",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:23",
      "note": "one is removed per catch"
     }
    ],
@@ -3924,7 +3924,7 @@
      ],
      "hold": "held",
      "role": "bait",
-     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:16",
+     "src": "scripts/skill_fishing/configs/fishing_equipment.struct:17",
      "note": "one is removed per catch"
     }
    ],

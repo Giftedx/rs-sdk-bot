@@ -6058,7 +6058,7 @@
   "need": {
    "varp": "zombiequeen"
   },
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:101",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:103",
   "src": "maps/m44_46.jm2:7531"
  },
  {
@@ -6071,7 +6071,7 @@
   "need": {
    "varp": "zombiequeen"
   },
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:101",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:103",
   "src": "maps/m44_46.jm2:7532"
  },
  {
@@ -6081,7 +6081,7 @@
   "z": 2952,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:29",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31",
   "src": "maps/m44_46.jm2:7897"
  },
  {
@@ -6091,7 +6091,7 @@
   "z": 2953,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:29",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:31",
   "src": "maps/m44_46.jm2:7898"
  },
  {
@@ -6241,7 +6241,7 @@
   "z": 9480,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
   "src": "maps/m45_148.jm2:4622"
  },
  {
@@ -6251,7 +6251,7 @@
   "z": 9497,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
   "src": "maps/m45_148.jm2:4632"
  },
  {
@@ -6261,7 +6261,7 @@
   "z": 9480,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
   "src": "maps/m45_148.jm2:4652"
  },
  {
@@ -6271,7 +6271,7 @@
   "z": 9497,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1354",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
   "src": "maps/m45_148.jm2:4664"
  },
  {
@@ -6281,7 +6281,7 @@
   "z": 9516,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:249",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:251",
   "src": "maps/m45_148.jm2:6005"
  },
  {
@@ -6291,7 +6291,7 @@
   "z": 9516,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:250",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:252",
   "src": "maps/m45_148.jm2:6032"
  },
  {
@@ -7061,7 +7061,7 @@
   "need": {
    "varp": "ballquest"
   },
-  "trigger": "scripts/quests/quest_ball/scripts/quest_ball.rs2:119",
+  "trigger": "scripts/quests/quest_ball/scripts/quest_ball.rs2:118",
   "src": "maps/m45_54.jm2:5145"
  },
  {
@@ -7135,7 +7135,7 @@
   "z": 3463,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_ball/scripts/quest_ball.rs2:127",
+  "trigger": "scripts/quests/quest_ball/scripts/quest_ball.rs2:126",
   "src": "maps/m45_54.jm2:6154"
  },
  {
@@ -23249,7 +23249,7 @@
   "z": 3246,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:210",
+  "trigger": "scripts/quests/quest_arthur/scripts/quest_arthur.rs2:209",
   "src": "maps/m47_50.jm2:6921"
  },
  {

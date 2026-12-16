@@ -11,12 +11,12 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - npcs: 1597
 - npcSpawns: 8142
 - shops: 126
-- shopStockLines: 1120
+- shopStockLines: 1116
 - banks: 24
 - transportHandlers: 87
-- transportEdges: 983
-- transportPhysicalEdges: 981
-- transportInteractionGeometry: 981
+- transportEdges: 981
+- transportPhysicalEdges: 979
+- transportInteractionGeometry: 979
 - transportInteractionUnknown: 0
 - transportDynamic: 1
 - transportSuperseded: 2
@@ -29,7 +29,7 @@ Every record has `src`: a path and 1-based line, relative to the content root.
 - quests: 68
 - questPoints: 145
 - questLinesSkipped: 0
-- dropTables: 257
+- dropTables: 258
 - gearSourceNpc: 13
 - gearSourceQuest: 114
 - gearSourceClue: 107
