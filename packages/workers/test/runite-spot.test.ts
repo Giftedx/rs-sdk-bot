@@ -86,3 +86,26 @@ test('the miner primes the knife every 3 ticks while it waits: knife, close, idl
     expect([100, 101, 102, 103, 104, 105].map(t => primeAction(t, 100))).toEqual(['knife', 'close', 'idle', 'knife', 'close', 'idle']);
     expect(primeAction(99, 100)).toBe('idle');
 });
+
+test('a logged-out miner wakes when the spotter sees a rock up or due back within the lead', async () => {
+    const { spotterWake, writeRuniteSpot, SNIPE_LEAD_TICKS, SPOT_RESPAWN_TICKS } = await import('../src/gather/runite-spot');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'spot-wake-'));
+    const path = join(dir, 'spot.json');
+    try {
+        expect(spotterWake(0, path)).toBe(false);
+        const now = 1_000_000;
+        // Live miss at 17:44: rock 2937,9882 up for 37 ticks while the miner slept a blind 2402-tick wait.
+        writeRuniteSpot({ at: now, tickMs: 400, rocks: [{ x: 2937, z: 9882, up: true }, { x: 2941, z: 9884, up: false }] }, path);
+        expect(spotterWake(now, path)).toBe(true);
+        const due = (ticks: number) => now - (SPOT_RESPAWN_TICKS - ticks) * 400;
+        writeRuniteSpot({ at: now, tickMs: 400, rocks: [{ x: 2937, z: 9882, up: false, depletedAtMs: due(SNIPE_LEAD_TICKS) }] }, path);
+        expect(spotterWake(now, path)).toBe(true);
+        writeRuniteSpot({ at: now, tickMs: 400, rocks: [{ x: 2937, z: 9882, up: false, depletedAtMs: due(SNIPE_LEAD_TICKS + 1) }] }, path);
+        expect(spotterWake(now, path)).toBe(false);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
