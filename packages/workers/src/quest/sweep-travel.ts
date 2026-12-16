@@ -2273,6 +2273,18 @@ export async function enterMagicGuild(
 // seller of one of these ends the buy with wait_offline=<restock>: the runner waits logged out and reruns the step.
 const SLOW_RESTOCK_RUNES = new Map([[560, 150], [561, 300], [563, 300], [565, 300]]);
 
+// The restock waits a buy spends with the shop open at the last seller in reach. Practice waits for every unit. A live
+// stage waits logged out (wait_offline), because a logged-out tick costs no board, except for a single unit: a bot farm
+// camps some live shelves and buys each restocked unit within seconds (live IronKilt Dig Site: Jatix showed 1 vial at
+// 03:28:06 and 0 at 03:28:12; .practice/live/shop-seen: 0 vials on 13 of 15 opens). A logged-out wait never wins that
+// unit. A wait with the shop open buys on the tick the unit shows: at most LIVE_SHELF_WAITS restocks of 110 ticks.
+export const LIVE_SHELF_WAITS = 3;
+export function shelfWaits(o: { timed: boolean; hasNextSeller: boolean; slowRune: boolean; want: number }): number {
+    if (o.hasNextSeller || o.slowRune) return 0;
+    if (!o.timed) return Math.max(2, 2 * o.want);
+    return o.want <= 1 ? LIVE_SHELF_WAITS : 0;
+}
+
 /** The failure text of a short buy; a slow rune left short by an empty last seller asks for a logged-out wait. */
 export function shortBuyText(bought: number, b: { count: number; name: string }, sellers: number, slowWait: number): string {
     return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers${slowWait > 0 ? ` ${waitOfflineText(slowWait)}` : ''}`;
@@ -2494,7 +2506,7 @@ export async function buyFromShops(
                 // wait does not use up a buy round (route run 47669596109: "bought 2 of 3 Redberries from 1 sellers").
                 const rounds = hasNextSeller ? 1 : Math.max(3, target - had0);
                 const timed = process.env.IRONMAN_LIVE_STAGE === '1';
-                const maxWaits = timed || hasNextSeller || SLOW_RESTOCK_RUNES.has(b.id) ? 0 : Math.max(2, 2 * (target - had0));
+                const maxWaits = shelfWaits({ timed, hasNextSeller, slowRune: SLOW_RESTOCK_RUNES.has(b.id), want: target - had0 });
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
                 let restockWaits = 0;
