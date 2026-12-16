@@ -1161,16 +1161,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // The Temple of Ikov limpwurt gather (frem-ikov-misc-prep.ts ikov, Ironman stage plan-44) from the Falador west bank
     // with the bow, the lit candle, the 35 Big bones and 8 of the 20 roots banked: Crafting Guild peninsula hobgoblins
-    // until 20 roots. The output is the ticks of the hobgoblin part.
+    // until 20 roots. The skills are the live IronKilt's at this stage: melee boards done, so the kit is the bow and
+    // iron arrows. The output is the ticks of the hobgoblin part.
     {
       key: 'extra:ikov-limps-hobgoblins', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['ikov', 'CAP=6000'],
       pass: (s: string) => ok(s) && /ikov-hobgoblins-done limps=(2\d|[3-9]\d) /.test(s),
       timeoutMs: 900_000, output: /NOTE ikov-hobgoblins kills=\d+ ticks=(\d+)/,
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 70, Strength: 80, Defence: 70, Hitpoints: 99, Prayer: 43 },
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 90, Prayer: 81, Agility: 85 },
         equipment: [{ id: 1287, count: 1, slot: 3 }],
-        bank: [{ id: 857, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 }, { id: 563, count: 3 },
-          { id: 556, count: 3 }, { id: 555, count: 1 }, { id: 385, count: 5 }] },
+        bank: [{ id: 857, count: 1 }, { id: 884, count: 1000 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 },
+          { id: 563, count: 3 }, { id: 556, count: 3 }, { id: 555, count: 1 }, { id: 385, count: 5 }] },
     },
     // Wizards' Guild Yanille floor-2 empty vial spawn (229) + Yanille sink (874) fill + Yanille bank deposit benchmark.
     {
