@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797460775510,
+ "at": 1797462013072,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -67,7 +67,7 @@
     "--to",
     "plan-70-rc-fire-yanille"
    ],
-   "enabled": true,
+   "enabled": false,
    "repeat": false,
    "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account IronKilt --plan optimized",
    "role": "rehearsal"
@@ -108,6 +108,7 @@
   "hocuspokeus",
   "irnbru",
   "ironhaggis",
+  "ironkilt",
   "knightrider",
   "mineyourbiz",
   "mmtha0205",
