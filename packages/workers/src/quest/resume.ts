@@ -832,14 +832,40 @@ export function vikingJournalStage(body: string): number | undefined {
     ) {
         return 8;
     }
+    // The middle stages of quest-viking.ts STAGES (draugen 4, manni 5, olaf 6, peer 7), one won trial each, in the
+    // script's order: Hunter (Sigli), Reveller (Manni), Bard (Olaf), Seer (Peer). viking_journal.rs2 prints the vote
+    // count and one line for each won or open trial. East2 also has two votes; only the Draugen stage holds the
+    // enchanted lyre.
+    const won = (who: string) => new RegExp(`I now have the ${who}'s vote at the council`, 'i').test(text);
+    if (/I have\s+five votes so far/i.test(text) && won('Bard')) return 7;
+    if (/I have\s+four votes so far/i.test(text) && won('Reveller')) return 6;
+    if (/I have\s+three votes so far/i.test(text) && won('Hunter')) return 5;
+    if (
+        /I have\s+two votes so far/i.test(text) && won('Navigator') && won('Merchant')
+        && /track and defeat a creature called the Draugen/i.test(text) && /Now I have an enchanted Lyre/i.test(text)
+    ) {
+        return 4;
+    }
     return undefined;
 }
 
 export const VIKING_ALL_PRESET_ITEMS = [995, 1917, 590, 1359, 946, 1965, 1942, 1957, 383, 385] as const;
+// The preset items that the stages before the Draugen use up: coins, beer, cabbage, potato, onion and raw shark.
+const VIKING_EAST_SPENT = [995, 1917, 1965, 1942, 1957, 383] as const;
+// The quest items of each middle stage (packages/practice/src/presets-long.ts quest_viking_<stage>): hunters'
+// talisman 3697, enchanted lyre 3690, low alcohol keg 3712, strange object 3713, lyre 3689.
+const VIKING_HELD: Readonly<Record<number, readonly number[]>> = { 4: [3697, 3690, 3712, 3713], 5: [3690, 3712, 3713], 6: [3690], 7: [3689] };
+// The preset start tile of each middle stage.
+const VIKING_START: Readonly<Record<number, { x: number; z: number; level: number }>> = {
+    4: { x: 2626, z: 3600, level: 0 }, 5: { x: 2660, z: 3655, level: 0 }, 6: { x: 2664, z: 3674, level: 0 }, 7: { x: 2660, z: 3683, level: 0 },
+};
 
 export function vikingFrom(stage: number): number | undefined {
-    return stage === 8 || stage === 9 ? stage : undefined;
+    return stage >= 4 && stage <= 9 ? stage : undefined;
 }
+export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
+export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
+export const vikingStart = (stage: number) => VIKING_START[stage];
 
 // Plague City: %elenaquest (varp 165), quests/quest_elena/configs/quest_elena.constant and quest.constant:23 (complete
 // 29). The active lines of elena_journal.rs2, from the highest stage down. Some stages share their lines: 3-6 (water on
@@ -1057,7 +1083,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         stage: vikingJournalStage,
         complete: 10,
         from: vikingFrom,
-        spent: (stage) => (stage >= 8 ? VIKING_ALL_PRESET_ITEMS : []),
+        spent: vikingSpent,
+        held: vikingHeld,
+        start: vikingStart,
     },
     elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld },

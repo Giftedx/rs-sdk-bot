@@ -721,7 +721,7 @@ describe('tbwt resume', () => {
         )).toBe(8);
         expect(vikingJournalStage('I have seven votes! I should go speak to Brundt again')).toBe(9);
         expect(vikingJournalStage('An honorary member. QUEST COMPLETE!')).toBe(10);
-        expect([8, 9, 5, 10].map(vikingFrom)).toEqual([8, 9, undefined, undefined]);
+        expect([8, 9, 5, 3, 10].map(vikingFrom)).toEqual([8, 9, 5, undefined, undefined]);
         expect(questEntry('viking', 'The Fremennik Trials', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.viking! });
         expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 8)).toEqual({
             kind: 'resume',
@@ -734,6 +734,37 @@ describe('tbwt resume', () => {
             kind: 'refuse',
             reason: 'refused: The Fremennik Trials journal stage 10 is complete',
         });
+    });
+
+    // The lines of viking_journal.rs2 for a stage, joined as readQuestJournalStage joins the journal components.
+    const vikingJournal = (votes: string, ...lines: string[]) => [
+        '@str@I spoke to Brundt the Fremennik chieftan, and he told me|@str@that I could join their tribe if I could pass some trials|',
+        `@dbl@I have @dre@${votes}@dbl@ votes so far|`, ...lines,
+    ].join(' ');
+    const navigator = '@str@I now have the Navigator\'s vote at the council.|';
+    const merchant = '@str@I now have the Merchant\'s vote at the council.|';
+    const draugenOpen = '@dbl@The @dre@Hunter@dbl@ will vote for me if I can pass his trial.| @dbl@I need to @dre@track and defeat@dbl@ a creature called the @dre@Draugen|';
+    test('viking journal: the Draugen stage needs two votes, the open Draugen trial and the enchanted lyre', () => {
+        const lyre = '@dbl@Now I have an enchanted @dre@Lyre@dbl@ I should go play it at the @dre@long hall@dbl@ to pass the @dre@Bard\'s trial|';
+        expect(vikingJournalStage(vikingJournal('two', navigator, merchant, draugenOpen, lyre))).toBe(4);
+        // East2 has the same two votes and no enchanted lyre yet.
+        expect(vikingJournalStage(vikingJournal('two', navigator, merchant, draugenOpen, '@dbl@I now have some @dre@golden wool@dbl@ to string my lyre|'))).toBeUndefined();
+        expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 4)).toEqual({
+            kind: 'resume', from: 4, spent: [995, 1917, 1965, 1942, 1957, 383], held: [3697, 3690, 3712, 3713], extra: [],
+        });
+        expect(QUEST_RESUME.viking!.start?.(4, () => 0)).toEqual({ x: 2626, z: 3600, level: 0 });
+    });
+    test('viking journal: each later trial won moves the stage by one', () => {
+        const hunter = '@str@I now have the Hunter\'s vote at the council.|';
+        const reveller = '@str@I now have the Reveller\'s vote at the council|';
+        const bard = '@str@I now have the Bard\'s vote at the council.|';
+        expect(vikingJournalStage(vikingJournal('three', navigator, merchant, hunter))).toBe(5);
+        expect(vikingJournalStage(vikingJournal('four', navigator, merchant, hunter, reveller))).toBe(6);
+        expect(vikingJournalStage(vikingJournal('five', navigator, merchant, hunter, reveller, bard))).toBe(7);
+        expect(vikingJournalStage(vikingJournal('three', navigator, merchant, reveller))).toBeUndefined();
+        expect([5, 6, 7].map(st => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', st))).toMatchObject([
+            { kind: 'resume', from: 5, held: [3690, 3712, 3713] }, { kind: 'resume', from: 6, held: [3690] }, { kind: 'resume', from: 7, held: [3689] },
+        ]);
     });
 });
 
