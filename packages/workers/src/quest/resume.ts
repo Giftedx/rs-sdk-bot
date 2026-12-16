@@ -839,7 +839,8 @@ export function vikingJournalStage(body: string): number | undefined {
     const won = (who: string) => new RegExp(`I now have the ${who}'s vote at the council`, 'i').test(text);
     if (/I have\s+five votes so far/i.test(text) && won('Bard')) return 7;
     if (/I have\s+four votes so far/i.test(text) && won('Reveller')) return 6;
-    if (/I have\s+three votes so far/i.test(text) && won('Hunter')) return 5;
+    // Sigli's trial is won when its open line (the Draugen) is gone.
+    if (/I have\s+three votes so far/i.test(text) && !/a creature called the Draugen/i.test(text)) return 5;
     if (
         /I have\s+two votes so far/i.test(text) && won('Navigator') && won('Merchant')
         && /track and defeat a creature called the Draugen/i.test(text) && /Now I have an enchanted Lyre/i.test(text)
