@@ -130,10 +130,13 @@ export function weakNpc(npc: any, st: any): boolean {
     return Number.isFinite(mine) && Number.isFinite(theirs) && theirs >= 0 && theirs <= Math.floor(mine / 10);
 }
 
-export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending): number[] {
+// `forced`: a script asks for this protection (hold.ts protectSessionPrayer), so the weak-NPC rule does not apply. The
+// Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
+// nearest hunter.
+export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending, forced = false): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    if (threat.threatNow && !(threat.npc && !threat.rival && weakNpc(threat.npc, st))) {
+    if (threat.threatNow && (forced || !(threat.npc && !threat.rival && weakNpc(threat.npc, st)))) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
             : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;

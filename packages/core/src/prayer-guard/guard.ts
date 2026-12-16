@@ -451,7 +451,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 : threat;
             const effectiveOpts = forced !== undefined ? { ...o, protect: () => forced } : o;
             if (forced !== undefined) threatNow = true;
-            wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending);
+            wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined);
         }
         for (const i of wanted) keep.set(i, prayerKeepExpiry(i, now, calm));
 
