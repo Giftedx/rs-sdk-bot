@@ -114,3 +114,15 @@ export function snipeStep(next: { x: number; z: number; dueTicks: number } | nul
     if (next.dueTicks <= SNIPE_ONLINE_MAX_TICKS) return { action: 'wait', stand };
     return { action: 'leave', waitTicks: next.dueTicks - SNIPE_LEAD_TICKS };
 }
+
+/**
+ * The priming step while the miner waits beside a rock: knife on a log + "Make 1" sets %action_delay to clock + 2 when
+ * it is in the past (skill_fletching/scripts/cut_logs.rs2), and a modal close one tick later drops the queued cut, so no
+ * log is used. Repeated every 3 ticks, %action_delay stays within 2 ticks ahead of the clock. A rock click then rolls at
+ * once or 1-2 ticks later (skill_mining/scripts/mining.rs2 mining_firstswing: a roll when %action_delay = map_clock),
+ * before a rune pickaxe's first roll 3 ticks after its click.
+ */
+export function primeAction(tick: number, base: number): 'knife' | 'close' | 'idle' {
+    const phase = (((tick - base) % 3) + 3) % 3;
+    return phase === 0 ? 'knife' : phase === 1 ? 'close' : 'idle';
+}

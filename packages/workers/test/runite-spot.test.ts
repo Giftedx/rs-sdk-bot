@@ -80,3 +80,9 @@ test('the miner ignores a missing or old spotter record', () => {
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('the miner primes the knife every 3 ticks while it waits: knife, close, idle', async () => {
+    const { primeAction } = await import('../src/gather/runite-spot');
+    expect([100, 101, 102, 103, 104, 105].map(t => primeAction(t, 100))).toEqual(['knife', 'close', 'idle', 'knife', 'close', 'idle']);
+    expect(primeAction(99, 100)).toBe('idle');
+});
