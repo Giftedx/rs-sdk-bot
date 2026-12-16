@@ -106,3 +106,11 @@ describe('repeat failures', () => {
         expect(nextFailureStreak(s, 'x', 'r', 't2').state).toEqual(before);
     });
 });
+
+test('a worker stopped by a moved release never builds a repeat streak', () => {
+    const text = 'plan-40-rune-axe: scripts/route/rune-axe.ts CAP=5000: RESULT fail script threw: Error: no worker progress: release source changed; live starts paused';
+    const first = nextFailureStreak(undefined, text, 'e669ac96ab68', 't1');
+    const second = nextFailureStreak(first, text, '0ef59a5c83b9', 't2');
+    expect(second.count).toBe(1);
+    expect(isRepeatFailure(second)).toBe(false);
+});
