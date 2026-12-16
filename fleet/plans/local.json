@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797441565475,
+ "at": 1797442799535,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -36,6 +36,9 @@
    "args": [
     "HOURS=12"
    ],
+   "env": {
+    "STALL_TICKS": "0"
+   },
    "enabled": true,
    "repeat": false,
    "goal": "Runite spotter for IronKilt plan-40 (owner ask): stands at the Heroes' Guild rocks, mines nothing, writes .practice/live/runite-spot.json",
