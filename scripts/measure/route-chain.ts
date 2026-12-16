@@ -1030,8 +1030,9 @@ if (import.meta.main) {
   const probe = value('--probe');
   const deadline = probe ? probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS) : undefined;
   if (requestedProbe) {
-    if (!probe || !hydrateFrom || seeds || from || to || sets.length || verify || guessSlice || parallelCheckpoints || fastSim ||
-        process.env.IRONMAN_SESSION_CHAIN === '1') throw Error('Use --probe <stage> --hydrate-from <seed directory> --seed <n> alone');
+    // A probe takes one case setting: IRONMAN_ELIGIBLE=1, the Iron Man guards and the end-save status check.
+    if (!probe || !hydrateFrom || seeds || from || to || sets.some(s => s !== 'IRONMAN_ELIGIBLE=1') || verify || guessSlice || parallelCheckpoints || fastSim ||
+        process.env.IRONMAN_SESSION_CHAIN === '1') throw Error('Use --probe <stage> --hydrate-from <seed directory> --seed <n> [--set IRONMAN_ELIGIBLE=1] alone');
     process.env.BENCH_SKIP_PLANNERS = '1';
     sets.push('IRONMAN_AUDIT_SAVES=1', 'ROUTE_SERVICE=1', ...['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS'].map(k => k + '=' + LIVE_TICK_MS));
   }

@@ -408,9 +408,10 @@ jobs:
           test "$ROUTE" = ironman-plan-stages && test "$MODE" != parallel-checkpoints || exit 1
           bun -e '
             const { parseProbeArgs } = await import("./tools/hosted-route.ts");
-            const { run, id } = parseProbeArgs(process.env.ROUTE_ARGS);
+            const { run, id, sets } = parseProbeArgs(process.env.ROUTE_ARGS);
             console.log("run=" + run);
             console.log("stage=" + id);
+            console.log("sets=" + sets.map(s => "--set " + s).join(" "));
           ' > "$RUNNER_TEMP/probe-source"
           cat "$RUNNER_TEMP/probe-source" >> "$GITHUB_OUTPUT"
           run=$(sed -n 's/^run=//p' "$RUNNER_TEMP/probe-source")
@@ -426,7 +427,9 @@ jobs:
       - name: Replay one stage from its saved input
         env:
           STAGE: ${{ steps.source.outputs.stage }}
-        run: bun scripts/measure/route-chain.ts ironman-plan-stages --probe "$STAGE" --hydrate-from "$RUNNER_TEMP/rehearsal/seed-$SEED" --seed "$SEED"
+          SETS: ${{ steps.source.outputs.sets }}
+        # SETS holds only `--set KEY=value` words that parseProbeArgs checked, so it splits on spaces alone.
+        run: bun scripts/measure/route-chain.ts ironman-plan-stages --probe "$STAGE" --hydrate-from "$RUNNER_TEMP/rehearsal/seed-$SEED" --seed "$SEED" $SETS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
