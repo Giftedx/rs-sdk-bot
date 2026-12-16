@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ironmanGroundRules } from './ironman-ground';
 import { renameRetry } from './atomic-file';
 import type { Session } from './inprocess';
 import { ownedAccounts } from './tradeguard';
@@ -140,6 +141,8 @@ function cargoTerminal(ended: Promise<unknown>) {
 export async function bankCargo(s: Session, patterns: RegExp[], reserve = 0,
     options: CargoOptions = {}): Promise<void> {
     if (!Number.isSafeInteger(reserve) || reserve < 0) throw Error('cargo reserve invalid');
+    // A trade ends an Iron Man account's Iron Man status, so an Iron Man stage keeps its cargo.
+    if (ironmanGroundRules()) return;
     const name = s.name, stopped = () => !!options.stopped?.()
         || existsSync(resolve(cargoDir, '..', 'stop-all')) || existsSync(resolve(cargoDir, '..', `stop-${name}`));
     if (stopped()) throw Error('cargo stopped');

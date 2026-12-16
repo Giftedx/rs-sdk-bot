@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { withSavePlaytime } from '../../packages/core/src/player-save';
+import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeDeadline, probeStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { auditStart, cacheKey, checkSegmentIronman, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeDeadline, probeStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
 
 test('probe deadline covers setup and drains a timed out replay before returning', async () => {
   expect(probeDeadline(100, '89000')).toBe(89100);
@@ -428,4 +428,50 @@ describe('warm multi-segment engine reuse', () => {
     const { cacheKey } = await import('./route-chain');
     expect(cacheKey('hash-a', 'fp-1', [])).not.toBe(cacheKey('hash-a', 'fp-1', ['SIM_NPC_NEAR=96']));
   });
+});
+
+describe('ROUTE_IRONMAN: a route segment must keep Iron Man status', () => {
+    const save = () => createSaveData({ position: { x: 3222, z: 3218, level: 0 }, inventory: [], bank: [] });
+    const on = { ROUTE_IRONMAN: '1' };
+    const lost = (reason: number) => {
+        const b = Buffer.from(withIronmanBlock(save()));
+        b.writeUInt8(0, b.length - 14);
+        b.writeUInt8(reason, b.length - 13);
+        b.writeUInt32BE(Bun.hash.crc32(b.subarray(0, -4)) >>> 0, b.length - 4);
+        return b;
+    };
+
+    test('an old checkpoint start runs from a stamped copy, a new account and a tagged save run as they are', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'route-iron-'));
+        try {
+            const old = join(dir, 'old.sav'), copy = join(dir, 'copy.sav'), empty = join(dir, 'empty.sav'), tagged = join(dir, 'tagged.sav');
+            writeFileSync(old, save());
+            writeFileSync(empty, new Uint8Array());
+            writeFileSync(tagged, withIronmanBlock(save()));
+            expect(ironmanStart(old, copy, on)).toBe(copy);
+            expect(ironmanOfSave(readFileSync(copy))?.eligible).toBe(true);
+            expect(ironmanStart(empty, copy, on)).toBe(empty);
+            expect(ironmanStart(tagged, copy, on)).toBe(tagged);
+            expect(ironmanStart(old, copy, {})).toBe(old);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a segment that ends without the status fails, with the reason', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'route-iron-'));
+        try {
+            const start = join(dir, 'start.sav'), kept = join(dir, 'kept.sav'), gone = join(dir, 'gone.sav'), none = join(dir, 'none.sav');
+            writeFileSync(start, withIronmanBlock(save()));
+            writeFileSync(kept, withIronmanBlock(save()));
+            writeFileSync(gone, lost(2));
+            writeFileSync(none, save());
+            expect(checkSegmentIronman('41-arrows-own', start, kept, on)).toBe(true);
+            expect(checkSegmentIronman('33-qp-free-early', start, gone, on)).toBe(false);
+            expect(checkSegmentIronman('33-qp-free-early', start, none, on)).toBe(false);
+            expect(checkSegmentIronman('33-qp-free-early', start, gone, {})).toBe(true);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });

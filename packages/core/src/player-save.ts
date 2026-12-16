@@ -312,3 +312,44 @@ export async function waitPracticeSave(
     if (!last) throw new Error(`native save never became readable: ${lastError}`);
     return { matched: false, save: last, first, reads, lastError };
 }
+
+// The Iron Man block (rs-sdk Player.save): tag 'IRON', eligible, reason, PvP XP in tenths, shop saving in gp, written
+// as the last 14 bytes before the CRC. A save without it loads on the server as not an Iron Man ("legacy").
+export const IRONMAN_SAVE_TAG = 0x49524f4e;
+export const IRONMAN_SAVE_BYTES = 14;
+export const IRONMAN_REASONS = ['none', 'legacy', 'trade', 'grand_exchange', 'duel_stake', 'ground_pickup', 'pvp_loot', 'party_room', 'shop_unstocked', 'shop_price_manipulation', 'pvp_xp'] as const;
+
+export interface SaveIronman {
+    eligible: boolean;
+    reason: string;
+    pvpXp: number;
+    shopAdvantageGp: number;
+}
+
+export function ironmanOfSave(raw: Uint8Array): SaveIronman | null {
+    const b = checked(Buffer.from(raw));
+    const at = b.length - 4 - IRONMAN_SAVE_BYTES;
+    if (at < 140 || b.readUInt32BE(at) !== IRONMAN_SAVE_TAG) return null;
+    const reason = b.readUInt8(at + 5);
+    return {
+        eligible: b.readUInt8(at + 4) === 1,
+        reason: IRONMAN_REASONS[reason] ?? `unknown_${reason}`,
+        pvpXp: b.readInt32BE(at + 6) / 10,
+        shopAdvantageGp: b.readInt32BE(at + 10),
+    };
+}
+
+/** A practice copy of a save that loads as an untouched Iron Man: the block added, or replaced, and the CRC recomputed. */
+export function withIronmanBlock(raw: Uint8Array): Uint8Array {
+    const b = checked(Buffer.from(raw));
+    const body = ironmanOfSave(b) ? b.subarray(0, b.length - 4 - IRONMAN_SAVE_BYTES) : b.subarray(0, b.length - 4);
+    const out = Buffer.alloc(body.length + IRONMAN_SAVE_BYTES + 4);
+    body.copy(out, 0);
+    out.writeUInt32BE(IRONMAN_SAVE_TAG, body.length);
+    out.writeUInt8(1, body.length + 4);
+    out.writeUInt8(0, body.length + 5);
+    out.writeInt32BE(0, body.length + 6);
+    out.writeInt32BE(0, body.length + 10);
+    out.writeUInt32BE(Bun.hash.crc32(out.subarray(0, -4)) >>> 0, out.length - 4);
+    return out;
+}

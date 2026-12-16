@@ -58,13 +58,27 @@ describe('Shield of Arrav quest script', () => {
 
     test('the main logs in at the helper\'s last stretch, not beside the helper\'s whole Phoenix part', () => {
         const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
-        const crossbows = source.indexOf("q.milestone('h-crossbows');");
-        expect(source.indexOf('lastStretch();', crossbows)).toBeGreaterThan(crossbows);
-        expect(source.indexOf('lastStretch();', crossbows)).toBeLessThan(source.indexOf("q.milestone('h-ready');"));
+        const store = source.indexOf("q.milestone('h-store');");
+        expect(store).toBeGreaterThan(0);
+        expect(source.indexOf('lastStretch();', store)).toBeGreaterThan(store);
         // One openQuest for the main, inside the once-started mainReady; the helper's part starts it.
         expect(source.match(/openQuest\(\{ name: MAIN/g)?.length).toBe(1);
         expect(source.indexOf('const mainReady = onceStart(')).toBeLessThan(source.indexOf('openQuest({ name: MAIN'));
-        expect(source).toContain('helperPart(h, () => { mainReady().catch(() => {}); })');
+        expect(source).toContain('helperPart(h, startMain)');
         expect(source).not.toContain('mainPrep(),');
+    });
+
+    test('the Iron Man main trades only partner-quest items and takes the crossbows itself', () => {
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        const trades = [...source.matchAll(/bot\.trade\([^;]+;/g)].map(m => m[0]);
+        expect(trades.length).toBe(2);
+        for (const t of trades) expect(t).not.toMatch(/crossbow/i);
+        expect(trades[0]).toContain('/^key$/i');
+        expect(trades[0]).toContain('/^broken shield$/i');
+        expect(trades[1]).toContain('/^certificate$/i');
+        // The main's own pickups after the key trade; the helper only kills the weaponsmaster.
+        const trade = source.indexOf("q.milestone('trade');");
+        expect(source.indexOf('await takeCrossbows(q);', trade)).toBeGreaterThan(trade);
+        expect(source.match(/takeCrossbows\(/g)?.length).toBe(2);
     });
 });

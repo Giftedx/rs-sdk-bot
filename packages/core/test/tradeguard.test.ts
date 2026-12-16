@@ -1,9 +1,9 @@
-import { expect, spyOn, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'node:fs';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ownedAccounts, tradeRefusal } from '../src/tradeguard';
+import { IRONMAN_TRADE_ITEMS, ownedAccounts, tradeRefusal } from '../src/tradeguard';
 
 const owned = new Set(['our mule']);
 const state = (name: string | null) => ({ nearbyPlayers: [{ index: 7, name }], trade: { partner: name } });
@@ -116,4 +116,31 @@ test('ownedAccounts excludes missing bot.env entries and resolves mixed-case dir
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
+});
+
+describe('trades on an Iron Man stage', () => {
+    const accept = { type: 'clickComponent', componentId: 3546 };
+    const st = (mine: number[], theirs: number[]) => ({ trade: { partner: 'Helper', myOffer: mine.map(id => ({ id })), theirOffer: theirs.map(id => ({ id })) } });
+    const owned = new Set(['helper']);
+
+    test('a trade of only Shield of Arrav hand-over items is accepted', () => {
+        expect(tradeRefusal(accept, st([], [759, 763]), owned, true)).toBeNull();
+    });
+
+    test('a trade with any other item is refused, on either side', () => {
+        expect(tradeRefusal(accept, st([], [767, 763]), owned, true)).toContain('767');
+        expect(tradeRefusal(accept, st([995], [769]), owned, true)).toContain('995');
+    });
+
+    test('a stage that is not an Iron Man stage keeps the owned-partner rule only', () => {
+        expect(tradeRefusal(accept, st([], [767]), owned, false)).toBeNull();
+    });
+
+    test('the exempt ids are the server\'s partner-quest items', async () => {
+        const { loadItems } = await import('../../knowledge/src/runtime-catalog');
+        const byId = new Map((loadItems() as readonly { id: number; debugname: string }[]).map(i => [i.id, i.debugname]));
+        expect([...IRONMAN_TRADE_ITEMS].map(id => byId.get(id)).sort()).toEqual(
+            ['arravcertificate', 'arravshield1', 'arravshield2', 'grip_keys', 'misc_key', 'petecandlestick', 'phoenixkey2'],
+        );
+    });
 });

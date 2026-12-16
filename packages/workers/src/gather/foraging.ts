@@ -10,6 +10,8 @@ import { gatherItems, LOC_SOURCES, PICK_SOURCES } from '../../../core/src/gather
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
+import { ironmanGroundRules } from '../../../core/src/ironman-ground';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
@@ -1113,6 +1115,10 @@ export async function runFeathers(
     const skipLoot = new Map<string, number>();
     const seenAt = new Map<string, number>();
     const deadUntil = new Map<number, number>();
+    // An Iron Man stage takes only the piles of its own kills (the session's own-kill loot guard): a pile from another
+    // player's kill ends Iron Man status.
+    const ownOnly = ironmanGroundRules();
+    let foreignSkipped = 0;
     let sweepingBatch = false;
     let nextAttackTick = 0;
     const weaponId = s.sdk.getEquipment?.().find((e: any) => e.slot === 3)?.id;
@@ -1133,6 +1139,11 @@ export async function runFeathers(
             const key = `${g.x},${g.z},${g.id}`;
             if ((skipLoot.get(key) ?? 0) > tickNow) continue;
             if (g.distance <= 8 && g.reachable !== false && FEATHER.test(g.name) && Math.abs(g.x - PEN.x) <= 7 && Math.abs(g.z - PEN.z) <= 7) {
+                if (ownOnly && !canSessionLootGroundItem(s, g)) {
+                    if (!skipLoot.has(key)) foreignSkipped++;
+                    skipLoot.set(key, tickNow + 1);
+                    continue;
+                }
                 activeKeys.add(key);
                 let first = seenAt.get(key);
                 if (first === undefined) {
@@ -1204,12 +1215,12 @@ export async function runFeathers(
                 x => {
                     const curXp = s.sdk.getSkillXp?.('Hitpoints') ?? xp0;
                     if (curXp > xp0 && hitTick === attackTick) hitTick = s.tick();
+                    const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
                     if (curXp - xp0 >= 4) {
                         deadUntil.set(c.index!, s.tick() + 4);
                         return true;
                     }
                     // Another player won the race for this chicken: pick the next one now, not after the timeout.
-                    const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
                     const others = new Set<number>((x?.nearbyPlayers ?? []).map((q: any) => q.index));
                     if (hitTick === attackTick && now && chickenTakenByOther(now, others)) {
                         lost = true;
@@ -1229,6 +1240,7 @@ export async function runFeathers(
             }
         }
     }
+    if (ownOnly) console.log(`FEATHERS_IRONMAN own-only foreignSkipped=${foreignSkipped}`);
     if (!opts.pen) {
         await waitUntil(s, x => x?.player?.combat?.inCombat === false, { timeoutTicks: 30 });
     }

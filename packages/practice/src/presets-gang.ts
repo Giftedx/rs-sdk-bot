@@ -2,7 +2,7 @@ import type { SaveConfig } from './preset-types';
 import { QP_BEFORE_DRAGON } from './presets-dragon';
 
 // Shield of Arrav as a pair (scripts/generated/quest-arrav.ts, research/quest-points-board.md). The main joins the
-// Black Arm Gang; the helper joins the Phoenix Gang and brings the 2 Phoenix crossbows and the Phoenix half of the
+// Black Arm Gang; the helper joins the Phoenix Gang and brings the weapon store key and the Phoenix half of the
 // shield. Both at the quests-rest state (every skill 99, rune helm, body, legs and scimitar worn, the quests before
 // the dragon row plus Dragon Slayer 176 = 10 and Merlin's Crystal 14 = 7 done), 4 lobsters (379).
 // Varps: 145 %blackarmgang (0-4), 146 %phoenixgang (0-10) (pack/varp.pack; quest_blackarmgang.constant).
@@ -40,12 +40,13 @@ export const GANG_PRESETS: Record<string, SaveConfig> = {
     // Helper (Phoenix): beside Reldo in the palace library (reldo spawn 3209,3495, maps/m50_54.jm2); 20 coins for
     // Baraek (baraek.rs2:106-114).
     quest_arrav_helper: gang({ x: 3210, z: 3494 }, [], 20),
-    // Debug: the helper after its Phoenix part (%phoenixgang 9, weapon store key 759, 2 crossbows 767, the Phoenix
-    // half 763), beside the tramp. ARRAV_HELPER_READY=1 skips the helper's part.
-    quest_arrav_helper_ready: gang({ x: 3208, z: 3390 }, [759, 767, 767, 763], 0, { 146: 9 }),
+    // Debug: the helper after its Phoenix part (%phoenixgang 9, weapon store key 759, the Phoenix half 763), beside
+    // the tramp. ARRAV_HELPER_READY=1 skips the helper's part. The main takes the crossbows from the store itself: a
+    // trade of a crossbow would end its Iron Man status.
+    quest_arrav_helper_ready: gang({ x: 3208, z: 3390 }, [759, 763], 0, { 146: 9 }),
     quest_arrav_staged: {
         ...gang({ x: 3197, z: 3384 }, [], 0, { 146: 9 }), equipment: [],
-        inventory: [759, 757, 763, 767, 767].map(id => ({id,count:1})),
+        inventory: [759, 757, 763].map(id => ({id,count:1})),
     },
     // Phoenix helper at the Varrock bank after Charlie, ready to assist Grip.
     quest_hero_assist: {

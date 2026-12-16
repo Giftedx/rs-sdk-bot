@@ -104,10 +104,11 @@ export function isRouteRun(jobNames: string[], route: string, seeds?: readonly n
   return want.length === have.length && want.every((s, i) => s === have[i]);
 }
 
+// A probe may add case settings (`--set IRONMAN_ELIGIBLE=1`). The pattern keeps each one a single shell word.
 export function parseProbeArgs(args: string) {
-  const match = /^--probe ([a-z0-9-]+) --hydrate-run ([1-9]\d{0,11})$/.exec(args.trim());
-  if (!match) throw Error('expected --probe <stage> --hydrate-run <traced run id>');
-  return { id: match[1]!, run: match[2]! };
+  const match = /^--probe ([a-z0-9-]+) --hydrate-run ([1-9]\d{0,11})((?: --set [A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+)*)$/.exec(args.trim());
+  if (!match) throw Error('expected --probe <stage> --hydrate-run <traced run id> [--set KEY=value ...]');
+  return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean) };
 }
 
 // Separate log markers keep an independent replay out of chain totals and route-impact comparisons.

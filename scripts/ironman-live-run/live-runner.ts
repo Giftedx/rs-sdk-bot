@@ -2,6 +2,8 @@
 // route-service + route-prewarm, shares one continuous session across safe consecutive single-session rows,
 // watches each stage for anomalies, and records a stage receipt (stage-receipt.ts) for each stage.
 
+import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
+import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { freemem } from 'node:os';
@@ -573,6 +575,15 @@ async function main(): Promise<void> {
     state.alt = alt;
     const plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
+    // The server's Iron Man status, read before the run and after each stage. A run that loses it stops at once.
+    const ironServer = accountServer(account);
+    const ironmanNow = async (when: string): Promise<IronmanStatus | null> => {
+        const status = ironServer ? await fetchIronmanStatus(ironmanStatusUrl(ironServer, account)) : null;
+        console.log(`[live-runner] IRONMAN_STATUS ${when} ${JSON.stringify(status)}`);
+        if (status && status.shopAdvantageGp > 0) writeIronmanShopSaving(account, status.shopAdvantageGp);
+        return status;
+    };
+    const ironAtStart = await ironmanNow('start');
     if (plan.some(stage => stage.needsAlt)) {
         for (const partner of new Set(plan.map(altOf).filter((a): a is string => !!a))) {
             const pairHold = liveHold(account, partner);
@@ -766,6 +777,14 @@ async function main(): Promise<void> {
             const receiptPath = writeReceipt(receipt);
             console.log(`[live-runner] Receipt ${stage.id}: pass=${receipt.pass}${receipt.evaluation.missing.length ? ` missing=${receipt.evaluation.missing.join('; ')}` : ''} -> ${receiptPath}`);
             const status: StageRecord['status'] = receipt.pass ? 'passed' : 'failed';
+            const ironNow = await ironmanNow(stage.id);
+            if (ironmanVerdict(ironAtStart, ironNow) === 'lost') {
+                const line = `IRONMAN_LOST ${JSON.stringify({ stage: stage.id, reason: ironNow!.reason, pvpXp: ironNow!.pvpXp, shopAdvantageGp: ironNow!.shopAdvantageGp })}`;
+                console.log(line);
+                appendFileSync(logPath, `${line}\n`);
+                await settleCarried(false, `stage ${stage.id} lost Iron Man status`);
+                throw new StageFailure(`Stage ${stage.id}: ${line}`, false);
+            }
 
             appendFileSync(
                 TELEMETRY_PATH,

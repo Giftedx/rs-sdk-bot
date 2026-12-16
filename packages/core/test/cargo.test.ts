@@ -291,3 +291,14 @@ test('the request deadline cancels a held SDK wait and its later gate flush has 
         expect(f.manifest().items).toEqual([]);
     } finally { f.dispose(); }
 });
+
+test('an Iron Man stage keeps its cargo: a trade would end Iron Man status', async () => {
+    const saved = process.env.IRONMAN_LIVE_STAGE;
+    process.env.IRONMAN_LIVE_STAGE = '1';
+    try {
+        const untouched = new Proxy({}, { get: () => { throw Error('session used'); } }) as unknown as Session;
+        await expect(bankCargo(untouched, [/logs/i])).resolves.toBeUndefined();
+    } finally {
+        if (saved === undefined) delete process.env.IRONMAN_LIVE_STAGE; else process.env.IRONMAN_LIVE_STAGE = saved;
+    }
+});

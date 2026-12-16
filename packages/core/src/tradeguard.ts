@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { join, resolve } from 'node:path';
+import { ironmanGroundRules } from './ironman-ground';
 import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { writeAtomicFile } from './atomic-file';
 import { listedAccounts } from './fleet';
@@ -205,12 +206,35 @@ export function tradePartners(server: string): Set<string> {
     return new Set([...ownedAccounts(server), ...listedAccounts(server)]);
 }
 
-export function tradeRefusal(action: any, state: any, owned: ReadonlySet<string>): string | null {
+/**
+ * The items a trade can hold without ending Iron Man status (rs-sdk `isPartnerQuestItem`): the Shield of Arrav and
+ * Heroes' Quest hand-overs, which need another player. Noted forms count too.
+ */
+export const IRONMAN_TRADE_ITEMS: ReadonlySet<number> = new Set([
+    759, // phoenixkey2: the weapon store key
+    763, // arravshield1
+    765, // arravshield2
+    769, // arravcertificate
+    1577, // petecandlestick
+    1586, // misc_key
+    1588, // grip_keys
+]);
+
+/** The refusal for accepting a trade on an Iron Man stage, or null when every offered item on both sides is exempt. */
+export function ironmanTradeRefusal(state: any, exempt: (id: number) => boolean = id => IRONMAN_TRADE_ITEMS.has(id)): string | null {
+    const offered: { id: number }[] = [...(state?.trade?.myOffer ?? []), ...(state?.trade?.theirOffer ?? [])];
+    const bad = offered.filter(i => !exempt(i.id)).map(i => i.id);
+    return bad.length ? `trade refused: items ${bad.join(',')} would end Iron Man status` : null;
+}
+
+export function tradeRefusal(action: any, state: any, owned: ReadonlySet<string>, ironman = ironmanGroundRules(), exempt?: (id: number) => boolean): string | null {
     let partner: string | null | undefined;
     if (action.type === 'interactPlayer' && action.optionIndex === 4) {
         partner = state?.nearbyPlayers?.find((p: any) => p.index === action.playerIndex)?.name;
     } else if (['clickComponent', 'clickComponentWithOption'].includes(action.type) && [3420, 3546].includes(action.componentId)) {
         partner = state?.trade?.partner;
+        const iron = ironman ? ironmanTradeRefusal(state, exempt) : null;
+        if (iron) return iron;
     } else return null;
     return partner && playerNameForms(partner.toLowerCase()).some(name => owned.has(name))
         ? null : 'trade refused: partner is not a known owned account';
