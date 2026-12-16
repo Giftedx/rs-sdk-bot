@@ -954,23 +954,41 @@ export interface FeatherChickenNpc {
     readonly reachable?: boolean;
     readonly inCombat?: boolean;
     readonly hp?: number;
+    readonly targetIndex?: number;
     readonly optionsWithIndex?: readonly { readonly text: string; readonly opIndex: number }[];
 }
 
-export function selectFeatherChicken<T extends FeatherChickenNpc>(npcs: readonly T[], pen: { x: number; z: number }): T | undefined {
-    let best: T | undefined;
+/**
+ * True when a chicken fights another player: its target (32768 + player slot) is a player in view. The players in
+ * view never include us, so a chicken that fights back at us is not taken.
+ */
+export const chickenTakenByOther = (n: FeatherChickenNpc, others: ReadonlySet<number>): boolean =>
+    (n.targetIndex ?? -1) >= 32768 && others.has(n.targetIndex! - 32768);
+
+/**
+ * The chicken to attack: the nearest free one in the pen. Other players at the pen race for the same chickens, so a
+ * chicken that another player stands nearer to is taken only when no other chicken is free.
+ */
+export function selectFeatherChicken<T extends FeatherChickenNpc>(
+    npcs: readonly T[], pen: { x: number; z: number }, rivals: readonly { index?: number; x: number; z: number }[] = [],
+): T | undefined {
+    const others = new Set(rivals.flatMap(r => r.index === undefined ? [] : [r.index]));
+    let best: T | undefined, bestContested = true;
     for (let i = 0; i < npcs.length; i++) {
         const n = npcs[i]!;
         if (
-            CHICKEN_NAME_RE.test(n.name)
-            && n.reachable !== false
-            && !n.inCombat
-            && (n.hp ?? 1) > 0
-            && Math.abs(n.x - pen.x) <= 10
-            && Math.abs(n.z - pen.z) <= 10
-            && (!best || n.distance < best.distance)
-        ) {
+            !CHICKEN_NAME_RE.test(n.name)
+            || n.reachable === false
+            || n.inCombat
+            || chickenTakenByOther(n, others)
+            || (n.hp ?? 1) <= 0
+            || Math.abs(n.x - pen.x) > 10
+            || Math.abs(n.z - pen.z) > 10
+        ) continue;
+        const contested = rivals.some(r => Math.max(Math.abs(r.x - n.x), Math.abs(r.z - n.z)) < n.distance);
+        if (!best || (bestContested && !contested) || (contested === bestContested && n.distance < best.distance)) {
             best = n;
+            bestContested = contested;
         }
     }
     return best;
@@ -991,6 +1009,14 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
     return out;
 }
 
+/**
+ * The age of the oldest feather pile that starts a sweep. A kill's drop is private for objRevealTicks (100, engine
+ * WorldConfig) and lasts ^lootdrop_duration (200). A sweep that starts at 90 ticks takes each pile before another
+ * player can see it. Live IronKilt plan-41 swept at 140 and kept 3.7 feathers per kill of the 5 that a chicken drops.
+ */
+export const FEATHER_SWEEP_AGE = 90;
+
+
 export async function runFeathers(
     s: Session,
     opts: { pen?: string; ticks?: number; target?: number; stop?: () => boolean; deps?: GatherExternalDeps } = {},
@@ -1005,6 +1031,7 @@ export async function runFeathers(
     const over = () => !!opts.stop?.() || s.tick() - start >= TICKS || countItems(s, FEATHER) >= TARGET;
     const f0 = countItems(s, FEATHER);
     let kills = 0;
+    let lostRaces = 0;
     let idle = 0;
     let dryIdle = 0;
 
@@ -1127,11 +1154,12 @@ export async function runFeathers(
         const npcs: FeatherChickenNpc[] = (st()?.nearbyNpcs ?? []).filter(
             (n: FeatherChickenNpc) => n.index === undefined || (deadUntil.get(n.index) ?? 0) <= tickNow,
         );
-        const c = selectFeatherChicken(npcs, PEN);
+        const rivals = (st()?.nearbyPlayers ?? []).filter((q: any) => q.distance <= 15).map((q: any) => ({ index: q.index, x: q.x, z: q.z }));
+        const c = selectFeatherChicken(npcs, PEN, rivals);
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
-        else if (enoughGround || piles.length >= 14 || oldestAge >= 140 || (!c && piles.length >= 6)) sweepingBatch = true;
+        else if (enoughGround || piles.length >= 14 || oldestAge >= FEATHER_SWEEP_AGE || (!c && piles.length >= 6)) sweepingBatch = true;
         const cooldownLeft = Math.max(0, nextAttackTick - tickNow);
         const adjCooldownLoot = !sweepingBatch && cooldownLeft >= 2 && piles.length > 0 && piles[0]!.distance === 0;
         const idleNearbyLoot = !sweepingBatch && !c && piles.length > 0 && piles[0]!.distance <= 5;
@@ -1168,6 +1196,7 @@ export async function runFeathers(
         const attackTick = s.tick();
         let hitTick = attackTick;
         const xp0 = s.sdk.getSkillXp?.('Hitpoints') ?? 0;
+        let lost = false;
         await s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: op, reason: 'SDK' });
         if (
             await waitUntil(
@@ -1179,14 +1208,24 @@ export async function runFeathers(
                         deadUntil.set(c.index!, s.tick() + 4);
                         return true;
                     }
+                    // Another player won the race for this chicken: pick the next one now, not after the timeout.
+                    const now = (x?.nearbyNpcs ?? []).find((n: any) => n.index === c.index);
+                    const others = new Set<number>((x?.nearbyPlayers ?? []).map((q: any) => q.index));
+                    if (hitTick === attackTick && now && chickenTakenByOther(now, others)) {
+                        lost = true;
+                        lostRaces++;
+                        deadUntil.set(c.index!, s.tick() + 6);
+                        return true;
+                    }
                     return !(x?.nearbyNpcs ?? []).some((n: any) => n.index === c.index && (n.hp ?? 1) > 0);
                 },
                 { timeoutTicks: 16 },
             )
         ) {
+            if (lost) continue;
             nextAttackTick = Math.max(s.tick() + 1, hitTick + atkTicks);
             if (++kills % 25 === 0) {
-                console.log(`FEATHERS kills=${kills} feathers=${countItems(s, FEATHER)} idle=${idle} t=${s.tick() - start}`);
+                console.log(`FEATHERS kills=${kills} feathers=${countItems(s, FEATHER)} idle=${idle} lostRaces=${lostRaces} t=${s.tick() - start}`);
             }
         }
     }
@@ -1196,7 +1235,7 @@ export async function runFeathers(
     const held = countItems(s, FEATHER);
     const got = held - f0;
     const ok = featherRunOk(got, held, TARGET);
-    return { ok, feathers: held, gained: got, kills, idle, ticks: s.tick() - start };
+    return { ok, feathers: held, gained: got, kills, idle, lostRaces, ticks: s.tick() - start };
 }
 
 // ---------------------------------------------------------------------------

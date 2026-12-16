@@ -30,7 +30,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { selectFeatherChicken } from '../src/gather/foraging';
+import { chickenTakenByOther, selectFeatherChicken } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -845,3 +845,18 @@ test(
     },
     15000,
 );
+
+test('selectFeatherChicken races other players: it skips a chicken that fights another player and prefers one it reaches first', () => {
+    const pen = { x: 3230, z: 3298 };
+    const near = { index: 1, name: 'Chicken', x: 3231, z: 3298, distance: 2, inCombat: false, hp: 3, targetIndex: -1 };
+    const far = { index: 2, name: 'Chicken', x: 3225, z: 3298, distance: 5, inCombat: false, hp: 3, targetIndex: -1 };
+    const fought = { index: 3, name: 'Chicken', x: 3230, z: 3299, distance: 1, inCombat: false, hp: 3, targetIndex: 32768 + 44 };
+    // A rival stands on the near chicken: the far one is ours to win.
+    expect(selectFeatherChicken([near, far, fought], pen, [{ index: 44, x: 3231, z: 3299 }])?.index).toBe(2);
+    // Every free chicken contested: the nearest is still taken.
+    expect(selectFeatherChicken([near, fought], pen, [{ index: 44, x: 3231, z: 3299 }])?.index).toBe(1);
+    // A chicken that fights back at us targets a slot that is not in the players in view.
+    expect(chickenTakenByOther({ ...fought, targetIndex: 32768 + 7 }, new Set([44]))).toBe(false);
+    expect(chickenTakenByOther(fought, new Set([44]))).toBe(true);
+});
+
