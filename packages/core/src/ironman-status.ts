@@ -1,7 +1,7 @@
 // The account's Iron Man status as the server reports it (rs-sdk web `/api/ironman`). While the player is online the
 // server answers from its live state; offline, from the copy it saves at login, autosave and logout.
 import { existsSync, readFileSync } from 'node:fs';
-import { serverFromEnv } from './bot/rules';
+import { serverFromEnv } from './bot';
 import { isLocalServer } from './localserver';
 import { resolveBotEnvPath } from './practice-paths';
 import { gameDialAddress } from './websocket-proxy';

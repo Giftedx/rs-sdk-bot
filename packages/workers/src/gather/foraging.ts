@@ -11,7 +11,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
 import { ironmanGroundRules } from '../../../core/src/ironman-ground';
-import { canSessionLootGroundItem } from '../../../core/src/loot/own-kill';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
