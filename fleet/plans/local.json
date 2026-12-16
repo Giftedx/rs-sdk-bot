@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797444650576,
+ "at": 1797445267969,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -32,17 +32,9 @@
   },
   {
    "account": "IrnBru",
-   "script": "scripts/route/runite-spotter.ts",
-   "args": [
-    "HOURS=24",
-    "RESPAWN=1762"
-   ],
-   "env": {
-    "STALL_TICKS": "0"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "Runite spotter for IronKilt plan-40 (owner ask): stands at the Heroes' Guild rocks, mines nothing, writes .practice/live/runite-spot.json",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "enabled": false,
+   "goal": "Live Autonomous Ironman Master Guide test run (Sweeps 1-15 + Loops A-D) via scripts/ironman-live-run/live-runner.ts",
    "role": "rehearsal"
   },
   {
@@ -108,6 +100,7 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
+  "irnbru",
   "ironhaggis",
   "knightrider",
   "mineyourbiz",
