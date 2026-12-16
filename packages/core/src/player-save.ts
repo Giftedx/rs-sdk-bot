@@ -313,10 +313,14 @@ export async function waitPracticeSave(
     return { matched: false, save: last, first, reads, lastError };
 }
 
-// The Iron Man block (rs-sdk Player.save): tag 'IRON', eligible, reason, PvP XP in tenths, shop saving in gp, written
-// as the last 14 bytes before the CRC. A save without it loads on the server as not an Iron Man ("legacy").
+// The Iron Man block (rs-sdk Player.save): tag 'IRON', eligible, reason, PvP XP in tenths, shop saving in gp (14 bytes).
+// The relog block follows it: tag 'RLOG', the relog total, then the relogs at each of the 21 level stamps (92 bytes).
+// Both sit between the v10 body and the CRC. A save without the Iron Man block loads on the server as not an Iron Man
+// ("legacy"). A save without the relog block loads with 0 relogs.
 export const IRONMAN_SAVE_TAG = 0x49524f4e;
 export const IRONMAN_SAVE_BYTES = 14;
+export const RELOG_SAVE_TAG = 0x524c4f47;
+export const RELOG_SAVE_BYTES = 4 + 4 + 21 * 4;
 export const IRONMAN_REASONS = ['none', 'legacy', 'trade', 'grand_exchange', 'duel_stake', 'ground_pickup', 'pvp_loot', 'party_room', 'shop_unstocked', 'shop_price_manipulation', 'pvp_xp'] as const;
 
 export interface SaveIronman {
@@ -326,10 +330,28 @@ export interface SaveIronman {
     shopAdvantageGp: number;
 }
 
+export interface SaveRelogs {
+    /** Logins after the first (not takeovers or reconnects). Each one adds 6 ticks to every hiscore board's time. */
+    relogs: number;
+    /** The relog count stamped when each of the 21 boards last reached a new level. */
+    levelRelogs: number[];
+}
+
+/** Where the tagged blocks start, or null without the Iron Man block. */
+function tagBlocks(b: Buffer): { iron: number; relog: number | null } | null {
+    const crc = b.length - 4;
+    const relog = crc - RELOG_SAVE_BYTES;
+    if (relog - IRONMAN_SAVE_BYTES >= 140 && b.readUInt32BE(relog) === RELOG_SAVE_TAG && b.readUInt32BE(relog - IRONMAN_SAVE_BYTES) === IRONMAN_SAVE_TAG) {
+        return { iron: relog - IRONMAN_SAVE_BYTES, relog };
+    }
+    const iron = crc - IRONMAN_SAVE_BYTES;
+    return iron >= 140 && b.readUInt32BE(iron) === IRONMAN_SAVE_TAG ? { iron, relog: null } : null;
+}
+
 export function ironmanOfSave(raw: Uint8Array): SaveIronman | null {
     const b = checked(Buffer.from(raw));
-    const at = b.length - 4 - IRONMAN_SAVE_BYTES;
-    if (at < 140 || b.readUInt32BE(at) !== IRONMAN_SAVE_TAG) return null;
+    const at = tagBlocks(b)?.iron;
+    if (at === undefined) return null;
     const reason = b.readUInt8(at + 5);
     return {
         eligible: b.readUInt8(at + 4) === 1,
@@ -339,17 +361,30 @@ export function ironmanOfSave(raw: Uint8Array): SaveIronman | null {
     };
 }
 
-/** A practice copy of a save that loads as an untouched Iron Man: the block added, or replaced, and the CRC recomputed. */
+export function relogsOfSave(raw: Uint8Array): SaveRelogs | null {
+    const b = checked(Buffer.from(raw));
+    const at = tagBlocks(b)?.relog;
+    if (at === null || at === undefined) return null;
+    return { relogs: b.readInt32BE(at + 4), levelRelogs: Array.from({ length: 21 }, (_, i) => b.readInt32BE(at + 8 + i * 4)) };
+}
+
+/**
+ * A practice copy of a save that loads as an untouched Iron Man: the Iron Man block added, or replaced, and the CRC
+ * recomputed. A relog block in the save is kept.
+ */
 export function withIronmanBlock(raw: Uint8Array): Uint8Array {
     const b = checked(Buffer.from(raw));
-    const body = ironmanOfSave(b) ? b.subarray(0, b.length - 4 - IRONMAN_SAVE_BYTES) : b.subarray(0, b.length - 4);
-    const out = Buffer.alloc(body.length + IRONMAN_SAVE_BYTES + 4);
+    const blocks = tagBlocks(b);
+    const body = b.subarray(0, blocks ? blocks.iron : b.length - 4);
+    const relog = blocks?.relog != null ? b.subarray(blocks.relog, b.length - 4) : Buffer.alloc(0);
+    const out = Buffer.alloc(body.length + IRONMAN_SAVE_BYTES + relog.length + 4);
     body.copy(out, 0);
     out.writeUInt32BE(IRONMAN_SAVE_TAG, body.length);
     out.writeUInt8(1, body.length + 4);
     out.writeUInt8(0, body.length + 5);
     out.writeInt32BE(0, body.length + 6);
     out.writeInt32BE(0, body.length + 10);
+    relog.copy(out, body.length + IRONMAN_SAVE_BYTES);
     out.writeUInt32BE(Bun.hash.crc32(out.subarray(0, -4)) >>> 0, out.length - 4);
     return out;
 }
