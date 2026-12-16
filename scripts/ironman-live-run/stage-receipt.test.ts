@@ -88,6 +88,12 @@ describe('stage receipts', () => {
         expect(resumeIndex(TEST_STAGES, state, 'A', 'Q')).toBe(1);
         // Another account: nothing carries over.
         expect(resumeIndex(TEST_STAGES, state, 'B', 'P')).toBe(0);
+        // Live IronKilt: the Arrav stage passed with its own partner (--arrav-alt) and resume must not rerun it.
+        const arrav: StageDef = { ...TEST_STAGES[1]!, altRole: 'arrav' };
+        const arravState: KeyedState = { account: 'A', alt: 'P', stages: { 'plan-00-start': pass('plan-00-start', 'A', null), 'plan-01-coop': pass('plan-01-coop', 'A', 'K') } };
+        expect(resumeIndex([TEST_STAGES[0]!, arrav, TEST_STAGES[2]!], arravState, 'A', 'P', 'K')).toBe(2);
+        expect(resumeIndex([TEST_STAGES[0]!, arrav, TEST_STAGES[2]!], arravState, 'A', 'P')).toBe(1);
+        expect(resumeIndex(TEST_STAGES, arravState, 'A', 'P', 'K')).toBe(1);
         // A passed flag without a receipt is not a pass.
         expect(passedFor({ status: 'passed' }, stage('plan-00-start'), 'A', 'P')).toBe(false);
         // A failing receipt is not a pass, whatever the status says.

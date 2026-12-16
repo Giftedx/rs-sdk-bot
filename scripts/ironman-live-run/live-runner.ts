@@ -389,7 +389,8 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
 
     let startIdx = 0;
     if (resume) {
-        const idx = resumeIndex(stages, state, state.account, state.alt);
+        const pair = livePair(args);
+        const idx = resumeIndex(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined);
         if (idx < 0) {
             console.log('[live-runner] Every stage has a passing receipt for this account.');
             return [];

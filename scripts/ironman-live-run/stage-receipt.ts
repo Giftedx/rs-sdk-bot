@@ -204,16 +204,18 @@ export function stateFileFor(liveDir: string, account: string, alt: string): str
 }
 
 /** A record counts as passed only with a passing receipt for this account (and this partner where the stage needs one). */
-export function passedFor(record: StageRecordLike | undefined, stage: StageDef, account: string, alt: string): boolean {
+export function passedFor(record: StageRecordLike | undefined, stage: StageDef, account: string, alt: string, arravAlt?: string): boolean {
     const r = record?.receipt;
     if (record?.status !== 'passed' || !r || !r.pass) return false;
     if (r.account !== account || r.stage !== stage.id) return false;
-    return !stage.needsAlt || r.alt === alt;
+    if (!stage.needsAlt) return true;
+    // The Shield of Arrav stage runs with its own partner (live-runner --arrav-alt): its receipt names that partner.
+    return r.alt === alt || (stage.altRole === 'arrav' && arravAlt !== undefined && r.alt === arravAlt);
 }
 
 /** The first stage to run on --resume, or -1 when every stage has a passing receipt. */
-export function resumeIndex(stages: readonly StageDef[], state: KeyedState, account: string, alt: string): number {
-    return stages.findIndex(s => !passedFor(state.stages[s.id], s, account, alt));
+export function resumeIndex(stages: readonly StageDef[], state: KeyedState, account: string, alt: string, arravAlt?: string): number {
+    return stages.findIndex(s => !passedFor(state.stages[s.id], s, account, alt, arravAlt));
 }
 
 /**
