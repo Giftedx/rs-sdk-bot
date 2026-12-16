@@ -889,7 +889,7 @@
    "quest": "Underground Pass",
    "item": "ibanstaff",
    "id": 1409,
-   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:676"
+   "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:677"
   },
   {
    "quest": "The Fremennik Trials",
@@ -913,7 +913,7 @@
    "quest": "The Fremennik Trials",
    "item": "viking_sword",
    "id": 3757,
-   "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:330"
+   "src": "scripts/quests/quest_viking/scripts/viking_thorvald.rs2:339"
   },
   {
    "quest": "Waterfall Quest",
@@ -931,7 +931,7 @@
    "quest": "Shilo Village",
    "item": "zqdeadbeads",
    "id": 616,
-   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1279"
+   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1281"
   }
  ],
  "clue": [

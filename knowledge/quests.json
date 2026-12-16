@@ -30,7 +30,7 @@
    {
     "skill": "cooking",
     "xp": 300,
-    "src": "scripts/quests/quest_cook/scripts/quest_cook.rs2:89"
+    "src": "scripts/quests/quest_cook/scripts/quest_cook.rs2:90"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:104"
@@ -418,7 +418,7 @@
    {
     "skill": "hitpoints",
     "xp": 6325,
-    "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:202"
+    "src": "scripts/quests/quest_ball/scripts/quest_ball.rs2:201"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:194"
@@ -683,12 +683,12 @@
    {
     "skill": "agility",
     "xp": 3000,
-    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:800"
+    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:801"
    },
    {
     "skill": "attack",
     "xp": 3000,
-    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:801"
+    "src": "scripts/quests/quest_upass/scripts/quest_upass.rs2:802"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:233"
@@ -702,7 +702,7 @@
    {
     "skill": "crafting",
     "xp": 3875,
-    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1635"
+    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1637"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:236"
@@ -860,12 +860,12 @@
    {
     "skill": "strength",
     "xp": 4000,
-    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:304"
+    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:305"
    },
    {
     "skill": "agility",
     "xp": 8000,
-    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:305"
+    "src": "scripts/quests/quest_troll_love/scripts/quest_troll_love.rs2:306"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:272"
