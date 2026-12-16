@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797384056305,
+ "at": 1797384672504,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -8,6 +8,13 @@
    "enabled": false,
    "goal": "owner hold: live dagger gang pilot (session rival-dds); restore with .practice/rival-dds/hold.ts restore",
    "role": "pvp"
+  },
+  {
+   "account": "Kiltlifter",
+   "script": "",
+   "enabled": false,
+   "goal": "owner hold: IronKilt Shield of Arrav helper (live-runner --arrav-alt); free after plan-33-qp-free-early",
+   "role": "quest"
   },
   {
    "account": "Balls",
@@ -50,11 +57,15 @@
    "args": [
     "--account",
     "IronKilt",
+    "--alt",
+    "Mightyrod",
+    "--arrav-alt",
+    "Kiltlifter",
     "--plan",
     "optimized",
     "--resume",
     "--to",
-    "plan-32-ranged-30-unlock"
+    "plan-70-rc-fire-yanille"
    ],
    "enabled": true,
    "repeat": false,
@@ -67,21 +78,6 @@
    "enabled": false,
    "goal": "owner hold: gang stack squad, kitting and owner-approved live squad runs (session gang-count); restore with .practice/gang-count/hold.ts restore",
    "role": "pvp"
-  },
-  {
-   "account": "Kiltlifter",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/generated/waterfall.ts --",
-    "scripts/aio-fighter.ts DEMAND_ID=mission:mission:pk-squad:item:1333 BATCH_UNITS=1000 -- fire-giant"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "mission:mission:pk-squad:item:1333",
-   "role": "army"
   }
  ],
  "army": [
