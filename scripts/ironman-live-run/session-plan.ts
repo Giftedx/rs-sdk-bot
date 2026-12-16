@@ -31,6 +31,16 @@ export function stageUsesQuest(stage: StageDef): boolean {
         s.quest !== undefined || s.text.includes('aio-quester.ts') || /quest-|dwarfcannon\.ts|waterfall\.ts/.test(s.text));
 }
 
+/**
+ * True when a stage runs inside the runner process. A runner process keeps every module it loaded from its start.
+ * After a pull moves the release, an in-process stage mixes the old modules with new files from disk (live IronKilt
+ * plan-16: "Export named 'requeueAlts' not found in module ...sweep-plan.ts"). A stage after a release change runs in
+ * a child process, which loads every file of the new release.
+ */
+export function runsInProcess(stage: StageDef, release: string, initialRelease: string | null): boolean {
+    return stage.kind === 'module' && stage.script === PLAN_ROW_SCRIPT && (initialRelease === null || release === initialRelease);
+}
+
 export const stepSpawnsChild = (text: string) => text.trimStart().split(/\s+/, 1)[0] === 'scripts/route/retry-safe-stop.ts';
 
 function stageSpawnsChild(stage: StageDef): boolean {
