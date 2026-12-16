@@ -276,6 +276,12 @@ export const EXIT_TRANSIENT = 75;
  * A failure is transient only when the stage never reached play: the child printed a claim or network error and no
  * checkpoint, stage state or anomaly abort. Any other failure needs a trace and a practice repair before a retry.
  */
+/** A failure in play from a server stall (tick-stream.ts TickStallError): no repair applies, so the stage runs again. */
+export const STALL_RERUNS = 2;
+export function isServerStall(exitCode: number, text: string): boolean {
+    return exitCode !== 0 && /\bTickStallError\b|tick stream stalled/.test(text);
+}
+
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
     if (exitCode === 0) return false;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;

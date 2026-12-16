@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -178,4 +178,10 @@ describe('stage receipts', () => {
             borrowed.cleanup();
         }
     });
+});
+
+test('a server tick stall in play is a rerun, not a stage fault', () => {
+    expect(isServerStall(1, 'RESULT fail TickStallError: tick stream stalled: no new game tick for 15000ms')).toBe(true);
+    expect(isServerStall(1, 'RESULT fail Error: Seers bank walk: route-service timeout (2001 ms)')).toBe(false);
+    expect(isServerStall(0, 'tick stream stalled')).toBe(false);
 });
