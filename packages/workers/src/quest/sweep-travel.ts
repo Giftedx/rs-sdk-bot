@@ -78,6 +78,7 @@ import {
     TRAIN_TICKS,
     travelDistance,
     nextBuyIndex,
+    requeueAlts,
     requeueBuy,
     REQUEUE_REACH,
     UNDERGROUND,
@@ -2404,7 +2405,7 @@ export async function buyFromShops(
                     // A far seller for the rest of a short buy is one more stop of the tour: nextBuyIndex places it among
                     // the other buys.
                     if (tried > 0 && left.length > 0 && travelDistance(here(), c.tile) > REQUEUE_REACH) {
-                        const rest = requeueBuy(b, c, sellers.slice(k + 1), held(b.id) - before);
+                        const rest = requeueBuy(b, c, requeueAlts(sellers, k, npcId => isEmptyHere(npcId, b.id)), held(b.id) - before);
                         console.log(`QUEST_SWEEP_BUY_REQUEUE ${JSON.stringify({ item: b.id, npc: c.npc, tile: c.tile, count: rest.count })}`);
                         left.push(rest);
                         requeued = true;
