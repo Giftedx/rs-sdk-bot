@@ -500,4 +500,63 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
         guard.observe(at([log]), 301);
         expect(guard.canLoot(at([log]), log, 301)).toBe(true);
     });
+
+    // Holy Grail (quest-grail.ts): the sword stays on the Port Sarim dock while the player sails to Entrana and back.
+    const sword = { id: 35, x: 3048, z: 3234, reachable: true, distance: 0 };
+    const near = (ground: any[]) => ({ player: { ...me, worldX: 3048, worldZ: 3234, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
+    const entrana = { player: { ...me, worldX: 2834, worldZ: 3331, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: [] };
+
+    test('an own drop that leaves the view while the player is away is the account\'s own when it comes back', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(near([]), 9500);
+        guard.recordSelfTile(3048, 3234, 0, 9500, 35);
+        guard.observe(near([sword]), 9501);
+        guard.observe(entrana, 9560);
+        guard.observe(near([sword]), 9700);
+        expect(guard.canLoot(near([sword]), sword, 9700)).toBe(true);
+    });
+
+    test('an own drop that goes while the player is near is not the account\'s own when a pile comes back', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(near([]), 9500);
+        guard.recordSelfTile(3048, 3234, 0, 9500, 35);
+        guard.observe(near([sword]), 9501);
+        guard.observe(near([]), 9560);
+        guard.observe(near([sword]), 9600);
+        expect(guard.canLoot(near([sword]), sword, 9600)).toBe(false);
+    });
+
+    test('an own drop out of view after its drop window is not the account\'s own', () => {
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(near([]), 9500);
+        guard.recordSelfTile(3048, 3234, 0, 9500, 35);
+        guard.observe(near([sword]), 9501);
+        guard.observe(entrana, 9560);
+        guard.observe(near([sword]), 9900);
+        expect(guard.canLoot(near([sword]), sword, 9900)).toBe(false);
+    });
+
+    test('a drop sent straight to the SDK counts as the account\'s own', () => {
+        const before = process.env.IRONMAN_ELIGIBLE;
+        process.env.IRONMAN_ELIGIBLE = '1';
+        try {
+            const st: any = { tick: 9500, player: { ...me, worldX: 3048, worldZ: 3234, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], inventory: [{ slot: 4, id: 35, count: 1 }], groundItems: [] };
+            const session = makeMockSession(st);
+            const sent: number[] = [];
+            const rawDrop = (slot: number) => { sent.push(slot); return true; };
+            session.sdk.sendDropItem = rawDrop;
+            const handle = attachOwnKillLootGuard(session, { log: () => {} });
+            session.stepTick(9500);
+            expect(session.sdk.sendDropItem(4)).toBe(true);
+            st.inventory = [];
+            st.groundItems = [sword];
+            session.stepTick(9501);
+            expect(sent).toEqual([4]);
+            expect(canSessionLootGroundItem(session, sword)).toBe(true);
+            handle.stop();
+            expect(session.sdk.sendDropItem).toBe(rawDrop);
+        } finally {
+            if (before === undefined) delete process.env.IRONMAN_ELIGIBLE; else process.env.IRONMAN_ELIGIBLE = before;
+        }
+    });
 });

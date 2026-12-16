@@ -299,6 +299,11 @@ export const CONTESTED_VANISH_DROP_TICKS = 1;
 // A contested NPC at 0 hitpoints that stays visible longer than this is not watched for its disappearance.
 export const CONTESTED_DEATH_WATCH_TICKS = 8;
 
+const playerTile = (st: any): { x: number; z: number } | undefined => {
+    const x = st?.player?.worldX ?? st?.player?.x, z = st?.player?.worldZ ?? st?.player?.z;
+    return typeof x === 'number' && typeof z === 'number' ? { x, z } : undefined;
+};
+
 export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelfTileAgeTicks?: number; maxFiredAmmoAgeTicks?: number; ironman?: boolean } = {}): OwnKillLootGuard {
     const defaultMaxKillAge = opts.maxKillAgeTicks ?? 90;
     const defaultMaxSelfAge = opts.maxSelfTileAgeTicks ?? 300;
@@ -579,7 +584,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 }
             }
             lastGround = groundNow;
-            own?.observe(st.groundItems ?? [], nowTick);
+            own?.observe(st.groundItems ?? [], nowTick, playerTile(st));
         },
 
         noteAttacked(st: any, npc: any, nowTick: number): void {
@@ -645,7 +650,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             if (!item || (!canOpts.allowUnreachable && item.reachable === false)) return false;
             const level = st?.player?.level ?? 0;
             if (own) {
-                own.observe(st?.groundItems ?? [], nowTick);
+                own.observe(st?.groundItems ?? [], nowTick, playerTile(st));
                 // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
                 // there, one may be another player's drop.
                 if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return own.pilesAt(item) <= 1;
@@ -996,6 +1001,18 @@ export function attachOwnKillLootGuard(
         : undefined;
     if (directWrapper) (s as { direct: Session['direct'] }).direct = directWrapper as Session['direct'];
 
+    // A drop sent straight to the SDK (quest-grail.ts and others) skips the bot action path: record it here too, so the
+    // pile counts as the account's own when it comes back into view.
+    const sdk = s.sdk as { sendDropItem?: (slot: number) => unknown } | undefined;
+    const origDrop = sdk?.sendDropItem;
+    const dropWrapper = typeof origDrop === 'function'
+        ? function (this: unknown, slot: number) {
+            inspectAction({ type: 'dropItem', slot });
+            return origDrop.call(this, slot);
+        }
+        : undefined;
+    if (sdk && dropWrapper) sdk.sendDropItem = dropWrapper;
+
     const stop = () => {
         if (stopped) return;
         stopped = true;
@@ -1006,6 +1023,7 @@ export function attachOwnKillLootGuard(
         if (directWrapper && s.direct === directWrapper) {
             (s as { direct: Session['direct'] }).direct = origDirect!;
         }
+        if (sdk && dropWrapper && sdk.sendDropItem === dropWrapper) sdk.sendDropItem = origDrop;
         for (const key of [s, guardClient]) {
             if (key && sessionGuards.get(key) === guard) {
                 sessionGuards.delete(key);
