@@ -29,6 +29,8 @@ export interface StageDef {
     /** Arguments after the script (standalone) or after run-module.ts's own flags (module). */
     args?: readonly string[];
     needsAlt?: boolean;
+    /** With needsAlt: the partner role. An 'arrav' stage uses the run's --arrav-alt when one is given. */
+    altRole?: 'arrav';
     isLoop?: boolean;
     extraEnv?: Record<string, string>;
     outputs: StageOutputs;

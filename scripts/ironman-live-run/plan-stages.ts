@@ -63,6 +63,8 @@ export type RowSpec =
         steps: RowStep[];
         evidence: string;
         needsAlt?: boolean;
+        /** The Shield of Arrav helper must not have done the quest, so the run can name a fresh one (--arrav-alt). */
+        altRole?: 'arrav';
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number] | 'nearest';
         /** Inspect the supplies of an earlier stage when the status has no bank. */
@@ -378,6 +380,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('cog', 'Clock Tower'),
         ],
         needsAlt: true,
+        altRole: 'arrav',
         evidence: 'route ironman-qp-free-early 03-rj..08-cog; Shield of Arrav takes its Phoenix half from the partner account',
     },
     'wc-36-unlock': {
@@ -833,6 +836,7 @@ export function planStages(): readonly StageDef[] {
         stages.push({
             id, kind: 'module', script: PLAN_ROW_SCRIPT, args: ['--row', row], outputs,
             ...('steps' in spec && spec.needsAlt ? { needsAlt: true } : {}),
+            ...('steps' in spec && spec.needsAlt && spec.altRole ? { altRole: spec.altRole } : {}),
         });
         info.set(id, { index, row, spec, ...(train ? { train } : {}), coinCost });
     };

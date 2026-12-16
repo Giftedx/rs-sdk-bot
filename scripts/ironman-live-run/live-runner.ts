@@ -20,7 +20,7 @@ import { PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseS
 import { canShareLiveSession, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { runStageModule } from './run-module';
-import { liveHold, livePair } from './owner-hold';
+import { liveHold, livePair, stageAlt } from './owner-hold';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
@@ -560,7 +560,10 @@ async function main(): Promise<void> {
     }
 
     for (const stage of stages) assertStageGuards(liveStageEnv(stage, process.env, 'preflight'));
-    const { account, alt } = livePair(args);
+    const pair = livePair(args);
+    const { account, alt } = pair;
+    const arravAlt = 'arravAlt' in pair ? pair.arravAlt : undefined;
+    const altOf = (stage: StageDef) => stageAlt(stage, alt, arravAlt);
     const hold = liveHold(account);
     if (hold) throw Error(hold);
     mkdirSync(LOGS_DIR, { recursive: true });
@@ -570,14 +573,16 @@ async function main(): Promise<void> {
     const plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
     if (plan.some(stage => stage.needsAlt)) {
-        const pairHold = liveHold(account, alt);
-        if (pairHold) throw Error(pairHold);
+        for (const partner of new Set(plan.map(altOf).filter((a): a is string => !!a))) {
+            const pairHold = liveHold(account, partner);
+            if (pairHold) throw Error(pairHold);
+        }
     }
 
     await warmStaticBotTables();
     await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR });
 
-    console.log(`[live-runner] Account=${account} Alt=${alt} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
+    console.log(`[live-runner] Account=${account} Alt=${alt}${arravAlt ? ` ArravAlt=${arravAlt}` : ''} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));
 
     let carriedSession: Session | null = null;
@@ -625,7 +630,7 @@ async function main(): Promise<void> {
                 await settleCarried(true, `stopped before gap ${stage.id}`);
                 throw new Error(`Stopped before ${stage.id}: no worker plays this planner row yet (${gap})`);
             }
-            const stageHold = liveHold(account, stage.needsAlt ? alt : undefined);
+            const stageHold = liveHold(account, altOf(stage));
             if (stageHold) {
                 await settleCarried(true, `held before ${stage.id}`);
                 throw new Error(`Aborted before ${stage.id}: ${stageHold}`);
@@ -677,7 +682,7 @@ async function main(): Promise<void> {
             }
 
             // The release check and session settlement can both wait across an owner pause.
-            const launchHold = liveHold(account, stage.needsAlt ? alt : undefined);
+            const launchHold = liveHold(account, altOf(stage));
             if (launchHold) throw new Error(`Aborted before ${stage.id}: ${launchHold}`);
             const logPath = join(LOGS_DIR, `${stage.id}.log`);
             const startMs = Date.now();
@@ -694,7 +699,7 @@ async function main(): Promise<void> {
             const env = liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH);
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
-            const nextStop = nextStage ? liveHold(account, nextStage.needsAlt ? alt : undefined) : null;
+            const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
             const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
             const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {
@@ -713,7 +718,7 @@ async function main(): Promise<void> {
             try {
                 if (useInProcess) {
                     console.log(`\n[live-runner] >>> Starting ${stage.id} in-process (${carriedSession ? 'reusing session' : 'fresh session'}${keepOpenAfter ? ', keeping session open' : ''})`);
-                    const res = await runInProcessStage(stage, account, alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
+                    const res = await runInProcessStage(stage, account, altOf(stage) ?? alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
                         .finally(() => stageSessions.clear());
                     code = res.code;
                     text = res.text;
@@ -721,13 +726,13 @@ async function main(): Promise<void> {
                     sessionUsedQuest = keepOpenAfter ? (sessionUsedQuest || res.usedQuest) : false;
                 } else {
                     const cmd = stage.kind === 'standalone'
-                        ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [alt] : []), ...(stage.args ?? [])]
+                        ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [altOf(stage)!] : []), ...(stage.args ?? [])]
                         : [
                             'bun',
                             join(import.meta.dir, 'run-module.ts'),
                             '--script', stage.script,
                             '--account', account,
-                            ...(stage.needsAlt ? ['--alt', alt] : []),
+                            ...(stage.needsAlt ? ['--alt', altOf(stage)!] : []),
                             ...(stage.isLoop ? ['--is-loop'] : []),
                             ...(stage.args ?? []),
                         ];
@@ -754,7 +759,7 @@ async function main(): Promise<void> {
             const wallSec = Number(((Date.now() - startMs) / 1000).toFixed(1));
             // The receipt decides the pass: a zero exit code also needs the stage's saved outputs (stage-receipt.ts).
             const receipt = buildReceipt({
-                stage, account, alt, source: sourceRevision(ROOT), release, exitCode: code,
+                stage, account, alt: altOf(stage) ?? alt, source: sourceRevision(ROOT), release, exitCode: code,
                 startedAt: new Date(startMs).toISOString(), finishedAt, state: parseStageState(text),
             });
             const receiptPath = writeReceipt(receipt);
