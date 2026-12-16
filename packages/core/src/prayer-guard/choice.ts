@@ -121,10 +121,19 @@ export const prayerKeepExpiry = (prayer: number, now: number, calmTicks: number)
 export const shouldDropOwned = (prayer: number, actionType: string, threatNow: boolean): boolean =>
     prayer < 12 && prayer !== PROTECT_ITEM ? true : actionType !== 'walkTo' && !threatNow;
 
+/**
+ * An NPC too weak to need a prayer: its combat level is at most a tenth of the player's. Live IronKilt (combat 100+)
+ * flicked Protect from Melee and Strength and Attack prayers on Lumbridge chickens (level 1) for feathers.
+ */
+export function weakNpc(npc: any, st: any): boolean {
+    const mine = Number(st?.player?.combatLevel), theirs = Number(npc?.combatLevel);
+    return Number.isFinite(mine) && Number.isFinite(theirs) && theirs >= 0 && theirs <= Math.floor(mine / 10);
+}
+
 export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions, threat: ThreatAssessment, pending: Pending): number[] {
     const wanted: number[] = [];
     let hasProtect = false;
-    if (threat.threatNow) {
+    if (threat.threatNow && !(threat.npc && !threat.rival && weakNpc(threat.npc, st))) {
         const choice = !threat.npc && threat.rival
             ? PROTECT_FROM[o.players?.style?.(threat.rival.player) ?? (threat.rival.player.distance <= 1 ? 'melee' : 'magic')]
             : o.protect ? o.protect(threat.npc, st) : PROTECT.melee;
@@ -134,7 +143,9 @@ export function chooseWantedPrayers(st: any, prayers: any, o: PrayerGuardOptions
         }
     }
     if (o.protect !== false && threat.rival && prayers.prayerLevel >= LEVEL[PROTECT_ITEM]!) wanted.push(PROTECT_ITEM);
-    if (o.offence && pending.kind === 'attack' && pending.action.type === 'interactNpc' && attackTarget(pending.action, st) && (o.melee?.(st) ?? true)) {
+    const action = pending.kind === 'attack' && pending.action.type === 'interactNpc' ? pending.action : null;
+    const target = action && attackTarget(action, st) ? (st?.nearbyNpcs ?? []).find((n: any) => n.index === action.npcIndex) : null;
+    if (o.offence && target && !weakNpc(target, st) && (o.melee?.(st) ?? true)) {
         for (const i of [best(STRENGTH, prayers.prayerLevel), best(ATTACK, prayers.prayerLevel)]) {
             if (i === null) continue;
             // Under threat with a protection overhead active, cap simultaneous prayers to <= 2
