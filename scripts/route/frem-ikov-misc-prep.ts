@@ -38,7 +38,26 @@ export function ikovSouthWall(p: { worldX: number; worldZ: number; level: number
 const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 };
 const VARROCK_SWORDSHOP = { x: 3204, z: 3400, level: 0 };
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
-const CRAFTING_PENINSULA_HOBGOBLINS = { x: 2910, z: 3285, level: 0 };
+/** The hobgoblin spawns of the Crafting Guild peninsula (map square m45_51.jm2: 9 unarmed, 1 armed; respawnrate 100). */
+export const PENINSULA_HOBGOBLIN_SPAWNS: readonly { x: number; z: number }[] = [
+    { x: 2905, z: 3295 }, { x: 2906, z: 3288 }, { x: 2908, z: 3291 }, { x: 2909, z: 3282 }, { x: 2909, z: 3285 },
+    { x: 2909, z: 3294 }, { x: 2912, z: 3279 }, { x: 2915, z: 3273 }, { x: 2917, z: 3269 }, { x: 2920, z: 3266 },
+];
+/** The middle of the peninsula spawns: every spawn is at most 15 tiles away, inside the NPC view. */
+const CRAFTING_PENINSULA_HOBGOBLINS = { x: 2911, z: 3281, level: 0 };
+/** Every peninsula spawn plus room to wander (an unarmed hobgoblin has wanderrange 15). */
+export function peninsulaHobgoblinInBounds(n: { x: number; z: number }): boolean {
+    return n.x >= 2896 && n.x <= 2930 && n.z >= 3256 && n.z <= 3304;
+}
+/** With no target in view, the tile to go back to: the spot when the player is more than `radius` tiles away. */
+export function idleRecenterTile(
+    p: { worldX: number; worldZ: number } | undefined | null,
+    spot: { x: number; z: number },
+    radius: number,
+): { x: number; z: number } | undefined {
+    if (!p) return undefined;
+    return Math.max(Math.abs(p.worldX - spot.x), Math.abs(p.worldZ - spot.z)) > radius ? { x: spot.x, z: spot.z } : undefined;
+}
 const SEERS_BANK = { x: 2727, z: 3492, level: 0 };
 const SEERS_WILLOWS = { x: 2708, z: 3509, level: 0 };
 const SEERS_YEWS = { x: 2712, z: 3462, level: 0 };
@@ -562,6 +581,8 @@ type IkovCombatJob = {
     nearFinalDrop: () => boolean;
     goalMet: () => boolean;
     useEdgevilleTravel?: boolean;
+    /** With no target, walk back to the spot when farther than this many tiles, so every spawn stays in view. */
+    idleRecenterRadius?: number;
 };
 
 function ownedFastMeleeWeapon(s: Session): number | undefined {
@@ -722,6 +743,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         || a.distance - b.distance,
                 )[0];
             if (!monster) {
+                const back = job.idleRecenterRadius === undefined ? undefined : idleRecenterTile(p, job.spotTile, job.idleRecenterRadius);
+                if (back) await s.direct({ type: 'walkTo', x: back.x, z: back.z, running: false, reason: 'SDK' });
                 await waitTicks(s, 1);
                 continue;
             }
@@ -852,7 +875,8 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
             label: 'ikov-hobgoblins',
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
-            inBounds: n => n.x >= 2900 && n.x <= 2916 && n.z >= 3272 && n.z <= 3296,
+            inBounds: peninsulaHobgoblinInBounds,
+            idleRecenterRadius: 2,
             preferNpc: (a, b) => Number(a.id !== HOBGOBLIN_UNARMED) - Number(b.id !== HOBGOBLIN_UNARMED),
             wantLootId: id => (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
             nearFinalDrop: () => totalLimps() >= 19,
@@ -891,6 +915,8 @@ async function prepIkov(s: Session, deadlineTick: number) {
     let bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     let hasCandle = held(s, LIT_CANDLE) + banked(s, LIT_CANDLE) > 0 || (banked(s, UNLIT_CANDLE) > 0 && banked(s, TINDERBOX) > 0);
     let laws = held(s, LAW_RUNE) + banked(s, LAW_RUNE);
+    // A resumed step that already banked the Big bones goes straight to the hobgoblins: no Edgeville round trip.
+    const bigBonesDone = held(s, BIG_BONES) + banked(s, BIG_BONES) >= MIN_BIG_BONES;
     if (!bowReady) {
         await depositPack(s, i => i.id === KNIFE || AXES.includes(i.id as any) || i.id === YEW_LOGS || i.id === UNSTRUNG_YEW_SHORTBOW || i.id === FLAX || i.id === BOW_STRING);
         const axeId = await withdrawOneOf(s, AXES, 'axe');
@@ -1020,46 +1046,48 @@ async function prepIkov(s: Session, deadlineTick: number) {
     if (needSword) await maybeBuyAdamantSword(s, teleToVarrock);
 
     // 1. Bank >= 35 Big bones (532) from Edgeville Dungeon Hill Giants for downstream 56-pray-finish while keeping Limpwurts/Laws.
-    let bankedBigBones = 0;
-    let bankedLimps = 0;
-    let bankedLaws = 0;
-    const totalBig = () => bankedBigBones + held(s, BIG_BONES);
-    const totalLimps = () => bankedLimps + held(s, LIMPWURT);
-    const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
-    const giantKills = await runIkovGatherCombat(
-        s,
-        {
-            bankTile: EDGEVILLE_BANK,
-            spotTile: EDGEVILLE_GIANT_SPOT,
-            label: 'ikov-giants',
-            bankLabel: 'Edgeville bank for giants',
-            isTargetNpc: n => /^(?:hill )?giant$/i.test(n.name ?? ''),
-            inBounds: n => n.x >= 3096 && n.x <= 3124 && n.z >= 9831 && n.z <= 9852,
-            wantLootId: id => (id === BIG_BONES && totalBig() < MIN_BIG_BONES) || (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
-            expectsDropOnKill: true,
-            nearFinalDrop: () => totalBig() >= MIN_BIG_BONES - 1,
-            goalMet: () => {
-                if (s.sdk.getState()?.bank?.isOpen) {
-                    bankedBigBones = banked(s, BIG_BONES);
-                    bankedLimps = banked(s, LIMPWURT);
-                    bankedLaws = banked(s, LAW_RUNE);
-                }
-                return totalBig() >= MIN_BIG_BONES;
+    if (!bigBonesDone) {
+        let bankedBigBones = 0;
+        let bankedLimps = 0;
+        let bankedLaws = 0;
+        const totalBig = () => bankedBigBones + held(s, BIG_BONES);
+        const totalLimps = () => bankedLimps + held(s, LIMPWURT);
+        const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
+        const giantKills = await runIkovGatherCombat(
+            s,
+            {
+                bankTile: EDGEVILLE_BANK,
+                spotTile: EDGEVILLE_GIANT_SPOT,
+                label: 'ikov-giants',
+                bankLabel: 'Edgeville bank for giants',
+                isTargetNpc: n => /^(?:hill )?giant$/i.test(n.name ?? ''),
+                inBounds: n => n.x >= 3096 && n.x <= 3124 && n.z >= 9831 && n.z <= 9852,
+                wantLootId: id => (id === BIG_BONES && totalBig() < MIN_BIG_BONES) || (id === LIMPWURT && totalLimps() < 20) || (id === LAW_RUNE && totalLaws() < 2),
+                expectsDropOnKill: true,
+                nearFinalDrop: () => totalBig() >= MIN_BIG_BONES - 1,
+                goalMet: () => {
+                    if (s.sdk.getState()?.bank?.isOpen) {
+                        bankedBigBones = banked(s, BIG_BONES);
+                        bankedLimps = banked(s, LIMPWURT);
+                        bankedLaws = banked(s, LAW_RUNE);
+                    }
+                    return totalBig() >= MIN_BIG_BONES;
+                },
+                useEdgevilleTravel: true,
             },
-            useEdgevilleTravel: true,
-        },
-        deadlineTick,
-    );
-    await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank giants check');
-    const bigBankNow = banked(s, BIG_BONES);
-    const limpBankNow = banked(s, LIMPWURT);
-    if (await withdrawExactRunes(s, [[AIR_RUNE, 3], [WATER_RUNE, 1], [LAW_RUNE, 1]])) {
-        await s.bot.closeBank();
-        await castTeleportTo(s, 'magic:falador_teleport', { x: 2965, z: 3378 });
-    } else {
-        await s.bot.closeBank();
+            deadlineTick,
+        );
+        await openBankAt(s, EDGEVILLE_BANK, 'Edgeville bank giants check');
+        const bigBankNow = banked(s, BIG_BONES);
+        const limpBankNow = banked(s, LIMPWURT);
+        if (await withdrawExactRunes(s, [[AIR_RUNE, 3], [WATER_RUNE, 1], [LAW_RUNE, 1]])) {
+            await s.bot.closeBank();
+            await castTeleportTo(s, 'magic:falador_teleport', { x: 2965, z: 3378 });
+        } else {
+            await s.bot.closeBank();
+        }
+        console.log(`NOTE ikov-giants-done kills=${giantKills} bigBonesBank=${bigBankNow} limpsBank=${limpBankNow}`);
     }
-    console.log(`NOTE ikov-giants-done kills=${giantKills} bigBonesBank=${bigBankNow} limpsBank=${limpBankNow}`);
 
     // 2. Finish 20 limpwurt roots (+ >= 2 law runes) from Crafting Guild peninsula hobgoblins.
     let limps: number;
