@@ -23,3 +23,16 @@ test('the guard turns no prayer on for a weak NPC, and keeps them for a strong o
     expect(strong).toContain(PROTECT.melee);
     expect(strong.length).toBe(2);
 });
+
+// The Monkey Madness sigil step asks for Protect from Magic beside Garkor, where Dugopul (combat level 0) can be the
+// nearest hunter. Without the forced flag the weak-NPC rule wants no prayer, and the step fails with
+// "no magic protection before sigil".
+test('a protection the script asks for goes on beside a weak NPC', () => {
+    const dugopul = { index: 7773, id: 1440, name: 'Dugopul', combatLevel: 0, distance: 2, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] };
+    const me = { player: { combatLevel: 95, hp: 75 }, nearbyNpcs: [dugopul] };
+    const forced = { ...o, offence: false, protect: () => PROTECT.magic };
+    const threat = { threatNow: true, rival: null, npc: dugopul } as any;
+    expect(chooseWantedPrayers(me, { prayerLevel: 47, activePrayers: [] }, forced, threat, { kind: 'none' } as any, true)).toEqual([PROTECT.magic]);
+    expect(chooseWantedPrayers(me, { prayerLevel: 47, activePrayers: [] }, forced, threat, { kind: 'none' } as any)).toEqual([]);
+    expect(chooseWantedPrayers(me, { prayerLevel: 36, activePrayers: [] }, forced, threat, { kind: 'none' } as any, true)).toEqual([]);
+});
