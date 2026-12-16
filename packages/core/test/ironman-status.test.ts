@@ -14,6 +14,10 @@ describe('Iron Man status from the server', () => {
         expect(ironmanVerdict(status(true), status(true))).toBe('kept');
         expect(ironmanVerdict(status(false, 'legacy'), status(false, 'legacy'))).toBe('legacy');
         expect(ironmanVerdict(status(true), null)).toBe('unknown');
+        // A new account: no status before its first login, then a loss with a real reason.
+        expect(ironmanVerdict(null, status(false, 'ground_pickup'))).toBe('lost');
+        expect(ironmanVerdict(null, status(true))).toBe('kept');
+        expect(ironmanVerdict(null, status(false, 'legacy'))).toBe('legacy');
     });
 
     test('the reply is read, and a bad reply is no status', async () => {

@@ -62,11 +62,12 @@ export async function markLegacyIronman(
 }
 
 /**
- * lost: the account was an Iron Man at the start of the run and is not now. legacy: it never was (an account made
- * before the rules). unknown: the server did not answer.
+ * lost: the account is not an Iron Man now for a reason other than legacy, or it was one at the start of the run.
+ * legacy: it never was (an account made before the rules). unknown: the server did not answer. A new account has no
+ * status at the start of its first run (the server does not know it yet), so a loss is read from the reason.
  */
 export function ironmanVerdict(atStart: IronmanStatus | null | undefined, now: IronmanStatus | null): 'kept' | 'lost' | 'legacy' | 'unknown' {
     if (!now) return 'unknown';
     if (now.ironman) return 'kept';
-    return atStart?.ironman ? 'lost' : 'legacy';
+    return atStart?.ironman || now.reason !== 'legacy' ? 'lost' : 'legacy';
 }
