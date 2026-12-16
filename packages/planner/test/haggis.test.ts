@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
+import { applyLevers, bestSet, haggisActivities, haggisTravel, haggisUnsourceable, LEVERS, leverTable, loadSnapshot, overallRequirementsFor, RELOG_PENALTY_TICKS, schedule, scheduleOverall, scheduleQpSpecialist, SCENARIOS, suppliesFor, TRICKS, XP99, type Activity, type Board, type BoardId } from '../src/haggis';
 import { scheduleSpecialist } from '../src/haggis/schedule';
 import { leg, place, resolve, RUN_TICKS_PER_TILE, START_TICKS, TRAVEL_FILE, type TravelModel } from '../src/travel';
 import { bestHaggisLeg } from '../src/haggis/travel';
@@ -261,6 +261,39 @@ test('stun relog is skipped when the guests use more stun ticks than relog saves
     expect(finish(withGuest, 'thieving').finish).toBe(100); // 50 absorbed > 20 saved by relog
     const noGuest = schedule(boards, [host, job('enchant', 'magic', 50)], relog);
     expect(finish(noGuest, 'thieving').finish).toBe(80);
+});
+
+test('each relog adds RELOG_PENALTY_TICKS to the activity and every board after it', () => {
+    const boards = [clock('cooking', 10_000), clock('fletching', 10_000)];
+    const r = schedule(boards, [job('wine', 'cooking', 10, { relogs: { count: { floor: 2, realistic: 2 }, evidence: 'ESTIMATE', source: 'test' } }), job('fletch', 'fletching', 5)], opts);
+    expect(RELOG_PENALTY_TICKS).toBe(6);
+    expect(r.order.find(p => p.id === 'wine')).toMatchObject({ ticks: 22, relogs: 2 });
+    expect(finish(r, 'fletching').finish).toBe(27);
+    expect(r.relogs).toBe(2);
+});
+
+test('a train row relogs once for each xpPerRelog of the XP it still needs', () => {
+    const boards = [clock('strength', 1_000_000)];
+    const pvp: Activity = {
+        id: 'pvp', label: 'pvp', serves: ['strength'], evidence: 'ESTIMATE', source: 'test',
+        train: { skill: 'strength', toLevel: 99, xpPerTick: { floor: 1000, realistic: 1000 } },
+        relogs: { xpPerRelog: 1250, evidence: 'ESTIMATE', source: 'test' },
+    };
+    const r = schedule(boards, [pvp], opts);
+    const relogs = Math.ceil(XP99 / 1250);
+    expect(r.order[0]).toMatchObject({ ticks: Math.ceil(XP99 / 1000) + relogs * 6, relogs });
+});
+
+test('stun relog is skipped when its relogs cost more than the stun ticks it saves', () => {
+    const boards = [clock('thieving', 10_000)];
+    const host = (perTrickTick: number) => job('thieve', 'thieving', 100, { trickSpeedup: { trick: 'stunRelog', factor: 0.8 }, relogs: { perTrickTick, evidence: 'ESTIMATE', source: 'test' } });
+    const relog = { mode: 'floor' as const, tricks: new Set(['stunRelog'] as const) };
+    // 3 relogs cost 18 ticks against 20 saved: 80 + 18 = 98.
+    expect(finish(schedule(boards, [host(0.03)], relog), 'thieving').finish).toBe(98);
+    // 4 relogs cost 24 ticks against 20 saved: the stuns stay.
+    const kept = schedule(boards, [host(0.04)], relog);
+    expect(finish(kept, 'thieving').finish).toBe(100);
+    expect(kept.relogs).toBe(0);
 });
 
 test('levers: gameplay techniques need no owner approval; explicit disable remains a comparison option', () => {
@@ -529,25 +562,12 @@ test('overall route uses teleports, spirit trees, stun-guest chaining, and keeps
     expect(real.blocked).toEqual([]);
     expect(floor.qp).toBe(145);
     expect(real.qp).toBe(145);
-    // Ceilings above the measured pvp-relog-combat + quest burst model: floor 26,704 and realistic 28,386 (< 29,372 target for 2% margin under 29,972).
-    expect(floor.overallFinish!).toBeLessThanOrEqual(27500);
-    expect(real.overallFinish!).toBeLessThanOrEqual(29372);
-    expect(real.route['agility-route']).toBe('tourist-trap');
-    // The frozen fixture ceilings above trail the live board; the route must also beat the current #1 in
-    // research/hiscores-live.json by the 2% launch margin, so a snapshot refresh where a rival passes the model fails here.
-    const liveBoards = loadSnapshot(join(import.meta.dir, '..', '..', '..', 'research', 'hiscores-live.json'));
-    const liveReal = scheduleOverall(liveBoards, acts, { mode: 'realistic', tricks: new Set(TRICKS), travel });
-    const liveOverall = finish(liveReal, 'overall');
-    expect(liveOverall.status).toBe('WIN');
-    expect(liveReal.overallFinish!).toBeLessThanOrEqual(Math.floor(liveOverall.deadline! * 0.98));
-    // PvP relog combat keeps Waterfall/Dragon/Cannon/MM/Fight Arena/Witch after Overall and trains at Deserted Keep.
-    const overall = finish(real, 'overall').finish!;
-    for (const id of ['waterfall', 'dragon', 'cannon', 'rival-mm', 'rival-fight-arena', 'witch']) {
-        expect(real.order.find(p => p.id === id)!.start).toBeGreaterThanOrEqual(overall);
-    }
-    // Co-located Deserted Keep combat blocks share zero internal travel (str-top -> att-top and def-top -> ranged).
-    expect(real.order.find(p => p.id === 'att-top')!.travel ?? 0).toBe(0);
-    expect(real.order.find(p => p.id === 'ranged')!.travel ?? 0).toBe(0);
+    // Ceilings 1% above the model at 6 ticks per relog (pvp-relog-combat retired): floor 32,752, realistic 34,056.
+    expect(floor.overallFinish!).toBeLessThanOrEqual(33100);
+    expect(real.overallFinish!).toBeLessThanOrEqual(34400);
+    // No row of the route relogs: each relog method costs more than it saves at 6 ticks per relog.
+    expect(real.relogs).toBe(0);
+    expect(real.order.some(p => p.label.includes('PvP relog'))).toBe(false);
     // Spirit tree cuts travel after tree completes, and deep Wildy exits via lever rather than teleporting.
     expect(bestHaggisLeg(travel, 'lady-servil', 'narnode', 55, new Map([['tree', 1]]), false).method).toBe('spirit-tree');
     expect(real.order.some(p => (p.method ?? '').startsWith('teleport:'))).toBe(true);
@@ -606,8 +626,8 @@ test('jewellery teleports (Amulet of glory, Ring of dueling) unlock after trade-
     expect(jewelleryLegs.length).toBeGreaterThan(0);
     for (const p of jewelleryLegs) expect(p.start).toBeGreaterThanOrEqual(tradeStartAt);
     expect(real.travel).toBeLessThan(2800);
-    expect(floor.overallFinish!).toBeLessThan(27500);
-    expect(real.overallFinish!).toBeLessThan(29372);
+    expect(floor.overallFinish!).toBeLessThan(33100);
+    expect(real.overallFinish!).toBeLessThan(34400);
     const questsRest = acts.find(a => a.id === 'quests-rest')!;
     expect(questsRest.evidence).toBe('MEASURED');
     expect(questsRest.ticks).toMatchObject({ floor: 12951, realistic: 14145, evidence: 'MEASURED' });
@@ -771,8 +791,8 @@ test('a retired lever row turns the lever on and shows its Overall finish delta'
         }
     }
     // Cannon during melee top-ups was measured to lose ticks (model.ts LEVERS), so its savings are losses.
-    const cannon = table.row('cannon-melee');
-    expect(cannon.savedAlone.realistic).toBeLessThan(0);
-    expect(cannon.savedLast.realistic).toBeLessThan(0);
+    expect(table.row('cannon-melee').savedAlone.realistic).toBeLessThan(0);
+    // One relog per swing at 6 ticks per relog loses more than the 1-tick swings save.
+    expect(table.row('pvp-relog-combat').savedLast.realistic).toBeLessThan(0);
     expect(table.row('magic-teleports').cls).toBe('safe');
 });

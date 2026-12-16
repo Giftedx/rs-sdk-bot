@@ -3,7 +3,8 @@ import { levelForXp, xpForLevel } from '../curve';
 import { ANYWHERE, BANK, bankTrips, resolve, type TravelModel } from '../travel';
 import { qpSpecialistActivities } from './boards';
 import {
-    MAX_QP, SKILLS, XP99, applyLevers, chooseVariants, pick, rawRoute, roughTicks, speed, variantGroups,
+    MAX_QP, RELOG_PENALTY_TICKS, SKILLS, XP99, applyLevers, baseRelogs, chooseVariants, pick, rawRoute, roughTicks, speed,
+    trickRelogs, variantGroups,
     type Activity, type Board, type BoardId, type BoardResult, type Placed, type ScheduleOptions,
     type ScheduleResult, type Skill,
 } from './model';
@@ -581,6 +582,7 @@ function scheduleRoute(
 
     let here: string | undefined;
     let travelTotal = 0;
+    let relogTotal = 0;
     const disableTeleports = !!opts.disable?.has('magic-teleports');
     const cache = legCache ?? legCacheFor(opts.travel);
     const bestLeg = (m: TravelModel, from: string, to: string, magicLvl: number) =>
@@ -680,9 +682,11 @@ function scheduleRoute(
             xps.push({ skill: sIdx, v: amount });
         };
         const tr = trainMeta[idx];
+        let trainXp = 0;
         if (tr) {
             const base = xpAtClock(tr.skill, start) + (extra ? extra[tr.skill]! : 0);
             const need = Math.max(0, tr.targetXp - base);
+            trainXp = need;
             if (need > 0) {
                 fg += Math.ceil(need / tr.rate);
                 addXp(tr.skill, need);
@@ -700,7 +704,9 @@ function scheduleRoute(
                 : entry.amount;
             addXp(entry.skill, amount);
         }
-        return { fg, xps };
+        const relogs = baseRelogs(activities[idx]!, mode, trainXp);
+        fg += relogs * RELOG_PENALTY_TICKS;
+        return { fg, xps, relogs };
     };
 
     const walkCostStamp = new Int32Array(n);
@@ -909,7 +915,7 @@ function scheduleRoute(
         // Guests that can start with the host (including chained guests unlocked by earlier fully-absorbed guests).
         let cap = deadArr[idx]!;
         const guests: number[] = [];
-        const guestCosts: { fg: number; xps: { skill: number; v: number }[] }[] = [];
+        const guestCosts: { fg: number; xps: { skill: number; v: number }[]; relogs: number }[] = [];
         const extraXp = new Float64Array(SKILLS.length);
         let usedCap = 0;
         let absorbable = 0;
@@ -934,10 +940,20 @@ function scheduleRoute(
                 added = true;
             }
         }
-        // A speedup trick (stun relog) removes the dead ticks. Use it only if it saves more than the guests absorb.
+        // A speedup trick (stun relog) removes the dead ticks and charges its relogs. Use it only if it saves more
+        // than its relogs cost and the guests absorb.
         const sp = speedArr[idx]!;
-        if (sp < 1 && guests.length > 0 && Math.min(cap, absorbable) > fg * (1 - sp)) { /* keep the stuns for guests */ }
-        else { fg = Math.ceil(fg * sp); if (sp < 1) cap = 0; }
+        let relogs = c.relogs;
+        if (sp < 1) {
+            const extraRelogs = trickRelogs(a, fg);
+            const saved = fg * (1 - sp) - extraRelogs * RELOG_PENALTY_TICKS;
+            if (!(extraRelogs > 0 && saved <= 0) && !(guests.length > 0 && Math.min(cap, absorbable) > saved)) {
+                fg = Math.ceil(fg * sp) + extraRelogs * RELOG_PENALTY_TICKS;
+                relogs += extraRelogs;
+                cap = 0;
+            }
+        }
+        relogTotal += relogs;
         const end = start + fg;
         const bg = bgArr[idx]!;
         const landsAt = end + (bg >= 0 ? bg : 0);
@@ -949,7 +965,7 @@ function scheduleRoute(
         }
         if (a.qp) { qpEvents.push({ at: landsAt, qp: a.qp }); cachedQpClock = -1; }
         markDone(idx, landsAt);
-        order.push({ id: a.id, label: a.label, start, end, landsAt, ticks: fg, deadline: eff[idx]!, ...(mv.walk || mv.inner ? { travel: mv.walk, from: mv.from, to: mv.to, method: mv.method, inner: mv.inner } : {}) });
+        order.push({ id: a.id, label: a.label, start, end, landsAt, ticks: fg, deadline: eff[idx]!, ...(mv.walk || mv.inner ? { travel: mv.walk, from: mv.from, to: mv.to, method: mv.method, inner: mv.inner } : {}), ...(relogs ? { relogs } : {}) });
         clock = end;
 
         for (let gi = 0; gi < guests.length; gi++) {
@@ -978,7 +994,8 @@ function scheduleRoute(
             if (g.qp) { qpEvents.push({ at: gEnd, qp: g.qp }); cachedQpClock = -1; }
             markDone(gIdx, gEnd);
             remaining--;
-            order.push({ id: g.id, label: `${g.label} (inside ${a.id}: ${absorbed} ticks absorbed)`, start: gStart, end: gEnd, landsAt: gEnd, ticks: rest, deadline: eff[gIdx]! });
+            order.push({ id: g.id, label: `${g.label} (inside ${a.id}: ${absorbed} ticks absorbed)`, start: gStart, end: gEnd, landsAt: gEnd, ticks: rest, deadline: eff[gIdx]!, ...(gc.relogs ? { relogs: gc.relogs } : {}) });
+            relogTotal += gc.relogs;
             clock += rest;
         }
     }
@@ -1047,7 +1064,7 @@ function scheduleRoute(
         chosenIds[i] = a.id;
         if (a.variant) route[a.variant.group] = a.variant.option;
     }
-    return { order, boards: results, blocked, idle, endTick, qp, chosen: chosenIds, travel: travelTotal, route, overallFinish, lastSkill };
+    return { order, boards: results, blocked, idle, endTick, qp, chosen: chosenIds, travel: travelTotal, route, overallFinish, lastSkill, relogs: relogTotal };
 }
 
 // Largest set of clock boards that can all be won (generalised Moore-Hodgson): schedule EDF; at the first late

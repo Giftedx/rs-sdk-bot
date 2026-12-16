@@ -7,7 +7,7 @@
 // candidate row.
 import { resolve } from 'node:path';
 import { defaultHiscoresPath, type Mode } from './haggis';
-import type { BoardId } from './haggis/model';
+import { RELOG_PENALTY_TICKS, type BoardId } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
     loadIronmanSeeds, optimizeIronmanSchedule,
@@ -114,6 +114,8 @@ if (import.meta.main) {
     const ga = auditBoardRules(guide);
     const oa = auditBoardRules(optimized);
     console.log(`| Dead Walks (legs / ticks) | ${ga.travelLegs} / ${fmt(ga.travelTicks)} | ${oa.travelLegs} / ${fmt(oa.travelTicks)} | ${signed(oa.travelTicks - ga.travelTicks)} |`);
+    const relogs = (r: IronmanScheduleResult) => r.order.reduce((n, s) => n + s.relogs, 0);
+    console.log(`| Relogs (${RELOG_PENALTY_TICKS} ticks each on every open board) | ${fmt(relogs(guide))} | ${fmt(relogs(optimized))} | ${signed(relogs(optimized) - relogs(guide))} |`);
     console.log(`| Waiting (unfilled stun ticks) | ${fmt(ga.idleTicks)} | ${fmt(oa.idleTicks)} | ${signed(oa.idleTicks - ga.idleTicks)} |`);
     console.log(`| Steps Feeding No Board | ${ga.deadSteps.length} | ${oa.deadSteps.length} | ${signed(oa.deadSteps.length - ga.deadSteps.length)} |`);
     console.log(`| Multi-Board Steps (2+ boards) | ${ga.multiFeedSteps} | ${oa.multiFeedSteps} | ${signed(oa.multiFeedSteps - ga.multiFeedSteps)} |`);
