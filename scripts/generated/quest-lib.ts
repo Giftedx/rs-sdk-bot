@@ -6,6 +6,7 @@ import { crossesSea } from '../../packages/core/src/spawn-index';
 import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
@@ -1432,8 +1433,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             style = giantStyle(tab(), skill);
         } catch (e) { return fail(`${label}: no ${skill}-only style: ${e instanceof Error ? e.message : String(e)}`); }
         const set = () => { const c = tab(); return !!c?.known && c.currentStyle === style.index && c.weaponName === style.weapon; };
-        if (!set()) await s.sdk.sendSetCombatStyle(style.index);
-        if (!await waitUntil(s, set, { timeoutTicks: 10 })) await fail(`${label}: style ${style.name} of ${style.weapon} unobserved`);
+        if (!await setCombatStyleSeen(s, () => s.sdk.sendSetCombatStyle(style.index), set)) await fail(`${label}: style ${style.name} of ${style.weapon} unobserved`);
         console.log(`STYLE ${label} ${style.weapon} ${style.index} ${style.name} ${T()}`);
     };
     const strengthStyle = (label: string): Promise<void> => styleOnly(label, 'Strength');

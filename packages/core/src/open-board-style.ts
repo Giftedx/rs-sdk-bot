@@ -1,3 +1,5 @@
+import { waitUntil, type TickSource } from './ticks';
+
 // The combat style for a fight: XP into a skill whose hiscore board is complete (level 99) moves no board, so a fight
 // trains an open board when the weapon has a style for one. Every combat style also trains Hitpoints, so Hitpoints
 // alone never decides the style.
@@ -57,4 +59,22 @@ export async function applyOpenBoardStyle(sdk: StyleSdk, reason: string): Promis
     await sdk.sendSetCombatStyle(style).catch(() => undefined);
     console.log(`OPEN_BOARD_STYLE ${JSON.stringify({ style, reason })}`);
     return style;
+}
+
+// The server runs a combat tab click as a protected script and drops it while the player is delayed or another protected
+// script runs (engine Player.runScript: "can't get protected access"). One dropped click failed The Fremennik Trials
+// before the Draugen fight. So the click is sent again every STYLE_RESEND_TICKS until `isSet` holds or the wait ends.
+export const STYLE_RESEND_TICKS = 3;
+export async function setCombatStyleSeen(
+    s: TickSource,
+    send: () => Promise<unknown>,
+    isSet: () => boolean,
+    timeoutTicks = 12,
+): Promise<boolean> {
+    for (let waited = 0; waited < timeoutTicks; waited += STYLE_RESEND_TICKS) {
+        if (isSet()) return true;
+        await send().catch(() => undefined);
+        if (await waitUntil(s, () => isSet(), { timeoutTicks: Math.min(STYLE_RESEND_TICKS, timeoutTicks - waited) })) return true;
+    }
+    return isSet();
 }
