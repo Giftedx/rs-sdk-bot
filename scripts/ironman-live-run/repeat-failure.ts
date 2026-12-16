@@ -104,6 +104,8 @@ export function stageFailureText(log: string, fallback: string): string {
  * The streak after a failure with `text`: one more when the signature matches the last failure and the attempt made
  * no progress, else a new streak of one.
  */
+const RELEASE_MOVED = /release source changed; live starts paused/;
+
 export function nextFailureStreak(
     prev: FailureStreak | undefined,
     text: string,
@@ -113,7 +115,9 @@ export function nextFailureStreak(
     state?: StageState | null,
 ): FailureStreak {
     const signature = normalizeFailure(text);
-    const count = !progress.progressed && prev && prev.signature === signature ? prev.count + 1 : 1;
+    // A worker that refuses to start on a moved release (worker-release/peers.ts) did not try the game: a deploy, not a
+    // fault, so it never builds a streak. Live IronKilt plan-40 was blocked after two deploys in a row.
+    const count = !progress.progressed && prev && prev.signature === signature && !RELEASE_MOVED.test(text) ? prev.count + 1 : 1;
     return {
         signature, count, sample: text.slice(0, 300), release: release.slice(0, 12), at,
         ...(state ? { state } : prev?.state ? { state: prev.state } : {}),
