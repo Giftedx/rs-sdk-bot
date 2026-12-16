@@ -111,6 +111,7 @@ function makeFakeSession(opts: {
 describe('Ironman live owner hold', () => {
     const row = { account: 'IronKilt', script:'scripts/ironman-live-run/live-runner.ts', enabled: true };
     const clear = () => null;
+    const listed = () => ({ side: 'local', server: 'rs-sdk-demo.fly.dev' });
     const enabled = () => JSON.stringify({ jobs: [row] });
 
     test('the chain and direct command use unambiguous account names', () => {
@@ -137,12 +138,23 @@ describe('Ironman live owner hold', () => {
     test('stop files take priority and changes are observed between retries', () => {
         let allowed = true;
         const config = () => allowed ? enabled() : JSON.stringify({ jobs: [] });
-        expect(liveHold(row.account, 'Partner', config, clear)).toBeNull();
+        expect(liveHold(row.account, 'Partner', config, clear, listed)).toBeNull();
         for (const name of ['all', 'swarm', 'ironman-chain', row.account, 'Partner']) {
-            expect(liveHold(row.account, 'Partner', config, n => n === name ? 'stop-' + name : null)).toContain('stop-' + name);
+            expect(liveHold(row.account, 'Partner', config, n => n === name ? 'stop-' + name : null, listed)).toContain('stop-' + name);
         }
         allowed = false;
-        expect(liveHold(row.account, 'Partner', config, clear)).toContain('held');
+        expect(liveHold(row.account, 'Partner', config, clear, listed)).toContain('held');
+    });
+
+    test('the reserved login must be a local live account in the fleet owner list', () => {
+        const config = () => JSON.stringify({ jobs: [row] });
+        expect(liveHold(row.account, undefined, config, clear, listed)).toBeNull();
+        for (const owner of [() => undefined, () => ({ side: 'cloud', server: 'rs-sdk-demo.fly.dev' }),
+            () => ({ side: 'local', server: 'localhost' })]) {
+            expect(liveHold(row.account, undefined, config, clear, owner)).toContain('register-owner.ts --account IronKilt');
+        }
+        expect(liveHold(row.account, undefined, config, clear, () => { throw Error('bad'); })).toContain('cannot read the fleet owner list');
+        expect(liveHold('IronHaggis', 'Partner', config, clear, () => undefined)).toBeNull();
     });
 });
 
