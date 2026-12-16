@@ -16,8 +16,8 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
-import { canShareLiveSession, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
+import { canShareLiveSession, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, stageAlt } from './owner-hold';
@@ -672,7 +672,7 @@ async function main(): Promise<void> {
             }
             initialRelease ??= release;
 
-            const useInProcess = stage.kind === 'module' && stage.script === PLAN_ROW_SCRIPT;
+            const useInProcess = runsInProcess(stage, release, initialRelease);
             const canCarry = !!carriedSession && !!prevStage && useInProcess && canShareLiveSession(prevStage, stage, {
                 releaseMatches: release === initialRelease,
                 sessionUsedQuest,
