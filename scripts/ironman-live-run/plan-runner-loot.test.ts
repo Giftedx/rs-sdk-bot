@@ -12,7 +12,7 @@ import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
-import { liveHold, livePair } from './owner-hold';
+import { liveHold, livePair, stageAlt } from './owner-hold';
 import {
     adoptStopRoute,
     borrowSession,
@@ -121,6 +121,22 @@ describe('Ironman live owner hold', () => {
             ['--account=IronKilt'],['--account', 'Other', '--account', row.account]]) {
             expect(() => livePair(args)).toThrow();
         }
+    });
+
+    test('the Shield of Arrav stage takes its own partner, every other partner stage the --alt', () => {
+        const run = livePair(['--account', row.account, '--alt', 'Mightyrod', '--arrav-alt', 'Kiltlifter']);
+        expect(run).toEqual({ account: row.account, alt: 'Mightyrod', arravAlt: 'Kiltlifter' });
+        expect(livePair(['--account', row.account])).toEqual({ account: row.account, alt: 'Mightyrod' });
+        expect(() => livePair(['--arrav-alt'])).toThrow();
+        expect(() => livePair(['--arrav-alt', 'Kilt lifter'])).toThrow();
+        const stages = planStages();
+        const arrav = stages.filter(s => s.altRole === 'arrav');
+        expect(arrav.map(s => s.args?.[1])).toEqual(['qp-free-early']);
+        expect(stageAlt(arrav[0]!, 'Mightyrod', 'Kiltlifter')).toBe('Kiltlifter');
+        expect(stageAlt(arrav[0]!, 'Mightyrod')).toBe('Mightyrod');
+        const hero = stages.find(s => s.args?.[1] === 'heroes-quest')!;
+        expect(stageAlt(hero, 'Mightyrod', 'Kiltlifter')).toBe('Mightyrod');
+        expect(stageAlt(stages[0]!, 'Mightyrod', 'Kiltlifter')).toBeUndefined();
     });
 
     test('the reserved login needs one explicit enabled assignment in either role', () => {

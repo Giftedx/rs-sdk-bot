@@ -29,7 +29,15 @@ export function livePair(args: readonly string[]) {
         if (!isFleetAccountName(value)) throw Error('Invalid account name for ' + flag);
         return value;
     };
-    return { account: name('--account', 'IrnBru'), alt: name('--alt', 'Mightyrod') };
+    const pair = { account: name('--account', 'IrnBru'), alt: name('--alt', 'Mightyrod') };
+    return args.includes('--arrav-alt') ? { ...pair, arravAlt: name('--arrav-alt', '') } : pair;
+}
+
+// The partner a stage logs in: none, the run's --alt, or for the Shield of Arrav stage the --arrav-alt when given.
+// The Arrav helper does the Phoenix side once, so a helper that finished the quest cannot serve a second main.
+export function stageAlt(stage: { needsAlt?: boolean; altRole?: 'arrav' }, alt: string, arravAlt?: string): string | undefined {
+    if (!stage.needsAlt) return undefined;
+    return stage.altRole === 'arrav' && arravAlt ? arravAlt : alt;
 }
 
 // Read on each launch and stage boundary. A controller may pause a run during prewarm or retry.
