@@ -470,7 +470,7 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         expect(big.state).toBe('staging');
     });
 
-    test('uses active Haggis route (25,706 ticks, no boards-sum inflation) and computes specialist margins from repo hiscores', () => {
+    test('uses active Haggis route (34,430 ticks with the relog charge, no boards-sum inflation) and computes specialist margins from repo hiscores', () => {
         // The repo snapshot tracks the live boards, so derive every rival and verdict from it rather than pinning records.
         const snapshot = JSON.parse(readFileSync(join(REPO_ROOT, 'research', 'hiscores-live.json'), 'utf8')) as {
             takenAt: string; boards: { board: string; rows: { ticks: number; level?: number }[] }[];
@@ -479,13 +479,14 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
         const leaderOf = (board: string) => snapshot.boards.find((b) => b.board === board)?.rows[0];
         const manifests = loadCampaignManifests({ root: REPO_ROOT, now: snapshotNow });
         const haggis = manifests.find((c) => c.account === 'haggis')!;
-        expect(haggis.hiscoreMargin?.ourTicks).toBe(25706);
-        expect(haggis.hiscoreMargin?.meetsMargin).toBe(true);
-        // Cannonballs from unchosen branches must not pollute Haggis's active route supplies,
-        // and iron ore / blood runes match supply-bill.ts exact active-route quantities (2 and 2140).
-        expect(haggis.requiredSupplies.some((s) => s.itemId === 2)).toBe(false);
+        expect(haggis.hiscoreMargin?.ourTicks).toBe(34430);
+        // 6 ticks per relog put the route behind the snapshot record, so the Haggis launch gate stays shut.
+        expect(haggis.hiscoreMargin?.meetsMargin).toBe(false);
+        // With the relog charge the chosen Ranged entry is melee-cannon, so the active route bills cannonballs;
+        // iron ore and blood runes match the exact active-route quantities (2 and 2100).
+        expect(haggis.requiredSupplies.find((s) => s.itemId === 2)?.count).toBe(1700);
         expect(haggis.requiredSupplies.find((s) => s.itemId === 440)?.count).toBe(2);
-        expect(haggis.requiredSupplies.find((s) => s.itemId === 565)?.count).toBe(2140);
+        expect(haggis.requiredSupplies.find((s) => s.itemId === 565)?.count).toBe(2100);
 
         const blood = manifests.find((c) => c.account === 'fullblooded')!;
         expect(blood.state).toBe('staging');
