@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovSouthWall, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
+import { PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -52,4 +52,15 @@ test('quest-ikov retains the player knife after picking up Boots of Lightness', 
     const src = readFileSync(join(import.meta.dir, '../generated/quest-ikov.ts'), 'utf8');
     expect(src).toContain('await drop([ITEM.candle]);');
     expect(src).not.toContain('await drop([ITEM.knife, ITEM.candle]);');
+});
+
+test('magicShortbowMakeable needs Fletching 80, a bow string, and a log with a knife or an unstrung bow', () => {
+    const kit = { fletching: 99, owned: 0, unstrung: 0, logs: 1, strings: 1, knife: 1 };
+    expect(magicShortbowMakeable(kit)).toBe(true);
+    expect(magicShortbowMakeable({ ...kit, fletching: 79 })).toBe(false);
+    expect(magicShortbowMakeable({ ...kit, owned: 1 })).toBe(false);
+    expect(magicShortbowMakeable({ ...kit, strings: 0 })).toBe(false);
+    expect(magicShortbowMakeable({ ...kit, knife: 0 })).toBe(false);
+    expect(magicShortbowMakeable({ ...kit, logs: 0 })).toBe(false);
+    expect(magicShortbowMakeable({ ...kit, logs: 0, knife: 0, unstrung: 1 })).toBe(true);
 });
