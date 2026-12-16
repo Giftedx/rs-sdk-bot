@@ -63,6 +63,9 @@ Each `+1t` added to relog latency shifts total route cost across all `4,712` (`R
 | `+0.5t` | `23,523` (`4,712` relogs) | `24,973` (`4,192` relogs) | `24,090` (`4,340` relogs) | `+3,366t` |
 | `+1.0t` | `25,879` (`4,712` relogs) | `27,069` (`4,192` relogs) | `26,260` (`4,340` relogs) | `+1,010t` |
 | `+2.0t` | `30,591` (`4,712` relogs) | `31,261` (`4,192` relogs) | `30,600` (`4,340` relogs) | `-3,702t` |
+| `+6.0t` (the server's relog charge, `RELOG_PENALTY_TICKS`) | `49,439` (`4,712` relogs) | `48,029` (`4,192` relogs) | `47,960` (`4,340` relogs) | `-22,550t` |
+
+The server charges every hiscore board 6 ticks per relog, so the `+6.0t` row is the cost of these routes, before any relog latency. No relog route beats the live #1.
 
 ## 5. Per-skill rev-289 engine lower bounds
 
