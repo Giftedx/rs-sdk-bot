@@ -725,6 +725,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_doric!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [{ id: 1265, count: 1 }] } },
     { key: 'extra:sweep-viking-gather-catherby', script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_viking!, position: { x: 2807, z: 3441, level: 0 }, inventory: (PRESETS.quest_viking!.inventory ?? []).filter(i => i.id !== 1917 && i.id !== 1957) } },
+    // A live resume at the Draugen: the quest items banked at Seers' Village, as IronKilt's after a failed Draugen start.
+    { key: 'extra:sweep-viking-draugen-resume', script: 'scripts/aio-quester.ts', preset: 'quest_viking_draugen', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('QUEST_SWEEP_RESUME {"quest":"viking","stage":4,'),
+      presetConfig: { ...PRESETS.quest_viking_draugen!, position: { x: 2725, z: 3493, level: 0 }, inventory: [], bank: [{ id: 995, count: 5000 }, ...(PRESETS.quest_viking_draugen!.inventory ?? []).filter(i => i.id !== 995)] } },
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
