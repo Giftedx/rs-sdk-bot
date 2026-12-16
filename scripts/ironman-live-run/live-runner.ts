@@ -25,7 +25,7 @@ import { runStageModule } from './run-module';
 import { liveHold, livePair, stageAlt } from './owner-hold';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, buildReceipt, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -634,6 +634,7 @@ async function main(): Promise<void> {
     installSafeProcessHooks(() => [...new Set([...stageSessions, ...(carriedSession ? [carriedSession] : [])])]);
 
     try {
+        const stallReruns = new Map<string, number>();
         for (let idx = 0; idx < plan.length; idx++) {
             const stage = plan[idx]!;
             // A planner row with no strict worker ends the run before any login for it.
@@ -816,6 +817,17 @@ async function main(): Promise<void> {
                     error: `${why}; see ${logPath}`,
                 };
                 const transient = isTransientStageFailure(code, text);
+                // A server stall has no repair: the stage runs again at once, and its finished steps are skipped.
+                const reruns = stallReruns.get(stage.id) ?? 0;
+                if (!transient && isServerStall(code, text) && reruns < STALL_RERUNS) {
+                    stallReruns.set(stage.id, reruns + 1);
+                    saveState(state);
+                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall or a dropped session, not a stage fault`;
+                    console.log(line);
+                    appendFileSync(logPath, `${line}\n`);
+                    idx--;
+                    continue;
+                }
                 // A transient launch failure never reached play, so it does not count toward a repeat; neither does an
                 // attempt that made progress (repeat-failure.ts attemptProgress).
                 const prevStreak = state.failures?.[stage.id];
