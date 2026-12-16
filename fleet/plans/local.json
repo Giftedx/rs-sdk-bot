@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797376027597,
+ "at": 1797382822135,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -42,6 +42,23 @@
    "script": "",
    "enabled": false,
    "goal": "owner hold: dead Ironman run (died at the Fight Arena approach); keep offline",
+   "role": "rehearsal"
+  },
+  {
+   "account": "IronKilt",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "args": [
+    "--account",
+    "IronKilt",
+    "--plan",
+    "optimized",
+    "--resume",
+    "--to",
+    "plan-32-ranged-30-unlock"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Reserved for the strict solo Ironman speedrun via scripts/ironman-live-run/live-runner.ts --account IronKilt --plan optimized",
    "role": "rehearsal"
   },
   {
