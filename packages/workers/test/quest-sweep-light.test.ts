@@ -558,3 +558,61 @@ test('a sweep carry takes a later quest\'s spawn item only when it is near, unow
     expect(carryGathers(carry, none, runes, QUEST_PICKUP_SLOTS + 1).gathers).toHaveLength(1);
     expect(CARRY_REACH).toBeGreaterThanOrEqual(98);
 });
+
+test('a live stage waits for a single unit with the shop open and buys it on its restock tick', async () => {
+    const { shelfWaits, LIVE_SHELF_WAITS } = await import('../src/quest/sweep-travel');
+    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: false, want: 1 })).toBe(LIVE_SHELF_WAITS);
+    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: false, want: 2 })).toBe(0);
+    expect(shelfWaits({ timed: true, hasNextSeller: true, slowRune: false, want: 1 })).toBe(0);
+    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: true, want: 1 })).toBe(0);
+    expect(shelfWaits({ timed: false, hasNextSeller: false, slowRune: false, want: 3 })).toBe(6);
+
+    resetDrainedShopsForTest();
+    const saved = process.env.IRONMAN_LIVE_STAGE;
+    process.env.IRONMAN_LIVE_STAGE = '1';
+    const jatix = { x: 2899, z: 3427, level: 0 };
+    const stock: Record<number, number> = { 229: 0 };
+    let tick = 0, open = false, restockAt = -1;
+    const listeners = new Set<() => void>();
+    const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
+    // The shelf restocks one vial 30 ticks after the shop opens empty (taverly.inv: 1 vial a 100 ticks).
+    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[229] = 1; for (const fn of [...listeners]) fn(); }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        sdk: {
+            getSkill: () => ({ level: 1, baseLevel: 1 }),
+            getEquipment: () => [],
+            getState: () => ({
+                player: { worldX: jatix.x, worldZ: jatix.z, level: 0 },
+                skills: [],
+                inventory: inv,
+                nearbyNpcs: [{ id: 587, npcId: 587, name: 'Jatix', x: jatix.x, z: jatix.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyLocs: [],
+                shop: { isOpen: open, shopItems: open ? [{ id: 229, count: stock[229], name: 'Vial' }] : [] },
+            }),
+        },
+        bot: {
+            openShop: async () => { open = true; restockAt = tick + 30; return { success: true }; },
+            closeShop: async () => { open = false; return { success: true }; },
+            buyFromShop: async (row: { id: number }, want: number) => {
+                const n = Math.min(stock[row.id] ?? 0, want);
+                if (n <= 0) return { success: false, reason: 'out_of_stock' };
+                stock[row.id]! -= n;
+                inv.push({ id: row.id, count: n });
+                return { success: true };
+            },
+            openDoor: async () => ({ success: false }),
+        },
+    };
+    const world: any = { route: () => ({ ok: true, cost: 0, legs: [] }), navigationGraph: () => ({ transports: [], travel: [] }) };
+    try {
+        const err = await buyFromShops(s, world, [{ id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: jatix }]);
+        expect(err).toBeNull();
+        expect(inv.find(x => x.id === 229)?.count).toBe(1);
+    } finally {
+        clearInterval(timer);
+        if (saved === undefined) delete process.env.IRONMAN_LIVE_STAGE; else process.env.IRONMAN_LIVE_STAGE = saved;
+        resetDrainedShopsForTest();
+    }
+});
