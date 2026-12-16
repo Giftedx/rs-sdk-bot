@@ -128,7 +128,7 @@ try {
             await q.waitTicks(1);
             await open(`${label} general`, 'razmire', 3);
             if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
-            await q.s.bot.buyFromShop(/olive oil/i, 1);
+            await q.s.bot.buyFromShop(/^olive oil\(3\)$/i, 1);
             await q.waitUntil(() => !!first(ITEM.olive), 4);
             await q.s.bot.closeShop();
             await q.waitTicks(1);
@@ -399,7 +399,7 @@ try {
     if (!first(ITEM.olive)) {
         await open('general store', 'razmire', 3);
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
-        await q.s.bot.buyFromShop(/olive oil/i, 1);
+        await q.s.bot.buyFromShop(/^olive oil\(3\)$/i, 1);
         await q.s.bot.closeShop();
         await q.waitTicks(1);
         await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);

@@ -941,7 +941,8 @@ export function attachOwnKillLootGuard(
             return { blocked: false };
         }
 
-        if (a.type === 'pickupItem' || a.type === 'spellOnGroundItem') {
+        // On an Iron Man stage, lighting a log on the ground counts like taking it: another player's log ends the status.
+        if (a.type === 'pickupItem' || a.type === 'spellOnGroundItem' || (a.type === 'interactGroundItem' && ironmanGroundRules())) {
             if (a.reason === 'death-recovery') return { blocked: false };
             const itemId = typeof a.itemId === 'number' ? a.itemId : -1;
             const x = typeof a.x === 'number' ? a.x : NaN;
