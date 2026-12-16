@@ -13,9 +13,12 @@ export interface GroundPile {
     count?: number;
 }
 
-/** True when this process plays an Iron Man route stage, which must keep the account's Iron Man status. */
+/**
+ * True when this process plays an Iron Man route stage, which must keep the account's Iron Man status. A route stage of
+ * an account that the server reports as legacy (made before the rules, IRONMAN_LEGACY=1) has no status to keep.
+ */
 export function ironmanGroundRules(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
-    return env.IRONMAN_LIVE_STAGE === '1' || env.IRONMAN_ELIGIBLE === '1';
+    return env.IRONMAN_ELIGIBLE === '1' || (env.IRONMAN_LIVE_STAGE === '1' && env.IRONMAN_LEGACY !== '1');
 }
 
 /**

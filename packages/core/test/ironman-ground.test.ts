@@ -88,3 +88,10 @@ describe('own ground piles for an Iron Man account', () => {
         expect(ironmanGroundRules({})).toBe(false);
     });
 });
+
+test('the guards are on for an Iron Man route stage unless the account is legacy', () => {
+    expect(ironmanGroundRules({ IRONMAN_LIVE_STAGE: '1' })).toBe(true);
+    expect(ironmanGroundRules({ IRONMAN_LIVE_STAGE: '1', IRONMAN_LEGACY: '1' })).toBe(false);
+    expect(ironmanGroundRules({ IRONMAN_ELIGIBLE: '1', IRONMAN_LEGACY: '1' })).toBe(true);
+    expect(ironmanGroundRules({})).toBe(false);
+});

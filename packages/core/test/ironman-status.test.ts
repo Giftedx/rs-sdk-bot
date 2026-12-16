@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../src/ironman-status';
+import { fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, markLegacyIronman, type IronmanStatus } from '../src/ironman-status';
 
 const status = (ironman: boolean, reason = 'none'): IronmanStatus => ({ username: 'kilt', ironman, reason, pvpXp: 0, shopAdvantageGp: 0 });
 
@@ -22,5 +22,27 @@ describe('Iron Man status from the server', () => {
             .toEqual({ username: 'kilt', ironman: false, reason: 'legacy', pvpXp: 0, shopAdvantageGp: 0, source: 'database' });
         expect(await fetchIronmanStatus('http://x', reply({ error: 'Player not found' }, false))).toBeNull();
         expect(await fetchIronmanStatus('http://x', reply({ username: 'kilt' }))).toBeNull();
+    });
+});
+
+describe('a legacy account plays its route stages without the Iron Man guards', () => {
+    const status = (ironman: boolean, reason: string): IronmanStatus => ({ username: 'a', ironman, reason, pvpXp: 0, shopAdvantageGp: 0 });
+
+    test('only a legacy answer turns the guards off', async () => {
+        for (const [answer, legacy] of [[status(false, 'legacy'), '1'], [status(true, 'none'), undefined], [status(false, 'trade'), undefined], [null, undefined]] as const) {
+            const env: Record<string, string | undefined> = { IRONMAN_LIVE_STAGE: '1' };
+            await markLegacyIronman('IronKilt', env, async () => answer, 'rs-sdk-demo.fly.dev');
+            expect(env.IRONMAN_LEGACY).toBe(legacy);
+        }
+    });
+
+    test('no server, or an explicit Iron Man practice run, reads nothing', async () => {
+        let reads = 0;
+        const read = async () => { reads++; return status(false, 'legacy'); };
+        const env: Record<string, string | undefined> = { IRONMAN_ELIGIBLE: '1' };
+        await markLegacyIronman('IronKilt', env, read, 'rs-sdk-demo.fly.dev');
+        await markLegacyIronman('IronKilt', {}, read, null);
+        expect(reads).toBe(0);
+        expect(env.IRONMAN_LEGACY).toBeUndefined();
     });
 });

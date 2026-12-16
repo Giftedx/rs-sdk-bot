@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ironmanGroundRules } from '../../packages/core/src/ironman-ground';
+import { markLegacyIronman } from '../../packages/core/src/ironman-status';
 import { attachIronmanRetaliateGuard } from '../../packages/core/src/ironman-pvp';
 import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
@@ -133,6 +134,11 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     if (!positionalAccount) {
         delete process.env.SIM_LOCKSTEP;
         delete process.env.SIM_DET;
+    }
+    // A legacy account has no Iron Man status to keep: its stage runs without the Iron Man guards. Read before the login.
+    if (!positionalAccount && ironmanGroundRules()) {
+        const status = await markLegacyIronman(account);
+        emit(`IRONMAN_STAGE_STATUS ${JSON.stringify({ account, ironman: status?.ironman ?? null, reason: status?.reason ?? null, guards: ironmanGroundRules() })}`);
     }
 
     const [
