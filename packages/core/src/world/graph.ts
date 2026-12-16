@@ -1,7 +1,6 @@
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { crossingTravel, KARAMJA_STONES_TRAVEL, loadCrossings, loadTravel, RIVER_LOG_TRAVEL, TOBAN_PLATEAU_TRAVEL, WATERFALL_ISLAND_TRAVEL, type Travel } from '../travel';
 import { normalizeTransports } from './filters';
-import { landmarkBound, landmarkRange, landmarkValue, type Landmarks } from './landmarks';
 import { entryOf, GOAL_TOL, loadKnowledgeJson, PORTAL_TOL, tileKey, TRANSPORT_COST, type Door, type Leg, type Tile, type Transport, type WorldOptions } from './model';
 
 export type LevelBuckets = {
@@ -68,36 +67,7 @@ export type LowerBoundGraph = {
     levelZs: Int32Array[];
     cachedRadius?: number;
     cachedByGoal?: Map<string, Float32Array>;
-    // Landmark walk distances at each node (attachLandmarks), for walk costs that see walls.
-    landmarks?: NodeLandmarks;
 };
-
-export type NodeLandmarks = {
-    lm: Landmarks;
-    count: number;
-    // The radius the ranges were taken with: max(radius, radii[node]) around each node.
-    radius: number;
-    // count x nodeCount: the landmark value of the node's tile (0 unknown), and the range of its box (landmarkRange).
-    point: Uint16Array;
-    lo: Uint16Array;
-    hi: Uint16Array;
-};
-
-export function attachLandmarks(graph: LowerBoundGraph, lm: Landmarks, radius: number): void {
-    const n = graph.nodeCount, count = lm.dists.length;
-    const point = new Uint16Array(count * n), lo = new Uint16Array(count * n), hi = new Uint16Array(count * n);
-    for (let i = 0; i < n; i++) {
-        const t = { x: graph.xs[i]!, z: graph.zs[i]!, level: graph.levels[i]! };
-        const tol = Math.max(radius, graph.radii[i]!);
-        for (let k = 0; k < count; k++) {
-            point[k * n + i] = landmarkValue(lm, k, t.x, t.z, t.level);
-            landmarkRange(lm, k, t, tol, lo, hi, k * n + i);
-        }
-    }
-    graph.landmarks = { lm, count, radius, point, lo, hi };
-    graph.cachedByGoal = undefined;
-    graph.cachedRadius = undefined;
-}
 
 export function buildLowerBoundGraph(
     waypoints: readonly Tile[],
@@ -237,14 +207,6 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
 
     const { xs, zs, levels, radii, incomingOffsets, incomingNodes, levelNodes, levelXs, levelZs } = graph;
     const baseMinTol = Math.max(relaxedRadius, PORTAL_TOL);
-    // Landmark walk costs, when the node ranges were taken with this radius. The goal's own range uses GOAL_TOL.
-    const alt = graph.landmarks && graph.landmarks.radius === relaxedRadius ? graph.landmarks : undefined;
-    let goalLo: Uint16Array | undefined, goalHi: Uint16Array | undefined;
-    if (alt && goalBoundIdx >= baseN) {
-        goalLo = new Uint16Array(alt.count);
-        goalHi = new Uint16Array(alt.count);
-        for (let k = 0; k < alt.count; k++) landmarkRange(alt.lm, k, goalTile, GOAL_TOL, goalLo, goalHi, k);
-    }
     while (heapSize > 0) {
         const u = heapIdx[0]!;
         const uCost = heapCost[0]!;
@@ -296,19 +258,12 @@ export function solveLowerBounds(graph: LowerBoundGraph, goalBoundIdx: number, g
                     kEnd = upperBoundX(pXs, tx + reach);
                 }
             }
-            // The walk from a peer ends in the box around u: its landmark range is u's node range, or the goal's.
-            const rLo = alt ? (u < baseN ? alt.lo : goalLo) : undefined, rHi = alt ? (u < baseN ? alt.hi : goalHi) : undefined;
-            const rAt = u < baseN ? u : 0, rN = u < baseN ? baseN : 1;
             for (let k = kStart; k < kEnd; k++) {
                 const i = peers[k]!;
                 if (settled[i] || best[i]! <= uCost) continue;
                 const dx = pXs[k]! - tx, dz = pZs[k]! - tz;
                 const adx = dx < 0 ? -dx : dx, adz = dz < 0 ? -dz : dz;
-                let d = (adx > adz ? adx : adz) - tolerance;
-                if (rLo) {
-                    const a = landmarkBound(alt!.point, i, baseN, rLo, rHi!, rAt, rN, alt!.count);
-                    if (a > d) d = a;
-                }
+                const d = (adx > adz ? adx : adz) - tolerance;
                 const nc = uCost + (d > 0 ? d : 0);
                 if (nc < best[i]!) {
                     best[i] = nc;
@@ -645,11 +600,6 @@ export function buildWorldGraph(opts: WorldOptions): WorldGraph {
     }
     const forwardLBGraph = buildLowerBoundGraph(waypoints, waypointIndex, transports, fixed, false);
     const backwardLBGraph = buildLowerBoundGraph(waypoints, waypointIndex, transports, fixed, true);
-    const landmarks = opts.pathLength.landmarks?.();
-    if (landmarks) {
-        attachLandmarks(forwardLBGraph, landmarks, radius);
-        attachLandmarks(backwardLBGraph, landmarks, radius);
-    }
 
     const areaOf = opts.pathLength.areaOf;
     return {

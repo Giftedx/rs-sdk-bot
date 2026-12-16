@@ -3,7 +3,6 @@ import { KARAMJA_STONES_TRAVEL, loadTravel, RIVER_LOG_TRAVEL, TOBAN_PLATEAU_TRAV
 import { doorBlock, doorBlocks, normalizeTransports, transportAllowed } from './filters';
 import { createRouteCache } from './route-cache';
 import { areasDisjoint, buildWorldGraph, lowerBoundX, solveLowerBounds, upperBoundX, type ApproachTransport, type LowerBoundGraph, type WorldGraph } from './graph';
-import { landmarkBound, landmarkRange, landmarkValue } from './landmarks';
 import { GOAL_TOL, loadKnowledgeJson, MAX_LEG, PORTAL_TOL, routeFares, tileKey, TRANSPORT_COST, type Account, type Door, type Leg, type RouteOptions, type ScopeAreas, type Tile, type Transport, type World, type WorldOptions } from './model';
 
 class MinHeap<T extends { f: number }> {
@@ -287,22 +286,6 @@ export function routeOnGraph(
     const travelZeroOk = new Map<Travel, boolean>();
     for (const t of travel) travelZeroOk.set(t, travelAllowed(t, acct));
     const hasAnywhere = anywhereIndexed.some(tr => travelZeroOk.get(tr.t));
-    // A walk leg's estimate before it is measured: the landmark floor (landmarks.ts) where it beats the straight line,
-    // so a leg behind a wall is not measured while the search can still finish without it. Node ranges cover the
-    // radius box, which holds every leg end (tol <= radius); the route ends take their own values.
-    const lmk = forwardLBGraph.landmarks?.radius === radius ? forwardLBGraph.landmarks : undefined;
-    const D = dynTiles.length, lmCount = lmk?.count ?? 0;
-    const dynPoint = new Uint16Array(lmCount * D), dynLo = new Uint16Array(lmCount * D), dynHi = new Uint16Array(lmCount * D);
-    if (lmk) for (let d = 0; d < D; d++) for (let k = 0; k < lmCount; k++) {
-        const t = dynTiles[d]!;
-        dynPoint[k * D + d] = landmarkValue(lmk.lm, k, t.x, t.z, t.level);
-        landmarkRange(lmk.lm, k, t, GOAL_TOL, dynLo, dynHi, k * D + d);
-    }
-    const walkFloor = (a: number, b: number): number => {
-        const aDyn = a >= W, bDyn = b >= W;
-        return landmarkBound(aDyn ? dynPoint : lmk!.point, aDyn ? a - W : a, aDyn ? D : W,
-            bDyn ? dynLo : lmk!.lo, bDyn ? dynHi : lmk!.hi, bDyn ? b - W : b, bDyn ? D : W, lmCount);
-    };
     const blocked = doors.filter(d => doorBlocks(d, acct)).map(doorBlock);
     // A walk from a transport or travel landing inside the account's closed ground may cross the squares that hold the
     // landing, as a walk from the route start may (danger/guard.ts escapeTiles). Without it a route whose halves both
@@ -466,12 +449,7 @@ export function routeOnGraph(
                 const id = makeId(nextStateBase, e.fare);
                 if (isDone(id)) return;
                 const rem = dist - tol;
-                let est = rem > 0 ? rem : 0;
-                if (lmk) {
-                    const a = walkFloor(wFromIdx, targetIdx);
-                    if (a > est) est = a;
-                }
-                const g = e.g + est;
+                const g = e.g + (rem > 0 ? rem : 0);
                 const f = g + h(nextNodeIdx);
                 if (g >= maxCost || (fAdmissible && f >= maxCost)) return;
                 if (!trackFares && g >= bestResolvedFast![id]!) return;

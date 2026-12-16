@@ -175,11 +175,9 @@ test('world submodules only import allowed lower layers (core, knowledge, vendor
 test('world facade preserves the public runtime export surface', async () => {
     const worldFacade = await import('../src/world');
     expect(Object.keys(worldFacade).sort()).toEqual([
-        'NO_RANGE',
         'ROUTE_BUDGET_MS',
         'blockedDoorsNear',
         'blockwalkNpcIds',
-        'buildLandmarks',
         'canonicalTransport',
         'canonicalTransportLeg',
         'createRouteCache',
@@ -191,9 +189,6 @@ test('world facade preserves the public runtime export surface', async () => {
         'installDoorPolicy',
         'installRemoteSendFindPath',
         'interactionApproach',
-        'landmarkBound',
-        'landmarkRange',
-        'landmarkValue',
         'loadNavigationGraph',
         'loadTransports',
         'npcBlockTiles',
