@@ -822,7 +822,7 @@ async function main(): Promise<void> {
                 if (!transient && isServerStall(code, text) && reruns < STALL_RERUNS) {
                     stallReruns.set(stage.id, reruns + 1);
                     saveState(state);
-                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server tick stall, not a stage fault`;
+                    const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall or a dropped session, not a stage fault`;
                     console.log(line);
                     appendFileSync(logPath, `${line}\n`);
                     idx--;
