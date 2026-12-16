@@ -5,6 +5,7 @@ import { depositPack } from '../../../core/src/deposit';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { XP_RATE } from '../../../core/src/content-facts';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { setCombatStyleSeen } from '../../../core/src/open-board-style';
 import { goTo } from '../../../core/src/walk';
 import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
@@ -587,13 +588,10 @@ export async function ensureRangedRapidStyle(s: CombatSession, stop: () => boole
     const isRapid = () => s.sdk.getState()?.combatStyle?.currentStyle === 1;
     if (isRapid()) return true;
     const sdkAny = s.sdk as { sendSetCombatStyle?: (style: number) => Promise<unknown> };
-    if (typeof sdkAny.sendSetCombatStyle === 'function') {
-        await sdkAny.sendSetCombatStyle(1).catch(() => undefined);
-    } else if (typeof s.direct === 'function') {
-        await s.direct({ type: 'setCombatStyle', style: 1, reason: 'SDK rapid ranged' }).catch(() => undefined);
-    }
-    if (isRapid()) return true;
-    return await waitUntil(s, () => isRapid() || stop(), { timeoutTicks: 6 }).then(() => isRapid(), () => isRapid());
+    const send = typeof sdkAny.sendSetCombatStyle === 'function'
+        ? () => sdkAny.sendSetCombatStyle!(1)
+        : async () => { await s.direct?.({ type: 'setCombatStyle', style: 1, reason: 'SDK rapid ranged' }); };
+    return await setCombatStyleSeen(s, send, () => isRapid() || stop(), 6).then(() => isRapid(), () => isRapid());
 }
 
 // The camp shares Taverley Dungeon with other players (runRangedCamp shareCamp): it shoots full-HP dragons nobody
