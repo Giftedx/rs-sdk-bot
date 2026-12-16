@@ -39,7 +39,8 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
 import { stepSpawnsChild } from './session-plan';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
-import { offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -1307,7 +1308,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 advancePracticeShopWait(offlineWaitMs(wait));
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
             } else {
-                await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG));
+                // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
+                const runite = isContestedWait(result) && /\brunite\b/.test(result);
+                await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now())));
+                if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: spotterWake(Date.now()) })}`);
             }
             previous = result;
             result = await execute();
