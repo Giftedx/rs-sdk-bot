@@ -24,10 +24,16 @@ export const DAEMONS: Record<string, string[]> = {
 // The files that make a daemon stale: its import closure. The swarm records the launch release as its source and pins
 // it (swarm.ts pinControllerRelease), and controlled recovery runs only while that is the current launch release
 // (session-recovery.ts executeControlledLiveRecovery). The launch release also holds files that the swarm does not
-// import (the recovery runner, the files that its sources name), so the swarm also reloads when one of them changes.
+// import (the Ironman live runner, the recovery runner, the files that its sources name), so the swarm also reloads
+// when one of them changes.
+export function launchReleaseFiles(root: string): string[] {
+    // cachedLaunchRevision hashes the release of no entries: every file in it moves the swarm's source.
+    return [...new Set([...cachedReleaseFiles([], root), ...cachedReleaseFiles(['scripts/session-check.ts', RECOVERY_SCRIPT], root)])];
+}
+
 export function daemonFiles(name: string, starts: readonly string[], root: string,
     imports: (starts: readonly string[], root: string) => readonly string[] = importClosure,
-    launch: (root: string) => readonly string[] = r => cachedReleaseFiles(['scripts/session-check.ts', RECOVERY_SCRIPT], r)): string[] {
+    launch: (root: string) => readonly string[] = launchReleaseFiles): string[] {
     return name === 'swarm' ? [...imports(starts, root), ...launch(root)] : [...imports(starts, root)];
 }
 
