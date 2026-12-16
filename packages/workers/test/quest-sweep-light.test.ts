@@ -483,6 +483,61 @@ test('buyFromShops asks for the drained wait when the only unmarked seller is on
     }
 });
 
+// Live IronKilt plan-16-dig-site: Jatix sold out of vials, the vial buy went back on the tour for Obli in Shilo Village,
+// and with Obli and Jiminua out of reach the stage failed "no seller within 800 tiles". The requeued buy keeps Jatix.
+test('a requeued buy keeps the near seller that ran out and asks for the restock wait, not a walk out of reach', async () => {
+    resetDrainedShopsForTest();
+    const jatix = { x: 2899, z: 3427, level: 0 };
+    const stock: Record<number, number> = { 229: 0, 233: 3 };
+    let tick = 0, open = false;
+    const listeners = new Set<() => void>();
+    const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
+    const timer = setInterval(() => { tick++; for (const fn of [...listeners]) fn(); }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        sdk: {
+            getSkill: () => ({ level: 1, baseLevel: 1 }),
+            getEquipment: () => [],
+            getState: () => ({
+                player: { worldX: jatix.x, worldZ: jatix.z, level: 0 },
+                skills: [],
+                inventory: inv,
+                nearbyNpcs: [{ id: 587, npcId: 587, name: 'Jatix', x: jatix.x, z: jatix.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyLocs: [],
+                shop: { isOpen: open, shopItems: open ? [{ id: 229, count: stock[229], name: 'Vial' }, { id: 233, count: stock[233], name: 'Pestle and mortar' }] : [] },
+            }),
+        },
+        bot: {
+            openShop: async () => { open = true; return { success: true }; },
+            closeShop: async () => { open = false; return { success: true }; },
+            buyFromShop: async (row: { id: number }, want: number) => {
+                const n = Math.min(stock[row.id] ?? 0, want);
+                if (n <= 0) return { success: false, reason: 'out_of_stock' };
+                stock[row.id]! -= n;
+                inv.push({ id: row.id, count: n });
+                return { success: true };
+            },
+            openDoor: async () => ({ success: false }),
+        },
+    };
+    const world: any = { route: () => ({ ok: true, cost: 0, legs: [] }), navigationGraph: () => ({ transports: [], travel: [] }) };
+    try {
+        const err = await buyFromShops(s, world, [
+            { id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: jatix, alts: [
+                { npc: 'Obli', npcId: 601, tile: { x: 2824, z: 2959, level: 0 } },
+                { npc: 'Jiminua', npcId: 560, tile: { x: 2767, z: 3122, level: 0 } },
+            ] },
+            { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: jatix },
+        ]);
+        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(1499|1500)$/);
+        expect(inv.find(x => x.id === 233)?.count).toBe(1);
+    } finally {
+        clearInterval(timer);
+        resetDrainedShopsForTest();
+    }
+});
+
 test('a sweep carry takes a later quest\'s spawn item only when it is near, unowned and leaves the quest its pickup room', () => {
     const GLOVES = 1059, RUNES = 557;
     const none = () => 0;

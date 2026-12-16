@@ -1485,6 +1485,15 @@ export function nextBuyIndex(from: Tile, stops: readonly Tile[], dest?: Tile): n
 // the sellers after it as its alts. Death Plateau's 10 bread: the Ardougne baker held 1, and Sigmund in Rellekka sells the
 // other 9; the tour reaches him between the Gnome Stronghold and Burthorpe.
 export const REQUEUE_REACH = 40;
+/**
+ * The alts of a requeued buy: the sellers after the far one, then the earlier sellers whose shelf read empty. A near
+ * seller that ran out restocks (Jatix: 1 vial a 100 ticks, taverly.inv). When the far sellers are out of reach, the
+ * requeued buy then still has that near seller, and every seller in reach reads drained: the buy ends in a logged-out
+ * wait for the restock, not a failure (live IronKilt plan-16-dig-site: Jatix sold out, Obli and Jiminua out of reach).
+ */
+export function requeueAlts<T extends { npcId: number }>(sellers: readonly T[], k: number, drained: (npcId: number) => boolean): T[] {
+    return [...sellers.slice(k + 1), ...sellers.slice(0, k).filter(c => drained(c.npcId))];
+}
 export function requeueBuy(b: Buy, next: { npc: string; npcId: number; tile: Tile }, after: readonly { npc: string; npcId: number; tile: Tile }[], got: number): Buy {
     const { atLeast, ...rest } = b;
     return {
