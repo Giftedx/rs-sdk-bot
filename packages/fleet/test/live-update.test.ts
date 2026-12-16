@@ -29,7 +29,9 @@ import {
     writePendingUpdate,
     type UpdateInput,
 } from '../src/live-update';
-import { daemonFiles, runLiveUpdateCli } from '../src/live-update/reload';
+import { daemonFiles, launchReleaseFiles, runLiveUpdateCli } from '../src/live-update/reload';
+import { cachedReleaseFiles } from '../../core/src/worker-release';
+const repoRoot = join(import.meta.dir, '..', '..', '..');
 import { renewedPendingUpdate, workerDrain } from '../src/live-update/pending';
 import { AGENT_SUBPROCESS_TIMEOUT_MS, runAgentSubprocess, tradeDrainHold } from '../src/fleet-agent';
 import { statusReadDirs } from '../../core/src/practice-paths';
@@ -273,6 +275,12 @@ describe('fleet live-update facade', () => {
         expect(files).toEqual({ swarm: ['scripts/swarm.ts', 'scripts/swarm.ts', 'packages/fleet/src/session-recovery.ts', 'knowledge/items.json'], 'fleet-agent': ['scripts/fleet-agent.ts'] });
         expect(reloadsFor(['packages/fleet/src/session-recovery.ts'], files)).toEqual(['swarm']);
         expect(reloadsFor(['packages/fleet/src/watchdog.ts'], files)).toEqual([]);
+
+        // Every file that moves the launch revision reloads the swarm: the Ironman live runner is in the launch release
+        // but not in the swarm's imports, and a stale swarm source makes recovery wait forever.
+        const real = launchReleaseFiles(repoRoot);
+        expect(real).toContain('scripts/ironman-live-run/live-runner.ts');
+        for (const f of cachedReleaseFiles([], repoRoot)) expect(real).toContain(f);
 
         const none = planUpdate({ ...baseInput, behind: 0, incoming: [] });
         expect(none.action).toBe('none');
