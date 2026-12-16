@@ -95,3 +95,17 @@ describe('respawnWatch sizes a respawn wait', () => {
         expect(respawnWatch().remaining(200, 5)).toBe(200 + RESPAWN_MARGIN_TICKS);
     });
 });
+
+test('a contested respawn wait keeps polling on the same result, up to its own cap', async () => {
+    const { OFFLINE_CONTESTED_MAX_RERUNS, isContestedWait, shouldWaitOffline: should } = await import('../src/wait-offline');
+    const camped = 'RESULT fail rune-axe Error: runite: depleted after 0t wait_offline=2402 contested';
+    expect(isContestedWait(camped)).toBe(true);
+    expect(should(camped, 1, camped)).toBe(2402);
+    expect(should(camped, OFFLINE_CONTESTED_MAX_RERUNS - 1, camped)).toBe(2402);
+    expect(should(camped, OFFLINE_CONTESTED_MAX_RERUNS, camped)).toBeNull();
+    // An ordinary wait still stops when a rerun repeats its result word for word.
+    const shop = 'bought 0 of 9 Law rune wait_offline=300';
+    expect(isContestedWait(shop)).toBe(false);
+    expect(should(shop, 1, shop)).toBeNull();
+    expect(isContestedWait('uncontested wait_offline=10')).toBe(false);
+});
