@@ -991,6 +991,13 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
     return out;
 }
 
+/**
+ * The age of the oldest feather pile that starts a sweep. A kill's drop is private for objRevealTicks (100, engine
+ * WorldConfig) and lasts ^lootdrop_duration (200). A sweep that starts at 90 ticks takes each pile before another
+ * player can see it. Live IronKilt plan-41 swept at 140 and kept 3.7 feathers per kill of the 5 that a chicken drops.
+ */
+export const FEATHER_SWEEP_AGE = 90;
+
 export async function runFeathers(
     s: Session,
     opts: { pen?: string; ticks?: number; target?: number; stop?: () => boolean; deps?: GatherExternalDeps } = {},
@@ -1131,7 +1138,7 @@ export async function runFeathers(
         const op = c?.optionsWithIndex?.find(o => /^attack$/i.test(o.text))?.opIndex;
         const enoughGround = countItems(s, FEATHER) + groundFeathers >= TARGET;
         if (piles.length === 0) sweepingBatch = false;
-        else if (enoughGround || piles.length >= 14 || oldestAge >= 140 || (!c && piles.length >= 6)) sweepingBatch = true;
+        else if (enoughGround || piles.length >= 14 || oldestAge >= FEATHER_SWEEP_AGE || (!c && piles.length >= 6)) sweepingBatch = true;
         const cooldownLeft = Math.max(0, nextAttackTick - tickNow);
         const adjCooldownLoot = !sweepingBatch && cooldownLeft >= 2 && piles.length > 0 && piles[0]!.distance === 0;
         const idleNearbyLoot = !sweepingBatch && !c && piles.length > 0 && piles[0]!.distance <= 5;
