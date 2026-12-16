@@ -18,7 +18,7 @@ import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-a
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { HEROES_RUNITE_ROCKS, mineRock, observeHeroesRunite, oreProfileRespawnTicks, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
-import { RUNITE_SPOTTER_SCRIPT, nextSnipe, readRuniteSpot, snipeStep } from '../../packages/workers/src/gather/runite-spot';
+import { RUNITE_SPOTTER_SCRIPT, nextSnipe, primeAction, readRuniteSpot, snipeStep } from '../../packages/workers/src/gather/runite-spot';
 import { PICKAXES } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -303,6 +303,8 @@ export async function makeRuneAxe(
         const watch = respawnWatch();
         let emptyTicks = 0;
         let snipeLogged = '';
+        let primeBase = -1;
+        let primes = 0;
         console.log(`RUNITE_AT ${pos().worldX},${pos().worldZ},${pos().level}`);
         while (held(RUNITE_ORE) < 1 && !halt()) {
             const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
@@ -319,6 +321,17 @@ export async function makeRuneAxe(
                             console.log(`RUNITE_SNIPE ${JSON.stringify({ rock: snipeLogged, dueTicks: next!.dueTicks, stand: snipe.stand })}`);
                         }
                         await go(snipe.stand, 'walk to the next runite rock');
+                        const primeSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
+                        if (primeSpec && typeof s.direct === 'function') {
+                            if (primeBase < 0) primeBase = s.tick();
+                            const act = primeAction(s.tick(), primeBase);
+                            if (act === 'knife') {
+                                const cut = knifeCut(inv(), componentId(primeSpec.menu), primeSpec.id);
+                                if (cut) { await Promise.all(cut.map(c => s.direct!({ ...c, reason: 'SDK' } as any))); primes++; }
+                            } else if (act === 'close' && (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.interface?.isOpen || (s.sdk.getState() as any)?.modalOpen)) {
+                                await s.direct({ type: 'closeModal', reason: 'SDK' } as any);
+                            }
+                        }
                         const tBefore = s.tick();
                         await waitTicks(s, 1);
                         emptyTicks += Math.max(1, s.tick() - tBefore);
@@ -349,7 +362,8 @@ export async function makeRuneAxe(
             const m = resetSpec
                 ? await mineRuniteWithKnife(rock, resetSpec)
                 : await mineRock(s, rock, halt, Math.max(1, left()), /^runite ore$/i);
-            console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks}`);
+            console.log(`RUNITE ${rock.x},${rock.z} ${m.reason} ticks=${m.ticks} primes=${primes}`);
+            primeBase = -1;
             if (/reach/i.test(m.reason)) {
                 if (unreachable) throw Error(`runite: ${m.reason}`);
                 unreachable = { x: rock.x, z: rock.z };
