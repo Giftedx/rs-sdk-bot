@@ -969,12 +969,22 @@ export function ikovBowStringReserve(magicShortbowOwned: number): number {
     return magicShortbowOwned === 0 ? 1 : 0;
 }
 
+/**
+ * The bank of a resumed Ikov step: the bank the player stands at, or Falador West for a player on the hobgoblin
+ * peninsula (a session that ended during the kills). Undefined for a fresh arrival, which goes to Seers.
+ */
+export function ikovResumeBank(p: { worldX: number; worldZ: number; level: number } | null | undefined): { x: number; z: number; level: number } | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const at = [FALADOR_WEST_BANK, EDGEVILLE_BANK, VARROCK_WEST_BANK].find(
+        b => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) <= 6);
+    if (at) return at;
+    return peninsulaHobgoblinInBounds({ x: p.worldX, z: p.worldZ }) ? FALADOR_WEST_BANK : undefined;
+}
+
 async function prepIkov(s: Session, deadlineTick: number) {
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
     // then Varrock Teleport (saving ~350t vs walking Miscellania -> Varrock -> Seers -> Varrock).
-    const p = s.sdk.getState()?.player;
-    const resumed = p?.level === 0 && [FALADOR_WEST_BANK, EDGEVILLE_BANK, VARROCK_WEST_BANK].find(
-        b => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) <= 6);
+    const resumed = ikovResumeBank(s.sdk.getState()?.player);
     await openBankAt(s, resumed || SEERS_BANK, resumed ? 'Ikov resume bank' : 'Seers bank');
     let bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     const owned = (id: number) => held(s, id) + banked(s, id);

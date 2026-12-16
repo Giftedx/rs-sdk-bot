@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
+import { PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -63,4 +63,15 @@ test('magicShortbowMakeable needs Fletching 80, a bow string, and a log with a k
     expect(magicShortbowMakeable({ ...kit, knife: 0 })).toBe(false);
     expect(magicShortbowMakeable({ ...kit, logs: 0 })).toBe(false);
     expect(magicShortbowMakeable({ ...kit, logs: 0, knife: 0, unstrung: 1 })).toBe(true);
+});
+
+test('a session that ended on the hobgoblin peninsula resumes at Falador West, not Seers', () => {
+    // Live IronKilt plan-44: the session dropped at (2909,3287) mid-kills; the Seers bank walk from there failed to plan.
+    expect(ikovResumeBank({ worldX: 2909, worldZ: 3287, level: 0 })).toEqual({ x: 2946, z: 3368, level: 0 });
+    expect(ikovResumeBank({ worldX: 2948, worldZ: 3370, level: 0 })).toEqual({ x: 2946, z: 3368, level: 0 });
+    expect(ikovResumeBank({ worldX: 3094, worldZ: 3493, level: 0 })).toEqual({ x: 3094, z: 3491, level: 0 });
+    // A fresh arrival from Rellekka, and a player upstairs, go to Seers.
+    expect(ikovResumeBank({ worldX: 2643, worldZ: 3676, level: 0 })).toBeUndefined();
+    expect(ikovResumeBank({ worldX: 2909, worldZ: 3287, level: 1 })).toBeUndefined();
+    expect(ikovResumeBank(undefined)).toBeUndefined();
 });
