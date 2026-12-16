@@ -1,5 +1,5 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='5C861C27C4EC1C28962A303E0634D012D24ACB8DC0C61E5F35703ADD73304BB8';
+export const VIEWER_MANIFEST_SHA256='11A2C030BCE161AAF5060B25EB243E7E3054AEDC2FDC4E695E124F0E7856AB02';
 
 export function viewerAssetRoute(pathname:string):{root:'static'|'caches';relative:string}|'bad'|null {
     let decoded:string;try{decoded=decodeURIComponent(pathname);}catch{return 'bad';}
