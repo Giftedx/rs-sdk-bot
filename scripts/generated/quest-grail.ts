@@ -21,6 +21,7 @@
 // (the napkin again from Galahad, brother_galahad.rs2:69-76); without Excalibur before the realm, from the Lady of the
 // Lake for 500 coins (lady_of_the_lake.rs2:4-35).
 import { openQuest } from './quest-lib';
+import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { clientReach } from '../../packages/core/src/reach';
 import { componentId } from '../../packages/core/src/logout';
 import { grailBellTile, grailTitanProgress } from '../../packages/workers/src/quest/helpers';
@@ -166,6 +167,8 @@ try {
         await q.climb('spiral stairs', stairs(/climb-up/i, { x: 3104, z: 3362 }, 3), /climb-up/i, levelIs(2));
         await q.walk('to whistle door', [{ x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z + 1, tol: 0 }]);
         const wdoor = () => q.findLoc(l => l.id === 22 && l.x === WHISTLE_DOOR.x && l.z === WHISTLE_DOOR.z) ?? { id: 22, x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z };
+        // quest_grail.rs2 [oploc1,whistledoor]: each opening adds 2 whistles on 3107,3359,2 for this account.
+        ownKillLootGuardOf(q.s)?.expectScriptSpawn?.(3107, 3359, 2, q.s.tick(), ITEM.whistle, 2 * 6);
         await q.step('whistle door', () => q.opLoc(wdoor(), 1), () => !!ground(ITEM.whistle), 6, 4);
         for (let i = q.cnt(ITEM.whistle); i < want; i++) await pickUp(`whistle ${i + 1}`, ITEM.whistle);
     };

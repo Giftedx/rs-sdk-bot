@@ -39,16 +39,26 @@ interface Expect extends GroundArea {
     from: number;
     until: number;
     ids?: ReadonlySet<number>;
-    taken: Set<string>;
+    /** How many new piles of one item on one tile this expectation names (a script can add several at once). */
+    piles: number;
+    taken: Map<string, number>;
 }
 
 const keyOf = (x: number, z: number, id: number) => `${x},${z},${id}`;
+
+/**
+ * An own pile that leaves the list while the player is farther than this from it left the view, not the world: it stays
+ * the account's own until its drop window ends (the Holy Grail sword on the Port Sarim dock during the Entrana trip).
+ */
+export const OUT_OF_VIEW_TILES = 16;
 
 export class OwnGroundPiles {
     private seen = new Map<string, number>();
     private own = new Map<string, number>();
     private foreign = new Set<string>();
     private expects: Expect[] = [];
+    private ownUntil = new Map<string, number>();
+    private parked = new Map<string, { count: number; until: number }>();
 
     /** The account's kill died on (x, z) at `tick`, or it dropped an item there: one new pile of each item id is its own. */
     expectDrop(x: number, z: number, tick: number, ids?: Iterable<number>, windowTicks = OWN_DROP_WINDOW_TICKS): void {
@@ -56,13 +66,14 @@ export class OwnGroundPiles {
     }
 
     /** The account's kill covered this area (a large NPC), or its shots land there: one new pile of each item id is its own. */
-    expectArea(area: GroundArea, tick: number, ids?: Iterable<number>, windowTicks = OWN_DROP_WINDOW_TICKS): void {
-        this.expects.push({ ...area, from: tick, until: tick + windowTicks, ids: ids ? new Set(ids) : undefined, taken: new Set() });
+    expectArea(area: GroundArea, tick: number, ids?: Iterable<number>, windowTicks = OWN_DROP_WINDOW_TICKS, piles = 1): void {
+        this.expects.push({ ...area, from: tick, until: tick + windowTicks, ids: ids ? new Set(ids) : undefined, piles, taken: new Map() });
     }
 
     /** Read the visible piles once per tick. A pile that was already there on the first read is not the account's own. */
-    observe(piles: readonly GroundPile[], tick: number): void {
+    observe(piles: readonly GroundPile[], tick: number, at?: { x: number; z: number }): void {
         this.expects = this.expects.filter(e => tick <= e.until);
+        for (const [key, p] of this.parked) if (tick > p.until) this.parked.delete(key);
         const now = new Map<string, number>();
         for (const p of piles) {
             const key = keyOf(p.x, p.z, p.id);
@@ -72,13 +83,23 @@ export class OwnGroundPiles {
             const before = this.seen.get(key) ?? 0;
             if (n <= before) continue;
             const [x, z, id] = key.split(',').map(Number) as [number, number, number];
+            const back = this.parked.get(key);
+            if (back && before === 0 && n <= back.count) {
+                this.parked.delete(key);
+                this.own.set(key, n);
+                this.ownUntil.set(key, back.until);
+                continue;
+            }
+            this.parked.delete(key);
             for (let i = before; i < n; i++) {
-                // Only the first pile of an item on a tile can be named: with two, a pickup may take the other one.
-                const e = i > 0 ? undefined : this.expects.find(c => x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && tick >= c.from
-                    && (!c.ids || c.ids.has(id)) && !c.taken.has(key));
+                // Only the first pile of an item on a tile can be named (a pickup may take the other one), unless the
+                // expectation names several: a script that adds them all for this account.
+                const e = this.expects.find(c => x >= c.minX && x <= c.maxX && z >= c.minZ && z <= c.maxZ && tick >= c.from
+                    && (!c.ids || c.ids.has(id)) && (i === 0 || c.piles > 1) && (c.taken.get(key) ?? 0) < c.piles);
                 if (e) {
-                    e.taken.add(key);
+                    e.taken.set(key, (e.taken.get(key) ?? 0) + 1);
                     this.own.set(key, (this.own.get(key) ?? 0) + 1);
+                    this.ownUntil.set(key, Math.max(this.ownUntil.get(key) ?? 0, e.until));
                 } else {
                     this.foreign.add(key);
                 }
@@ -88,7 +109,14 @@ export class OwnGroundPiles {
             const n = now.get(key) ?? 0;
             if (n >= before) continue;
             if (n === 0) {
+                const [x, z] = key.split(',').map(Number) as [number, number];
+                const away = !!at && Math.max(Math.abs(at.x - x), Math.abs(at.z - z)) > OUT_OF_VIEW_TILES;
+                const own = this.own.get(key) ?? 0;
+                if (away && own > 0 && own >= before && !this.foreign.has(key)) {
+                    this.parked.set(key, { count: own, until: this.ownUntil.get(key) ?? tick });
+                }
                 this.own.delete(key);
+                this.ownUntil.delete(key);
                 this.foreign.delete(key);
             } else if (this.own.has(key) && !this.foreign.has(key)) {
                 this.own.set(key, Math.min(this.own.get(key)!, n));
@@ -102,6 +130,8 @@ export class OwnGroundPiles {
         this.own.clear();
         this.foreign.clear();
         this.expects = [];
+        this.ownUntil.clear();
+        this.parked.clear();
     }
 
     /** Number of visible piles of this item on this tile. */
