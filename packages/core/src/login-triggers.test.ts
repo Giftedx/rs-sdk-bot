@@ -95,6 +95,11 @@ test('trackLoginTriggers records the quest states at login and whether the login
     fresh.step();
     expect(loginTriggerArmed(fresh.s, 'regicide-messenger')).toBe(true);
     expect(fresh.listeners.size).toBe(0);
+    // Hosted bench: the prep read the state at tick 1, before the tracker's first tick, and relogged for nothing.
+    const early = make(colours, ['Welcome to RuneScape.']);
+    trackLoginTriggers(early.s);
+    expect(loginTriggerArmed(early.s, 'regicide-messenger')).toBe(true);
+    expect(early.listeners.size).toBe(0);
     // Underground Pass finished after this login: the login gave no timer.
     const kept = make({ ...colours, 'Underground Pass': YELLOW }, ['Welcome to RuneScape.']);
     trackLoginTriggers(kept.s);

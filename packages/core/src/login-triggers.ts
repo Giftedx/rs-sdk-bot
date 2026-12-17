@@ -86,6 +86,8 @@ export const LOGIN_EFFECTS_NO_ROUTE: Readonly<Record<string, string>> = {
 };
 
 const LOGIN_STATE = Symbol.for('rsbot.loginTriggers');
+// The tracker's observation, for a read that comes before the tracker's next tick (loginTriggerState).
+const LOGIN_OBSERVE = Symbol.for('rsbot.loginTriggersObserve');
 
 export interface LoginTriggerState {
     /** True when the login script ran for this session: a real login, not a takeover. */
@@ -132,7 +134,13 @@ export function trackLoginTriggers(s: Session, maxTicks = 50): () => void {
         return true;
     };
     let off: () => void = () => {};
-    const done = () => { if (!stopped) { stopped = true; off(); } };
+    const done = () => {
+        if (stopped) return;
+        stopped = true;
+        off();
+        setHook(s, LOGIN_OBSERVE, undefined);
+    };
+    setHook(s, LOGIN_OBSERVE, () => { if (!stopped && observe()) done(); });
     off = s.onTick(() => {
         if (stopped) return;
         if (observe() || s.tick() - start >= maxTicks) done();
@@ -140,14 +148,18 @@ export function trackLoginTriggers(s: Session, maxTicks = 50): () => void {
     return done;
 }
 
-function setState(s: Session, state: LoginTriggerState): void {
+function setHook(s: Session, key: symbol, value: unknown): void {
     try {
-        (s as unknown as Record<symbol, unknown>)[LOGIN_STATE] = state;
+        (s as unknown as Record<symbol, unknown>)[key] = value;
     } catch { /* a frozen test double keeps no state */ }
 }
+const setState = (s: Session, state: LoginTriggerState) => setHook(s, LOGIN_STATE, state);
 
+/** The session's login trigger state; a read before the tracker's first tick observes now. */
 export function loginTriggerState(s: Session): LoginTriggerState | undefined {
-    return (s as unknown as Record<symbol, LoginTriggerState | undefined>)[LOGIN_STATE];
+    const rec = s as unknown as Record<symbol, unknown>;
+    if (rec[LOGIN_STATE] === undefined) (rec[LOGIN_OBSERVE] as (() => void) | undefined)?.();
+    return rec[LOGIN_STATE] as LoginTriggerState | undefined;
 }
 
 /** True: the login gave this session the trigger. False: it did not. Undefined: no observation. */
