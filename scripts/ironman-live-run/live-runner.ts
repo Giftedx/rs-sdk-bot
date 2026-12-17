@@ -28,7 +28,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageVerdict
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -431,14 +431,16 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
     const toArg = flagValue(args, '--to');
 
     let startIdx = 0;
+    let resumed: Set<string> | null = null;
     if (resume) {
         const pair = livePair(args);
-        const idx = resumeIndex(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined);
-        if (idx < 0) {
+        const ids = resumeStages(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined).map(s => s.id);
+        if (ids.length === 0) {
             console.log('[live-runner] Every stage has a passing receipt for this account.');
             return [];
         }
-        startIdx = idx;
+        resumed = new Set(ids);
+        startIdx = stages.findIndex(s => s.id === ids[0]);
     } else if (fromArg) {
         startIdx = stages.findIndex(s => s.id === fromArg);
         if (startIdx < 0) throw new Error(`Unknown --from stage: ${fromArg}`);
@@ -450,7 +452,8 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
         if (endIdx < 0) throw new Error(`Unknown --to stage: ${toArg}`);
     }
     if (endIdx < startIdx) throw new Error(`Invalid stage range ${startIdx}..${endIdx}`);
-    return stages.slice(startIdx, endIdx + 1);
+    // --resume leaves out a later stage whose row passed under another stage number.
+    return stages.slice(startIdx, endIdx + 1).filter(s => !resumed || resumed.has(s.id));
 }
 
 // A stage past this many times its planner ticks prints STAGE_OVERRUN once: live IronKilt's body talisman stage took about

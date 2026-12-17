@@ -42,6 +42,7 @@ import {
     shelfCapStart,
     shelfUnitPrice,
     simCheckpoints,
+    simulateIronmanSchedule,
     skillEntries,
     spareState,
     stepCoins,
@@ -1645,6 +1646,36 @@ export function optimizeIronmanSchedule(
     const annotated = trySimulate(sim.idsOf(kicked), byId, snapshot, mode, true);
     if (!annotated.ok) throw new Error(annotated.reason);
     return annotated.result;
+}
+
+/**
+ * The best order that keeps the first `keep` rows of `base` in place: the order of a live account that has played those
+ * rows (ironman-seeds.json accounts). Each kept row requires the one before it and every other row requires the last
+ * kept row, so the search moves only the rows after them; the result is simulated on the unchanged rows. `base` holds
+ * known ids; rows it misses go after the kept rows before the search.
+ */
+export function optimizeIronmanTail(
+    activities: readonly IronmanActivity[],
+    snapshot: FullHiscoreSnapshot,
+    mode: Mode,
+    base: readonly string[],
+    keep: number,
+    seeds: readonly (readonly string[])[] = [],
+): IronmanScheduleResult {
+    const ids = new Set(activities.map(a => a.id));
+    const kept = base.slice(0, keep);
+    if (kept.length !== keep || kept.some(id => !ids.has(id))) throw new Error(`optimizeIronmanTail: the first ${keep} rows of the base order are not all known rows`);
+    const keptSet = new Set(kept);
+    const pinned = activities.map((a): IronmanActivity => {
+        const at = kept.indexOf(a.id);
+        const extra = at > 0 ? [kept[at - 1]!] : at < 0 && keep > 0 ? [kept[keep - 1]!] : [];
+        return extra.length ? { ...a, requires: [...(a.requires ?? []), ...extra] } : a;
+    });
+    const tail = (order: readonly string[]) => [...kept, ...order.filter(id => ids.has(id) && !keptSet.has(id))];
+    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)]);
+    const order = result.order.map(s => s.id);
+    if (order.slice(0, keep).join() !== kept.join()) throw new Error('optimizeIronmanTail: the search moved a kept row');
+    return simulateIronmanSchedule(order, activities, snapshot, mode);
 }
 
 /** Rank activities by multi-board leverage (how many downstream board clocks benefit per tick cut). */

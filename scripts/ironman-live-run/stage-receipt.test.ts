@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -73,6 +73,30 @@ describe('stage receipts', () => {
         });
         expect(crashed.pass).toBe(false);
         expect(evaluateStage(stage('plan-01-coop'), { qp: 13, completedQuests: 0, skills: {}, source: 'CHECKPOINT' }).missing).toEqual(['qp 13 < 14']);
+    });
+
+    // HaggisIron passed rows 1-31 of master's order (plan-31-flax-bowstrings, plan-32-qp-free-early). The new order puts
+    // lundail-runes at 31 and renumbers the rows after it: resume runs lundail-runes and none of the passed rows.
+    test('resume maps passed rows to a renumbered plan by row id', () => {
+        const row = (id: string): StageDef => ({ id, kind: 'module', script: 'scripts/ironman-live-run/plan-row-live.ts', args: ['--row', id.replace(/^plan-\d+-/, '')], outputs: { qpAtLeast: 0 } });
+        const pass = (id: string, account = 'A') => ({
+            status: 'passed' as const,
+            receipt: buildReceipt({ stage: row(id), account, alt: null, source, exitCode: 0, state: { qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE' as const } }),
+        });
+        const masterDone = ['plan-30-cook-catherby', 'plan-31-flax-bowstrings', 'plan-32-qp-free-early'];
+        const state: KeyedState = { account: 'A', alt: 'P', stages: Object.fromEntries(masterDone.map(id => [id, pass(id)])) };
+        const next = ['plan-30-cook-catherby', 'plan-31-lundail-runes', 'plan-32-flax-bowstrings', 'plan-33-qp-free-early', 'plan-34-qp-early-xp'].map(row);
+        expect(resumeIndex(next, state, 'A', 'P')).toBe(1);
+        expect(resumeStages(next, state, 'A', 'P').map(s => s.id)).toEqual(['plan-31-lundail-runes', 'plan-34-qp-early-xp']);
+        // lundail-runes passed too: resume starts at the first row that never passed.
+        const lundail = { ...state, stages: { ...state.stages, 'plan-31-lundail-runes': pass('plan-31-lundail-runes') } };
+        expect(resumeStages(next, lundail, 'A', 'P').map(s => s.id)).toEqual(['plan-34-qp-early-xp']);
+        // The same plan as the receipts: unchanged.
+        const same = ['plan-30-cook-catherby', 'plan-31-flax-bowstrings', 'plan-32-qp-free-early', 'plan-33-qp-early-xp'].map(row);
+        expect(resumeStages(same, state, 'A', 'P').map(s => s.id)).toEqual(['plan-33-qp-early-xp']);
+        // Another account's pass of the row does not count, and a failed record of the row does not count.
+        const other: KeyedState = { account: 'A', alt: 'P', stages: { 'plan-31-flax-bowstrings': pass('plan-31-flax-bowstrings', 'B'), 'plan-29-qp-free-early': { status: 'failed' } } };
+        expect(resumeStages(next.slice(2, 4), other, 'A', 'P').map(s => s.id)).toEqual(['plan-32-flax-bowstrings', 'plan-33-qp-free-early']);
     });
 
     test('resume skips only stages with a passing receipt for this account and partner', () => {

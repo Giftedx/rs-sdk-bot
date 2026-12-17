@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Tile } from '../../packages/core/src/world-types';
 import {
-    errandStep, ERRAND_FORAGE_TICKS, hostErrands, maxShopStock, planErrandRows, planQuest, questerKey, questFolder, shortShopGround, stackErrands, tileGap,
+    carryStep, errandStep, ERRAND_FORAGE_TICKS, hostErrands, maxShopStock, planErrandRows, planQuest, questerKey, questFolder, shortShopGround, stackErrands, tileGap,
     type PlanQuest, type PlanRow, type PlanStep,
 } from './errand-stack';
 import { planRowInfo, planStages } from './plan-stages';
@@ -161,7 +161,64 @@ describe('quest keys', () => {
 
 test('errandStep gathers the units and skips once the account holds them', () => {
     const e = stack(rows([place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]), { owned: id => (id === TAR ? 0 : 5) })[0]!;
-    expect(errandStep(e)).toEqual({ text: `scripts/aio-skiller.ts foraging spawn ${TAR} 1 TICKS=${ERRAND_FORAGE_TICKS}`, skipIfOwnedIds: [TAR], skipIfOwnedMin: 1 });
+    // NEAR is the planned source: the account starts at the step before, not at the host's place (live HaggisIron plan-33).
+    const near = `${e.source.x},${e.source.z},${e.source.level}`;
+    expect(errandStep(e)).toEqual({ text: `scripts/aio-skiller.ts foraging spawn ${TAR} 1 TICKS=${ERRAND_FORAGE_TICKS} NEAR=${near}`, skipIfOwnedIds: [TAR], skipIfOwnedMin: 1 });
+});
+
+describe('carried errands', () => {
+    // A host sweep that gathers the errand's item at the same spawns as an ingredient (not in its needs).
+    const host = (o: { needs?: boolean; fromBank?: boolean } = {}): PlanStep => {
+        const q: PlanQuest = {
+            quest: 'fluffs', start: t(110, 100), needs: new Map([[o.needs ? TAR : 1552, 1]]),
+            ground: [{ id: TAR, count: 1, for: o.needs ? TAR : 1552, forCount: 1, how: 'spawn' }], takes: new Set([o.needs ? TAR : 1552]), fromBank: o.fromBank ?? true,
+        };
+        return ask(q);
+    };
+    const consumer = [ask(quest('chompybird', t(500, 100), TAR, 1))];
+    const tiles = [SOURCE, t(99, 100), t(101, 100)];
+
+    test('a host sweep that gathers the item at the same spawns carries the errand', () => {
+        expect(stack(rows([host()], consumer), { tiles })[0]!.carry).toBe(true);
+    });
+
+    test('no carry for a host that needs the item itself, a non-sweep host, a far own source or too few spawns', () => {
+        expect(stack(rows([host({ needs: true })], consumer), { tiles })[0]!.carry).toBeUndefined();
+        expect(stack(rows([host({ fromBank: false })], consumer), { tiles })[0]!.carry).toBeUndefined();
+        expect(stack(rows([place(t(110, 100))], consumer), { tiles })[0]!.carry).toBeUndefined();
+        // Two spawn tiles for the host's unit and the errand's unit: one short.
+        expect(stack(rows([host()], consumer), { tiles: [SOURCE, t(140, 140)] })[0]!.carry).toBeUndefined();
+    });
+
+    test('carryStep adds the units to own to the host step, beside its own carry list', () => {
+        const e = stack(rows([host()], consumer), { tiles })[0]!;
+        expect(carryStep('scripts/aio-quester.ts sweep fluffs', [e])).toBe(`scripts/aio-quester.ts sweep fluffs QUEST_SWEEP_CARRY=${TAR}:1`);
+        expect(carryStep('scripts/aio-quester.ts sweep waterfall QUEST_SWEEP_CARRY=1059:1 X=1', [e])).toBe(`scripts/aio-quester.ts sweep waterfall QUEST_SWEEP_CARRY=1059:1,${TAR}:1 X=1`);
+        expect(carryStep('scripts/aio-quester.ts sweep fluffs', [])).toBe('scripts/aio-quester.ts sweep fluffs');
+    });
+
+    // The plan's order decides: the Gertrude's Cat sweep carries Big Chompy Bird Hunting's doogle leaves only when it
+    // comes first; when Big Chompy Bird Hunting comes first, it gathers its own leaves and the sweep hosts no errand.
+    test('the plan carries doogle leaves on the Gertrude\'s Cat sweep when it comes before Big Chompy Bird Hunting', () => {
+        const DOOGLE = 1573, FLUFFS = 'scripts/aio-quester.ts sweep fluffs';
+        const view = { skills: {} as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() };
+        const steps = planStages().flatMap(s => {
+            const info = planRowInfo(s.id);
+            return info && 'steps' in info.spec ? info.spec.steps.map((step, i) => ({ stage: s.id, i, text: step.text })) : [];
+        });
+        const fluffs = steps.findIndex(x => x.text === FLUFFS);
+        const chompy = steps.findIndex(x => /^scripts\/aio-quester\.ts sweep chompybird\b/.test(x.text));
+        expect(fluffs).toBeGreaterThanOrEqual(0);
+        expect(chompy).toBeGreaterThanOrEqual(0);
+        const host = steps[fluffs]!;
+        const doogle = hostErrands(host.stage, view).find(e => e.id === DOOGLE && e.before === host.i);
+        if (fluffs > chompy) {
+            expect(doogle).toBeUndefined();
+            return;
+        }
+        expect(doogle?.carry).toBe(true);
+        expect(carryStep(FLUFFS, [doogle!])).toBe(`${FLUFFS} QUEST_SWEEP_CARRY=${DOOGLE}:1`);
+    });
 });
 
 test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on the Lost City sweep', () => {

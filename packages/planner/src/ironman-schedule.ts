@@ -570,6 +570,19 @@ export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IR
     writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
 }
 
+/** Store `order` as one live account's order (`ironman-cli.ts --account <name> --keep <n> --write-account`), or as the
+ *  next order when `account` is undefined; everything else in the seeds file stays. */
+export function writeIronmanAccountOrder(account: string | undefined, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; next?: string[] };
+    const out = {
+        about: IRONMAN_SEEDS_ABOUT,
+        orders: raw.orders ?? {},
+        accounts: account === undefined ? raw.accounts : { ...raw.accounts, [account]: [...order] },
+        next: account === undefined ? [...order] : raw.next,
+    };
+    writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
+}
+
 
 /** Parse all top-21 rows for every clocked hiscore board from a snapshot JSON file. */
 export function loadFullHiscoreBoards(snapshotPath = defaultHiscoresPath()): FullHiscoreSnapshot {

@@ -287,6 +287,41 @@ export function arenaContactTick(events: readonly { tick: number; type: string; 
     return previous;
 }
 
+// Arrival at a corridor point: within its tolerance, and on its floor when the point names one. Rune Mysteries walked
+// to the Duke's door (3207,3221) from the Troll Stronghold upstairs: the routed walk took the ground floor's tile, and
+// the x,z check passed it (route chain 50051113099 seed 8, "duke: no npc" at 3207,3221,0).
+export function atCorridorPoint(at: { x: number; z: number; level: number } | null, point: PathPoint, tolerance: number): boolean {
+    return !!at && Math.max(Math.abs(at.x - point.x), Math.abs(at.z - point.z)) <= tolerance && (point.level === undefined || at.level === point.level);
+}
+
+/** The tile a routed walk to a corridor point goes to: the point's floor, else the ground floor. */
+export const corridorRouteTarget = (point: PathPoint): { x: number; z: number; level: number } => ({ x: point.x, z: point.z, level: point.level ?? 0 });
+
+// Past this many tiles, a routed walk to a point upstairs goes to the ground tile below it first.
+export const CORRIDOR_GROUND_FIRST_TILES = 64;
+// The ground walk stops on the surface this near the point: the tile below the Duke's door is in a room behind the
+// castle's east door (3213,3220), and bench run 50066362266 seed 9 lost 86 ticks on that door ("cant_reach" 3 times)
+// before it turned to the stairs at 3205,3209. From 24 tiles the search to the point's floor is short.
+export const CORRIDOR_GROUND_NEAR_TILES = 24;
+
+/** True when a ground walk toward an upstairs corridor point is near enough to hand over to the walk up the stairs. */
+export function nearCorridorGround(at: { x: number; z: number; level: number } | null, ground: { x: number; z: number; level: number }): boolean {
+    return !!at && at.level === ground.level && at.z < 6400
+        && Math.max(Math.abs(at.x - ground.x), Math.abs(at.z - ground.z)) <= CORRIDOR_GROUND_NEAR_TILES;
+}
+
+// The routed walks to a corridor point, in order. A far trip to a point upstairs searches much longer than the same
+// trip to the ground floor: the Troll Stronghold (2840,10049,1) to the Duke's door took 5.5 s, 15.2 s and over the 15 s
+// budget to 3207,3221,1 (route chain 50059665101 seeds 8, 9 and 7; seed 7 "no route (search over 15000 ms)"), and 2.7 s
+// to 3207,3221,0. So a far walk goes to the ground tile, then up the stairs on a short search. If the ground walk fails,
+// the walk to the point's floor still runs.
+export function corridorRouteTargets(point: PathPoint, at: { x: number; z: number; level: number } | null): { x: number; z: number; level: number }[] {
+    const target = corridorRouteTarget(point);
+    if (target.level === 0) return [target];
+    const far = !at || Math.max(Math.abs(at.x - target.x), Math.abs(at.z - target.z)) > CORRIDOR_GROUND_FIRST_TILES;
+    return far ? [{ ...target, level: 0 }, target] : [target];
+}
+
 // A quest job that restarts after a failure starts where the last run stopped: underground, upstairs or away from the
 // corridor's first leg. walkPath keeps to one floor and its local plan, so from there the corridor gets no further.
 // Then one routed walk (the world router knows the ladders, stairs and doors) takes the account to the corridor's

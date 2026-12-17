@@ -817,6 +817,14 @@ export function keepsItem(quest: string, id: number, tradeable: (id: number) => 
 
 export const STACKS = new Set([COINS, 1854, 554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566, ...ARROWS]);
 
+// The stacks in the pack that the quest does not keep. The bank pass keeps every stack, as a later teleport can use it;
+// when the quest inputs do not fit, these go to the bank. Route chain 50066689913 seeds 7 and 9: Demon Slayer after
+// Romeo and Juliet held 2 fire runes from the Varrock teleport beside 7 prestaged bones, and failed "input capacity
+// short: free 19, required 20".
+export function spareStacks(pack: readonly Item[], kept: (id: number) => boolean): number[] {
+    return [...new Set(pack.map((i) => i.id))].filter((id) => STACKS.has(id) && !kept(id));
+}
+
 export function slotsFor(withdraw: readonly Item[], pack: readonly Item[]): number {
     const stack = (id: number) => STACKS.has(id) || pack.some((i) => i.id === id && i.count > 1);
     return withdraw.reduce((n, w) => n + (stack(w.id) ? (pack.some((i) => i.id === w.id) ? 0 : 1) : w.count), 0);
