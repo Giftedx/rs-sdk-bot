@@ -16,6 +16,7 @@ import { bridgeBow, ibanCollapse, PASS_ORBS, templeSpace } from '../../packages/
 import { TEMPLE_JUNK, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
+import { dollParts, inUpassLower, UPASS_STAGES as STAGES, type DollPart, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -37,12 +38,13 @@ const HOLDS = { id: 3365, x: 2395, z: 9559 };             // upass_grilltrap_han
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 // The quest sweep starts a started quest at an index of STAGES (packages/workers/src/quest/resume.ts upassFrom): 'koftik'
 // once King Lathas has set the started bit, 'cave' once Koftik has set 1. Both go on from the start tile in Lathas's room.
-const STAGES = ['start', 'koftik', 'cave', 'bridge', 'grid', 'orbs', 'area2', 'paladins', 'main', 'witch', 'demons', 'lower', 'dove', 'temple'];
+// After a stop inside the pass the sweep names the block from the tile and the items held (upass-resume.ts
+// upassInPlace): each block that can start that way skips the work that the account has done.
 
 const FOOD_IDS = [385, 379, 373, 365, 361, 329, 333, 2327, 2293];
 const q = await openQuest({ cap: 9000, eatAt: 40, food: FOOD_IDS, burst: true, inputLocked: ibanCollapse });
 const FROM = q.stageName('UP_FROM', STAGES);
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
+const from = (s: UpassStage) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -193,6 +195,19 @@ try {
         await q.waitTicks(2);
     };
 
+    // A resumed run reads the parts of the doll that are done: "Search" names each one (quest_upass.rs2
+    // [opheld1,ibandoll]). Later blocks of the same run add their own part, so the set read here stays true.
+    const worn = () => q.s.sdk.getEquipment();
+    const holds = (id: number) => q.has(id) || worn().some((e: any) => e.id === id);
+    const searchDoll = async (): Promise<Set<DollPart>> => {
+        const t0 = q.s.tick();
+        const lines = (): string[] => (q.st()?.gameMessages ?? []).filter((m: any) => m.type === 0 && m.tick >= t0).map((m: any) => String(m.text));
+        await q.step('search doll', () => use(ITEM.doll, 1), () => lines().some(l => /made from old wood and cloth/i.test(l)), 8, 2);
+        const parts = dollParts(lines());
+        console.log(`UPASS_DOLL ${JSON.stringify({ from: FROM, parts: [...parts] })}`);
+        return parts;
+    };
+    const done: Set<DollPart> = FROM !== 'start' && q.has(ITEM.doll) ? await searchDoll() : new Set();
     if (from('start')) {
         // 1. King Lathas sets the started bit and the grid path (king_lathas.rs2:90-110). Ranged 25 needed (:94).
         await q.talk('lathas', /^king lathas$/i, [], () => q.sawText(/go meet my main tracker, koftik/i), LATHAS, 80);
@@ -397,10 +412,14 @@ try {
     if (from('main')) {
         // 10. Down the tunnel (cavewalltunnel_upass_down 2150,4545,1 -> 2336,9794,0); Koftik, gone mad, talks
         // (quest_upass.rs2:407-415, koftik.rs2:146-158); Nilhoof gives food and sets 6 (nilhoof.rs2).
-        await q.walk('to tunnel down', [{ x: 2150, z: 4547, tol: 2 }]);
-        await cross('tunnel down', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
-        await q.converse([], () => !q.dialogOpen(), 30);
-        await q.talk('nilhoof', /^nilhoof$/i, [], () => q.msgCount(/gives you some food/i) > 0, { x: 2315, z: 9805 }, 60);
+        // A resume in the dwarves' cave is below the tunnel already. At %upass 6 Nilhoof gives no food and says "So you
+        // still live" (nilhoof.rs2), and the run goes on to the witch.
+        if (!inUpassLower({ x: x(), z: z(), level: q.lvl() })) {
+            await q.walk('to tunnel down', [{ x: 2150, z: 4547, tol: 2 }]);
+            await cross('tunnel down', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
+            await q.converse([], () => !q.dialogOpen(), 30);
+        }
+        await q.talk('nilhoof', /^nilhoof$/i, [], () => q.msgCount(/gives you some food/i) > 0 || q.sawText(/so you still live/i), { x: 2315, z: 9805 }, 60);
         q.milestone(6);
     }
     if (from('witch')) {
@@ -436,27 +455,30 @@ try {
         if (x() <= 2157 && z() <= 4566) await cross('witch door out', 2158, 4566, 3270, /open/i, () => x() >= 2158, 12);
         await q.dash('witch corridor', 2159, 4569, 0, 12);
         await bridge('bridge cat 2', 2147, 4583, 2150, 4583);
-        // Othainian first: west over 2 bridges (2127,4592 from 2130,4592 lands at 2127,4591; 2123,4582 from 2123,4585
-        // lands at 2123,4581, trial w3), and back the same way.
-        await bridge('bridge west 1', 2127, 4592, 2130, 4592);
-        await bridge('bridge west 2', 2123, 4582, 2123, 4585);
-        await topUp(80);
-        await pfm(true);
-        await kill('othainian', /^othainian$/i, ITEM.amuletO, { x: 2123, z: 4562 });
-        await pfm(false);
-        await bridge('bridge west 2 back', 2123, 4582, 2123, 4581);
-        await bridge('bridge west 1 back', 2127, 4592, 2127, 4591);
-        await bridge('bridge demons', 2142, 4562, 2142, 4565);
-        await topUp(80);
-        await pfm(true);
-        await kill('doomion', /^doomion$/i, ITEM.amuletD, { x: 2134, z: 4563 });
-        await kill('holthion', /^holthion$/i, ITEM.amuletH, { x: 2133, z: 4556 });
-        await pfm(false);
-        q.milestone('amulets');
-        await q.walk('to shadow chest', [{ x: 2136, z: 4577, tol: 1 }]);
-        await q.step('shadow chest', () => q.opLoc(q.findLoc((l: any) => l.id === 3274) ?? { id: 3274, x: 2136, z: 4578 }, 1), () => q.has(ITEM.shadow), 12, 3);
-        await q.step('shadow on doll', () => q.useOnItem(ITEM.shadow, ITEM.doll), () => !q.has(ITEM.shadow), 6, 3);
-        q.milestone('shadow');
+        // A resume whose doll has the shadow goes on to the lower block from the far side of the cat bridge.
+        if (!done.has('shadow')) {
+            // Othainian first: west over 2 bridges (2127,4592 from 2130,4592 lands at 2127,4591; 2123,4582 from 2123,4585
+            // lands at 2123,4581, trial w3), and back the same way.
+            await bridge('bridge west 1', 2127, 4592, 2130, 4592);
+            await bridge('bridge west 2', 2123, 4582, 2123, 4585);
+            await topUp(80);
+            await pfm(true);
+            await kill('othainian', /^othainian$/i, ITEM.amuletO, { x: 2123, z: 4562 });
+            await pfm(false);
+            await bridge('bridge west 2 back', 2123, 4582, 2123, 4581);
+            await bridge('bridge west 1 back', 2127, 4592, 2127, 4591);
+            await bridge('bridge demons', 2142, 4562, 2142, 4565);
+            await topUp(80);
+            await pfm(true);
+            await kill('doomion', /^doomion$/i, ITEM.amuletD, { x: 2134, z: 4563 });
+            await kill('holthion', /^holthion$/i, ITEM.amuletH, { x: 2133, z: 4556 });
+            await pfm(false);
+            q.milestone('amulets');
+            await q.walk('to shadow chest', [{ x: 2136, z: 4577, tol: 1 }]);
+            await q.step('shadow chest', () => q.opLoc(q.findLoc((l: any) => l.id === 3274) ?? { id: 3274, x: 2136, z: 4578 }, 1), () => q.has(ITEM.shadow), 12, 3);
+            await q.step('shadow on doll', () => q.useOnItem(ITEM.shadow, ITEM.doll), () => !q.has(ITEM.shadow), 6, 3);
+            q.milestone('shadow');
+        }
     }
     if (from('lower')) {
         // 13. Back east and down to the dwarves: Klank gives the gauntlets (klank.rs2, %upass 7); the bucket on the
@@ -465,65 +487,86 @@ try {
         // (kalrag.rs2:8-33); up the north-west tunnel (2304,9915 -> 2113,4729,1, quest_upass.rs2:417-419).
         // From the chest the walk to the bridge and on north ended at 2138,4579 twice (trials w4, f1); from the
         // demons' floor (2135,4556) it did not (trial l2), so the bot goes there first.
-        if (z() < 4580 && x() < 2143) {
-            await q.walk('to demons floor', [{ x: 2135, z: 4556, tol: 1 }]);
-            await bridge('bridge demons out', 2142, 4562, 2142, 4561);
+        // A resume in the dwarves' cave starts below the tunnel (upass-resume.ts upassInPlace).
+        if (q.lvl() === 1) {
+            if (z() < 4580 && x() < 2143) {
+                await q.walk('to demons floor', [{ x: 2135, z: 4556, tol: 1 }]);
+                await bridge('bridge demons out', 2142, 4562, 2142, 4561);
+            }
+            // After the chest a walk to 2146,4583 ended at 2138,4579 (trial w4); the bot walks the column x 2142 first.
+            await q.walk('to bridge cat 3', [{ x: 2142, z: 4566, tol: 1 }, { x: 2142, z: 4582, tol: 1 }]);
+            await bridge('bridge cat 3', 2147, 4583, 2146, 4583);
+            await bridge('bridge witch back', 2156, 4582, 2155, 4582);
+            await q.walk('to tunnel down 2', [{ x: 2150, z: 4547, tol: 2 }]);
+            await cross('tunnel down 2', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
+            await q.converse([], () => !q.dialogOpen(), 10);
         }
-        // After the chest a walk to 2146,4583 ended at 2138,4579 (trial w4); the bot walks the column x 2142 first.
-        await q.walk('to bridge cat 3', [{ x: 2142, z: 4566, tol: 1 }, { x: 2142, z: 4582, tol: 1 }]);
-        await bridge('bridge cat 3', 2147, 4583, 2146, 4583);
-        await bridge('bridge witch back', 2156, 4582, 2155, 4582);
-        await q.walk('to tunnel down 2', [{ x: 2150, z: 4547, tol: 2 }]);
-        await cross('tunnel down 2', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
-        await q.converse([], () => !q.dialogOpen(), 10);
-        await q.talk('klank', /^klank$/i, [/what happened to them/i], () => q.has(ITEM.gauntlets), { x: 2323, z: 9803 }, 60);
-        // The barrel has forceapproach=south at angle 1, so the bot uses it from the west tile (upass.loc).
-        // The hut door (loc 1530, south wall of 2325,9801) is shut on a fresh server and the planner treats it as open.
-        await q.walk('to brew hut', [{ x: 2325, z: 9801, tol: 0 }]);
-        await q.openDoor('brew hut door', 2325, 9801);
-        await q.walk('to barrel', [{ x: 2326, z: 9799, tol: 0 }]);
-        await q.step('brew', () => q.useOnLoc(ITEM.bucket, q.findLoc((l: any) => l.id === 3344) ?? { id: 3344, x: 2327, z: 9799 }), () => q.has(ITEM.brew), 10, 3);
-        await q.walk('to tomb', [{ x: 2357, z: 9799, tol: 2 }]);
-        const tomb = () => q.findLoc((l: any) => l.id === 3353 || l.id === 3354) ?? { id: 3353, x: 2356, z: 9800 };
-        await q.step('pour brew', () => q.useOnLoc(ITEM.brew, tomb()), () => !q.has(ITEM.brew), 10, 3);
-        await q.step('light tomb', () => q.useOnLoc(ITEM.tinderbox, tomb()), () => q.has(ITEM.ashes), 12, 3);
-        await q.step('ashes on doll', () => q.useOnItem(ITEM.ashes, ITEM.doll), () => !q.has(ITEM.ashes), 15, 2);
-        q.milestone('ashes');
-        const b0 = 0;
-        await topUp(80);
-        await pfm(true);
-        await kill('kalrag', /^kalrag$/i, undefined, { x: 2356, z: 9908 }, () => q.msgCount(/smear the doll of iban/i) > b0);
-        await pfm(false);
-        await q.waitUntil(() => q.msgCount(/smear the doll of iban/i) > b0, 8);
-        if (q.msgCount(/smear the doll of iban/i) <= b0) await q.fail('no blood on doll');
-        q.milestone('blood');
+        if (!holds(ITEM.gauntlets)) await q.talk('klank', /^klank$/i, [/what happened to them/i], () => q.has(ITEM.gauntlets), { x: 2323, z: 9803 }, 60);
+        // The tomb gives the ashes while the pack holds none and the doll has none (quest_upass.rs2 [oplocu,_ibantomb]).
+        if (!done.has('ashes') && !q.has(ITEM.ashes)) {
+            // The barrel has forceapproach=south at angle 1, so the bot uses it from the west tile (upass.loc).
+            // The hut door (loc 1530, south wall of 2325,9801) is shut on a fresh server and the planner treats it as open.
+            if (!q.has(ITEM.brew)) {
+                await q.walk('to brew hut', [{ x: 2325, z: 9801, tol: 0 }]);
+                await q.openDoor('brew hut door', 2325, 9801);
+                await q.walk('to barrel', [{ x: 2326, z: 9799, tol: 0 }]);
+                await q.step('brew', () => q.useOnLoc(ITEM.bucket, q.findLoc((l: any) => l.id === 3344) ?? { id: 3344, x: 2327, z: 9799 }), () => q.has(ITEM.brew), 10, 3);
+            }
+            await q.walk('to tomb', [{ x: 2357, z: 9799, tol: 2 }]);
+            const tomb = () => q.findLoc((l: any) => l.id === 3353 || l.id === 3354) ?? { id: 3353, x: 2356, z: 9800 };
+            await q.step('pour brew', () => q.useOnLoc(ITEM.brew, tomb()), () => !q.has(ITEM.brew), 10, 3);
+            await q.step('light tomb', () => q.useOnLoc(ITEM.tinderbox, tomb()), () => q.has(ITEM.ashes), 12, 3);
+        }
+        if (!done.has('ashes')) {
+            await q.step('ashes on doll', () => q.useOnItem(ITEM.ashes, ITEM.doll), () => !q.has(ITEM.ashes), 15, 2);
+            q.milestone('ashes');
+        }
+        if (!done.has('blood')) {
+            const b0 = 0;
+            await topUp(80);
+            await pfm(true);
+            await kill('kalrag', /^kalrag$/i, undefined, { x: 2356, z: 9908 }, () => q.msgCount(/smear the doll of iban/i) > b0);
+            await pfm(false);
+            await q.waitUntil(() => q.msgCount(/smear the doll of iban/i) > b0, 8);
+            if (q.msgCount(/smear the doll of iban/i) <= b0) await q.fail('no blood on doll');
+            q.milestone('blood');
+        }
         await q.walk('to tunnel up 2', [{ x: 2305, z: 9915, tol: 1 }]);
         await cross('tunnel up 2', 2304, 9915, 3223, /ascend/i, () => q.lvl() === 1, 15);
     }
     if (from('dove')) {
         // 14. The gauntlets worn; the bridge east (2121,4686 from 2120,4686); the cage (upass_cage_dummy 2134,4702)
         // gives Iban's dove (quest_upass.rs2:492-522), crushed on the doll (:549-555).
+        // The bridge lands at x 2124 (upass_obstacles.rs2 upass_cross_bridge): a resume east of it does not cross.
         await wield('gauntlets', ITEM.gauntlets);
-        await bridge('bridge north', 2121, 4686, 2120, 4686);
-        await q.walk('to dove cage', [{ x: 2133, z: 4701, tol: 1 }]);
-        await q.step('dove', () => q.opLoc(q.findLoc((l: any) => l.id === 3351) ?? { id: 3351, x: 2134, z: 4702 }, 1), () => q.has(ITEM.dove), 12, 4);
-        await q.step('dove on doll', () => q.useOnItem(ITEM.dove, ITEM.doll), () => !q.has(ITEM.dove), 6, 3);
-        q.milestone('dove');
+        if (x() < 2121) await bridge('bridge north', 2121, 4686, 2120, 4686);
+        if (!done.has('dove')) {
+            if (!q.has(ITEM.dove)) {
+                await q.walk('to dove cage', [{ x: 2133, z: 4701, tol: 1 }]);
+                await q.step('dove', () => q.opLoc(q.findLoc((l: any) => l.id === 3351) ?? { id: 3351, x: 2134, z: 4702 }, 1), () => q.has(ITEM.dove), 12, 4);
+            }
+            await q.step('dove on doll', () => q.useOnItem(ITEM.dove, ITEM.doll), () => !q.has(ITEM.dove), 6, 3);
+            q.milestone('dove');
+        }
     }
     if (from('temple')) {
         // 15. South over 2 bridges to the temple (2162,4663 from 2162,4666; 2161,4654 from 2161,4657); an Iban
         // disciple (level 13) drops the Zamorak robe top and bottom (iban_disciple.rs2:23-35); everything else off, the
         // robes on, the temple door (2143,4647) opens (quest_upass.rs2:574-619); the complete doll on the altar
         // (2136,4647) kills Iban, sets 9 and throws the bot out to 2482,9607 (:649-693).
-        await bridge('bridge temple 1', 2162, 4663, 2162, 4666);
-        await bridge('bridge temple 2', 2161, 4654, 2161, 4657);
-        await kill('disciple', /^iban disciple$/i, ITEM.robeTop, { x: 2155, z: 4648 });
-        await pickup('robe bottom', ITEM.robeBottom);
+        // A resume on the temple side (upass-resume.ts upassInPlace) skips the bridges behind it: bridge 1 lands at
+        // z 4662 and bridge 2 at z 4653 (upass_obstacles.rs2 upass_cross_bridge). It kills a disciple only for a robe that
+        // it does not hold.
+        if (z() > 4662) await bridge('bridge temple 1', 2162, 4663, 2162, 4666);
+        if (z() > 4653) await bridge('bridge temple 2', 2161, 4654, 2161, 4657);
+        if (!holds(ITEM.robeTop) || !holds(ITEM.robeBottom)) {
+            await kill('disciple', /^iban disciple$/i, holds(ITEM.robeTop) ? ITEM.robeBottom : ITEM.robeTop, { x: 2155, z: 4648 });
+            if (!holds(ITEM.robeBottom)) await pickup('robe bottom', ITEM.robeBottom);
+        }
         // Wearing each robe frees its slot or swaps the previous item into it even with a full pack.
         await wield('robe top', ITEM.robeTop);
         await wield('robe bottom', ITEM.robeBottom);
         await topUp(85);
-        const worn = () => q.s.sdk.getEquipment();
         const short = () => templeSpace(q.inv(), worn().length);
         for (const id of [ITEM.railing, ITEM.bucket]) {
             if (short() && q.has(id)) await drop('temple space', [id]);
@@ -566,6 +609,8 @@ try {
         await q.walk('to temple door', [{ x: 2145, z: 4647, tol: 1 }]);
         await cross('temple door', 2143, 4647, 3334, /open/i, () => x() <= 2142, 12);
         q.milestone(8);
+    }
+    if (from('altar')) {
         // Iban's bolts hit 5-10 and push the bot 1 tile east (lord_iban.rs2:1-40); a hit or a meal cancels the walk to
         // the altar, so resend immediately on knockback or every 3 ticks until it lands.
         let prevX = x(), lastSend = -9;
@@ -585,17 +630,30 @@ try {
         }
         if (q.lvl() !== 0) await q.fail('doll on altar');
         q.milestone(9);
+    }
+    if (from('out')) {
         // 16. Koftik (caveguide5, 2443,9607) leads the bot back to the entrance (koftik.rs2:131-145); the exit
-        // (2496,9713) to West Ardougne; King Lathas queues the completion (king_lathas.rs2:81-87).
+        // (2496,9713) to West Ardougne; King Lathas queues the completion (king_lathas.rs2:81-87). A resume that
+        // Koftik has led out already (z > 9700) talks to no one.
         await q.talk('koftik out', /^koftik$/i, [], () => z() > 9700, { x: 2443, z: 9607 }, 60);
         await q.walk('to exit', [{ x: 2495, z: 9714, tol: 1 }]);
         await cross('exit', 2496, 9713, 3214, /.*/, () => z() < 4000, 12);
-        await q.walk('to city doors 2', [{ x: 2556, z: 3300, tol: 1 }]);
-        await q.step('city doors 2', () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() >= 2559, 12, 4);
-        await q.walk('to castle stairs', [{ x: 2572, z: 3295, tol: 1 }]);
-        await q.climb('castle stairs up', () => q.findLoc((l: any) => l.id === 1722 && l.distance <= 12) ?? { id: 1722, x: 2571, z: 3295 }, /climb-up|^climb$|walk-up/i, () => q.lvl() === 1);
-        await q.walk('to lathas door 2', [{ x: 2574, z: 3293, tol: 0 }]);
-        await q.openDoor('lathas door 2', 2575, 3293);
+    }
+    if (from('lathas')) {
+        // A resume with Iban's staff outside the pass walks from where it stands: the city doors only from the west,
+        // the stairs only from the ground floor, his door only from outside his room.
+        if (x() < 2559) {
+            await q.walk('to city doors 2', [{ x: 2556, z: 3300, tol: 1 }]);
+            await q.step('city doors 2', () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() >= 2559, 12, 4);
+        }
+        if (q.lvl() === 0) {
+            await q.walk('to castle stairs', [{ x: 2572, z: 3295, tol: 1 }]);
+            await q.climb('castle stairs up', () => q.findLoc((l: any) => l.id === 1722 && l.distance <= 12) ?? { id: 1722, x: 2571, z: 3295 }, /climb-up|^climb$|walk-up/i, () => q.lvl() === 1);
+        }
+        if (x() < 2576) {
+            await q.walk('to lathas door 2', [{ x: 2574, z: 3293, tol: 0 }]);
+            await q.openDoor('lathas door 2', 2575, 3293);
+        }
         await q.talk('lathas 2', /^king lathas$/i, [], () => questDone, LATHAS, 120, true);
         await q.converse([], () => !q.dialogOpen(), 10);
         q.milestone(100);

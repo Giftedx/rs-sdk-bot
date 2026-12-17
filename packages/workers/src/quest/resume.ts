@@ -6,6 +6,7 @@
 // scripts/generated/quest-lib.ts). A quest in SELF_RESUME reads the started journal in its own script or sweep branch.
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
+import { UPASS_STAGES, upassInPlace } from './upass-resume';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
 
@@ -32,6 +33,10 @@ export type QuestResume = {
     // The tile that the sweep stages a resume at in place of the preset start, from the items the account holds after
     // the bank pass (pack and worn). Undefined: the preset start.
     readonly start?: (stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }) => { readonly x: number; readonly z: number; readonly level: number } | undefined;
+    // The script's FROM value when the script can go on where the account stands at entry, from the tile and the items
+    // it holds (pack and worn). The sweep then hands over before its bank pass: that pass climbs down and walks to a
+    // bank, and a quest area such as the Underground Pass has no way back in. Undefined: the bank pass and `from`.
+    readonly inPlace?: (stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number) => number | undefined;
     // The quest's first talk, which the sweep takes before its buys and gathers when the prep leaves the start
     // (packages/workers/src/quest/sweep-plan.ts openerFirst). The script then goes on from `stage` at `start(stage)`.
     readonly opener?: QuestOpener;
@@ -981,13 +986,18 @@ export function upassJournalStage(body: string): number | undefined {
     return undefined;
 }
 
-// The index in STAGES of quest-upass.ts: 'koftik' (1) at stage 0, 'cave' (2) at stage 1. Stage 2 and later refuse: the
-// later blocks of quest-upass.ts start where their debug presets stand inside the pass (presets-long.ts quest_upass_*),
-// with no walk in from the entrance, and the grid path, orbs and doll bits of %ibanmulti are not in the journal.
+// The index in UPASS_STAGES: 'koftik' at stage 0, 'cave' at stage 1. Stage 2 (%upass 2-9) has no resume from the start
+// tile: the later blocks start inside the pass with no walk in from the entrance, and the bridge needs a new lit arrow.
+// Inside the pass, and with Iban's staff anywhere, upassInPlace names the block from the tile and the items held.
 export function upassFrom(stage: number): number | undefined {
-    if (stage === 0) return 1;
-    if (stage === 1) return 2;
+    if (stage === 0) return UPASS_STAGES.indexOf('koftik');
+    if (stage === 1) return UPASS_STAGES.indexOf('cave');
     return undefined;
+}
+
+export function upassResumeInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const block = upassInPlace(stage, here, held);
+    return block === undefined ? undefined : UPASS_STAGES.indexOf(block);
 }
 
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
@@ -1090,7 +1100,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld },
-    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom },
+    upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
 };
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of priestperil, zanaris,
@@ -1121,15 +1131,24 @@ export type QuestResumeStart =
     | {
         readonly kind: 'resume'; readonly from: number; readonly spent: readonly number[]; readonly held: readonly number[];
         readonly extra: readonly { readonly id: number; readonly count: number }[];
+        // The script goes on where the account stands: the sweep hands over with no bank pass (QuestResume.inPlace).
+        readonly inPlace?: true;
     }
     | { readonly kind: 'refuse'; readonly reason: string };
 
+export type QuestResumeAt = { readonly here: { x: number; z: number; level: number }; readonly held: (id: number) => number };
+
 // What the sweep does with the journal stage that it read: the script's FROM value and the items to leave out or fetch,
-// or a named refusal.
-export function resumeStart(resume: QuestResume, name: string, stage: number): QuestResumeStart {
+// or a named refusal. With `at` (the entry tile and the items held), a quest with inPlace can go on where it stands.
+export function resumeStart(resume: QuestResume, name: string, stage: number, at?: QuestResumeAt): QuestResumeStart {
     if (stage >= resume.complete) return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} is complete` };
+    const here = at && resume.inPlace?.(stage, at.here, at.held);
+    if (here !== undefined) return { kind: 'resume', from: here, spent: [], held: [], extra: [], inPlace: true };
     const from = resumeFrom(resume, stage);
-    if (from === undefined) return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile` };
+    if (from === undefined) {
+        const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
+        return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
+    }
     return { kind: 'resume', from, spent: resume.spent?.(stage) ?? [], held: resume.held?.(stage) ?? [], extra: resume.extra?.(stage) ?? [] };
 }
 

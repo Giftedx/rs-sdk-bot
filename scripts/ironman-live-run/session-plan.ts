@@ -74,13 +74,16 @@ function stageSpawnsChild(stage: StageDef): boolean {
 
 /**
  * True when consecutive stages can safely reuse one continuous in-process session without logging out between them.
- * Quest-to-non-quest boundaries and child-spawning stages break the session so `openQuest`'s `holdSessionEater`
- * never disables `eatGuard` and subprocess steps never collide with an open parent login.
+ * Child-spawning stages break the session so subprocess steps never collide with an open parent login. A quest worker
+ * holds the session's eat guard with no release (`holdSessionEater`), so a session that used a quest goes on into a
+ * stage with no quest only when its guard can be restored (`eatGuardRestorable`: plan-row-live.ts restores it at the
+ * stage start, sustain.ts restoreSessionEater); else that edge logs out, and the next login starts a new guard. Each
+ * such logout cost every open board a relog (6 ticks plus the login): 15 of the 20 group edges of the optimized plan.
  */
 export function canShareLiveSession(
     prevStage: StageDef,
     nextStage: StageDef,
-    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
+    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; eatGuardRestorable?: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
 ): boolean {
     if (!opts.releaseMatches || opts.nextHasGap || opts.nextHasStopFile) return false;
     if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
@@ -88,8 +91,16 @@ export function canShareLiveSession(
     if (prevStage.needsAlt || nextStage.needsAlt) return false;
     if (stageSpawnsChild(nextStage)) return false;
     if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
-    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage)) return false;
+    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage) && !opts.eatGuardRestorable) return false;
     return true;
+}
+
+/**
+ * Gives a carried session its eat guard back when it enters a stage with no quest: a quest worker holds the guard with
+ * no release, and canShareLiveSession keeps such a login only on this promise. True when it restored the guard.
+ */
+export function restoreGuardForStage(stage: StageDef, sdk: object | undefined, restore: (sdk: object) => boolean): boolean {
+    return !!sdk && !stageUsesQuest(stage) && restore(sdk);
 }
 
 // Group the optimized plan by the same handoff decisions the live loop makes for an unchanged release.
@@ -101,7 +112,9 @@ export function sessionGroups(stages: readonly StageDef[]): StageDef[][] {
         quest ||= stageUsesQuest(stage);
         const next = stages[i + 1];
         // The bounded opening pilot logs out at Cook's Assistant.
-        if (!next || stage.id === 'plan-01-cooks-assistant' || !canShareLiveSession(stage, next, { releaseMatches: true, sessionUsedQuest: quest })) {
+        // A live session has the eat guard of openBot, which the next stage restores.
+        if (!next || stage.id === 'plan-01-cooks-assistant'
+            || !canShareLiveSession(stage, next, { releaseMatches: true, sessionUsedQuest: quest, eatGuardRestorable: true })) {
             groups.push(group);
             group = [];
             quest = false;

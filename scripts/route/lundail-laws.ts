@@ -12,7 +12,7 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
-import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { LUNDAIL_FOR_PRESETS, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { lundailLawTrip } from './regicide-prep';
@@ -23,10 +23,7 @@ export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 const LAW = 563;
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 
-// The sweeps that take these laws from the bank (plan-stages.ts CREST_BIOHAZARD_LAWS). Their other Lundail runes come on
-// the same visit: live IronKilt bought 10 laws beside 250 death runes, then waited offline at Aubury, Betty and the Magic
-// Guild (each 0 death runes) for the 24 of Family Crest.
-export const LUNDAIL_FOR_PRESETS = ['quest_crest', 'quest_biohazard'] as const;
+export { LUNDAIL_FOR_PRESETS };
 
 /** The runes other than laws that the presets need beyond the bank, each a Lundail stock line; none without a slash item. */
 export function lundailRunesShort(
@@ -35,15 +32,8 @@ export function lundailRunesShort(
     keys: readonly string[] = LUNDAIL_FOR_PRESETS,
 ): { id: number; pattern: RegExp; short: number }[] {
     if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    const need = new Map<number, number>();
-    for (const k of keys) for (const i of presets[k]?.inventory ?? []) if (LUNDAIL_RUNES[i.id]) need.set(i.id, (need.get(i.id) ?? 0) + i.count);
-    return [...need].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
+    return [...lundailPresetRunes(presets, keys)].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
 }
-
-const NATURE = 561;
-// High Alchemy XP a cast (magic_spells.dbrow magic_spell_high_alch experience 650 x 25), the nature runes that one
-// Lundail shelf holds (mage_arena.inv stock7=naturerune,250,300).
-const HIGH_ALCH_XP = 1625, LUNDAIL_NATURE_STOCK = 250;
 
 /** The nature runes short of High Alchemy casts from `magicXp` to `toLevel`, as a Lundail stock line; none without a
  *  slash item or a level (env NATURES_TO_LEVEL of the magic-alch-lundail stage). */
@@ -53,8 +43,7 @@ export function lundailNaturesShort(
     toLevel: number | undefined,
 ): { id: number; pattern: RegExp; short: number }[] {
     if (toLevel === undefined || !LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    const casts = Math.min(LUNDAIL_NATURE_STOCK, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));
-    const short = casts - (bank[NATURE] ?? 0);
+    const short = lundailAlchCasts(magicXp, toLevel) - (bank[NATURE] ?? 0);
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
 }
 
