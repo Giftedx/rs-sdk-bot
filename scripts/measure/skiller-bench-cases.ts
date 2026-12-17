@@ -1414,6 +1414,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }, { id: 227, count: 28 },
           { id: 231, count: 20 }, { id: 223, count: 20 }, { id: 225, count: 20 }, { id: 239, count: 10 }] },
     })),
+    // Live IronKilt plan-72 restart in the Yanille druid room: 11 vials of water banked, and Aemad's vial shelf read 0
+    // on every recent open (shop-seen-seed.ts writes three such opens; the practice shelf itself is stocked). The output
+    // is the tick of the first druid trip plan: the supply step before it walked to Aemad's and back.
+    {
+      key: 'extra:herb-druids-restart-camped-vials', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: ['scripts/measure/shop-seen-seed.ts aemads-adventuring-supplies 227 0 3', 'scripts/route/herb-druids.ts 99 CAP=900 DRUID_SITE=yanille WIZARDS_VIALS=1'],
+      pass: (s: string) => /^ {2}\| RESULT ok shop-seen-seed /m.test(s) && /HERBLORE_DRUIDS_PLAN \{"kind":"gather_druids"/.test(s),
+      output: /HERBLORE_DRUIDS_PLAN \{"kind":"gather_druids","level":\d+,"xp":\d+,"tick":(\d+)\}/,
+      presetConfig: { position: { x: 2613, z: 9488, level: 0 },
+        skills: { Herblore: 87, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }, { id: 227, count: 11 },
+          { id: 995, count: 6000 }, { id: 231, count: 20 }, { id: 223, count: 20 }, { id: 225, count: 20 }, { id: 239, count: 10 }] },
+    },
     { key: 'boss:green-dragon', script: 'scripts/aio-boss.ts', preset: 'fresh_lumbridge', scriptArgs: ['green-dragon', '400', 'STAGED=1'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 3092, z: 3810, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1127, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
