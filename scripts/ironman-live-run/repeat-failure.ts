@@ -1,7 +1,9 @@
 // A stage that fails twice in a row with the same cause stops: the runner refuses a third login for it until a person
 // fixes the cause while the account is logged out (research/ironman-run-lessons.md fix 5). Each logged-in tick of a
 // repeated failure costs one tick on every open board. An attempt that made progress (attemptProgress) does not count
-// toward the streak, so a long stage that stalls at a new place after each gain keeps going.
+// toward the streak, so a long stage that stalls at a new place after each gain keeps going. A step that the attempt
+// before also finished is not progress: live IronKilt plan-44 finished its shark prep step on each of 5 logins, then
+// failed `viking stage unobserved within deadline` with 0 XP, and each login reset the streak.
 
 import type { StageState } from './stage-receipt';
 
@@ -24,40 +26,52 @@ export interface FailureStreak {
     state?: StageState;
     /** Why the last attempt counted as progress, when it did. */
     progress?: string[];
+    /** The row steps the last attempt finished (PLAN_ROW_STEP with RESULT ok), for the next attempt's comparison. */
+    steps?: string[];
 }
 
 export interface AttemptProgress {
     progressed: boolean;
     evidence: string[];
+    /** The row steps this attempt finished, in log order. */
+    steps?: string[];
 }
 
 const xpTotal = (s: StageState) => Object.values(s.skills).reduce((a, b) => a + b, 0);
 
 /**
  * Whether a failed attempt moved the account, from what its log already records:
- * - a row step that finished (`PLAN_ROW_STEP` with a `RESULT ok` result, plan-row-live.ts runStep);
+ * - a row step that finished (`PLAN_ROW_STEP` with a `RESULT ok` result, plan-row-live.ts runStep) and that the
+ *   attempt before did not finish (`prevSteps`): a prep step that runs again on each login moves nothing;
  * - XP gained (`LEDGER ... xpGain=<n>` with n > 0, packages/core/src/ledger.ts);
  * - an account state (STAGE_STATE or CHECKPOINT, stage-receipt.ts parseStageState) with more QP, quests, XP or
  *   items than the state of the attempt before.
  * The wait-offline settle line `RESULT ok wait-offline logout` is not a finished step and does not count.
  */
-export function attemptProgress(log: string, state: StageState | null | undefined, prev: StageState | null | undefined): AttemptProgress {
+export function attemptProgress(
+    log: string,
+    state: StageState | null | undefined,
+    prev: StageState | null | undefined,
+    prevSteps: readonly string[] = [],
+): AttemptProgress {
     const evidence: string[] = [];
-    let steps = 0;
+    const steps: string[] = [];
     let xp = 0;
     for (const raw of log.split(/\r?\n/)) {
         const line = raw.trim();
         const step = /^PLAN_ROW_STEP\s+(\{.*\})$/.exec(line);
         if (step) {
             try {
-                if (/^RESULT ok\b/.test(String((JSON.parse(step[1]!) as { result?: unknown }).result ?? ''))) steps++;
+                const row = JSON.parse(step[1]!) as { step?: unknown; result?: unknown };
+                if (/^RESULT ok\b/.test(String(row.result ?? ''))) steps.push(String(row.step ?? ''));
             } catch { /* a truncated line is not evidence */ }
             continue;
         }
         const ledger = /^LEDGER\b.*\bxpGain=(\d+)/.exec(line);
         if (ledger) xp += Number(ledger[1]);
     }
-    if (steps > 0) evidence.push(`${steps} row step(s) finished`);
+    const fresh = steps.filter(step => !prevSteps.includes(step)).length;
+    if (fresh > 0) evidence.push(`${fresh} row step(s) finished`);
     if (xp > 0) evidence.push(`xpGain=${xp}`);
     if (state && prev) {
         if (state.qp > prev.qp) evidence.push(`qp ${prev.qp}->${state.qp}`);
@@ -66,7 +80,7 @@ export function attemptProgress(log: string, state: StageState | null | undefine
         const gained = Object.entries(state.items ?? {}).filter(([k, n]) => n > (prev.items?.[k] ?? 0)).map(([k]) => k);
         if (gained.length > 0) evidence.push(`items gained: ${gained.slice(0, 5).join(', ')}`);
     }
-    return { progressed: evidence.length > 0, evidence };
+    return { progressed: evidence.length > 0, evidence, ...(steps.length ? { steps } : {}) };
 }
 
 /** The failure text with volatile numbers (counts, ticks, tiles) replaced, so one cause gives one signature. */
@@ -122,6 +136,7 @@ export function nextFailureStreak(
         signature, count, sample: text.slice(0, 300), release: release.slice(0, 12), at,
         ...(state ? { state } : prev?.state ? { state: prev.state } : {}),
         ...(progress.progressed ? { progress: progress.evidence } : {}),
+        ...(progress.steps?.length ? { steps: progress.steps } : {}),
     };
 }
 

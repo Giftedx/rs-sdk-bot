@@ -37,7 +37,8 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -1196,6 +1197,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         });
     };
     if (activeSession) watchSessionEnd(activeSession);
+    // A session carried from a quest stage still has its eat guard held: a quest worker holds it with no release. A
+    // stage with no quest gets the guard back, as a new login would (session-plan.ts canShareLiveSession).
+    if (restoreGuardForStage(stage, activeSession?.sdk, restoreSessionEater)) {
+        emit(`PLAN_ROW_EAT_GUARD_RESTORED ${JSON.stringify({ stage: stage.id })}`);
+    }
 
     // The release this stage loaded. The runner checks it at each stage edge; each step and rerun checks it here, before
     // it loads its script, and logs out and holds when it moved (session-plan.ts stepReleaseHold).

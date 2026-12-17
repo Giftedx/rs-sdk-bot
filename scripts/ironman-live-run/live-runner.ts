@@ -24,6 +24,7 @@ export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, stageAlt } from './owner-hold';
+import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
@@ -731,6 +732,7 @@ async function main(): Promise<void> {
             const canCarry = !!carriedSession && !!prevStage && useInProcess && canShareLiveSession(prevStage, stage, {
                 releaseMatches: release === initialRelease,
                 sessionUsedQuest,
+                eatGuardRestorable: !!carriedSession && canRestoreSessionEater(carriedSession.sdk),
             });
             if (carriedSession && !canCarry) {
                 await settleCarried(true, `session boundary before ${stage.id}`);
@@ -757,9 +759,11 @@ async function main(): Promise<void> {
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
             const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
+            // The session to keep is checked again at the next stage edge (canCarry), once it exists.
             const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {
                 releaseMatches: true,
                 sessionUsedQuest: willUseQuest,
+                eatGuardRestorable: true,
                 nextHasGap: nextGap,
                 nextHasStopFile: !!nextStop,
             });
@@ -875,7 +879,7 @@ async function main(): Promise<void> {
                 const prevStreak = state.failures?.[stage.id];
                 const streak = transient ? prevStreak : nextFailureStreak(
                     prevStreak, stageFailureText(text, why), release, finishedAt,
-                    attemptProgress(text, receipt.state, prevStreak?.state), receipt.state,
+                    attemptProgress(text, receipt.state, prevStreak?.state, prevStreak?.steps), receipt.state,
                 );
                 if (streak) (state.failures ??= {})[stage.id] = streak;
                 saveState(state);
