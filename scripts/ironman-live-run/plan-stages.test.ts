@@ -473,6 +473,18 @@ describe('the row runner rules', () => {
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
     });
 
+    test('the glass row casts Telekinetic Grab with the laws the Lundail trip holds for it', () => {
+        const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
+        expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
+        expect(parseStep(spec.steps[0]!.text).env.TELEGRAB).toBe('1');
+        // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;
+        expect([bench.script, ...bench.scriptArgs].join(' ')).toBe(spec.steps[0]!.text);
+        const banked = (id: number) => bench.presetConfig!.bank!.find(b => b.id === id)?.count;
+        expect(banked(563)).toBe(LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law);
+        expect(banked(556)).toBe(LUNDAIL_ROW_BUY.held[556]);
+    });
+
     test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {
         const order = ['cook-catherby', 'lundail-runes', 'herb-34-unlock', 'qp-free-early', 'craft-flax', 'smith-iron-furnace'];
         const grab = { lawrune: TELEGRAB_GLASS.law, airrune: TELEGRAB_GLASS.air };
