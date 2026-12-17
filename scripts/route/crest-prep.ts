@@ -530,6 +530,9 @@ export type ShiloGemStep =
  * back; else log out until SNIPE_LEAD_TICKS before the first rock due (a seen depletion, else the latest return of a
  * rock first seen down).
  */
+// A relog adds 6 ticks to each open board (RELOG_PENALTY_TICKS, vendor/rs-sdk/server/engine/src/util/Playtime.ts): a
+// shorter logged-out wait costs more than it saves.
+export const SHILO_RELOG_TICKS = 6;
 export function shiloGemStep(spot: RuniteSpot, nowMs: number, idle: number): ShiloGemStep {
     if (idle < SHILO_IDLE_TICKS) {
         if (spot.rocks.some(r => r.up === true)) return { action: 'mine' };
@@ -542,8 +545,15 @@ export function shiloGemStep(spot: RuniteSpot, nowMs: number, idle: number): Shi
     const bound = respawnBound(spot, nowMs, SHILO_GEM_RESPAWN_TICKS);
     const next = known && (!bound || known.dueTicks <= bound.dueTicks) ? { ...known, known: true }
         : bound ? { ...bound, known: false } : null;
-    const due = next ? Math.min(next.dueTicks, spot.respawnTicks ?? SHILO_GEM_RESPAWN_TICKS) : (spot.respawnTicks ?? SHILO_GEM_RESPAWN_TICKS);
-    return { action: 'leave', waitTicks: Math.max(1, due - SNIPE_LEAD_TICKS), next };
+    const respawn = spot.respawnTicks ?? SHILO_GEM_RESPAWN_TICKS;
+    // A known rock past its due tick that is still down was mined the tick it came back: live IronKilt left at
+    // "dueTicks":0 with a 1-tick wait while the rival took each rock. It is back one respawn later.
+    const nextDue = next && next.known && next.dueTicks <= 0 ? respawn : next?.dueTicks;
+    const due = nextDue !== undefined ? Math.min(nextDue, respawn) : respawn;
+    const waitTicks = Math.max(1, due - SNIPE_LEAD_TICKS);
+    // A rock due within a relog stays an online wait.
+    if (nextDue !== undefined && nextDue > 0 && waitTicks <= SHILO_RELOG_TICKS) return { action: 'wait' };
+    return { action: 'leave', waitTicks, next };
 }
 
 /**
