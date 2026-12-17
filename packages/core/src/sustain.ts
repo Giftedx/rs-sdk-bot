@@ -378,9 +378,14 @@ export async function comboEat(
 // timing or checks of its own holds the guard from its start to its stop: a quest sustain, whose debit check accepts
 // no second eater, and the PK fight loop (scripts/pk.ts). `ateAt` is the tick of the guard's last eat: the food delay
 // of that eat ends 3 ticks later.
+// `restore` ends every hold at once (restoreSessionEater): a session that leaves its quest stages gets its guard back.
 type EaterHold=()=>{ateAt:number;release():void};
 const sessionEaters=new WeakMap<object,EaterHold>();
-export const registerSessionEater=(sdk:object,hold:EaterHold):void=>{sessionEaters.set(unwrapGuarded(sdk),hold);};
+const sessionEaterRestores=new WeakMap<object,()=>void>();
+export const registerSessionEater=(sdk:object,hold:EaterHold,restore?:()=>void):void=>{sessionEaters.set(unwrapGuarded(sdk),hold);if(restore)sessionEaterRestores.set(unwrapGuarded(sdk),restore);};
+/** Ends every hold of the session's eat guard. False when the session has no guard that can do so. */
+export const canRestoreSessionEater=(sdk:object):boolean=>sessionEaterRestores.has(unwrapGuarded(sdk));
+export const restoreSessionEater=(sdk:object):boolean=>{const restore=sessionEaterRestores.get(unwrapGuarded(sdk));restore?.();return !!restore;};
 export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessionEaters.get(unwrapGuarded(sdk))?.()??{ateAt:-Infinity,release(){}};
 
 export type QuestInputLock = (state: { player?: { level: number; worldX: number; worldZ: number } | null; gameMessages?: readonly { type: number; text: string; tick: number }[] }, tick: number) => boolean;
