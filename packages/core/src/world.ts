@@ -30,3 +30,4 @@ export {
 export { createWorld, goalReachable, loadNavigationGraph, loadTransports } from './world/search';
 export { createRouteCache, routeRightsKey, type RouteCache, type RouteRightsGraph } from './world/route-cache';
 export { blockwalkNpcIds, npcBlockTiles, withNpcBlocks } from './world/npc-blocks';
+export { buildLandmarks, landmarkBound, landmarkRange, landmarkValue, NO_RANGE, type Landmarks, type StepTest } from './world/landmarks';

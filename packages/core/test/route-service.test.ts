@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -992,7 +992,8 @@ test('a warm pool asks slot 0 to build its world before the first plan, and only
 test('a slow live plan logs ROUTE_PLAN_SLOW with its timing and the pool it met; a slow low plan does not', async () => {
     FakeWorker.made = [];
     const dir = mkdtempSync(join(tmpdir(), 'route-service-slow-')), file = join(dir, 'route-service.json');
-    const s = serveRoutes({ workers: 1, queryWorkers: 1, file, makeWorker: make, slowPlanMs: 10 });
+    const slowDir = join(dir, 'slow');
+    const s = serveRoutes({ workers: 1, queryWorkers: 1, file, makeWorker: make, slowPlanMs: 10, slowDir });
     const log = spyOn(console, 'log').mockImplementation(() => {});
     try {
         const base = `http://127.0.0.1:${s.info.port}`;
@@ -1011,6 +1012,10 @@ test('a slow live plan logs ROUTE_PLAN_SLOW with its timing and the pool it met;
         expect(row).toMatchObject({ from: req.from, to: req.to, budgetMs: 45_000, liveAhead: 0, workersOpen: 0, lowQueued: 0, worldMs: 0, searchMs: 20 });
         expect(row.ms).toBeGreaterThanOrEqual(10);
         expect(typeof row.queueMs).toBe('number');
+        // The slow live plan keeps its whole request for a practice replay; the low plan keeps none.
+        expect(readdirSync(slowDir)).toEqual(['slow-0.json']);
+        const kept = JSON.parse(readFileSync(join(slowDir, 'slow-0.json'), 'utf8'));
+        expect(kept).toMatchObject({ from: req.from, to: req.to, searchMs: 20, request: { ...req, budgetMs: 45_000 } });
     } finally {
         log.mockRestore();
         s.stop('test');
