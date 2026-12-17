@@ -11,7 +11,7 @@ import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end
 import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
-import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, runnerFailureResult } from './live-runner';
+import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import { liveHold, livePair, stageAlt } from './owner-hold';
 import {
@@ -794,6 +794,14 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
+    });
+
+    test('a stage past twice its planner ticks prints STAGE_OVERRUN; the tick counter adds up across a relog', () => {
+        const count = stageTickCounter();
+        expect([count(500), count(800), count(40), count(100)]).toEqual([0, 300, 340, 400]);
+        expect(stageOverrunLine('plan-52-body-talisman', 2528, 1264)).toBeNull();
+        expect(stageOverrunLine('plan-52-body-talisman', 2750, 1264)).toBe('STAGE_OVERRUN {"stage":"plan-52-body-talisman","ticks":2750,"planned":1264,"ratio":2.2}');
+        expect(stageOverrunLine('plan-52-body-talisman', 9999, undefined)).toBeNull();
     });
 
     test('runnerFailureResult prints a release refusal as a RESULT line, so the supervisor ends it release-paused', () => {
