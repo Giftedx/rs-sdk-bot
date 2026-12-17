@@ -3,9 +3,10 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    benchFindings, bestOwnedTool, findingLine, itemIndex, kitFindings, mergeFights, parseStageLog, readStageAudits,
+    benchFindings, bestOwnedTool, deadXpFindings, findingLine, itemIndex, kitFindings, mergeFights, parseStageLog, readStageAudits,
     sourceFindings, stageAuditAlert, stageItems, stepFight, summaryLine, tickFindings,
     type AuditStage, type Fight, type FightTables, type GearRec, type ItemRef, type LedgerSum, type Owned, type Sources, type StageLive,
+    type QuestReward, type XpAccount, type XpModel, type XpRow,
 } from './ironman-stage-audit';
 
 const ITEMS: ItemRef[] = [
@@ -318,4 +319,39 @@ test('readStageAudits reads whole summaries and stageAuditAlert names the accoun
     expect(audits.map(a => a.account)).toEqual(['HaggisIron', 'IronKilt']);
     expect(stageAuditAlert(audits, at + 2 * 3_600_000)).toBe('stage audit HaggisIron waste 4, lever 7 from plan-24-wc (2.0 h old)');
     expect(stageAuditAlert(audits.filter(a => a.waste === 0), at)).toBeNull();
+});
+
+test('deadXpFindings flags rows with many open boards and mostly dead XP or QP only', () => {
+    const rewards = new Map<string, QuestReward>([
+        ['Done Q', { qp: 2, xp: [] }], ['Q0', { qp: 1, xp: [] }], ['Merlin', { qp: 3, xp: [] }], ['Cook Q', { qp: 1, xp: [['Cooking', 30]] }],
+        ['Heroes', { qp: 1, xp: [['Attack', 40], ['Mining', 70], ['Sailing', 7]] }], ['Cook2', { qp: 0, xp: [['Cooking', 10]] }],
+        ['Tiny', { qp: 1, xp: [['Fishing', 50], ['Attack', 50]] }],
+    ]);
+    const row = (index: number, row: string, ticks: number | undefined, extra: Partial<XpRow> = {}): XpRow =>
+        ({ stage: `plan-0${index}-${row}`, index, row, ticks, quests: [], ...extra });
+    const rows: XpRow[] = [
+        row(0, 'before', 9000, { quests: ['Q0'] }),
+        row(1, 'qp-only', 3000, { quests: ['Merlin'] }),
+        row(2, 'live', 9000, { quests: ['Cook Q'] }),
+        // A quest row takes its XP from the reward table, not from the planner row. Merlin counts once (row 1).
+        row(3, 'dead', 3000, { quests: ['Done Q', 'Merlin', 'Heroes', 'Nope'], xp: { fishing: 1000 } }),
+        row(4, 'train', 5000, { quests: ['Cook2'], train: { skill: 'cooking', level: 99, side: { mining: 2 } } }),
+        row(5, 'even', 9000, { quests: ['Tiny'] }),
+        row(6, 'planner', 20000, { xp: { cooking: 5 }, qp: 1 }),
+        row(7, 'unplaced', undefined, { xp: { cooking: 500 } }),
+    ];
+    const account: XpAccount = { xp: { attack: 100, mining: 50, cooking: 0, fishing: 0 }, questsDone: new Set(['Done Q']) };
+    const model: XpModel = { skills: ['attack', 'mining', 'cooking', 'fishing'], xp99: 100, xpAt: l => (l >= 99 ? 100 : l), maxQp: 7 };
+    expect(deadXpFindings(rows, 1, account, rewards, model).map(findingLine)).toEqual([
+        'AUDIT lever deadxp plan-01-qp-only 3000 t x 5 open boards = 15000 board ticks; moves 1 of them: QP only (3 QP); split it and move it late [planRowTicks(qp-only); packages/dashboard/client-assets/quest-rewards.json]',
+        'AUDIT lever deadxp plan-03-dead 3000 t x 5 open boards = 15000 board ticks; moves 3 of them: 1 QP, live XP 50, dead XP 60 (attack 40, mining 20); split it and move it late; no reward row for Nope [planRowTicks(dead); packages/dashboard/client-assets/quest-rewards.json]',
+        'AUDIT lever deadxp plan-04-train 5000 t x 3 open boards = 15000 board ticks; moves 2 of them: 0 QP, live XP 70, dead XP 120 (mining 120); its cooking work makes dead side XP: a method without it can be faster [planRowTicks(train); packages/dashboard/client-assets/quest-rewards.json]',
+        'AUDIT lever deadxp plan-06-planner 20000 t x 2 open boards = 40000 board ticks; moves 0 of them: 1 QP, live XP 0, dead XP 5 (cooking 5); split it and move it late [planRowTicks(planner); ironman-boards.json planner]',
+    ]);
+    expect(deadXpFindings(rows, 1, account, rewards, model, 15001).map(f => f.stage)).toEqual(['plan-06-planner']);
+    expect(account.xp.mining).toBe(50);
+    // With every skill at 99, Overall is complete too: only the Quest Points board is open.
+    const maxed: XpAccount = { xp: { attack: 100, mining: 100, cooking: 100, fishing: 100 }, questsDone: new Set() };
+    expect(deadXpFindings([row(0, 'last-qp', 20000, { quests: ['Merlin'] })], 0, maxed, rewards, model).map(f => f.text.split(';')[0]))
+        .toEqual(['20000 t x 1 open boards = 20000 board ticks']);
 });

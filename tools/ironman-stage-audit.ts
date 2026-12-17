@@ -1,7 +1,8 @@
 // Offline audit of the Ironman plan stages that an account has not passed yet. It finds waste in code before the
 // account reaches a stage: other sources of each item a stage farms, makes or buys (drop tables, shops, the run's own
 // kills), the pickup filters of the run's fights, the owned kit against the worn kit, the live logged-in ticks of the
-// passed stages against the planner, and the bench start of each stage against the live account.
+// passed stages against the planner, the bench start of each stage against the live account, and the dead XP of each
+// open row (XP on a skill already at 99, or QP only, while many boards are open).
 // Usage: bun tools/ironman-stage-audit.ts [--account HaggisIron] [--root <checkout>] [--from <stage index>] [--no-write]
 // Reads the main checkout's .practice (receipts, stage logs, the status file) and the game data under knowledge/.
 // Writes .practice/live/ironman-stage-audit/<account>.json, which tools/now.ts shows on its alerts line.
@@ -10,7 +11,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { countById } from '../packages/core/src/inventory-count';
 
-export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench';
+export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench' | 'deadxp';
 /** waste: the run loses ticks as planned. lever: a plan or order change can save ticks. info: a fact to weigh. */
 export type Severity = 'waste' | 'lever' | 'info';
 export interface Finding { check: Check; severity: Severity; stage: string; text: string; evidence: string }
@@ -470,6 +471,98 @@ export function benchFindings(
 // ---------------------------------------------------------------------------------------------------------------
 // The saved summary that tools/now.ts reads
 
+// ---------------------------------------------------------------------------------------------------------------
+// Dead XP: the board ticks a row costs against the boards it moves
+
+export interface XpRow {
+    stage: string;
+    index: number;
+    row: string;
+    /** Planner logged-in ticks of the row (planRowTicks). */
+    ticks: number | undefined;
+    /** Quest journal names of the row's steps (RowStep.quest). */
+    quests: readonly string[];
+    /** Planner train target (lowercase skill) and its side XP for each train XP (ironman-boards.json `train`). */
+    train?: { skill: string; level: number; side?: Readonly<Record<string, number>> };
+    /** Planner XP and QP, used only for a row with no quest and no train (ironman-boards.json `xp`, `qp`). */
+    xp?: Readonly<Record<string, number>>;
+    qp?: number;
+}
+/** A quest's reward at the server's XP rate (packages/dashboard/client-assets/quest-rewards.json, from stat_advance). */
+export interface QuestReward { qp: number; xp: readonly (readonly [string, number])[] }
+/** The account now: XP by lowercase skill and the journal names of its complete quests. */
+export interface XpAccount { xp: Readonly<Record<string, number>>; questsDone: ReadonlySet<string> }
+export interface XpModel { skills: readonly string[]; xp99: number; xpAt(level: number): number; maxQp: number }
+
+const kxp = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(Math.round(n)));
+
+/**
+ * Walks the open rows in plan order from the account's XP and quests now. Each row costs its planner ticks on every open
+ * board (the skills below 99, Overall while one is open, Quest Points below the cap). XP that lands on a skill at 99
+ * moves no board. A row with at least `minBoardTicks` board ticks whose XP is mostly dead, or that gives only QP, is a
+ * candidate to split and move late: late in the run fewer boards are open, so its ticks cost less.
+ */
+export function deadXpFindings(
+    rows: readonly XpRow[], from: number, account: XpAccount, rewards: ReadonlyMap<string, QuestReward>, m: XpModel,
+    minBoardTicks = 10_000,
+): Finding[] {
+    const xp: Record<string, number> = Object.fromEntries(m.skills.map(s => [s, account.xp[s] ?? 0]));
+    const done = new Set(account.questsDone);
+    let qp = 0;
+    for (const q of done) qp += rewards.get(q)?.qp ?? 0;
+    const out: Finding[] = [];
+    for (const r of rows) {
+        if (r.index < from) continue;
+        const openSkills = m.skills.filter(s => xp[s]! < m.xp99).length;
+        const open = openSkills + (openSkills > 0 ? 1 : 0) + (qp < m.maxQp ? 1 : 0);
+        const gain = new Map<string, number>();
+        const add = (s: string, v: number) => { if (v > 0 && s in xp) gain.set(s, (gain.get(s) ?? 0) + v); };
+        let qpGain = 0;
+        const unknown: string[] = [];
+        for (const q of r.quests) {
+            if (done.has(q)) continue;
+            done.add(q);
+            const rw = rewards.get(q);
+            if (!rw) { unknown.push(q); continue; }
+            qpGain += rw.qp;
+            for (const [s, v] of rw.xp) add(s.toLowerCase(), v);
+        }
+        if (r.train) {
+            const main = Math.max(0, m.xpAt(r.train.level) - xp[r.train.skill]! - (gain.get(r.train.skill) ?? 0));
+            add(r.train.skill, main);
+            for (const [s, k] of Object.entries(r.train.side ?? {})) add(s, main * k);
+        }
+        if (!r.quests.length && !r.train) {
+            for (const [s, v] of Object.entries(r.xp ?? {})) add(s, v);
+            qpGain += r.qp ?? 0;
+        }
+        let live = 0, dead = 0, fed = 0;
+        const deadBy: string[] = [];
+        for (const [s, v] of gain) {
+            const room = Math.max(0, m.xp99 - xp[s]!);
+            live += Math.min(room, v);
+            if (v > room) { dead += v - room; deadBy.push(`${s} ${kxp(v - room)}`); }
+            if (room > 0) fed++;
+            xp[s] = xp[s]! + v;
+        }
+        if (live > 0) fed++;
+        if (qpGain > 0 && qp < m.maxQp) fed++;
+        qp += qpGain;
+        if (r.ticks === undefined || (live === 0 && dead === 0 && qpGain === 0)) continue;
+        const boardTicks = r.ticks * open;
+        if (boardTicks < minBoardTicks || (live >= dead && live > 0)) continue;
+        const what = live === 0 && dead === 0 ? `QP only (${qpGain} QP)` : `${qpGain} QP, live XP ${kxp(live)}, dead XP ${kxp(dead)}${deadBy.length ? ` (${deadBy.join(', ')})` : ''}`;
+        out.push({
+            check: 'deadxp', severity: 'lever', stage: r.stage,
+            text: `${r.ticks} t x ${open} open boards = ${boardTicks} board ticks; moves ${fed} of them: ${what}; `
+                + (r.train ? `its ${r.train.skill} work makes dead side XP: a method without it can be faster` : 'split it and move it late')
+                + (unknown.length ? `; no reward row for ${unknown.join(', ')}` : ''),
+            evidence: `planRowTicks(${r.row}); ${r.quests.length ? 'packages/dashboard/client-assets/quest-rewards.json' : `ironman-boards.json ${r.row}`}`,
+        });
+    }
+    return out;
+}
+
 export interface StageAuditSummary { account: string; at: number; from: string; stages: number; waste: number; lever: number; info: number; line: string }
 
 export const stageAuditDir = (root: string): string => join(root, '.practice', 'live', 'ironman-stage-audit');
@@ -602,7 +695,29 @@ async function main(argv: readonly string[]) {
         });
     };
 
+    // Dead XP: quest XP from the quest reward table, train XP and other XP from the planner rows.
+    const { MAX_QP, SKILLS, XP99 } = await import('../packages/planner/src/haggis/model');
+    const { xpForLevel } = await import('../packages/planner/src/curve');
+    const acts = new Map((boards.activities as { id: string; qp?: number; xp?: Record<string, number>; train?: { skill: string; toLevel: number; side?: Record<string, number> } }[]).map(a => [a.id, a]));
+    const rewardRows = JSON.parse(readFileSync(join(here, 'packages', 'dashboard', 'client-assets', 'quest-rewards.json'), 'utf8')) as Record<string, [number, [string, number][], [string, number][]]>;
+    const rewards = new Map(Object.entries(rewardRows).map(([name, [qp, xp]]) => [name, { qp, xp }]));
+    const xpRows: XpRow[] = stagesDef.map((s, index) => {
+        const info = planRowInfo(s.id)!;
+        const act = acts.get(info.row);
+        const quests = 'steps' in info.spec ? [...new Set(info.spec.steps.flatMap(st => (st.quest ? [st.quest] : [])))] : [];
+        return {
+            stage: s.id, index, row: info.row, ticks: planRowTicks(info.row), quests,
+            ...(act?.train ? { train: { skill: act.train.skill, level: act.train.toLevel, ...(act.train.side ? { side: act.train.side } : {}) } } : {}),
+            ...(act?.xp ? { xp: act.xp } : {}), ...(act?.qp ? { qp: act.qp } : {}),
+        };
+    });
+    const xpAccount: XpAccount = {
+        xp: Object.fromEntries((status?.skills ?? []).map((s: { name: string; xp: number }) => [s.name.toLowerCase(), s.xp])),
+        questsDone: new Set((status?.quests ?? []).filter((q: { state: string }) => q.state === 'complete').map((q: { name: string }) => q.name)),
+    };
+
     const findings = [
+        ...deadXpFindings(xpRows, from, xpAccount, rewards, { skills: SKILLS, xp99: XP99, xpAt: xpForLevel, maxQp: MAX_QP }),
         ...sourceFindings(stages, from, sourcesOf, priced),
         ...kitFindings(stages, from, owned, gear, { axes: tiers(skillTools.axes), pickaxes: tiers(skillTools.pickaxes) },
             (f, worn) => combatLoadoutWanted({ asked: !!f.loadoutAsked, target: f.target ?? f.label, telegrab: false, equipment: worn })),
