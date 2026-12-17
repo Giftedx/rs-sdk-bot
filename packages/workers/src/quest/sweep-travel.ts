@@ -2513,6 +2513,19 @@ export const seenShortFor = (account: string | undefined) => (npcId: number, ite
 };
 
 /**
+ * Whether a seller's last seen shelves were short of a buy and of every cast-rune swap of it (castSwapAt): a seller seen
+ * short of chaos with mind and air runes on its shelf can still serve a Haunted Mine buy as Fire Strike runes.
+ */
+export function seenShortForBuy(
+    b: Pick<Buy, 'id' | 'count' | 'swaps'>,
+    npcId: number,
+    seenShort: (npcId: number, itemId: number, want: number) => boolean,
+): boolean {
+    if (!seenShort(npcId, b.id, b.count)) return false;
+    return !(b.swaps ?? []).some((sw) => !seenShort(npcId, sw.id, sw.count) && sw.with.every((w) => !seenShort(npcId, w.id, w.count)));
+}
+
+/**
  * The order in which a buy tries its sellers: the open shop first, then the sellers not marked drained, then the
  * sellers whose last seen shelf was not short (seenShortFor), and a seller near here before one far away.
  */
@@ -2585,11 +2598,11 @@ export async function buyFromShops(
             const sellers = sellerOrder(rawSellers, {
                 open: npcId => openNpcId !== null && !!st()?.shop?.isOpen && npcId === openNpcId && !emptyAt.get(npcId)?.has(b.id),
                 drained: npcId => isEmptyHere(npcId, b.id),
-                seenShort: npcId => seenShort(npcId, b.id, b.count),
+                seenShort: npcId => seenShortForBuy(b, npcId, seenShort),
                 here: here(),
             });
-            if (sellers.some(c => seenShort(c.npcId, b.id, b.count))) {
-                console.log(`QUEST_SWEEP_SELLER_ORDER ${JSON.stringify({ item: b.id, count: b.count, order: sellers.map(c => c.npc), seenShort: sellers.filter(c => seenShort(c.npcId, b.id, b.count)).map(c => c.npc) })}`);
+            if (sellers.some(c => seenShortForBuy(b, c.npcId, seenShort))) {
+                console.log(`QUEST_SWEEP_SELLER_ORDER ${JSON.stringify({ item: b.id, count: b.count, order: sellers.map(c => c.npc), seenShort: sellers.filter(c => seenShortForBuy(b, c.npcId, seenShort)).map(c => c.npc) })}`);
             }
             // A seller whose walk or Magic Guild door failed goes once more to the end of the list, so every seller is
             // tried before a logged-out wait. Live IronKilt plan-70: the guild door left the bot at 2597,3088, then
