@@ -7,6 +7,7 @@ import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, M
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
+import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
@@ -1365,7 +1366,32 @@ export type Buy = {
     tile: Tile;
     alts?: { npc: string; npcId: number; tile: Tile }[];
     atLeast?: number;
+    /** Cast runes that this buy takes in its place at an open shelf without the rest of the count (castSwapAt). */
+    swaps?: readonly CastSwap[];
+    /** Called after buyFromShops bought a swap, so that the caller changes its need to the swap's runes. */
+    onSwap?: (to: CastSwap) => void;
 };
+
+/**
+ * The next spell down for a quest fight: its cast rune and count, and the pack totals of its other runes (`with`).
+ * Live IronKilt plan-70 (Haunted Mine): the Magic Guild shelf read 0 blood and 1000 chaos, and the sweep ended
+ * `bought 0 of 40 Blood rune from 1 sellers wait_offline=1500`, which costs a relog.
+ */
+export type CastSwap = { readonly id: number; readonly count: number; readonly name: string; readonly with: readonly Item[] };
+
+/**
+ * The first swap that the open shelf and the pack can fill, or null. A buy takes a swap only when the shelf has fewer
+ * of its own item than the `short` count. `shelf` is the open shop's count of an item and `held` the pack's count.
+ */
+export function castSwapAt(
+    b: Pick<Buy, 'id' | 'swaps'>,
+    short: number,
+    shelf: (id: number) => number,
+    held: (id: number) => number,
+): CastSwap | null {
+    if (short <= 0 || !b.swaps?.length || shelf(b.id) >= short) return null;
+    return b.swaps.find((w) => [{ id: w.id, count: w.count }, ...w.with].every((i) => held(i.id) + shelf(i.id) >= i.count)) ?? null;
+}
 
 export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'npcId' | 'tile'>): 'sarim' | 'ardougne' | null {
     if (b.id !== 175 || b.count !== 1 || b.npcId !== 560 || b.tile.level !== 0 || b.tile.x !== JIMINUA.x || b.tile.z !== JIMINUA.z || from.level !== 0) {
@@ -1835,6 +1861,31 @@ export function shelfCamped(account: string, title: string | undefined, id: numb
     if (!title) return false;
     const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
     return opens >= SHOP_SEEN_MIN_OPENS && chance < CAMPED_SHELF_CHANCE;
+}
+/**
+ * Whether the account's last open of `title` showed fewer than `want` of the item, and the shelf has not had the time
+ * to restock the rest since: `restockTicks` a unit (World.ts: tick % stockrate === 0), at the live tick length. The
+ * shop memory's drained mark ends after at most DEFAULT_SHOP_DRAINED_COOLDOWN_MS. Live IronKilt plan-70 opened the
+ * Magic Guild 815 s after a 0-blood open (shop-seen `at` 1797527601918 and 1797528417129), planned blood again and
+ * read 0 again. Forty blood runes at 300 ticks a unit take 12,000 ticks.
+ */
+export function shelfShortSinceSeen(
+    account: string,
+    title: string | undefined,
+    id: number,
+    want: number,
+    restockTicks: number | null | undefined,
+    now = Date.now(),
+    base?: string,
+): boolean {
+    if (!title || !restockTicks || restockTicks <= 0) return false;
+    let last: { at: number; count: number } | null = null;
+    for (const r of readShopSeenFor(account, title, base)) {
+        if (r.at > now || (last && r.at < last.at)) continue;
+        last = { at: r.at, count: r.items.find((i) => i.id === id)?.count ?? 0 };
+    }
+    if (!last || last.count >= want) return false;
+    return now - last.at < offlineWaitMs(restockTicks * (want - last.count));
 }
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));

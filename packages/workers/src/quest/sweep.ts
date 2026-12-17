@@ -77,6 +77,8 @@ import {
     bareWornDeposits,
     buildPack,
     catalogItem,
+    shelfCamped,
+    shelfShortSinceSeen,
     coalesceItems,
     countItems,
     depositPlan,
@@ -159,6 +161,7 @@ import {
     bankPassWork,
     netBankPass,
     questPickupSlots,
+    type CastSwap,
 } from './sweep-plan';
 import {
     amikIO,
@@ -168,7 +171,6 @@ import {
     fetchManorFishFood,
     finishBlackKnight,
     handOver,
-    campedFor,
     drainedSellersWait,
     talkOpener,
     heckelIO,
@@ -414,6 +416,54 @@ export function resolveHorrorCastRunes(
         }
     }
     return out;
+}
+
+/**
+ * Whether no seller of cast rune `id` can supply `want` now, so the fight takes the next spell down: no seller, every
+ * seller marked drained in the shop memory (drainedSellersWait), or every seller camped in the world's open record
+ * (shelfCamped) or short at the account's last open within the restock time (shelfShortSinceSeen). The last check
+ * holds after the drained mark ends, also in a new process with no shop memory file.
+ */
+export function castShelfEmpty(account: string | undefined, id: number, want: number, at: Tile, now = Date.now(), base?: string): boolean {
+    const it = catalogItem(id);
+    const sellers = it ? sellersByDistance(it.debugname, at) : [];
+    if (!sellers.length || drainedSellersWait(sellers, id, now) > 0) return true;
+    if (!account) return false;
+    return sellers.every((c) => shelfCamped(account, c.title, id, now, base) || shelfShortSinceSeen(account, c.title, id, want, c.restockTicks, now, base));
+}
+
+const CAST_RUNE_ORDER = [565, 560, 562, 558] as const;
+const CAST_RUNE_LEVEL: Readonly<Record<number, number>> = { 565: 75, 560: 59, 562: 35, 558: 13 };
+const CAST_RUNE_NAME: Readonly<Record<number, string>> = { 565: 'Blood rune', 560: 'Death rune', 562: 'Chaos rune', 558: 'Mind rune' };
+// The elemental runes that resolveHorrorCastRunes stages with chaos or mind runes.
+const HORROR_ELEMENTALS = [[554, 120], [555, 100], [557, 100], [556, 200]] as const;
+
+/**
+ * The spells down from a quest fight's cast rune `from` that the Magic level casts, for a buy at a shelf without the
+ * rune (buyFromShops castSwapAt). Haunted Mine takes the HAUNTED_CASTS count and air runes of each spell. Horror from the
+ * Deep takes the counts and elemental runes of resolveHorrorCastRunes. `need` gives the pack totals that the swap
+ * keeps. Other quests and other runes have no swap.
+ */
+export function castSwaps(quest: string, from: number, count: number, magic: number, need: ReadonlyMap<number, number>): CastSwap[] {
+    const at = CAST_RUNE_ORDER.indexOf(from as (typeof CAST_RUNE_ORDER)[number]);
+    if (at < 0 || (quest !== 'hauntedmine' && quest !== 'horror')) return [];
+    const keep = (id: number, n: number): Item => ({ id, count: Math.max(need.get(id) ?? 0, n) });
+    return CAST_RUNE_ORDER.slice(at + 1)
+        .filter((id) => magic >= CAST_RUNE_LEVEL[id]! && (quest === 'hauntedmine' || id === 562 || id === 558))
+        .map((id) => {
+            if (quest === 'hauntedmine') {
+                const spec = HAUNTED_CASTS[id]!;
+                return { id, count: spec.casts, name: CAST_RUNE_NAME[id]!, with: [keep(556, spec.casts * spec.air)] };
+            }
+            return { id, count: Math.max(id === 562 ? 50 : 80, count), name: CAST_RUNE_NAME[id]!, with: HORROR_ELEMENTALS.map(([e, n]) => keep(e, n)) };
+        });
+}
+
+/** The need after a cast swap: the swap's rune in place of `from`, and its other runes at their swap totals. */
+export function swapNeed(need: Map<number, number>, from: number, to: CastSwap): void {
+    need.delete(from);
+    need.set(to.id, Math.max(need.get(to.id) ?? 0, to.count));
+    for (const i of to.with) need.set(i.id, Math.max(need.get(i.id) ?? 0, i.count));
 }
 
 export function apiOptions(quest: string, value: unknown): SweepApiOptions {
@@ -1378,12 +1428,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const n = base.get(565)!;
                 // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
                 // no shelf: the fight takes the next spell down rather than wait logged out for a restock.
-                const camped = campedFor(account);
-                const noShelf = (id: number) => {
-                    const it = catalogItem(id);
-                    const sellers = it ? sellersByDistance(it.debugname, here()) : [];
-                    return !sellers.length || drainedSellersWait(sellers, id) > 0 || sellers.every((c) => camped(c.npcId, id));
-                };
+                const noShelf = (id: number) => castShelfEmpty(account, id, HAUNTED_CASTS[id]!.casts, here());
                 const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
                 console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: cast.rune, count: cast.count, noShelf: [565, 560].filter(noShelf) })}`);
                 base.delete(565);
@@ -1398,11 +1443,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // A cast rune whose every seller the shop memory marks drained (sweep-travel.ts drainedSellersWait) counts
                 // as an empty shelf: live, the death shelves of Betty, the Magic Guild and Aubury read 0 while the Magic
                 // Guild sold chaos (plan-45 `bought 0 of 9 Death rune from 3 sellers`, then 40 chaos at the guild).
-                const drainedCast = [565, 560].filter((id) => {
-                    const it = catalogItem(id);
-                    const sellers = it ? sellersByDistance(it.debugname, here()) : [];
-                    return sellers.length > 0 && drainedSellersWait(sellers, id) > 0;
-                });
+                const castCount = [565, 560, 562, 558].map((id) => base.get(id)).find((n) => n !== undefined) ?? 1;
+                const drainedCast = [565, 560].filter((id) => castShelfEmpty(account, id, castCount, here()));
                 if (drainedCast.length) console.log(`QUEST_SWEEP_CAST_DRAINED ${JSON.stringify({ quest, runes: drainedCast })}`);
                 base = resolveHorrorCastRunes(base, ownedAll, baseLevel('Magic'), {
                     liveServer,
@@ -1644,6 +1686,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_ROUTE_PRESTAGE ${JSON.stringify({ quest, next: upcomingQuests[0], buys: routeShop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })) })}`);
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
+            }
+            for (const b of shop.buys) {
+                const swaps = castSwaps(quest, b.id, need.get(b.id) ?? b.count, baseLevel('Magic'), need);
+                if (!swaps.length) continue;
+                b.swaps = swaps;
+                b.onSwap = (to) => swapNeed(need, b.id, to);
             }
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;

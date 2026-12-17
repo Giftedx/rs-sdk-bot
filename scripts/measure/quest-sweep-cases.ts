@@ -540,6 +540,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
         bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 562, count: 80 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s) && /^RESULT ok qp=2 /m.test(s) },
+    // Live IronKilt plan-70: Magic 99, 55,099 coins, no blood, death or chaos runes, and the Magic Guild shelf with 0
+    // blood, 0 death and 1000 chaos. shop-drain.ts buys out the guild's blood and death shelves first. The sweep plans
+    // blood and, at the empty shelf, buys chaos for Fire Bolt there (buyFromShops castSwapAt) in place of a logged-out
+    // wait for blood (`bought 0 of 40 Blood rune from 1 sellers wait_offline=1500`).
+    { key: 'extra:ironman-hauntedmine-empty-blood-shelf', script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 600_000,
+      scriptArgs: ['scripts/measure/shop-drain.ts 461 2595 3087 1 565,560', 'scripts/aio-quester.ts sweep hauntedmine'],
+      presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 2613, z: 3093, level: 0 }, coins: 450_000,
+        equipment: [{ id: 1153, slot: 0 }, { id: 1287, slot: 3 }, { id: 1115, slot: 4 }, { id: 1191, slot: 5 }, { id: 1067, slot: 7 }].map(i => ({ ...i, count: 1 })),
+        inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 385, count: 14 }, { id: 329, count: 20 }, { id: 995, count: 55_099 }] },
+      // The chain prints each step's lines after "  | "; the output is the sweep step's logged-in ticks.
+      output: /LEDGER ticks=(\d+)[^\r\n]*\r?\n[^\r\n]*RESULT (?:ok qp=|fail quest-sweep)/,
+      pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| QUEST_SWEEP_CAST_SWAP \{"from":565,"to":562,/m.test(s)
+        && /^ {2}\| RESULT ok qp=2 [^\r\n]*\bdied=false\b/m.test(s) },
     // The Treus pack that morytania-prep treusSharkShortfall leaves an account with 167 salmon and no sharks: 8 sharks
     // and 13 salmon in place of the 21 sharks (mealPlan fill), from the cart-end ladder through the boss fight.
     { key: 'extra:hauntedmine-treus-salmon-pack', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine_lift', scriptArgs: ['hauntedmine', 'HM_FROM=lift'], timeoutMs: 180_000,
