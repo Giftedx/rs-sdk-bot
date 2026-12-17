@@ -58,6 +58,8 @@ export type PathLength = ((from: Tile, to: Tile, blocked: DoorBlock[], tol: numb
     addTargets?(tiles: readonly Tile[]): void;
     // The floods built so far (tests).
     floodCount?(): number;
+    // Loads the newest saved scope labels before the first plan; returns how many it loaded.
+    preloadScopeLabels?(): number;
 };
 
 export interface World {

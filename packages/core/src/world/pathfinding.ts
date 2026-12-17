@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
+import { closeSync, openSync, readdirSync, readSync, statSync, unlinkSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { accountForSdk, directionalMasks, registerRouteActor, withDoorPolicy } from '../door-policy';
-import { eitherWay, labelAreas, mapAreas, separated, type Labels } from '../components';
+import { eitherWay, labelAreas, mapAreas, mapLabelSource, readLabels, separated, writeLabels, type Labels } from '../components';
 import { accountCombatLevel, activeDanger, closedOf, escapeTiles, harmThreats, routeDangerAccountKey, routeHarmKeep, guardRoute, guardWalk, withOpened, npcReach, pack, planAroundHarm, setDangerDoorAt, stateWalkProfile, type DangerScope, type NpcReach } from '../danger';
 import { legCache, routeDangerHash, type LegCache } from '../leg-cache';
 import { isHostedPool, offThreadRouteWanted, queryRouteOffThread, type SdkFindPathResult } from '../route-query';
@@ -24,7 +26,40 @@ const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = 4, SCOPE_NULL_KEYS = 256;
 const DYNAMIC_TARGET_LIMIT = 512;
 // The work of every rsPathLength in this thread: legs measured with the pathfinder and their milliseconds, and scope
 // label builds and their milliseconds. The route worker reports the share of each plan (route-worker.ts).
-export const pathWork = { measured: 0, measureMs: 0, labelBuilds: 0, labelMs: 0 };
+export const pathWork = { measured: 0, measureMs: 0, labelBuilds: 0, labelMs: 0, labelLoads: 0 };
+// Built scope labels are kept on disk under their scope key and the map data (mapLabelSource), so another worker, a
+// restarted route service or a later process loads them (about 18 MB each) in place of a build: a cold live worker
+// built IronKilt's scope in 10.8 s on its first plan, once in each of the 3 workers. SCOPE_LABEL_FILES files are kept;
+// the oldest goes first. SCOPE_LABELS_VERSION changes when the scope labelling code changes.
+export const SCOPE_LABELS_VERSION = 1, SCOPE_LABEL_FILES = 16;
+export const scopeLabelSource = (prefix: string): string => JSON.stringify({ map: mapLabelSource(), scope: prefix, v: SCOPE_LABELS_VERSION });
+export const scopeLabelFile = (dir: string, prefix: string): string => join(dir, `${createHash('sha1').update(prefix).digest('hex').slice(0, 16)}.bin`);
+// The scope key in the header of a saved scope labels file, or null. Loading it (readLabels) checks the map and version.
+export function scopeOfLabelFile(file: string): string | null {
+    let fd: number | undefined;
+    try {
+        fd = openSync(file, 'r');
+        const head = Buffer.alloc(4);
+        if (readSync(fd, head, 0, 4, 0) !== 4) return null;
+        const n = head.readUInt32LE(0);
+        if (n > 1 << 16) return null;
+        const bytes = Buffer.alloc(n);
+        if (readSync(fd, bytes, 0, n, 4) !== n) return null;
+        const scope = (JSON.parse(JSON.parse(bytes.toString()).source) as { scope?: unknown }).scope;
+        return typeof scope === 'string' ? scope : null;
+    } catch {
+        return null;
+    } finally {
+        if (fd !== undefined) closeSync(fd);
+    }
+}
+export function pruneScopeLabelFiles(dir: string, keep = SCOPE_LABEL_FILES): void {
+    try {
+        const files = readdirSync(dir).filter(n => n.endsWith('.bin')).map(n => ({ n, t: statSync(join(dir, n)).mtimeMs }));
+        files.sort((a, b) => b.t - a.t);
+        for (const { n } of files.slice(keep)) { try { unlinkSync(join(dir, n)); } catch { /* another process took it */ } }
+    } catch { /* no folder */ }
+}
 function* areaZones(keys: Iterable<number>): Generator<[number, number, number]> {
     const entry: [number, number, number] = [0, 0, 0];
     for (const k of keys) {
@@ -154,7 +189,9 @@ export async function installDoorPolicy(sdk: any, client?: unknown): Promise<voi
 // `opts.legs`: the store of measured walk lengths (default the shared file, leg-cache.ts); a test passes an empty one.
 // `opts.lazyLabels`: build the map labels at the first query that reads them, not now. Built now, they are shared with
 // this process's route worker (route-plan.ts), which then builds none of its own.
-export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean } = {}): Promise<PathLength> {
+// `opts.scopeLabelDir`: the folder of saved scope labels (default .practice/cache/scope-labels); null keeps none.
+export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean; scopeLabelDir?: string | null } = {}): Promise<PathLength> {
+    const scopeLabelDir = opts.scopeLabelDir === undefined ? join(worldRepoRoot, '.practice', 'cache', 'scope-labels') : opts.scopeLabelDir;
     let pfMod: { findLongPath: Function; getDoorAt: Function } | null = null;
     let gridMod: any = null;
     if (!opts.lazyLabels) {
@@ -207,6 +244,8 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const labelScope = (prefix: string, blocked: DoorBlock[]) => {
         if (scopeLabels.has(prefix)) return;
         if (plainScope(blocked) || activeDanger()?.opened) return; // the map labels already hold for this scope, and opened escapes are transient
+        // The first null of a scope loads its saved labels, when another process built them.
+        if (!scopeNulls.has(prefix) && loadScopeLabels(prefix)) return;
         const n = (scopeNulls.get(prefix) ?? 0) + 1;
         if (n < SCOPE_LABEL_NULLS) {
             if (!scopeNulls.has(prefix) && scopeNulls.size >= SCOPE_NULL_KEYS) scopeNulls.delete(scopeNulls.keys().next().value!);
@@ -218,6 +257,40 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     const buildScopeLabels = (prefix: string, blocked: DoorBlock[]) => {
         const started = performance.now();
         try { buildScopeLabelsNow(prefix, blocked); } finally { pathWork.labelBuilds++; pathWork.labelMs += performance.now() - started; }
+    };
+    const loadScopeLabels = (prefix: string): boolean => {
+        if (scopeLabelDir === null) return false;
+        const started = performance.now();
+        const file = scopeLabelFile(scopeLabelDir, prefix), saved = readLabels(file, scopeLabelSource(prefix));
+        pathWork.labelMs += performance.now() - started;
+        if (!saved) return false;
+        pathWork.labelLoads++;
+        // A file in use stays among the newest SCOPE_LABEL_FILES.
+        try { const now = new Date(); utimesSync(file, now, now); } catch { /* read only */ }
+        keepScopeLabels(prefix, saved);
+        return true;
+    };
+    // The newest saved scope labels (at most SCOPE_LABEL_KEEP), loaded before the first plan: a worker that starts
+    // then has the labels of the scopes in use, so no live plan waits for the first null of its scope.
+    const preloadScopeLabels = (): number => {
+        if (scopeLabelDir === null) return 0;
+        let names: string[];
+        try {
+            names = readdirSync(scopeLabelDir).filter(n => n.endsWith('.bin'))
+                .map(n => ({ n, t: statSync(join(scopeLabelDir, n)).mtimeMs })).sort((a, b) => b.t - a.t).map(f => f.n);
+        } catch { return 0; }
+        let loaded = 0;
+        for (const name of names) {
+            if (loaded >= SCOPE_LABEL_KEEP) break;
+            const prefix = scopeOfLabelFile(join(scopeLabelDir, name));
+            if (prefix === null || scopeLabels.has(prefix)) continue;
+            if (loadScopeLabels(prefix)) loaded++;
+        }
+        return loaded;
+    };
+    const keepScopeLabels = (prefix: string, labels: Labels) => {
+        if (scopeLabels.size >= SCOPE_LABEL_KEEP) scopeLabels.delete(scopeLabels.keys().next().value!);
+        scopeLabels.set(prefix, labels);
     };
     const buildScopeLabelsNow = (prefix: string, blocked: DoorBlock[]) => {
         scopeNulls.delete(prefix);
@@ -233,8 +306,13 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
                     : grid.canTravel(l, x, z, dx, dz, 1, 0, grid.CollisionType.NORMAL),
                     (l, x, z) => oneWay.has(pack(l, x, z))), { shared: false });
         });
-        if (scopeLabels.size >= SCOPE_LABEL_KEEP) scopeLabels.delete(scopeLabels.keys().next().value!);
-        scopeLabels.set(prefix, labels);
+        keepScopeLabels(prefix, labels);
+        if (scopeLabelDir !== null && labels.areas < 0xffff) {
+            try {
+                writeLabels(scopeLabelFile(scopeLabelDir, prefix), scopeLabelSource(prefix), labels);
+                pruneScopeLabelFiles(scopeLabelDir);
+            } catch { /* optional cache */ }
+        }
     };
     let lastBlocked: DoorBlock[] | undefined, lastShut = '', lastDanger: object | null | undefined, lastDk = '-';
     let interactionAreasScope = '';
@@ -911,6 +989,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     measure.areaOf = t => areasOf().area(t.level, t.x, t.z);
     measure.addTargets = addTargets;
     measure.floodCount = () => floodsBuilt;
+    measure.preloadScopeLabels = preloadScopeLabels;
     // Labels that exist: the map labels of a plain scope, or the labels that SCOPE_LABEL_NULLS measured nulls built.
     // None are built here, so a search that can still finish does not pay a label flood inside its budget.
     measure.scopeAreas = blocked => {
