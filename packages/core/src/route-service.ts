@@ -7,12 +7,14 @@
 //        bun packages/core/src/route-service.ts --launch                       (start one detached service, then exit)
 import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { constants as osConstants, getPriority, setPriority } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { renameRetry } from './atomic-file';
 import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } from './components';
 import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
 import { createPlanCache } from './plan-cache';
+import { ensureLiveProcessPriority } from './process-priority';
 import { routeRequestKey } from './route-request-key';
 import type { TripPlan } from './trip';
 import {
@@ -85,6 +87,24 @@ export function claimLaunch(lock = `${SERVICE_FILE}.lock`, now = Date.now()): bo
     }
     return false;
 }
+
+// os.getPriority: a lower value is a higher priority. PRIORITY_ABOVE_NORMAL (-7) is ABOVE_NORMAL_PRIORITY_CLASS on
+// Windows. Live runners (normal class) wait on its plans, so under full CPU a normal class service timed out live walk
+// plans (route-service timeout, WALK_PLAN_SLOW at its 15 s budget). Its plan workers are threads of this process.
+export const ROUTE_SERVICE_CPU_PRIORITY = osConstants.priority.PRIORITY_ABOVE_NORMAL;
+
+/** Raises this process's CPU priority to target where it is lower; never lowers it. */
+export function raiseCpuPriority(
+    target: number,
+    read: () => number | null = () => { try { return getPriority(); } catch { return null; } },
+    write: (value: number) => boolean = v => { try { setPriority(v); return true; } catch { return false; } },
+): { before: number | null; after: number | null; raised: boolean } {
+    const before = read();
+    if (before === null || before <= target) return { before, after: before, raised: false };
+    const raised = write(target);
+    return { before, after: read(), raised };
+}
+
 function launchDetached(): void {
     mkdirSync(dirname(SERVICE_LOG), { recursive: true });
     const out = openSync(SERVICE_LOG, 'a');
@@ -625,6 +645,13 @@ if (import.meta.main) {
         const answers = found ? await fetch(`http://127.0.0.1:${found.port}/health`, { signal: AbortSignal.timeout(2_000) }).then(r => r.ok, () => false) : false;
         if (!answers && claimLaunch()) launchDetached();
         process.exit(0);
+    }
+    // A service started from the watchdog task tree starts below normal (watchdog-install.ts): normal memory and I/O
+    // priority, then CPU above normal.
+    ensureLiveProcessPriority();
+    if (process.platform === 'win32') {
+        const cpu = raiseCpuPriority(ROUTE_SERVICE_CPU_PRIORITY);
+        if (cpu.raised) console.log(`ROUTE_SERVICE_PRIORITY ${JSON.stringify(cpu)}`);
     }
     const recycleMb = arg('--recycle-rss-mb');
     const s = serveRoutes({
