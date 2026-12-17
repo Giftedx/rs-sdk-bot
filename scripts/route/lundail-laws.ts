@@ -106,6 +106,12 @@ if (import.meta.main) {
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
         let bank = await openBankChecked(handle, 'lundail laws start');
+        // A knight farm just before this step leaves its coins in the pack, and lundailLawTrip sizes the buy from the
+        // bank's coins (route chain 50026144190 seed 7: 12,805 coins in the pack, 4,484 banked, 0 of 126 laws bought).
+        if (q.cnt(995) > 0) {
+            await depositAllExcept(handle, new Set());
+            bank = bankCounts(q.s);
+        }
         const short = lundailLawTrip(bank, parsed.want);
         const runes = lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
         if (short > 0 || runes.length > 0) {
