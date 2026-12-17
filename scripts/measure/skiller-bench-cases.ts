@@ -1528,7 +1528,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Hudon's island (Waterfall Quest) has no walkable exit: the walk swims off by the rock to 2527,3413 (WATERFALL_ISLAND_TRAVEL).
     { key: 'extra:walk-off-hudon-island', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2522', '3494', '0'], pass: ok, presetConfig: { position: { x: 2512, z: 3477, level: 0 } } },
     { key: 'extra:walk-out-of-witch-basement', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2900', '3480', '0'], pass: ok, timeoutMs: 300_000, presetConfig: { position: { x: 2907, z: 9873, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
-    { key: 'extra:walk-out-of-ikov-pocket', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
+    // Ardougne North Bank up to Heckel Funch's shop on level 1 of the Gnome Stronghold: the Eadgar sweep walk. The trip
+    // is on another floor, so the walk has no ground path to fall back on (walk/goto.ts WALK_PLAN_WAIT_NO_GROUND).
+    { key: 'extra:walk-ardougne-to-heckel-funch', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2493', '3488', '1'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2618, z: 3332, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
+    { key: 'extra:walk-out-of-ikov-pocket',script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
     // Troll Romance ends on floor 1 of the Troll Stronghold (route-chain 50032824594 s7: no route from 2840,10049,1).
     // The way out is the stronghold stairs and a top exit (UNGATED_QUEST_PASSAGES), then Trollheim to the target.
     ...([['varrock', '3212', '3424'], ['legends-guild', '2728', '3348']] as const).map(([to, x, z]) => ({
