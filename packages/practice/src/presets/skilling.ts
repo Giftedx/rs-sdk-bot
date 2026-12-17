@@ -56,8 +56,8 @@ export const SKILLING_PRESETS: Record<string, SaveConfig> = {
     thieve_knights_bread: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 55 }, inventory: Array.from({ length: 20 }, () => ({ id: 2309, count: 1 })) },
     // Cycle tests only: HP 99 and 27 lobsters, so food never runs out in a 1,500-tick knight run.
     thieve_knights_hp99: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 55, Hitpoints: 99 }, inventory: Array.from({ length: 27 }, () => ({ id: 379, count: 1 })) },
-    // Ardougne baker's stall food test: Thieving 5 (stall level), HP 10, next to the west stall (loc touches 2654,3310).
-    cake_stall: { position: { x: 2655, z: 3310, level: 0 }, skills: { Thieving: 5 } },
+    // Ardougne baker's stall food test: Thieving 5 (stall level), HP 10, on the tucked tile east of the east stall.
+    cake_stall: { position: { x: 2669, z: 3310, level: 0 }, skills: { Thieving: 5 } },
     // Resume test: a live-like account already in the Ardougne market, Thieving 66, 10 HP, 2000 coins.
     resume_ardougne: { position: { x: 2657, z: 3313, level: 0 }, skills: { Thieving: 66 }, coins: 2000 },
     // Lockpick door test: Thieving 16 beside loc_2551 (2674,3304), east of the Ardougne market.

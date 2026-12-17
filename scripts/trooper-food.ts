@@ -2,10 +2,12 @@
 // of trooper food it makes its own, in two steps:
 // 1. it cooks up to `packs` packs of banked raw beef at the range by the Ardougne north bank (an account leaves the
 //    cows with one raw beef a kill; cooked meat heals 3; raw beef cooks from Cooking 1 and stops burning near 34);
-// 2. still short, it steals a pack of food at the Ardougne baker's stalls (Thieving 5; cake, bread, chocolate slice).
+// 2. still short, it steals a pack of food from the tucked tile of the Ardougne east baker's stall (Thieving 5; cake,
+//    bread, chocolate slice).
 // It banks what it made.
 import type {Session} from '../packages/core/src/inprocess';
-import {waitTicks,waitUntil} from '../packages/core/src/ticks';
+import {waitUntil} from '../packages/core/src/ticks';
+import {stealAtBakerTuck} from '../packages/workers/src/gather/baker-tuck';
 import {TROOPER_SITE} from '../packages/workers/src/combat';
 import { countById } from '../packages/core/src/inventory-count';
 
@@ -23,56 +25,26 @@ export function trooperCookPlan(carried:readonly Item[],bank:readonly Item[],wan
     return food>=want?0:Math.min(packs*28,count(bank,RAW_BEEF)+count(carried,RAW_BEEF));
 }
 
-// The Ardougne baker's stalls (stealing.rs2, stealing.dbrow; the rules scripts/goldfarm.ts stallTrip follows): Thieving
-// 5; cake 13 in 20, bread 5, chocolate slice 2; a stall restocks in 8 ticks. An Ardougne guard within 5 tiles with
-// line of sight attacks the thief, and the Baker within 5 tiles with line of sight refuses the steal. The thief stands
-// on a side tile of a stall with no guard within GUARD_SAFE tiles, one more than 5 tiles from the Baker first.
-type Tile={x:number;z:number};
-export const STALL_SPOT:Tile={x:2655,z:3310},STALL_FILL=24,STALL_CAP=500,GUARD_SAFE=6,STALL_THIEVING=5;
-type StallLoc={id:number;name:string;x:number;z:number;options?:readonly string[];optionsWithIndex?:readonly {text:string;opIndex:number}[]};
-const cheb=(a:Tile,b:Tile)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z)),key=(t:Tile)=>`${t.x},${t.z}`;
-export function stallChoice(locs:readonly StallLoc[],npcs:readonly {name:string;x:number;z:number}[],here:Tile,bad:(t:Tile)=>boolean):{tile:Tile;loc:StallLoc}|undefined{
-    const guards=npcs.filter(n=>/guard/i.test(n.name)),bakers=npcs.filter(n=>/^baker$/i.test(n.name));
-    const blocked=new Set(locs.filter(l=>/stall/i.test(l.name)).flatMap(l=>[0,1].flatMap(dx=>[0,1].map(dz=>key({x:l.x+dx,z:l.z+dz})))));
-    const options:{tile:Tile;loc:StallLoc;score:number}[]=[];
-    for(const loc of locs){
-        if(!/^baker'?s stall$/i.test(loc.name)||![...(loc.options??[]),...(loc.optionsWithIndex??[]).map(o=>o.text)].some(o=>/steal/i.test(o)))continue;
-        const sides=[[-1,0],[-1,1],[2,0],[2,1],[0,-1],[1,-1],[0,2],[1,2]].map(([dx,dz])=>({x:loc.x+dx!,z:loc.z+dz!}));
-        for(const tile of sides){
-            if(blocked.has(key(tile))||bad(tile)||guards.some(g=>cheb(g,tile)<=GUARD_SAFE))continue;
-            const baker=Math.min(99,...bakers.map(b=>cheb(b,tile)));
-            options.push({tile,loc,score:(baker>5?0:100-baker*10)+cheb(tile,here)});
-        }
-    }
-    return options.sort((a,b)=>a.score-b.score)[0];
-}
+// The Ardougne baker's stall (stealing.rs2, stealing.dbrow): Thieving 5; cake 13 in 20, bread 5, chocolate slice 2; the
+// stall restocks in 8 ticks. The thief steals from the tucked tile east of the east stall (stealAtBakerTuck): only a
+// guard in sight holds the click there.
+export const STALL_FILL=24,STALL_CAP=500,STALL_THIEVING=5;
 
-// Steal food at the stalls until the pack holds `fill` food items, the pack is full or `cap` ticks pass.
+// The steal ends at `fill` food items, a full pack, `cap` ticks, or Hitpoints at half or less.
+export const trooperStallDone=(v:{food:number;fill:number;hp:number;floor:number;stop:boolean})=>v.stop||v.food>=v.fill||v.hp<=v.floor;
+
+// Steal food at the baker's stall until the pack holds `fill` food items, the pack is full or `cap` ticks pass.
 export async function stealStallFood(s:Session,o:{walk:(x:number,z:number,tol:number)=>Promise<boolean>;stop?:()=>boolean;fill?:number;cap?:number}){
-    const state=()=>s.sdk.getState(),inv=()=>s.sdk.getInventory(),food=()=>TROOPER_SITE.foods.reduce((n,id)=>n+count(inv(),id),0);
+    const inv=()=>s.sdk.getInventory(),food=()=>TROOPER_SITE.foods.reduce((n,id)=>n+count(inv(),id),0);
     const fill=o.fill??STALL_FILL,cap=o.cap??STALL_CAP,hp=()=>s.sdk.getSkill('Hitpoints')?.level??0,floor=Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel??0)/2);
-    if(!await o.walk(STALL_SPOT.x,STALL_SPOT.z,2))throw new Error('trooper food: walk to the baker\'s stalls failed');
-    const start=s.tick(),bad=new Map<string,number>();let stolen=0,refused=0;
-    while(food()<fill&&inv().length<28&&s.tick()-start<cap&&hp()>floor){
-        if(o.stop?.())throw new Error('trooper food: stop requested');
-        if(state()?.dialog?.isOpen)await s.bot.dismissBlockingUI();
-        const st=state(),me=st?.player;
-        if(!st||!me){await waitTicks(s,1);continue;}
-        const here={x:me.worldX,z:me.worldZ},choice=stallChoice(st.nearbyLocs as readonly StallLoc[],st.nearbyNpcs,here,t=>(bad.get(key(t))??0)>s.tick());
-        if(!choice){await waitTicks(s,1);continue;}
-        if(cheb(choice.tile,here)>0){
-            await s.bot.walkTo(choice.tile.x,choice.tile.z,0,{timeout:8000});
-            const p=state()?.player;
-            if(!p||p.worldX!==choice.tile.x||p.worldZ!==choice.tile.z)bad.set(key(choice.tile),s.tick()+30);
-            continue;   // Look at the guards again from the new tile.
-        }
-        const option=choice.loc.optionsWithIndex?.find(op=>/steal/i.test(op.text))?.opIndex??2,before=food();
-        await s.direct({type:'interactLoc',x:choice.loc.x,z:choice.loc.z,locId:choice.loc.id,optionIndex:option,reason:'SDK'} as never);
-        let got=false;
-        for(let i=0;i<3&&!got;i++){await waitTicks(s,1);got=food()>before;}
-        if(got)stolen++;else{refused++;bad.set(key(choice.tile),s.tick()+6);}
-    }
-    return{stolen,refused,ticks:s.tick()-start};
+    const start=s.tick();
+    const r=await stealAtBakerTuck(s,{
+        done:()=>trooperStallDone({food:food(),fill,hp:hp(),floor,stop:!!o.stop?.()}),
+        deadline:start+cap,
+        walkTo:async t=>{if(!await o.walk(t.x,t.z,0))throw new Error('trooper food: walk to the baker\'s stall failed');},
+    });
+    if(o.stop?.())throw new Error('trooper food: stop requested');
+    return{stolen:r.stolen,refused:r.refused,ticks:s.tick()-start};
 }
 
 export async function stageTrooperFood(s:Session,o:{walk:(x:number,z:number,tol:number)=>Promise<boolean>;stop?:()=>boolean;want?:number;packs?:number;fill?:number}){
