@@ -28,6 +28,9 @@ import {
     druidTripReady,
     druidSupplyOrder,
     druidSupplyBank,
+    DRUID_SUPPLY_SELLER,
+    druidSiteMemoryFile,
+    skipDruidSupplyShop,
     druidDecantLoad,
     taverleySkipHerbs,
     druidDrinkPrayerDose,
@@ -60,6 +63,34 @@ test('the long druid row tops up only the missing supply and leaves empty shelve
     expect(druidSupplyOrder('betty', stock, 34, 540000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', { ...stock, 259: 4 }, 98, 69000)).toBeUndefined();
     expect(druidSupplyOrder('ardy', stock, 98, 69000)).toMatchObject({ stockTarget: 28, maxItems: 16 });
+});
+
+test('a supply seller camped or seen short is skipped only while held stock or guild vials serve', () => {
+    const asked: [number, number, number][] = [];
+    const skip = (o: { camped?: boolean; short?: boolean; otherSource: boolean }) => skipDruidSupplyShop({
+        npcId: DRUID_SUPPLY_SELLER.ardy, itemId: VIAL_WATER_ID, want: 124, otherSource: o.otherSource,
+        camped: () => !!o.camped,
+        seenShort: (npcId, itemId, want) => { asked.push([npcId, itemId, want]); return !!o.short; },
+    });
+    // Live IronKilt plan-72 restart: Aemad's vial shelf camped (2 of 22 opens stocked), 11 vials banked.
+    expect(skip({ camped: true, otherSource: true })).toBe(true);
+    expect(skip({ short: true, otherSource: true })).toBe(true);
+    expect(asked).toContainEqual([590, VIAL_WATER_ID, 124]);
+    expect(skip({ otherSource: true })).toBe(false);
+    expect(skip({ camped: true, short: true, otherSource: false })).toBe(false);
+    expect(DRUID_SUPPLY_SELLER).toEqual({ ardy: 590, betty: 583 });
+});
+
+test('the site memory file of a borrowed plan-row session comes from the lending session', () => {
+    const lifecycle = { attemptId: '1', account: 'IronKilt', server: 'rs-sdk-demo.fly.dev', domain: 'live', record: () => true };
+    const real = { lifecycle } as unknown as Parameters<typeof druidSiteMemoryFile>[0];
+    const borrowed = { lifecycle: undefined, [Symbol.for('rsbot.borrowedFrom')]: real } as unknown as typeof real;
+    const direct = druidSiteMemoryFile(real);
+    expect(direct).toMatch(/ironkilt[\\/]druid-sites\.json$/);
+    expect(druidSiteMemoryFile(borrowed)).toBe(direct!);
+    expect(druidSiteMemoryFile({ lifecycle: undefined } as unknown as typeof real)).toBeUndefined();
+    const practice = { lifecycle: { ...lifecycle, server: 'localhost:8888', domain: 'practice' } } as unknown as typeof real;
+    expect(druidSiteMemoryFile(practice)).toBeUndefined();
 });
 
 test('vial recovery takes whole groups of four identical three-dose potions up to one pack', () => {

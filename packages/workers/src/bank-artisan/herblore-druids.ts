@@ -2,7 +2,7 @@
 // (Edgeville red spiders' eggs, Hill Giant limpwurts, Rimmington snape grass, Taverley blue dragon scales, unicorn
 // horns) + optional Wizards' Guild Yanille vial spawns + 5/tick identifying and potion brewing.
 import { ensureBankOpen } from '../../../core/src/bank-trip';
-import { accountOf, finish, getWorld, openBot } from '../../../core/src/bot';
+import { accountOf, borrowedFrom, finish, getWorld, openBot } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import { accountServer } from '../../../core/src/quest-complete';
 import { isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
@@ -2059,14 +2059,48 @@ export function druidSupplyOrder(
     };
 }
 
-async function stockDruidSupplies(s: Session, profile: 'ardy' | 'betty', targetXp: number, stop: () => boolean) {
-    if (stop()) return;
+// The seller each supply profile walks to (market/preflight.ts SHOP_PROFILES): Aemad 590, Betty 583 (shop-index.ts).
+export const DRUID_SUPPLY_SELLER: Readonly<Record<'ardy' | 'betty', number>> = { ardy: 590, betty: 583 };
+
+/**
+ * Whether the supply step skips its seller: the world's open record shows the shelf camped, or the account's last
+ * open showed fewer than `want` within the restock time (the checks of buyFromShops, sweep-travel.ts campedFor and
+ * seenShortFor), and the run has another source: held stock to brew first, or Wizards' Guild vials. Live IronKilt
+ * plan-72 restart: 118 ticks to Aemad's for 0 vials of water (camped, 2 of 22 opens stocked) with 11 vials banked.
+ */
+export function skipDruidSupplyShop(o: {
+    npcId: number;
+    itemId: number;
+    want: number;
+    otherSource: boolean;
+    camped: (npcId: number, itemId: number) => boolean;
+    seenShort: (npcId: number, itemId: number, want: number) => boolean;
+}): boolean {
+    return o.otherSource && (o.camped(o.npcId, o.itemId) || o.seenShort(o.npcId, o.itemId, o.want));
+}
+
+/** 'skipped': the seller's shelf was camped or seen short and another source serves; a later trip past it can buy. */
+async function stockDruidSupplies(
+    s: Session, profile: 'ardy' | 'betty', targetXp: number, stop: () => boolean, wizardsVials = false,
+): Promise<'skipped' | 'done'> {
+    if (stop()) return 'done';
     const water = profile === 'ardy';
     const npc = water ? 'aemad' : 'betty';
     const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
     const xp = s.sdk.getSkillXp('Herblore') ?? 0;
-    const order = druidSupplyOrder(profile, currentStock(s), levelForXp(xp), targetXp - xp);
-    if (!order || isShopItemDrained(npc, id)) return;
+    const stock = currentStock(s);
+    const order = druidSupplyOrder(profile, stock, levelForXp(xp), targetXp - xp);
+    if (!order || isShopItemDrained(npc, id)) return 'done';
+    const { campedFor, seenShortFor } = await import('../quest/sweep-travel');
+    const npcId = DRUID_SUPPLY_SELLER[profile];
+    const guildVials = water && wizardsVials && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 66;
+    if (skipDruidSupplyShop({
+        npcId, itemId: id, want: order.maxItems ?? 1, otherSource: (stock[id] ?? 0) > 0 || guildVials,
+        camped: campedFor(s.name), seenShort: seenShortFor(s.name),
+    })) {
+        console.log('DRUID_SUPPLY_SKIP ' + JSON.stringify({ npc, item: id, want: order.maxItems, held: stock[id] ?? 0, guildVials, tick: s.tick() }));
+        return 'skipped';
+    }
     const { runShopBuy } = await import('../market/shop-buy');
     const result = await runShopBuy(s, {
         ...order,
@@ -2075,7 +2109,7 @@ async function stockDruidSupplies(s: Session, profile: 'ardy' | 'betty', targetX
         },
     }, stop);
     console.log(`DRUID_SUPPLY ${npc} ${result.summary}`);
-    if (stop()) return;
+    if (stop()) return 'done';
     if (result.strandedOnDeck || result.stop === 'combat-blocked') throw Error(result.summary);
     if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
     // The market worker banks independently. Refresh even on a partial fill or empty shelf.
@@ -2084,6 +2118,7 @@ async function stockDruidSupplies(s: Session, profile: 'ardy' | 'betty', targetX
     } else {
         await refreshBankStock(s, water ? ARDY_NORTH_BANK : { x: 3092, z: 3243, level: 0 }, stop);
     }
+    return 'done';
 }
 
 async function prepareHerbloreCombatGear(
@@ -3167,6 +3202,20 @@ export function resumeDruidSupplies(
     return { startBank: hub, checkedEyes };
 }
 
+/**
+ * The site memory file of the session's account. A plan-row step runs on a borrowed session that hides its lifecycle
+ * (plan-row-live.ts borrowSession); the lending session holds it. Live IronKilt plan-72 wrote no druid-sites.json, so
+ * a restart chose its first site from the census alone.
+ */
+export function druidSiteMemoryFile(s: Session): string | undefined {
+    let cur: Session | undefined = s;
+    for (let depth = 0; cur && depth < 4; depth++) {
+        if (cur.lifecycle) return liveSiteMemoryFile(cur.lifecycle.account, cur.lifecycle.server);
+        cur = borrowedFrom(cur);
+    }
+    return undefined;
+}
+
 export async function runHerbloreDruids(
     s: Session,
     opts: HerbloreDruidsOptions,
@@ -3213,9 +3262,11 @@ export async function runHerbloreDruids(
         const retry = supplyRun ? resumeDruidSupplies(scope?.prepared, s.sdk.getState()?.player, hubBank) : undefined;
         checkedEyes = retry?.checkedEyes ?? false;
         const supplyBank = supplyRun && !retry && druidSupplyBank(s, hubBank, targetXp - currentXp());
+        // A skipped vial buy waits for an Ardougne trip, which banks near Aemad's.
+        let waterDeferred = false;
         if (supplyBank) {
             await refreshBankStock(s, supplyBank, stop);
-            await stockDruidSupplies(s, 'ardy', targetXp, stop);
+            waterDeferred = await stockDruidSupplies(s, 'ardy', targetXp, stop, opts.useWizardsVials) === 'skipped';
             if (stop()) throw Error('stopped during Herblore supply trip');
         }
         if (opts.targetLevel <= 34 && !opts.site) {
@@ -3287,7 +3338,7 @@ export async function runHerbloreDruids(
         };
 
         // A live account starts from the sites it measured in an earlier run (druid-site-memory-store.ts).
-        const siteMemoryFile = opts.sites ? liveSiteMemoryFile(s.lifecycle?.account, s.lifecycle?.server) : undefined;
+        const siteMemoryFile = opts.sites ? druidSiteMemoryFile(s) : undefined;
         let siteMemory: SiteMemory = siteMemoryFile ? loadSiteMemory(siteMemoryFile, { nowMs: Date.now(), tick: s.tick(), trip: druidTrips }) : {};
         if (siteMemoryFile && Object.keys(siteMemory).length) console.log('DRUID_SITE_MEMORY_LOADED ' + JSON.stringify(siteMemory));
         let lastSite: DruidSite | undefined;
@@ -3372,7 +3423,7 @@ export async function runHerbloreDruids(
                 }
                 if (supplyRun && !checkedEyes && (action.method === 'snape' || action.method === 'scales')) {
                     checkedEyes = true;
-                    await stockDruidSupplies(s, 'betty', targetXp, stop);
+                    await stockDruidSupplies(s, 'betty', targetXp, stop, opts.useWizardsVials);
                 }
                 continue;
             }
@@ -3477,6 +3528,9 @@ export async function runHerbloreDruids(
                         console.log(formatSiteSwitch({ reason: 'trip-end', from: site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip, siteScope()), tick: s.tick() }));
                     }
                 }
+            }
+            if (waterDeferred && site === 'ardougne' && !stop()) {
+                waterDeferred = await stockDruidSupplies(s, 'ardy', targetXp, stop, opts.useWizardsVials) === 'skipped';
             }
         }
     } catch (e) {
