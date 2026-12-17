@@ -154,6 +154,7 @@ import {
     sweepBankView,
     bankPassWork,
     netBankPass,
+    questPickupSlots,
 } from './sweep-plan';
 import {
     amikIO,
@@ -1699,6 +1700,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const slots = hubBank.length ? requiredSlots() : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
+            const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
@@ -1717,7 +1720,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const net = netBankPass(planDeposits, p.withdraw, pack());
                 const planned = p.withdraw;
                 p.withdraw = net.withdraw;
-                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
+                const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots });
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {

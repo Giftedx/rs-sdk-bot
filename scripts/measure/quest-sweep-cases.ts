@@ -465,6 +465,22 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3222, z: 3218, level: 0 }, inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }],
         bank: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => ![2347, 314, 1823].includes(i.id)), { id: 995, count: 2000 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_GATHER_WALK [\s\S]*^QUEST_SWEEP_BUY \{"item":1823,/m.test(s) },
+    // HaggisIron's Tree Gnome Village pass (swarm-logs L712): south of Ardougne with a seen bank, 19 items in the pack,
+    // no logs, and 2 gold bars, gloves, a pickaxe and a dagger it does not need. On master the pass walks about 90 tiles
+    // east to Ardougne South Bank to deposit them; with 9 free slots, 6 for the logs and 3 for the quest's gives
+    // (questPickupSlots), it starts the quest from where it stands.
+    { key: 'extra:sweep-tree-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], timeoutMs: 600_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_tree!, position: { x: 2565, z: 3198, level: 0 },
+        inventory: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 1511), { id: 2357, count: 1 }, { id: 2357, count: 1 }, { id: 1059, count: 1 },
+          { id: 1265, count: 1 }, { id: 1205, count: 1 }, ...Array.from({ length: 6 }, () => ({ id: 1351, count: 1 }))],
+        bank: [{ id: 995, count: 200 }, { id: 1351, count: 1 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
+    // Watch Tower with a seen bank and three tools it does not need: its NPCs give 27 slots of items (questPickupSlots),
+    // so a deposit that only makes room keeps the bank on every arm.
+    { key: 'extra:sweep-watchtower-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['sweep', 'itwatchtower'], timeoutMs: 900_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_itwatchtower!, inventory: [...(PRESETS.quest_itwatchtower!.inventory ?? []), { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }],
+        bank: [{ id: 995, count: 200 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
     { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
         bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },

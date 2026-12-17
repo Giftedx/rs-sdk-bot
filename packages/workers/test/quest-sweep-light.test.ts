@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, bankPassWork, carryGathers, netBankPass, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, carryGathers, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -470,6 +470,48 @@ test('the bank view decides on the netted pass and keeps the planned pass when t
     expect(src.indexOf('if (work) p.withdraw = planned;')).toBeGreaterThan(decide);
     // A skipped bank leaves no deposit for the pass to send away from a bank.
     expect(src.indexOf('else planDeposits.length = 0;')).toBeGreaterThan(decide);
+});
+
+test('a deposit that only makes room skips the bank when the pack holds the inputs and the quest pickup slots', () => {
+    const tools = [{ id: 2357, count: -1 }, { id: 1059, count: -1 }, { id: 1265, count: -1 }, { id: 1205, count: -1 }];
+    // HaggisIron's Tree Gnome Village pass (L712): pack 19, 9 free, 6 input slots, 3 slots of gives: 90 tiles to a bank.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 9, required: 6, pickupSlots: 3 })).toBeNull();
+    // IronKilt's pass at the same quest (L776) had 8 free: one short, so it banks.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 8, required: 6, pickupSlots: 3 })).toBe('deposit');
+    // With no pickup count (a deposit of its own, or no quest folder) the deposit keeps the bank.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 20, required: 0 })).toBe('deposit');
+    // A withdrawal keeps the bank.
+    expect(bankPassWork({ deposits: tools, withdraw: [{ id: 329, count: 4 }], free: 20, required: 6, pickupSlots: 2 })).toBe('deposit');
+    // Room for the inputs but not for the pickups still banks; the capacity check still applies with no deposits.
+    expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6, pickupSlots: 2 })).toBe('capacity');
+});
+
+test('questPickupSlots keeps the hard minimum and the gives of the quest folder', () => {
+    // Tree Gnome Village gives 3 slots, Fight Arena 5, Cook's Assistant none (the minimum of 2).
+    expect(questPickupSlots('tree')).toBe(3);
+    expect(questPickupSlots('arena')).toBe(5);
+    expect(questPickupSlots('cook')).toBe(MIN_PICKUP_SLOTS);
+    // The NPCs that give 2+ items at once: their quests keep a large reserve, so the soft deposit still banks.
+    expect(questPickupSlots('itwatchtower')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    expect(questPickupSlots('mcannon')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    expect(questPickupSlots('legends')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    expect(questPickupSlots('mm')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    // A sweep key whose folder is not quest_<key>.
+    expect(questPickupSlots('elemental')).toBe(8);
+    expect(questPickupSlots('no-such-quest')).toBeUndefined();
+});
+
+test('the bank view gives the pickup slots only when every deposit came from depositPlan', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    const plan = src.indexOf('const planDeposits = depositPlan(pack(), slots, keep, leftover);');
+    const room = src.indexOf('const roomDeposits = planDeposits.length;');
+    const cakes = src.indexOf('const extraCakes = dragonCakeDeposit(quest, pack());');
+    expect(plan).toBeGreaterThan(0);
+    expect(room).toBeGreaterThan(plan);
+    expect(room).toBeLessThan(cakes);
+    const slots = src.indexOf('const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;');
+    expect(slots).toBeGreaterThan(cakes);
+    expect(src.indexOf('required: inputSlots(s, inputRows()), pickupSlots });')).toBeGreaterThan(slots);
 });
 
 test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {
