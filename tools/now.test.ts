@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
+import {accountOf,age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
 import type {ProgressReport} from './progress';
 import {coordinationView} from '../packages/dashboard/coordination';
 import {scoreboardView} from '../packages/dashboard/fleet-view';
@@ -51,6 +51,8 @@ test('the ironman-boards lines follow the fleet lines, and their alerts join the
     const ironmanBoards={lines:['ironman-boards A rank 1 on 9 of 21','ironman-boards A rival projected first: Fletching r ~85,215 vs 134,065'],alerts:['ironman rival projected first (A: Fletching)']};
     const lines=nowLines(state(),local({ironmanBoards}),NOW);
     expect(lines).toContain('alerts  stuck 1 (A); ironman rival projected first (A: Fletching)');
+    expect(nowLines(state(),local({ironman:{lines:[],alerts:['ironman i']},ironmanBoards}),NOW)).toContain('alerts  stuck 1 (A); ironman i; ironman rival projected first (A: Fletching)');
+    expect(nowLines(null,local({ironman:{lines:[],alerts:['ironman i']},ironmanBoards}),NOW)).toContain('alerts  ironman i; ironman rival projected first (A: Fletching)');
     const at=lines.indexOf('ironman-boards A rank 1 on 9 of 21');
     expect(at).toBeGreaterThan(lines.findIndex(l=>l.startsWith('prs ')));
     expect(lines[at+1]).toBe('ironman-boards A rival projected first: Fletching r ~85,215 vs 134,065');
@@ -63,6 +65,38 @@ test('the ironman-boards lines follow the fleet lines, and their alerts join the
     expect(nowLines(state(),local({ironmanBoards:null}),NOW)).toContain('ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read');
     expect(nowLines(state(),local({ironmanBoards:{lines:[],alerts:[]}}),NOW).some(l=>l.startsWith('ironman-boards'))).toBe(false);
     expect(nowLines(state(),local(),NOW).some(l=>l.startsWith('ironman-boards'))).toBe(false);
+});
+
+test('procRows keeps the --account of a command line, in both scan formats',()=>{
+    expect(accountOf('bun scripts/ironman-live-run/live-runner.ts --account HaggisIron --alt Mightyrod')).toBe('HaggisIron');
+    expect(accountOf('bun x.ts --account="IronKilt" --plan optimized')).toBe('IronKilt');
+    expect(accountOf('bun x.ts --account=Iron_Kilt')).toBe('Iron_Kilt');
+    expect(accountOf('bun x.ts --accounts A')).toBeUndefined();
+    expect(accountOf('bun x.ts --account')).toBeUndefined();
+    const win=procRows('101|2001-09-09T01:45:40.0000000+00:00|C:\\b\\bun.exe scripts/ironman-live-run/live-runner.ts --account HaggisIron\r\n',true,NOW);
+    expect(win).toStrictEqual([{pid:101,scripts:['live-runner.ts'],up:60_000,account:'HaggisIron'}]);
+    const ps=procRows('    7    90 /usr/local/bin/bun scripts/ironman-live-run/live-runner.ts --account IronKilt\n    8    90 /usr/local/bin/bun scripts/swarm.ts\n',false,NOW);
+    expect(ps).toStrictEqual([{pid:7,scripts:['live-runner.ts'],up:90_000,account:'IronKilt'},{pid:8,scripts:['swarm.ts'],up:90_000}]);
+});
+
+test('the ironman lines follow the fleet lines, and their alerts join the alerts line',()=>{
+    const ironman={lines:['ironman A online','ironman B OFFLINE 5 min'],alerts:['ironman offline with no runner and no stop file (B)']};
+    const lines=nowLines(state(),local({ironman}),NOW);
+    expect(lines).toContain('alerts  stuck 1 (A); ironman offline with no runner and no stop file (B)');
+    const at=lines.indexOf('ironman A online');
+    expect(at).toBeGreaterThan(lines.findIndex(l=>l.startsWith('prs ')));
+    expect(lines[at+1]).toBe('ironman B OFFLINE 5 min');
+    // With no dashboard alerts, the Ironman alerts make the line by themselves.
+    expect(nowLines({...state(),alerts:[]},local({ironman}),NOW)).toContain('alerts  ironman offline with no runner and no stop file (B)');
+    expect(nowLines({...state(),alerts:[]},local({ironman:{lines:[],alerts:[]}}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+    // With no dashboard, the Ironman alerts still print.
+    const bare=nowLines(null,local({ironman}),NOW);
+    expect(bare).toContain('alerts  ironman offline with no runner and no stop file (B)');
+    expect(bare).toContain('ironman B OFFLINE 5 min');
+    expect(nowLines(null,local({ironman:{lines:['ironman A online'],alerts:[]}}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+    expect(nowLines(state(),local({ironman:null}),NOW)).toContain('ironman not known: the live runs could not be read');
+    expect(nowLines(state(),local({ironman:{lines:[],alerts:[]}}),NOW)).toContain('ironman no enabled live runner job');
+    expect(nowLines(state(),local(),NOW).some(l=>l.startsWith('ironman'))).toBe(false);
 });
 
 test('every fact of the state gets a line',()=>{
