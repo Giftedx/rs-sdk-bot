@@ -177,6 +177,8 @@ test('world facade preserves the public runtime export surface', async () => {
     expect(Object.keys(worldFacade).sort()).toEqual([
         'NO_RANGE',
         'ROUTE_BUDGET_MS',
+        'SCOPE_LABELS_VERSION',
+        'SCOPE_LABEL_FILES',
         'blockedDoorsNear',
         'blockwalkNpcIds',
         'buildLandmarks',
@@ -198,9 +200,11 @@ test('world facade preserves the public runtime export surface', async () => {
         'loadTransports',
         'npcBlockTiles',
         'pathWork',
+        'pruneScopeLabelFiles',
         'routeFares',
         'routeRightsKey',
         'rsPathLength',
+        'scopeLabelSource',
         'transportAllowed',
         'withNpcBlocks',
     ]);

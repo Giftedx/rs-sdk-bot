@@ -26,7 +26,11 @@ export {
     installRemoteSendFindPath,
     interactionApproach,
     pathWork,
+    pruneScopeLabelFiles,
     rsPathLength,
+    SCOPE_LABEL_FILES,
+    SCOPE_LABELS_VERSION,
+    scopeLabelSource,
 } from './world/pathfinding';
 export { createWorld, goalReachable, loadNavigationGraph, loadTransports } from './world/search';
 export { createRouteCache, routeRightsKey, type RouteCache, type RouteRightsGraph } from './world/route-cache';

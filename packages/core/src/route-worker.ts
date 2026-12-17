@@ -231,17 +231,19 @@ async function warmWorld(): Promise<void> {
     try { (await ensureWorld()).route(WARM_TILE, WARM_TILE, WARM_ACCOUNT, {}); } catch { /* the first plan builds it again and reports the error */ }
 }
 
-// The pathfinder work of one plan (world/pathfinding.ts pathWork): legs measured and their milliseconds, and scope label
-// builds and their milliseconds. A slow live plan logs it (route-service.ts ROUTE_PLAN_SLOW).
+// The pathfinder work of one plan (world/pathfinding.ts pathWork): legs measured and their milliseconds, scope label
+// builds and their milliseconds, and scope labels loaded from disk (their milliseconds count in labelMs). A slow live
+// plan logs it (route-service.ts ROUTE_PLAN_SLOW).
 export function workOf(before: typeof pathWork, after: typeof pathWork = pathWork): PlanWork {
     return {
         legsMeasured: after.measured - before.measured,
         measureMs: Math.round(after.measureMs - before.measureMs),
         labelBuilds: after.labelBuilds - before.labelBuilds,
         labelMs: Math.round(after.labelMs - before.labelMs),
+        labelLoads: after.labelLoads - before.labelLoads,
     };
 }
-export type PlanWork = { legsMeasured: number; measureMs: number; labelBuilds: number; labelMs: number };
+export type PlanWork = { legsMeasured: number; measureMs: number; labelBuilds: number; labelMs: number; labelLoads: number };
 
 self.onmessage = async e => {
     const req = e.data;
