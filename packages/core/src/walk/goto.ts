@@ -340,7 +340,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
         return null;
     };
-    const plan = async (a: Account, overrideBudgetMs?: number): Promise<TripPlan | null> => {
+    const plan = async (a: Account, overrideBudgetMs?: number, liveWaitMs?: number): Promise<TripPlan | null> => {
         const effectiveBudgetMs = overrideBudgetMs ?? budgetMs;
         const startedAt = performance.now();
         const deadline = startedAt + effectiveBudgetMs;
@@ -348,7 +348,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         try {
             if (routePlanMod) {
                 if (typeof routePlanMod.planTripOffThreadOutcome === 'function') {
-                    const out = await routePlanMod.planTripOffThreadOutcome(from, to, a, stock, effectiveBudgetMs);
+                    const out = await routePlanMod.planTripOffThreadOutcome(from, to, a, stock, effectiveBudgetMs, 0, liveWaitMs === undefined ? {} : { liveWaitMs });
                     if (out.timing) {
                         timing.seen = true;
                         timing.queueMs += out.timing.queueMs ?? 0;
@@ -423,6 +423,16 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     if (!r && surface && !walkedEarly && why === 'timeout' && !opts.signal?.aborted) {
         r = await surface;
         if (r) console.log(`WALK_SURFACE_RECOVERY ${JSON.stringify({ from, to, steps: r.cost })}`);
+    }
+    // No ground path to fall back on: another floor, underground (z >= 3520), past 384 tiles, or a ground query that gave
+    // nothing. The live plan wait (2 s for a short trip) then failed the step while the service still searched:
+    // IronKilt Regicide "Lathas landing failed: route-service timeout (2002 ms)" (2574,3331,0 -> 2574,3293,1) and "walk
+    // to the guild runite: route-service timeout (2002 ms)", each a relog and a rerun. The walk waits for the search
+    // instead, at most the search budget: the same request joins the search in flight (route-service planJoins).
+    if (!r && why === 'timeout' && ironStage && !walkedEarly && !opts.signal?.aborted && routePlanMod) {
+        const waitedMs = Math.round(planMsTotal);
+        r = await plan(acct, undefined, budgetMs);
+        console.log(`WALK_PLAN_WAIT_NO_GROUND ${JSON.stringify({ from, to, waitedMs, ms: Math.round(planMsTotal) - waitedMs, budgetMs, ok: !!r, ...(r ? {} : { why }) })}`);
     }
     const infraFailure = why === 'unavailable' || why === 'timeout';
     // Quest varps never reach the client, so a gate that opens from a quest stage stays shut while the stage is unknown.

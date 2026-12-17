@@ -169,7 +169,9 @@ export function rememberColdTrip(from: Tile, to: Tile, acct: Account, stock?: Ba
     };
     scope.trip = trip;
 }
-type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low'; recordTimeout?: boolean };
+// liveWaitMs: how long a live plan waits for its answer (default livePlanWaitMs). A walk with no ground path to fall
+// back on waits for the search itself (walk/goto.ts WALK_PLAN_WAIT_NO_GROUND).
+type PlanOptions = { timeoutMs?: number; priority?: 'normal' | 'low'; recordTimeout?: boolean; liveWaitMs?: number };
 
 export async function planTripOffThreadOutcome(
     from: Tile,
@@ -199,7 +201,7 @@ export async function planTripOffThreadOutcome(
         }
     }
     const limit = new AbortController();
-    const waitMs = Math.min(livePlanWaitMs(from, to, budgetMs), opts.timeoutMs ?? Infinity);
+    const waitMs = opts.liveWaitMs ?? Math.min(livePlanWaitMs(from, to, budgetMs), opts.timeoutMs ?? Infinity);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
     const watch: ServiceWatch = { waiting: false };
     let timer: ReturnType<typeof setTimeout> | undefined, restart = false;
