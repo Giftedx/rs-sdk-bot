@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from 'bun:test';
 import * as pf from '../../../vendor/rs-sdk/sdk/pathfinding';
 import type { DoorInfo } from '../../../vendor/rs-sdk/sdk/pathfinding';
-import { blockUncrossedStartDoors, START_DOOR_BLOCK_MS, uncrossedStartDoors, type StartDoorPathQuery } from '../src/walk-start-doors';
+import { blockUncrossedStartDoors, releaseStartDoors, START_DOOR_BLOCK_MS, uncrossedStartDoors, type StartDoorPathQuery } from '../src/walk-start-doors';
 import { blockedDoorsNear } from '../src/world';
 import type { Account, Tile } from '../src/world-types';
 
@@ -107,4 +107,20 @@ test('the walk blocks the uncrossed start doors in the SDK session before walkTo
     const failing = { ...sdkAt(INSIDE, true), sendFindPath: async () => { throw Error('route-service timeout'); } };
     expect(await blockUncrossedStartDoors(failing, ROOM)).toEqual([]);
     expect(failing.list.active()).toEqual([]);
+});
+
+// Route chain 50101257592 seeds 7 and 9, the Goblin Diplomacy sweep in Aggie's house: the walk from 3087,3258 to Aggie at
+// 3086,3259 blocked the house door 3088,3258, and the walk to 3047,3256 after it had no way out.
+test('the walk ends its start door blocks, so a later walk from the same place can go through the door', async () => {
+    const AGGIE_DOOR_SIDE = { x: 3087, z: 3258, level: 0 }, AGGIE = { x: 3086, z: 3259, level: 0 }, WEST = { x: 3047, z: 3256, level: 0 };
+    const house = sdkAt(AGGIE_DOOR_SIDE, true);
+    const doors = await blockUncrossedStartDoors(house, AGGIE);
+    expect(doors.map(d => [d.x, d.z])).toEqual([[3088, 3258]]);
+    const out = async () => (await house.sendFindPath(WEST.x, WEST.z, 500)).waypoints.at(-1)!;
+    const near = (p: { x: number; z: number }) => Math.max(Math.abs(p.x - WEST.x), Math.abs(p.z - WEST.z)) <= 1;
+    expect(near(await out())).toBe(false);
+    releaseStartDoors(house, doors);
+    expect(house.list.active()).toEqual([]);
+    expect(house.ttls.at(-1)).toEqual([3088, 3258, 0]);
+    expect(near(await out())).toBe(true);
 });
