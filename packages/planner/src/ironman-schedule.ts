@@ -795,7 +795,7 @@ export function stepCoins(
     const c = a.coins;
     const gives: Partial<Record<Skill, number>> = {};
     const need = trainNeed(a, xp, st);
-    // A train row with no XP left skips its steps (plan-row-live.ts rowLevelDone), so it buys nothing.
+    // A train row with no XP left skips its steps (plan-row-live.ts rowIdle), so it buys nothing.
     let cost = a.train && need <= 0 ? 0 : c?.cost ?? 0;
     let gain = c?.gain ?? 0;
     let units = 0;

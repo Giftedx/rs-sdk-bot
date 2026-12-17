@@ -12,7 +12,7 @@ import { STAGE_GUARDS } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowLevelDone, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -178,15 +178,44 @@ describe('the optimized-order stage plan', () => {
                 { id: 1387, name: 'Staff of fire', count: 1 }, { id: 561, name: 'Nature rune', count: 40 }],
         }, 'Solo')!;
         expect(spec.steps.map(st => stepDecision(st, at(XP_99)).run)).toEqual([false, false, false]);
-        expect(rowLevelDone(spec.steps, at(XP_99))).toBe(true);
+        expect(rowIdle(spec.steps, at(XP_99))).toBe(true);
         // Below 99 the Lundail step and the smith step run (the staff step skips: a staff of fire is owned).
         expect(spec.steps.map(st => stepDecision(st, at(xpForLevel(87))).run)).toEqual([true, false, true]);
-        expect(rowLevelDone(spec.steps, at(xpForLevel(87)))).toBe(false);
+        expect(rowIdle(spec.steps, at(xpForLevel(87)))).toBe(false);
         // Each order holds the row once: before smith-iron-furnace for HaggisIron, after IronKilt's played rows.
         const haggis = loadIronmanAccountOrder('HaggisIron')!;
         expect(haggis.indexOf('smith-superheat-shop-99')).toBe(haggis.indexOf('smith-iron-furnace') - 1);
         const ironKilt = loadIronmanAccountOrder('IronKilt')!;
         expect(ironKilt.indexOf('smith-superheat-shop-99')).toBeGreaterThan(ironKilt.indexOf('smith-iron-furnace'));
+    });
+
+    test('smith-iron-furnace at Smithing 99 with its bars and tips owned is idle: no step and no farm for a later row', () => {
+        const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
+        // HaggisIron's status after plan-44-smith-superheat-shop-99: Smithing 999,372, 119 iron bars, 1,590 iron arrowtips,
+        // 90 feathers, 43 coins, Thieving 99. purchaseCost prices arrows-own's 1,500 feathers (20,000), which the knight
+        // farm then paid with the qp-frem-ikov-misc floor (PLAN_ROW_FARM short 34,790).
+        const at = (smithing: number, tips: number, bank = true) => parseStatusView({
+            name: 'Solo', skills: [{ name: 'Smithing', xp: smithing }, { name: 'Thieving', xp: XP_99 }],
+            inventory: [{ id: 995, name: 'Coins', count: 43 }],
+            ...(bank ? { bank: [{ id: 2351, name: 'Iron bar', count: 119 }, { id: 40, name: 'Iron arrowtips', count: tips }, { id: 314, name: 'Feather', count: 90 }] } : {}),
+        }, 'Solo')!;
+        const haggis = at(999_372, 1590);
+        expect(stepDecision(spec.steps[0]!, haggis)).toMatchObject({ run: false });
+        expect(stepDecision(spec.steps[0]!, haggis).why).toContain('outputs owned');
+        expect(rowIdle(spec.steps, haggis)).toBe(true);
+        // The same view without the idle gate would farm: the feather prepay and the row's coins.
+        expect(purchaseCost('smith-iron-furnace', 10, haggis)).toBe(20_000);
+        // Work left: tips short at 99, or Smithing below 99, or no bank read. Each still runs and still farms its shortfall.
+        for (const v of [at(999_372, 1000), at(xpForLevel(90), 1590), at(999_372, 1590, false)]) {
+            expect(stepDecision(spec.steps[0]!, v).run).toBe(true);
+            expect(rowIdle(spec.steps, v)).toBe(false);
+        }
+        const short = at(999_372, 1000);
+        expect(coinFarmStep(purchaseCost('smith-iron-furnace', 10, short), short)).toMatchObject({ short: purchaseCost('smith-iron-furnace', 10, short) - 43 });
+        // Arrows count with the tips: 1,590 arrows and no tips are the same output.
+        const arrows = parseStatusView({ name: 'Solo', skills: [{ name: 'Smithing', xp: XP_99 }],
+            bank: [{ id: 2351, name: 'Iron bar', count: 14 }, { id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }] }, 'Solo')!;
+        expect(rowIdle(spec.steps, arrows)).toBe(true);
     });
 
     test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', async () => {
@@ -471,14 +500,14 @@ describe('the row runner rules', () => {
         const steps = (row: string) => (PLAN_ROWS[row] as { steps: RowStep[] }).steps;
         const feeders = ['curse-kit', 'water-talisman', 'body-talisman'];
         const at = (magic: number) => view({ skills: { Magic: magic }, coins: 0, bankObserved: true });
-        for (const row of [...feeders, 'magic-66-curse', 'magic-curse-99']) expect([row, rowLevelDone(steps(row), at(XP_99))]).toEqual([row, true]);
+        for (const row of [...feeders, 'magic-66-curse', 'magic-curse-99']) expect([row, rowIdle(steps(row), at(XP_99))]).toEqual([row, true]);
         // Below 99 the feeders still run: magic-curse-99 casts the runes their talismans and staff make.
-        for (const row of feeders) expect([row, rowLevelDone(steps(row), at(xpForLevel(70)))]).toEqual([row, false]);
-        expect(rowLevelDone(steps('magic-66-curse'), at(xpForLevel(70)))).toBe(true);
-        expect(rowLevelDone(steps('magic-curse-99'), at(xpForLevel(70)))).toBe(false);
+        for (const row of feeders) expect([row, rowIdle(steps(row), at(xpForLevel(70)))]).toEqual([row, false]);
+        expect(rowIdle(steps('magic-66-curse'), at(xpForLevel(70)))).toBe(true);
+        expect(rowIdle(steps('magic-curse-99'), at(xpForLevel(70)))).toBe(false);
         // A new account (no status) and a row with a step that trains nothing run as before.
-        expect(rowLevelDone(steps('curse-kit'), null)).toBe(false);
-        expect(rowLevelDone(steps('magic-alch-lundail'), at(XP_99))).toBe(false);
+        expect(rowIdle(steps('curse-kit'), null)).toBe(false);
+        expect(rowIdle(steps('magic-alch-lundail'), at(XP_99))).toBe(false);
         expect(stepDecision(steps('body-talisman')[0]!, at(XP_99)).why).toContain('nothing left to supply');
     });
 

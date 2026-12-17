@@ -220,6 +220,57 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
             rmSync(root, { recursive: true, force: true });
         }
     }, 30_000);
+
+    // HaggisIron's plan-45-smith-iron-furnace: Smithing 99, 119 iron bars and 1,590 tips banked, 43 coins. The row farmed
+    // 34,790 coins for arrows-own's feathers and the qp-frem-ikov-misc kit before its step skipped. With tips short, the
+    // step has work and the farm still pays its shortfall (the farm step then fails at login: the test account has no
+    // bot.env).
+    for (const [tips, idle] of [[1590, true], [1000, false]] as const) {
+        test(`smith-iron-furnace at Smithing 99 with ${tips} tips ${idle ? 'farms nothing and logs in nothing' : 'farms its shortfall'}`, async () => {
+            const root = mkdtempSync(join(tmpdir(), 'run-module-idle-'));
+            const account = `RunModIdle${Date.now().toString(36)}`;
+            const statusPath = statusFileFor(account, root);
+            mkdirSync(dirname(statusPath), { recursive: true });
+            const quests = [...questJournalNames(join(import.meta.dir, '..', '..')).values()].map(name => ({ name, state: 'complete' }));
+            writeFileSync(statusPath, JSON.stringify({
+                name: account, skills: SKILL_NAMES.map(name => ({ name, xp: XP_99 })), quests,
+                inventory: [{ id: 995, name: 'Coins', count: 43 }], equipment: [],
+                bank: [{ id: 2351, name: 'Iron bar', count: 119 }, { id: 40, name: 'Iron arrowtips', count: tips }, { id: 314, name: 'Feather', count: 90 }],
+            }));
+            let logins = 0;
+            openHooks.set(account.toLowerCase(), async () => {
+                logins++;
+                throw new Error('test: no login');
+            });
+            const lines: string[] = [];
+            const guard = process.env.OWN_KILL_LOOT_GUARD;
+            process.env.OWN_KILL_LOOT_GUARD = '0';
+            try {
+                let failed = '';
+                const res = await runStageModule({
+                    args: [account, '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'smith-iron-furnace'],
+                    keepSessionOpen: true, skipProcessHooks: true, statusRoot: root,
+                    abortFlagPath: join(root, 'graceful-abort.flag'), onLine: line => lines.push(line),
+                }).catch((e: Error) => { failed = e.message; return null; });
+                expect(lines.some(l => l.startsWith('PLAN_ROW_FARM '))).toBe(!idle);
+                expect(lines.some(l => l.startsWith('PLAN_ROW_IDLE '))).toBe(idle);
+                if (idle) {
+                    expect(failed).toBe('');
+                    expect(logins).toBe(0);
+                    expect(res).toMatchObject({ ok: true, session: null });
+                    expect(lines.some(l => l.startsWith('PLAN_ROW_OFFLINE '))).toBe(true);
+                    expect(lines.find(l => l.startsWith('PLAN_ROW_SKIP '))).toContain('outputs owned');
+                } else {
+                    expect(failed).toMatch(/^PLAN_ROW_STEP_FAILED .*thieving knights TARGET_COINS=/);
+                }
+            } finally {
+                openHooks.delete(account.toLowerCase());
+                if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+                else process.env.OWN_KILL_LOOT_GUARD = guard;
+                rmSync(root, { recursive: true, force: true });
+            }
+        }, 30_000);
+    }
 });
 
 describe('the state of a row that logged in nothing', () => {
