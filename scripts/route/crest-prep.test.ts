@@ -896,8 +896,8 @@ test('gem rocks first seen down are watched online up to the idle limit, then th
         waitTicks: SHILO_GEM_RESPAWN_TICKS - 30 - SNIPE_LEAD_TICKS,
         next: { x: 1, z: 1, dueTicks: SHILO_GEM_RESPAWN_TICKS - 30, known: false },
     });
-    // A rock up that the other miners keep taking does not hold the miner online past the limit.
-    expect(shiloGemStep(spotOf([{ x: 1, z: 1, up: true }]), NOW, SHILO_IDLE_TICKS).action).toBe('leave');
+    // A rock up past the limit is still mined: live IronKilt logged out with 4 rocks up and no rival in view.
+    expect(shiloGemStep(spotOf([{ x: 1, z: 1, up: true }, ...[2, 3].map(x => ({ x, z: 1, up: false, downSinceMs: ago(30) }))]), NOW, SHILO_IDLE_TICKS)).toEqual({ action: 'mine' });
 });
 
 test('the gem rock watcher times only depletions it saw, and a rock left up before the logout counts as unknown', () => {

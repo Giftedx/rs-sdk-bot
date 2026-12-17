@@ -525,8 +525,8 @@ export type ShiloGemStep =
     | { action: 'leave'; waitTicks: number; next: { x: number; z: number; dueTicks: number; known: boolean } | null };
 
 /**
- * What the ruby search does with the watcher's record after `idle` online ticks without a gem: mine a rock that is up;
- * wait online for a rock due back within SNIPE_ONLINE_MAX_TICKS, or while rocks with unknown depletion times may come
+ * What the ruby search does with the watcher's record after `idle` online ticks without a gem: mine a rock that is up,
+ * whatever `idle` is; wait online for a rock due back within SNIPE_ONLINE_MAX_TICKS, or while rocks with unknown depletion times may come
  * back; else log out until SNIPE_LEAD_TICKS before the first rock due (a seen depletion, else the latest return of a
  * rock first seen down).
  */
@@ -534,8 +534,10 @@ export type ShiloGemStep =
 // shorter logged-out wait costs more than it saves.
 export const SHILO_RELOG_TICKS = 6;
 export function shiloGemStep(spot: RuniteSpot, nowMs: number, idle: number): ShiloGemStep {
+    // A rock up is a roll now: each roll is a fresh chance, so ticks without a gem are no reason to leave it. Live
+    // IronKilt left 4 rocks up after 40 ticks without a gem (a gem took 34 ticks a login on average) for a 118-tick wait.
+    if (spot.rocks.some(r => r.up === true)) return { action: 'mine' };
     if (idle < SHILO_IDLE_TICKS) {
-        if (spot.rocks.some(r => r.up === true)) return { action: 'mine' };
         const known = nextSnipe(spot, nowMs, SHILO_GEM_RESPAWN_TICKS);
         if (known && known.dueTicks <= SNIPE_ONLINE_MAX_TICKS) return { action: 'wait' };
         // A rock not yet in view, or first seen down, may be back any tick.
