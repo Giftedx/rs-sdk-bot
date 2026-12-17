@@ -1175,6 +1175,9 @@ export async function runShopBuy(
             } else {
                 await waitUntil(s, () => over() || ended || courierWaiting(s.name), { timeoutTicks: waiting.waitTicks });
             }
+            // A round that bought nothing waits a tick: the shelf price can plan a buy that the content price bound
+            // refuses (Lowe, 15 coins left: 5 arrows at 3, none at the bound 18), and the wait above then ends at once.
+            if (s.tick() === roundStartTick && !over() && !ended) await waitTicks(s, 1);
         } else {
             noBuySince = undefined;
             effectiveNoBuyLimit = NO_BUY_TICKS;

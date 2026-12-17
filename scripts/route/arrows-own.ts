@@ -338,13 +338,16 @@ export async function makeArrowsOwn(
         if (coinRow && hasDirectChannel(s)) await withdrawItemsBatchFast(s, [{ id: COINS, amount: coinRow.count, name: coinRow.name }], { stop: over, timeoutTicks: 6 });
         await s.bot.closeBank().catch(() => undefined);
         const coins = held(COINS);
+        const banked = bankCount(IRON_ARROW);
         if (coins > 0 && !over()) {
             await walkTo(LOWE_SPOT, 'Lowe');
+            // Arrows stack: no bank trip each 100 (bankAt 0). A bank visit counts the banked arrows in the stock target.
             const res = await runShopBuy(s, {
                 mode: 'shop-buy',
                 profile: 'lowe',
                 items: '^Iron arrow$',
-                stockTarget: toBuy,
+                bankAt: 0,
+                stockTarget: toBuy + banked,
                 maxItems: toBuy,
                 stopAtTarget: true,
                 coinReserve: 0,
