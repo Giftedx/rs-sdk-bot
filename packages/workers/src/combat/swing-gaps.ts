@@ -125,12 +125,15 @@ export function watchFightTicks(
     let lastX: number | undefined, lastZ: number | undefined;
     let lastPack: Map<number, number> | undefined;
     let prayerSent = false, prayerSentBefore = false;
-    let lastInput: string | undefined;
+    let lastInput: string | undefined, lastInputAt = -1;
     // The inputs the loop sends, through direct() and through the SDK's action messages (BotActions.pickupItem), as the
     // ledger reads them (ledger.ts startLedger).
     const note = (a: any) => {
         if (a?.type === 'togglePrayer') prayerSent = true;
-        else if (typeof a?.type === 'string') lastInput = a.type;
+        else if (typeof a?.type === 'string') {
+            lastInput = a.type;
+            lastInputAt = s.tick();
+        }
     };
     const restore: (() => void)[] = [];
     const wrap = (obj: any, key: string, see: (arg: any) => void) => {
@@ -221,7 +224,7 @@ export function watchFightTicks(
             const c = p.combat;
             const near = (st.nearbyNpcs ?? []).filter((n: NpcView) => o.ids.has(n.id) && (n.distance ?? 99) <= 3)
                 .map((n: NpcView & { x?: number; z?: number }) => `${n.index}:d${n.distance}:hp${n.hp}:t${n.targetIndex}:${n.inCombat ? 'c' : '-'}`).join(' ');
-            console.log(`FIGHT_TICK t=${now} ${kind} at=${p.worldX},${p.worldZ} anim=${p.animId ?? -1} dlg=${st.dialog?.isOpen ? 1 : 0} modal=${st.modalOpen ? 1 : 0} tgt=${c?.targetType ?? '-'}:${c?.targetIndex ?? -1} in=${lastInput ?? '-'} npcs=[${near}]`);
+            console.log(`FIGHT_TICK t=${now} ${kind} at=${p.worldX},${p.worldZ} anim=${p.animId ?? -1} dlg=${st.dialog?.isOpen ? 1 : 0} modal=${st.modalOpen ? 1 : 0} tgt=${c?.targetType ?? '-'}:${c?.targetIndex ?? -1} in=${lastInput ?? '-'}@${lastInputAt} npcs=[${near}]`);
         }
         if (prayerSentBefore && (kind === 'ready' || kind === 'retarget')) tally.prayerTicks++;
         prayerSentBefore = prayerSent;

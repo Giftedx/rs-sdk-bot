@@ -3187,12 +3187,15 @@ export async function runGenericCombatSession(
         const swingTracker = createCombatSwingTracker(s);
         // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
         const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
-        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle.
+        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle. A bank trip is
+        // no fight tick (`away`), also the part of it inside the fight site.
+        let banking = 0;
         const fightTicks = watchFightTicks(s, {
             ids: genericCombatNpcIds(TARGET_KEY),
             speed: () => swingTracker.weaponSpeed(),
             sender: ownedSession,
             away: () => {
+                if (banking > 0) return true;
                 const p = pos();
                 return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
             },
@@ -3223,6 +3226,14 @@ export async function runGenericCombatSession(
             || combatLoadoutWanted({ asked: wantLoadout, target: TARGET_KEY, telegrab: !!effectiveTelegrab, equipment: s.sdk.getState()?.equipment ?? [] });
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
+            banking++;
+            try {
+                return await bankTrip();
+            } finally {
+                banking--;
+            }
+        };
+        const bankTrip = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
@@ -3809,12 +3820,15 @@ export async function runMeleeGatherCli(
         const swingTracker = createCombatSwingTracker(s);
         // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
         const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
-        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle.
+        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle. A bank trip is
+        // no fight tick (`away`), also the part of it inside the fight site.
+        let banking = 0;
         const fightTicks = watchFightTicks(s, {
             ids: genericCombatNpcIds(TARGET_KEY),
             speed: () => swingTracker.weaponSpeed(),
             sender: ownedSession,
             away: () => {
+                if (banking > 0) return true;
                 const p = pos();
                 return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
             },
@@ -3844,6 +3858,14 @@ export async function runMeleeGatherCli(
 
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
+            banking++;
+            try {
+                return await bankTrip();
+            } finally {
+                banking--;
+            }
+        };
+        const bankTrip = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
