@@ -954,8 +954,15 @@ async function farmCampDrops(
         const reason = campLeaveReason({ now: q.s.tick(), siteStartTick, lastProgressTick, refusals });
         if (reason && leave(reason)) {
             const p = q.pos();
+            const ls = q.st();
+            const npcs = (ls?.nearbyNpcs ?? []).filter((n: any) => camp.npc.test(n.name ?? '') && n.hp !== 0);
             console.log('LEGENDS_CAMP_LEAVE ' + JSON.stringify({ camp: camp.label, reason, tick: q.s.tick(), siteTicks: q.s.tick() - siteStartTick,
-                refusals, idleTicks: q.s.tick() - lastProgressTick, held: heldDrops(), x: p?.worldX, z: p?.worldZ }));
+                refusals, idleTicks: q.s.tick() - lastProgressTick, held: heldDrops(), x: p?.worldX, z: p?.worldZ,
+                npcs: npcs.map((n: any) => ({ i: n.index, x: n.x, z: n.z, box: inCampBox(camp.npcBox, n), inCombat: !!n.inCombat, target: n.targetIndex,
+                    reach: n.reachable, retry: (retryAt.get(n.index) ?? 0) - q.s.tick() })),
+                drops: (ls?.groundItems ?? []).filter((g: any) => dropSet.has(g.id)).map((g: any) => ({ id: g.id, x: g.x, z: g.z,
+                    retry: (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) - q.s.tick() })),
+                combat: ls?.player?.combat }));
             return reason;
         }
         const before = heldDrops();
