@@ -53,7 +53,7 @@ test('route worker can retry after native initialization fails',async()=>{
   import {resolve} from 'node:path';
   let loads=0;
   mock.module(resolve('packages/core/src/pathcache.ts'),()=>({loadPathfinding:async()=>{if(++loads===1)throw Error('native initialization failed');}}));
-  mock.module(resolve('packages/core/src/world.ts'),()=>({rsPathLength:async()=>()=>1,createWorld:()=>({}),doorBlock:()=>{},doorBlocks:()=>{},getKnownDoorFacts:()=>[],withNpcBlocks:()=>{}}));
+  mock.module(resolve('packages/core/src/world.ts'),()=>({rsPathLength:async()=>()=>1,createWorld:()=>({}),doorBlock:()=>{},doorBlocks:()=>{},getKnownDoorFacts:()=>[],withNpcBlocks:()=>{},pathWork:{measured:0,measureMs:0,labelBuilds:0,labelMs:0}}));
   mock.module(resolve('packages/core/src/trip.ts'),()=>({planTrip:()=>({cost:7,legs:[]})}));
   const messages=[];
   globalThis.self={onmessage:null,postMessage:message=>messages.push(message)};
@@ -64,7 +64,7 @@ test('route worker can retry after native initialization fails',async()=>{
   await self.onmessage({data:{...data,id:2}});
   const {timing,...reply}=messages[1];
   assert.deepEqual(reply,{id:2,plan:{cost:7,legs:[]}});
-  assert.equal(typeof timing.worldMs,'number');assert.equal(typeof timing.searchMs,'number');
+  assert.equal(typeof timing.worldMs,'number');assert.equal(typeof timing.searchMs,'number');assert.equal(timing.legsMeasured,0);
   assert.equal(loads,2);
  `;
  const child=Bun.spawn([process.execPath,'-e',probe],{cwd:resolve(import.meta.dir,'../../..'),stdout:'pipe',stderr:'pipe',windowsHide:true});
