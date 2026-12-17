@@ -90,6 +90,21 @@ describe('fillPlannedWait', () => {
         expect(line).toMatchObject({ reason: 'test', task: 'prayer-bury', item: DRAGON, outcome: 'stopped', xp: 6 * 1800, ticks: 12 });
     });
 
+    test('a condition that fires and clears mid-task (a level-up dialog) still ends the call as stopped, with more', async () => {
+        const f = fakeSession({ prayer: 80, bank: { [DRAGON]: 100 } });
+        const calls: number[] = [], lines: string[] = [];
+        // As runPrayer: the bank deposit after the stop takes a tick, and the task dismisses the dialog.
+        const run: FillerRunner = async (s, c, ctl) => { const r = await burying(f, calls)(s, c, ctl); f.step(); return { ...r, ok: false }; };
+        const r = await fillPlannedWait(f.s, {
+            reason: 'test', until: () => f.s.tick() === 6, maxTicks: 1000, log: l => lines.push(l),
+            runners: { 'prayer-bury': run }, step: async () => true,
+        });
+        expect(calls).toEqual([DRAGON]);
+        expect(f.s.tick()).toBe(7);
+        expect(r.more).toBe(true);
+        expect(JSON.parse(lines[0]!.slice(7))).toMatchObject({ outcome: 'stopped', ticks: 7 });
+    });
+
     test('a condition that has fired starts no task', async () => {
         const f = fakeSession({ prayer: 80, bank: { [DRAGON]: 100 } });
         const calls: number[] = [];

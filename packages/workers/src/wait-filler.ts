@@ -163,7 +163,10 @@ export async function fillPlannedWait(s: Session, o: WaitFillerOptions): Promise
     const log = o.log ?? (l => console.log(l));
     const start = s.tick();
     const budget = Math.max(0, Math.floor(o.maxTicks));
-    const stop = () => o.until() || s.tick() - start >= budget;
+    // Latched: a condition that fires and clears again (the task's own level-up dialog, which the task dismisses)
+    // still ends this call. The caller handles the dialog and calls again.
+    let fired = false;
+    const stop = () => (fired ||= o.until() || s.tick() - start >= budget);
     const level = (skill: string) => s.sdk.getSkill(skill)?.baseLevel ?? 0;
     const xpOf = (skill: string) => s.sdk.getSkillXp(skill) ?? 0;
     const none = (why: string, more = false): WaitFillerResult => {
