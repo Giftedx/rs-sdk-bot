@@ -34,6 +34,7 @@ import {
     equipBatchFastOrBot,
     findAttackOp,
     hasComboKarambwan,
+    isInputDelayed,
     isNpcTargetingMe,
     isNpcTargetingOtherPlayer,
     pickupFastOrBot,
@@ -46,6 +47,8 @@ import {
     withdrawFastOrBot,
 } from './tick-combat';
 import { awaitRespawn, watchNpcRespawns } from './npc-spot';
+import { isLevelUpDialog } from '../../../core/src/tick-burst';
+import { watchFightTicks } from './swing-gaps';
 import {
     ELEMENTAL_STAFF_RUNES,
     gearLevelWatch,
@@ -2877,6 +2880,16 @@ export async function combatDescend(s: CombatSession, stop: () => boolean = () =
     console.log(`COMBAT_DESCEND ${JSON.stringify({ from: { x: p.worldX, z: p.worldZ, level: p.level }, at: after && { x: after.worldX, z: after.worldZ, level: after.level } })}`);
 }
 
+/**
+ * The tick budget of one walk inside a fight site (a respawn stand, a target behind a door): a 15-tile walk around a
+ * wall in about 3 ticks a tile. A stand tile that the walker cannot reach otherwise held the fight for the walker's
+ * 500-tick budget (fighter:wizard seed 9: 934 ticks at 3107,3160 with free wizards in reach).
+ */
+export function fightSiteWalkTicks(from: { x: number; z: number } | undefined, to: { x: number; z: number }): number {
+    const d = from ? Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z)) : 15;
+    return 10 + 3 * Math.min(d, 20);
+}
+
 async function combatGroundWalk(
     s: CombatSession,
     x: number,
@@ -2885,10 +2898,12 @@ async function combatGroundWalk(
     travelStop: () => boolean,
     addWalkTicks: (dt: number) => void,
     logWalkFail = false,
+    // A walk inside the fight site: one try with this budget (fightSiteWalkTicks).
+    siteTicks?: number,
 ): Promise<boolean> {
     const pos = () => s.sdk.getState()?.player;
     const a = s.tick();
-    for (let i = 0; i < 3 && !travelStop(); i++) {
+    for (let i = 0; i < (siteTicks !== undefined ? 1 : 3) && !travelStop(); i++) {
         if (pos()?.level !== 0) await combatDescend(s, travelStop);
         const p = pos();
         if (p && Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) <= tol) break;
@@ -2910,7 +2925,7 @@ async function combatGroundWalk(
         const cur = pos();
         const dist = cur ? Math.max(Math.abs(cur.worldX - x), Math.abs(cur.worldZ - z)) : Infinity;
         const walker = dist <= 48 ? await localSurfaceWalker(s) : await sessionWalker(s as Session);
-        const r = await walkPath(walker, [{ x, z, tol }], { stop: travelStop, maxTicks: 500 });
+        const r = await walkPath(walker, [{ x, z, tol }], { stop: travelStop, maxTicks: siteTicks ?? 500 });
         if (!r.ok) {
             if (logWalkFail) console.log(`WALK fail ${r.detail} ticks=${r.ticks}`);
             await waitTicks(s, 1);
@@ -2927,6 +2942,15 @@ function combatTotalXp(s: CombatSession): number {
         total += s.sdk.getSkill(name)?.experience ?? 0;
     }
     return total;
+}
+
+/**
+ * True when an open level-up message holds the fight: a chat modal stops the player's interaction
+ * (Player.canAccess, processInteraction) until it closes, so no swing lands while it shows. The prayer flicker and the
+ * cooldown weave skip a tick with an open dialog. The input must be free (no p_delay) for the attack to go through.
+ */
+export function levelUpHoldsFight(s: { tick: () => number; direct?: unknown }, st: unknown): boolean {
+    return typeof s.direct === 'function' && isLevelUpDialog(st) && !isInputDelayed(s);
 }
 
 async function engageGenericCombatTarget(
@@ -3018,6 +3042,10 @@ async function engageGenericCombatTarget(
             && (ctx.swingTracker.lastSwingTick() < 0 || ctx.swingTracker.cooldownRemaining() >= 2)
         ) {
             await pollPotionsWithinBudget(ctx.potions, budget, monster);
+        }
+        if (!ctx.over() && !ctx.stopCheck() && npc && attackRef && levelUpHoldsFight(s, st) && budget.consume(1)) {
+            // The attack closes the message (OpNpcHandler clearPendingAction) and keeps the fight on this target.
+            await s.direct({ type: 'interactNpc', ...attackRef, reason: 'SDK' });
         }
         if (!ctx.over() && !ctx.stopCheck() && npc) {
             await ctx.prayerFlicker.tick(true, attackRef, budget);
@@ -3164,6 +3192,13 @@ export async function runGenericCombatSession(
             combatGroundWalk(s, x, z, tol, travelStop, dt => {
                 walkTicks += dt;
             });
+        const siteWalk = (x: number, z: number, tol: number): Promise<boolean> => {
+            if (opts.walk) return opts.walk(x, z, tol, travelStop);
+            const p = pos();
+            return combatGroundWalk(s, x, z, tol, travelStop, dt => {
+                walkTicks += dt;
+            }, false, fightSiteWalkTicks(p ? { x: p.worldX, z: p.worldZ } : undefined, { x, z }));
+        };
         const walk = async (x: number, z: number, tol = 2) =>
             opts.walk
                 ? opts.walk(x, z, tol, travelStop)
@@ -3186,6 +3221,19 @@ export async function runGenericCombatSession(
         const swingTracker = createCombatSwingTracker(s);
         // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
         const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
+        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle. A bank trip is
+        // no fight tick (`away`), also the part of it inside the fight site.
+        let banking = 0;
+        const fightTicks = watchFightTicks(s, {
+            ids: genericCombatNpcIds(TARGET_KEY),
+            speed: () => swingTracker.weaponSpeed(),
+            sender: ownedSession,
+            away: () => {
+                if (banking > 0) return true;
+                const p = pos();
+                return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
+            },
+        });
         const failedStands = new Set<string>();
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
@@ -3212,6 +3260,14 @@ export async function runGenericCombatSession(
             || combatLoadoutWanted({ asked: wantLoadout, target: TARGET_KEY, telegrab: !!effectiveTelegrab, equipment: s.sdk.getState()?.equipment ?? [] });
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
+            banking++;
+            try {
+                return await bankTrip();
+            } finally {
+                banking--;
+            }
+        };
+        const bankTrip = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
@@ -3427,7 +3483,7 @@ export async function runGenericCombatSession(
                 const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
                 if (behind) {
                     approachUntil.set(behind.index, s.tick() + 30);
-                    await walk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
+                    await siteWalk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
                     continue;
                 }
                 const idle = admissionGuard?.check(1);
@@ -3435,7 +3491,7 @@ export async function runGenericCombatSession(
                     spotter: respawns.spotter,
                     failedStands,
                     site: conf.spot,
-                    step: (x, z) => (opts.walk ? opts.walk(x, z, 0, travelStop) : ground(x, z, 0)),
+                    step: (x, z) => siteWalk(x, z, 0),
                     pick: st => genericCombatNpc(TARGET_KEY, st?.nearbyNpcs ?? [], resolveSelfSlot(st, s.client), st),
                     strike: !idle || idle.verdict === 'admit',
                     stop: () => over() || stopCheck() || lifeDied(),
@@ -3481,6 +3537,8 @@ export async function runGenericCombatSession(
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
             respawns.dispose();
+            fightTicks.dispose();
+            console.log(fightTicks.line());
         }
         const preRecoveryIds = until.packIds();
         if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
@@ -3775,6 +3833,12 @@ export async function runMeleeGatherCli(
                 },
                 true,
             );
+        const siteWalk = (x: number, z: number, tol: number): Promise<boolean> => {
+            const p = pos();
+            return combatGroundWalk(s, x, z, tol, travelStop, dt => {
+                walkTicks += dt;
+            }, true, fightSiteWalkTicks(p ? { x: p.worldX, z: p.worldZ } : undefined, { x, z }));
+        };
 
         const walk = async (x: number, z: number, tol = 2) =>
             dungeonTravel ? dungeonTravel.walk(s, TARGET_KEY as 'druid' | 'giant', { x, z, level: 0 }, ground, travelStop, tol) : ground(x, z, tol);
@@ -3796,6 +3860,19 @@ export async function runMeleeGatherCli(
         const swingTracker = createCombatSwingTracker(s);
         // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
         const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
+        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle. A bank trip is
+        // no fight tick (`away`), also the part of it inside the fight site.
+        let banking = 0;
+        const fightTicks = watchFightTicks(s, {
+            ids: genericCombatNpcIds(TARGET_KEY),
+            speed: () => swingTracker.weaponSpeed(),
+            sender: ownedSession,
+            away: () => {
+                if (banking > 0) return true;
+                const p = pos();
+                return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
+            },
+        });
         const failedStands = new Set<string>();
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
@@ -3821,6 +3898,14 @@ export async function runMeleeGatherCli(
 
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
+            banking++;
+            try {
+                return await bankTrip();
+            } finally {
+                banking--;
+            }
+        };
+        const bankTrip = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
             if (!(await combatBankWalk(() => walk(conf.bankSpot.x, conf.bankSpot.z, 4), () => !recoveringPotions && over()))) {
                 capped = true;
@@ -4040,7 +4125,7 @@ export async function runMeleeGatherCli(
                 const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
                 if (behind) {
                     approachUntil.set(behind.index, s.tick() + 30);
-                    await walk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
+                    await siteWalk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
                     continue;
                 }
                 const idle = admissionGuard?.check(1);
@@ -4048,7 +4133,7 @@ export async function runMeleeGatherCli(
                     spotter: respawns.spotter,
                     failedStands,
                     site: conf.spot,
-                    step: (x, z) => ground(x, z, 0),
+                    step: (x, z) => siteWalk(x, z, 0),
                     pick: st => genericCombatNpc(TARGET_KEY, st?.nearbyNpcs ?? [], resolveSelfSlot(st, s.client), st),
                     strike: !idle || idle.verdict === 'admit',
                     stop: () => over() || cowStop.stop() || lifeDied(),
@@ -4093,6 +4178,8 @@ export async function runMeleeGatherCli(
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
             respawns.dispose();
+            fightTicks.dispose();
+            console.log(fightTicks.line());
         }
         const preRecoveryIds = until.packIds();
         if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();

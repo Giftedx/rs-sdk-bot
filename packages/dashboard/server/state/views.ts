@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { productionReview } from '../../collection';
 import { createOpenFleetOrderReader } from '../../fleet-order-reader';
 import { fleetSidesView } from '../../fleet-view';
+import { COMBAT_READY_WASTE_PCT } from '../../../core/src/ledger';
 import { isLocalServer } from '../../../core/src/localserver';
 import { BANKER, every, FILES, MAIN, placeOf, shortPhase, snapshotFiles, type Status } from '../config';
 import { world } from '../world';
@@ -145,7 +146,8 @@ function tickHealthView(bots: any[]) {
     const dialogStalls: { name: string; ticks: number; script: string | null }[] = [];
     const windowStalls: { name: string; ticks: number; kind: string; script: string | null }[] = [];
     const moveStalls: { name: string; ticks: number; script: string | null }[] = [];
-    const highWaste: { name: string; standStillPct: number; windowStandStillPct: number; windowTicks: number; maxStandStill: number; why: string | null; script: string | null }[] = [];
+    // `combatWastePct` marks an entry that the fight's `combat-ready` share raised (ledger.ts COMBAT_READY_WASTE_PCT).
+    const highWaste: { name: string; standStillPct: number; windowStandStillPct: number; windowTicks: number; maxStandStill: number; why: string | null; script: string | null; combatWastePct?: number }[] = [];
     let liveBots = 0;
     for (const b of bots) {
         if (!b?.fresh || b.practice || b.result || b.remote || b.snapshotOnly) continue;
@@ -176,6 +178,7 @@ function tickHealthView(bots: any[]) {
             if (dlgTicks > 20) dialogStalls.push({ name: b.name, ticks: dlgTicks, script });
             if (winOpen > 20) windowStalls.push({ name: b.name, ticks: winOpen, kind: String(ts.currentWindowKind || 'window'), script });
             if (mvStreak > 120) moveStalls.push({ name: b.name, ticks: mvStreak, script });
+            const combatWastePct = Number(ts.windowCombatWastePct) || 0;
             if ((winTicks >= 60 && winPct >= 40) || (ts.ticks >= 200 && standPct >= 50)) {
                 highWaste.push({
                     name: b.name,
@@ -185,6 +188,18 @@ function tickHealthView(bots: any[]) {
                     maxStandStill: Number(ts.maxStandStill) || streak,
                     why: topWhy,
                     script,
+                });
+            } else if (winTicks >= 60 && combatWastePct >= COMBAT_READY_WASTE_PCT) {
+                // A fight's waste does not show as standing still: the weapon was ready and did not swing.
+                highWaste.push({
+                    name: b.name,
+                    standStillPct: standPct,
+                    windowStandStillPct: winPct,
+                    windowTicks: winTicks,
+                    maxStandStill: Number(ts.maxStandStill) || streak,
+                    why: 'combat-ready',
+                    script,
+                    combatWastePct,
                 });
             }
             continue;
@@ -226,7 +241,7 @@ function tickHealthView(bots: any[]) {
     dialogStalls.sort((a, b) => b.ticks - a.ticks || a.name.localeCompare(b.name));
     windowStalls.sort((a, b) => b.ticks - a.ticks || a.name.localeCompare(b.name));
     moveStalls.sort((a, b) => b.ticks - a.ticks || a.name.localeCompare(b.name));
-    highWaste.sort((a, b) => b.windowStandStillPct - a.windowStandStillPct || a.name.localeCompare(b.name));
+    highWaste.sort((a, b) => (b.combatWastePct ?? b.windowStandStillPct) - (a.combatWastePct ?? a.windowStandStillPct) || a.name.localeCompare(b.name));
     return {
         liveBots,
         standingStillNow: standingStillNow.slice(0, 15),
