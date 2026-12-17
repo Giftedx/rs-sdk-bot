@@ -295,6 +295,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
       pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
+    // Dwarf Cannon from the repaired cannon (%mcannon 8, FROM=8) with a full pack: Nulodion's notes and mould both drop
+    // on the floor (nulodion.rs2:22-23) and his next talk gives the notes again. 2 water runes keep the Falador
+    // Teleport from freeing a slot. The overflow step takes both back (packages/workers/src/quest/overflow-pickup.ts).
+    { key: 'extra:dwarfcannon-full-pack-nulodion', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon', 'FROM=8'], timeoutMs: 600_000,
+      presetConfig: (() => {
+        const p = PRESETS.quest_dwarfcannon!;
+        const inventory = (p.inventory ?? []).map(i => i.id === 555 ? { ...i, count: 2 } : i);
+        return { ...p, varps: { ...p.varps, 0: 8 }, inventory: [...inventory, ...Array.from({ length: 28 - inventory.length }, () => ({ id: 385, count: 1 }))] };
+      })(),
+      pass: s => ok(s) && /^MILESTONE 10 /m.test(s) && /^QUEST_OVERFLOW_PICKUP .*"ok":true/m.test(s) },
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,

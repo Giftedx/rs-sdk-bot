@@ -9,7 +9,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readF
 import { join, resolve } from 'node:path';
 import { parsePracticeSave, saveClock, saveFingerprint } from '../packages/core/src/player-save';
 import { depsMatch, findVariant, newestVariant, storeVariant, type Deps } from '../scripts/measure/dep-cache';
-import { ROUTES, segmentKey, type Route } from '../scripts/measure/route-cases';
+import { chainRoute, ROUTES, segmentKey, segmentOfRow, type Route } from '../scripts/measure/route-cases';
 import { cacheKey, hydrateCacheFromManifestDir, PARALLEL_CHECKPOINTS_NO_CACHE, segmentWeightMs, speculationPlan } from '../scripts/measure/route-chain';
 import { parseArtifactName } from './route-runs';
 
@@ -442,12 +442,15 @@ export async function analyzeRouteCache(opts: {
   seedGuesses?: boolean;
   caseHashOf?: (key: string) => string | undefined;
 }): Promise<RouteCachePlan & { seededGuesses: number }> {
-  const route = ROUTES[opts.routeName] as Route | undefined;
-  if (!route) throw new Error(`unknown route ${opts.routeName}`);
+  const base = ROUTES[opts.routeName] as Route | undefined;
+  if (!base) throw new Error(`unknown route ${opts.routeName}`);
+  // The span route that route-chain.ts plays for these arguments (route-cases.ts chainRoute).
+  const setVars = Object.fromEntries(opts.args.sets.map(kv => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
+  const route = chainRoute(base, { from: opts.args.from, to: opts.args.to }, { ...process.env, ...setVars });
   const cacheDir = opts.cacheDir ?? DEFAULT_CACHE_DIR;
   const baseRoot = opts.repoRoot ?? root;
-  const firstIdx = opts.args.from ? route.segments.findIndex(s => s.id === opts.args.from) : 0;
-  const lastIdx = opts.args.to ? route.segments.findIndex(s => s.id === opts.args.to) : route.segments.length - 1;
+  const firstIdx = opts.args.from ? segmentOfRow(route, opts.args.from, true) : 0;
+  const lastIdx = opts.args.to ? segmentOfRow(route, opts.args.to) : route.segments.length - 1;
   if (firstIdx < 0) throw new Error(`unknown --from segment ${opts.args.from}`);
   if (lastIdx < 0 || lastIdx < firstIdx) throw new Error(`invalid --to segment ${opts.args.to}`);
   const expected = lastIdx - firstIdx + 1;
@@ -479,6 +482,9 @@ export async function analyzeRouteCache(opts: {
   setEnv('BENCH_SEED', String(opts.seed));
   setEnv('BENCH_LOCKSTEP', '1');
   setEnv('BENCH_ALL', '1');
+  // routeCases builds the same span route as route-chain.ts gives its bench children.
+  if (opts.args.from) setEnv('ROUTE_CHAIN_FROM', opts.args.from);
+  if (opts.args.to) setEnv('ROUTE_CHAIN_TO', opts.args.to);
   for (const kv of opts.args.sets) {
     const eq = kv.indexOf('=');
     setEnv(kv.slice(0, eq), kv.slice(eq + 1));
