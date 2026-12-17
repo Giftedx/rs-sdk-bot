@@ -333,13 +333,66 @@ export async function leaveStronghold(
     if (n?.worldX === 2461 && n.worldZ === 3382 && n.level === 0) return { ok: true };
     if (!walked.ok) return { ok: false, detail: 'Stronghold north gate approach failed' };
     if (n?.worldX !== 2461 || n.worldZ !== 3385 || n.level !== 0) return { ok: false, detail: 'Stronghold north landing unobserved' };
-    await s.direct({ type: 'interactLoc', x: 2459, z: 3383, locId: 190, optionIndex: 1, reason: 'SDK' });
-    const crossed = await waitUntil(s, () => {
+    const crossed = await openStrongholdGateSouth(s);
+    console.log(`QUEST_SWEEP_GATE ${JSON.stringify({ ok: crossed.ok, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level }, tries: crossed.tries })}`);
+    return { ok: crossed.ok, detail: crossed.ok ? undefined : `Stronghold southern landing unobserved ${crossed.detail}` };
+}
+
+// gnome_gate.rs2: an open replaces gate 190 by locs without a name or an op for 5 ticks and puts
+// inviswalls across the whole path, so an open gate cannot be walked through. The server drops an
+// OPLOC for a loc that is not there (OpLocHandler "loc does not exist") or while the player is delayed.
+export const STRONGHOLD_EXIT = {
+    gate: { id: 190, x: 2459, z: 3383, width: 5, length: 2 },
+    north: { x: 2461, z: 3385 },
+    south: { x: 2461, z: 3382 },
+    tries: 3,
+    closeTicks: 8,
+    startTicks: 10,
+    crossTicks: 30,
+} as const;
+
+type GateLoc = { id: number; x: number; z: number };
+
+export function strongholdGateLoc(locs: readonly { id: number; name?: string; x: number; z: number; level?: number; options?: string[] }[] | undefined): GateLoc | null | undefined {
+    if (!locs) return undefined;
+    const G = STRONGHOLD_EXIT.gate;
+    const loc = locs.find((l) =>
+        (l.level ?? 0) === 0 && l.x >= G.x && l.x < G.x + G.width && l.z >= G.z && l.z < G.z + G.length &&
+        /gate/i.test(l.name ?? '') && (l.options ?? []).some((o) => /^open$/i.test(o)));
+    return loc ? { id: loc.id, x: loc.x, z: loc.z } : null;
+}
+
+export async function openStrongholdGateSouth(s: Session): Promise<{ ok: boolean; tries: object[]; detail?: string }> {
+    const E = STRONGHOLD_EXIT;
+    const pos = () => s.sdk.getState()?.player;
+    const at = (t: { x: number; z: number }) => {
         const p = pos();
-        return p?.worldX === 2461 && p.worldZ === 3382 && p.level === 0;
-    }, { timeoutTicks: 30 });
-    console.log(`QUEST_SWEEP_GATE ${JSON.stringify({ ok: crossed, at: pos() && { x: pos()!.worldX, z: pos()!.worldZ, level: pos()!.level } })}`);
-    return { ok: crossed, detail: crossed ? undefined : 'Stronghold southern landing unobserved' };
+        return p?.level === 0 && p.worldX === t.x && p.worldZ === t.z;
+    };
+    const gate = () => strongholdGateLoc(s.sdk.getState()?.nearbyLocs);
+    const tries: object[] = [];
+    for (let i = 0; i < E.tries && !at(E.south); i++) {
+        if (!at(E.north)) break;
+        // Another player's open hides the gate until its 5-tick timer puts it back.
+        const shut = gate() !== null || (await waitUntil(s, () => gate() !== null, { timeoutTicks: E.closeTicks }));
+        const target = gate() ?? { id: E.gate.id, x: E.gate.x, z: E.gate.z };
+        const reply = await s.direct({ type: 'interactLoc', x: target.x, z: target.z, locId: target.id, optionIndex: 1, reason: 'SDK' });
+        const started = await waitUntil(s, () => !at(E.north), { timeoutTicks: E.startTicks });
+        const crossed = started && (at(E.south) || (await waitUntil(s, () => at(E.south), { timeoutTicks: E.crossTicks })));
+        const p = pos();
+        const tri = { gate: target, shut, started, crossed, at: p && `${p.worldX},${p.worldZ},${p.level}`, reply };
+        tries.push(tri);
+        console.log(`QUEST_SWEEP_GATE_TRY ${JSON.stringify(tri)}`);
+        if (crossed) return { ok: true, tries };
+    }
+    if (at(E.south)) return { ok: true, tries };
+    const st = s.sdk.getState();
+    const detail = JSON.stringify({
+        tries: tries.length,
+        dialog: st?.dialog?.isOpen ? st.dialog.text ?? '' : undefined,
+        messages: (st?.gameMessages ?? []).slice(-4).map((m: { text: string }) => m.text),
+    });
+    return { ok: false, tries, detail };
 }
 
 const inBoxRoom = (p: { worldX: number; worldZ: number; level: number }) =>
