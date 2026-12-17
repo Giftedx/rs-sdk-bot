@@ -342,9 +342,13 @@ export function tableRows(markdown: string, heading: string): string[][] {
 export const TASK_MAP_FILE = 'docs/script-contract.md';
 export const TASK_MAP_HEADING = 'Choose and reuse';
 
-// The task map rows that hold every word (any case), as Markdown table lines.
-export function capabilityRows(markdown: string, words: readonly string[]): string[] {
- return tableRows(markdown, TASK_MAP_HEADING)
+// The owner words table: the owner's plain words, the repo term for each and where to start.
+export const OWNER_WORDS_FILE = 'GLOSSARY.md';
+export const OWNER_WORDS_HEADING = 'Owner words';
+
+// The rows of the table under the heading (the task map by default) that hold every word (any case), as Markdown table lines.
+export function capabilityRows(markdown: string, words: readonly string[], heading = TASK_MAP_HEADING): string[] {
+ return tableRows(markdown, heading)
   .filter(cells => words.every(w => cells.join(' ').toLowerCase().includes(w.toLowerCase())))
   .map(cells => `| ${cells.join(' | ')} |`);
 }
@@ -357,6 +361,9 @@ if (import.meta.main) {
  }
  if (args[0] === '--capability') {
   const words = args.slice(1);
+  const owner = capabilityRows(readFileSync(join(repo, OWNER_WORDS_FILE), 'utf8'), words, OWNER_WORDS_HEADING);
+  console.log(`# owner words rows in ${OWNER_WORDS_FILE} (${OWNER_WORDS_HEADING}): ${owner.length}`);
+  for (const r of owner) console.log(r);
   const rows = capabilityRows(readFileSync(join(repo, TASK_MAP_FILE), 'utf8'), words);
   console.log(`# task map rows in ${TASK_MAP_FILE} (${TASK_MAP_HEADING}): ${rows.length}`);
   for (const r of rows) console.log(r);

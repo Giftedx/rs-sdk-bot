@@ -49,7 +49,8 @@ Facts that the check rests on:
   nothing, and stringing it needs Fletching 80. A count of magic shortbows by name counts both. The tool reads the
   item id and names an unstrung bow in a note. Evidence: `knowledge/items.json`.
 - **The bank trip takes food by a list.** `restock` and `bankTrip` fill the food slots from `FOOD_LIST`
-  (`scripts/pk-hunt.ts`): sharks first, then lobsters. The fight loop eats any food (`FOOD_ORDER` in `scripts/pk.ts`).
+  (`packages/workers/src/pvp/hunt-kits.ts`): sharks first, then lobsters. The fight loop eats any food (`FOOD_ORDER` in
+  `packages/workers/src/pvp/fight.ts`).
   The readiness tool counts the same list, and the loadout file holds a row for each kind.
 - **A death ends the job as a death.** A run in which an account died ends `RESULT fail died squad ...`
   (`scripts/pk-squad.ts` `squadEnd`). The supervisor (`packages/practice/src/supervise.ts`) ends `died` for it, and

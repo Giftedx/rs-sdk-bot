@@ -95,7 +95,7 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
 - Claim: a market thief that moves to the west knight makes about 12 coins a tick in place of about 7.
 - Conditions: the players that kill the market knights stay, and no player attacks the west knight.
 - Evidence: the table above, 5 west runs against 34 market runs. The rule has a unit test
-  (`scripts/goldfarm.test.ts`).
+  (`packages/workers/test/gather-thieving.test.ts`).
 - Gap: no live run has the rule yet. The bench (`skiller:thieving:knights`) has one thief and no player that
   kills a knight, so it cannot show the gain. The first full live runs with `refugeAt=` above -1 show it:
   compare their coins a tick with the market rows of the table. The bank and the Baker's stall are about 70

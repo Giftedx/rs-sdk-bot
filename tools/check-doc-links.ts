@@ -16,6 +16,11 @@ export interface DocLinkIssue {
 
 const EXTERNAL_RE = /^[a-z][a-z0-9+.-]*:/i;
 
+// A link path with its %-escapes decoded; the raw path when it is not valid escaping.
+function decodePath(path: string): string {
+    try { return decodeURIComponent(path); } catch { return path; }
+}
+
 /** Computes GitHub-style heading anchors (plus explicit HTML id/name anchors) for a Markdown document. */
 export function headingAnchors(markdown: string): Set<string> {
     const anchors = new Set<string>();
@@ -172,7 +177,7 @@ export function checkGlossary(root: string, relFile = 'GLOSSARY.md'): DocLinkIss
         if (!term || !raw.startsWith('_Source_:')) continue;
         term.source = true;
         const paths = extractPathTokens(raw).filter(t => pathTokenExists(absRoot, t.token));
-        const links = extractLinks(raw).filter(l => !EXTERNAL_RE.test(l.target) && existsSync(resolve(dirname(absFile), l.target.replace(/#.*$/, '') || relFile)));
+        const links = extractLinks(raw).filter(l => !EXTERNAL_RE.test(l.target) && existsSync(resolve(dirname(absFile), decodePath(l.target.replace(/#.*$/, '')) || relFile)));
         if (!paths.length && !links.length) {
             issues.push({ file: relFile, line: i + 1, kind: 'glossary-source', target: term.name, detail: 'no _Source_ path or link resolves' });
         }
