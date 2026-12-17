@@ -301,7 +301,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // seasoned sardine, and 'carry' takes one more there. The carry's cost is the tick difference of the two cases.
     ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:sweep-fluffs-from-sheepherder-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_fluffs', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'fluffs', ...(mode === 'carry' ? ['QUEST_SWEEP_CARRY=1573:1'] : [])],
-      presetConfig: { ...PRESETS.quest_fluffs!, position: { x: 2617, z: 3299, level: 0 },
+      presetConfig: { ...PRESETS.quest_fluffs!, position: { x: 2617, z: 3299, level: 0 }, coins: 1000,
         inventory: [...(PRESETS.quest_fluffs!.inventory ?? []).filter(i => i.id !== 1552), { id: 327, count: 1 }] },
       pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1573/m.test(s) } as BenchCase)),
     // The Waterfall sweep from the Draynor bank (where the cheese step leaves the account), with 4 of its 6 earth runes:
