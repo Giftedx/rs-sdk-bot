@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ARDOUGNE_RUBY_RESTOCK_TICKS, ardougneRubyGone, CREST_PREP_ITEMS, SHILO_BLIND_TICKS, SHILO_GEM_RESPAWN_TICKS, SHILO_SETTLE_TICKS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, shiloGemRespawnWait, shiloGemsEmpty, shiloGemsEmptyText, type CrestPrepHandle } from './crest-prep';
+import { ARDOUGNE_RUBY_RESTOCK_TICKS, ardougneRubyGone, CREST_PREP_ITEMS, CREST_RUBIES, SHILO_BLIND_TICKS, SHILO_GEM_RESPAWN_TICKS, SHILO_SETTLE_TICKS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, shiloGemRespawnWait, shiloGemsEmpty, shiloGemsEmptyText, type CrestPrepHandle } from './crest-prep';
 import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
 
@@ -442,7 +442,7 @@ test('planCrestCoinBudget covers Harry tools, Brimhaven/Jiminua, and Magic Guild
     expect(shilo).toBe(750);
 });
 
-test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero rubies', async () => {
+test('ensureCrestPrep tries the gem merchant, then mines Shilo gem rocks and cuts 2 rubies when bank has zero rubies', async () => {
     let pos = { worldX: 2946, worldZ: 3368, level: 0 };
     const inv = new Map<number, number>([[CREST_PREP_ITEMS.coins, 4000]]);
     const bank = new Map<number, number>([
@@ -469,6 +469,7 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
     let ticks = 0;
     let miningXp = 50000;
     let mineSwing = 0;
+    let merchantOpens = 0;
     let dialogState: { isWaiting: boolean; options: Array<{ index: number; text: string }> } | null = null;
     const itemName = (id: number) => id === 995 ? 'Coins' : String(id);
     const invList = () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: itemName(id), count, slot }));
@@ -501,6 +502,7 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
                     }
                 }
                 if (act?.type === 'closeModal') { bankOpen = false; shopOpen = false; dialogState = null; }
+                if (act?.type === 'interactNpc' && pos.worldX === 2669 && pos.worldZ === 3303) { shopOpen = true; merchantOpens++; }
                 return { success: true };
             },
             bot: {
@@ -525,6 +527,7 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
                     }
                     return { success: true };
                 },
+                closeShop: async () => { shopOpen = false; return { success: true }; },
                 dropItem: async (it: any) => {
                     inv.delete(it.id);
                     return { success: true };
@@ -537,11 +540,12 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
                     equipment: [],
                     inventory: invList(),
                     bank: { isOpen: bankOpen, items: bankList() },
-                    shop: { isOpen: shopOpen, shopItems: [] },
+                    shop: { isOpen: shopOpen, shopItems: shopOpen ? [{ id: CREST_PREP_ITEMS.ruby, name: 'Ruby', count: 0 }] : [] },
                     nearbyLocs: pos.worldZ <= 3015 ? [{ id: 2111, name: 'Rocks', x: 2823, z: 3002, distance: 1, optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] }] : [],
                     nearbyNpcs: [
                         ...(pos.worldZ >= 3200 ? [{ id: 510, index: 1, name: 'Hajedy', distance: 1 }] : []),
                         ...(pos.worldZ <= 2960 ? [{ id: 511, index: 2, name: 'Vigroy', distance: 1 }] : []),
+                        ...(pos.worldX === 2669 && pos.worldZ === 3303 ? [{ id: 570, index: 3, name: 'Gem merchant', distance: 1 }] : []),
                     ],
                     dialog: dialogState,
                     gameMessages: [],
@@ -579,7 +583,7 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
                 mineSwing++;
                 miningXp += 1625;
                 if (mineSwing === 1) inv.set(1625, 1); // uncut opal (kept once for Legends Quest)
-                else inv.set(CREST_PREP_ITEMS.uncutRuby, 1);
+                else inv.set(CREST_PREP_ITEMS.uncutRuby, (inv.get(CREST_PREP_ITEMS.uncutRuby) ?? 0) + 1);
             }
         },
         findLoc: (pred: (l: any) => boolean) => fakeQ.st().nearbyLocs.find(pred),
@@ -602,7 +606,9 @@ test('ensureCrestPrep mines Shilo gem rocks and cuts a ruby when bank has zero r
         fail: async (msg: string) => { throw Error(msg); },
     };
     await ensureCrestPrep(fakeQ);
-    expect(bank.get(CREST_PREP_ITEMS.ruby)).toBeGreaterThanOrEqual(1);
+    clearShopItemDrained(/^gem merchant$/i, CREST_PREP_ITEMS.ruby);
+    expect(merchantOpens).toBe(1);
+    expect(bank.get(CREST_PREP_ITEMS.ruby)).toBe(CREST_RUBIES);
     expect(bank.get(1625)).toBe(1);
 });
 
@@ -804,9 +810,9 @@ test('emptied Shilo gem rocks end the step with a logged-out wait for the first 
 
 // A rerun that logs in at the Shilo rocks with all 7 mined: the Ardougne gem merchant's ruby comes first, then a
 // logged-out wait for the rocks when the merchant's shelf is empty.
-async function shiloRerun(rubyStock: number) {
+async function shiloRerun(rubyStock: number, rubiesHeld: number) {
     const pos = { worldX: 2823, worldZ: 3001, level: 0 };
-    const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1]]);
+    const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1], [CREST_PREP_ITEMS.ruby, rubiesHeld]]);
     const invList = () => [...inv].filter(([, n]) => n > 0).map(([id, count], slot) => ({ id, count, slot }));
     const trips: string[] = [];
     let tick = 0;
@@ -857,28 +863,36 @@ async function shiloRerun(rubyStock: number) {
     return { err, trips, banks, rubies: inv.get(CREST_PREP_ITEMS.ruby) ?? 0 };
 }
 
-test('a rerun at mined-out Shilo rocks buys the Ardougne gem merchant ruby and goes on to the entry bank', async () => {
-    const r = await shiloRerun(1);
+test('a rerun at mined-out Shilo rocks holding 1 ruby buys the merchant ruby as the 2nd and goes on to the entry bank', async () => {
+    const r = await shiloRerun(1, 1);
     expect(r.trips).toEqual(['to ardougne gem merchant']);
-    expect(r.rubies).toBe(1);
+    expect(r.rubies).toBe(CREST_RUBIES);
     expect(r.err).toBe('entry bank');
     expect(r.banks).toBe(1);
 });
 
-test('a rerun at mined-out Shilo rocks waits logged out when the gem merchant has no ruby, before any bank', async () => {
-    const r = await shiloRerun(0);
+test('a rerun at mined-out Shilo rocks holding 1 ruby waits logged out when the merchant has none, before any bank', async () => {
+    const r = await shiloRerun(0, 1);
     expect(r.trips).toEqual(['to ardougne gem merchant']);
     expect(r.err).toContain('crest-prep shilo gem rocks contested');
     expect(parseWaitOffline(r.err!)).toBe(SHILO_GEM_RESPAWN_TICKS);
     expect(r.banks).toBe(0);
 });
 
-test('the gem merchant ruby counts as gone for one 60000-tick restock after an empty shelf was seen', () => {
+test('a rerun at mined-out Shilo rocks with no ruby stays for the rocks: the merchant\'s 1 ruby cannot make 2', async () => {
+    const r = await shiloRerun(1, 0);
+    expect(r.trips).toEqual([]);
+    expect(r.err).toContain('crest-prep shilo gem rocks contested');
+    expect(r.banks).toBe(0);
+});
+
+test('the gem merchant ruby counts as gone for one 60000-tick restock after an open showed none', () => {
     const now = 10_000_000_000;
+    const open = (count: number, at: number) => ({ at, tick: 0, bot: 'IronKilt', shop: 'ardougne-gem-stall', items: [{ id: CREST_PREP_ITEMS.ruby, name: 'Ruby', count }] });
     expect(ardougneRubyGone(undefined, now)).toBe(false);
-    expect(ardougneRubyGone({ count: 1, at: now - 1000 }, now)).toBe(false);
-    expect(ardougneRubyGone({ count: 0, at: now - 1000 }, now)).toBe(true);
-    expect(ardougneRubyGone({ count: 0, at: now - ARDOUGNE_RUBY_RESTOCK_TICKS * 400 }, now)).toBe(false);
+    expect(ardougneRubyGone(open(1, now - 1000), now)).toBe(false);
+    expect(ardougneRubyGone(open(0, now - 1000), now)).toBe(true);
+    expect(ardougneRubyGone(open(0, now - ARDOUGNE_RUBY_RESTOCK_TICKS * 400), now)).toBe(false);
 });
 
 test('the Shilo gem rocks count as all mined only once the view has loaded after arrival', () => {
