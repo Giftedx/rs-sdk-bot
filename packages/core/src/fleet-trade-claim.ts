@@ -257,6 +257,14 @@ function matchedWorkerProof(root: string, claim: FleetSwarmClaim, target: ClaimI
     if (producer?.sharedClaimNonce === claim.nonce && producer.pid === claim.pid) return proof;
 }
 
+// The held proof of a claim's own session that the server dropped (`ended disconnected`, session-lifecycle.ts
+// attemptOutcome). No process uses that claim again: a new session takes a new claim. The server keeps the player in the
+// world for up to 500 ticks (World.ts TIMEOUT_NO_CONNECTION), and every one of those ticks counts on the board clock. The
+// next login of this checkout takes the player over (World.ts "Taking over existing session"), which is not a relog
+// (Playtime.ts). A session that is still open, a failed connect and an unknown end stay held for the recovery.
+const droppedOwnSession = (prior: ReturnType<typeof matchedWorkerProof>): boolean =>
+    prior?.state === 'held' && prior.reason === 'ended disconnected';
+
 // A held swarm claim of this checkout with a dead owner, no pending marker, no matching attempt receipt, and a
 // confirmed logout proof from a prior session never reached session intent (connect.ts writes the attempt receipt
 // before armNetwork removes the pending marker). Unsettled logouts, live owners, other checkouts, trade claims,
@@ -529,7 +537,7 @@ export function acquireFleetSwarmClaim(root: string, input: ClaimIdentity, { rec
             else if (!prior && orphanedConfirmedPreNetworkClaim(root, claim, input, ownerAlive)) orphan = claim;
             // A recovery takes a held claim only from an owner that is gone. The claim's time tells its owner from a later
             // process with the same id (savedProcessAlive).
-            else if (!prior || (prior.state !== 'confirmed' && !(recover && (continuedHost||!ownerAlive(claim.pid, claim.at))))) {
+            else if (!prior || (prior.state !== 'confirmed' && !droppedOwnSession(prior) && !(recover && (continuedHost||!ownerAlive(claim.pid, claim.at))))) {
                 throw Error('fleet account claim held by swarm');
             }
             if (prior?.state === 'held') inheritedHold = claim;
@@ -814,6 +822,35 @@ async function pendingHostWitnessAsync(root: string, head: string, inherited: Fl
     if (cursor === witness) return witness;
 }
 
+// The refusal of a held swarm claim, with its account, its owner and the logout state of that owner's session.
+const swarmHeldText = (claim: FleetSwarmClaim, prior: ReturnType<typeof matchedWorkerProof>) =>
+    `fleet account claim held by swarm (${claim.account} by pid ${claim.pid} since ${new Date(claim.at).toISOString()}; logout ${prior?.state ?? 'unproved'})`;
+
+/**
+ * The refusal that a login with no recovery (acquireFleetSwarmClaimAsync, recover false) gives for `input.account`, or
+ * undefined when that login can take the claim. It writes nothing. A run checks its partner with it before it logs the
+ * main in for the partner's stage: a claim that only an authenticated session recovery clears stops the run offline.
+ */
+export async function fleetSwarmClaimRefusalAsync(
+    root: string,
+    input: ClaimIdentity,
+    { now = Date.now, ownerAlive = savedProcessAliveAsync as OwnerAliveAsync, gitWindow = fleetGitWindowAsync } = {},
+): Promise<string | undefined> {
+    const { account, server } = identity(input), target = { ...input, account, server };
+    if (!SIDE_NAME.test(target.side)) throw Error('invalid fleet swarm claim side');
+    const git = gitWindow(root, 'fleet swarm claim authority', SWARM_CLAIM_READ_MS);
+    const { claim: current } = await loadClaimAsync(git, account, server);
+    if (current?.phase !== 'held') return;
+    const pending = await abandonedPendingAsync(root, current, target, ownerAlive);
+    const claim = pending ? pending.inherited : current;
+    if (claim?.phase !== 'held') return;
+    if (!isSwarmClaim(claim)) return 'fleet trade claim held for order ' + claim.orderId;
+    const prior = matchedWorkerProof(root, claim, target);
+    if (!prior && (await orphanedSwarmClaimAsync(git, claim, target.side, now(), fleetCheckoutId(root))
+        || await orphanedConfirmedPreNetworkClaimAsync(root, claim, target, ownerAlive))) return;
+    return prior?.state === 'confirmed' || droppedOwnSession(prior) ? undefined : swarmHeldText(claim, prior);
+}
+
 // Non-blocking swarm login claim using fleetGitWindowAsync and an in-process per-root serializer queue.
 export async function acquireFleetSwarmClaimAsync(
     root: string,
@@ -858,8 +895,8 @@ export async function acquireFleetSwarmClaimAsync(
                 if (authorized && !prior) throw Error('qualified recovery claim identity or host continuation unavailable');
                 if (!prior && await orphanedSwarmClaimAsync(runGit, claim, side, now(), fleetCheckoutId(root))) orphan = claim;
                 else if (!prior && await orphanedConfirmedPreNetworkClaimAsync(root, claim, input, ownerAlive)) orphan = claim;
-                else if (!prior || (prior.state !== 'confirmed' && !(recover && (continuedHost || !await ownerAlive(claim.pid, claim.at))))) {
-                    throw Error('fleet account claim held by swarm');
+                else if (!prior || (prior.state !== 'confirmed' && !droppedOwnSession(prior) && !(recover && (continuedHost || !await ownerAlive(claim.pid, claim.at))))) {
+                    throw Error(swarmHeldText(claim, prior));
                 }
                 if (prior?.state === 'held') inheritedHold = claim;
                 if (continuedHost) inheritedHead = pending?.inheritedHead ?? head;

@@ -228,9 +228,10 @@ export interface OwnKillLootGuard {
     recordSelfTile(x: number, z: number, level: number, tick: number, itemId?: number): void;
     /**
      * A script of this account is about to add up to `piles` piles of the item on the tile (obj_add gives them to the
-     * player who ran it, as with Holy Grail's whistles): they count as the account's own.
+     * player who ran it, as with Holy Grail's whistles): they count as the account's own. With no item id, any item
+     * (the overflow of a quest give into a full pack, packages/workers/src/quest/overflow-pickup.ts).
      */
-    expectScriptSpawn?(x: number, z: number, level: number, tick: number, itemId: number, piles: number, windowTicks?: number): void;
+    expectScriptSpawn?(x: number, z: number, level: number, tick: number, itemId: number | undefined, piles: number, windowTicks?: number): void;
     recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number): void;
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
     canLoot(
@@ -636,9 +637,9 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
             own?.expectDrop(x, z, tick, itemId === undefined ? undefined : [itemId], itemId === undefined ? OWN_DROP_WINDOW_TICKS : defaultMaxSelfAge);
         },
-        expectScriptSpawn(x: number, z: number, level: number, tick: number, itemId: number, piles: number, windowTicks = defaultMaxSelfAge): void {
+        expectScriptSpawn(x: number, z: number, level: number, tick: number, itemId: number | undefined, piles: number, windowTicks = defaultMaxSelfAge): void {
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
-            own?.expectArea({ minX: x, maxX: x, minZ: z, maxZ: z }, tick, [itemId], windowTicks, piles);
+            own?.expectArea({ minX: x, maxX: x, minZ: z, maxZ: z }, tick, itemId === undefined ? undefined : [itemId], windowTicks, piles);
         },
         recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number): void {
             for (let i = pendingDrops.length - 1; i >= 0; i--) {

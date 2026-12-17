@@ -146,6 +146,49 @@ test('a walk after a pickup sent through the SDK counts as loot', () => {
     expect(sdk.send).toBe(send);
 });
 
+// The SDK of a plan row step: an execution-context proxy as plan-row-live.ts wrapAsyncObj makes it. Each read of a
+// function gives a new function; a write goes to the SDK under it.
+const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
+const rowSdkProxy = (raw: any) => new Proxy(raw, {
+    get(target, prop) {
+        if (prop === RAW_TARGET) return target;
+        const v = Reflect.get(target, prop, target);
+        return typeof v === 'function' ? (...args: unknown[]) => v.apply(target, args) : v;
+    },
+    set(target, prop, value) { return Reflect.set(target, prop, value, target); },
+});
+
+test('a fight under a plan row SDK proxy gives the SDK its own send back at dispose', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    const fightSent: string[] = [];
+    const send = (m: any) => { fightSent.push(m.action.type); };
+    const raw: any = { getState: () => ({ tick: t, player: { worldX: 1, worldZ: 1, combat: {} }, nearbyNpcs: [], combatEvents: [], inventory: [] }), send };
+    const s: any = { sdk: rowSdkProxy(raw), tick: () => t, onTick: (cb: () => void) => { cbs.push(cb); return () => {}; } };
+    const w = watchFightTicks(s, { ids: new Set([32]), speed: () => 4 });
+    s.sdk.send({ type: 'sdk_action', action: { type: 'pickupItem' } });
+    t++; for (const cb of cbs) cb();
+    expect(fightSent).toEqual(['pickupItem']);
+    w.dispose();
+    expect(raw.send).toBe(send);
+    // The next script of the same session puts its own input path on the SDK: its actions reach that path only.
+    const nextSent: string[] = [];
+    raw.send = (m: any) => { nextSent.push(m.action.type); };
+    rowSdkProxy(raw).send({ type: 'sdk_action', action: { type: 'clickDialogOption' } });
+    expect(nextSent).toEqual(['clickDialogOption']);
+    expect(fightSent).toEqual(['pickupItem']);
+});
+
+test('an inherited send is not left as an own property after dispose', () => {
+    const cbs: (() => void)[] = [];
+    class Sdk { getState() { return { tick: 0, player: { worldX: 1, worldZ: 1, combat: {} }, nearbyNpcs: [], combatEvents: [], inventory: [] }; } send(_m: unknown) { return undefined; } }
+    const sdk: any = new Sdk();
+    const w = watchFightTicks({ sdk, tick: () => 0, onTick: (cb: () => void) => { cbs.push(cb); return () => {}; } } as any, { ids: new Set([32]), speed: () => 4 });
+    expect(Object.prototype.hasOwnProperty.call(sdk, 'send')).toBe(true);
+    w.dispose();
+    expect(Object.prototype.hasOwnProperty.call(sdk, 'send')).toBe(false);
+});
+
 test('a swing published with the NPC hit on the player under one observationId counts', () => {
     let t = 0;
     const cbs: (() => void)[] = [];

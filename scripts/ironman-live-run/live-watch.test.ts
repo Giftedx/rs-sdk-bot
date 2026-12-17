@@ -61,3 +61,65 @@ test('every quest eat line stays above the HP_EMERGENCY line at every max HP', (
         expect(hpEmergencyLine(max)).toBeLessThan(Math.min(MM_EAT_AT, max));
     }
 });
+
+// Live IronKilt plan-59: regicide-prep stood at the Ardougne bank for the King's messenger, whose login timer fires
+// 400-1200 ticks after the login, and STALL_HIGH_IDLE aborted it at tick 265 (.practice/swarm-logs/IronKilt.log).
+test('a declared planned wait holds the stall guard inside its bound only; undeclared idle still aborts', () => {
+    const at = { pos: { x: 2653, z: 3288, level: 0 }, hp: { now: 99, max: 99 } };
+    const wait = { reason: 'regicide-messenger', from: 23, until: 1323 };
+    const run = (extra: Record<string, unknown>, ticks: number[]) => {
+        let prev = analyzeLiveStatus(baseStatus({ tick: 23, ...at, ...extra }), null);
+        const out = [prev];
+        for (const tick of ticks) out.push(prev = analyzeLiveStatus(baseStatus({ tick, ...at, ...extra }), prev.snapshot));
+        return out;
+    };
+    const stall = (r: { anomalies: { code: string }[] }) => r.anomalies.some(a => a.code === 'STALL_HIGH_IDLE' || a.code === 'ZERO_PROGRESS_LOOP');
+    // No declaration: the abort of the live run.
+    expect(run({}, [121, 217, 265]).slice(1).some(stall)).toBe(true);
+    // Declared: no stall through the bound, and the health line names the wait.
+    const held = run({ plannedWait: wait }, [121, 217, 265, 600, 1000, 1323]);
+    expect(held.some(stall)).toBe(false);
+    expect(held.at(-1)!.summaryLine).toContain('wait=regicide-messenger<=1323');
+    // Past its own bound the guard is strict again.
+    expect(stall(analyzeLiveStatus(baseStatus({ tick: 1400, ...at, plannedWait: wait }), held.at(-1)!.snapshot))).toBe(true);
+    // A wait over PLANNED_WAIT_MAX_TICKS, or a malformed one, is no wait.
+    expect(run({ plannedWait: { ...wait, until: 23 + 3001 } }, [121, 217, 265]).slice(1).some(stall)).toBe(true);
+    expect(run({ plannedWait: { reason: '', from: 23, until: 500 } }, [121, 217, 265]).slice(1).some(stall)).toBe(true);
+    // HP emergencies are not held.
+    const hurt = run({ plannedWait: wait, hp: { now: 30, max: 99 } }, [121]);
+    const hit = analyzeLiveStatus(baseStatus({ tick: 122, ...at, plannedWait: wait, hp: { now: 9, max: 99 } }), hurt.at(-1)!.snapshot);
+    expect(hit.anomalies.some(a => a.code === 'HP_EMERGENCY')).toBe(true);
+});
+
+// A drop camp: 20 polls 33 ticks apart (the live runner polls each 20 s) in a 2-tile box, 10 attacks a poll, the
+// inventory unchanged. `hitsDealDamage` raises Hitpoints XP each poll (a kill), else the attacks are refused.
+function dropCamp(hitsDealDamage: boolean) {
+    let prev = null as ReturnType<typeof analyzeLiveStatus>['snapshot'] | null;
+    const codes: string[][] = [];
+    for (let i = 0; i <= 20; i++) {
+        const status = baseStatus({
+            tick: 1000 + 33 * i,
+            pos: { x: 2613 + (i % 2), z: 9485, level: 0 },
+            hp: { now: 99, max: 99 },
+            skills: [{ name: 'Hitpoints', xp: 1_000_000 + (hitsDealDamage ? 133 * i : 0) }, { name: 'Attack', xp: 2_000_000 + (hitsDealDamage ? 400 * i : 0) }],
+            inventory: [{ id: 385, count: 3 }],
+            timeline: 'a'.repeat(60),
+            inputs: { strip: '1'.repeat(60), combos: [{ k: 'interactNpc', n: 10 * i }] },
+        });
+        const r = analyzeLiveStatus(status, prev);
+        prev = r.snapshot;
+        codes.push(r.anomalies.map((a) => a.code));
+    }
+    return { codes, last: prev! };
+}
+
+test('kills that deal damage are COMBAT_STAGNATION goal progress in a drop camp with no drop for 660 ticks', () => {
+    const farm = dropCamp(true);
+    expect(farm.codes.flat()).not.toContain('COMBAT_STAGNATION');
+    expect(farm.last.goalProgressTick).toBe(farm.last.tick);
+});
+
+test('attacks with no damage, drop or quest change for 600 ticks are still COMBAT_STAGNATION', () => {
+    const refused = dropCamp(false);
+    expect(refused.codes.at(-1)).toContain('COMBAT_STAGNATION');
+});

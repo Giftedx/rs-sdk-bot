@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
+import { UPASS_STAGES } from '../src/quest/upass-resume';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
 
@@ -996,12 +997,13 @@ describe('underground pass resume', () => {
         expect(upassJournalStage(render(10))).toBe(10);
     });
 
-    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse', () => {
+    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse from the start tile', () => {
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
-        const stages = JSON.parse(/const STAGES = (\[[^\]]*\]);/.exec(src)![1]!.replace(/'/g, '"')) as string[];
+        const stages: readonly string[] = UPASS_STAGES;
         expect(upassFrom(0)).toBe(stages.indexOf('koftik'));
         expect(upassFrom(1)).toBe(stages.indexOf('cave'));
         expect(stages.slice(0, 4)).toEqual(['start', 'koftik', 'cave', 'bridge']);
+        expect(src).toContain('UPASS_STAGES as STAGES');
         expect(src).toContain("const FROM = q.stageName('UP_FROM', STAGES);");
         expect([2, 3, 9, 10].map(upassFrom)).toEqual([undefined, undefined, undefined, undefined]);
         const r = QUEST_RESUME.upass!;
@@ -1011,5 +1013,48 @@ describe('underground pass resume', () => {
         const j = readFileSync(join(REPO_ROOT, JOURNAL), 'utf8');
         expect(j).toContain('[if_button,questlist:upass]');
         expect(j).toContain('def_string $n = "Underground Pass";');
+    });
+});
+
+describe('Clock Tower resumes from a started journal', () => {
+    // The lines of cog_journal.rs2 for %cogquest 1-4: one line per cog, struck once the cog is on its spindle.
+    const line = (cog: string, placed: boolean) => placed
+        ? `@str@I have successfully placed the ${cog} Cog on its spindle|`
+        : `@dbl@I haven't placed the @dre@${cog} Cog@dbl@ on its @dre@spindle@dbl@ yet|`;
+    const started = (placed: string[]) => '@str@I spoke to Brother Kojo at the Clock Tower South of|@str@Argougne and agreed to help him repair the clock.|'
+        + '@dbl@To repair the clock I need to find the four coloured cogs|and place them on the four correctly coloured spindles.|'
+        + ['Blue', 'Black', 'White', 'Red'].map(c => line(c, placed.includes(c))).join('');
+    const r = QUEST_RESUME.cog!;
+
+    test('the journal text names the stage and the placed cogs', () => {
+        const src = readFileSync(join(REPO_ROOT, QUESTS, 'quest_cog/scripts/cog_journal.rs2'), 'utf8');
+        for (const t of ['I have successfully placed the Black Cog on its spindle', 'find the four coloured cogs', 'placed all four cogs successfully', 'I can start this quest by talking to @dre@Brother Kojo']) expect(src).toContain(t);
+        expect(questEntry('cog', 'Clock Tower', 'started')).toEqual({ kind: 'resume', resume: r });
+        expect(r.stage(started([]))).toBe(1);
+        expect([...cogJournalPlaced(started([]))!]).toEqual([]);
+        expect(r.stage(started(['Black', 'Red']))).toBe(3);
+        expect([...cogJournalPlaced(started(['Black', 'Red']))!].sort()).toEqual(['black', 'red']);
+        expect(r.stage(started(['Blue', 'Black', 'White', 'Red']))).toBe(5);
+        expect(r.stage('@str@I have placed all four cogs successfully on the spindles.|@dbl@I should speak to @dre@Brother Kojo')).toBe(5);
+        expect(cogJournalPlaced('@str@I have placed all four cogs successfully on the spindles.')!.size).toBe(4);
+        expect(r.stage('@red@QUEST COMPLETE!')).toBe(8);
+        expect(r.stage('nothing here')).toBeUndefined();
+        expect(cogJournalPlaced('nothing here')).toBeUndefined();
+    });
+
+    test('a run that stopped at the black cog goes on in the cellar; elsewhere from the start tile', () => {
+        const water = (id: number) => id === 1929 ? 1 : 0;
+        // Live HaggisIron: QUEST_RETRY water on cog at 2612,9639,0, then the session ended.
+        expect(resumeStart(r, 'Clock Tower', 1, { here: { x: 2612, z: 9639, level: 0 }, held: water })).toEqual({ kind: 'resume', from: 1, spent: [], held: [], extra: [], inPlace: true });
+        expect(resumeStart(r, 'Clock Tower', 2, { here: { x: 2566, z: 9643, level: 0 }, held: id => id === 23 ? 1 : 0 })).toMatchObject({ kind: 'resume', from: 2, inPlace: true });
+        // No water and no cog, the blue tunnel, the rat area, the surface: the bank pass and the start tile.
+        expect(resumeStart(r, 'Clock Tower', 1, { here: { x: 2612, z: 9639, level: 0 }, held: () => 0 })).toMatchObject({ kind: 'resume', from: 1, spent: [] });
+        for (const here of [{ x: 2616, z: 9640, level: 0 }, { x: 2586, z: 9654, level: 0 }, { x: 2568, z: 3249, level: 0 }]) {
+            const start = resumeStart(r, 'Clock Tower', 1, { here, held: water });
+            expect(start).toMatchObject({ kind: 'resume', from: 1 });
+            expect(start.kind === 'resume' && start.inPlace).toBeFalsy();
+        }
+        expect(resumeStart(r, 'Clock Tower', 5)).toMatchObject({ kind: 'resume', from: 5 });
+        expect(resumeStart(r, 'Clock Tower', 8).kind).toBe('refuse');
     });
 });

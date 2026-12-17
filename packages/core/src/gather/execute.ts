@@ -61,7 +61,43 @@ type GatherCtx = {
     groundKey: (item: { id: number; x: number; z: number }) => string;
     // The spawn spotters of this gather run, by item and source tile (stepSpawn).
     spotters: Map<string, { tiles: Tile[]; spotter: ObjSpotter }>;
+    // The pack count of each item id when the gather run started (gemToDrop).
+    startPack: ReadonlyMap<number, number>;
 };
+
+// The uncut gems that a mining swing can add (mining.rs2 [proc,mining_gem_table], a roll of 1 in 256 a swing), cheapest
+// first: sapphire, emerald, ruby, diamond.
+export const MINING_GEMS = [1623, 1621, 1619, 1617] as const;
+
+// The cheapest gem that came into the pack during this gather run and that no gather of the run asks for. A plan that
+// sizes its ores to the free slots fills the pack when a gem arrives (route-chain 50032824594 s9 smith-15-unlock: pickaxe,
+// 12 copper, 12 tin, an uncut sapphire and 2 of 3 iron). An item the run asks for or held at its start is never chosen.
+export function gemToDrop(
+    inv: readonly { id: number; count: number; slot: number }[],
+    startPack: ReadonlyMap<number, number>,
+    requested: ReadonlyMap<number, number>,
+): { id: number; count: number; slot: number } | undefined {
+    for (const id of MINING_GEMS) {
+        if (requested.has(id)) continue;
+        if (count(inv, id) <= (startPack.get(id) ?? 0)) continue;
+        const item = inv.find(i => i.id === id);
+        if (item) return item;
+    }
+    return undefined;
+}
+
+// A full pack: drop a gem that came during the run and mine on, else stop with the error.
+async function fullPack(ctx: GatherCtx, full: { error: string }): Promise<StepOutcome> {
+    const { s, st } = ctx;
+    const gem = gemToDrop(st()?.inventory ?? [], ctx.startPack, ctx.targets);
+    if (!gem) return full;
+    const r: any = await s.bot.dropItem(gem as any, 1);
+    if (!r?.success) return full;
+    await waitUntil(s, () => (st()?.inventory ?? []).length < 28, { timeoutTicks: 3 });
+    if ((st()?.inventory ?? []).length >= 28) return full;
+    console.log(`QUEST_SWEEP_GEM_DROP ${JSON.stringify({ gem: gem.id })}`);
+    return 'continue';
+}
 
 // A gather walks to at most SOURCE_WALKS sources, nearest first, from the SOURCE_CANDIDATES nearest tiles. The tiles of
 // a cluster with no route are skipped (gatherItems), so the list reaches past it: the six nearest giant rat spawns from
@@ -193,7 +229,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
     const { s, st, held } = ctx;
     const src = MINE_SOURCES[g.id]!, inv = st()?.inventory ?? [];
     const full = { error: `inventory full mining ${src.name}` };
-    if (inv.length >= 28) return full;
+    if (inv.length >= 28) return fullPack(ctx, full);
     if (!PICKAXES.some(id => inv.some((i: any) => i.id === id) || s.sdk.getEquipment().some((i: any) => i.id === id))) {
         return { error: `${src.name} needs a pickaxe in the pack` };
     }
@@ -242,7 +278,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
         let nextCutTick = start;
         while (s.tick() - start < 30 && held(g.id) <= before) {
             // A bonus gem can occupy the last slot without depleting the rock.
-            if (curInv().length >= 28) return full;
+            if (curInv().length >= 28) return fullPack(ctx, full);
             const liveRock = (st()?.nearbyLocs ?? []).find((l: any) =>
                 l.x === rock.x && l.z === rock.z && l.id === rock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)),
             );
@@ -281,18 +317,18 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
                 { timeoutTicks: waitLeft },
             );
         }
-        if (held(g.id) <= before && curInv().length >= 28) return full;
+        if (held(g.id) <= before && curInv().length >= 28) return fullPack(ctx, full);
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), knife: true })}`);
         return 'wait';
     }
-    if (curInv().length >= 28) return full;
+    if (curInv().length >= 28) return fullPack(ctx, full);
     const r: any = await s.bot.interactLoc(rock, /^mine$/i);
     if (!r?.success && r?.reason === 'cant_reach') {
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: r.message })}`);
         return 'unreachable';
     }
     await waitUntil(s, () => held(g.id) > before || curInv().length >= 28, { timeoutTicks: 30 });
-    if (held(g.id) <= before && curInv().length >= 28) return full;
+    if (held(g.id) <= before && curInv().length >= 28) return fullPack(ctx, full);
     console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
     return 'wait';
 }
@@ -645,7 +681,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     if (g.kit === 'magic') {
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
-        spell = magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, Math.max(1, castsPerKill(g.id, 8)));
+        spell = magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, Math.max(1, castsPerKill(g.id, 8, magic)));
         if (!spell) return { error: `magic kill of ${npc.name} needs a strike spell's runes in the pack` };
         const staff = spell.staff === undefined ? undefined : (st()?.inventory ?? []).find((i: any) => i.id === spell!.staff);
         if (staff && !worn().includes(spell.staff!)) {
@@ -879,7 +915,9 @@ export async function gatherItems(
         const countOnTile = (st()?.groundItems ?? []).filter((i: any) => i.id === item.id && i.x === item.x && i.z === item.z).length;
         return `${item.id}:${item.x},${item.z}:${countOnTile}`;
     };
-    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map() };
+    const startPack = new Map<number, number>();
+    for (const i of st()?.inventory ?? []) startPack.set(i.id, (startPack.get(i.id) ?? 0) + (i.count ?? 1));
+    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack };
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!;
@@ -888,6 +926,10 @@ export async function gatherItems(
         if (!sources.length && here().level > 0) {
             await climbDownToGround(s, st, here);
             sources = gatherSources(g, here(), skillLevel);
+            // No way down in view: rank the ground sources from the tile below, and the routed walk takes the stairs.
+            // Route chain 50066689913 seed 8 combined pineapple chunks at Heckel Funch (Grand Tree, 2489,3488,1), saw no
+            // climb-down, and failed "gathered 0 of 5 item 2138 (kill)" with no walk: every chicken spawn is on floor 0.
+            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel);
         }
         const rest = tourSets.slice(i + 1);
         if (ranksByTour(gathers, i, destination)) {

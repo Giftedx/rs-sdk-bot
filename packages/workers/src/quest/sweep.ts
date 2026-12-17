@@ -1,6 +1,7 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
+import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -61,6 +62,7 @@ import {
     QUEST_KEEP,
     QUEST_PICKUPS,
     STACKS,
+    spareStacks,
     STURDY,
     sturdyFoodTrim,
     STURDY_MEALS,
@@ -153,6 +155,8 @@ import {
     wornKitPlan,
     sweepBankView,
     bankPassWork,
+    netBankPass,
+    questPickupSlots,
 } from './sweep-plan';
 import {
     amikIO,
@@ -162,6 +166,7 @@ import {
     fetchManorFishFood,
     finishBlackKnight,
     handOver,
+    campedFor,
     drainedSellersWait,
     talkOpener,
     heckelIO,
@@ -271,6 +276,16 @@ export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magi
     return laws;
 }
 
+/** The laws a sweep may not stage for teleports: the exit laws of the chain's next quests and the laws a later row
+ *  holds (WALK_RESERVE_COUNTS lawrune, set by plan-row-live.ts from plan-stages.ts RUNE_HOLDS). */
+export function sweepReserveLaws(
+    upcomingQuests: readonly string[],
+    magicLevel: number,
+    env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+    return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
+}
+
 // Trims non-buyable teleport runes when Magic < 66 or live Law-rune shelves are empty while keeping usable owned laws.
 export function trimUnder66TeleRunes(
     quest: string,
@@ -318,9 +333,21 @@ export const HAUNTED_CASTS: Readonly<Record<number, { casts: number; air: number
     562: { casts: 75, air: 3, price: 0 },
     558: { casts: 100, air: 2, price: 0 },
 };
-/** The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count. */
-export function hauntedMineCastRunes(presetBlood: number, magic: number, owned: (id: number) => number, coins: number): { rune: number; count: number; air: number } {
-    const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price;
+/**
+ * The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count.
+ * `noShelf` marks a rune that no seller can supply now: coins buy it only when a shelf can. Live shop-seen: the Magic
+ * Guild, the only blood seller, listed blood on 3 of 37 opens, and the death shelves of the guild, Betty and Aubury on
+ * 3 of 37, 4 of 17 and 1 of 18; the guild listed chaos on 37 of 37. A Magic 99 account with the coins picked blood and
+ * waited logged out at an empty shelf.
+ */
+export function hauntedMineCastRunes(
+    presetBlood: number,
+    magic: number,
+    owned: (id: number) => number,
+    coins: number,
+    noShelf: (id: number) => boolean = () => false,
+): { rune: number; count: number; air: number } {
+    const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || (!noShelf(id) && coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price);
     const rune = magic >= 75 && can(565) ? 565 : magic >= 59 && can(560) ? 560 : magic >= 35 ? 562 : 558;
     const spec = HAUNTED_CASTS[rune]!;
     // A reset at zero HP takes another round. Fill the same two rune
@@ -832,12 +859,24 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     await handOver(s, script, fresh);
                     return;
                 }
-                const start = resumeStart(r, questName, stage);
+                const p = st()?.player;
+                const holds = [...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count }));
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id) } : undefined;
+                const start = resumeStart(r, questName, stage, at);
                 const logged = start.kind === 'resume'
-                    ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra }
+                    ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra, ...(start.inPlace ? { inPlace: true, at: at?.here } : {}) }
                     : { quest, stage, kind: start.kind, reason: start.reason };
                 console.log(`QUEST_SWEEP_RESUME ${JSON.stringify(logged)}`);
                 if (start.kind === 'refuse') return fail(start.reason);
+                // The script goes on where the account stands: the bank pass would leave an area with no way back in.
+                if (start.inPlace) {
+                    (s as { questFrom?: number }).questFrom = start.from;
+                    observeQuestFlags(s);
+                    handed = true;
+                    await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
+                    await handOver(s, script, fresh);
+                    return;
+                }
                 for (const id of start.spent) {
                     base.delete(id);
                     food.delete(id);
@@ -1292,7 +1331,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             if (jungle) upcomingQuests.shift();
-            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
+            const reserveLaws = sweepReserveLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
@@ -1319,7 +1358,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
-                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS));
+                // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
+                // no shelf: the fight takes the next spell down rather than wait logged out for a restock.
+                const camped = campedFor(account);
+                const noShelf = (id: number) => {
+                    const it = catalogItem(id);
+                    const sellers = it ? sellersByDistance(it.debugname, here()) : [];
+                    return !sellers.length || drainedSellersWait(sellers, id) > 0 || sellers.every((c) => camped(c.npcId, id));
+                };
+                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
+                console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: cast.rune, count: cast.count, noShelf: [565, 560].filter(noShelf) })}`);
                 base.delete(565);
                 base.set(cast.rune, (base.get(cast.rune) ?? 0) + cast.count);
                 base.set(556, Math.max(base.get(556) ?? 0, cast.air));
@@ -1433,9 +1481,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
-            // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
+            // Slayer's 25 chicken bones is 47 casts at Magic 13 (about 2,600 coins of runes at 56 a cast), more than the 621
+            // a strict account held.
             if (mkit && gather.gathers.some((g) => g.kit === 'magic')) {
-                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0);
+                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit, skill('Magic')), 0);
                 const cost = Object.entries(mkit.runes).reduce((n, [id, per]) => n + Math.max(0, per * casts - countItems(owned, Number(id))) * (catalogItem(Number(id))?.cost ?? 0), 0);
                 const melee = gatherWith(1);
                 if (cost > countItems(owned, COINS) && melee.gathers.every((g) => g.how !== 'kill' || g.kit === undefined)) {
@@ -1457,7 +1506,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const questCasts = mkit && !questArrows && skill('Magic') > skill('Attack') ? QUEST_CASTS[quest] ?? 0 : 0;
             if (mkit && (gather.gathers.some((g) => g.kit === 'magic') || questCasts)) {
-                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0) + questCasts;
+                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit, skill('Magic')), 0) + questCasts;
                 if (mkit.staff !== undefined) gather.tools.push({ id: mkit.staff, count: 1 });
                 for (const [id, n] of Object.entries(mkit.runes)) gather.tools.push({ id: Number(id), count: n * casts });
             }
@@ -1663,6 +1712,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const slots = hubBank.length ? requiredSlots() : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
+            // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
+            const roomDeposits = planDeposits.length;
             const extraCakes = dragonCakeDeposit(quest, pack());
             if (extraCakes && !planDeposits.some(d => d.id === 1891)) planDeposits.push({ id: 1891, count: extraCakes });
             if (quest === 'horror' && !need.has(560) && pack().some((i) => i.id === 560) && !planDeposits.some((d) => d.id === 560)) {
@@ -1677,7 +1728,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
             ];
             if (viewRows) {
-                const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                // A deposit that only makes room for a withdrawal of the same item is no bank work (netBankPass).
+                const net = netBankPass(planDeposits, p.withdraw, pack());
+                const planned = p.withdraw;
+                p.withdraw = net.withdraw;
+                // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
+                const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots });
+                if (work) p.withdraw = planned;
+                else planDeposits.length = 0;
                 if (work) {
                     if (wydinBeforeBank(here(), pack(), shop)) {
                         // Finish a one-stock berry purchase on the next login before leaving the shop.
@@ -1712,12 +1771,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
             const carryBank = rows();
-            const reserve = () => {
+            const keptStack = (id: number) => keep(id) || inputRows().some((i) => i.id === id);
+            const reserve = (trimStacks = false) => {
                 const inputs = inputRows();
                 return reserveInputSlots(
                     s,
                     inputs,
-                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || STACKS.has(id))]),
+                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || (STACKS.has(id) && !trimStacks))]),
                 );
             };
             let capacity = await reserve();
@@ -1728,6 +1788,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = p.withdraw.filter((w) => !foodRows.includes(w));
                 console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
                 capacity = await reserve();
+            }
+            const spare = capacity?.startsWith('input capacity short') ? spareStacks(pack(), keptStack) : [];
+            if (spare.length) {
+                console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
+                capacity = await reserve(true);
             }
             if (capacity) {
                 await s.bot.closeBank();

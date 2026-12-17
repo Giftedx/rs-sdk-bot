@@ -7,12 +7,16 @@
 //        bun packages/core/src/route-service.ts --launch                       (start one detached service, then exit)
 import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { constants as osConstants, getPriority, setPriority } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { renameRetry } from './atomic-file';
 import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } from './components';
 import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
-import { createPlanCache } from './plan-cache';
+import { createPlanCache, type PlanCache } from './plan-cache';
+import { ownerPlanPath } from './plan-lock';
+import { ensureLiveProcessPriority } from './process-priority';
+import { cachedClosureRevision } from './worker-release';
 import { routeRequestKey } from './route-request-key';
 import type { TripPlan } from './trip';
 import {
@@ -26,6 +30,66 @@ export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, ro
 export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service.log');
 // The requests of slow live plans (serveRoutes slowDir), at most SLOW_PLAN_KEEP files.
 export const SLOW_PLAN_DIR = join(repoRoot, '.practice', 'route-service', 'slow');
+// The plan cache as the service saves it on stop and at each poll after a change, and loads it on start. A service
+// that stopped empty-handed lost every kept plan: service.log held 190 services, 69 of them stopped idle, and 3,105
+// of their 18,650 plans came from the cache (tools/route-service-report.ts).
+export const PLAN_CACHE_FILE = join(repoRoot, '.practice', 'route-service', 'plan-cache.json');
+// The live runner of an Ironman run (scripts/ironman-live-run/live-runner.ts; planner ironman-hiscores.ts RUNNER_SCRIPT).
+// A regular expression, not a path string: the release closure reads a path string as an input
+// (worker-release/closure.ts literalPaths), and the live runner would join the release of every worker that imports
+// this file.
+const IRONMAN_RUNNER_SCRIPT = /(^|\/)scripts\/ironman-live-run\/live-runner\.ts$/;
+
+/**
+ * The account of an enabled swarm.json job that runs the Ironman live runner, or null. A live run walks after a wait
+ * with no route request (a logged-out wait, a long skill block), so the service holds on past its idle time while such
+ * a job is enabled: its plan cache is kept, and its workers still close on their own idle times.
+ */
+export function liveIronmanJob(swarm: unknown): string | null {
+    const jobs = (swarm as { jobs?: unknown } | null)?.jobs;
+    if (!Array.isArray(jobs)) return null;
+    for (const j of jobs as { account?: unknown; script?: unknown; enabled?: unknown }[]) {
+        if (j?.enabled === true && typeof j.script === 'string' && IRONMAN_RUNNER_SCRIPT.test(j.script.replace(/\\/g, '/'))) return typeof j.account === 'string' ? j.account : '?';
+    }
+    return null;
+}
+
+function swarmLiveJob(): string | null {
+    try { return liveIronmanJob(JSON.parse(readFileSync(ownerPlanPath(repoRoot), 'utf8'))); } catch { return null; }
+}
+
+// The code whose change can change a saved plan: the route worker, the plan cache and every file they name, with the
+// knowledge files of the travel rules. The route service client is hashed, but not the files it names: they are the
+// session, login and release code of a client process (bot/, host.ts, worker-release/), which no plan runs. With them,
+// most merges changed the key and a restarted service loaded no plans.
+export const PLAN_CODE_ENTRIES = ['packages/core/src/route-worker.ts', 'packages/core/src/plan-cache.ts'];
+export const PLAN_CODE_STOPS = ['packages/core/src/route-service-client.ts'];
+
+/** What a saved plan cache depends on: the plan code (PLAN_CODE_ENTRIES) and the route data. */
+export function planCacheFileKey(dataKey: string, base = repoRoot): string {
+    let code: string;
+    try { code = cachedClosureRevision(PLAN_CODE_ENTRIES, PLAN_CODE_STOPS, base); } catch { code = routeServiceRev(); }
+    return JSON.stringify({ v: 2, code, dataKey });
+}
+
+/** Writes the cache's plans under `key`; false when the write failed. */
+export function savePlanCache(plans: PlanCache, file: string, key: string): boolean {
+    try {
+        mkdirSync(dirname(file), { recursive: true });
+        const tmp = `${file}.${process.pid}.tmp`;
+        writeFileSync(tmp, JSON.stringify({ key, saved: Date.now(), entries: plans.dump() }));
+        renameRetry(tmp, file);
+        return true;
+    } catch { return false; }
+}
+
+/** Loads the plans saved under `key` into the cache; the number kept (0 for another key, no file or a bad file). */
+export function loadPlanCache(plans: PlanCache, file: string, key: string): number {
+    try {
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as { key?: unknown; entries?: unknown };
+        return saved?.key === key ? plans.load(saved.entries) : 0;
+    } catch { return 0; }
+}
 export const SLOW_PLAN_KEEP = 32;
 // Two workers: one cold search (up to about a minute) does not hold every other bot's plan or walk query.
 // Overflow workers (slot >= 1) open only when work waits past DEFAULT_OVERFLOW_DELAY_MS and close after
@@ -41,6 +105,11 @@ export const DEFAULT_RECYCLE_COOLDOWN_MS = 5 * 60_000;
 // The service stops this long after its last request, so a host with no walking bots holds no route workers.
 export const DEFAULT_IDLE_MS = 15 * 60_000;
 const REV_POLL_MS = 30_000;
+// A service that hands over (another service took its record, or its route code or data changed) answers its requests
+// in flight for up to this long, then stops: a live plan has a 15 s search budget (route-plan.ts
+// DEFAULT_LIVE_PLAN_BUDGET_MS).
+export const DRAIN_MAX_MS = 20_000;
+const DRAIN_POLL_MS = 50;
 // A live ('normal') plan this slow writes ROUTE_PLAN_SLOW: a live walk waits at most 2 s (route-plan.ts LIVE_PLAN_WAIT_MS).
 export const SLOW_LIVE_PLAN_MS = 1_000;
 const LATENCY_WINDOW = 256;
@@ -85,6 +154,24 @@ export function claimLaunch(lock = `${SERVICE_FILE}.lock`, now = Date.now()): bo
     }
     return false;
 }
+
+// os.getPriority: a lower value is a higher priority. PRIORITY_ABOVE_NORMAL (-7) is ABOVE_NORMAL_PRIORITY_CLASS on
+// Windows. Live runners (normal class) wait on its plans, so under full CPU a normal class service timed out live walk
+// plans (route-service timeout, WALK_PLAN_SLOW at its 15 s budget). Its plan workers are threads of this process.
+export const ROUTE_SERVICE_CPU_PRIORITY = osConstants.priority.PRIORITY_ABOVE_NORMAL;
+
+/** Raises this process's CPU priority to target where it is lower; never lowers it. */
+export function raiseCpuPriority(
+    target: number,
+    read: () => number | null = () => { try { return getPriority(); } catch { return null; } },
+    write: (value: number) => boolean = v => { try { setPriority(v); return true; } catch { return false; } },
+): { before: number | null; after: number | null; raised: boolean } {
+    const before = read();
+    if (before === null || before <= target) return { before, after: before, raised: false };
+    const raised = write(target);
+    return { before, after: read(), raised };
+}
+
 function launchDetached(): void {
     mkdirSync(dirname(SERVICE_LOG), { recursive: true });
     const out = openSync(SERVICE_LOG, 'a');
@@ -94,8 +181,8 @@ function launchDetached(): void {
 
 // Where a plan's time went: waiting in the pool's queue, building the worker's world, and searching (route-worker.ts).
 // cached: the service answered from its plan cache (plan-cache.ts).
-// legsMeasured, measureMs, labelBuilds, labelMs: the pathfinder work of the search (route-worker.ts workOf).
-export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean; joined?: boolean } & Partial<PlanWork>;
+// legsMeasured, measureMs, labelBuilds, labelMs, labelLoads: the pathfinder work of the search (route-worker.ts workOf).
+export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean; joined?: boolean; cpuMs?: number; faults?: number } & Partial<PlanWork>;
 type WorkerReply = { id: number; plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
 type PoolReply = { plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; timing?: PlanTiming };
 type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };
@@ -420,6 +507,17 @@ export function serveRoutes(opts: {
     // Where a slow live plan also writes its whole request, to replay it on practice (default with real workers:
     // SLOW_PLAN_DIR). The last SLOW_PLAN_KEEP requests are kept.
     slowDir?: string;
+    // Where the plan cache is saved and loaded (default with real workers: PLAN_CACHE_FILE), and under what key
+    // (default: planCacheFileKey).
+    planCacheFile?: string;
+    planCacheKey?: string;
+    // Why the service holds on past its idle time, or null to stop (default with real workers: liveIronmanJob of swarm.json).
+    holdIdle?: () => string | null;
+    // Starts the service of the new route code or data on a hand-over (default with real workers: launchService).
+    launchNext?: () => void;
+    // The current route revision (default: routeServiceRev, refreshed), and the longest drain (default DRAIN_MAX_MS).
+    currentRev?: () => string;
+    drainMs?: number;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const slowPlanMs = opts.slowPlanMs ?? SLOW_LIVE_PLAN_MS;
@@ -475,6 +573,7 @@ export function serveRoutes(opts: {
         onBusyErrors,
     });
     let last = Date.now(), served = 0, planCount = 0, queryCount = 0;
+    let planCacheLoaded = 0;
     const plans = (opts.planCache ?? !opts.makeWorker) ? createPlanCache() : null;
     // A client's two-second deadline does not stop the worker. Share that search with an
     // identical retry, but never let a queued prewarm hold up a foreground request.
@@ -496,6 +595,8 @@ export function serveRoutes(opts: {
         workerRecycles: pool.recycleCount() + queryPool.recycleCount(),
         planCount,
         planCacheHits: plans?.hits() ?? 0,
+        planCacheNearHits: plans?.nearHits() ?? 0,
+        planCacheLoaded,
         planJoins,
         queryCount,
         planLatencyMs: latencyStats(planLatencies),
@@ -586,12 +687,28 @@ export function serveRoutes(opts: {
     // The record is there: the next launcher finds this service, so the launch lock is released.
     try { unlinkSync(`${file}.lock`); } catch { /* none */ }
     console.log(`ROUTE_SERVICE_START ${JSON.stringify(info)}`);
-    let stopped = false;
+    const cacheFile = opts.planCacheFile ?? (opts.makeWorker ? undefined : PLAN_CACHE_FILE);
+    const cacheKey = plans && cacheFile ? opts.planCacheKey ?? planCacheFileKey(info.dataKey) : '';
+    if (plans && cacheFile) {
+        planCacheLoaded = loadPlanCache(plans, cacheFile, cacheKey);
+        console.log(`ROUTE_PLAN_CACHE_LOAD ${JSON.stringify({ pid: process.pid, loaded: planCacheLoaded })}`);
+    }
+    let savedChanges = plans?.changes() ?? 0;
+    const save = () => {
+        if (!plans || !cacheFile || plans.changes() === savedChanges) return;
+        if (savePlanCache(plans, cacheFile, cacheKey)) savedChanges = plans.changes();
+    };
+    const holdIdle = opts.holdIdle ?? (opts.makeWorker ? () => null : swarmLiveJob);
+    let held: string | null = null;
+    let stopped = false, draining: ReturnType<typeof setInterval> | undefined;
     const stop = (why: string) => {
         if (stopped) return;
         stopped = true;
         console.log(`ROUTE_SERVICE_STOP ${JSON.stringify({ pid: process.pid, why, ...metrics() })}`);
         clearInterval(timer);
+        clearInterval(draining);
+        // A service whose code or data changed, or that another service took over from, leaves the file to the newer one.
+        if (why === 'idle' || why === 'signal') save();
         pool.stop();
         queryPool.stop();
         if (!opts.makeWorker) restoreBuiltAreas(undefined);
@@ -600,18 +717,38 @@ export function serveRoutes(opts: {
         if (readServiceInfo(file)?.pid === process.pid) try { unlinkSync(file); } catch { /* gone */ }
         opts.onStop?.();
     };
+    // A hand-over: the new service takes new requests (clients read its record), and this one stops once its requests
+    // in flight are answered, or after drainMs. Stopping at once dropped them.
+    const launchNext = opts.launchNext ?? (opts.makeWorker ? () => {} : () => launchService());
+    const drainMs = opts.drainMs ?? DRAIN_MAX_MS;
+    const drain = (why: string, launch: boolean) => {
+        if (draining || stopped) return;
+        clearInterval(timer);
+        const inFlight = () => pool.inFlight() + queryPool.inFlight();
+        console.log(`ROUTE_SERVICE_DRAIN ${JSON.stringify({ pid: process.pid, why, inFlight: inFlight(), launch })}`);
+        if (launch) try { launchNext(); } catch (e) { console.log(`ROUTE_SERVICE_DRAIN_LAUNCH_FAIL ${JSON.stringify({ pid: process.pid, error: String(e) })}`); }
+        const end = Date.now() + drainMs;
+        draining = setInterval(() => { if (inFlight() === 0 || Date.now() >= end) stop(why); }, DRAIN_POLL_MS);
+    };
+    const currentRev = opts.currentRev ?? (() => { clearCheckoutRevMemo(); return routeServiceRev(undefined, { refresh: true }); });
     const timer = setInterval(() => {
-        if (readServiceInfo(file)?.pid !== process.pid) return stop('another service owns the record');
-        if (pool.inFlight() === 0 && queryPool.inFlight() === 0 && Date.now() - last > idleMs) return stop('idle');
+        if (readServiceInfo(file)?.pid !== process.pid) return drain('another service owns the record', false);
+        if (pool.inFlight() === 0 && queryPool.inFlight() === 0 && Date.now() - last > idleMs) {
+            const why = holdIdle();
+            if (!why) return stop('idle');
+            if (why !== held) console.log(`ROUTE_SERVICE_IDLE_HOLD ${JSON.stringify({ pid: process.pid, liveJob: why })}`);
+            held = why;
+        } else held = null;
         const snap = metrics();
         if (snap.served > lastLoggedServed || snap.workerRecycles > lastLoggedRecycles) {
             lastLoggedServed = snap.served;
             lastLoggedRecycles = snap.workerRecycles;
             console.log(`ROUTE_SERVICE_STATS ${JSON.stringify({ pid: process.pid, ...snap })}`);
         }
-        clearCheckoutRevMemo();
-        if (routeServiceRev(undefined, { refresh: true }) !== info.rev) return stop('route worker compatibility revision changed');
-        if (pathfindingDataKey() !== info.dataKey) return stop('pathfinding data changed');
+        if (currentRev() !== info.rev) return drain('route worker compatibility revision changed', true);
+        if (pathfindingDataKey() !== info.dataKey) return drain('pathfinding data changed', true);
+        // A kill or a power cut skips stop(): each poll after a change saves the cache.
+        save();
     }, Math.min(REV_POLL_MS, idleMs));
     return { info, stop, pool, queryPool };
 }
@@ -625,6 +762,13 @@ if (import.meta.main) {
         const answers = found ? await fetch(`http://127.0.0.1:${found.port}/health`, { signal: AbortSignal.timeout(2_000) }).then(r => r.ok, () => false) : false;
         if (!answers && claimLaunch()) launchDetached();
         process.exit(0);
+    }
+    // A service started from the watchdog task tree starts below normal (watchdog-install.ts): normal memory and I/O
+    // priority, then CPU above normal.
+    ensureLiveProcessPriority();
+    if (process.platform === 'win32') {
+        const cpu = raiseCpuPriority(ROUTE_SERVICE_CPU_PRIORITY);
+        if (cpu.raised) console.log(`ROUTE_SERVICE_PRIORITY ${JSON.stringify(cpu)}`);
     }
     const recycleMb = arg('--recycle-rss-mb');
     const s = serveRoutes({

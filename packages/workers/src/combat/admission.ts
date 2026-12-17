@@ -1,6 +1,7 @@
 import {
     combatAdmission,
     crowdDanger,
+    DEFAULT_CARRY_MAX,
     type CombatAdmission,
     type CombatThreat,
     type HitRecord,
@@ -76,6 +77,18 @@ export function createCombatAdmissionGuard(s: CombatSession, target: string, ids
     const hits: HitRecord[] = [];
     let lastHp: number | undefined;
     let leaves = 0;
+    // The most food pieces that the pack held in this run: the load of a bank trip.
+    let peakPieces = 0;
+    // The cover after a bank trip: full Hitpoints above the retreat line and the food load, at most the food that the
+    // pack and the bank hold when the bank is known.
+    const fullCover = (retreatAt: number, held: { pieces: number; heal: number }): number => {
+        const bankItems = s.bankObservation?.()?.items;
+        const banked = bankItems ? plainFood(bankItems) : undefined;
+        const heal = held.pieces > 0 ? held.heal : banked && banked.pieces > 0 ? banked.heal : 0;
+        const owned = banked ? held.pieces + banked.pieces : Number.POSITIVE_INFINITY;
+        const load = Math.min(peakPieces, opts.carryMax ?? DEFAULT_CARRY_MAX, owned);
+        return Math.max(0, maxHp() - retreatAt) + load * heal;
+    };
     const check = (extraAttackers = 0): CombatAdmission | undefined => {
         if (!threat) return undefined;
         const held = plainFood(s.sdk.getInventory());
@@ -151,16 +164,25 @@ export function createCombatAdmissionGuard(s: CombatSession, target: string, ids
             if (!a) return undefined;
             const held = plainFood(s.sdk.getInventory());
             if (held.pieces === 0 && h > 0 && h <= a.retreatAt) return `retreat: ${h} Hitpoints at the retreat line ${a.retreatAt} with no food`;
-            const danger = crowdDanger(hits, now, { hp: h, retreatAt: a.retreatAt, foodHeal: held.pieces * held.heal, attackers: onMe() });
-            return danger.leave ? `crowd: ${danger.reason}` : undefined;
+            peakPieces = Math.max(peakPieces, held.pieces);
+            const danger = crowdDanger(hits, now, {
+                hp: h,
+                retreatAt: a.retreatAt,
+                foodHeal: held.pieces * held.heal,
+                attackers: onMe(),
+                fullCover: fullCover(a.retreatAt, held),
+            });
+            return danger.leave ? `${danger.kind ?? 'crowd'}: ${danger.reason}` : undefined;
         },
-        // A crowd leave ends the run after `max` leaves: the spot stays dangerous.
+        // A crowd leave ends the run after `max` crowd leaves: the spot stays dangerous. A retreat or resupply leave
+        // goes to the bank and does not count.
         left(reason: string, max = 3): string | undefined {
-            leaves++;
+            const crowd = reason.startsWith('crowd');
+            if (crowd) leaves++;
             hits.length = 0;
             lastHp = undefined;
             log(`COMBAT_DANGER leave ${leaves} ${reason}`);
-            return reason.startsWith('crowd') && leaves >= max ? `no combat progress: ${target} danger at the spot: ${reason}` : undefined;
+            return crowd && leaves >= max ? `no combat progress: ${target} danger at the spot: ${reason}` : undefined;
         },
     };
 }

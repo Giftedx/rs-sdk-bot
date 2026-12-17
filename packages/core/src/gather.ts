@@ -37,12 +37,15 @@ export {
 export {
     arrowsFor,
     castsFor,
+    castsForKills,
     castsPerKill,
     killAttempts,
+    killCastMoments,
     killStyle,
     magicKit,
     rangedKit,
     sharedDrops,
+    strikeHitChance,
     type KillStyle,
     type MagicKit,
 } from './gather/combat';
@@ -66,4 +69,4 @@ export {
     type SpotRock,
     type SpotterOptions,
 } from './gather/respawn-race';
-export { climbDownToGround, gatherItems, gatherTourTiles, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice, seaweedForRange, nextVillagePack } from './gather/execute';
+export { climbDownToGround, gatherItems, gemToDrop, MINING_GEMS, gatherTourTiles, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice, seaweedForRange, nextVillagePack } from './gather/execute';

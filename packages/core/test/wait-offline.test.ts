@@ -52,6 +52,12 @@ test('offlineRespawnAsk emits wait_offline only when incomplete and wait exceeds
     expect(offlineRespawnAsk({ waitTicks: 99999, targetMet: false })).toBe(`wait_offline=${OFFLINE_WAIT_MAX_TICKS}`);
 });
 
+test('offlineRespawnAsk never prices a rerun below its relog (6-tick penalty plus the login ticks)', () => {
+    // A worker that asks for a 2-tick rerun cost still waits in game for a 9-tick respawn: the relog costs 9.
+    expect(offlineRespawnAsk({ waitTicks: 9, rerunCostTicks: 2, targetMet: false })).toBeNull();
+    expect(offlineRespawnAsk({ waitTicks: 10, rerunCostTicks: 2, targetMet: false })).toBe('wait_offline=10');
+});
+
 describe('parseWaitOffline in brackets', () => {
     test('reads the token when a worker wraps it in brackets', () => {
         expect(parseWaitOffline('RESULT fail legends-prep Magic Guild Law runes drained, short 2 (wait_offline=600)')).toBe(600);

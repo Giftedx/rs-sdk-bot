@@ -240,8 +240,8 @@ test('facades preserve every external/test export and keep internal-only helpers
         'workerSourceRoots', 'sourceScans', 'linkParses', 'forgetSourceScans', 'workerSourceRevision',
         'runtimeTrees', 'workerLaunchers', 'releaseFiles', 'releaseRevision', 'workerEntries',
         'capabilityRevision', 'launchRevision', 'releaseEntries', 'forgetReleaseMemory',
-        'cachedReleaseFor', 'cachedReleaseForAsync', 'cachedReleaseFiles', 'cachedLaunchRevision', 'assertWorkerRelease', 'assertWorkerReleaseAsync', 'standingPeer',
-        'assertCompatibleWorkers', 'standingAccounts', 'isWorkerReleaseHold', 'crashResidue',
+        'cachedReleaseFor', 'cachedReleaseForAsync', 'cachedReleaseFiles', 'cachedLaunchRevision', 'cachedClosureRevision', 'assertWorkerRelease', 'assertWorkerReleaseAsync', 'standingPeer',
+        'assertCompatibleWorkers', 'standingAccounts', 'ironmanRunPeer', 'isWorkerReleaseHold', 'crashResidue',
         'assertLiveWorkerRelease', 'assertLiveWorkerReleaseAsync', 'LOST_SESSION_DROP_MS', 'closedSessionRow',
         'PEER_STALE_MS', 'SILENT_SESSION_DROP_MS', 'silentSessionRow', 'readPeerStatuses', 'loginBlockers',
     ];

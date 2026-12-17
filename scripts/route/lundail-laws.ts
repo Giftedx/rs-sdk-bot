@@ -4,6 +4,7 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
+//   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 import {
     bankCounts,
     depositAllExcept,
@@ -12,23 +13,18 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
-import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { lundailLawTrip } from './regicide-prep';
+import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+
+export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 
 const LAW = 563;
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 
-// Lundail's runes other than the law (mage_arena.inv magearena_runeshop), by name on the shop.
-export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
-    554: /^fire rune$/i, 555: /^water rune$/i, 556: /^air rune$/i, 557: /^earth rune$/i, 558: /^mind rune$/i,
-    559: /^body rune$/i, 561: /^nature rune$/i, 562: /^chaos rune$/i, 564: /^cosmic rune$/i, 560: /^death rune$/i,
-};
-// The sweeps that take these laws from the bank (plan-stages.ts CREST_BIOHAZARD_LAWS). Their other Lundail runes come on
-// the same visit: live IronKilt bought 10 laws beside 250 death runes, then waited offline at Aubury, Betty and the Magic
-// Guild (each 0 death runes) for the 24 of Family Crest.
-export const LUNDAIL_FOR_PRESETS = ['quest_crest', 'quest_biohazard'] as const;
+export { LUNDAIL_FOR_PRESETS, LUNDAIL_TOPUP_MIN };
 
 /** The runes other than laws that the presets need beyond the bank, each a Lundail stock line; none without a slash item. */
 export function lundailRunesShort(
@@ -37,15 +33,8 @@ export function lundailRunesShort(
     keys: readonly string[] = LUNDAIL_FOR_PRESETS,
 ): { id: number; pattern: RegExp; short: number }[] {
     if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    const need = new Map<number, number>();
-    for (const k of keys) for (const i of presets[k]?.inventory ?? []) if (LUNDAIL_RUNES[i.id]) need.set(i.id, (need.get(i.id) ?? 0) + i.count);
-    return [...need].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
+    return [...lundailPresetRunes(presets, keys)].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
 }
-
-const NATURE = 561;
-// High Alchemy XP a cast (magic_spells.dbrow magic_spell_high_alch experience 650 x 25), the nature runes that one
-// Lundail shelf holds (mage_arena.inv stock7=naturerune,250,300).
-const HIGH_ALCH_XP = 1625, LUNDAIL_NATURE_STOCK = 250;
 
 /** The nature runes short of High Alchemy casts from `magicXp` to `toLevel`, as a Lundail stock line; none without a
  *  slash item or a level (env NATURES_TO_LEVEL of the magic-alch-lundail stage). */
@@ -55,32 +44,8 @@ export function lundailNaturesShort(
     toLevel: number | undefined,
 ): { id: number; pattern: RegExp; short: number }[] {
     if (toLevel === undefined || !LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    const casts = Math.min(LUNDAIL_NATURE_STOCK, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));
-    const short = casts - (bank[NATURE] ?? 0);
+    const short = lundailAlchCasts(magicXp, toLevel) - (bank[NATURE] ?? 0);
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
-}
-
-/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
- *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
-export function parseRunesHeld(v: string | undefined): Record<number, number> {
-    const out: Record<number, number> = {};
-    for (const part of (v ?? '').split(',').filter(Boolean)) {
-        const [id, count] = part.split(':').map(Number);
-        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
-            throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
-        }
-        out[id!] = count!;
-    }
-    return out;
-}
-
-/** The runes short of `held` in the bank, each a Lundail stock line; none without a slash item. */
-export function lundailHeldShort(
-    bank: Readonly<Record<number, number>>,
-    held: Readonly<Record<number, number>>,
-): { id: number; pattern: RegExp; short: number }[] {
-    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    return Object.entries(held).map(([id, n]) => ({ id: Number(id), pattern: LUNDAIL_RUNES[Number(id)]!, short: n - (bank[Number(id)] ?? 0) })).filter((r) => r.short > 0);
 }
 
 /** One stock line for each rune: the largest shortfall that any list gives it. */
@@ -109,6 +74,34 @@ export function lundailTripRunes(
     );
 }
 
+/** The Superheat row's Lundail natures: the bars still short of natures (NATURES_TOTAL less the bank). The shop buy
+ *  leaves NATURES_LEAVE on the shelf it finds, the natures the alch row needs beyond its restock (plan-row-live.ts
+ *  superheatLundailLeave). None below LUNDAIL_TOPUP_MIN. */
+export function lundailSuperheatShort(
+    bank: Readonly<Record<number, number>>,
+    total: number,
+    leave: number,
+): { id: number; pattern: RegExp; short: number; leave: number }[] {
+    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
+    const short = total - (bank[NATURE] ?? 0);
+    return short >= LUNDAIL_TOPUP_MIN ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short, leave }] : [];
+}
+
+/** Whether a full Lundail nature shelf less `leave` still pays for the trip. */
+export function lundailTopUpRoom(leave: number): boolean {
+    return LUNDAIL_SHELF[NATURE]!.base - leave >= LUNDAIL_TOPUP_MIN;
+}
+
+/** NATURES_TOTAL and NATURES_LEAVE, or undefined when the step is not a Superheat top-up. */
+export function parseSuperheatTopUp(env: Readonly<Record<string, string | undefined>>): { total: number; leave: number } | undefined {
+    if (env.NATURES_TOTAL === undefined && env.NATURES_LEAVE === undefined) return undefined;
+    const total = Number(env.NATURES_TOTAL), leave = Number(env.NATURES_LEAVE);
+    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(leave) || leave < 0) {
+        throw Error(`NATURES_TOTAL=${env.NATURES_TOTAL} NATURES_LEAVE=${env.NATURES_LEAVE}: expected two counts of 0 or more`);
+    }
+    return { total, leave };
+}
+
 export function parseNaturesToLevel(v: string | undefined): number | undefined {
     if (v === undefined || v === '') return undefined;
     const n = Number(v);
@@ -119,7 +112,7 @@ export function parseNaturesToLevel(v: string | undefined): number | undefined {
 export function parseLundailLawArgs(args: readonly string[]): { account: string; want: number } {
     const [account, want] = args;
     const n = Number(want);
-    if (!account || !Number.isSafeInteger(n) || n < 1 || n > 250) throw Error('usage: lundail-laws.ts <account> <laws 1..250>');
+    if (!account || !Number.isSafeInteger(n) || n < 0 || n > 250) throw Error('usage: lundail-laws.ts <account> <laws 0..250>');
     return { account, want: n };
 }
 
@@ -127,11 +120,19 @@ if (import.meta.main) {
     let parsed: ReturnType<typeof parseLundailLawArgs>;
     let naturesTo: number | undefined;
     let held: Record<number, number>;
+    let topUp: ReturnType<typeof parseSuperheatTopUp>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
         held = parseRunesHeld(process.env.RUNES_HELD);
+        topUp = parseSuperheatTopUp(process.env);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
+    // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
+    if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
+        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: 0, bought: 0, topUp, skipped: 'the alch row needs the shelf' })}`);
+        console.log('RESULT ok lundail-laws top-up skipped');
+        process.exit(0);
+    }
     const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [], name: parsed.account });
     try {
         const handle: QuestPrepHandle = {
@@ -142,8 +143,17 @@ if (import.meta.main) {
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
         let bank = await openBankChecked(handle, 'lundail laws start');
+        // A knight farm just before this step leaves its coins in the pack, and lundailLawTrip sizes the buy from the
+        // bank's coins (route chain 50026144190 seed 7: 12,805 coins in the pack, 4,484 banked, 0 of 126 laws bought).
+        if (q.cnt(995) > 0) {
+            await depositAllExcept(handle, new Set());
+            bank = bankCounts(q.s);
+        }
         const short = lundailLawTrip(bank, parsed.want);
-        const runes = lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
+        // A Superheat top-up names its whole buy: no preset runes of later rows.
+        const runes = topUp
+            ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
+            : lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
         if (short > 0 || runes.length > 0) {
             await acquireCosmicRunes(handle, bank, 0, short, runes);
             bank = await openBankChecked(handle, 'lundail laws return', ARDOUGNE_NORTH_BANK);

@@ -2,7 +2,7 @@
 // OwnKillLootGuard, and prints STAGE_STATE and STAGE_RECEIPT right before logout.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
@@ -18,7 +18,7 @@ import { questFlags, questJournalNames } from '../../packages/core/src/quest-sta
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
-import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
+import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
@@ -493,31 +493,65 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     }
 }
 
-async function practiceSession(account: string, start: string, end: string): Promise<void> {
+/**
+ * Plays the plan rows `start` to `end` of the practice route chain (scripts/measure/ironman-plan-route.ts) as one
+ * live-runner invocation over those rows plays them: the same stage edges (session-plan.ts carriesSessionInto and
+ * keepsSessionAfter) keep one login across rows, and the last row logs out.
+ */
+async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string> = new Map()): Promise<void> {
     const { simStatusDir } = await import('../../packages/core/src/practice-paths');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
-    if (process.env.SIM_LOCKSTEP !== '1' || process.env.IRONMAN_SESSION_CHAIN !== '1' || !process.env.BENCH_START_SAVE ||
+    if (process.env.SIM_LOCKSTEP !== '1' ||
         !/^aiob[a-z0-9_]+$/.test(account) || statusFileFor(account) !== resolve(simStatusDir(), account + '.json') ||
         !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Session rehearsal requires a local lockstep bench account');
-    const { sessionGroups, installLiveStepArgvGetter } = await import('./session-plan');
+    const { carriesSessionInto, inProcessStartLine, keepsSessionAfter, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } = await import('./session-plan');
+    const { canRestoreSessionEater } = await import('../../packages/core/src/sustain');
     const { practiceGrid } = await import('../../packages/workers/src/quest/upass-grid');
     const bindGrid = practiceGrid(account);
     const { planRowInfo } = await import('./plan-stages');
     const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
-    const { installSafeProcessHooks } = await import('./session-safety');
-    const group = sessionGroups(planStages()).find(g => g[0]?.args?.[1] === start && g.at(-1)?.args?.[1] === end);
-    if (!group || group.some(s => s.needsAlt)) throw Error('Invalid session boundaries');
+    const { installSafeProcessHooks, safeSettleSessions } = await import('./session-safety');
+    const group = sessionSpan(planStages(), start, end);
+    // Each partner row names its partner (ironman-plan-route.ts PARTNER_SUFFIXES), as the live runner passes --alt.
+    if (!sessionBoundariesValid(group, partners)) throw Error('Invalid session boundaries');
+    // The live runner sets each stage's gameplay env (live-runner.ts liveStageEnv): a partner stage has its own stall limit.
+    const base = { ...process.env };
     const active = new Set<Session>();
     installLiveStepArgvGetter();
     installSafeProcessHooks(() => [...active]);
-    const initial = readFileSync(process.env.BENCH_START_SAVE);
+    // The start save: a bench child gets it in BENCH_START_SAVE, and the warm segment pool of route-chain.ts writes it
+    // to the account's engine save before the login (bench-exec.ts prepare). No file is a new account.
+    const { playerSavePath } = await import('../../packages/practice/src/save-library');
+    const startFile = process.env.BENCH_START_SAVE || playerSavePath(account);
+    const initial = existsSync(startFile) ? readFileSync(startFile) : new Uint8Array();
     let before = initial.length ? parsePracticeSave(initial) : null;
     let session: Session | null = null;
-    for (const stage of group) {
+    let prev: StageDef | null = null, sessionUsedQuest = false, logins = 0;
+    for (const [i, stage] of group.entries()) {
         const info = planRowInfo(stage.id)!;
+        // A practice chain runs one release: the live runner's release checks always match here.
+        const inProcess = runsInProcess(stage, 'release', 'release');
+        if (session && !carriesSessionInto(prev, stage, {
+            carried: true, inProcess, releaseMatches: true, sessionUsedQuest, eatGuardRestorable: canRestoreSessionEater(session.sdk),
+        })) {
+            const settled = await safeSettleSessions([session], true, `session boundary before ${stage.id}`);
+            if (!settled) throw Error(`Unconfirmed session settlement before ${stage.id}`);
+            session = null;
+            sessionUsedQuest = false;
+            active.clear();
+        }
+        const keepOpen = keepsSessionAfter(stage, group[i + 1], { inProcess, releaseMatches: true, sessionUsedQuest });
+        const carried = !!session;
+        if (!carried) logins++;
+        console.log(`[run-module] ${inProcessStartLine(stage.id, carried, keepOpen)}`);
+        for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base))) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+        const partner = partners.get(stage.args![1]!);
         const result: RunStageModuleResult = await runStageModule({
-            args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!],
-            session, keepSessionOpen: stage !== group.at(-1),
+            args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!, ...(partner ? ['--alt', account + partner] : [])],
+            session, keepSessionOpen: keepOpen,
             skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
             beforeSettle: async s => {
                 const response = await fetch(`http://127.0.0.1:${port}/save/${account}`, { signal: AbortSignal.timeout(5000) });
@@ -533,19 +567,51 @@ async function practiceSession(account: string, start: string, end: string): Pro
                 const trace = process.env.BENCH_TRACE;
                 let sha256: string | undefined;
                 if (trace && stage !== group.at(-1)) {
+                    mkdirSync(trace, { recursive: true });
                     writeFileSync(join(trace, stage.id + '.sav'), bytes);
                     if (replayShops) writePracticeShops(join(trace, stage.id + '.sav'), practiceShopSnapshot());
                     sha256 = createHash('sha256').update(bytes).digest('hex');
                 }
                 const questClock = JSON.parse(response.headers.get('x-quest-clock') ?? 'null');
-                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime, sha256, questClock }));
+                console.log('SESSION_CHECKPOINT ' + JSON.stringify({ stage: stage.id, tick: s.tick(), playtime: saveClock(bytes).playtime, sha256, questClock, carried, logins }));
             },
         });
         if (!result.ok || !result.receipt?.pass) throw Error('Session receipt failed at ' + stage.id);
         session = result.session;
+        sessionUsedQuest = sessionQuestAfter(sessionUsedQuest, keepOpen, result.usedQuest);
+        prev = stage;
         active.clear();
         if (session) active.add(session);
     }
+}
+
+/** The plan stages from row `start` to row `end` (or `start` alone), or none when the rows are out of order. */
+export function sessionSpan(stages: readonly StageDef[], start: string, end?: string): StageDef[] {
+    const first = stages.findIndex(s => s.args?.[1] === start), last = stages.findIndex(s => s.args?.[1] === (end ?? start));
+    return first >= 0 && last >= first ? stages.slice(first, last + 1) : [];
+}
+
+/** A practice session plays at least one stage, and names a partner for each partner stage and for no other. */
+export function sessionBoundariesValid(group: readonly StageDef[], partners: ReadonlyMap<string, string>): boolean {
+    return group.length > 0 && group.every(s => !!s.needsAlt === partners.has(s.args![1]!))
+        && [...partners.keys()].every(row => group.some(s => s.args![1] === row));
+}
+
+const STAGED_HELPER: Readonly<Record<string, string>> = { 'qp-free-early': 'quest_arrav_staged', 'heroes-quest': 'quest_hero_assist' };
+
+/** Each staged partner preset belongs to a partner row of the span, once. */
+export function stagedHelpersValid(span: readonly StageDef[], helpers: readonly string[]): boolean {
+    const allowed = span.filter(s => s.needsAlt).map(s => STAGED_HELPER[s.args![1]!]);
+    return new Set(helpers).size === helpers.length && helpers.every(h => allowed.includes(h));
+}
+
+/** `qp-free-early=p,heroes-quest=q` (ironman-plan-route.ts --partners) as row -> partner name suffix. */
+export function partnerSuffixes(text: string | undefined): Map<string, string> {
+    return new Map((text ? text.split(',') : []).map(pair => {
+        const [row, suffix] = pair.split('=');
+        if (!row || !suffix || !/^[a-z]$/.test(suffix)) throw Error('Invalid --partners ' + text);
+        return [row, suffix] as [string, string];
+    }));
 }
 
 let replayShops = false;
@@ -560,16 +626,16 @@ if (import.meta.main) {
             if (args[0] && !args[0].startsWith('--')) {
                 const stage = planStages().find(s => s.args?.[1] === flagValue(args, '--row'));
                 if (!stage) throw new Error('Unknown practice plan row');
-                const helper = flagValue(args, '--staged-helper');
-                const expected = stage.args?.[1] === 'qp-free-early' ? 'quest_arrav_staged' : stage.args?.[1] === 'heroes-quest' ? 'quest_hero_assist' : undefined;
-                if (helper && (!stage.needsAlt || helper !== expected || process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE)) {
+                const helpers = flagValue(args, '--staged-helper')?.split(',') ?? [];
+                const span = sessionSpan(planStages(), stage.args![1]!, flagValue(args, '--session-end'));
+                if (helpers.length && (!stagedHelpersValid(span, helpers) || process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE)) {
                     throw Error('Invalid staged practice partner');
                 }
                 const gameplay = {
                     ...stageGameplay(!!stage.needsAlt, process.env),
-                    ...(helper ? {
-                        ARRAV_HELPER_READY: helper === 'quest_arrav_staged' ? '1' : '0',
-                        HERO_HELPER_ASSIST: helper === 'quest_hero_assist' ? '1' : '0',
+                    ...(helpers.length ? {
+                        ARRAV_HELPER_READY: helpers.includes('quest_arrav_staged') ? '1' : '0',
+                        HERO_HELPER_ASSIST: helpers.includes('quest_hero_assist') ? '1' : '0',
                     } : {}),
                 };
                 for (const [k, v] of Object.entries(gameplay)) {
@@ -598,7 +664,7 @@ if (import.meta.main) {
         }
         const end = flagValue(args, '--session-end');
         if (end) {
-            await practiceSession(args[0]!, flagValue(args, '--row')!, end);
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')));
             finishPracticeShops();
             process.exit(0);
         }

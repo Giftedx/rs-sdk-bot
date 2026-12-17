@@ -6,7 +6,7 @@ import { accountForSdk } from '../door-policy';
 import { waitTicks, waitUntil } from '../ticks';
 import { stoneInputLocked } from './karamja-stones';
 import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
-import type { Leg } from '../world';
+import type { Account, Leg } from '../world';
 import { countById } from '../inventory-count';
 
 type TravelLeg = Extract<Leg, { kind: 'travel' }>;
@@ -152,6 +152,9 @@ async function travelGateLeg(
     return through() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not through ${run.loc} (at ${JSON.stringify(here())})`);
 }
 
+// Tries of a rolled climb that falls back to its start: a fall is 1 roll in 3 or fewer at Agility 15 (stat_random 170).
+export const ROLLED_CLIMB_TRIES = 4;
+
 async function travelLocLeg(
     s: Walker,
     b: DirectBoat,
@@ -190,13 +193,16 @@ async function travelLocLeg(
     };
     if (stop()) return fail('aborted', 'stopped before location travel');
     if (railing && landed()) return { ok: true, ticks: s.tick() - start };
-    if (t.slipDamage) {
-        // A slip must leave the player alive: refuse at a hitpoint level the slip's damage would take to 0.
+    // A slip must leave the player alive: refuse at a hitpoint level the slip's damage would take to 0.
+    const unsafeSlip = (): Outcome | null => {
+        if (!t.slipDamage) return null;
         const hp = st()?.skills?.find((k: { name?: string }) => k.name === 'Hitpoints')?.level;
         if (typeof hp !== 'number') return fail('precondition', `hitpoints not observed before ${run.loc}`);
         const damage = Math.floor(hp * t.slipDamage.percent / 100) + t.slipDamage.plus;
-        if (hp <= damage) return fail('precondition', `a slip on ${run.loc} deals ${damage} at ${hp} hitpoints`);
-    }
+        return hp <= damage ? fail('precondition', `a slip on ${run.loc} deals ${damage} at ${hp} hitpoints`) : null;
+    };
+    const refused = unsafeSlip();
+    if (refused) return refused;
     if (run.loc === 'zqrockjump') {
         const north = t.to.z > (t.from?.z ?? 2949);
         const across = () => {
@@ -225,9 +231,23 @@ async function travelLocLeg(
         }
         return across() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not through ${run.loc} to ${t.to.x},${t.to.z} (at ${JSON.stringify(here())})`);
     }
-    await b.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: run.op, reason: 'SDK' });
-    // The river log's slip takes about 12 ticks from the click (shortcuts.rs2:65-89).
-    await answerTravelDialog(s, b, choices, short ? landed : () => arrived() || slipped(), stop, t.slips?.length ? 40 : 20);
+    // A rolled climb across with no slip tile falls back to its start: troll_climbingrocks_bottom (quest_troll.rs2:44-66)
+    // moves the player 2 tiles, and a failed roll moves the player back 2. The landing check sees the far side for a
+    // tick, so the walk went on from the start tile (bench extra:walk-out-of-troll-stronghold-legends-guild s8:
+    // "No path to (2834, 3627) from (2861, 3627)"). Wait for an end tile and climb again from the start.
+    const fallsBack = short && !!t.slipDamage && !t.slips?.length && !!t.from;
+    const on = (k: { x: number; z: number; level: number }) => { const p = here(); return !!p && p.level === k.level && p.x === k.x && p.z === k.z; };
+    for (let attempt = 1; ; attempt++) {
+        await b.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: run.op, reason: 'SDK' });
+        // The river log's slip takes about 12 ticks from the click (shortcuts.rs2:65-89).
+        await answerTravelDialog(s, b, choices, short ? landed : () => arrived() || slipped(), stop, t.slips?.length ? 40 : 20);
+        if (!fallsBack || stop()) break;
+        await waitUntil(s, () => on(t.to) || on(t.from!) || stop(), { timeoutTicks: 6 });
+        if (!on(t.from!) || attempt >= ROLLED_CLIMB_TRIES) break;
+        const again = unsafeSlip();
+        if (again) return again;
+        console.log(`WALK_CLIMB_RETRY ${JSON.stringify({ loc: run.loc, at: t.from, attempt })}`);
+    }
     if (short && !landed()) return fail('timeout', `not through ${run.loc} to ${t.to.x},${t.to.z} (at ${JSON.stringify(here())})`);
     return arrived() || slipped() ? { ok: true, ticks: s.tick() - start } : fail('timeout', `not at ${t.to.x},${t.to.z},${t.to.level} (at ${JSON.stringify(here())})`);
 }
@@ -248,6 +268,16 @@ export function travelNpc<N extends { id?: number; name?: string; distance?: num
 // One travel edge (travel.ts): talk to the NPC and answer its dialogue, cast the spell, rub the jewellery or
 // operate the lever or tree; then cross the gangplank when the edge lands on a ship deck. Ok when the player
 // stands within 8 tiles of the edge's arrival tile.
+/**
+ * The runes a cast may spend: the pack and worn items, less the caller's own reserveCounts. WALK_RESERVE_COUNTS holds
+ * bank runes for a later row, and the route plan already leaves them out (goto.ts applyWalkMask). Taking it off the
+ * pack again refused every teleport the sweep had staged (route chain 50029029864 seed 7: "Camelot teleport: cannot
+ * cast now (needs 5 airrune, 1 lawrune)" with 5 airs and 1 law withdrawn).
+ */
+export function castAccount(acct: Account, opts: Pick<WalkOptions, 'reserveCounts'>): Account {
+    return opts.reserveCounts ? withoutReserveCounts(acct, opts.reserveCounts) : acct;
+}
+
 export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): Promise<Outcome> {
     const start = s.tick(), t = leg.travel, run = t.run, b = s as unknown as DirectBoat;
     const stop = () => opts.signal?.aborted === true, st = () => s.sdk.getState() as any;
@@ -323,8 +353,7 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             import('../logout'),
             import('../trip'),
         ]);
-        const acctRaw = accountForSdk(s.sdk);
-        const acctNow = opts.reserveCounts ? withoutReserveCounts(acctRaw, opts.reserveCounts) : acctRaw;
+        const acctNow = castAccount(accountForSdk(s.sdk), opts);
         if (!travelAllowed(t, acctNow)) return fail('precondition', `cannot cast now (needs ${t.runes.map(r => `${r.count} ${r.item}`).join(', ')})`);
         const equipId = async (item: { id: number; slot: number; optionsWithIndex?: { text: string; opIndex: number }[] }) => {
             const op = item.optionsWithIndex?.find(o => /wield|wear/i.test(o.text))?.opIndex ?? 2;

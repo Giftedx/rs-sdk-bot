@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { buildRegicidePrepPlan, grainDuringSummons, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
+import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
@@ -79,6 +80,25 @@ test('lundailLawTrip buys the short laws at Lundail with a slash item and the co
     expect(lundailLawTrip({ [law]: 0, [coins]: 400, 1333: 1 }, 5)).toBe(0);
 });
 
+// IronKilt before Regicide: 1 law, a mithril scimitar and about 49k coins. The Lundail buy runs first, from the
+// Ardougne South Bank, so the druid branch (Falador West Bank) no longer walks to the Ardougne lever and back.
+test('lundailLawsFirst buys the short laws before the prep legs when Lundail can supply them', () => {
+    const { law, coins } = REGICIDE_PREP_ITEMS;
+    const bank: Record<number, number> = { [law]: 1, [coins]: 49_000, 1329: 1 };
+    const plan = buildRegicidePrepPlan(bank, 0);
+    expect(plan.needDruidLaws).toBe(true);
+    expect(lundailLawsFirst(plan, bank)).toBe(REGICIDE_LAWS - 1);
+    const after = { ...bank, [law]: REGICIDE_LAWS };
+    const replanned = buildRegicidePrepPlan(after, 0);
+    expect(replanned.needDruidLaws).toBe(false);
+    expect(lundailLawsFirst(replanned, after)).toBe(0);
+    // With the laws banked, the prep keeps its Ardougne legs (ropes and wool) and takes no Falador law detour.
+    expect(replanned.needRopes).toBe(2);
+    expect(replanned.needWool).toBe(4);
+    // No slash item: the druids supply the laws on the Falador branch, as before.
+    expect(lundailLawsFirst(plan, { [law]: 1, [coins]: 49_000 })).toBe(0);
+});
+
 test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank has none', () => {
     const empty = buildRegicidePrepPlan({}, 0);
     expect(empty.needPestle).toBe(true);
@@ -106,4 +126,66 @@ test('5+ laws banked, under 2 unlit arrows and another shortage: no Koftik trip,
     expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.spade)).toBe(true);
     expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.unlitArrow)).toBe(false);
     expect(inv.filter(i => i.id === REGICIDE_PREP_ITEMS.ironArrow).reduce((n, i) => n + i.count, 0)).toBe(2);
+});
+
+test('the Regicide Lundail visit also buys the teleport float, and keeps the rune pickaxe coins', () => {
+    const { law, coins } = REGICIDE_PREP_ITEMS;
+    // Live IronKilt before plan-59: 1 law, 49,317 coins after the pack deposit, 100 air, mithril scimitar for the webs.
+    const bank: Record<number, number> = { [law]: 1, [coins]: 49_317, 556: 100, 554: 79, 555: 77, 557: 71, 1329: 1 };
+    // plan-stages.ts REGICIDE_FLOAT_ARGS: 24 teleport laws + 2 Legends laws, the elemental runes, 3 Legends cosmics + 1 ring.
+    const float = regicideFloatFromEnv({ FLOAT_LAWS: '26', RUNES_HELD: '554:9,555:7,556:107,557:3,564:4', FLOAT_COIN_RESERVE: '32000' })!;
+    const buy = regicideFloatBuy(bank, lundailLawTrip(bank, REGICIDE_LAWS), float)!;
+    // 1 held + 4 for Regicide + 26 float = 31 laws; air and cosmic are short of RUNES_HELD.
+    expect(buy.laws).toBe(26);
+    expect(buy.runes.map((r) => [r.id, r.short])).toEqual([[556, 7], [564, 4]]);
+    // The coins carried are lundailCoinTake of the buy's lines: 30 laws, 7 air, 4 cosmics.
+    expect(buy.coins).toBe(lundailCoinTake(49_317, [{ id: law, short: 30 }, { id: 556, short: 7 }, { id: 564, short: 4 }]));
+    expect(bank[coins]! - buy.coins).toBeGreaterThanOrEqual(32_000);
+    // The float adds no trip, and never spends the reserve.
+    expect(regicideFloatBuy(bank, 0, float)).toBeUndefined();
+    expect(regicideFloatBuy({ ...bank, [coins]: 33_000 }, 4, float)).toBeUndefined();
+    expect(regicideFloatBuy(bank, 4, undefined)).toBeUndefined();
+    expect(regicideFloatFromEnv({ EADGAR_GRAIN: '10' })).toBeUndefined();
+    expect(() => regicideFloatFromEnv({ FLOAT_LAWS: 'x' })).toThrow();
+});
+
+test('the messenger log shows each messenger seen, gone and the summons', () => {
+    let t = 0;
+    const listeners = new Set<() => void>();
+    const state: any = { player: { worldX: 2620, worldZ: 3295, level: 0 }, nearbyNpcs: [], inventory: [] };
+    const s: any = { tick: () => t, sdk: { getState: () => state }, onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); } };
+    const lines: string[] = [];
+    const stop = watchKingsMessenger(s, l => lines.push(l));
+    const step = () => { t++; for (const l of [...listeners]) l(); };
+    step();
+    state.nearbyNpcs = [{ index: 4, id: KINGS_MESSENGER, name: 'Kings messenger', distance: 2 }];
+    step(); step();
+    state.nearbyNpcs = [];
+    step();
+    state.nearbyNpcs = [{ index: 9, id: KINGS_MESSENGER, name: 'Kings messenger', distance: 1 }];
+    step();
+    state.inventory = [{ id: REGICIDE_PREP_ITEMS.summons, count: 1 }];
+    step(); step();
+    stop();
+    step();
+    expect(listeners.size).toBe(0);
+    expect(lines.map(l => JSON.parse(l.replace(/^REGICIDE_MESSENGER /, '')))).toEqual([
+        { event: 'seen', tick: 2, at: '2620,3295,0', distance: 2 },
+        { event: 'gone', tick: 4, at: '2620,3295,0', inView: 2 },
+        { event: 'seen', tick: 5, at: '2620,3295,0', distance: 1 },
+        { event: 'received', tick: 6, at: '2620,3295,0' },
+    ]);
+});
+
+test('the messenger wait covers one whole timer interval and stays under the planned-wait cap', async () => {
+    const { PLANNED_WAIT_MAX_TICKS } = await import('../../packages/core/src/planned-wait');
+    // regicide_kings_messenger.rs2: settimer(spawn_kings_messenger, ~random_range(400, 1200)).
+    const server = await Bun.file(new URL('../../vendor/rs-sdk/server/content/scripts/quests/quest_regicide/scripts/regicide_kings_messenger.rs2', import.meta.url)).text();
+    expect(server).toContain(`~random_range(400, ${MESSENGER_INTERVAL_MAX})`);
+    expect(MESSENGER_WAIT_TICKS).toBeGreaterThan(MESSENGER_INTERVAL_MAX);
+    expect(MESSENGER_WAIT_TICKS + 20).toBeLessThanOrEqual(PLANNED_WAIT_MAX_TICKS);
+    // The wait is declared and bounded by ticks, not by loop turns.
+    const src = await Bun.file(new URL('./regicide-prep.ts', import.meta.url)).text();
+    expect(src).toMatch(/declarePlannedWait\(q\.s, 'regicide-messenger', MESSENGER_WAIT_TICKS \+ 20\)/);
+    expect(src).toMatch(/q\.s\.tick\(\) - waiting < MESSENGER_WAIT_TICKS/);
 });

@@ -5,6 +5,7 @@
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
+import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -19,14 +20,15 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
-import { liveHold, livePair, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
+import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
+import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -99,6 +101,8 @@ export interface RoutePrewarmStartupOptions {
     account?: string;
     /** The planner rows the account runs next: their walks from any account's stage logs are prewarmed too. */
     rows?: readonly string[];
+    /** The logout proof state of the account's last session (session-lifecycle.ts readLogoutProof). */
+    lastLogout?: () => 'confirmed' | 'held' | 'none' | 'invalid';
     log?: (line: string) => void;
     deps?: {
         readServiceInfo?: typeof readServiceInfo;
@@ -156,6 +160,14 @@ export async function ensureLiveRouteServiceAndPrewarm(
     const serviceReady = !!info;
 
     if (env.ROUTE_PREWARM === '0') return { serviceReady, prewarmed: false, skipped: 'ROUTE_PREWARM=0' };
+    // The prewarm is free only while the account is offline. A last session with no confirmed logout (the server dropped
+    // it) can leave the player in the world for 500 ticks: live HaggisIron ran 300 s prewarms there after a disconnect.
+    // The login then comes at once and takes the player over.
+    const lastLogout = opts.lastLogout?.();
+    if (lastLogout === 'held' || lastLogout === 'invalid') {
+        log(`[live-runner] Skipping route-prewarm: the last session has no confirmed logout (${lastLogout}), so the account can be in the world`);
+        return { serviceReady, prewarmed: false, skipped: 'in-world' };
+    }
     const gb = freeGB();
     if (gb < ROUTE_PREWARM_FREE_GB) {
         log(`[live-runner] Skipping route-prewarm: free RAM ${gb.toFixed(1)} GiB < ${ROUTE_PREWARM_FREE_GB} GiB`);
@@ -167,7 +179,7 @@ export async function ensureLiveRouteServiceAndPrewarm(
     const chosenLogs = hasAnyLogFile(liveLogs) ? liveLogs : (hasAnyLogFile(swarmLogs) ? swarmLogs : null);
     if (!chosenLogs) return { serviceReady, prewarmed: false, skipped: 'no-logs' };
 
-    // The account is offline here, so the prewarm costs no board ticks: the budget covers the slow walks of the last
+    // The account is offline here (a confirmed logout or no session), so the prewarm costs no board ticks: the budget covers the slow walks of the last
     // run (15 to 45 s each in the route service), slowest first. --min-ms takes every WALK_PLAN_SLOW line (goto.ts
     // SLOW_PLAN_MS). The tool skips a run done on this HEAD after the newest log (route-prewarm.ts prewarmCurrent).
     const budgetMs = opts.prewarmBudgetMs ?? ROUTE_PREWARM_BUDGET_MS;
@@ -419,14 +431,16 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
     const toArg = flagValue(args, '--to');
 
     let startIdx = 0;
+    let resumed: Set<string> | null = null;
     if (resume) {
         const pair = livePair(args);
-        const idx = resumeIndex(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined);
-        if (idx < 0) {
+        const ids = resumeStages(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined).map(s => s.id);
+        if (ids.length === 0) {
             console.log('[live-runner] Every stage has a passing receipt for this account.');
             return [];
         }
-        startIdx = idx;
+        resumed = new Set(ids);
+        startIdx = stages.findIndex(s => s.id === ids[0]);
     } else if (fromArg) {
         startIdx = stages.findIndex(s => s.id === fromArg);
         if (startIdx < 0) throw new Error(`Unknown --from stage: ${fromArg}`);
@@ -438,7 +452,8 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
         if (endIdx < 0) throw new Error(`Unknown --to stage: ${toArg}`);
     }
     if (endIdx < startIdx) throw new Error(`Invalid stage range ${startIdx}..${endIdx}`);
-    return stages.slice(startIdx, endIdx + 1);
+    // --resume leaves out a later stage whose row passed under another stage number.
+    return stages.slice(startIdx, endIdx + 1).filter(s => !resumed || resumed.has(s.id));
 }
 
 // A stage past this many times its planner ticks prints STAGE_OVERRUN once: live IronKilt's body talisman stage took about
@@ -611,6 +626,12 @@ async function runInProcessStage(
 }
 
 async function main(): Promise<void> {
+    // The release of the modules this process loaded: the static imports above loaded them before main() ran. Hash it
+    // now, before the route prewarm (up to minutes). A hash taken after the prewarm missed a deploy that landed during
+    // it: live IronKilt plan-60 then loaded the new sweep.ts beside the old sweep-plan.ts and threw
+    // "Export named 'netBankPass' not found".
+    const loadedRelease = cachedReleaseForAsync([], ROOT);
+    loadedRelease.catch(() => {}); // --help returns before the await below; the await still sees a failure
     const args = process.argv.slice(2);
     // --plan optimized (default): one stage for each row of the planner's optimized order (plan-stages.ts).
     const stagePlan = parseStagePlan(args);
@@ -653,7 +674,10 @@ async function main(): Promise<void> {
     }
 
     await warmStaticBotTables();
-    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR, account, rows: plan.slice(0, PREWARM_NEXT_ROWS).map(s => s.id.replace(/^plan-\d+-/, '')) });
+    await prepareIronmanRoutes({
+        root: ROOT, logsDir: LOGS_DIR, account, rows: plan.slice(0, PREWARM_NEXT_ROWS).map(s => s.id.replace(/^plan-\d+-/, '')),
+        lastLogout: () => readLogoutProof(account, ironServer ?? LIVE_SERVER).state,
+    });
 
     console.log(`[live-runner] Account=${account} Alt=${alt}${arravAlt ? ` ArravAlt=${arravAlt}` : ''} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));
@@ -661,8 +685,9 @@ async function main(): Promise<void> {
     let carriedSession: Session | null = null;
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
-    // The release of the modules this process loaded. settleCarried resets initialRelease: this one never changes.
-    const startRelease = await cachedReleaseForAsync([], ROOT);
+    // The release of the modules this process loaded (loadedRelease). settleCarried resets initialRelease: this one never changes.
+    const startRelease = await loadedRelease;
+    setLoadedRelease(startRelease);
     let prevStage: StageDef | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;
@@ -697,6 +722,7 @@ async function main(): Promise<void> {
     installSafeProcessHooks(() => [...new Set([...stageSessions, ...(carriedSession ? [carriedSession] : [])])]);
 
     const prestages = new Map<string, Promise<{ code: number; text: string }>>();
+    const prestagesDone = new Set<string>();
     try {
         const stallReruns = new Map<string, number>();
         for (let idx = 0; idx < plan.length; idx++) {
@@ -714,7 +740,7 @@ async function main(): Promise<void> {
             }
 
             // The same failure twice in a row stops the stage before another login (repeat-failure.ts).
-            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args);
+            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args, await cachedReleaseForAsync([], ROOT));
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);
@@ -752,31 +778,45 @@ async function main(): Promise<void> {
             initialRelease ??= release;
 
             const useInProcess = runsInProcess(stage, release, initialRelease);
-            const canCarry = !!carriedSession && !!prevStage && useInProcess && canShareLiveSession(prevStage, stage, {
+            const canCarry = carriesSessionInto(prevStage, stage, {
+                carried: !!carriedSession,
+                inProcess: useInProcess,
                 releaseMatches: release === initialRelease,
                 sessionUsedQuest,
+                eatGuardRestorable: !!carriedSession && canRestoreSessionEater(carriedSession.sdk),
             });
             if (carriedSession && !canCarry) {
                 await settleCarried(true, `session boundary before ${stage.id}`);
             }
 
             // Partner pre-stages (owner-hold.ts partnerPrestages) start while the main account plays the stages before
-            // and finish before the partner stage logs the main in. A partner stage never carries the main's session
-            // (session-plan.ts canShareLiveSession), so the wait for one costs no logged-in tick.
+            // and finish before the partner stage logs the main in. A carried session goes on into the partner stage only
+            // when its pre-stage has finished, so the wait for one costs no logged-in tick (session-plan.ts partnerWaitLogsOut).
             for (const pre of partnerPrestages(plan, idx, alt, arravAlt)) {
                 if (prestages.has(pre.stageId) || liveHold(account, pre.alt)) continue;
                 const target = plan.find(s => s.id === pre.stageId)!;
-                prestages.set(pre.stageId, runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
-                    join(LOGS_DIR, `${pre.stageId}.partner-prestage.log`)));
+                const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
+                    join(LOGS_DIR, `${pre.stageId}.partner-prestage.log`));
+                prestages.set(pre.stageId, run);
+                void run.finally(() => prestagesDone.add(pre.stageId)).catch(() => {});
             }
             const prestage = prestages.get(stage.id);
             if (prestage) {
-                if (carriedSession) await settleCarried(true, `partner pre-stage before ${stage.id}`);
+                if (partnerWaitLogsOut(!!carriedSession, prestagesDone.has(stage.id))) await settleCarried(true, `partner pre-stage before ${stage.id}`);
                 const waitStart = Date.now();
                 const { code: preCode, text: preText } = await prestage;
                 const verdict = prestageVerdict(preCode, preText);
                 console.log(`[live-runner] PARTNER_PRESTAGE ${JSON.stringify({ stage: stage.id, code: preCode, waitMs: Date.now() - waitStart, ...verdict })}`);
                 if (verdict.block) throw new StageFailure(`Stopped before ${stage.id}: ${verdict.reason}`, false);
+            }
+
+            // A partner whose last session never confirmed its logout needs a session recovery first (owner-hold.ts
+            // partnerClaimHold): the run stops here, logged out, instead of a login that the partner's claim refuses.
+            const partner = altOf(stage);
+            const partnerHold = partner ? await partnerClaimHold(partner) : undefined;
+            if (partnerHold) {
+                await settleCarried(true, `partner claim before ${stage.id}`);
+                throw new StageFailure(`Stopped before ${stage.id}: ${partnerHold}`, false);
             }
 
             // The release check and session settlement can both wait across an owner pause.
@@ -799,10 +839,11 @@ async function main(): Promise<void> {
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
-            const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
-            const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {
-                releaseMatches: true,
-                sessionUsedQuest: willUseQuest,
+            // The session to keep is checked again at the next stage edge (canCarry), once it exists.
+            const keepOpenAfter: boolean = keepsSessionAfter(stage, nextStage, {
+                inProcess: useInProcess,
+                releaseMatches: release === initialRelease,
+                sessionUsedQuest,
                 nextHasGap: nextGap,
                 nextHasStopFile: !!nextStop,
             });
@@ -815,13 +856,13 @@ async function main(): Promise<void> {
             let text: string;
             try {
                 if (useInProcess) {
-                    console.log(`\n[live-runner] >>> Starting ${stage.id} in-process (${carriedSession ? 'reusing session' : 'fresh session'}${keepOpenAfter ? ', keeping session open' : ''})`);
+                    console.log(`\n[live-runner] ${inProcessStartLine(stage.id, !!carriedSession, keepOpenAfter)}`);
                     const res = await runInProcessStage(stage, account, altOf(stage) ?? alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
                         .finally(() => stageSessions.clear());
                     code = res.code;
                     text = res.text;
                     carriedSession = res.session;
-                    sessionUsedQuest = keepOpenAfter ? (sessionUsedQuest || res.usedQuest) : false;
+                    sessionUsedQuest = sessionQuestAfter(sessionUsedQuest, keepOpenAfter, res.usedQuest);
                 } else {
                     const cmd = stage.kind === 'standalone'
                         ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [altOf(stage)!] : []), ...(stage.args ?? [])]
@@ -904,7 +945,7 @@ async function main(): Promise<void> {
                 const transient = isTransientStageFailure(code, text);
                 // A server stall has no repair: the stage runs again at once, and its finished steps are skipped.
                 const reruns = stallReruns.get(stage.id) ?? 0;
-                if (!transient && isServerStall(code, text) && reruns < STALL_RERUNS) {
+                if (!transient && (isServerStall(code, text) || isDroppedSession(code, text)) && reruns < STALL_RERUNS) {
                     stallReruns.set(stage.id, reruns + 1);
                     saveState(state);
                     const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall or a dropped session, not a stage fault`;
@@ -918,7 +959,7 @@ async function main(): Promise<void> {
                 const prevStreak = state.failures?.[stage.id];
                 const streak = transient ? prevStreak : nextFailureStreak(
                     prevStreak, stageFailureText(text, why), release, finishedAt,
-                    attemptProgress(text, receipt.state, prevStreak?.state), receipt.state,
+                    attemptProgress(text, receipt.state, prevStreak?.state, prevStreak?.steps), receipt.state,
                 );
                 if (streak) (state.failures ??= {})[stage.id] = streak;
                 saveState(state);

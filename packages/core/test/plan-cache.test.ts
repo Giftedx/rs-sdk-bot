@@ -67,3 +67,92 @@ test('a plan cache keeps a plan or an empty answer for the TTL, and never a sear
     expect(cache.get(req)).toBeUndefined();
     expect(cache.hits()).toBe(3);
 });
+
+test('a trip with no plan of its own start takes the nearest kept plan from a start at most 4 tiles away', () => {
+    let t = 0;
+    const cache = createPlanCache({ graph, now: () => t });
+    const req = { from, to, acct };
+    const plan = { cost: 50, legs: [{ kind: 'walk' as const, to }] };
+    cache.put(req, { plan });
+    cache.put({ ...req, from: { x: 13, z: 1, level: 0 } }, { plan: { cost: 47, legs: [{ kind: 'walk' as const, to }] } });
+    // 2 tiles from the second start and 4 from the first: the nearer one, with the tiles between the starts.
+    expect(cache.get({ ...req, from: { x: 14, z: 3, level: 0 } })).toEqual({ plan: { cost: 49, legs: [{ kind: 'walk', to }] }, near: { from: { x: 13, z: 1, level: 0 }, tiles: 2 } });
+    expect(cache.get({ ...req, from: { x: 6, z: 4, level: 0 } })).toEqual({ plan: { cost: 54, legs: [{ kind: 'walk', to }] }, near: { from, tiles: 4 } });
+    // The trip's own start wins, with no `near`.
+    expect(cache.get(req)).toEqual({ plan });
+    expect(cache.nearHits()).toBe(2);
+    expect(cache.hits()).toBe(3);
+    // 5 tiles, another level, another goal or another key: no plan.
+    expect(cache.get({ ...req, from: { x: 5, z: -5, level: 0 } })).toBeUndefined();
+    expect(cache.get({ ...req, from: { x: 10, z: 0, level: 1 } })).toBeUndefined();
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 }, to: { x: 1011, z: 0, level: 0 } })).toBeUndefined();
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 }, acct: { ...acct, coins: 99 } })).toBeUndefined();
+    // The plan handed out is a copy: its cost is not added to the kept plan.
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 } })!.plan!.cost).toBe(51);
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 } })!.plan!.cost).toBe(51);
+    expect(cache.nearHits()).toBe(4);
+});
+
+test('an empty answer serves only its own start, and a near plan ends with its TTL and its eviction', () => {
+    let t = 0;
+    const cache = createPlanCache({ graph, ttlMs: 1000, limit: 2, now: () => t });
+    const req = { from, to, acct };
+    cache.put(req, { plan: null, reason: 'no_route' });
+    expect(cache.get(req)).toEqual({ plan: null, reason: 'no_route' });
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 } })).toBeUndefined();
+    const plan = { cost: 50, legs: [{ kind: 'walk' as const, to }] };
+    cache.put(req, { plan, near: { from: { x: 0, z: 0, level: 0 }, tiles: 9 } });
+    expect(cache.get(req)).toEqual({ plan });
+    t = 999;
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 } })?.plan?.cost).toBe(51);
+    t = 1999;
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 } })).toBeUndefined();
+    expect(cache.size()).toBe(0);
+    cache.put(req, { plan });
+    cache.put({ ...req, to: { x: 2000, z: 0, level: 0 } }, { plan });
+    cache.put({ ...req, to: { x: 3000, z: 0, level: 0 } }, { plan });
+    expect(cache.size()).toBe(2);
+    expect(cache.get({ ...req, from: { x: 11, z: 0, level: 0 } })).toBeUndefined();
+    expect(createPlanCache({ graph, nearTiles: 0 }).get(req)).toBeUndefined();
+    const off = createPlanCache({ graph, nearTiles: 0 });
+    off.put(req, { plan });
+    expect(off.get({ ...req, from: { x: 11, z: 0, level: 0 } })).toBeUndefined();
+});
+
+test('a dumped plan cache loads into a new cache with its near starts, TTL and limit, and skips bad entries', () => {
+    let t = 0;
+    const first = createPlanCache({ graph, ttlMs: 1000, now: () => t });
+    const req = { from, to, acct };
+    const plan = { cost: 50, legs: [{ kind: 'walk' as const, to }] };
+    first.put(req, { plan });
+    t = 500;
+    first.put({ ...req, to: from }, { plan: null, reason: 'no_route' });
+    expect(first.changes()).toBe(2);
+    const saved = JSON.parse(JSON.stringify(first.dump()));
+    expect(saved.map((e: { at: number }) => e.at)).toEqual([0, 500]);
+
+    t = 900;
+    const second = createPlanCache({ graph, ttlMs: 1000, now: () => t });
+    expect(second.load([...saved, null, { key: 'k' }, { ...saved[0], key: 'x', from: { x: 1 } }, { ...saved[0], key: 'y', value: { plan: { cost: 'a', legs: [] } } }])).toBe(2);
+    expect(second.changes()).toBe(0);
+    expect(second.get(req)).toEqual({ plan });
+    expect(second.get({ ...req, from: { x: 12, z: 0, level: 0 } })).toEqual({ plan: { cost: 52, legs: [{ kind: 'walk', to }] }, near: { from, tiles: 2 } });
+    expect(second.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
+    // A plan kept already is not overwritten; a plan past its TTL is not loaded.
+    second.put(req, { plan: { cost: 7, legs: [] } });
+    expect(second.load(saved)).toBe(0);
+    expect(second.get(req)).toEqual({ plan: { cost: 7, legs: [] } });
+    t = 1200;
+    const third = createPlanCache({ graph, ttlMs: 1000, limit: 1, now: () => t });
+    expect(third.load(saved)).toBe(1);
+    expect(third.get(req)).toBeUndefined();
+    expect(third.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
+    expect(third.load('not a list')).toBe(0);
+    // The limit holds on a load: the older plan goes. A search over budget is never kept, saved or not.
+    t = 900;
+    const small = createPlanCache({ graph, ttlMs: 1000, limit: 1, now: () => t });
+    expect(small.load(saved)).toBe(2);
+    expect(small.size()).toBe(1);
+    expect(small.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
+    expect(createPlanCache({ graph, now: () => t }).load([{ ...saved[1], value: { plan: null, reason: 'budget' } }])).toBe(0);
+});

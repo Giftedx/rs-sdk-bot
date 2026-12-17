@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { knownBankRecords } from '../../core/src/trip';
-import { BANK_FLOOR_TILES, nearestBankRecord } from '../src/quest/prep-utils';
+import { BANK_FLOOR_TILES, UNDERGROUND_Z, bankRetryTarget, nearestBankRecord, openableBankRecords } from '../src/quest/prep-utils';
 
 const banks = () => knownBankRecords().filter(b => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
 
@@ -17,4 +17,37 @@ test('a floor change costs BANK_FLOOR_TILES tiles, so a bank on the same floor w
     expect(nearestBankRecord(list, { worldX: 0, worldZ: 0, level: 1 })).toBe(list[1]);
     expect(nearestBankRecord(list, { worldX: 0, worldZ: 0, level: 0 })).toBe(list[0]);
     expect(nearestBankRecord([], { worldX: 0, worldZ: 0, level: 0 })).toBeUndefined();
+});
+
+test('an open with no target that fails walks to the nearest openable bank once', () => {
+    const banks = [
+        { site: 'bank:ardougne-south', x: 2655, z: 3283, level: 0 },
+        { site: 'bank:ardougne-north', x: 2618, z: 3332, level: 0 },
+        { site: 'chest:castle-wars', x: 2443, z: 3083, level: 0 },
+    ];
+    // Route chain 50031089695 seed 9: the knight farm ended at 2666,3312 with no booth in reach.
+    const at = { worldX: 2666, worldZ: 3312, level: 0 };
+    expect(bankRetryTarget(undefined, banks, at)?.site).toBe('bank:ardougne-south');
+    // A caller's bank, or a bank already walked to, is not retried; nor is a chest site.
+    expect(bankRetryTarget({ x: 2618, z: 3332 }, banks, at)).toBeUndefined();
+    expect(bankRetryTarget(undefined, banks, undefined)).toBeUndefined();
+    expect(openableBankRecords(banks).map(b => b.site)).toEqual(['bank:ardougne-south', 'bank:ardougne-north']);
+});
+
+test('the Troll Stronghold underground banks on the surface near it, not in the Mage Arena cellar', () => {
+    // Live IronKilt plan-61 stood at 2827,10065 level 1 and walked to the cellar bank at 2534,4714 with no route.
+    const pick = nearestBankRecord(openableBankRecords(knownBankRecords()), { worldX: 2827, worldZ: 10065, level: 1 });
+    expect(pick?.site).toBe('bank:seers-village-bank:0');
+});
+
+test('an underground tile counts at its surface z against surface banks', () => {
+    const list = [{ x: 0, z: 3700, level: 0 }, { x: 0, z: 4700, level: 0 }];
+    expect(nearestBankRecord(list, { worldX: 0, worldZ: 3600 + UNDERGROUND_Z, level: 0 })).toBe(list[0]);
+    expect(nearestBankRecord(list, { worldX: 0, worldZ: 4600, level: 0 })).toBe(list[1]);
+});
+
+test('a bank off the walker map is not openable', () => {
+    const list = [{ site: 'bank:mage-arena-bank:0', x: 2534, z: 4714, level: 0 }, { site: 'bank:seers-village-bank:0', x: 2727, z: 3493, level: 0 }];
+    expect(openableBankRecords(list).map(b => b.site)).toEqual(['bank:seers-village-bank:0']);
+    expect(openableBankRecords(knownBankRecords()).some(b => b.x === 2534 && b.z === 4714)).toBe(false);
 });

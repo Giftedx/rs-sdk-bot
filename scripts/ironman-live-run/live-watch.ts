@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { activePlannedWait } from '../../packages/core/src/planned-wait';
 
 export type AnomalyCode =
     | 'SAME_TICK_CONFLICT'
@@ -27,6 +28,8 @@ export interface LiveWatchSnapshot {
     xpSig: string;
     invSig: string;
     questSig: string;
+    /** Hitpoints XP: it rises with each hit that deals damage, so with each kill. */
+    hitpointsXp?: number;
     combos: Record<string, number>;
     bankCombosTotal: number;
     progressTick: number;
@@ -81,6 +84,15 @@ function totalXpSignature(raw: any): string {
             .join(',');
     }
     return `lxp:${Number(raw?.ledger?.xp ?? 0)}`;
+}
+
+function hitpointsXp(raw: any): number | undefined {
+    const skills = raw?.skills;
+    const row = Array.isArray(skills)
+        ? skills.find((s: any) => s?.name === 'Hitpoints')
+        : skills && typeof skills === 'object' ? skills.Hitpoints : undefined;
+    const xp = Number(row?.xp ?? row?.exp);
+    return row && Number.isFinite(xp) ? xp : undefined;
 }
 
 function invSignature(raw: any): string {
@@ -138,6 +150,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const xpSig = totalXpSignature(cur);
     const invSig = invSignature(cur);
     const questSig = questSignature(cur);
+    const hpXp = hitpointsXp(cur);
 
     const sameTickProgressReset = !prev || tick < prev.tick;
     const hpDelta = prev && !sameTickProgressReset && hpNow !== undefined && prev.hpNow !== undefined ? hpNow - prev.hpNow : 0;
@@ -153,7 +166,11 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const px = pos?.x ?? 0;
     const pz = pos?.z ?? 0;
     const progressTick = progressed ? tick : prev.progressTick;
-    const goalProgressed = sameTickProgressReset || invSig !== prev.invSig || questSig !== prev.questSig;
+    // A hit that deals damage gives Hitpoints XP. A drop farm kills for a rare drop (live IronKilt plan-61: 2 ranarrs in
+    // 1,317 ticks on a hosted bench seed), so its kills are goal progress for COMBAT_STAGNATION; a fight whose attacks
+    // the game refuses or that deals no damage gives none.
+    const dealtDamage = !sameTickProgressReset && hpXp !== undefined && prev.hitpointsXp !== undefined && hpXp > prev.hitpointsXp;
+    const goalProgressed = sameTickProgressReset || invSig !== prev.invSig || questSig !== prev.questSig || dealtDamage;
     const rawGoalMinX = goalProgressed || !pos ? px : Math.min(prev.goalMinX ?? prev.minX, px);
     const rawGoalMaxX = goalProgressed || !pos ? px : Math.max(prev.goalMaxX ?? prev.maxX, px);
     const rawGoalMinZ = goalProgressed || !pos ? pz : Math.min(prev.goalMinZ ?? prev.minZ, pz);
@@ -180,6 +197,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         xpSig,
         invSig,
         questSig,
+        ...(hpXp !== undefined ? { hitpointsXp: hpXp } : {}),
         combos,
         bankCombosTotal,
         progressTick,
@@ -238,7 +256,11 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const slowGatherGrace =
         /fish|shark|harpoon|lobster|swordfish|monkfish|woodcut|yew|magic|chop|min(e|ing)|coal|mithril|adamant|runite|runecraft|smelt|cook/i.test(skillContextText) &&
         ticksSinceProgress < 240;
-    const longWaitGrace = /runite|rune-axe|quest-hero|quest-arrav/i.test(skillContextText) && ticksSinceProgress < 2600;
+    // A wait the script declared on its status row, with its own bound (packages/core/src/status.ts declarePlannedWait),
+    // or one of the named long waits. Idle outside them stays an anomaly.
+    const plannedWait = activePlannedWait(cur?.plannedWait, tick);
+    const longWaitGrace = plannedWait !== null ||
+        (/runite|rune-axe|quest-hero|quest-arrav/i.test(skillContextText) && ticksSinceProgress < 2600);
     const hpRecoveryGrace =
         hpNow !== undefined &&
         hpMax !== undefined &&
@@ -301,7 +323,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         });
     }
 
-    // 5. COMBAT_STAGNATION (>= 600t fighting in small box with 0 inventory and 0 quest advance)
+    // 5. COMBAT_STAGNATION (>= 600t fighting in small box with 0 inventory, 0 quest advance and no damage dealt)
     const ticksSinceGoalProgress = tick - goalProgressTick;
     const combatInputsDelta =
         ((combos.interactNpc ?? 0) - (prev?.combos?.interactNpc ?? 0)) +
@@ -342,7 +364,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         .slice(0, 4)
         .map(([k, v]) => `${k}:${v}`)
         .join(' ');
-    const baseInfo = `tick=${tick} pos=${posStr} hp=${hpNow ?? '?'}/${hpMax ?? '?'} inv=${invCount}/28 idle=${idlePct}% combos=[${topCombos}]`;
+    const baseInfo = `tick=${tick} pos=${posStr} hp=${hpNow ?? '?'}/${hpMax ?? '?'} inv=${invCount}/28 idle=${idlePct}% combos=[${topCombos}]${plannedWait ? ` wait=${plannedWait.reason}<=${plannedWait.until}` : ''}`;
     const summaryLine = anomalies.length === 0
         ? `[LIVE_HEALTH] ${baseInfo}`
         : `[LIVE_ANOMALY] ${anomalies.map(a => `${a.code}(${a.detail})`).join(' | ')} :: ${baseInfo}`;

@@ -3,7 +3,11 @@
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
-import { getWorld, randomEventsOf } from '../../packages/core/src/bot';
+import { canRelog, finish, getWorld, openBot, randomEventsOf, relogSession } from '../../packages/core/src/bot';
+import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { declarePlannedWait } from '../../packages/core/src/status';
+import { waitUntil } from '../../packages/core/src/ticks';
 import { isAnyWindowOpen } from '../../packages/core/src/windows';
 import { createPickpocketTickTracker, DMG, KNIGHT, KNIGHT_SPOT, knightGuardFloor, knightPickSafe } from '../../packages/workers/src/gather/thieving';
 import { gatherItems } from '../../packages/core/src/gather';
@@ -20,7 +24,9 @@ import {
     type QuestPrepHandle,
     prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { LUNDAIL_SLASH, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { LUNDAIL_SLASH, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+import { fillPlannedWait } from '../../packages/workers/src/wait-filler';
 import { openQuest } from '../generated/quest-lib';
 
 export const REGICIDE_PREP_ITEMS = {
@@ -42,6 +48,9 @@ export const REGICIDE_PREP_ITEMS = {
     pestle: 233,
     spade: 952,
 } as const;
+
+/** The wait filler keeps every Regicide prep item. */
+const REGICIDE_PREP_RESERVE: Readonly<Record<number, number>> = Object.fromEntries(Object.values(REGICIDE_PREP_ITEMS).map(id => [id, Number.MAX_SAFE_INTEGER]));
 
 /** Jatix's herblore shop in Taverley, beside the Taverley dungeon of the druid hunt. */
 const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
@@ -94,22 +103,89 @@ export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: num
     return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
 }
 
+/** The laws Regicide keeps in the bank: 1 Falador and 2 Ardougne Teleports (quest-regicide.ts). */
+export const REGICIDE_LAWS = 5;
+
+// The Lundail trip starts at the Ardougne lever, and the Wilderness lever brings the player back to Ardougne
+// (wilderness_lever.rs2 wildoutlever: wilderness_to_ardougne_coord). So the prep buys the laws from the Ardougne South
+// Bank before its other legs. From the Falador bank of the druid branch, the trip walked Falador -> Ardougne lever and
+// Ardougne -> Falador bank: two crossings of about 390 tiles each.
+export function lundailLawsFirst(plan: Pick<RegicidePrepPlan, 'needDruidLaws'>, bank: Readonly<Record<number, number>>): number {
+    return plan.needDruidLaws ? lundailLawTrip(bank, REGICIDE_LAWS) : 0;
+}
+
+type BankTile = { readonly x: number; readonly z: number; readonly level: number };
+
+/** The teleport runes a later row walks without (plan-stages.ts LUNDAIL_FLOAT): laws to hold beyond Regicide's own, the
+ *  bank count of each other rune, and the coins the bank keeps after the buy for later rows (the rune pickaxe). */
+export type RegicideFloat = { laws: number; held: Readonly<Record<number, number>>; coinReserve: number };
+
+/** FLOAT_LAWS=<laws> RUNES_HELD=<id>:<count>,... FLOAT_COIN_RESERVE=<coins>; no float without FLOAT_LAWS. */
+export function regicideFloatFromEnv(env: Readonly<Record<string, string | undefined>>): RegicideFloat | undefined {
+    if (!env.FLOAT_LAWS) return undefined;
+    const laws = Number(env.FLOAT_LAWS);
+    const coinReserve = Number(env.FLOAT_COIN_RESERVE ?? 0);
+    if (!Number.isSafeInteger(laws) || laws < 0 || laws > 200 || !Number.isSafeInteger(coinReserve) || coinReserve < 0) {
+        throw Error(`FLOAT_LAWS=${env.FLOAT_LAWS} FLOAT_COIN_RESERVE=${env.FLOAT_COIN_RESERVE}: expected whole numbers`);
+    }
+    return { laws, held: parseRunesHeld(env.RUNES_HELD), coinReserve };
+}
+
+/**
+ * The float runes that ride on Regicide's own Lundail visit (`regicideShort` laws short), after its laws: the laws to
+ * hold beyond REGICIDE_LAWS and the other runes short of `held`. The coins the trip carries (lundailCoinTake) must leave
+ * `coinReserve` in the bank, or the visit buys only Regicide's laws. No visit, no float: the float adds no trip.
+ */
+export function regicideFloatBuy(
+    bank: Readonly<Record<number, number>>,
+    regicideShort: number,
+    float: RegicideFloat | undefined,
+): { laws: number; runes: { id: number; pattern: RegExp; short: number }[]; coins: number } | undefined {
+    if (!float || regicideShort <= 0) return undefined;
+    const laws = Math.max(0, REGICIDE_LAWS + float.laws - (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - regicideShort);
+    const runes = lundailHeldShort(bank, float.held);
+    if (laws === 0 && runes.length === 0) return undefined;
+    const bankCoins = bank[REGICIDE_PREP_ITEMS.coins] ?? 0;
+    // The same lines as the buy in acquireCosmicRunes: every law short plus the travel laws they replace, and the runes.
+    const coins = lundailCoinTake(bankCoins, [{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
+    if (bankCoins - coins < float.coinReserve) return undefined;
+    return { laws, runes, coins };
+}
+
+async function buyLundailLaws(
+    q: QuestPrepHandle,
+    bank: Record<number, number>,
+    want: number,
+    returnBank: BankTile,
+    float?: RegicideFloat,
+): Promise<Record<number, number>> {
+    const lundail = lundailLawTrip(bank, want);
+    if (lundail <= 0) return bank;
+    const extra = regicideFloatBuy(bank, lundail, float);
+    await acquireCosmicRunes(q, bank, 0, lundail + (extra?.laws ?? 0), extra?.runes ?? []);
+    await openBankChecked(q, 'post lundail law bank', returnBank);
+    await unequipAll(q);
+    await depositAllExcept(q, new Set());
+    const after = bankCounts(q.s);
+    console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({
+        want, short: lundail, laws: after[REGICIDE_PREP_ITEMS.law] ?? 0,
+        float: extra ? { laws: extra.laws, runes: extra.runes.map((r) => ({ id: r.id, short: r.short, banked: after[r.id] ?? 0 })), coinsCarried: extra.coins } : null,
+        coinsBefore: bank[REGICIDE_PREP_ITEMS.coins] ?? 0, coinsAfter: after[REGICIDE_PREP_ITEMS.coins] ?? 0,
+    })}`);
+    return after;
+}
+
 async function ensureBankLaws(
     q: QuestPrepHandle,
     initialBank: Record<number, number>,
     want: number,
-    returnBank: { readonly x: number; readonly z: number; readonly level: number },
+    returnBank: BankTile,
+    lundail = true,
 ): Promise<Record<number, number>> {
     let bank = initialBank;
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
-    const lundail = lundailLawTrip(bank, want);
-    if (lundail > 0) {
-        await acquireCosmicRunes(q, bank, 0, lundail);
-        bank = await openBankChecked(q, 'post lundail law bank', returnBank);
-        await unequipAll(q);
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-        console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({ want, short: lundail, laws: bank[REGICIDE_PREP_ITEMS.law] ?? 0 })}`);
+    if (lundail) {
+        bank = await buyLundailLaws(q, bank, want, returnBank);
         if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
     }
     const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
@@ -288,6 +364,40 @@ export function summonsKnight(q: QuestPrepHandle, banked: number) {
     };
 }
 
+/** The Kings messenger's npc id (quest_regicide.npc regicide_kings_messenger; pack/npc.pack 1210). */
+export const KINGS_MESSENGER = 1210;
+// The messenger timer repeats at one interval of 400-1200 ticks from the login (regicide_kings_messenger.rs2:1-13;
+// Player.ts processTimers sets the clock back at each fire). So every window of 1200 ticks holds a fire, wherever the
+// prep stood when the earlier one came. A NORMAL timer waits while the player is busy (canAccess: a delay or a modal),
+// which the extra ticks cover: a pickpocket stun or a dialog.
+export const MESSENGER_INTERVAL_MAX = 1200;
+export const MESSENGER_WAIT_TICKS = MESSENGER_INTERVAL_MAX + 100;
+
+/**
+ * Logs each Kings messenger near the player (REGICIDE_MESSENGER seen, then gone with its ticks in view) and the summons,
+ * so a failed wait shows whether a messenger came and was missed. Returns a stop function.
+ */
+export function watchKingsMessenger(s: Pick<Session, 'tick' | 'onTick' | 'sdk'>, log: (line: string) => void = l => console.log(l)): () => void {
+    let seen: { index: number; tick: number } | null = null;
+    let received = false;
+    const pos = () => { const p = s.sdk.getState()?.player; return p ? `${p.worldX},${p.worldZ},${p.level}` : '?'; };
+    return s.onTick(() => {
+        const st = s.sdk.getState();
+        const npc = (st?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /^kings? messenger$/i.test(n.name ?? ''));
+        if (npc && seen?.index !== npc.index) {
+            seen = { index: npc.index, tick: s.tick() };
+            log(`REGICIDE_MESSENGER ${JSON.stringify({ event: 'seen', tick: s.tick(), at: pos(), distance: npc.distance ?? null })}`);
+        } else if (!npc && seen) {
+            log(`REGICIDE_MESSENGER ${JSON.stringify({ event: 'gone', tick: s.tick(), at: pos(), inView: s.tick() - seen.tick })}`);
+            seen = null;
+        }
+        if (!received && (st?.inventory ?? []).some((i: any) => i.id === REGICIDE_PREP_ITEMS.summons)) {
+            received = true;
+            log(`REGICIDE_MESSENGER ${JSON.stringify({ event: 'received', tick: s.tick(), at: pos() })}`);
+        }
+    });
+}
+
 // Eadgar's Ruse needs ten grain. Use only unfilled slots while the login timer runs.
 export function grainDuringSummons(target: number, owned: number, occupied: number): number {
     return target === 10 ? Math.max(0, Math.min(10 - owned, 27 - occupied)) : 0;
@@ -300,7 +410,14 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
-    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = buildRegicidePrepPlan(bank, varp328);
+    let plan = buildRegicidePrepPlan(bank, varp328);
+    // One Lundail visit at most: an empty law shelf leaves the rest to the druids, as before.
+    const lundailFirst = lundailLawsFirst(plan, bank) > 0;
+    if (lundailFirst) {
+        bank = await buyLundailLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, regicideFloatFromEnv(process.env));
+        plan = buildRegicidePrepPlan(bank, varp328);
+    }
+    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = plan;
 
     if (!needSummons && needIronArrows === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
         await closeBankChecked(q);
@@ -338,7 +455,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
         // Reserve 5 laws in bank for quest-regicide (1 Falador + 2x Ardougne).
-        bank = await ensureBankLaws(q, bank, 5, FALADOR_WEST_BANK);
+        bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, FALADOR_WEST_BANK, !lundailFirst);
 
         const falPickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
         const remShortbow = (bank[REGICIDE_PREP_ITEMS.shortbow] ?? 0) === 0 && !q.has(REGICIDE_PREP_ITEMS.shortbow);
@@ -439,21 +556,37 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
             summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
                 q.inv().length, before, stored);
-        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger',
-            fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 });
+        const waitSpot = fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 };
+        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger', waitSpot);
         const pick = fund ? summonsKnight(q, stored) : undefined;
         const waiting = q.s.tick();
-        for (let t = 0; t < 1300; t++) {
-            if (received()) break;
+        // A declared wait (packages/core/src/planned-wait.ts): the live stall guard holds for its bound only.
+        const endWait = declarePlannedWait(q.s, 'regicide-messenger', MESSENGER_WAIT_TICKS + 20);
+        const messenger = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /messenger/i.test(n.name ?? ''));
+        // Without the knight funding, the wait fills its ticks with bank-standing work for an open board
+        // (packages/workers/src/wait-filler.ts). The messenger, a dialog or the summons ends the filler.
+        let filling = !pick;
+        let talkedAt = -99;
+        while (!received() && q.s.tick() - waiting < MESSENGER_WAIT_TICKS) {
             if (q.dialogOpen()) {
                 await drainDialogs(q);
             } else {
-                const msg = (q.st()?.nearbyNpcs ?? []).find((n: any) => /messenger/i.test(n.name ?? ''));
-                if (msg && t % 4 === 0) await q.talkTo(msg);
+                const msg = messenger();
+                if (msg && q.s.tick() - talkedAt >= 4) { talkedAt = q.s.tick(); await q.talkTo(msg); }
                 else if (!msg && pick) await pick();
+                else if (!msg && filling) {
+                    const r = await fillPlannedWait(q.s, {
+                        reason: 'regicide-messenger', until: () => received() || q.dialogOpen() || !!messenger(),
+                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting), reserve: REGICIDE_PREP_RESERVE,
+                    });
+                    filling = r.more;
+                    // The filler stood at the bank; the wait stands at its own spot again, as the tested wait did.
+                    if (!filling && r.ran > 0 && !received() && !q.dialogOpen() && !messenger()) await q.travel('outside ardy bank for messenger', waitSpot);
+                }
             }
             await q.waitTicks(1);
         }
+        endWait(received() ? 'received' : 'timeout');
         if (pick) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: q.cnt(REGICIDE_PREP_ITEMS.coins) - before }));
         await drainDialogs(q);
     }
@@ -463,8 +596,8 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
-    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
-        bank = await ensureBankLaws(q, bank, 5, ARDY_SOUTH_BANK);
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < REGICIDE_LAWS) {
+        bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, !lundailFirst);
     }
     await closeBankChecked(q);
 
@@ -490,25 +623,52 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
 }
 
 export async function runRegicidePrep(account?: string, existingSession?: Session): Promise<void> {
+    // Only a login starts the messenger timer, and only after Underground Pass (login-triggers.ts regicide-messenger).
+    // A session that logged in before Underground Pass was complete, or a takeover, has no timer: the messenger never
+    // comes. Then the prep logs in again here, before its shop trips, so the 400-1200 tick timer runs during them. The
+    // relog costs 6 ticks for each open board (Playtime.ts RELOG_PENALTY_TICKS) and the login; the wait it replaces
+    // has no end.
+    const opened = existingSession ?? await openBot(account ?? process.argv[2]!);
+    let session: Session;
+    try {
+        session = await rearmLoginTrigger(opened, 'regicide-messenger', {
+            canRelog, relog: relogSession, log: l => console.log(l),
+            settle: async s => { await waitUntil(s, () => questFlags((s as any).client)?.some(f => f.name === 'Regicide' && f.state !== 'unknown') ?? false, { timeoutTicks: 10 }); },
+        });
+    } catch (e) {
+        if (existingSession) throw e;
+        await finish([opened], false, `regicide-prep relog for the messenger timer: ${String(e)}`);
+        return;
+    }
     const q = await openQuest({
         cap: Number(process.env.CAP ?? 20000),
         eatAt: 50,
         food: [...FOOD_TIERS],
         ...(account ? { name: account } : {}),
-        ...(existingSession ? { session: existingSession } : {}),
+        session,
+        ownsSession: !existingSession,
     });
+    const stopWatch = watchKingsMessenger(q.s);
     try {
         await ensureRegicidePrep(prepHandle(q));
+        stopWatch();
         if (existingSession) return;
         await q.end(true, 'regicide-prep');
     } catch (e) {
+        stopWatch();
         if (existingSession) throw e;
         await q.fail(String(e));
     }
 }
 
 if (import.meta.main) {
-    const [account] = process.argv.slice(2);
+    const [account, ...rest] = process.argv.slice(2);
+    // KEY=VAL arguments (EADGAR_GRAIN, FLOAT_LAWS, RUNES_HELD, FLOAT_COIN_RESERVE) set the env when a runner passes them
+    // as arguments; a value the env already holds wins.
+    for (const a of rest) {
+        const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(a);
+        if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!;
+    }
     if (!account) {
         console.error('RESULT fail usage: bun scripts/route/regicide-prep.ts <account>');
         process.exit(2);

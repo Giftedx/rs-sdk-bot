@@ -1,6 +1,7 @@
 // Zero-brain stop-file and end-record helpers shared across fleet daemons without pulling in swarm.ts or Brain.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { RefusalCause } from '../../core/src/order-refusal';
+import type { LiveRepairKind } from './live-repair';
 import { stopFilePaths } from '../../core/src/practice-paths';
 import { successfulEnd } from '../../core/src/session-admission';
 import { isAutoStopText, swarmWroteStop } from '../../core/src/stop-text';
@@ -17,6 +18,8 @@ export type EndRecord = {
     marketItemId?: number;
     marketVenue?: string;
     marketRefusal?: RefusalCause;
+    /** For an enabled live Ironman job that ended for good: retry or hold, and why (live-repair.ts). */
+    repair?: { kind: LiveRepairKind; retry: boolean; why: string; attempts: number };
 };
 
 export function persistentEnd(reason: string): boolean {

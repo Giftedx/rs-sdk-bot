@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, bankPassWork, carryGathers, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, carryGathers, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -401,6 +401,13 @@ test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and 
     expect(script).toContain("await q.useOnLoc(VIAL_EMPTY, sink);");
 });
 
+test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {
+    const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
+    // Held serums from the preset or the bank left stage 5, and Razmire turned for one tick only: "razmire kept the remains".
+    expect(script).toContain('(brewed === 0 || q.cnt(3410) < 2)');
+    expect(script).toMatch(/brewed\+\+;\s*\}\s*q\.milestone\(10\);/);
+});
+
 test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional, and trollheimTo walks without them', async () => {
     const { needs, presetFor } = await import('../src/quest/sweep-plan');
     const need = needs(presetFor('trolllove'), false, 'trolllove');
@@ -427,6 +434,88 @@ test('a bank pass with nothing to deposit, withdraw or make room for skips the b
     // A coin withdrawal for fares keeps the bank.
     expect(bankPassWork({ deposits: [], withdraw: [{ id: 995, count: 5 }], free: 15, required: 12 })).toBe('withdraw');
     expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6 })).toBe('capacity');
+});
+
+test('a deposit that only makes room for a withdrawal of the same item nets out, so the bank view skips the bank', () => {
+    const salmon = 329, feather = 314, pickaxe = 1265;
+    // IronKilt's gobdip rerun after a Wydin shop wait: 5 salmon deposited, 5 withdrawn, 217 ticks to Draynor Bank.
+    const pack = [...Array(5).fill({ id: salmon, count: 1 }), { id: pickaxe, count: 1 }];
+    const gobdip = netBankPass([{ id: salmon, count: 5 }], [{ id: salmon, count: 5 }], pack);
+    expect(gobdip).toEqual({ deposits: [], withdraw: [] });
+    expect(bankPassWork({ ...gobdip, free: 13, required: 9 })).toBeNull();
+    // The coal rerun of elemental: 2 salmon deposited and 1 withdrawn leave 1 to deposit; the feathers stay a withdrawal.
+    expect(netBankPass([{ id: salmon, count: 2 }], [{ id: salmon, count: 1 }, { id: feather, count: 4 }], pack))
+        .toEqual({ deposits: [{ id: salmon, count: 1 }], withdraw: [{ id: feather, count: 4 }] });
+    // More withdrawn than deposited leaves the difference to withdraw, summed over split rows of one item.
+    expect(netBankPass([{ id: salmon, count: 2 }], [{ id: salmon, count: 3 }, { id: salmon, count: 1 }], pack))
+        .toEqual({ deposits: [], withdraw: [{ id: salmon, count: 2 }] });
+    // A deposit of all counts the pack's holding: 5 salmon against 3 withdrawn leaves 2 to deposit.
+    expect(netBankPass([{ id: salmon, count: -1 }], [{ id: salmon, count: 3 }], pack))
+        .toEqual({ deposits: [{ id: salmon, count: 2 }], withdraw: [] });
+    // Items on one side only pass through unchanged, a deposit of all included.
+    expect(netBankPass([{ id: pickaxe, count: -1 }], [{ id: salmon, count: 4 }], pack))
+        .toEqual({ deposits: [{ id: pickaxe, count: -1 }], withdraw: [{ id: salmon, count: 4 }] });
+});
+
+test('the bank view decides on the netted pass and keeps the planned pass when the bank has work', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    const net = src.indexOf('const net = netBankPass(planDeposits, p.withdraw, pack());');
+    const decide = src.indexOf('const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw');
+    expect(net).toBeGreaterThan(0);
+    expect(decide).toBeGreaterThan(net);
+    // The capacity check reads the netted withdrawals through inputRows().
+    const netted = src.indexOf('p.withdraw = net.withdraw;');
+    expect(netted).toBeGreaterThan(net);
+    expect(netted).toBeLessThan(decide);
+    expect(src.indexOf('if (work) p.withdraw = planned;')).toBeGreaterThan(decide);
+    // A skipped bank leaves no deposit for the pass to send away from a bank.
+    expect(src.indexOf('else planDeposits.length = 0;')).toBeGreaterThan(decide);
+});
+
+test('a deposit that only makes room skips the bank when the pack holds the inputs and the quest pickup slots', () => {
+    const tools = [{ id: 2357, count: -1 }, { id: 1059, count: -1 }, { id: 1265, count: -1 }, { id: 1205, count: -1 }];
+    // HaggisIron's Tree Gnome Village pass (L712): pack 19, 9 free, 6 input slots, 3 slots of gives: 90 tiles to a bank.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 9, required: 6, pickupSlots: 3 })).toBeNull();
+    // IronKilt's pass at the same quest (L776) had 8 free: one short, so it banks.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 8, required: 6, pickupSlots: 3 })).toBe('deposit');
+    // With no pickup count (a deposit of its own, or no quest folder) the deposit keeps the bank.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 20, required: 0 })).toBe('deposit');
+    // A withdrawal keeps the bank.
+    expect(bankPassWork({ deposits: tools, withdraw: [{ id: 329, count: 4 }], free: 20, required: 6, pickupSlots: 2 })).toBe('deposit');
+    // Room for the inputs but not for the pickups still banks; the capacity check still applies with no deposits.
+    expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6, pickupSlots: 2 })).toBe('capacity');
+});
+
+test('questPickupSlots keeps the hard minimum and the gives of the quest folder', () => {
+    // Tree Gnome Village gives 3 slots, Fight Arena 5, Cook's Assistant none (the minimum of 2).
+    expect(questPickupSlots('tree')).toBe(3);
+    expect(questPickupSlots('arena')).toBe(5);
+    expect(questPickupSlots('cook')).toBe(MIN_PICKUP_SLOTS);
+    // The NPCs that give 2+ items at once: their quests keep a large reserve, so the soft deposit still banks.
+    expect(questPickupSlots('itwatchtower')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    expect(questPickupSlots('mcannon')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    expect(questPickupSlots('legends')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    expect(questPickupSlots('mm')).toBeGreaterThanOrEqual(QUEST_PICKUP_SLOTS);
+    // A sweep key whose folder is not quest_<key>.
+    expect(questPickupSlots('elemental')).toBe(8);
+    expect(questPickupSlots('no-such-quest')).toBeUndefined();
+    // Ground pickups that no inv_add counts: hunt gives 6 slots and lists 11 slots of pickups (QUEST_PICKUPS).
+    expect(questPickupSlots('hunt')).toBe(17);
+    // At most the whole pack.
+    expect(questPickupSlots('chompybird')).toBe(28);
+});
+
+test('the bank view gives the pickup slots only when every deposit came from depositPlan', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    const plan = src.indexOf('const planDeposits = depositPlan(pack(), slots, keep, leftover);');
+    const room = src.indexOf('const roomDeposits = planDeposits.length;');
+    const cakes = src.indexOf('const extraCakes = dragonCakeDeposit(quest, pack());');
+    expect(plan).toBeGreaterThan(0);
+    expect(room).toBeGreaterThan(plan);
+    expect(room).toBeLessThan(cakes);
+    const slots = src.indexOf('const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;');
+    expect(slots).toBeGreaterThan(cakes);
+    expect(src.indexOf('required: inputSlots(s, inputRows()), pickupSlots });')).toBeGreaterThan(slots);
 });
 
 test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {
@@ -561,24 +650,37 @@ test('a sweep carry takes a later quest\'s spawn item only when it is near, unow
     expect(CARRY_REACH).toBeGreaterThanOrEqual(98);
 });
 
-test('a live stage waits for a single unit with the shop open and buys it on its restock tick', async () => {
-    const { shelfWaits, LIVE_SHELF_WAITS } = await import('../src/quest/sweep-travel');
-    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: false, want: 1 })).toBe(LIVE_SHELF_WAITS);
-    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: false, want: 2 })).toBe(0);
-    expect(shelfWaits({ timed: true, hasNextSeller: true, slowRune: false, want: 1 })).toBe(0);
-    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: true, want: 1 })).toBe(0);
-    expect(shelfWaits({ timed: false, hasNextSeller: false, slowRune: false, want: 3 })).toBe(6);
+test('a live stage stands at an empty shelf only for a restock due within the price of a relog', async () => {
+    const { shelfWaits, shelfWaitTicks, LIVE_SHELF_WAITS } = await import('../src/quest/sweep-travel');
+    const live = { timed: true, hasNextSeller: false, slowRune: false, want: 1 };
+    // Relog price 9 ticks (relog-cost.ts: penalty 6 + login 3). Every restock within it: stand each time.
+    expect(shelfWaits({ ...live, restockTicks: 1 })).toBe(LIVE_SHELF_WAITS);
+    expect(shelfWaits({ ...live, restockTicks: 9 })).toBe(LIVE_SHELF_WAITS);
+    // The first restock on average within it ((17 + 1) / 2 = 9): one stand; the next restock is 17 ticks away.
+    expect(shelfWaits({ ...live, restockTicks: 17 })).toBe(1);
+    // Jatix's vial (100 ticks), the Ardougne gem stall's ruby (60,000), no known restock: no stand.
+    expect(shelfWaits({ ...live, restockTicks: 18 })).toBe(0);
+    expect(shelfWaits({ ...live, restockTicks: 100 })).toBe(0);
+    expect(shelfWaits({ ...live, restockTicks: 60_000 })).toBe(0);
+    expect(shelfWaits({ ...live, restockTicks: null })).toBe(0);
+    expect(shelfWaits({ ...live, want: 2, restockTicks: 5 })).toBe(0);
+    expect(shelfWaits({ ...live, hasNextSeller: true, restockTicks: 5 })).toBe(0);
+    expect(shelfWaits({ ...live, slowRune: true, restockTicks: 5 })).toBe(0);
+    // Practice has no board clock: it waits for every unit.
+    expect(shelfWaits({ ...live, timed: false, want: 3, restockTicks: 100 })).toBe(6);
+    expect(shelfWaitTicks(5)).toBe(7);
+    expect(shelfWaitTicks(100)).toBe(102);
+    expect(shelfWaitTicks(800)).toBe(110);
+    expect(shelfWaitTicks(null)).toBe(110);
+});
 
-    resetDrainedShopsForTest();
-    const saved = process.env.IRONMAN_LIVE_STAGE;
-    process.env.IRONMAN_LIVE_STAGE = '1';
-    const jatix = { x: 2899, z: 3427, level: 0 };
-    const stock: Record<number, number> = { 229: 0 };
-    let tick = 0, open = false, restockAt = -1;
+// A live shop that opens with an empty shelf of `id`; the shelf restocks one unit `restockIn` ticks after the open.
+function liveEmptyShelf(id: number, npcId: number, tile: { x: number; z: number; level: number }, restockIn: number) {
+    const stock: Record<number, number> = { [id]: 0 };
+    let tick = 0, open = false, restockAt = -1, openedAt = -1, buys = 0;
     const listeners = new Set<() => void>();
     const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
-    // The shelf restocks one vial 30 ticks after the shop opens empty (taverly.inv: 1 vial a 100 ticks).
-    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[229] = 1; for (const fn of [...listeners]) fn(); }, 1);
+    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[id] = 1; for (const fn of [...listeners]) fn(); }, 1);
     const s: any = {
         tick: () => tick,
         onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -586,18 +688,19 @@ test('a live stage waits for a single unit with the shop open and buys it on its
             getSkill: () => ({ level: 1, baseLevel: 1 }),
             getEquipment: () => [],
             getState: () => ({
-                player: { worldX: jatix.x, worldZ: jatix.z, level: 0 },
+                player: { worldX: tile.x, worldZ: tile.z, level: 0 },
                 skills: [],
                 inventory: inv,
-                nearbyNpcs: [{ id: 587, npcId: 587, name: 'Jatix', x: jatix.x, z: jatix.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyNpcs: [{ id: npcId, npcId, name: 'Shopkeeper', x: tile.x, z: tile.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
                 nearbyLocs: [],
-                shop: { isOpen: open, shopItems: open ? [{ id: 229, count: stock[229], name: 'Vial' }] : [] },
+                shop: { isOpen: open, shopItems: open ? [{ id, count: stock[id], name: 'Item' }] : [] },
             }),
         },
         bot: {
-            openShop: async () => { open = true; restockAt = tick + 30; return { success: true }; },
+            openShop: async () => { open = true; openedAt = tick; restockAt = tick + restockIn; return { success: true }; },
             closeShop: async () => { open = false; return { success: true }; },
             buyFromShop: async (row: { id: number }, want: number) => {
+                buys++;
                 const n = Math.min(stock[row.id] ?? 0, want);
                 if (n <= 0) return { success: false, reason: 'out_of_stock' };
                 stock[row.id]! -= n;
@@ -608,14 +711,50 @@ test('a live stage waits for a single unit with the shop open and buys it on its
         },
     };
     const world: any = { route: () => ({ ok: true, cost: 0, legs: [] }), navigationGraph: () => ({ transports: [], travel: [] }) };
+    return { s, world, inv, ticksSinceOpen: () => tick - openedAt, buys: () => buys, stop: () => clearInterval(timer) };
+}
+
+async function asLiveStage<T>(run: () => Promise<T>): Promise<T> {
+    resetDrainedShopsForTest();
+    const saved = process.env.IRONMAN_LIVE_STAGE;
+    process.env.IRONMAN_LIVE_STAGE = '1';
     try {
-        const err = await buyFromShops(s, world, [{ id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: jatix }]);
-        expect(err).toBeNull();
-        expect(inv.find(x => x.id === 229)?.count).toBe(1);
+        return await run();
     } finally {
-        clearInterval(timer);
         if (saved === undefined) delete process.env.IRONMAN_LIVE_STAGE; else process.env.IRONMAN_LIVE_STAGE = saved;
         resetDrainedShopsForTest();
+    }
+}
+
+// Live HaggisIron plan-16-dig-site stood 111 and then 199 ticks at Jatix's empty vial shelf and bought none.
+test('a live buy at an empty shelf that restocks after the relog break-even waits logged out at once', async () => {
+    const jatix = { x: 2899, z: 3427, level: 0 };
+    expect(sellerShelf(587, 'vial_empty')).toEqual({ stock: 800, restockTicks: 100 });
+    // The vial restocks 30 ticks after the open: the bot does not stand for it.
+    const shop = liveEmptyShelf(229, 587, jatix, 30);
+    try {
+        const err = await asLiveStage(() => buyFromShops(shop.s, shop.world, [{ id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: jatix }]));
+        expect(err).toBe('bought 0 of 1 Vial from 1 sellers wait_offline=110');
+        expect(shop.ticksSinceOpen()).toBeLessThanOrEqual(1);
+        expect(shop.buys()).toBe(0);
+        expect(shop.inv.find(x => x.id === 229)).toBeUndefined();
+    } finally {
+        shop.stop();
+    }
+});
+
+test('a live buy at an empty shelf that restocks within the relog break-even stands and buys the unit', async () => {
+    const rommik = { x: 2946, z: 3205, level: 0 };
+    expect(sellerShelf(585, 'thread')).toEqual({ stock: 100, restockTicks: 5 });
+    const shop = liveEmptyShelf(1734, 585, rommik, 4);
+    try {
+        const err = await asLiveStage(() => buyFromShops(shop.s, shop.world, [{ id: 1734, name: 'Thread', count: 1, npc: 'Rommik', npcId: 585, tile: rommik }]));
+        expect(err).toBeNull();
+        expect(shop.inv.find(x => x.id === 1734)?.count).toBe(1);
+        expect(shop.ticksSinceOpen()).toBeGreaterThanOrEqual(4);
+        expect(shop.ticksSinceOpen()).toBeLessThan(20);
+    } finally {
+        shop.stop();
     }
 });
 

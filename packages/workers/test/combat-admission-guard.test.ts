@@ -69,6 +69,40 @@ describe('combat admission guard', () => {
         expect(g.left(why)).toStartWith('no combat progress: giant danger');
     });
 
+    test('a pack that runs low at the dark wizards banks and does not end the run', () => {
+        // fighter:dark_wizard seeds 7 and 9 (run 50027082723) ended on three such leaves: about 50 damage a minute
+        // against 125 to 140 cover with the pack low, while the 16-lobster load and 60 Hitpoints cover 243.
+        const { s, state } = fakeSession({ hp: 60, maxHp: 60, defence: 60, food: 16, bankFood: 140 });
+        const g = createCombatAdmissionGuard(s, 'dark_wizard', genericCombatNpcIds('dark_wizard'), quiet);
+        let tick = 0;
+        const fight = () => {
+            expect(g.tick(tick)).toBeUndefined();
+            let why: string | undefined;
+            // 2 damage every 4 ticks: 50 a minute. The account eats a lobster at each 12 lost.
+            for (let i = 0; i < 200 && !why; i++) {
+                tick += 4;
+                state.hp -= 2;
+                if (state.hp <= 48) { state.hp += 12; state.food--; }
+                why = g.tick(tick);
+            }
+            return why!;
+        };
+        for (let leave = 0; leave < 4; leave++) {
+            const why = fight();
+            expect(why).toStartWith('resupply:');
+            expect(g.left(why)).toBeUndefined();
+            state.hp = 60;
+            state.food = 16;
+        }
+        // A crowd still ends the run after three leaves.
+        state.attackers = 3;
+        const crowd = g.tick(++tick)!;
+        expect(crowd).toStartWith('crowd:');
+        expect(g.left(crowd)).toBeUndefined();
+        expect(g.left(crowd)).toBeUndefined();
+        expect(g.left(crowd)).toStartWith('no combat progress: dark_wizard danger');
+    });
+
     test('giants that full Hitpoints cover need no Prayer, so the bank return skips the altar trip', () => {
         const { s } = fakeSession({ hp: 99, maxHp: 99, defence: 99 });
         const g = createCombatAdmissionGuard(s, 'giant', genericCombatNpcIds('giant'), quiet);

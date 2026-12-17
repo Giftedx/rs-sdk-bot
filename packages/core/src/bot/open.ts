@@ -1,5 +1,5 @@
 // Bot session login, world/account binding, monitor attachment, tick loop, and death recovery.
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { DeathSnapshot } from '../death-recovery';
@@ -39,6 +39,7 @@ import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
 import { RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
+import { trackLoginTriggers } from '../login-triggers';
 
 const NO_GUARD_SCRIPT_RE = /^quest|microbot/i;
 export const isNoGuardOpenScript = (scriptFile: string): boolean => NO_GUARD_SCRIPT_RE.test(basename(scriptFile));
@@ -248,6 +249,8 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const stallLimit = stallTicksNow();
     const trace = localServer && process.env.BENCH_TRACE && process.env.IRONMAN_LIVE_STAGE === '1'
         ? join(process.env.BENCH_TRACE, `${basename(name)}-${Date.now()}-${process.pid}.ticks`) : null;
+    // A route-chain --set BENCH_TRACE names a folder that no step makes.
+    if (trace) mkdirSync(process.env.BENCH_TRACE!, { recursive: true });
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,
@@ -377,7 +380,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             died, stopTicks, stallTicks: stallLimit,
             stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
             leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
-            stalled: () => stalled(led.rows, stallLimit),
+            // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
+            // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
+            stalled: () => stalled(led.rows, stallTicksNow()),
         });
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;
@@ -410,6 +415,8 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     );
     statuses.set(s, status);
     s.bankView = status.bankView;
+    // Which login-only timers this login started (login-triggers.ts): a script relogs for a trigger the login missed.
+    trackLoginTriggers(s);
     // No more game ticks arrive after disconnect. End a script waiting on them
     // through its own session owner, while planned logout/stop keeps its result.
     watchUnexpectedEnd(s, () => settling.has(s), () => stopping, detail =>

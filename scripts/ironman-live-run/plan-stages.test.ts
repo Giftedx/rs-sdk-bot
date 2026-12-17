@@ -7,16 +7,22 @@ import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
-import { planReceiptPassed } from '../measure/ironman-plan-route';
+import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
+import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
+import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
+import { lundailTopUpRoom } from '../route/lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, CURSE_KIT_THREAD, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP } from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -132,25 +138,94 @@ describe('the optimized-order stage plan', () => {
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
     });
 
-    test('smith-superheat-shop-99 buys a staff of fire and a nature rune a bar, waits logged out on an empty shelf, and its bench case plays its steps', () => {
-        const plan = planSmithFurnaceLoop({ xpNow: SUPERHEAT_SHOP_FROM_XP, barsHave: 0, oresHave: 0, reserveIronBars: 119, superheat: true });
+    test('smith-superheat-shop-99 buys Zaff\'s staff of fire and Lundail natures, and its bench case plays its steps', () => {
+        const plan = planSmithFurnaceLoop({ xpNow: SUPERHEAT_SHOP_FROM_XP, barsHave: 0, oresHave: 0, reserveIronBars: 119, superheat: true, ironArrowTarget: IRON_ARROW_GOAL });
         expect(SUPERHEAT_SHOP_NATURES).toBe(plan.ironBarsToSmelt);
         expect(plan.ironOresNeeded).toBe(plan.ironBarsToSmelt);
-        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: { text: string; trains?: { skill: string; level: number } }[] };
-        const [staff, natures, smith] = spec.steps;
-        for (const [step, item, n] of [[staff!, 'Staff.of.fire', 1], [natures!, 'Nature.rune', SUPERHEAT_SHOP_NATURES]] as const) {
-            const parsed = parseStep(step.text);
-            expect(parsed.env.ITEMS).toBe(`^${item}$`);
-            expect(parsed.env.STOCK_TARGET).toBe(String(n));
-            expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
-            expect(parsed.args.slice(0, 2)).toEqual(['shop-buy', 'magic_guild']);
-        }
-        expect(parseStep(smith!.text).env.SUPERHEAT).toBe('1');
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { fundingBank?: unknown; steps: RowStep[] };
+        expect(spec.fundingBank).toBe('nearest');
+        const [lundail, staff, smith] = spec.steps;
+        expect(spec.steps).toHaveLength(3);
+        // No Magic Guild step: the row needs no Magic 66.
+        expect(spec.steps.some(s => /magic_guild|magic splash/.test(s.text))).toBe(false);
+        const parsed = parseStep(staff!.text);
+        expect([parsed.env.ITEMS, parsed.env.STOCK_TARGET, parsed.args.slice(0, 2)]).toEqual(['^Staff.of.fire$', '1', ['shop-buy', 'zaff']]);
+        expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
+        expect(staff!.skipIfOwnedIds).toEqual(FIRE_STAVES);
+        // The staff trip runs only when the Lundail step left natures enough to pay for it.
+        const bank = (natures: number) => parseStatusView({ name: 'Solo', bank: [{ id: 995, name: 'Coins', count: 9000 }, { id: 561, name: 'Nature rune', count: natures }] }, 'Solo');
+        expect(stepDecision(staff!, bank(0)).run).toBe(false);
+        expect(stepDecision(staff!, bank(LUNDAIL_TOPUP_MIN - 1)).run).toBe(false);
+        expect(stepDecision(staff!, bank(LUNDAIL_TOPUP_MIN)).run).toBe(true);
+        // Without a bank read the Lundail step leaves the whole shelf and buys none.
+        expect(parseStep(lundail!.text).script).toBe('scripts/route/lundail-laws.ts');
+        expect(parseStep(lundail!.text).env).toMatchObject({ NATURES_TOTAL: String(SUPERHEAT_SHOP_NATURES), NATURES_LEAVE: '250' });
+        expect(parseStep(smith!.text).env).toMatchObject({ SUPERHEAT: '1', IRON_ARROW_TARGET: String(IRON_ARROW_GOAL) });
         expect(smith!.trains).toEqual({ skill: 'Smithing', level: 99 });
+        // The bench plays the steps with the count HaggisIron's order leaves, from Smithing 87, whose XP needs the plan's bars.
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:smith-superheat-shop-99')!;
-        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text));
-        // The bench starts at Smithing 83, whose XP needs the same bars as the plan's start XP.
-        expect(planSmithFurnaceLoop({ xpNow: xpForLevel(bench.presetConfig!.skills!.Smithing!), barsHave: 0, oresHave: 0, superheat: true }).ironBarsToSmelt).toBe(SUPERHEAT_SHOP_NATURES);
+        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text.replace(/\bNATURES_LEAVE=250\b/, 'NATURES_LEAVE=130')));
+        expect(planSmithFurnaceLoop({ xpNow: xpForLevel(bench.presetConfig!.skills!.Smithing!), barsHave: 0, oresHave: 0, superheat: true, ironArrowTarget: IRON_ARROW_GOAL }).ironBarsToSmelt).toBe(SUPERHEAT_SHOP_NATURES);
+    });
+
+    test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', async () => {
+        // HaggisIron at row 40 in practice (route chain 50023135676 seed 7 at row 37): Smithing 573,122, 19 iron ore.
+        const v = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Smithing', xp: 573_122 }, { name: 'Magic', xp: 100_525 }, { name: 'Thieving', xp: XP_99 }],
+            bank: [{ id: 995, name: 'Coins', count: 7668 }, { id: 440, name: 'Iron ore', count: 19 }],
+        }, 'Solo')!;
+        const n = superheatNatures(v);
+        expect(n).toBe(planSmithFurnaceLoop({ xpNow: 573_122, barsHave: 0, oresHave: 19, reserveIronBars: 119, superheat: true, ironArrowTarget: IRON_ARROW_GOAL }).ironBarsToSmelt);
+        expect(n).toBeLessThan(SUPERHEAT_SHOP_NATURES);
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
+        // Other rows, other steps and a status with no bank read keep the plan's text.
+        expect(superheatNatureStep('magic-alch-lundail', spec.steps[0]!, v)).toBe(spec.steps[0]!);
+        expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[1]!, v)).toBe(spec.steps[1]!);
+        expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(spec.steps[0]!);
+        const price = (short: number) => lundailShelfCost(561, Math.min(short, 250 - superheatLundailLeaveNow(v)));
+        expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(ZAFF_FIRE_STAFF_PRICE + price(n));
+        v.ownedCounts!.set(1387, 1);
+        v.ownedCounts!.set(561, 100);
+        expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(price(n - 100));
+        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
+        const zaff = PROFILES.zaff!;
+        expect(ZAFF_FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(zaff.npc, zaff.npcSpot)));
+    });
+
+    test('the Superheat row leaves on the Lundail shelf what the alch row needs beyond its restock', () => {
+        // HaggisIron's order: the smith row 39, the alch row 48, about 49,000 planned ticks between them.
+        const order = ['smith-superheat-shop-99', 'rune-axe', 'plague-city', 'magic-alch-lundail'];
+        const ticks = (id: string) => ({ 'rune-axe': 30_000, 'plague-city': 12_000 } as Record<string, number>)[id];
+        expect(lundailAlchCasts(100_950, 99)).toBe(250);
+        // 42,000 ticks restock 140 natures, and the alch row needs a full shelf: leave 110.
+        expect(superheatLundailLeave(100_950, order, 'smith-superheat-shop-99', ticks)).toBe(110);
+        // No alch row after this one (or none at all): leave none.
+        expect(superheatLundailLeave(100_950, ['magic-alch-lundail', ...order.slice(0, 3)], 'smith-superheat-shop-99', ticks)).toBe(0);
+        // smith-iron-furnace after the Superheat row ends at Smithing 99, so its planned ticks restock nothing.
+        expect(superheatLundailLeave(100_950, ['smith-superheat-shop-99', 'smith-iron-furnace', ...order.slice(1)], 'smith-superheat-shop-99', id => id === 'smith-iron-furnace' ? 12_655 : ticks(id))).toBe(110);
+        // Adjacent rows: no restock, leave the whole need.
+        expect(superheatLundailLeave(100_950, ['smith-superheat-shop-99', 'magic-alch-lundail'], 'smith-superheat-shop-99', ticks)).toBe(250);
+        // Magic near 99: the alch row needs few natures.
+        expect(superheatLundailLeave(990_000, ['smith-superheat-shop-99', 'magic-alch-lundail'], 'smith-superheat-shop-99', ticks)).toBe(lundailAlchCasts(990_000, 99));
+
+        // The buy leaves the count on the shelf it finds: IronKilt left 78 (shop-seen 12-17 09:41), so leaving 130 buys none.
+        expect(shopBuyAmount(685, 250, 130)).toBe(120);
+        expect(shopBuyAmount(685, 78, 130)).toBe(0);
+        expect(shopBuyAmount(40, 250, 130)).toBe(40);
+        expect(lundailTopUpRoom(250 - LUNDAIL_TOPUP_MIN)).toBe(true);
+        expect(lundailTopUpRoom(250 - LUNDAIL_TOPUP_MIN + 1)).toBe(false);
+
+        const v = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Smithing', xp: 447_422 }, { name: 'Magic', xp: 100_950 }],
+            bank: [{ id: 995, name: 'Coins', count: 9038 }, { id: 946, name: 'Knife', count: 1 }],
+        }, 'Solo')!;
+        const n = superheatNatures(v);
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
+        const top = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 87);
+        expect(parseStep(top.text).env).toMatchObject({ NATURES_TOTAL: String(n), NATURES_LEAVE: '87' });
+        // The step skips once the bank holds all but fewer than LUNDAIL_TOPUP_MIN of the natures.
+        expect(top.skipIfOwnedIds).toEqual([561]);
+        expect(top.skipIfOwnedMin).toBe(n - LUNDAIL_TOPUP_MIN + 1);
     });
 
     test('every stage runs the row module and declares an output; quest points rise to 145', () => {
@@ -244,8 +319,8 @@ describe('the optimized-order stage plan', () => {
     test('every planner row is wired into the practice route with zero gaps', () => {
         const gaps = planGaps();
         expect(gaps).toEqual([]);
-        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows());
-        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual([
+        expect(IRONMAN_PLAN_STAGES.segments.flatMap(s => s.rows ?? [s.id])).toEqual(rows());
+        expect(planRouteSegments({ perRow: true })[1]!.args).toEqual([
             '--script',
             PLAN_ROW_SCRIPT,
             '--row',
@@ -383,9 +458,26 @@ describe('the row runner rules', () => {
     });
 
     test('the lundail-runes row buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
-        expect((PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps).toEqual([LUNDAIL_FLOAT_STEP]);
+        const [trip] = (PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps;
+        expect(trip).toEqual({ ...LUNDAIL_FLOAT_STEP, skipIfQuest: 'Regicide' });
+        // After Regicide (its prep bought the float on the regicide Lundail visit) the row makes no trip, whatever laws
+        // are left: IronKilt completed Regicide live before its plan put this row ahead of the qp-*-late rows.
+        expect(stepDecision(trip!, view({ skills: { Magic: XP_99 }, completeQuests: new Set(['regicide']) }))).toEqual({ run: false, why: 'Regicide complete' });
+        // The skip quest is no output of the row: HaggisIron's row 31 comes before Regicide (route chain run
+        // 50028066411 s7: "outputs not met: quest Regicide not complete" when the step named it as its quest).
+        expect(planStageForRow('lundail-runes')!.outputs.questsComplete).toBeUndefined();
+        // The qp-*-late sweeps cast teleports on these runes (route chain run 50074382764), so every account order runs
+        // the row before them.
+        const ironKilt = loadIronmanAccountOrder('IronKilt')!;
+        for (const late of ['qp-free-late', 'qp-early-late', 'qp-mid-late']) expect(ironKilt.indexOf('lundail-runes')).toBeLessThan(ironKilt.indexOf(late));
+        // HaggisIron runs it at row 31, before Regicide.
+        const haggis = loadIronmanAccountOrder('HaggisIron')!;
+        expect(haggis.indexOf('lundail-runes')).toBe(30);
+        expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
-        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3');
+        // The teleport float (24 laws, 107 airs) plus craft-flax's 102 Telekinetic Grab casts (1 law and 1 air each).
+        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3');
+        expect(LUNDAIL_FLOAT).toEqual({ law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } });
         const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
         // HaggisIron: Magic 65, no laws.
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500)).run).toBe(true);
@@ -393,8 +485,67 @@ describe('the row runner rules', () => {
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(45) - 1))).toEqual({ run: false, why: `Magic ${xpForLevel(45) - 1} XP < level 45 (${xpForLevel(45)})` });
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(45))).run).toBe(true);
         // A rerun after the trip holds the laws.
-        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_FLOAT.law - 1)).run).toBe(true);
-        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_FLOAT.law)).run).toBe(false);
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law - 1)).run).toBe(true);
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
+    });
+
+    test('the glass row casts Telekinetic Grab with the laws the Lundail trip holds for it', () => {
+        const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
+        expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
+        expect(parseStep(spec.steps[0]!.text).env.TELEGRAB).toBe('1');
+        // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;
+        expect([bench.script, ...bench.scriptArgs].join(' ')).toBe(spec.steps[0]!.text);
+        const banked = (id: number) => bench.presetConfig!.bank!.find(b => b.id === id)?.count;
+        expect(banked(563)).toBe(LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law);
+        expect(banked(556)).toBe(LUNDAIL_ROW_BUY.held[556]);
+    });
+
+    test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {
+        const order = ['cook-catherby', 'lundail-runes', 'herb-34-unlock', 'qp-free-early', 'craft-flax', 'smith-iron-furnace'];
+        const grab = { lawrune: TELEGRAB_GLASS.law, airrune: TELEGRAB_GLASS.air };
+        expect(runeHolds('herb-34-unlock', order)).toEqual(grab);
+        expect(runeHolds('qp-free-early', order)).toEqual(grab);
+        // The trip itself, the glass row that casts them, and the rows outside the span keep nothing back.
+        for (const row of ['cook-catherby', 'lundail-runes', 'craft-flax', 'smith-iron-furnace', 'not-in-order']) expect(runeHolds(row, order)).toEqual({});
+        // An order with craft-flax before the trip keeps nothing back.
+        expect(runeHolds('herb-34-unlock', ['craft-flax', 'lundail-runes', 'herb-34-unlock'])).toEqual({});
+        // HaggisIron's later Lundail laws: bought on the alch row, each held until its quest row.
+        const late = ['magic-alch-lundail', 'biohazard', 'underground-pass', 'regicide', 'qp-troll-chain', 'family-crest', 'sheep-shearer', 'legends-quest'];
+        expect(runeHolds('biohazard', late)).toEqual({ lawrune: REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS });
+        expect(runeHolds('underground-pass', late)).toEqual({ lawrune: REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS });
+        expect(runeHolds('qp-troll-chain', late)).toEqual({ lawrune: CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS });
+        expect(runeHolds('sheep-shearer', late)).toEqual({ lawrune: LEGENDS_BANK_LAWS });
+        expect(runeHolds('legends-quest', late)).toEqual({});
+        // IronKilt: the Legends laws come on Regicide's visit (#2524), with no alch-row trip before it.
+        expect(runeHolds('sheep-shearer', ['regicide', 'sheep-shearer', 'legends-quest'])).toEqual({ lawrune: LEGENDS_BANK_LAWS });
+        // The alch row buys the float and every hold that starts there.
+        expect(ALCH_TRIP_LAWS).toBe(LUNDAIL_FLOAT.law + BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS);
+        expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
+            .toBe(`scripts/route/lundail-laws.ts 45 NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS}`);
+        // HaggisIron's order puts craft-flax after the trip.
+        const plan = rows();
+        if (plan.includes('lundail-runes') && plan.includes('craft-flax') && plan.indexOf('lundail-runes') + 1 < plan.indexOf('craft-flax')) {
+            expect(runeHolds(plan[plan.indexOf('lundail-runes') + 1]!, plan)).toMatchObject(grab);
+        }
+    });
+
+    test('lundail-runes farms for the float and the Telekinetic Grab runes before the trip', async () => {
+        const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
+        // HaggisIron before row 31: no laws, no airs.
+        const v = parseStatusView({ name: 'Solo', skills: [{ name: 'Magic', xp: 99_500 }, { name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: 9038 }] }, 'Solo')!;
+        const runes = lundailShelfCost(556, 209) + lundailShelfCost(554, 9) + lundailShelfCost(555, 7) + lundailShelfCost(557, 3);
+        const price = lundailShelfCost(563, 126) + runes;
+        expect(purchaseCost('lundail-runes', 0, v)).toBe(price);
+        expect(price).toBeGreaterThan(15_000);
+        expect(coinFarmStep(price, v)).toMatchObject({ short: price - 9038 });
+        // Held laws and waters: the trip's Ardougne Teleport spends 2 laws, and the buy replaces them.
+        v.ownedCounts!.set(563, 24);
+        v.ownedCounts!.set(555, 7);
+        expect(purchaseCost('lundail-runes', 0, v)).toBe(lundailShelfCost(563, 102 + 2) + runes - lundailShelfCost(555, 7));
+        // The planner's cost stays the floor, and no bank read keeps it.
+        expect(purchaseCost('lundail-runes', 99_999, v)).toBe(99_999);
+        expect(purchaseCost('lundail-runes', 500, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(500);
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
@@ -607,6 +758,60 @@ describe('the row runner rules', () => {
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
+    test('magic-alch-lundail farms for its staff of fire and every rune its Lundail step buys before the row', async () => {
+        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
+        const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
+        const p = PROFILES.magic_guild!;
+        expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
+        expect(alchToLevel()).toBe(99);
+        expect(planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.coinCost).toBe(0);
+        const magic = xpForLevel(66);
+        const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic) / 1625));
+        const v = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Magic', xp: magic }, { name: 'Thieving', xp: XP_99 }],
+            bank: [{ id: 995, name: 'Coins', count: 300 }],
+        }, 'Solo')!;
+        // The step also buys the Family Crest and Biohazard preset runes (quest_crest 100 air, 16 water with Biohazard's
+        // 4, 15 earth, 70 fire, 24 death), the Legends cosmics and the 45 laws of the float and the later rows' holds:
+        // hosted run 50020056635 priced only the natures and bought 228 of 250.
+        const presets = lundailShelfCost(556, 100) + lundailShelfCost(555, 16) + lundailShelfCost(557, 15) + lundailShelfCost(554, 70) + lundailShelfCost(560, 24);
+        expect(presets).toBe(2577);
+        const runes = presets + lundailShelfCost(564, REGICIDE_FLOAT_COSMICS);
+        const laws = lundailShelfCost(563, ALCH_TRIP_LAWS);
+        const cost = purchaseCost('magic-alch-lundail', 0, v);
+        expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + runes + laws);
+        expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
+        v.ownedCounts!.set(1387, 1);
+        v.ownedCounts!.set(561, 40);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes + laws);
+        // Held laws and water: the trip's Ardougne Teleport spends 2 laws, and the step buys them back.
+        v.ownedCounts!.set(555, 20);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes - lundailShelfCost(555, 16) + laws);
+        v.ownedCounts!.set(563, 10);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes - lundailShelfCost(555, 16) + lundailShelfCost(563, ALCH_TRIP_LAWS - 10 + 2));
+        for (const [id, n] of [[561, 250], [556, 100], [557, 15], [554, 70], [560, 24], [564, 4], [563, ALCH_TRIP_LAWS]]) v.ownedCounts!.set(id!, n!);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
+        // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
+        expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);
+    });
+
+    // A fresh session has seen only the pack: a row with a coin cost reads the nearest bank unless it names one (route
+    // chain 50040810155 seed 9: heroes-quest bought no armour with 1,795 of 6,850 coins and no farm).
+    test('a row with a coin cost and no funding bank reads the nearest bank', () => {
+        const info = (row: string) => planRowInfo(planStageForRow(row)!.id)!;
+        const bank = (row: string) => { const i = info(row); return 'steps' in i.spec ? rowFundingBank(i.spec, i.coinCost) : 'no steps'; };
+        expect(info('heroes-quest').coinCost).toBeGreaterThan(0);
+        expect('fundingBank' in info('heroes-quest').spec).toBe(false);
+        expect(bank('heroes-quest')).toBe('nearest');
+        expect(bank('curse-kit')).toEqual([3185, 3436]);
+        expect(rowFundingBank({}, 0)).toBeUndefined();
+        for (const id of Object.keys(PLAN_ROWS)) {
+            const stage = planStageForRow(id);
+            const i = stage && planRowInfo(stage.id);
+            if (i && 'steps' in i.spec && i.coinCost > 0) expect(rowFundingBank(i.spec, i.coinCost)).toBeDefined();
+        }
+    });
+
     test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
         const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
         const price = (shop: string, name: string, baseCost: number) => {
@@ -616,6 +821,7 @@ describe('the row runner rules', () => {
         expect(PLAN_ROWS['curse-kit']).toMatchObject({ fundingBank: [3185, 3436] });
         expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
         expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: 'nearest' });
+        expect(PLAN_ROWS['lundail-runes']).toMatchObject({ fundingBank: 'nearest' });
         const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
@@ -899,6 +1105,24 @@ test("qp-free-late banks Fishing Contest's garlic from Morgan's cupboard; the ro
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron');
     expect(stepDecision(GARLIC_STEP, owned)).toEqual({ run: false, why: `item ${GARLIC} already owned` });
     expect(stepDecision(GARLIC_STEP, view()).run).toBe(true);
+});
+
+test('an item gather step skips when every quest that uses the item is complete, and only then', () => {
+    // The quest presets that hold the item name its users; the partner presets are no quests.
+    expect(itemConsumerQuests(GARLIC)).toEqual(['Fishing Contest', 'Vampire Slayer']);
+    expect(itemConsumerQuests(CHEESE)).toEqual(["Witch's House"]);
+    expect(GARLIC_STEP.skipIfQuestsDone).toEqual(itemConsumerQuests(GARLIC));
+    expect(WITCH_CHEESE_STEP.skipIfQuestsDone).toEqual(itemConsumerQuests(CHEESE));
+    // An account that finished both garlic quests (and none of the qp-free-late quests it gathers beside) makes no trip.
+    const done = view({ completeQuests: new Set(['fishing contest', 'vampire slayer']) });
+    expect(stepDecision(GARLIC_STEP, done)).toEqual({ run: false, why: 'every quest that uses the item is complete (Fishing Contest, Vampire Slayer)' });
+    expect(planErrandRows(planStages().find(s => s.id.endsWith('-qp-free-late'))!.id, done).flatMap(r => r.steps).some(s => s.gives?.id === GARLIC)).toBe(false);
+    // One user still open: the step runs (its own owned-item skip still applies).
+    const half = view({ completeQuests: new Set(['fishing contest']) });
+    expect(stepDecision(GARLIC_STEP, half).run).toBe(true);
+    expect(planErrandRows(planStages().find(s => s.id.endsWith('-qp-free-late'))!.id, half).flatMap(r => r.steps).some(s => s.gives?.id === GARLIC)).toBe(true);
+    // The quests of the row the step sits in are not its users.
+    expect(stepDecision(GARLIC_STEP, view({ completeQuests: new Set(['romeo & juliet', 'demon slayer', 'ernest the chicken', 'prince ali rescue', 'clock tower']) })).run).toBe(true);
 });
 
 test('bank the Tourist Trap hammer and MM wool before the Digsite junk drops, only when carried', () => {

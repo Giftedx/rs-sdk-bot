@@ -484,9 +484,56 @@ export interface XpRow {
     quests: readonly string[];
     /** Planner train target (lowercase skill) and its side XP for each train XP (ironman-boards.json `train`). */
     train?: { skill: string; level: number; side?: Readonly<Record<string, number>> };
-    /** Planner XP and QP, used only for a row with no quest and no train (ironman-boards.json `xp`, `qp`). */
+    /** Planner XP and QP (ironman-boards.json `xp`, `qp`). A quest row uses `xp` when it has no measured XP: it is the
+     *  reward table plus the picks of a reward choice (Legends Quest). */
     xp?: Readonly<Record<string, number>>;
     qp?: number;
+    /** XP a live run gained in the row (measuredRowXp), lowercase skills: the quest rewards and the fights inside them. */
+    measured?: { xp: Readonly<Record<string, number>>; src: string; quests?: readonly string[] };
+}
+
+/** A live stage receipt (live-runner.ts writeReceipt): `state.skills` is the skill XP at the end of the stage. */
+export interface ReceiptLike {
+    stage: string; account: string; finishedAt: string; pass?: boolean; state?: { skills?: Readonly<Record<string, number>> };
+    /** The row's quests when the stage ran (StageDef outputs): a later split of the row changes them. */
+    outputs?: { questsComplete?: readonly string[] };
+}
+
+/**
+ * The XP each plan row gained in live runs. For each account in finish order, a receipt's skill XP minus that of the
+ * receipt before it is the XP of the receipt's row; a row's failed attempts add to it. A row takes the latest account
+ * run that passed it, so the measure follows the current scripts.
+ */
+export function measuredRowXp(receipts: readonly ReceiptLike[]): Map<string, { xp: Record<string, number>; src: string; quests?: readonly string[] }> {
+    const latest = new Map<string, { xp: Record<string, number>; src: string; at: string; quests?: readonly string[] }>();
+    const accounts = [...new Set(receipts.map(r => r.account))];
+    for (const account of accounts) {
+        const own = receipts.filter(r => r.account === account && r.state?.skills).sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
+        const runs = new Map<string, { xp: Record<string, number>; pass: boolean; at: string; stage: string; quests?: readonly string[] }>();
+        let prev: Readonly<Record<string, number>> | null = null;
+        for (const r of own) {
+            const skills = r.state!.skills!;
+            const row = r.stage.replace(/^plan-\d+-/, '');
+            if (prev) {
+                const run = runs.get(row) ?? { xp: {}, pass: false, at: '', stage: r.stage };
+                for (const [k, v] of Object.entries(skills)) {
+                    const d = v - (prev[k] ?? 0);
+                    if (d > 0) run.xp[k.toLowerCase()] = (run.xp[k.toLowerCase()] ?? 0) + d;
+                }
+                run.pass ||= r.pass === true;
+                run.at = r.finishedAt;
+                run.stage = r.stage;
+                if (r.outputs?.questsComplete) run.quests = r.outputs.questsComplete;
+                runs.set(row, run);
+            }
+            prev = skills;
+        }
+        for (const [row, run] of runs) {
+            if (!run.pass || (latest.get(row)?.at ?? '') >= run.at) continue;
+            latest.set(row, { xp: run.xp, src: `live receipts ${account} ${run.stage}`, at: run.at, ...(run.quests ? { quests: run.quests } : {}) });
+        }
+    }
+    return new Map([...latest].map(([row, { at: _, ...m }]) => [row, m]));
 }
 /** A quest's reward at the server's XP rate (packages/dashboard/client-assets/quest-rewards.json, from stat_advance). */
 export interface QuestReward { qp: number; xp: readonly (readonly [string, number])[] }
@@ -499,8 +546,9 @@ const kxp = (n: number) => (n >= 10_000 ? `${Math.round(n / 1000)}k` : String(Ma
 /**
  * Walks the open rows in plan order from the account's XP and quests now. Each row costs its planner ticks on every open
  * board (the skills below 99, Overall while one is open, Quest Points below the cap). XP that lands on a skill at 99
- * moves no board. A row with at least `minBoardTicks` board ticks whose XP is mostly dead, or that gives only QP, is a
- * candidate to split and move late: late in the run fewer boards are open, so its ticks cost less.
+ * moves no board. A row is a candidate to split and move late (fewer boards are open late in the run, so its ticks cost
+ * less) when its XP is mostly dead or it gives only QP, it moves fewer than half of the open boards, and the boards it
+ * does not move take at least `minBoardTicks` of its board ticks.
  */
 export function deadXpFindings(
     rows: readonly XpRow[], from: number, account: XpAccount, rewards: ReadonlyMap<string, QuestReward>, m: XpModel,
@@ -519,14 +567,21 @@ export function deadXpFindings(
         const add = (s: string, v: number) => { if (v > 0 && s in xp) gain.set(s, (gain.get(s) ?? 0) + v); };
         let qpGain = 0;
         const unknown: string[] = [];
+        // A whole quest row gives its measured XP, else its planner XP; a row with a quest done before gives the table
+        // XP of its other quests.
+        const whole = r.quests.length > 0 && !r.train && r.quests.every(q => !done.has(q));
+        // A measure from an older shape of the row (other quests) does not count: the row's split moved them.
+        const sameShape = !r.measured?.quests || (r.measured.quests.length === r.quests.length && r.quests.every(q => r.measured!.quests!.includes(q)));
+        const rowXp = whole ? ((sameShape ? r.measured : undefined) ?? (r.xp ? { xp: r.xp, src: `ironman-boards.json ${r.row}` } : undefined)) : undefined;
         for (const q of r.quests) {
             if (done.has(q)) continue;
             done.add(q);
             const rw = rewards.get(q);
             if (!rw) { unknown.push(q); continue; }
             qpGain += rw.qp;
-            for (const [s, v] of rw.xp) add(s.toLowerCase(), v);
+            if (!rowXp) for (const [s, v] of rw.xp) add(s.toLowerCase(), v);
         }
+        for (const [s, v] of Object.entries(rowXp?.xp ?? {})) add(s, v);
         if (r.train) {
             const main = Math.max(0, m.xpAt(r.train.level) - xp[r.train.skill]! - (gain.get(r.train.skill) ?? 0));
             add(r.train.skill, main);
@@ -549,15 +604,16 @@ export function deadXpFindings(
         if (qpGain > 0 && qp < m.maxQp) fed++;
         qp += qpGain;
         if (r.ticks === undefined || (live === 0 && dead === 0 && qpGain === 0)) continue;
-        const boardTicks = r.ticks * open;
-        if (boardTicks < minBoardTicks || (live >= dead && live > 0)) continue;
+        const boardTicks = r.ticks * open, idleTicks = r.ticks * (open - fed);
+        if (idleTicks < minBoardTicks || fed * 2 >= open || (live >= dead && live > 0)) continue;
         const what = live === 0 && dead === 0 ? `QP only (${qpGain} QP)` : `${qpGain} QP, live XP ${kxp(live)}, dead XP ${kxp(dead)}${deadBy.length ? ` (${deadBy.join(', ')})` : ''}`;
         out.push({
             check: 'deadxp', severity: 'lever', stage: r.stage,
-            text: `${r.ticks} t x ${open} open boards = ${boardTicks} board ticks; moves ${fed} of them: ${what}; `
+            text: `${r.ticks} t x ${open} open boards = ${boardTicks} board ticks; moves ${fed} of them, `
+                + `so ${idleTicks} board ticks go to the ${open - fed} it does not move: ${what}; `
                 + (r.train ? `its ${r.train.skill} work makes dead side XP: a method without it can be faster` : 'split it and move it late')
                 + (unknown.length ? `; no reward row for ${unknown.join(', ')}` : ''),
-            evidence: `planRowTicks(${r.row}); ${r.quests.length ? 'packages/dashboard/client-assets/quest-rewards.json' : `ironman-boards.json ${r.row}`}`,
+            evidence: `planRowTicks(${r.row}); ${rowXp?.src ?? (r.quests.length ? 'packages/dashboard/client-assets/quest-rewards.json' : `ironman-boards.json ${r.row}`)}`,
         });
     }
     return out;
@@ -701,6 +757,15 @@ async function main(argv: readonly string[]) {
     const acts = new Map((boards.activities as { id: string; qp?: number; xp?: Record<string, number>; train?: { skill: string; toLevel: number; side?: Record<string, number> } }[]).map(a => [a.id, a]));
     const rewardRows = JSON.parse(readFileSync(join(here, 'packages', 'dashboard', 'client-assets', 'quest-rewards.json'), 'utf8')) as Record<string, [number, [string, number][], [string, number][]]>;
     const rewards = new Map(Object.entries(rewardRows).map(([name, [qp, xp]]) => [name, { qp, xp }]));
+    // Measured XP of each row: the live receipts of every account.
+    const receiptRoot = join(root, '.practice', 'ironman-live-run', 'receipts');
+    const allReceipts: ReceiptLike[] = [];
+    for (const dir of existsSync(receiptRoot) ? readdirSync(receiptRoot).filter(d => !d.includes('.')) : []) {
+        for (const f of readdirSync(join(receiptRoot, dir)).filter(f => f.endsWith('.json'))) {
+            try { allReceipts.push(JSON.parse(readFileSync(join(receiptRoot, dir, f), 'utf8'))); } catch { /* skip */ }
+        }
+    }
+    const measured = measuredRowXp(allReceipts.filter(r => typeof r.stage === 'string' && typeof r.account === 'string' && typeof r.finishedAt === 'string'));
     const xpRows: XpRow[] = stagesDef.map((s, index) => {
         const info = planRowInfo(s.id)!;
         const act = acts.get(info.row);
@@ -709,6 +774,7 @@ async function main(argv: readonly string[]) {
             stage: s.id, index, row: info.row, ticks: planRowTicks(info.row), quests,
             ...(act?.train ? { train: { skill: act.train.skill, level: act.train.toLevel, ...(act.train.side ? { side: act.train.side } : {}) } } : {}),
             ...(act?.xp ? { xp: act.xp } : {}), ...(act?.qp ? { qp: act.qp } : {}),
+            ...(measured.has(info.row) ? { measured: measured.get(info.row)! } : {}),
         };
     });
     const xpAccount: XpAccount = {

@@ -4,6 +4,7 @@ import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import { offMap } from '../../../core/src/shop-index';
 
 export interface QuestPrepHandle {
     s: Session;
@@ -45,14 +46,41 @@ export function bankCounts(s: Session): Record<number, number> {
 
 // The tiles a change of floor costs in the bank choice: a stair or ladder is a few steps.
 export const BANK_FLOOR_TILES = 10;
+// The z offset of the underground plane from the surface above it (trip.ts lower bounds use the same offset).
+export const UNDERGROUND_Z = 6400;
 /**
  * The bank nearest to `p` by Chebyshev tiles plus BANK_FLOOR_TILES for each floor between them. A choice among banks on
  * the same floor alone sent live IronKilt from the Yanille Magic Guild upper floor to the Gnome Stronghold bank (level
- * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor.
+ * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor. An underground tile (z 6400 and up) counts
+ * at its surface z: by raw z, live IronKilt in the Troll Stronghold (2827,10065,1) chose the Mage Arena cellar bank
+ * (z 4714) over Seers Village and walked to it with no route.
  */
 export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], p: { worldX: number; worldZ: number; level: number }): B | undefined {
-    const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
+    const surfaceZ = (z: number) => z >= UNDERGROUND_Z ? z - UNDERGROUND_Z : z;
+    const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(surfaceZ(b.z) - surfaceZ(p.worldZ))) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
     return [...banks].sort((a, b) => cost(a) - cost(b))[0];
+}
+
+/**
+ * The banks openBankChecked walks to: no Duel Arena, chest or Mage Bank site, and none off the walker's map (shop-index
+ * offMap: the Mage Arena cellar bank has no route in).
+ */
+export function openableBankRecords<B extends { site?: string; x?: number; z?: number; level?: number }>(banks: readonly B[]): B[] {
+    return banks.filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? '')
+        && !(b.x !== undefined && b.z !== undefined && offMap({ x: b.x, z: b.z, level: b.level ?? 0 })));
+}
+
+/**
+ * The bank to walk to after an open with no target failed: the nearest openable bank. A loc or NPC named like a bank
+ * within 10 tiles is not always one that opens (route chain 50031089695 seed 9: the knight farm ended at 2666,3312, the
+ * open found "No banker NPC or bank booth found nearby", and the Lundail trip failed at 0 ticks).
+ */
+export function bankRetryTarget<B extends { x: number; z: number; level: number; site?: string }>(
+    tried: BankTargetPoint | undefined,
+    banks: readonly B[],
+    p: { worldX: number; worldZ: number; level: number } | undefined,
+): B | undefined {
+    return tried || !p ? undefined : nearestBankRecord(openableBankRecords(banks), p);
 }
 
 export async function openBankChecked(q: QuestPrepHandle, label: string, targetBank?: BankTargetPoint, reserve?: ReadonlyMap<number, number>): Promise<Record<number, number>> {
@@ -66,23 +94,34 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
             const p = q.pos();
             if (p) {
                 const { knownBankRecords } = await import('../../../core/src/trip');
-                resolvedTarget = nearestBankRecord(knownBankRecords().filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? '')), p);
+                resolvedTarget = nearestBankRecord(openableBankRecords(knownBankRecords()), p);
             }
         }
     }
-    if (resolvedTarget && (q.lvl() !== (resolvedTarget.level ?? 0) || q.cheb(resolvedTarget.x, resolvedTarget.z) > 6)) {
-        if (q.cheb(resolvedTarget.x, resolvedTarget.z) > 40 || q.lvl() !== (resolvedTarget.level ?? 0)) {
-            await q.travel(`travel ${label}`, { x: resolvedTarget.x, z: resolvedTarget.z, level: resolvedTarget.level ?? 0, tol: 3 }, reserve ? { reserve } : undefined);
+    const reach = async (target: BankTargetPoint) => {
+        if (q.lvl() === (target.level ?? 0) && q.cheb(target.x, target.z) <= 6) return;
+        if (q.cheb(target.x, target.z) > 40 || q.lvl() !== (target.level ?? 0)) {
+            await q.travel(`travel ${label}`, { x: target.x, z: target.z, level: target.level ?? 0, tol: 3 }, reserve ? { reserve } : undefined);
         } else {
-            await q.walk(`walk ${label}`, [{ x: resolvedTarget.x, z: resolvedTarget.z, tol: 3 }]);
+            await q.walk(`walk ${label}`, [{ x: target.x, z: target.z, tol: 3 }]);
         }
-    }
-    const res = await ensureBankOpen(q.s, {
-        targetBank: resolvedTarget ?? null,
+    };
+    const open = (target: BankTargetPoint | undefined) => ensureBankOpen(q.s, {
+        targetBank: target ?? null,
         boundsRadius: 10,
         waitUntilFn: (pred, ticks) => q.waitUntil(pred, ticks),
         timeoutTicks: 16,
     });
+    if (resolvedTarget) await reach(resolvedTarget);
+    let res = await open(resolvedTarget);
+    if (!res.ok) {
+        const { knownBankRecords } = await import('../../../core/src/trip');
+        const retry = bankRetryTarget(resolvedTarget, knownBankRecords(), q.pos());
+        if (retry) {
+            await reach(retry);
+            res = await open(retry);
+        }
+    }
     if (!res.ok) await q.fail(`bank open failed (${label}): ${res.message ?? 'unknown'}`);
     await q.waitUntil(() => Boolean(q.st()?.bank?.isOpen) && Array.isArray(q.st()?.bank?.items), 8);
     return bankCounts(q.s);
@@ -144,6 +183,13 @@ export interface ShopBuySpec {
     id: number;
     pattern: RegExp;
     wantTotal: number;
+    /** Stock to leave on the shelf for a later buyer (a later row of the same account). */
+    leave?: number;
+}
+
+/** The units to buy: the need, up to the shelf less what must stay on it. */
+export function shopBuyAmount(need: number, shelf: number, leave = 0): number {
+    return Math.max(0, Math.min(need, shelf - leave));
 }
 
 export function findNearestNpc(q: QuestPrepHandle, pred: (n: any) => boolean): any {
@@ -183,7 +229,11 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
             }
-            const buyAmt = Math.min(need, match.count);
+            const buyAmt = shopBuyAmount(need, match.count, spec.leave);
+            if (buyAmt <= 0) {
+                console.log(`SHOP_BUY_LEAVE ${JSON.stringify({ id: spec.id, shelf: match.count, leave: spec.leave ?? 0 })}`);
+                continue;
+            }
             const before = q.cnt(spec.id);
             await q.s.bot.buyFromShop(spec.pattern, buyAmt);
             const bought = await q.waitUntil(() => q.cnt(spec.id) > before, 6);

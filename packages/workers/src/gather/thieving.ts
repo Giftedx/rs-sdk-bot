@@ -28,6 +28,7 @@ import { foodTotalHeal, objIdByDebugName, questFoodDefinitions } from '../../../
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
+import { STUN_RELOG_LOGIN_TICKS, relogBeatsWait } from '../../../core/src/relog-cost';
 import { ownedAccounts } from '../../../core/src/tradeguard';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -2571,13 +2572,21 @@ export function stunRelogMode(raw: string | undefined): StunRelogMode {
     throw Error(`STUN_RELOG must be 0, 1 or auto, not ${raw}`);
 }
 
+/** The stand a relog skips when it starts at "You fail to pick": 2 ticks to the hit, then the 8-tick stun. */
+export const STUN_FAIL_SKIP_TICKS = 10;
+/** The stand a relog skips when it starts at the hit: the 8-tick stun at most. */
+export const STUN_HIT_SKIP_TICKS = 8;
+
 /**
- * Whether a pickpocket fail ends in a relog. The relog costs about 1 logged-in tick against the 8-tick stun; an XP
- * action inside the stun (planStunGuest) moves another board in those ticks, so auto keeps the stun for it.
+ * Whether a pickpocket fail ends in a relog. A relog costs each open board the 6-tick relog penalty plus the login's
+ * logged-in ticks (relog-cost.ts relogTicksPerBoard), so auto relogs only when the stand it skips (`skipTicks`) is
+ * longer. An XP action inside the stun (planStunGuest) moves another board in those ticks, so auto keeps the stun for
+ * it. `always` relogs at any price.
  */
-export function shouldStunRelog(o: { mode: StunRelogMode; canRelog: boolean; guestWork: boolean }): boolean {
+export function shouldStunRelog(o: { mode: StunRelogMode; canRelog: boolean; guestWork: boolean; skipTicks?: number }): boolean {
     if (!o.canRelog || o.mode === 'off') return false;
-    return o.mode === 'always' || !o.guestWork;
+    if (o.mode === 'always') return true;
+    return !o.guestWork && relogBeatsWait(o.skipTicks ?? STUN_FAIL_SKIP_TICKS, STUN_RELOG_LOGIN_TICKS);
 }
 
 export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | undefined {
@@ -2614,18 +2623,17 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const foodWake = resolveSetting(cfg, 'CURIER_FOOD_WAKE') === '1';
     const farmServer = FOOD_FROM ? serverFromEnv(readFileSync(resolveBotEnvPath(s.name, ROOT), 'utf8')) : '';
     const thievingBaseLevel = () => s.sdk.getSkill('Thieving')?.baseLevel ?? s.sdk.getSkill('Thieving')?.level ?? 0;
-    // TARGET_COINS stops the run once the picks have added that many coins to the pack (the Ironman knight-coins row:
-    // the coins of Monkey Madness before Thieving 99). Only rises of the pack count are added, so a deposit does not undo them.
+    // TARGET_COINS stops the run once the picks have added that many coins (the Ironman knight-coins row: the coins of
+    // Monkey Madness before Thieving 99). The count is the run's net coins: the pack, plus the coins it banked, less the
+    // pack at the start (coins0, read once the player state arrives). A pack read before the login inventory arrives
+    // counted the start coins as picks (route chain 50044053458 seed 9: 5,050 coins for TARGET_COINS=5067).
     const TARGET_COINS = Number(resolveSetting(cfg, 'TARGET_COINS') ?? 0);
     if (!Number.isSafeInteger(TARGET_COINS) || TARGET_COINS < 0) throw Error('TARGET_COINS must be a whole number of coins');
     const packCoins = () => countById(s.sdk.getInventory(), THIEVING_COINS_ID);
     const BANK_AT = Number(explicitBankAt ?? (TARGET_COINS > 0 ? Math.max(25000, TARGET_COINS + packCoins() + 1000) : 25000));
-    let lastPackCoins = packCoins();
     let pickedCoins = 0;
     const coinTargetReached = () => {
-        const now = packCoins();
-        if (now > lastPackCoins) pickedCoins += now - lastPackCoins;
-        lastPackCoins = now;
+        pickedCoins = Math.max(pickedCoins, banked + packCoins() - coins0);
         return TARGET_COINS > 0 && pickedCoins >= TARGET_COINS;
     };
     const targetReached = () => (TARGET_LEVEL !== undefined && thievingBaseLevel() >= TARGET_LEVEL) || coinTargetReached();
@@ -2932,7 +2940,6 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const refill = async () => {
         pickpocketActive = false;
         bankTrips++;
-        // Count the picks so far, then move the pack baseline past the trip: a withdrawal is not a pick.
         coinTargetReached();
         await walk(BANK_SPOT, 2);
         const b0 = clock();
@@ -3033,7 +3040,6 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             else await s.bot.closeBank();
         } finally {
             bankTicks += clock() - b0;
-            lastPackCoins = packCoins();
         }
     };
 
@@ -3214,7 +3220,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
         // "You fail to pick" comes 2 ticks before the hit and the 8-tick stun (thieving.rs2 pickpocket fail): a relog
         // now skips both.
-        if ((outcome === 'failed' || outcome === 'stunned') && shouldStunRelog({ mode: relogMode, canRelog: canRelog(s), guestWork: stunGuestWork() })) {
+        if ((outcome === 'failed' || outcome === 'stunned') && shouldStunRelog({
+            mode: relogMode, canRelog: canRelog(s), guestWork: stunGuestWork(),
+            skipTicks: outcome === 'failed' ? STUN_FAIL_SKIP_TICKS : STUN_HIT_SKIP_TICKS,
+        })) {
             picks++;
             fails++;
             noopRun = 0;

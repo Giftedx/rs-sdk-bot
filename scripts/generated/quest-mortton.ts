@@ -219,13 +219,17 @@ try {
             console.log(`VIALS ${q.T()} water=${q.cnt(ITEM.vial)} empty=${q.cnt(VIAL_EMPTY)} short=${vialsShort()}`);
         }
         // 2. Serum 207: tarromin into the water, then the ashes (10, brew_potion.struct:286-300, herblore.rs2:16-17).
-        while (q.has(ITEM.tarromin) && q.has(ITEM.vial) && q.has(ITEM.ashes) && q.cnt(3410) < 2) {
+        // Only a brew at stage 5 sets stage 10. A held or banked serum does not, and below 10 a serum turns Razmire for
+        // one tick only (razmire_keelgan.rs2:35-39), so brew one even when the pack already holds two.
+        let brewed = 0;
+        while (q.has(ITEM.tarromin) && q.has(ITEM.vial) && q.has(ITEM.ashes) && (brewed === 0 || q.cnt(3410) < 2)) {
             const u0 = q.cnt(ITEM.unf);
             await q.step('unf', () => q.useOnItem(ITEM.tarromin, ITEM.vial), () => q.cnt(ITEM.unf) > u0, 8, 3);
             await shut();
             const s0 = q.cnt(3410);
             await q.step('serum', () => q.useOnItem(ITEM.ashes, ITEM.unf), () => q.cnt(3410) > s0, 8, 3);
             await shut();
+            brewed++;
         }
         q.milestone(10);
         await q.step('drop book', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 5, reason: 'SDK' }), () => !q.has(ITEM.book), 6, 3);

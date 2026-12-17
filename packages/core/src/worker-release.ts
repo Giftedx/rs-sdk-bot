@@ -5,6 +5,7 @@ export { runtimeTrees, workerLaunchers, workerSourceRoots } from './worker-relea
 export { forgetSourceScans, sourceScans, workerSourceRevision } from './worker-release/source-scan';
 export { linkParses, releaseFiles } from './worker-release/closure';
 export {
+    cachedClosureRevision,
     cachedLaunchRevision,
     cachedReleaseFiles,
     cachedReleaseFor,
@@ -28,6 +29,7 @@ export {
     assertWorkerReleaseAsync,
     closedSessionRow,
     crashResidue,
+    ironmanRunPeer,
     isWorkerReleaseHold,
     loginBlockers,
     readPeerStatuses,

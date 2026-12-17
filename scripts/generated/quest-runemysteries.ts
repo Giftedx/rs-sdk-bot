@@ -198,7 +198,7 @@ export async function executeRuneMysteries(q: RuneMysteriesQuest, options: { duk
         if (q.lvl() === 1) {
             if (!inDukeRoom()) {
                 await ensureRunOn();
-                if (!q.near(3207, 3222, 14)) await q.walk('to duke door', [{ x: 3207, z: 3221, tol: 1 }]);
+                if (!q.near(3207, 3222, 14)) await q.walk('to duke door', [{ x: 3207, z: 3221, tol: 1, level: 1 }]);
                 await q.openDoor('duke door enter', 3207, 3222);
             }
             await q.talk('duke', /^duke horacio$/i, [/any quests for me/i, /sure, no problem/i], () => q.has(ITEM.talisman), DUKE, 60, false, dukeTalkPlan(dragonState(), hasAntiDragonShield()));

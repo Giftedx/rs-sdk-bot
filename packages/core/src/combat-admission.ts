@@ -154,14 +154,24 @@ export const CROWD_WINDOW_TICKS = 100;
 export const CROWD_COVER_MINUTES = 3;
 export const CROWD_MAX_ATTACKERS = 2;
 
+export type CrowdDanger = {
+    readonly leave: boolean;
+    // `crowd`: the spot is dangerous. `resupply`: the pack is low, and a bank trip restores the cover.
+    readonly kind?: 'crowd' | 'resupply';
+    readonly reason: string;
+    readonly damagePerMinute: number;
+};
+
 // The crowd and danger rule: leave the spot when the damage of the last minute, kept up for `coverMinutes`, is more
 // than the Hitpoints above the retreat line and the food can heal, or when more NPCs attack than `maxAttackers`.
+// `fullCover` is the cover after a bank trip: full Hitpoints above the retreat line and the food load. When the damage
+// is more than the cover now but not more than `fullCover`, the leave is a resupply: the spot is not dangerous.
 export function crowdDanger(
     hits: readonly HitRecord[],
     now: number,
-    state: { readonly hp: number; readonly retreatAt: number; readonly foodHeal: number; readonly attackers: number },
+    state: { readonly hp: number; readonly retreatAt: number; readonly foodHeal: number; readonly attackers: number; readonly fullCover?: number },
     opts: CrowdOptions = {},
-): { leave: boolean; reason: string; damagePerMinute: number } {
+): CrowdDanger {
     const windowTicks = opts.windowTicks ?? CROWD_WINDOW_TICKS;
     const coverMinutes = opts.coverMinutes ?? CROWD_COVER_MINUTES;
     const maxAttackers = opts.maxAttackers ?? CROWD_MAX_ATTACKERS;
@@ -169,11 +179,15 @@ export function crowdDanger(
     const damage = recent.reduce((n, h) => n + Math.max(0, h.damage), 0);
     const damagePerMinute = (damage * CROWD_WINDOW_TICKS) / windowTicks;
     if (state.attackers > maxAttackers) {
-        return { leave: true, reason: `${state.attackers} attackers is more than ${maxAttackers}`, damagePerMinute };
+        return { leave: true, kind: 'crowd', reason: `${state.attackers} attackers is more than ${maxAttackers}`, damagePerMinute };
     }
     const cover = Math.max(0, state.hp - state.retreatAt) + Math.max(0, state.foodHeal);
-    if (damagePerMinute * coverMinutes > cover) {
-        return { leave: true, reason: `${damagePerMinute} damage a minute for ${coverMinutes} minutes is more than ${cover} cover`, damagePerMinute };
+    const need = damagePerMinute * coverMinutes;
+    if (need > cover) {
+        const full = Math.round(state.fullCover ?? 0);
+        const kind = need <= full ? 'resupply' : 'crowd';
+        const after = kind === 'resupply' ? `; a bank trip gives ${full}` : '';
+        return { leave: true, kind, reason: `${damagePerMinute} damage a minute for ${coverMinutes} minutes is more than ${cover} cover${after}`, damagePerMinute };
     }
     return { leave: false, reason: '', damagePerMinute };
 }

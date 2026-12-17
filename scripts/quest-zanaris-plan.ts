@@ -3,6 +3,20 @@ const windBoltRoute = {
     food: 385, eatAt: 32, windBolt: { axeCasts: 80, spiritCasts: 40, sharks: 21 },
 } as const;
 
+// Hero's Quest brews a Harralander potion in a vial of water (scripts/route/hero-prep.ts). The vial shops on that path
+// share one stock with every account: IronKilt's Hero's Quest row found Jatix and Aemad at 0 vials and failed its Jiminua
+// trip after 914 ticks. Lost City lands on Entrana, where an empty vial spawns on the floor of the herb shop
+// (maps/m43_52.jm2 OBJ 0 57 14), about 25 tiles from the gangplank, through the open arch at 2813,3344.
+export const ENTRANA_VIAL = { x: 2809, z: 3342 } as const;
+export const VIAL_IDS = [229, 227] as const;
+// Lost City still needs pack room after the vial: the bronze axe from a zombie and the dramen branch.
+export const ENTRANA_VIAL_MAX_PACK = 25;
+
+/** Take the Entrana vial only when Hero's Quest is not complete, no vial is held and the pack has room to spare. */
+export function wantsEntranaVial(heroState: string | undefined, vialsHeld: number, packUsed: number): boolean {
+    return heroState !== 'complete' && vialsHeld === 0 && packUsed <= ENTRANA_VIAL_MAX_PACK;
+}
+
 export function lostCityRoute(value: string | undefined) {
     if (value === undefined) return defaultRoute;
     if (value === 'wind-bolt') return windBoltRoute;

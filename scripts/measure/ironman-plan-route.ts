@@ -1,16 +1,20 @@
-// The practice route of the next strict Ironman run's stage plan (scripts/ironman-live-run/plan-stages.ts): one segment
-// for each planner row, in the planner's optimized order, from a new account. Each segment runs the row's live stage
-// module through run-module.ts on the practice bench engine and passes only on the row's stage receipt, so the chain
-// proves the live stages themselves, not a copy of their workers. The route ends before the first gap row: no worker
+// The practice route of the next strict Ironman run's stage plan (scripts/ironman-live-run/plan-stages.ts): the planner
+// rows in the planner's optimized order, from a new account, with one segment for each login of the live runner. Each
+// segment runs the rows' live stage modules through run-module.ts on the practice bench engine in one session, as the
+// live runner carries a session across rows, and passes only on the stage receipt of each row. So the chain proves the
+// live stages and their session edges, not a copy of their workers. The route ends before the first gap row: no worker
 // plays that row yet, and a later segment would start from a state the plan never reaches.
 // route-cases.ts makes the route from these segments; this file imports nothing from it (package-dag.test.ts forbids
 // the cycle), so a segment here has the fields of its RouteSegment type that the route uses.
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
+import type { StageDef } from '../ironman-live-run/stage-receipt';
 import { PLAN_ROW_SCRIPT, PLAN_ROWS, assertStageGuards, planGaps, planRowInfo, planStages } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
     id: string;
+    // The plan rows the segment plays in one login, in order: its id is the first.
+    rows: string[];
     script: string;
     args: string[];
     pass: (stdout: string) => boolean;
@@ -26,6 +30,10 @@ export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; pres
     'qp-free-early': [{ suffix: 'p', preset: 'quest_arrav_helper' }],
     'heroes-quest': [{ suffix: 'p', preset: 'quest_hero_helper' }],
 };
+
+// The partner names of a session's partner rows, in order: <account>p, then <account>q.
+export const PARTNER_SUFFIXES = ['p', 'q'] as const;
+const flagValue = (args: readonly string[], flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
 
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
 export function planReceiptPassed(stdout: string, stage: string, expected?: readonly string[]): boolean {
@@ -55,11 +63,23 @@ export function planReceiptPassed(stdout: string, stage: string, expected?: read
 // Rows that train a skill to 99 run longest; the rest are quests of a few hundred to a few thousand ticks.
 const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_400_000 : 1_200_000);
 
-export function planRouteSegments(carry = false, staged = carry): PlanRouteSegment[] {
+/**
+ * How a chain plays the plan rows. By default each segment is one login of the live runner (session-plan.ts
+ * sessionGroups): one runner invocation from `from` (or the start) to `to` (or the first gap row), so a chain proof
+ * plays the session edges of the live run. `perRow` gives one segment and one login for each row: the independent
+ * stage audit and the stage probe of route-chain.ts replay single rows. `staged` gives the partner rows the staged
+ * partner presets of the session rehearsal.
+ */
+export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string };
+
+export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment[] {
+    const { perRow = false, staged = false } = opts;
     const firstGap = planGaps()[0]?.stage;
     const segments: PlanRouteSegment[] = [];
+    const stages: StageDef[] = [];
     for (const stage of planStages()) {
         if (stage.id === firstGap) break;
+        stages.push(stage);
         const row = stage.args![1]!;
         const spec = PLAN_ROWS[row];
         const checkSaves = spec && 'steps' in spec ? spec.checkSaves : undefined;
@@ -68,6 +88,7 @@ export function planRouteSegments(carry = false, staged = carry): PlanRouteSegme
         if (stage.needsAlt && !companions) throw new Error(`plan row ${row} needs a partner account and PLAN_ROW_COMPANIONS has none`);
         segments.push({
             id: row,
+            rows: [row],
             script: 'scripts/ironman-live-run/run-module.ts',
             args: ['--script', PLAN_ROW_SCRIPT, '--row', row, ...(staged && partner ? ['--staged-helper', partner] : [])],
             pass: s => planReceiptPassed(s, stage.id),
@@ -76,17 +97,39 @@ export function planRouteSegments(carry = false, staged = carry): PlanRouteSegme
             goal: `planner row ${row}: its stage receipt passes (${JSON.stringify(stage.outputs)})`,
             ...(companions ? { companions } : {}),
         });
+        if (row === opts.to) break;
     }
-    if (!carry) return segments;
+    const rowIndex = (row: string | undefined, flag: string) => {
+        if (row === undefined) return -1;
+        const i = segments.findIndex(s => s.id === row);
+        if (i < 0) throw new Error(`${flag} ${row} is no plan row of the span before the first gap row`);
+        return i;
+    };
+    if (opts.to !== undefined) rowIndex(opts.to, '--to');
+    const from = rowIndex(opts.from, '--from');
+    if (perRow) return segments;
     const byRow = new Map(segments.map(s => [s.id, s]));
-    return sessionGroups(planStages().slice(0, segments.length)).map(group => {
+    return sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map(group => {
         const rows = group.map(s => byRow.get(s.args![1]!)!);
         const first = rows[0]!;
         if (rows.length === 1) return first;
         const ids = group.map(s => s.id);
+        // A session that carries the main through partner rows (session-plan.ts canShareLiveSession) brings a partner
+        // for each, with its own name: run-module.ts practiceSession passes it as the row's --alt, as the live runner does.
+        const partners = rows.filter(r => r.companions?.length);
+        if (partners.length > PARTNER_SUFFIXES.length) throw new Error(`session ${first.id} has more partner rows than names`);
+        const companions = partners.flatMap((r, i) => {
+            if (r.companions!.length !== 1) throw new Error(`plan row ${r.id} needs one partner`);
+            return [{ ...r.companions![0]!, suffix: PARTNER_SUFFIXES[i]! }];
+        });
+        const helpers = partners.map(r => flagValue(r.args, '--staged-helper')).filter((h): h is string => !!h);
         // Intermediate save checks run against the engine's /save snapshot at each receipt.
         return {
-            id: first.id, script: first.script, args: [...first.args, '--session-end', rows.at(-1)!.id],
+            id: first.id, rows: rows.map(r => r.id), script: first.script,
+            args: [...first.args.slice(0, 4), '--session-end', rows.at(-1)!.id,
+                ...(partners.length ? ['--partners', partners.map((r, i) => `${r.id}=${PARTNER_SUFFIXES[i]}`).join(',')] : []),
+                ...(helpers.length ? ['--staged-helper', helpers.join(',')] : [])],
+            ...(companions.length ? { companions } : {}),
             pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids),
             goal: rows.map(r => r.goal).join(' / '),
             timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),

@@ -18,7 +18,11 @@ export const HOSTILE: { name: string; lo: number; hi: number; range: number }[] 
 
 // Talk-to events: ignored, the genie and the old man teleport the player at the 4th 20-tick timer; the dwarf
 // turns hostile at his 5th 10-tick timer with maxrange 10000 (no escape on foot).
-export const FRIENDLY: Record<number, string> = { 409: 'genie', 410: 'old_man', 956: 'drunken_dwarf' };
+// The Kings messenger (1210) is no random event, but it comes the same way: the login timer of Regicide
+// (login-triggers.ts regicide-messenger) adds it 1-3 tiles from the player for 300 ticks, and it gives the summons
+// that starts Regicide. A player that walks or teleports on leaves it behind, and the next one comes a full timer
+// interval (400-1200 ticks) later, so the watcher holds the script and talks to it at once.
+export const FRIENDLY: Record<number, string> = { 409: 'genie', 410: 'old_man', 956: 'drunken_dwarf', 1210: 'kings_messenger' };
 export const TRIFFID_SEED = 407;
 export const ENT = { lo: 444, hi: 452 };
 export const WHIRLPOOL = { lo: 403, hi: 406 };

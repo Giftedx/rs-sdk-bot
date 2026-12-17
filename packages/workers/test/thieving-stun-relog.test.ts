@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { planStunGuest, shouldStunRelog, stunRelogMode } from '../src/gather/thieving';
+import { STUN_FAIL_SKIP_TICKS, STUN_HIT_SKIP_TICKS, planStunGuest, shouldStunRelog, stunRelogMode } from '../src/gather/thieving';
 import type { Session } from '../../core/src/inprocess';
 import { RELOG_LOGOUT, RELOG_REOPEN, relogSession, setRelogHook } from '../../core/src/bot';
 import { watchWorkerStop } from '../src/stop';
@@ -23,6 +23,15 @@ describe('knight stun relog', () => {
         expect(shouldStunRelog({ mode: 'always', canRelog: true, guestWork: true })).toBe(true);
         expect(shouldStunRelog({ mode: 'off', canRelog: true, guestWork: false })).toBe(false);
         expect(shouldStunRelog({ mode: 'always', canRelog: false, guestWork: false })).toBe(false);
+    });
+
+    test('auto relogs only when the stand it skips is longer than the relog price (6 + the login ticks)', () => {
+        // "You fail to pick": the hit and the stun are 10 ticks away; a relog costs 6 + 2.
+        expect(shouldStunRelog({ mode: 'auto', canRelog: true, guestWork: false, skipTicks: STUN_FAIL_SKIP_TICKS })).toBe(true);
+        // At the hit only the 8-tick stun is left: a relog skips 8 and costs 8, so the account waits.
+        expect(shouldStunRelog({ mode: 'auto', canRelog: true, guestWork: false, skipTicks: STUN_HIT_SKIP_TICKS })).toBe(false);
+        expect(shouldStunRelog({ mode: 'auto', canRelog: true, guestWork: false, skipTicks: 3 })).toBe(false);
+        expect(shouldStunRelog({ mode: 'always', canRelog: true, guestWork: false, skipTicks: 3 })).toBe(true);
     });
 });
 

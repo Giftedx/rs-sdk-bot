@@ -34,7 +34,8 @@ import { planRowInfo, planStages, type RowStep } from './plan-stages';
 export const ERRAND_REACH = 24;
 export const ERRAND_MIN_SAVE = 48;
 export const ERRAND_CLUSTER = 16;
-// The tick cap of an errand step: a walk of up to ERRAND_REACH tiles each way, the pick, and the bank.
+// The tick cap of an errand step's gathering (runSpawn TICKS). It does not stop the first trip or the deposit of a held
+// item, so it bounds only a second trip when the pack has no room for all the units at once.
 export const ERRAND_FORAGE_TICKS = 400;
 
 type How = QuestSweepGround['how'];
@@ -67,6 +68,12 @@ export interface StackedErrand {
     bank: Tile;
     bankTiles: number;
     for: { index: number; quest: string; count: number; ownTiles: number }[];
+    /**
+     * True when the host step is a quest sweep that gathers the item from the same spawns for its own use (an ingredient
+     * that it does not take as it is): the sweep takes the errand's units there too (QUEST_SWEEP_CARRY, carryStep) and no
+     * errand step runs.
+     */
+    carry?: true;
 }
 
 /** Straight-line tiles as spawn-index.ts ranks them: LEVEL_STEP for each floor, SEA across water. */
@@ -102,12 +109,12 @@ export function stackErrands(rows: readonly PlanRow[], o: {
     const held = (id: number) => stock.get(id) ?? o.owned(id);
     const errands: Errand[] = [];
     const takers: Taker[] = [];
-    const places: { index: number; step: number; order: number; anchors: readonly Tile[] }[] = [];
+    const places: { index: number; step: number; order: number; anchors: readonly Tile[]; quest?: PlanQuest }[] = [];
     let order = 0;
     for (const row of rows) {
         row.steps.forEach((step, s) => {
             order++;
-            places.push({ index: row.index, step: s, order, anchors: step.anchors });
+            places.push({ index: row.index, step: s, order, anchors: step.anchors, ...(step.quest ? { quest: step.quest } : {}) });
             if (step.gives) stock.set(step.gives.id, held(step.gives.id) + step.gives.count);
             const q = step.quest;
             if (!q) return;
@@ -176,11 +183,18 @@ export function stackErrands(rows: readonly PlanRow[], o: {
         const first = kept[0]!;
         const gather = kept.reduce((n, p) => n + p.e.count, 0);
         if (first.e.how === 'spawn' && sources(id, 'spawn', first.source).filter(t => tileGap(t, first.source) <= cluster).length < gather) continue;
+        // A host sweep that gathers the item at the same spawns takes the errand's units in its own gather walk.
+        const hq = first.host.quest;
+        const own = hq?.fromBank && !hq.needs.has(id) ? hq.ground.find(g => g.id === id && g.how === first.e.how) : undefined;
+        const ownSource = own ? sources(id, own.how, hq!.start)[0] : undefined;
+        const carry = !!ownSource && tileGap(ownSource, first.source) <= cluster
+            && (first.e.how !== 'spawn' || sources(id, 'spawn', first.source).filter(t => tileGap(t, first.source) <= cluster).length >= gather + own!.count);
         // plan-row-live.ts runs only the current row's errands, so the account holds `owned` when the host step starts.
         out.push({
             host: first.host.index, before: first.host.step, id, how: first.e.how, gather,
             holdAfter: o.owned(id) + gather, source: first.source, hostTiles: first.tiles, bank: first.bank, bankTiles: first.bankTiles,
             for: kept.map(p => ({ index: p.e.index, quest: p.e.quest, count: p.e.count, ownTiles: p.e.ownTiles })),
+            ...(carry ? { carry: true as const } : {}),
         });
     }
     return out.sort((a, b) => a.host - b.host || a.before - b.before || a.id - b.id);
@@ -276,7 +290,8 @@ export function planErrandRows(stageId: string, view: {
         const info = planRowInfo(s.id);
         if (!info || !('steps' in info.spec)) continue;
         const steps = info.spec.steps.map((step: RowStep): PlanStep => {
-            if (step.quest && view?.completeQuests.has(step.quest.toLowerCase())) return { anchors: [] };
+            if ([step.quest, step.skipIfQuest].some(q => q && view?.completeQuests.has(q.toLowerCase()))) return { anchors: [] };
+            if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view?.completeQuests.has(q.toLowerCase()))) return { anchors: [] };
             const forage = step.text.match(/foraging spawn (\d+) (\d+)\b/);
             if (forage) {
                 const id = Number(forage[1]);
@@ -299,9 +314,29 @@ export function planErrandRows(stageId: string, view: {
     return rows;
 }
 
-/** The errand step that plan-row-live.ts runs before the host step. */
+/**
+ * The errand step that plan-row-live.ts runs before the host step. The account stands where the step before ended, not
+ * at the host's place, so NEAR names the planned source: the gather takes the source on the way to the host, and not
+ * the source nearest the account. Live HaggisIron plan-33 planned doogle leaves at 3152,3401 (9 tiles from the host
+ * place), but from 2617,3299 the gather took the Feldip spawn at 2562,2973: a 183-tick walk and a bank walk to Castle
+ * Wars, away from the host.
+ */
 export function errandStep(e: StackedErrand): RowStep {
-    return { text: `scripts/aio-skiller.ts foraging spawn ${e.id} ${e.gather} TICKS=${ERRAND_FORAGE_TICKS}`, skipIfOwnedIds: [e.id], skipIfOwnedMin: e.holdAfter };
+    const near = `${e.source.x},${e.source.z},${e.source.level}`;
+    return { text: `scripts/aio-skiller.ts foraging spawn ${e.id} ${e.gather} TICKS=${ERRAND_FORAGE_TICKS} NEAR=${near}`, skipIfOwnedIds: [e.id], skipIfOwnedMin: e.holdAfter };
+}
+
+/**
+ * The host step with its carried errands: QUEST_SWEEP_CARRY=<id>:<count to own> (sweep-plan.ts sweepCarry) added to the
+ * step's own carry list, if it has one. Live HaggisIron plan-33 ran the doogle leaves errand before Gertrude's Cat
+ * (fluffs) from the Sheep Herder end at 2617,3299 (445 ticks and a relog); the fluffs sweep then walked to the same
+ * spawn at 3152,3401 for its own leaves.
+ */
+export function carryStep(text: string, errands: readonly StackedErrand[]): string {
+    if (!errands.length) return text;
+    const add = errands.map(e => `${e.id}:${e.holdAfter}`).join(',');
+    const m = text.match(/(^|\s)QUEST_SWEEP_CARRY=(\S+)/);
+    return m ? text.replace(m[0], `${m[1]}QUEST_SWEEP_CARRY=${m[2]},${add}`) : `${text} QUEST_SWEEP_CARRY=${add}`;
 }
 
 /** Set PLAN_ROW_ERRANDS=0 to run the plan rows without stacked errands. */

@@ -11,6 +11,9 @@ export type BenchCase = {
   pass: (stdout: string) => boolean;
   timeoutMs?: number;
   jobFiles?: Record<string, unknown>;
+  // The account's status row holds the preset bank before the run, as a live account's row does after a bank visit
+  // (status.ts loads it as the bank view, Session.bankView). Without it a fresh account has no bank view.
+  bankSeen?: boolean;
   companions?: { suffix: string; preset: string; presetConfig?: SaveConfig }[];
   output?: RegExp;
   known?: string;

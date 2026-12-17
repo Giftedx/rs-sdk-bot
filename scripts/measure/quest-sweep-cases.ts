@@ -50,34 +50,92 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
   { id: LEGENDS_ITEMS.shark, count: 30 },
 ];
 const PRAYER_POTION_4 = 2434;
+const SNAPE_GRASS = 231;
+// The pack of live IronKilt at the plan-61 start bank (its DEPOSIT_RECEIPT lines), less the lockpick, which the case
+// keeps in the bank: 4 salmon, a rune axe, a mithril scimitar and an anti-dragon shield.
+const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }];
 
 // The solo Legends prep (legends-prep.ts prepSoloSegA) alone, from the places where live runs stopped, so a prep fix
 // proves on practice before a live retry. LEG_PREP_ONLY=1 ends the quest script at the guild gate. The bank holds 3
-// prayer potions, so no case farms the Ardougne druids for ranarrs (ensurePrayerPots).
+// prayer potions, so these cases farm no ranarrs (ensurePrayerPots), except druid-ranarr.
 //   yanille-resume: a run that stopped in the north part of the Yanille agility dungeon walks out by hand: stairs up,
 //     monkey bars from the south end, the balancing ledge from 2580,9512, the exit stairs and the web.
+//   yanille-stairs-cell-resume: live IronKilt plan-61 logged in on 2600,9481, the Yanille town dungeon cell south of
+//     the druid room door, and found no route to the monkey bars. The way out climbs the town stairs (loc 1734).
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
 //   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
 //     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
+//   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
+//     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
+//     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
+//   druid-ranarr: no prayer potion and no ranarr, from the Ardougne north bank with IronKilt's plan-61 pack and the
+//     lockpick in the bank, as live IronKilt started its Yanille druid trip: the chaos druid farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
+//     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
+//     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
+//   druid-ranarr-taverley: druid-ranarr with Agility 56, below the Yanille room's 57, so the farm starts at the Taverley
+//     druids. With no other player the camp counts no refusal and leaves only when done (LEGENDS_CAMP_KILL lines).
 function legendsPrepCases(): BenchCase[] {
   const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
   const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
-  const prepCase = (name: string, position: { x: number; z: number }, bank: ReadonlyArray<{ id: number; count: number }>): BenchCase => ({
+  const druidRanarrBank = [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.vialWater),
+    { id: LEGENDS_ITEMS.vialWater, count: 3 }, { id: SNAPE_GRASS, count: 2 }];
+  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {},
+    inventory: ReadonlyArray<{ id: number; count: number }> = [], skills: Readonly<Record<string, number>> = {}): BenchCase => ({
     key: `extra:legends-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
     scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], pass: atGate, timeoutMs: 480_000,
-    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank] },
+    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS, ...skills }, inventory: [...inventory], bank: [...bank],
+      varps: { ...PRESETS.quest_legends!.varps, ...varps } },
   });
   return [
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
+    prepCase('yanille-stairs-cell-resume', { x: 2600, z: 9481 }, withPots, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+    prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
+    prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
+    prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
         bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
           { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
-      pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,})\}$/m.test(s) },
+      pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,}),/m.test(s) },
+    // Regicide prep after Underground Pass with no summons: every other item is banked, so the prep goes to the messenger
+    // wait at once (live IronKilt plan-59 run 2). The login after Underground Pass starts the messenger timer (400-1200
+    // ticks); the watcher or the declared wait takes the summons.
+    { key: 'extra:regicide-prep-messenger', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, varps: { ...PRESETS.quest_regicide!.varps, 328: 0 }, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
+          { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: s => ok(s) && /^LOGIN_TRIGGER \{"id":"regicide-messenger","action":"armed"/m.test(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) },
+    // The same wait with the Prayer board open and the pray-finish row's bones banked: the wait filler
+    // (packages/workers/src/wait-filler.ts) buries them at the bank while the messenger timer runs and keeps the dragon
+    // bone of the row's reserve. The 400 big bones outlast the 400-1200 tick timer, so the messenger comes mid-filler
+    // and stops it.
+    { key: 'extra:regicide-prep-messenger-filler', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills!, Prayer: 80 }, varps: { ...PRESETS.quest_regicide!.varps, 328: 0 },
+        position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
+          { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }, { id: 536, count: 6 }, { id: 532, count: 400 }] },
+      pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && /^FILLER \{"reason":"regicide-messenger","task":"prayer-bury".*"xp":[1-9]/m.test(s) },
+    // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS) from live IronKilt's bank before plan-59:
+    // 1 law, 100 air, 0 cosmic, 49,317 coins. It holds 31 laws, 107 air and 4 cosmics after Lundail and keeps the 32,000
+    // pickaxe coins.
+    { key: 'extra:regicide-prep-lundail-float', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', timeoutMs: 900_000,
+      scriptArgs: ['FLOAT_LAWS=26', 'RUNES_HELD=554:9,555:7,556:107,557:3,564:4', 'FLOAT_COIN_RESERVE=32000'],
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
+          { id: 1759, count: 4 }, { id: 1329, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 },
+          { id: 563, count: 1 }, { id: 556, count: 100 }, { id: 554, count: 79 }, { id: 555, count: 77 }, { id: 557, count: 71 }, { id: 995, count: 49_317 }] },
+      pass: s => {
+        const line = s.match(/^REGICIDE_PREP_LUNDAIL (.+)$/m)?.[1];
+        if (!ok(s) || !line) return false;
+        const r = JSON.parse(line);
+        const banked = (id: number) => r.float?.runes.find((x: { id: number; banked: number }) => x.id === id)?.banked ?? 0;
+        return r.laws >= 31 && r.float?.laws === 26 && banked(556) >= 107 && banked(564) >= 4
+          && r.coinsAfter >= 32_000;
+      } },
   ];
 }
 
@@ -159,6 +217,15 @@ export function questCases(): BenchCase[] {
     }));
 }
 
+// Rune Mysteries from the Troll Stronghold upstairs (2840,10049 level 1), where HaggisIron's plan-53 row ends: the walk to
+// the Duke's door must reach level 1 of Lumbridge Castle (route chain 50051113099 seed 8, "duke: no npc" at 3207,3221,0).
+export const RUNE_MYSTERIES_FROM_STRONGHOLD: BenchCase = {
+  key: 'extra:runemysteries-from-troll-stronghold', script: 'scripts/aio-quester.ts', preset: 'quest_runemysteries', scriptArgs: ['runemysteries'],
+  pass: s => ok(s) && /^MILESTONE 1 /m.test(s), timeoutMs: 900_000,
+  presetConfig: { ...PRESETS.quest_runemysteries!, position: { x: 2840, z: 10049, level: 1 },
+    skills: { ...PRESETS.quest_runemysteries!.skills, Agility: 50 }, varps: { ...PRESETS.quest_runemysteries!.varps, 317: 50 } },
+};
+
 export function buildQuestSweepCases(): BenchCase[] {
   const sheepBankStage = PRESETS.quest_sheep_bank_stage!;
   const EARLY_DRAGON_CASE: BenchCase = {
@@ -173,6 +240,12 @@ export function buildQuestSweepCases(): BenchCase[] {
   };
 
   return [
+    RUNE_MYSTERIES_FROM_STRONGHOLD,
+    // A live quest sweep buy at an empty shelf: the Ardougne gem stall keeps 1 ruby and restocks it each 60,000 ticks
+    // (ardougne_east.inv). The bot buys it, then asks for one more as a live stage; output is the ticks of that buy.
+    { key: 'extra:sweep-shop-empty-ruby', script: 'scripts/measure/shop-empty-wait.ts', preset: 'fresh_lumbridge', scriptArgs: [],
+      timeoutMs: 300_000, presetConfig: { position: { x: 2668, z: 3306, level: 0 }, coins: 10_000 }, output: /^SHOP_EMPTY_WAIT .*"ticks":(\d+)/m,
+      pass: s => ok(s) && /^SHOP_EMPTY_WAIT .*"held0":1,"held":1,.*"result":"bought 0 of 1 Ruby from 1 sellers wait_offline=\d+"/m.test(s) },
     { key: 'extra:ironman-sheep-sweep-bank-stage', script: 'scripts/aio-quester.ts', preset: 'quest_sheep_bank_stage',
       scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       // The hosted traversal needs food when the harm check prices the Highwayman approach.
@@ -233,6 +306,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2945, z: 3368, level: 0 }, equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         inventory: mode === 'owned' ? [{ id: 1059, count: 1 }] : [], bank: [{ id: 379, count: 4 }, ...(mode === 'owned' ? [{ id: 1985, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
+    // HaggisIron plan-33's Gertrude's Cat sweep from the Sheep Herder end (2617,3299), with the doogle leaves errand of Big
+    // Chompy Bird Hunting carried (errand-stack.ts carryStep) or not: the sweep gathers its own leaves at 3152,3401 for the
+    // seasoned sardine, and 'carry' takes one more there. The carry's cost is the tick difference of the two cases.
+    ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:sweep-fluffs-from-sheepherder-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_fluffs', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'fluffs', ...(mode === 'carry' ? ['QUEST_SWEEP_CARRY=1573:1'] : [])],
+      presetConfig: { ...PRESETS.quest_fluffs!, position: { x: 2617, z: 3299, level: 0 }, coins: 1000,
+        inventory: [...(PRESETS.quest_fluffs!.inventory ?? []).filter(i => i.id !== 1552), { id: 327, count: 1 }] },
+      pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1573/m.test(s) } as BenchCase)),
     // The Waterfall sweep from the Draynor bank (where the cheese step leaves the account), with 4 of its 6 earth runes:
     // 'carry' also takes the Witch's House gloves after the rune spawn (QUEST_SWEEP_CARRY). 12 lobsters leave the pack
     // 14 free slots as the live stage-04 pack had (18 filled it, and the carry kept the quest's pickup room); Hitpoints 40
@@ -265,11 +346,36 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: (PRESETS.quest_desertrescue!.equipment ?? []).filter(i => ![1833, 1835, 1837].includes(i.id)), inventory: [],
         bank: [{ id: 995, count: 2000 }, { id: 2349, count: 5 }, { id: 385, count: 6 }] },
       pass: ok },
+    // Dwarf Cannon with 4 free pack slots, as the route chain left IronKilt after Legends (run 50007666165 seed 7):
+    // the commander's 6 railings do not all fit, and the quest goes on with the 4 that do.
+    { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
+      pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
+    // Dwarf Cannon from the repaired cannon (%mcannon 8, FROM=8) with a full pack: Nulodion's notes and mould both drop
+    // on the floor (nulodion.rs2:22-23) and his next talk gives the notes again. 2 water runes keep the Falador
+    // Teleport from freeing a slot. The overflow step takes both back (packages/workers/src/quest/overflow-pickup.ts).
+    { key: 'extra:dwarfcannon-full-pack-nulodion', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon', 'FROM=8'], timeoutMs: 600_000,
+      presetConfig: (() => {
+        const p = PRESETS.quest_dwarfcannon!;
+        const inventory = (p.inventory ?? []).map(i => i.id === 555 ? { ...i, count: 2 } : i);
+        return { ...p, varps: { ...p.varps, 0: 8 }, inventory: [...inventory, ...Array.from({ length: 28 - inventory.length }, () => ({ id: 385, count: 1 }))] };
+      })(),
+      pass: s => ok(s) && /^MILESTONE 10 /m.test(s) && /^QUEST_OVERFLOW_PICKUP .*"ok":true/m.test(s) },
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
       presetConfig: { position: { x: 2782, z: 3273, level: 0 }, skills: { Hitpoints: 60 }, varps: { 159: 12 } } },
-    { key: 'quester:mode:tbwt-owned', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['tbwt-owned', '6000'], pass: ok, timeoutMs: 900_000,
+    // Tai Bwo Wannai Trio's spear loop alone: the quest_tbwt kit without its iron spear (1239), at the north end of the
+    // Crafting Guild peninsula hobgoblins where the live run arrives. The run kills hobgoblins until an iron or steel
+    // spear drops (4 of 128, hobgoblin.rs2) and prints TBWT_SPEAR with the loop's ticks and kills.
+    { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
+      pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },
+    // The same loop for 800 ticks with no spear pickup: the hobgoblin kill rate without the drop luck.
+    { key: 'extra:tbwt-hob-rate', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear', 'TBWT_HOB_WINDOW=800'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
+      pass: s => ok(s) && /^TBWT_SPEAR \{"ticks":8\d\d,"kills":\d+/m.test(s) },
+    { key: 'quester:mode:tbwt-owned',script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['tbwt-owned', '6000'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2781, z: 3086, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99, Prayer: 99, Agility: 99, Cooking: 99, Fishing: 99 }, varps: { 175: 12 },
         equipment: [{ id: 579, count: 1, slot: 0 }, { id: 1381, count: 1, slot: 3 }, { id: 577, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1011, count: 1, slot: 7 }],
         inventory: [{ id: 3150, count: 21 }, { id: 3032, count: 1 }, { id: 3171, count: 1 }, { id: 3128, count: 1 }, { id: 3164, count: 1 }, { id: 401, count: 1 }, { id: 379, count: 1 }, { id: 558, count: 25 }] } },
@@ -343,6 +449,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // Clock Tower started (%cogquest 10 = 1, Kojo done, no cog placed) at the black cog with a bucket of water, as live
+    // HaggisIron stopped at "water on cog" (2612,9639): the sweep hands over in place and the script reads the journal.
+    { key: 'extra:sweep-cog-resume-cellar', script: 'scripts/aio-quester.ts', preset: 'quest_cog', scriptArgs: ['sweep', 'cog'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_cog!, position: { x: 2612, z: 9639, level: 0 }, varps: { ...PRESETS.quest_cog!.varps, 10: 1 } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":1.*"inPlace":true/m.test(s) && /^COG_RESUME .*"placed":\[\]/m.test(s)
+        && /^QUEST_USE_OBJ .*"sent":true/m.test(s) && /^MILESTONE black /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE 1 /m.test(s) },
+    // Black and red on their spindles (%cogquest 3, %cog_bits 35 bits 2 and 4), at the start tile: white and blue only.
+    { key: 'extra:sweep-cog-resume-s3', script: 'scripts/aio-quester.ts', preset: 'quest_cog', scriptArgs: ['sweep', 'cog'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_cog!, varps: { ...PRESETS.quest_cog!.varps, 10: 3, 35: (1 << 2) | (1 << 4) } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^COG_RESUME .*"placed":\["black","red"\]/m.test(s)
+        && /^MILESTONE white /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE (?:1|black|red) /m.test(s) },
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
@@ -382,6 +499,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 560, count: 70 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^MILESTONE 11 /m.test(s)
           && /^QUEST_SWEEP_WITHDRAW .*"id":385,.*"after":20,/m.test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(385|2958),/m.test(s) },
+    // Magic 99 with chaos runes and no death or blood runes owned, as IronKilt when the blood and death shelves are
+    // empty (sweep.ts hauntedMineCastRunes noShelf): Fire Bolt wins the Treus fight.
+    { key: 'extra:ironman-hauntedmine-bolt', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 90_000,
+      presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3254, z: 3420, level: 0 }, coins: 0,
+        equipment: [{ id: 1153, slot: 0 }, { id: 1287, slot: 3 }, { id: 1115, slot: 4 }, { id: 1191, slot: 5 }, { id: 1067, slot: 7 }].map(i => ({ ...i, count: 1 })),
+        inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 562, count: 80 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s) && /^RESULT ok qp=2 /m.test(s) },
     // No teleport runes: collect both whistles, descend the spiral and the north-facing manor stairs, finish both voyages and return the Grail.
     { key: 'extra:ironman-grail-manor', script: 'scripts/aio-quester.ts', preset: 'quest_grail_s4', scriptArgs: ['grail', 'HG_FROM=4'], timeoutMs: 60_000,
       presetConfig: { ...PRESETS.quest_grail_s4!, coins: 120, inventory: PRESETS.quest_grail_s4!.inventory!.filter(i => ![563, 556, 555].includes(i.id)) },
@@ -417,6 +542,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3222, z: 3218, level: 0 }, inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }],
         bank: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => ![2347, 314, 1823].includes(i.id)), { id: 995, count: 2000 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_GATHER_WALK [\s\S]*^QUEST_SWEEP_BUY \{"item":1823,/m.test(s) },
+    // HaggisIron's Tree Gnome Village pass (swarm-logs L712): south of Ardougne with a seen bank, 19 items in the pack,
+    // its coins, no logs, and 2 gold bars, gloves, a pickaxe and a dagger it does not need. Without questPickupSlots the
+    // pass walks about 90 tiles east to Ardougne South Bank to deposit them; with 9 free slots, 6 for the logs and 3 for
+    // the quest's gives, it starts the quest from where it stands. 30 Hitpoints pass the wolves on the warlord walk.
+    { key: 'extra:sweep-tree-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], timeoutMs: 600_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_tree!, position: { x: 2565, z: 3198, level: 0 }, skills: { ...PRESETS.quest_tree!.skills, Hitpoints: 30, Magic: 59, Prayer: 99 },
+        inventory: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 1511), { id: 995, count: 200 }, { id: 2357, count: 1 }, { id: 2357, count: 1 },
+          { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }, ...Array.from({ length: 5 }, () => ({ id: 1351, count: 1 }))],
+        bank: [{ id: 995, count: 200 }, { id: 1351, count: 1 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
+    // Watch Tower with a seen bank, three tools it does not need, and no lit candle (a ground spawn 6 tiles away, so the
+    // pass plans a gather and reaches the bank-view check; the jangerberry spawns have no route). Its NPCs give 27 slots of items (questPickupSlots), so a
+    // deposit that only makes room keeps the bank on every arm.
+    { key: 'extra:sweep-watchtower-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['sweep', 'itwatchtower'], timeoutMs: 900_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_itwatchtower!, inventory: [...(PRESETS.quest_itwatchtower!.inventory ?? []).filter(i => i.id !== 33), { id: 995, count: 200 },
+        { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }],
+        bank: [{ id: 995, count: 200 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
     { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
         bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },
@@ -687,6 +830,60 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [[995, 600], [555, 2], [423, 1], [1067, 1], [1115, 1], [373, 1], [373, 1], [373, 1], [430, 1], [425, 1]].map(([id, count]) => ({ id, count })),
         bank: [[884, 386], [590, 1], [1925, 14], [952, 1], [861, 1], [361, 2], [329, 200]].map(([id, count]) => ({ id, count })),
       } },
+    // The kit of route chain run 50007666165 seed 9 before Underground Pass: 8 worn items and 15 salmon from the bank.
+    // The temple needs 7 free slots after the robes go on, so the temple must eat or drop past 6 meals.
+    { key: 'extra:sweep-upass-temple-space', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: ok, timeoutMs: 90_000,
+      presetConfig: {
+        ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 },
+        skills: { ...PRESETS.quest_upass!.skills, Prayer: 74, Magic: 96, Agility: 86, Herblore: 68, Runecraft: 1 },
+        equipment: [[74, 0], [1478, 2], [1387, 3], [426, 4], [2890, 5], [428, 7], [1580, 9], [89, 10]].map(([id, slot]) => ({ id, slot, count: 1 })),
+        inventory: [[995, 15634], [555, 2], [373, 1], [373, 1], [373, 1], [430, 1], [425, 1], [75, 1], [423, 1]].map(([id, count]) => ({ id, count })),
+        bank: [[884, 624], [590, 1], [1925, 14], [952, 1], [861, 1], [329, 196], [333, 310]].map(([id, count]) => ({ id, count })),
+      } },
+    // Journal stage 2 (%upass 2-9) after a stop inside the pass: the sweep hands over where the account stands
+    // (packages/workers/src/quest/upass-resume.ts upassInPlace), with no bank pass, and the quest completes.
+    // %ibanmulti bits: 1-4 the doll parts, 5-8 the orbs, 9 the cat, 11 started, 14-16 the badges, 17 Koftik insane,
+    // 18 the horn, 21 the brew poured, 22-31 the grid path (quest_upass.constant).
+    ...(() => {
+      const base = (1 << 5) + (1 << 6) + (1 << 7) + (1 << 8) + (1 << 9) + (1 << 11) + (1 << 14) + (1 << 15) + (1 << 16) + (1 << 17) + (1 << 18) + (333 << 22);
+      const doll = (1 << 1) + (1 << 2) + (1 << 3) + (1 << 4);
+      const items = (rows: number[][]) => rows.map(([id, count]) => ({ id: id!, count: count! }));
+      const worn = (rows: number[][]) => rows.map(([id, slot]) => ({ id: id!, slot: slot!, count: 1 }));
+      const resumed = (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":2,.*"inPlace":true/m.test(s) && !/^QUEST_SWEEP_BANK/m.test(s) && /^MILESTONE 100 /m.test(s);
+      return [
+        // IronKilt plan-58: "RESULT fail temple reward space ... at=2162,4653,1", robes worn, the doll complete (%upass 7).
+        // The pack of IronKilt.log: 4 items kept before the bank pass (coins and the fire strike runes of
+        // QUEST_SWEEP_KIT), the tinderbox, bucket and owned bow 861 of QUEST_SWEEP_BANK_PASS, the rope, Nilhoof's 2 pies
+        // and pizza, the 3 worn items that the robes and the gauntlets replaced, and salmon to 26 slots (inv=26/28).
+        { key: 'extra:sweep-upass-resume-temple', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 120_000,
+          pass: (s: string) => resumed(s) && /^MILESTONE 8 /m.test(s) && !/^MILESTONE (?:dove|blood|ashes) /m.test(s)
+            && ['blood', 'dove', 'ashes', 'shadow'].every(p => new RegExp(`^UPASS_DOLL .*"${p}"`, 'm').test(s)),
+          presetConfig: {
+            ...PRESETS.quest_upass!, position: { x: 2162, z: 4653, level: 1 },
+            skills: { ...PRESETS.quest_upass!.skills, Prayer: 74, Magic: 96, Agility: 86, Herblore: 68, Runecraft: 1 },
+            varps: { ...PRESETS.quest_upass!.varps, 161: 7, 162: base + doll + (1 << 21) },
+            equipment: worn([[74, 0], [1478, 2], [1385, 3], [2890, 5], [89, 10], [1035, 4], [1033, 7], [1495, 9]]),
+            inventory: items([[995, 29091], [554, 30], [556, 20], [558, 10], [590, 1], [1925, 1], [861, 1], [954, 1], [1492, 1], [2327, 1], [2327, 1], [2293, 1],
+              [426, 1], [428, 1], [1580, 1], ...Array.from({ length: 11 }, () => [329, 1])]),
+          } },
+        // A stop in the dwarves' cave with the shadow on the doll (%upass 7): Klank, the ashes, Kalrag, the dove, the temple.
+        { key: 'extra:sweep-upass-resume-lower', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 300_000,
+          pass: (s: string) => resumed(s) && /^UPASS_DOLL .*"parts":\["shadow"\]/m.test(s) && /^MILESTONE ashes [\s\S]*^MILESTONE blood [\s\S]*^MILESTONE dove /m.test(s) && !/^MILESTONE amulets /m.test(s),
+          presetConfig: {
+            ...PRESETS.quest_upass!, position: { x: 2336, z: 9795, level: 0 },
+            varps: { ...PRESETS.quest_upass!.varps, 161: 7, 162: base + (1 << 4) },
+            inventory: items([[1492, 1], [590, 1], [1925, 1], ...Array.from({ length: 14 }, () => [385, 1])]),
+          } },
+        // Iban dead (%upass 9) and the staff in the pack at a bank outside the pass: the walk to King Lathas.
+        { key: 'extra:sweep-upass-resume-lathas', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 90_000,
+          pass: (s: string) => resumed(s) && !/^MILESTONE [89] /m.test(s),
+          presetConfig: {
+            ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 },
+            varps: { ...PRESETS.quest_upass!.varps, 161: 9, 162: base + doll + (1 << 21) },
+            inventory: items([[1409, 1], [560, 15], [554, 30], [590, 1]]),
+          } },
+      ] satisfies BenchCase[];
+    })(),
     { key: 'extra:sweep-upass-pure-hally', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: questKeepsBuild('pure-hally', levelsBeforeRoute('pure-hally')), timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 }, equipment: kitItems('pure-hally').equipment, inventory: [], skills: hallyQuestSkills('upass'),
         bank: [...(PRESETS.quest_upass!.inventory ?? []).filter(i => i.id !== 385), { id: 385, count: 12 }, { id: 892, count: RANGED_PACK }, { id: 2434, count: 2 }] } },

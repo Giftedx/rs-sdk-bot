@@ -2,6 +2,7 @@ import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { atTile, checked, type Outcome } from './act';
 import type { TickSource } from './ticks';
 import type { TripPlan } from './trip';
+import { blockUncrossedStartDoors } from './walk-start-doors';
 import type { Account, Tile } from './world-types';
 
 /** Subtract reserved item counts from a routing Account snapshot so planning/travel ignore reserved stock. */
@@ -14,6 +15,24 @@ export function withoutReserveCounts(a: Account, reserve: Readonly<Record<string
         else delete counts[name];
     }
     return { ...a, counts, items: a.items.filter(n => (counts[n] ?? 0) > 0) };
+}
+
+/**
+ * WALK_RESERVE_COUNTS=<item name>:<count>,...: stock that a later row needs, which every walk in this process keeps
+ * (plan-row-live.ts sets it, e.g. the Telekinetic Grab laws of the glass row). Added to the walk's own reserve.
+ */
+export function envReserveCounts(
+    env: Readonly<Record<string, string | undefined>> = process.env,
+    own?: Readonly<Record<string, number>>,
+): Readonly<Record<string, number>> | undefined {
+    const out: Record<string, number> = { ...own };
+    for (const part of (env.WALK_RESERVE_COUNTS ?? '').split(',').filter(Boolean)) {
+        const [name, count] = part.split(':');
+        const n = Number(count);
+        if (!name || !Number.isSafeInteger(n) || n < 0) throw Error(`WALK_RESERVE_COUNTS=${env.WALK_RESERVE_COUNTS}: expected <item name>:<count>,...`);
+        out[name] = (out[name] ?? 0) + n;
+    }
+    return Object.keys(out).length ? out : undefined;
 }
 
 /** Session surface needed to walk or interact along a single route leg. */
@@ -68,7 +87,10 @@ function walkLegInner(s: Walker, to: Tile, opts: WalkOptions, wrap: (f: () => Pr
     return checked(s, {
         name: `walk to ${to.x},${to.z},${to.level}`,
         pre: st => (st?.player?.level === to.level ? null : `on level ${st?.player?.level}, leg is on level ${to.level}`),
-        send: wrap(() => s.bot.walkTo(to.x, to.z, tolerance)),
+        send: wrap(async () => {
+            await blockUncrossedStartDoors(s.sdk, to, tolerance);
+            return s.bot.walkTo(to.x, to.z, tolerance);
+        }),
         rejectOnFeedback: false,
         effect: atTile(to.x, to.z, to.level, tolerance),
         timeoutTicks: budget,

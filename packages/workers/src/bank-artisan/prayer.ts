@@ -29,6 +29,8 @@ export interface PrayerOptions {
     held?: boolean;
     /** The bone count of the last observed bank (the status row); undefined when unknown. */
     bankBones?: number;
+    /** Pack slots that a withdrawal leaves free (the wait filler keeps one for the item that its wait brings). */
+    keepFreeSlots?: number;
     stop?: () => boolean;
 }
 
@@ -62,7 +64,7 @@ export function prayerBank(p: { worldX: number; worldZ: number; level: number })
     throw Error('no prayer progress: unsupported ordinary bank entry');
 }
 
-const PRAYER_BANKS = [{ x: 2655, z: 3283 }, { x: 2619, z: 3332 }, { x: 2725, z: 3493 }, { x: 3185, z: 3436 }, { x: 3253, z: 3420 }, { x: 3092, z: 3243 }, { x: 3094, z: 3491 }];
+export const PRAYER_BANKS = [{ x: 2655, z: 3283 }, { x: 2619, z: 3332 }, { x: 2725, z: 3493 }, { x: 3185, z: 3436 }, { x: 3253, z: 3420 }, { x: 3092, z: 3243 }, { x: 3094, z: 3491 }];
 
 /** The bone count in a status row's last observed bank; undefined when the row holds no bank list. */
 export function statusBankBones(row: unknown, boneId: number): number | undefined {
@@ -329,7 +331,7 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
             if (!o.held && o.maximum < demand) throw Error(`no prayer progress: MAX_BURY ${o.maximum} below demand ${demand}`);
             const planned = planPrayer(bankCount(), initialXp, o.maximum, o.reserve, goal, XP);
             while (buried < planned && !goalReached() && !over()) {
-                const batch = Math.min(planned - buried, 28 - inv().length);
+                const batch = Math.min(planned - buried, 28 - inv().length - (o.keepFreeSlots ?? 0));
                 if (batch < 1) throw new Error('no prayer progress: protected kit leaves no slots');
                 const item = state()?.bank.items.find(i => i.id === boneId);
                 if (hasDirectChannel(s)) {
