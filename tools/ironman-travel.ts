@@ -74,6 +74,10 @@ if (import.meta.main) {
     };
     const walk = matrix(walker);
     const tele = matrix(caster);
+    // The caster before any quest: the standard teleports that need no quest (Varrock, Lumbridge, Falador, Camelot;
+    // magic_spells.dbrow) and walks with no quest shortcut. The planner casts it with the law runes of lundail-runes
+    // while quests are still open.
+    const teleEarly = matrix({ ...caster, varps: {} });
     // Walking levels: the four quests whose shortcuts the all-quest routes use (spirit trees, gnome gliders, the Shilo
     // cart, the troll climbing rocks), added in plan order. The planner takes the highest level whose plan steps are
     // all done, so a move never counts on a shortcut whose quest is still open.
@@ -111,11 +115,15 @@ if (import.meta.main) {
             l.m.tiles[a]![b] = Math.ceil(ratio * cheb(PLACE_HUBS[a]!, PLACE_HUBS[b]!));
             l.m.fixed[a]![b] = 0;
         }
+        // A pair the early caster cannot reach takes the no-quest walk.
+        if (teleEarly.tiles[a]![b] === null) {
+            teleEarly.tiles[a]![b] = levels[0]!.m.tiles[a]![b]; teleEarly.fixed[a]![b] = levels[0]!.m.fixed[a]![b]; teleEarly.laws[a]![b] = 0;
+        }
     }
     console.log(`median planner tiles per straight-line tile ${ratio.toFixed(3)} over ${ratios.length} walk-only pairs; ${estimated.length} pairs estimated`);
     if (process.argv.includes('--write')) {
         const out = {
-            about: 'Walked planner tiles and fixed transport ticks between the Ironman place hubs (tools/ironman-travel.ts): skills 99, coins. "tiles"/"fixed" walk with every quest complete and no runes or jewellery; "levels" walk with none, then each of the four shortcut quests added in plan order; "teleport" holds law and elemental runes, and "laws" counts the law runes a move casts. Ticks = tiles x ticksPerTile + fixed. Pairs in "estimated" have no planner route and use the median ratio of walked tiles to the straight-line distance over the walk-only pairs.',
+            about: 'Walked planner tiles and fixed transport ticks between the Ironman place hubs (tools/ironman-travel.ts): skills 99, coins. "tiles"/"fixed" walk with every quest complete and no runes or jewellery; "levels" walk with none, then each of the four shortcut quests added in plan order; "teleport" holds law and elemental runes, and "laws" counts the law runes a move casts; "teleportEarly" casts the same runes with no quest done (no quest teleport and no quest shortcut). Ticks = tiles x ticksPerTile + fixed. Pairs in "estimated" have no planner route and use the median ratio of walked tiles to the straight-line distance over the walk-only pairs.',
             ticksPerTile: TICKS_PER_TILE,
             hubs: PLACE_HUBS,
             estimatedRatio: Number(ratio.toFixed(3)),
@@ -123,6 +131,7 @@ if (import.meta.main) {
             tiles: walk.tiles,
             fixed: walk.fixed,
             teleport: tele,
+            teleportEarly: teleEarly,
             levels: levels.map(l => ({ after: l.after, tiles: l.m.tiles, fixed: l.m.fixed })),
         };
         writeFileSync(TRAVEL_PATH, JSON.stringify(out, null, 2) + '\n');

@@ -24,6 +24,7 @@ import {
     SimState,
     SpareState,
     TELEPORT_MAGIC_LEVEL,
+    EARLY_TELEPORT_MAGIC_LEVEL,
     TELEPORT_SHOP_COINS_PER_LAW,
     TravelMatrix,
     UNLOCK_WEIGHT_PER_DEP,
@@ -55,6 +56,7 @@ import {
     farmRelogs,
     type SupplyAlternative,
     travelIn,
+    teleportMatrix,
     trySimulate,
     validateIronmanActivities,
 } from './ironman-schedule';
@@ -458,6 +460,7 @@ function compileFastSim(
     for (let s = 0; s < S; s++) skillToIdx.set(SKILLS[s]!, s);
     const MAGIC_IDX = skillToIdx.get('magic')!;
     const MAGIC_TELE_XP = XP_LEVELS[TELEPORT_MAGIC_LEVEL]!;
+    const MAGIC_EARLY_TELE_XP = XP_LEVELS[EARLY_TELEPORT_MAGIC_LEVEL]!;
 
     // Board thresholds
     const boardCount = CLOCKED_BOARDS.length;
@@ -499,6 +502,8 @@ function compileFastSim(
     const walkTable = new Float64Array(L * P * P);
     const teleTicksTable = new Float64Array(P * P);
     const teleLawsTable = new Float64Array(P * P);
+    const earlyTicksTable = new Float64Array(P * P);
+    const earlyLawsTable = new Float64Array(P * P);
     for (let l = 0; l < L; l++) {
         const m = rawLevels[l]!;
         for (let u = 0; u < P; u++) {
@@ -513,6 +518,9 @@ function compileFastSim(
                 const tr = travelIn(travel.teleport, places[u]!, places[v]!, mode, true);
                 teleTicksTable[u * P + v] = tr.ticks;
                 teleLawsTable[u * P + v] = tr.laws;
+                const er = travelIn(teleportMatrix(true), places[u]!, places[v]!, mode, true);
+                earlyTicksTable[u * P + v] = er.ticks;
+                earlyLawsTable[u * P + v] = er.laws;
             }
         }
     }
@@ -584,6 +592,7 @@ function compileFastSim(
     const deadMaxShare = new Uint8Array(N);
     const isLump = new Uint8Array(N);
     const lawGain = new Float64Array(N);
+    const lawFloat = new Uint8Array(N);
 
     const coinCostFixed = new Float64Array(N);
     const coinGainFixed = new Float64Array(N);
@@ -622,6 +631,7 @@ function compileFastSim(
         fixedRawWork[i] = a.ticks?.[mode] ?? 0;
         isLump[i] = a.lump ? 1 : 0;
         lawGain[i] = a.lawRunes?.count ?? 0;
+        lawFloat[i] = a.lawRunes?.float ? 1 : 0;
         if (a.inside) insideHostIdx[i] = idToIdx.get(a.inside)!;
         if (a.deadTicks) {
             deadTicksRaw[i] = a.deadTicks[mode];
@@ -1119,9 +1129,10 @@ function compileFastSim(
                 const baseOff = currentPlace * P + actPlace;
                 const walkedTicks = walkTable[walkLevel * P * P + baseOff]!;
                 let travelTicks = walkedTicks;
-                if (laws > 0 && qp >= MAX_QP && workXp[MAGIC_IDX]! >= MAGIC_TELE_XP) {
-                    const tTicks = teleTicksTable[baseOff]!;
-                    const tLaws = teleLawsTable[baseOff]!;
+                const early = qp < MAX_QP;
+                if (laws > 0 && workXp[MAGIC_IDX]! >= (early ? MAGIC_EARLY_TELE_XP : MAGIC_TELE_XP)) {
+                    const tTicks = (early ? earlyTicksTable : teleTicksTable)[baseOff]!;
+                    const tLaws = (early ? earlyLawsTable : teleLawsTable)[baseOff]!;
                     const teleCoins = tLaws * TELEPORT_SHOP_COINS_PER_LAW;
                     if (tTicks < walkedTicks && tLaws <= laws && coins >= teleCoins) {
                         travelTicks = tTicks;
@@ -1176,7 +1187,7 @@ function compileFastSim(
 
             coins += coinGain + coinPerTick[u]! * workTicks;
             if (coinFarm[u]!) { farmRate = coinPerTick[u]!; farmPlace = actPlace; }
-            laws += lawGain[u]!;
+            laws = lawFloat[u]! ? Math.max(laws, lawGain[u]!) : laws + lawGain[u]!;
             workDone[u] = 1;
             if (isLevelQuest[u]!) walkLevel = computeWalkLevel();
 
