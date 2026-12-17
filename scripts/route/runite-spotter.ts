@@ -12,6 +12,7 @@ import { goTo } from '../../packages/core/src/walk';
 import {
     RUNITE_SPOT_PATH,
     SPOT_END_CHECK_MS,
+    readSpotSeed,
     runiteSpotter,
     spotDoneMtime,
     spotterEnd,
@@ -48,14 +49,17 @@ if (import.meta.main) {
         // The last measured respawn delay carries over a spotter restart: the player count moves slowly.
         let carried: number | undefined;
         try { carried = (JSON.parse(readFileSync(RUNITE_SPOT_PATH, 'utf8')) as RuniteSpot).respawnTicks; } catch { /* no record */ }
-        const spotter = runiteSpotter(undefined, carried ?? respawnArg);
+        // The depletion times of rocks still down carry over too: live HaggisIron lost them at a release-move restart
+        // and its miner left on a blind 600-tick wait.
+        const seed = readSpotSeed(Date.now());
+        const spotter = runiteSpotter(undefined, carried ?? respawnArg, seed);
         const startedAtMs = Date.now();
         const endAtMs = startedAtMs + hours * 3_600_000;
         let lastWrite = 0;
         let lastCheck = 0;
         let changes = 0;
         let end: ReturnType<typeof spotterEnd> = null;
-        console.log(`RUNITE_SPOTTER ${JSON.stringify({ for: served ?? null, hours, respawnTicks: carried ?? respawnArg ?? null })}`);
+        console.log(`RUNITE_SPOTTER ${JSON.stringify({ for: served ?? null, hours, respawnTicks: carried ?? respawnArg ?? null, seed: seed?.rocks ?? null })}`);
         while (!stopped) {
             const now = Date.now();
             if (now - lastCheck >= SPOT_END_CHECK_MS) {

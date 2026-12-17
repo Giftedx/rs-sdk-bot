@@ -82,9 +82,13 @@ export function rockSpotter(o: RockSpotterOptions) {
     });
 }
 
-/** Tracks the Heroes' Guild runite rocks from a standing spotter's frames. */
-export const runiteSpotter = (tickMs = LIVE_TICK_MS, respawnTicks?: number) =>
-    rockSpotter({ rocks: HEROES_RUNITE_ROCKS, isUp: rockUp, tickMs, respawnTicks });
+/**
+ * Tracks the Heroes' Guild runite rocks from a standing spotter's frames. `seed` is the last record (readSpotSeed): a
+ * restarted spotter keeps the depletion time of each rock still down, so the miner keeps its timed wait. A rock first
+ * seen down gets `downSinceMs`, which gives the miner a latest return (respawnBound).
+ */
+export const runiteSpotter = (tickMs = LIVE_TICK_MS, respawnTicks?: number, seed?: RuniteSpot | null) =>
+    rockSpotter({ rocks: HEROES_RUNITE_ROCKS, isUp: rockUp, tickMs, respawnTicks, trackUnknown: true, seed });
 
 export function writeRuniteSpot(spot: RuniteSpot, path = RUNITE_SPOT_PATH): void {
     mkdirSync(dirname(path), { recursive: true });
@@ -103,6 +107,17 @@ export function readRuniteSpot(nowMs: number, path = RUNITE_SPOT_PATH, freshMs =
     } catch {
         return null;
     }
+}
+
+/**
+ * The last record as the seed of a restarted spotter, or null when it is missing or one respawn old: every time in it
+ * is then past. The spotter drops the time of a rock it sees still down one respawn after that time (trackUnknown).
+ */
+export function readSpotSeed(nowMs: number, path = RUNITE_SPOT_PATH): RuniteSpot | null {
+    const spot = readRuniteSpot(nowMs, path, Infinity);
+    if (!spot) return null;
+    const tickMs = spot.tickMs > 0 ? spot.tickMs : LIVE_TICK_MS;
+    return nowMs - spot.at <= (spot.respawnTicks ?? SPOT_RESPAWN_TICKS) * tickMs ? spot : null;
 }
 
 /**
@@ -126,6 +141,18 @@ export function respawnBound(spot: RuniteSpot, nowMs: number, respawnTicks = SPO
         if (!best || due < best.dueTicks) best = { x: r.x, z: r.z, dueTicks: due };
     }
     return best;
+}
+
+/**
+ * The rock the miner waits for: the earlier of a timed respawn (nextSnipe) and the latest return of a rock first seen
+ * down (respawnBound). The bound rock is back by its due tick, so it ends the wait when no rock is timed. `known` is
+ * false for a bound. Null when the record has neither.
+ */
+export function snipeTarget(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_RESPAWN_TICKS): { x: number; z: number; dueTicks: number; known: boolean } | null {
+    const known = nextSnipe(spot, nowMs, respawnTicks);
+    const bound = respawnBound(spot, nowMs, respawnTicks);
+    if (known && (!bound || known.dueTicks <= bound.dueTicks)) return { ...known, known: true };
+    return bound ? { ...bound, known: false } : null;
 }
 
 /** What the miner does with no minable rock and a fresh spotter record. */

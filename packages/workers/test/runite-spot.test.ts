@@ -160,3 +160,73 @@ test('the spotter measures the respawn delay, which the server scales by the pla
     expect(measuredRespawn(0, 2500 * 400, 400)).toBeNull();
     expect(runiteSpotter(400, 1700).snapshot(0).respawnTicks).toBe(1700);
 });
+
+test('a restarted spotter keeps the depletion time of a rock still down, and the miner keeps its timed wait', async () => {
+    const { readSpotSeed, snipeTarget } = await import('../src/gather/runite-spot');
+    // Live HaggisIron plan-40-rune-axe: the spotter logged A mined out at 1797532796857, restarted at a release move,
+    // logged both rocks down with no times, and the miner left on a blind 600-tick wait.
+    const depletedAtMs = 1797532796857;
+    const nowMs = depletedAtMs + 1_000 * TICK;
+    const dir = mkdtempSync(join(tmpdir(), 'spot-seed-'));
+    const path = join(dir, 'spot.json');
+    try {
+        writeRuniteSpot({ at: nowMs - 60_000, tickMs: TICK, rocks: [{ ...A, up: false, depletedAtMs }, { ...B, up: null }] }, path);
+        const seed = readSpotSeed(nowMs, path);
+        expect(seed).not.toBeNull();
+        const sp = runiteSpotter(TICK, undefined, seed);
+        sp.observe([gone(A), gone(B)], nowMs);
+        const spot = sp.snapshot(nowMs);
+        expect(spot.rocks.find(r => r.x === A.x)).toEqual({ ...A, up: false, depletedAtMs });
+        expect(nextSnipe(spot, nowMs)).toEqual({ ...A, dueTicks: SPOT_RESPAWN_TICKS - 1_000 });
+        expect(snipeTarget(spot, nowMs)).toEqual({ ...A, dueTicks: SPOT_RESPAWN_TICKS - 1_000, known: true });
+        expect(snipeStep(snipeTarget(spot, nowMs))).toEqual({ action: 'leave', waitTicks: SPOT_RESPAWN_TICKS - 1_000 - SNIPE_LEAD_TICKS });
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a seed time one respawn old is dropped: a whole record at the file read, a rock time at the first look', async () => {
+    const { readSpotSeed } = await import('../src/gather/runite-spot');
+    const respawnMs = SPOT_RESPAWN_TICKS * TICK;
+    const nowMs = 1797532796857;
+    const dir = mkdtempSync(join(tmpdir(), 'spot-seed-old-'));
+    const path = join(dir, 'spot.json');
+    try {
+        writeRuniteSpot({ at: nowMs - respawnMs, tickMs: TICK, rocks: [{ ...A, up: false, depletedAtMs: nowMs - respawnMs }] }, path);
+        expect(readSpotSeed(nowMs, path)).not.toBeNull();
+        writeRuniteSpot({ at: nowMs - respawnMs - 1, tickMs: TICK, rocks: [{ ...A, up: false, depletedAtMs: nowMs - respawnMs - 1 }] }, path);
+        expect(readSpotSeed(nowMs, path)).toBeNull();
+        // A measured respawn shortens the age limit.
+        writeRuniteSpot({ at: nowMs - 1_800 * TICK, tickMs: TICK, rocks: [], respawnTicks: 1_762 }, path);
+        expect(readSpotSeed(nowMs, path)).toBeNull();
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+    // A fresh record with a rock time one respawn old: the rock came back and went down again unseen.
+    const sp = runiteSpotter(TICK, undefined, { at: nowMs - 10_000, tickMs: TICK, rocks: [{ ...A, up: false, depletedAtMs: nowMs - respawnMs - TICK }] });
+    sp.observe([gone(A), gone(B)], nowMs);
+    const a = sp.snapshot(nowMs).rocks.find(r => r.x === A.x)!;
+    expect(a.depletedAtMs).toBeUndefined();
+    expect(a.downSinceMs).toBe(nowMs);
+});
+
+test('a rock first seen down gets a latest return, which bounds the miner\'s logged-out wait', async () => {
+    const { respawnBound, snipeTarget } = await import('../src/gather/runite-spot');
+    // The live record after the restart: both rocks down, no times, so the miner had no target.
+    expect(snipeTarget({ at: 0, tickMs: TICK, rocks: [{ ...A, up: false }, { ...B, up: false }] }, 0)).toBeNull();
+    const sp = runiteSpotter(TICK);
+    sp.observe([gone(A), gone(B)], 0);
+    const later = 400 * TICK;
+    const spot = sp.snapshot(later);
+    expect(spot.rocks.find(r => r.x === A.x)!.downSinceMs).toBe(0);
+    expect(nextSnipe(spot, later)).toBeNull();
+    expect(respawnBound(spot, later)).toEqual({ ...A, dueTicks: SPOT_RESPAWN_TICKS - 400 });
+    const target = snipeTarget(spot, later);
+    expect(target).toEqual({ ...A, dueTicks: SPOT_RESPAWN_TICKS - 400, known: false });
+    expect(snipeStep(target)).toEqual({ action: 'leave', waitTicks: SPOT_RESPAWN_TICKS - 400 - SNIPE_LEAD_TICKS });
+    // A bound earlier than the timed respawn ends the wait first.
+    const mixed = { at: later, tickMs: TICK, rocks: [{ ...A, up: false, downSinceMs: 0 }, { ...B, up: false, depletedAtMs: 200 * TICK }] };
+    expect(snipeTarget(mixed, later)).toEqual({ ...A, dueTicks: SPOT_RESPAWN_TICKS - 400, known: false });
+    const timedFirst = { ...mixed, rocks: [{ ...A, up: false, downSinceMs: 300 * TICK }, { ...B, up: false, depletedAtMs: 200 * TICK }] };
+    expect(snipeTarget(timedFirst, later)).toEqual({ ...B, dueTicks: SPOT_RESPAWN_TICKS - 200, known: true });
+});
