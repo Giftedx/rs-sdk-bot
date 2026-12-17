@@ -6,7 +6,8 @@
 //
 // Before each step the module reads the account's status file (packages/core/src/status.ts, written by every login).
 // A step whose quest is complete, or whose trained skill is already at the step's level, is skipped: no stage trains a
-// skill past its planner target or past 99. A row that spends coins first farms only the shortfall, at the planner's
+// skill past its planner target or past 99. A row whose every step is skipped that way (or supplies only such rows,
+// skipAtLevel) skips with no bank pass and no coin farm. A row that spends coins first farms only the shortfall, at the planner's
 // knight rate, and only once Thieving is at 99 (thieve-knights). A gap row stops the run before any login.
 // The live watcher's graceful-abort flag stops a running step too: the module writes the account's stop file, which
 // every openBot login reads each 25 ticks and then settles and logs out (packages/core/src/bot/open.ts), and removes
@@ -190,6 +191,14 @@ export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep
     return { ...step, needsOwnedMin: 1, text: step.text.replace(/\bBONE_RESERVE=1\b/, 'BONE_RESERVE=0') };
 }
 
+/**
+ * True when every step of the row trains a skill that is at the step's level, or supplies only such rows (skipAtLevel):
+ * the row then skips each step with no bank pass and no coin farm. With no status every step runs.
+ */
+export function rowLevelDone(steps: readonly RowStep[], view: AccountView | null): boolean {
+    return !!view && steps.length > 0 && steps.every(s => (s.trains || s.skipAtLevel) && !stepDecision(s, view).run);
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.legendsPick) {
@@ -207,6 +216,11 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const xp = view.skills[step.trains.skill] ?? 0;
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
         if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
+    }
+    if (step.skipAtLevel) {
+        const xp = view.skills[step.skipAtLevel.skill] ?? 0;
+        const need = Math.min(xpForLevel(step.skipAtLevel.level), XP_99);
+        if (xp >= need) return { run: false, why: `${step.skipAtLevel.skill} ${xp} XP >= level ${step.skipAtLevel.level} (${need}): nothing left to supply` };
     }
     if (step.needsLevel) {
         const xp = view.skills[step.needsLevel.skill] ?? 0;
@@ -1410,6 +1424,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();
+    const levelDone = rowLevelDone(info.spec.steps, curView);
     const { fundingBank, prayerBank, stockBank } = info.spec;
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
@@ -1429,7 +1444,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
-    const needBank = prayerBank
+    const needBank = levelDone ? false : prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
     if (checkBank && checkBank !== 'nearest' && !curView?.bankObserved && needBank) {
@@ -1456,7 +1471,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
-    let quote = price(curView);
+    let quote: ReturnType<typeof price> = levelDone ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         const inspected = await recoverTrip(async () => {
             abortIfFlagged();

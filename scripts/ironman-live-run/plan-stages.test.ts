@@ -11,7 +11,7 @@ import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-ro
 import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowLevelDone, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
@@ -369,6 +369,21 @@ describe('the row runner rules', () => {
         expect([...v.completeQuests]).toEqual(['sheep shearer']);
         expect(v.coins).toBe(42);
         expect(parseStatusView(raw, 'Other')).toBeNull();
+    });
+
+    test('at Magic 99 the Curse rows and the rows that supply them skip with no bank pass and no coin farm', () => {
+        const steps = (row: string) => (PLAN_ROWS[row] as { steps: RowStep[] }).steps;
+        const feeders = ['curse-kit', 'water-talisman', 'body-talisman'];
+        const at = (magic: number) => view({ skills: { Magic: magic }, coins: 0, bankObserved: true });
+        for (const row of [...feeders, 'magic-66-curse', 'magic-curse-99']) expect([row, rowLevelDone(steps(row), at(XP_99))]).toEqual([row, true]);
+        // Below 99 the feeders still run: magic-curse-99 casts the runes their talismans and staff make.
+        for (const row of feeders) expect([row, rowLevelDone(steps(row), at(xpForLevel(70)))]).toEqual([row, false]);
+        expect(rowLevelDone(steps('magic-66-curse'), at(xpForLevel(70)))).toBe(true);
+        expect(rowLevelDone(steps('magic-curse-99'), at(xpForLevel(70)))).toBe(false);
+        // A new account (no status) and a row with a step that trains nothing run as before.
+        expect(rowLevelDone(steps('curse-kit'), null)).toBe(false);
+        expect(rowLevelDone(steps('magic-alch-lundail'), at(XP_99))).toBe(false);
+        expect(stepDecision(steps('body-talisman')[0]!, at(XP_99)).why).toContain('nothing left to supply');
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {

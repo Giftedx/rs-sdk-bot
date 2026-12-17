@@ -57,6 +57,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
+    /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
+    skipAtLevel?: { skill: string; level: number };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -144,6 +146,8 @@ const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
 export const CURSE_KIT_THREAD = 2;
+/** The Curse kit rows (curse-kit, water-talisman, body-talisman) supply only the own-curse rows to Magic 99. */
+const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
 const threadOrder = (count: number): RowStep => ({
     text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600`,
     skipIfOwnedIds: [1734], skipIfOwnedMin: count,
@@ -707,7 +711,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99)',
     },
     'water-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"', skipAtLevel: CURSE_SUPPLY_DONE }], items: ['Water talisman'],
         evidence: 'fighter:wizard hosted run 47455728979 (UNTIL_ITEM=water talisman)',
     },
     // The own-rune Curse rows splash at 107.5 Magic XP a tick in blue d'hide vambraces and a mean 71.1 without them
@@ -717,13 +721,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'curse-kit': {
         fundingBank: [3185, 3436],
         steps: [
-            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500' },
-            threadOrder(CURSE_KIT_THREAD),
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.earth$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipAtLevel: CURSE_SUPPLY_DONE },
+            { ...threadOrder(CURSE_KIT_THREAD), skipAtLevel: CURSE_SUPPLY_DONE },
         ],
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"' }], items: ['Body talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"', skipAtLevel: CURSE_SUPPLY_DONE }], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {
