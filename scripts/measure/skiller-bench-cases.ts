@@ -2081,18 +2081,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
+      // Magic 65 (93,971 XP) with the runes of 10 Curses: the first step splashes to 66 for the guild door, as
+      // HaggisIron does at its row 40 (99,500 XP live: 2 Curses).
       scriptArgs: [
+        'scripts/aio-skiller.ts magic splash 66 600',
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
-        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=794 STOP_AT_TARGET=1 MAX_ITEMS=794 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
-        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1',
+        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=795 STOP_AT_TARGET=1 MAX_ITEMS=795 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
+        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=1578',
       ],
-      timeoutMs: 1_500_000,
+      timeoutMs: 1_800_000,
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 },
-        skills: { Mining: 61, Smithing: 83, Magic: 66, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
-        bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 75000 }],
+        skills: { Mining: 61, Smithing: 83, Magic: 65, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
+        bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 75000 },
+          { id: 559, count: 10 }, { id: 555, count: 20 }, { id: 557, count: 30 }],
       },
-      pass: s => /ok=3 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
+      pass: s => /ok=4 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
     },
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {

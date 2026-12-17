@@ -54,6 +54,8 @@ import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAI
 import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -190,6 +192,24 @@ export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep
     return { ...step, needsOwnedMin: 1, text: step.text.replace(/\bBONE_RESERVE=1\b/, 'BONE_RESERVE=0') };
 }
 
+/** The nature runes of smith-superheat-shop-99: one a bar its smith step still makes from the account's Smithing XP,
+ *  bars, ores, tips and arrows (planSmithFurnaceLoop). HaggisIron at row 40 needs about 535 (practice) to 670 (live),
+ *  not the bench's 794 from Smithing 83. */
+export function superheatNatures(view: AccountView): number {
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    return planSmithFurnaceLoop({
+        xpNow: view.skills.Smithing ?? 0, barsHave: have(2351), oresHave: have(440), reserveIronBars: 119, superheat: true,
+        ironArrowTarget: IRON_ARROW_GOAL, ironTipsHave: have(40), ironArrowsHave: have(884),
+    }).ironBarsToSmelt;
+}
+
+/** The Superheat row's nature buy, sized from the bank (superheatNatures). Without a bank read it keeps the plan's count. */
+export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null): RowStep {
+    if (row !== 'smith-superheat-shop-99' || !/\bITEMS=\^Nature\.rune\$/.test(step.text) || !view?.bankObserved) return step;
+    const n = superheatNatures(view);
+    return { ...step, text: step.text.replace(/\bSTOCK_TARGET=\d+/, `STOCK_TARGET=${n}`).replace(/\bMAX_ITEMS=\d+/, `MAX_ITEMS=${n}`) };
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.legendsPick) {
@@ -285,6 +305,12 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
         const runes = Object.entries(LUNDAIL_ROW_BUY.held).reduce((n, [id, want]) => n + lundailShelfCost(Number(id), Math.max(0, want - have(Number(id)))), 0);
         return Math.max(cost, laws + runes);
+    }
+    if (row === 'smith-superheat-shop-99' && view?.bankObserved) {
+        // The staff of fire and the natures short at the Magic Guild price (runes.obj naturerune cost 20, delta 10).
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
+        return Math.max(cost, staff + shelfCostSpan(20, 0, Math.max(0, superheatNatures(view) - have(NATURE_RUNE))));
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
@@ -1515,7 +1541,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         let errands: StackedErrand[] | undefined;
         for (let i = 0; i < info.spec.steps.length; i++) {
             const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
-            const step = prayerBuryStep(info.spec.steps[i]!, stepView);
+            const step = superheatNatureStep(row, prayerBuryStep(info.spec.steps[i]!, stepView), stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
                     ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
