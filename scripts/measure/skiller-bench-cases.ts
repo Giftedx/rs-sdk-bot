@@ -1043,6 +1043,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 80, Fletching: 50, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 80 }] },
       pass: s => ok(s) && / died=false /.test(s),
     }),
+    // The same loop with a cheaper smithed axe in place of the rune axe (no shop sells one): the willow cut chance a swing
+    // at Woodcutting 99 is 176/256 with rune, 151/256 with adamant, 126/256 with mithril (trees.dbrow willow successchance).
+    ...([['adamant', 1357], ['mithril', 1355]] as const).map(([axe, id]) =>
+        skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=60', 'CAP=6000'], {
+            key: `extra:fletch-willow-strings-60-${axe}`, timeoutMs: 600_000, output: /fletching=(\d+)/,
+            presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 80, Fletching: 50, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 80 }] },
+            pass: s => ok(s) && / died=false /.test(s),
+        })),
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_TARGET=99', 'CAP=80000'], {
       key: 'extra:fletch-willow-99', timeoutMs: 900_000, output: /fletching=(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 85, Fletching: 40, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 348 }] },
