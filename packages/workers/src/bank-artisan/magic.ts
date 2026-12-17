@@ -369,9 +369,11 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
             ? Math.max(0, Number(gapEnv) - Math.max(0, s.tick() - castTick))
             : Math.max(0, spellDelay(recipe.name) + 1 - Math.max(0, s.tick() - effectTick));
         const weaveMode = o.weave ?? (process.env.MAGIC_WEAVE === '1' ? 'auto' : undefined);
-        if (remainingDelay > 0 && casts < o.count && !over()) {
+        // The last cast waits too: an action sent while the spell's p_delay holds the player is lost (a bank click
+        // right after an alch run timed out the next step's openBank in the strict route, run 50000412230).
+        if (remainingDelay > 0 && !over()) {
             const waitMax = Math.min(remainingDelay, Math.max(1, o.cap - (s.tick() - start)));
-            if (weaveMode) {
+            if (weaveMode && casts < o.count) {
                 for (let w = 0; w < waitMax && !over(); w++) {
                     await dispatchZeroTickWeaveTick(s, weaveMode, waitMax - w, 5);
                     await waitTicks(s, 1);

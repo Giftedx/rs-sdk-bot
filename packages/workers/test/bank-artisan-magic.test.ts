@@ -138,6 +138,45 @@ describe('magic:items', () => {
         }
     });
 
+    test('the runner returns only after the last cast\'s p_delay, so the next step\'s first action is not lost', async () => {
+        const r = itemMagicRecipe('high-alch', 'willow_longbow');
+        let tick = 0;
+        let xp = 0;
+        let castAt = -1;
+        let inventory = [{ id: 561, count: 1, slot: 0 }, { id: 847, count: 1, slot: 1 }];
+        const state = () => ({ player: { worldX: 2615, worldZ: 3332, lifeId: 1, isDead: false }, equipment: [{ id: 1387, slot: 3 }], inventory });
+        const listeners = new Set<() => void>();
+        const s: any = {
+            tick: () => tick,
+            ended: new Promise(() => {}),
+            onTick: (f: () => void) => {
+                listeners.add(f);
+                return () => listeners.delete(f);
+            },
+            sdk: { getState: state, getInventory: () => inventory, getSkillXp: () => xp, getSkill: () => ({ level: 99 }) },
+            bot: { dismissBlockingUI: async () => {} },
+            direct: async () => {
+                inventory = [{ id: 995, count: 192, slot: 0 }];
+                xp = 1625;
+                castAt = tick;
+                return { success: true };
+            },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            for (const f of listeners) f();
+        }, 1);
+        try {
+            const out = await runItemMagic(s, r, { count: 1, cap: 40 });
+            expect(out.ok).toBe(true);
+            expect(out.casts).toBe(1);
+            // alchemy.rs2 high alch: p_delay(3).
+            expect(tick - castAt).toBeGreaterThanOrEqual(4);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
     test('finite runner stops before dispatch and refuses insufficient supplies', async () => {
         const r = itemMagicRecipe('superheat:gold');
         let calls = 0;
