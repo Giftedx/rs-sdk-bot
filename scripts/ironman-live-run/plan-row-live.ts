@@ -191,6 +191,9 @@ export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep
     return { ...step, needsOwnedMin: 1, text: step.text.replace(/\bBONE_RESERVE=1\b/, 'BONE_RESERVE=0') };
 }
 
+/** A row that ran no step ends with no login, unless the caller needs a session after it (PlanRowRunOptions). */
+export const rowSkipsOffline = (ran: number, needSession = false): boolean => ran === 0 && !needSession;
+
 /**
  * True when every step of the row trains a skill that is at the step's level, or supplies only such rows (skipAtLevel):
  * the row then skips each step with no bank pass and no coin farm. With no status every step runs.
@@ -1216,11 +1219,15 @@ export interface PlanRowRunOptions {
     row?: string;
     session?: Session | null;
     onLine?: (line: string) => void;
+    /** The caller reads the session after the row (a practice save snapshot): a row that skips every step still logs in. */
+    needSession?: boolean;
 }
 
 export interface PlanRowRunResult {
     session: Session | null;
     usedQuest: boolean;
+    /** Every step skipped with no session open: the receipt reads the account's status file, and no login is made. */
+    offline?: boolean;
 }
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
@@ -1574,8 +1581,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     }
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
-    // Reuse the active session from the final worker to emit STAGE_STATE right before logout; only open a fresh
-    // session if every step in the row was skipped and no carried session exists yet.
+    // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every
+    // step with no session open logs in nothing: the skips read the status file, so the receipt reads it too
+    // (run-module.ts stageStateFromStatus). A login there cost a relog for 2 idle ticks (IronKilt rows 33-38).
+    if ((!activeSession || activeEnded) && rowSkipsOffline(ran, opts.needSession)) {
+        emit(`PLAN_ROW_OFFLINE ${JSON.stringify({ stage: stage.id, skipped })}`);
+        return { session: null, usedQuest, offline: true };
+    }
     if (!activeSession || activeEnded) {
         activeEnded = false;
         activeSession = await ctx.openBot(ctx.account);

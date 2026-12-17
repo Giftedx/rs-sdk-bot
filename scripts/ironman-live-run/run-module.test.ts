@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { markRelogEnded } from '../../packages/core/src/relog-chain';
-import { runStageModule } from './run-module';
+import { rowSkipsOffline } from './plan-row-live';
+import { planStageForRow } from './plan-stages';
+import { runStageModule, stageStateFromStatus } from './run-module';
+import { XP_99, evaluateStage } from './stage-receipt';
 
 describe('runStageModule', () => {
     test('reports a session it opens to onSession before the stage returns', async () => {
@@ -132,5 +135,76 @@ describe('runStageModule', () => {
             else process.env.OWN_KILL_LOOT_GUARD = guard;
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+
+    test('a row that skips every step logs in nothing, unless the caller needs a session after it', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'run-module-'));
+        const account = `RunModSkip${Date.now().toString(36)}`;
+        let logins = 0;
+        const g = globalThis as { __runModuleNeedSession?: unknown[] };
+        g.__runModuleNeedSession = [];
+        // plan-row-live.ts run: a row that ran no step and holds no session ends with rowSkipsOffline.
+        writeFileSync(join(dir, 'stage.ts'), [
+            `import { rowSkipsOffline } from ${JSON.stringify(join(import.meta.dir, 'plan-row-live.ts'))};`,
+            'export async function run(ctx: { openBot: (name: string) => Promise<unknown> }, opts: { needSession?: boolean }) {',
+            '    (globalThis as { __runModuleNeedSession?: unknown[] }).__runModuleNeedSession!.push(opts.needSession);',
+            '    if (rowSkipsOffline(0, opts.needSession)) return { session: null, usedQuest: false, offline: true };',
+            `    return { session: await ctx.openBot(${JSON.stringify(account)}), usedQuest: false };`,
+            '}',
+        ].join('\n'));
+        openHooks.set(account.toLowerCase(), async () => { logins++; return { name: account, onTick: () => () => {}, sdk: { getState: () => null, getSkillXp: () => 0 } } as unknown as Session; });
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        const opts = { args: ['--script', join(dir, 'stage.ts'), '--account', account], keepSessionOpen: true, skipProcessHooks: true, abortFlagPath: join(dir, 'graceful-abort.flag'), onLine: () => {} };
+        try {
+            const res = await runStageModule(opts);
+            expect(res).toMatchObject({ ok: true, session: null });
+            expect(logins).toBe(0);
+            let settled = 0;
+            const withSave = await runStageModule({ ...opts, beforeSettle: async () => { settled++; } });
+            expect(withSave.ok).toBe(true);
+            expect([logins, settled]).toEqual([1, 1]);
+            expect(g.__runModuleNeedSession).toEqual([false, true]);
+        } finally {
+            openHooks.delete(account.toLowerCase());
+            delete g.__runModuleNeedSession;
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('the state of a row that logged in nothing', () => {
+    const SKILLS = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
+        'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+    const status = (o: Record<string, unknown> = {}) => ({
+        name: 'IronKilt',
+        skills: [...SKILLS.map(name => ({ name, xp: name === 'Crafting' ? XP_99 : 1000 })), { name: 'Stat18', xp: 0 }],
+        quests: [{ name: "Cook's Assistant", state: 'complete' }, { name: 'Demon Slayer', state: 'complete' }, { name: 'Dragon Slayer', state: 'started' }],
+        inventory: [{ name: 'Coins', count: 10 }], equipment: [{ name: 'Rune axe', count: 1 }], bank: [{ name: 'Coins', count: 90 }, { name: 'Diamond', count: 0 }],
+        ...o,
+    });
+    const qp = (done: readonly string[]) => done.length * 2;
+
+    test('reads skill XP, the complete quests and the held items from the status file', () => {
+        expect(rowSkipsOffline(0)).toBe(true);
+        expect(rowSkipsOffline(1)).toBe(false);
+        const state = stageStateFromStatus(status(), 'ironkilt', qp)!;
+        expect(state.skills.Crafting).toBe(XP_99);
+        expect(state).toMatchObject({ qp: 4, completedQuests: 2, quests: ["Cook's Assistant", 'Demon Slayer'], items: { Coins: 100, 'Rune axe': 1 }, source: 'STAGE_STATE' });
+        // The craft-flax receipt (its 99s and QP) passes on the status of an account that has them, and fails one short.
+        const stage = planStageForRow('craft-flax')!;
+        const at99 = new Set(stage.outputs.skillsAt99);
+        const done = status({ skills: SKILLS.map(name => ({ name, xp: at99.has(name) ? XP_99 : 1000 })) });
+        expect(evaluateStage(stage, stageStateFromStatus(done, 'IronKilt', () => stage.outputs.qpAtLeast!)).pass).toBe(true);
+        expect(evaluateStage(stage, stageStateFromStatus(done, 'IronKilt', () => stage.outputs.qpAtLeast! - 1)).pass).toBe(false);
+        expect(evaluateStage(stage, stageStateFromStatus(status(), 'IronKilt', () => stage.outputs.qpAtLeast!)).pass).toBe(false);
+    });
+
+    test('refuses a status of another account or with a skill missing', () => {
+        expect(stageStateFromStatus(status(), 'HaggisIron', qp)).toBeUndefined();
+        expect(stageStateFromStatus(status({ skills: SKILLS.slice(1).map(name => ({ name, xp: 1 })) }), 'IronKilt', qp)).toBeUndefined();
+        expect(stageStateFromStatus(null, 'IronKilt', qp)).toBeUndefined();
     });
 });

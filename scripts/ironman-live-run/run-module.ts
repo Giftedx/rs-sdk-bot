@@ -44,6 +44,11 @@ function sumQp(q: Pick<QuestCtx, 's'>): { qp: number; completed: string[]; start
     const flags = questFlags(q.s.client) ?? [];
     const completed = flags.filter(f => f.state === 'complete').map(f => f.name);
     const started = flags.filter(f => f.state === 'started').map(f => f.name);
+    return { qp: questPointsOf(completed), completed, started };
+}
+
+/** Quest points of complete quests by journal name (knowledge/quests.json). */
+function questPointsOf(completed: readonly string[]): number {
     const questsJson = JSON.parse(readFileSync(join(ROOT, 'knowledge', 'quests.json'), 'utf8')) as Array<{ folder: string; questPoints: number }>;
     const folderToQp = new Map(questsJson.map(e => [e.folder, e.questPoints]));
     const journalMap = questJournalNames(ROOT);
@@ -54,7 +59,33 @@ function sumQp(q: Pick<QuestCtx, 's'>): { qp: number; completed: string[]; start
     }
     let qp = 0;
     for (const name of completed) qp += nameToQp.get(name.toLowerCase()) ?? 0;
-    return { qp, completed, started };
+    return qp;
+}
+
+/**
+ * The STAGE_STATE of a row that logged in nothing (plan-row-live.ts PlanRowRunResult.offline), from the account's
+ * status file (packages/core/src/status.ts): skill XP, the complete quests, and the items in the pack, worn and in the
+ * bank. Undefined when the file is of another account or has no skills.
+ */
+export function stageStateFromStatus(raw: unknown, account: string, qpOf: (completed: readonly string[]) => number = questPointsOf): StageState | undefined {
+    const row = raw as { name?: unknown; skills?: unknown; quests?: unknown; inventory?: unknown; equipment?: unknown; bank?: unknown } | null;
+    if (typeof row?.name !== 'string' || row.name.toLowerCase() !== account.toLowerCase() || !Array.isArray(row.skills)) return undefined;
+    const xpOf = new Map((row.skills as { name?: unknown; xp?: unknown }[]).map(k => [k.name, k.xp]));
+    const skills: Record<string, number> = {};
+    for (const name of SKILL_NAMES) {
+        const xp = xpOf.get(name);
+        if (typeof xp !== 'number') return undefined;
+        skills[name] = xp;
+    }
+    const quests = (Array.isArray(row.quests) ? row.quests as { name?: unknown; state?: unknown }[] : [])
+        .filter(q => q.state === 'complete' && typeof q.name === 'string').map(q => q.name as string);
+    const items: Record<string, number> = {};
+    for (const list of [row.inventory, row.equipment, row.bank]) {
+        for (const i of Array.isArray(list) ? list as { name?: unknown; count?: unknown }[] : []) {
+            if (typeof i?.name === 'string' && typeof i.count === 'number' && i.count > 0) items[i.name] = (items[i.name] ?? 0) + i.count;
+        }
+    }
+    return { qp: qpOf(quests), completedQuests: quests.length, skills, source: 'STAGE_STATE', quests, items };
 }
 
 /**
@@ -366,7 +397,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         return q;
     };
 
-    const emitStageReceipt = (preferredSession?: Session | null): StageReceipt | undefined => {
+    const emitStageReceipt = (preferredSession?: Session | null, offline = false): StageReceipt | undefined => {
         const stage = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
         if (!stage) {
             emit(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in plan-stages.ts' })}`);
@@ -384,6 +415,11 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             const items = heldItems(session);
             state = { qp: quests.qp, completedQuests: quests.completed.length, skills, source: 'STAGE_STATE', quests: quests.completed, items };
             emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
+        } else if (offline) {
+            let raw: unknown = null;
+            try { raw = JSON.parse(readFileSync(statusFileFor(account), 'utf8')); } catch { /* no status: the receipt fails */ }
+            state = stageStateFromStatus(raw, account);
+            if (state) emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, from: 'status', qp: state.qp, completedQuests: state.completedQuests, skills: state.skills, quests: state.quests, items: state.items })}`);
         }
         const receipt = buildReceipt({
             stage, account, alt: alt ?? null, source: sourceRevision(ROOT), release: process.env.WORKER_RELEASE, exitCode: 0, state,
@@ -440,7 +476,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     try {
-        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, session: opts.session, onLine: emit }));
+        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, session: opts.session, onLine: emit, needSession: !!opts.beforeSettle }));
         // A run that loses to runAbandoned can still reject later; that rejection has no reader.
         runPromise.catch(() => {});
         const rawOut = await Promise.race([runPromise, runAbandoned]);
@@ -452,7 +488,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             throw new Error(`LIVE_ANOMALY_ABORT: ${readAbortReason() ?? 'aborted during run'}`);
         }
         const preferredSession = rowOut?.session ?? opts.session ?? mainQuest?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0] ?? null;
-        const receipt = emitStageReceipt(preferredSession);
+        const receipt = emitStageReceipt(preferredSession, rowOut?.offline === true);
         if (opts.beforeSettle) {
             if (!preferredSession) throw Error('Missing session at stage receipt');
             await opts.beforeSettle(preferredSession);
