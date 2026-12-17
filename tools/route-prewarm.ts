@@ -19,7 +19,8 @@ export const DEFAULT_PREWARM_BACKOFF_MS = 2_000;
 export const MAX_PREWARM_BACKOFF_MS = 15_000;
 // stock: false when the live search had no bank stock (a quest sweep plans without one); a prewarm plans the same search,
 // so the route service keeps the plan under the key the live walk asks for (plan-cache.ts planCacheKey).
-// row: the place of the walk's row in the rows the account runs next.
+// row: the place of the walk's row in the rows the account runs next; -1 for the walk from the logout tile to the next
+// row's first goal (collectPrewarmWalks `from`).
 export type SlowWalk = { bot: string; from: Tile; to: Tile; ms: number; stock?: false; row?: number };
 export type RouteHealthSample = {
     liveInFlight?: number;
@@ -95,6 +96,33 @@ export function slowWalks(text: string, bot: string, minMs: number): SlowWalk[] 
         if (!old || old.ms < d.ms) best.set(key, { bot, from: d.from, to: d.to, ms: d.ms, ...(stock === false ? { stock } : {}) });
     }
     return [...best.values()].sort((a, b) => b.ms - a.ms);
+}
+
+const WALK_LINE = /(?:^|\s)((?:WALK|QUEST_SWEEP|QUEST_WALK)_[A-Z_]+|QUEST_TELEPORT(?:_WALK)?|QUEST_CORRIDOR_ROUTE) (\{.*\})\s*$/;
+/** The goal of the first walk line of a stage run, and `stock: false` when that search had no bank stock. */
+export function firstWalk(text: string): { to: Tile; stock?: false } | null {
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+        const m = lines[i]!.match(WALK_LINE);
+        if (!m) continue;
+        let d: { from?: unknown; to?: unknown; stock?: unknown; reason?: unknown };
+        try { d = JSON.parse(m[2]!); } catch { continue; }
+        if (!tile(d.from) || !tile(d.to)) continue;
+        const stock = STOCKLESS_NEXT.test(`${m[1]} `) ? false : searchStock(lines, i, d, d.to);
+        return { to: d.to, ...(stock === false ? { stock } : {}) };
+    }
+    return null;
+}
+
+/** The tile of the account's status row: where it logged out, and where its next session starts. */
+export function statusPos(bot: string, dirs: readonly string[]): Tile | null {
+    for (const dir of dirs) {
+        try {
+            const pos = JSON.parse(readFileSync(join(dir, `${bot}.json`), 'utf8')).pos;
+            return tile(pos) ? { x: pos.x, z: pos.z, level: pos.level } : null;
+        } catch { /* the next status directory */ }
+    }
+    return null;
 }
 
 export const IRONMAN_SEED_BOT = 'ironman-seed';
@@ -241,6 +269,12 @@ export function collectPrewarmWalks(opts: {
     rows?: readonly string[];
     /** Plan every walk for this account: a plan is searched for one account's skills and bank. */
     as?: string;
+    /**
+     * The tile the next session starts on (the logout tile). The walk from it to the first goal of each past run of the
+     * first row goes first: a route plan keyed on that start (plan-cache.ts planCacheKey) is ready at login. Live stage
+     * runs that started with a login waited for that first plan in 45 of 85 runs, 391.6 s in all.
+     */
+    from?: Tile;
 }): SlowWalk[] {
     const best = new Map<string, SlowWalk>();
     const only = opts.bots?.length ? new Set(opts.bots.map(b => b.toLowerCase())) : null;
@@ -257,6 +291,12 @@ export function collectPrewarmWalks(opts: {
                 const rowHit = rowAt >= 0;
                 if (!recent && !rowHit) continue;
                 if (rows && run.stage && !rowHit) continue;
+                const first = opts.from && rowAt === 0 ? firstWalk(run.text) : null;
+                if (first && opts.from && (first.to.x !== opts.from.x || first.to.z !== opts.from.z || first.to.level !== opts.from.level)) {
+                    const w: SlowWalk = { bot: opts.as ?? run.account, from: opts.from, to: first.to, ms: 0, row: -1, ...(first.stock === false ? { stock: false as const } : {}) };
+                    const key = walkKey(w.from, w.to, w.stock);
+                    if (!best.has(key)) best.set(key, w);
+                }
                 for (const found of slowWalks(run.text, run.account, opts.minMs)) {
                     if (only && !only.has(found.bot.toLowerCase()) && !rowHit) continue;
                     const named = opts.as ? { ...found, bot: opts.as } : found;
@@ -348,9 +388,10 @@ if (import.meta.main) {
     if (freeGB < PREWARM_FREE_GB) { console.log(`PREWARM skip: ${freeGB.toFixed(1)} GB free, under ${PREWARM_FREE_GB} GB`); process.exit(0); }
     try { setPriority(process.pid, 19); } catch { /* lowest priority is a courtesy */ }
     const rows = arg('--rows', '').split(',').filter(Boolean);
-    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman, bots: bot ? [bot] : undefined, rows, as: bot || undefined });
+    const from = bot && rows.length ? statusPos(bot, statusDirs) : null;
+    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman, bots: bot ? [bot] : undefined, rows, as: bot || undefined, ...(from ? { from } : {}) });
     console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs} walkBudgetMs=${walkBudgetMs} paceMs=${paceMs}${ironman ? ' ironman' : ''}${dry ? ' dry' : ''}`);
-    if (dry) { for (const w of walks) console.log(`PREWARM walk ${w.bot} ${JSON.stringify(w.from)} -> ${JSON.stringify(w.to)} ${w.ms} ms${w.stock === false ? ' stock=false' : ''}${w.row !== undefined ? ` row=${rows[w.row]}` : ''}`); process.exit(0); }
+    if (dry) { for (const w of walks) console.log(`PREWARM walk ${w.bot} ${JSON.stringify(w.from)} -> ${JSON.stringify(w.to)} ${w.ms} ms${w.stock === false ? ' stock=false' : ''}${w.row !== undefined ? ` row=${w.row < 0 ? 'login' : rows[w.row]}` : ''}`); process.exit(0); }
     const { bankStock } = await import('../packages/core/src/trip');
     const readServiceHealth = useService ? await (async () => {
         const { discoverRouteService } = await import('../packages/core/src/route-query');
@@ -399,7 +440,7 @@ if (import.meta.main) {
         if (!acct) continue;
         const t0 = performance.now(), plan = await planWalk(w, acct, Math.min(left, walkBudgetMs));
         done++;
-        console.log(`PREWARM ${JSON.stringify({ bot: w.bot, from: w.from, to: w.to, liveMs: w.ms, ...(w.stock === false ? { stock: false } : {}), ...(w.row !== undefined ? { row: rows[w.row] } : {}), ms: Math.round(performance.now() - t0), ok: !!plan })}`);
+        console.log(`PREWARM ${JSON.stringify({ bot: w.bot, from: w.from, to: w.to, liveMs: w.ms, ...(w.stock === false ? { stock: false } : {}), ...(w.row !== undefined ? { row: w.row < 0 ? 'login' : rows[w.row] } : {}), ms: Math.round(performance.now() - t0), ok: !!plan })}`);
         if (paceMs > 0 && Date.now() + paceMs < end) await Bun.sleep(paceMs);
     }
     mkdirSync(stampDir, { recursive: true });
