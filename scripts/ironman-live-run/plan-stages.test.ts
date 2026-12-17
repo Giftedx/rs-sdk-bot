@@ -16,7 +16,7 @@ import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/sm
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, CURSE_KIT_THREAD, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, telegrabReserve } from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -399,19 +399,32 @@ describe('the row runner rules', () => {
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
     });
 
-    test('the Telekinetic Grab runes stay banked from the Lundail trip to the glass row', () => {
+    test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {
         const order = ['cook-catherby', 'lundail-runes', 'herb-34-unlock', 'qp-free-early', 'craft-flax', 'smith-iron-furnace'];
-        const held = { lawrune: TELEGRAB_GLASS.law, airrune: TELEGRAB_GLASS.air };
-        expect(telegrabReserve('herb-34-unlock', order)).toEqual(held);
-        expect(telegrabReserve('qp-free-early', order)).toEqual(held);
+        const grab = { lawrune: TELEGRAB_GLASS.law, airrune: TELEGRAB_GLASS.air };
+        expect(runeHolds('herb-34-unlock', order)).toEqual(grab);
+        expect(runeHolds('qp-free-early', order)).toEqual(grab);
         // The trip itself, the glass row that casts them, and the rows outside the span keep nothing back.
-        for (const row of ['cook-catherby', 'lundail-runes', 'craft-flax', 'smith-iron-furnace', 'not-in-order']) expect(telegrabReserve(row, order)).toEqual({});
+        for (const row of ['cook-catherby', 'lundail-runes', 'craft-flax', 'smith-iron-furnace', 'not-in-order']) expect(runeHolds(row, order)).toEqual({});
         // An order with craft-flax before the trip keeps nothing back.
-        expect(telegrabReserve('herb-34-unlock', ['craft-flax', 'lundail-runes', 'herb-34-unlock'])).toEqual({});
+        expect(runeHolds('herb-34-unlock', ['craft-flax', 'lundail-runes', 'herb-34-unlock'])).toEqual({});
+        // HaggisIron's later Lundail laws: bought on the alch row, each held until its quest row.
+        const late = ['magic-alch-lundail', 'biohazard', 'underground-pass', 'regicide', 'qp-troll-chain', 'family-crest', 'sheep-shearer', 'legends-quest'];
+        expect(runeHolds('biohazard', late)).toEqual({ lawrune: REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS });
+        expect(runeHolds('underground-pass', late)).toEqual({ lawrune: REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS });
+        expect(runeHolds('qp-troll-chain', late)).toEqual({ lawrune: CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS });
+        expect(runeHolds('sheep-shearer', late)).toEqual({ lawrune: LEGENDS_BANK_LAWS });
+        expect(runeHolds('legends-quest', late)).toEqual({});
+        // IronKilt: the Legends laws come on Regicide's visit (#2524), with no alch-row trip before it.
+        expect(runeHolds('sheep-shearer', ['regicide', 'sheep-shearer', 'legends-quest'])).toEqual({ lawrune: LEGENDS_BANK_LAWS });
+        // The alch row buys the float and every hold that starts there.
+        expect(ALCH_TRIP_LAWS).toBe(LUNDAIL_FLOAT.law + BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS);
+        expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
+            .toBe(`scripts/route/lundail-laws.ts 45 NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS}`);
         // HaggisIron's order puts craft-flax after the trip.
         const plan = rows();
         if (plan.includes('lundail-runes') && plan.includes('craft-flax') && plan.indexOf('lundail-runes') + 1 < plan.indexOf('craft-flax')) {
-            expect(telegrabReserve(plan[plan.indexOf('lundail-runes') + 1]!, plan)).toEqual(held);
+            expect(runeHolds(plan[plan.indexOf('lundail-runes') + 1]!, plan)).toMatchObject(grab);
         }
     });
 
@@ -657,19 +670,24 @@ describe('the row runner rules', () => {
             bank: [{ id: 995, name: 'Coins', count: 300 }],
         }, 'Solo')!;
         // The step also buys the Family Crest and Biohazard preset runes (quest_crest 100 air, 16 water with Biohazard's
-        // 4, 15 earth, 70 fire, 24 death) and its 1 law: hosted run 50020056635 priced only the natures and bought 228 of 250.
+        // 4, 15 earth, 70 fire, 24 death), the Legends cosmics and the 45 laws of the float and the later rows' holds:
+        // hosted run 50020056635 priced only the natures and bought 228 of 250.
         const presets = lundailShelfCost(556, 100) + lundailShelfCost(555, 16) + lundailShelfCost(557, 15) + lundailShelfCost(554, 70) + lundailShelfCost(560, 24);
         expect(presets).toBe(2577);
+        const runes = presets + lundailShelfCost(564, REGICIDE_FLOAT_COSMICS);
+        const laws = lundailShelfCost(563, ALCH_TRIP_LAWS);
         const cost = purchaseCost('magic-alch-lundail', 0, v);
-        expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + presets + lundailShelfCost(563, 1));
+        expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + runes + laws);
         expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
         v.ownedCounts!.set(1387, 1);
         v.ownedCounts!.set(561, 40);
-        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + presets + lundailShelfCost(563, 1));
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes + laws);
         // Held laws and water: the trip's Ardougne Teleport spends 2 laws, and the step buys them back.
         v.ownedCounts!.set(555, 20);
-        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + presets - lundailShelfCost(555, 16) + lundailShelfCost(563, 1));
-        for (const [id, n] of [[561, 250], [556, 100], [557, 15], [554, 70], [560, 24], [563, 1]]) v.ownedCounts!.set(id!, n!);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes - lundailShelfCost(555, 16) + laws);
+        v.ownedCounts!.set(563, 10);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes - lundailShelfCost(555, 16) + lundailShelfCost(563, ALCH_TRIP_LAWS - 10 + 2));
+        for (const [id, n] of [[561, 250], [556, 100], [557, 15], [554, 70], [560, 24], [564, 4], [563, ALCH_TRIP_LAWS]]) v.ownedCounts!.set(id!, n!);
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
         // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
         expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);
