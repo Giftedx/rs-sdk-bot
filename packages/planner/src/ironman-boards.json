@@ -672,8 +672,8 @@
         ]
       },
       "coins": {
-        "cost": 595,
-        "source": "ironman-board-order 17-tourist-trap route run 47649465693 seed 7: QUEST_SWEEP_SHOP_PLAN coins 595 (2 waterskins, the Shantay pass, desert shirt, robe and boots from Shantay)"
+        "cost": 1241,
+        "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -1,216 / -1,241 on seeds 7 / 9; HaggisIron's live receipt -1,216. The Shantay pass, 2 waterskins, the desert clothes and the food"
       }
     },
     {
@@ -903,8 +903,9 @@
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 63-watchtower hosted lockstep run 48184926601 (2340/2301/2307t, seeds 7/8/9) from a new account in plan order",
       "coins": {
+        "cost": 1168,
         "gain": 5000,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000"
+        "source": "server quest scripts inv_add(inv, coins, N): quest_itwatchtower 5,000. Net +3,832 / +3,833 on seeds 7 / 9 of route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: the quest buys cost 1,168"
       },
       "strict": {
         "segment": "ironman-plan-stages 63-watchtower",
@@ -1264,6 +1265,10 @@
     },
     {
       "id": "dragon-slayer",
+      "coins": {
+        "cost": 12112,
+        "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -12,112 on seeds 7 and 9; HaggisIron's live receipt -12,052. Wormbrain's map piece (10,000) and Klarense's ship (2,000), then food"
+      },
       "label": "Dragon Slayer",
       "guideOrder": 32,
       "kind": "quest",
@@ -1337,8 +1342,8 @@
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 34-heroes-quest hosted lockstep run 48184926601 (4146/4449/4299t, seeds 7/8/9) from a new account in plan order",
       "coins": {
-        "cost": 6850,
-        "source": "the black armour at base cost (black_full_helm 1,056, black_platebody 3,840, black_platelegs 1,920; stock 1 each, so the first unit) and the 30-coin Brimhaven ship fare"
+        "cost": 7851,
+        "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -7,851 / -7,849 on seeds 7 / 9: the black armour, the Brimhaven ship fare and the rest of the quest kit"
       },
       "strict": {
         "segment": "ironman-plan-stages 34-heroes-quest",
@@ -1704,9 +1709,9 @@
         ]
       },
       "coins": {
-        "cost": 1900,
+        "cost": 3885,
         "gain": 10000,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Cost: 16 gnome battas and crunchies from the Gnome Waiter (Gianne's Restaurant, the Grand Tree) for the atoll, 1,900 coins in hosted runs; no runes"
+        "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Net +6,115 in HaggisIron's live receipt and +6,115 / +6,117 on seeds 7 / 9 of route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: the gnome food for the atoll and the rest cost 3,885"
       }
     },
     {
@@ -2136,7 +2141,7 @@
       "id": "thieve-knights",
       "label": "Loop C2 Early: 2-Tick East Ardougne Castle Knight -> Thieving 99 + Stun Dead Ticks",
       "relogs": { "xpPerRelog": 14209, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62" },
-      "guideOrder": 47,
+      "guideOrder": 31.9,
       "kind": "skill",
       "place": "ardougne",
       "qp": 0,
@@ -2276,6 +2281,10 @@
     },
     {
       "id": "arrows-own",
+      "coins": {
+        "cost": 15555,
+        "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -15,339 / -15,555 on seeds 7 / 9: the feathers for 1,590 iron arrows"
+      },
       "label": "1,578 iron arrows from banked tips, Varrock shafts and Port Sarim or Lumbridge feathers",
       "guideOrder": 49,
       "kind": "prep",
@@ -2512,6 +2521,10 @@
     },
     {
       "id": "fish-3t-shilo",
+      "coins": {
+        "cost": 6429,
+        "source": "HaggisIron's live receipt: -6,429 (a fly fishing rod and the feathers for 237 salmon and 320 trout); route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -6,105 / -5,901 on seeds 7 / 9"
+      },
       "label": "Loop C2: 3-Tick Fly Fishing -> Fishing 99",
       "guideOrder": 53,
       "kind": "skill",

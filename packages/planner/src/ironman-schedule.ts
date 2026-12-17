@@ -753,9 +753,6 @@ export function canExecuteStep(
     for (const req of a.requires ?? []) {
         if (!done.has(req)) return { ok: false, reason: `${a.id} requires ${req} first` };
     }
-    if (cost > coins && farmRate <= 0) {
-        return { ok: false, reason: `${a.id} requires ${cost} coins (have ${Math.floor(coins)})` };
-    }
     if ((a.minQp ?? 0) > qp) {
         return { ok: false, reason: `${a.id} requires ${a.minQp} QP (have ${qp})` };
     }
@@ -764,6 +761,10 @@ export function canExecuteStep(
         if (haveLvl < needLvl) {
             return { ok: false, reason: `${a.id} requires ${sk} ${needLvl} (have ${haveLvl})` };
         }
+    }
+    // The coin cost is checked last: a missing quest, QP or level gate is the cause to report first.
+    if (cost > coins && farmRate <= 0) {
+        return { ok: false, reason: `${a.id} requires ${cost} coins (have ${Math.floor(coins)})` };
     }
     return { ok: true };
 }
