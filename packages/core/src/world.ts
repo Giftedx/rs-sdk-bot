@@ -25,6 +25,7 @@ export {
     installDoorPolicy,
     installRemoteSendFindPath,
     interactionApproach,
+    pathWork,
     rsPathLength,
 } from './world/pathfinding';
 export { createWorld, goalReachable, loadNavigationGraph, loadTransports } from './world/search';

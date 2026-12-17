@@ -16,7 +16,7 @@ import { loadPathfinding } from './pathcache';
 import * as tripMod from './trip';
 import type { BankStock } from './trip';
 import {
-    createWorld, doorBlock, doorBlocks, getKnownDoorFacts, rsPathLength, withNpcBlocks,
+    createWorld, doorBlock, doorBlocks, getKnownDoorFacts, pathWork, rsPathLength, withNpcBlocks,
     type Account, type DoorBlock, type Tile, type World,
 } from './world';
 
@@ -231,6 +231,18 @@ async function warmWorld(): Promise<void> {
     try { (await ensureWorld()).route(WARM_TILE, WARM_TILE, WARM_ACCOUNT, {}); } catch { /* the first plan builds it again and reports the error */ }
 }
 
+// The pathfinder work of one plan (world/pathfinding.ts pathWork): legs measured and their milliseconds, and scope label
+// builds and their milliseconds. A slow live plan logs it (route-service.ts ROUTE_PLAN_SLOW).
+export function workOf(before: typeof pathWork, after: typeof pathWork = pathWork): PlanWork {
+    return {
+        legsMeasured: after.measured - before.measured,
+        measureMs: Math.round(after.measureMs - before.measureMs),
+        labelBuilds: after.labelBuilds - before.labelBuilds,
+        labelMs: Math.round(after.labelMs - before.labelMs),
+    };
+}
+export type PlanWork = { legsMeasured: number; measureMs: number; labelBuilds: number; labelMs: number };
+
 self.onmessage = async e => {
     const req = e.data;
     if ((req as { kind?: string }).kind === 'warm') { await warmWorld(); return; }
@@ -260,7 +272,7 @@ self.onmessage = async e => {
         // The budget counts from the request, so a world build inside it does not lengthen the walk's wait.
         const deadline = budgetMs === undefined ? undefined : started + budgetMs;
         const w = await ensureWorld(trace), worldMs = Math.round(performance.now() - started);
-        const searchStart = performance.now();
+        const searchStart = performance.now(), work0 = { ...pathWork };
         trace('world-ready');
         const outcome = typeof tripMod.planTripOutcome === 'function'
             ? tripMod.planTripOutcome(w, from, to, acct, stock, undefined, undefined, { deadline })
@@ -272,7 +284,7 @@ self.onmessage = async e => {
             plan: outcome.plan,
             ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}),
             ...('truncated' in outcome && outcome.truncated ? { truncated: true } : {}),
-            timing: { worldMs, searchMs: Math.round(performance.now() - searchStart) },
+            timing: { worldMs, searchMs: Math.round(performance.now() - searchStart), ...workOf(work0) },
             ...(sqliteBusyErrors > 0 ? { sqliteBusyErrors } : {}),
         });
         if (++planCount % PLAN_GC_INTERVAL === 0 || process.memoryUsage().heapUsed > PLAN_GC_HEAP_BYTES) {
