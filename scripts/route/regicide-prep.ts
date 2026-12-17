@@ -26,6 +26,7 @@ import {
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+import { fillPlannedWait } from '../../packages/workers/src/wait-filler';
 import { openQuest } from '../generated/quest-lib';
 
 export const REGICIDE_PREP_ITEMS = {
@@ -47,6 +48,9 @@ export const REGICIDE_PREP_ITEMS = {
     pestle: 233,
     spade: 952,
 } as const;
+
+/** The wait filler keeps every Regicide prep item. */
+const REGICIDE_PREP_RESERVE: Readonly<Record<number, number>> = Object.fromEntries(Object.values(REGICIDE_PREP_ITEMS).map(id => [id, Number.MAX_SAFE_INTEGER]));
 
 /** Jatix's herblore shop in Taverley, beside the Taverley dungeon of the druid hunt. */
 const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
@@ -552,20 +556,33 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
             summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
                 q.inv().length, before, stored);
-        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger',
-            fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 });
+        const waitSpot = fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 };
+        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger', waitSpot);
         const pick = fund ? summonsKnight(q, stored) : undefined;
         const waiting = q.s.tick();
         // A declared wait (packages/core/src/planned-wait.ts): the live stall guard holds for its bound only.
         const endWait = declarePlannedWait(q.s, 'regicide-messenger', MESSENGER_WAIT_TICKS + 20);
+        const messenger = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /messenger/i.test(n.name ?? ''));
+        // Without the knight funding, the wait fills its ticks with bank-standing work for an open board
+        // (packages/workers/src/wait-filler.ts). The messenger, a dialog or the summons ends the filler.
+        let filling = !pick;
         let talkedAt = -99;
         while (!received() && q.s.tick() - waiting < MESSENGER_WAIT_TICKS) {
             if (q.dialogOpen()) {
                 await drainDialogs(q);
             } else {
-                const msg = (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /messenger/i.test(n.name ?? ''));
+                const msg = messenger();
                 if (msg && q.s.tick() - talkedAt >= 4) { talkedAt = q.s.tick(); await q.talkTo(msg); }
                 else if (!msg && pick) await pick();
+                else if (!msg && filling) {
+                    const r = await fillPlannedWait(q.s, {
+                        reason: 'regicide-messenger', until: () => received() || q.dialogOpen() || !!messenger(),
+                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting), reserve: REGICIDE_PREP_RESERVE,
+                    });
+                    filling = r.more;
+                    // The filler stood at the bank; the wait stands at its own spot again, as the tested wait did.
+                    if (!filling && r.ran > 0 && !received() && !q.dialogOpen() && !messenger()) await q.travel('outside ardy bank for messenger', waitSpot);
+                }
             }
             await q.waitTicks(1);
         }
