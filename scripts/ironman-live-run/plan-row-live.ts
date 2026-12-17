@@ -50,7 +50,7 @@ import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, planStages, telegrabReserve, type RowStep } from './plan-stages';
 import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
@@ -272,6 +272,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
         const feathers = Math.max(0, batch - have(53) - have(314));
         return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
+    }
+    if (row === 'lundail-runes' && view?.bankObserved) {
+        // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
+        // the laws short, the 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws) and the
+        // runes short of RUNES_HELD, at the full-shelf price.
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const lawsShort = Math.max(0, LUNDAIL_ROW_BUY.law - have(LAW_RUNE));
+        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        const runes = Object.entries(LUNDAIL_ROW_BUY.held).reduce((n, [id, want]) => n + lundailShelfCost(Number(id), Math.max(0, want - have(Number(id)))), 0);
+        return Math.max(cost, laws + runes);
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
@@ -1397,6 +1407,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
+    // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
+    const reserve = telegrabReserve(row, planStages().map(s => String(s.args?.[1] ?? '')));
+    if (Object.keys(reserve).length) {
+        process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
+        emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve })}`);
+    } else delete process.env.WALK_RESERVE_COUNTS;
     const sessionView = (): AccountView | null => {
         const session = activeEnded ? null : activeSession;
         if (!session) return null;

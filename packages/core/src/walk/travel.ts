@@ -5,7 +5,7 @@ import { onEntrana } from '../danger';
 import { accountForSdk } from '../door-policy';
 import { waitTicks, waitUntil } from '../ticks';
 import { stoneInputLocked } from './karamja-stones';
-import { cheb, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
+import { cheb, envReserveCounts, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import type { Leg } from '../world';
 import { countById } from '../inventory-count';
 
@@ -324,7 +324,8 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
             import('../trip'),
         ]);
         const acctRaw = accountForSdk(s.sdk);
-        const acctNow = opts.reserveCounts ? withoutReserveCounts(acctRaw, opts.reserveCounts) : acctRaw;
+        const reserve = envReserveCounts(process.env, opts.reserveCounts);
+        const acctNow = reserve ? withoutReserveCounts(acctRaw, reserve) : acctRaw;
         if (!travelAllowed(t, acctNow)) return fail('precondition', `cannot cast now (needs ${t.runes.map(r => `${r.count} ${r.item}`).join(', ')})`);
         const equipId = async (item: { id: number; slot: number; optionsWithIndex?: { text: string; opIndex: number }[] }) => {
             const op = item.optionsWithIndex?.find(o => /wield|wear/i.test(o.text))?.opIndex ?? 2;

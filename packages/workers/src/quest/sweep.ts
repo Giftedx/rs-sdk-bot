@@ -1,6 +1,7 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
+import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -1305,7 +1306,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             if (jungle) upcomingQuests.shift();
-            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
+            // A later row's laws (WALK_RESERVE_COUNTS lawrune, the Telekinetic Grab laws of the glass row) stay banked too.
+            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')) + (envReserveCounts()?.lawrune ?? 0);
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());

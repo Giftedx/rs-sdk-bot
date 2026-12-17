@@ -118,7 +118,25 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever) runs
 // after cook-catherby, near the lever: it adds 196-241 ticks to the next row (hosted runs 50006358123, 50006362729).
 // The spells need Magic 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
+// The trip also buys the Telekinetic Grab runes of craft-flax: the Entrana glass worker grabs the 2 water seaweed spawns
+// a cycle (bank-artisan/crafting.ts entranaTelegrabRunes: 2 casts a cycle plus a spare cycle, 102 for 494 glass; hosted
+// run 50018078942 made 530 glass in 13,925 ticks against 15,274). Each cast takes 1 law and 1 air.
+export const TELEGRAB_GLASS = { law: 102, air: 102 } as const;
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
+/** The lundail-runes buy: the teleport float and the Telekinetic Grab runes. Regicide's float stays LUNDAIL_FLOAT. */
+export const LUNDAIL_ROW_BUY = {
+    law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
+    held: { ...LUNDAIL_FLOAT.held, 556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air },
+} as const;
+/**
+ * The runes the walker and the sweeps keep banked while `row` runs: the Telekinetic Grab runes, from the Lundail trip to
+ * the glass row. The walker casts teleports with laws from the bank (core/src/walk/goto.ts withoutSpells), so without
+ * the reserve the rows between would spend them. Names are the routing Account's item names.
+ */
+export function telegrabReserve(row: string, order: readonly string[]): Record<string, number> {
+    const from = order.indexOf('lundail-runes'), to = order.indexOf('craft-flax'), at = order.indexOf(row);
+    return from >= 0 && from < at && at < to ? { lawrune: TELEGRAB_GLASS.law, airrune: TELEGRAB_GLASS.air } : {};
+}
 const LAW_RUNE = 563;
 // Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
 export const RUNE_PICKAXE_SPEND = 32000;
@@ -131,8 +149,8 @@ export const LEGENDS_BANK_LAWS = 2;
 export const REGICIDE_FLOAT_COSMICS = 3 + 1;
 export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
 export const LUNDAIL_FLOAT_STEP: RowStep = {
-    text: `scripts/route/lundail-laws.ts ${LUNDAIL_FLOAT.law} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
-    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },
+    text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
