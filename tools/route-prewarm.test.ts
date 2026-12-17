@@ -198,6 +198,9 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
             `WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: 15164, budgetMs: 15000, cost: 380, bank: false })}`,
         ].join('\n'));
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000 })).toEqual([{ bot: 'IronHaggis', from, to, ms: 15164 }]);
+        // A live login prewarms only its own walks, by account name in any case.
+        expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['ironhaggis'] })).toEqual([{ bot: 'IronHaggis', from, to, ms: 15164 }]);
+        expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'] })).toEqual(ironmanSeedWalks());
         expect(logRuns('no header', 'Abracadickra.log')).toEqual([{ account: 'Abracadickra', text: 'no header' }]);
         // A later run of the same stage by another account: each walk takes the account of its own run.
         const other = { x: 3029, z: 3217, level: 0 };
