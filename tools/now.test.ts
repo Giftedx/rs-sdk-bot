@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
+import {accountOf,age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
 import type {ProgressReport} from './progress';
 import {coordinationView} from '../packages/dashboard/coordination';
 import {scoreboardView} from '../packages/dashboard/fleet-view';
@@ -45,6 +45,38 @@ test('procRows reads the scan output of Windows and of ps',()=>{
     expect(win).toEqual([{pid:101,scripts:['swarm.ts'],up:60_000},{pid:102,scripts:['bun test'],up:30_000}]);
     const ps=procRows('    7    90 /usr/local/bin/bun scripts/ci-gate.ts --post\n    8    12 node /repo/node_modules/typescript/bin/tsc --noEmit\n    9  5000 /usr/bin/bash -c bun test\n',false,NOW);
     expect(ps).toEqual([{pid:7,scripts:['ci-gate.ts'],up:90_000},{pid:8,scripts:['tsc'],up:12_000}]);
+});
+
+test('procRows keeps the --account of a command line, in both scan formats',()=>{
+    expect(accountOf('bun scripts/ironman-live-run/live-runner.ts --account HaggisIron --alt Mightyrod')).toBe('HaggisIron');
+    expect(accountOf('bun x.ts --account="IronKilt" --plan optimized')).toBe('IronKilt');
+    expect(accountOf('bun x.ts --account=Iron_Kilt')).toBe('Iron_Kilt');
+    expect(accountOf('bun x.ts --accounts A')).toBeUndefined();
+    expect(accountOf('bun x.ts --account')).toBeUndefined();
+    const win=procRows('101|2001-09-09T01:45:40.0000000+00:00|C:\\b\\bun.exe scripts/ironman-live-run/live-runner.ts --account HaggisIron\r\n',true,NOW);
+    expect(win).toStrictEqual([{pid:101,scripts:['live-runner.ts'],up:60_000,account:'HaggisIron'}]);
+    const ps=procRows('    7    90 /usr/local/bin/bun scripts/ironman-live-run/live-runner.ts --account IronKilt\n    8    90 /usr/local/bin/bun scripts/swarm.ts\n',false,NOW);
+    expect(ps).toStrictEqual([{pid:7,scripts:['live-runner.ts'],up:90_000,account:'IronKilt'},{pid:8,scripts:['swarm.ts'],up:90_000}]);
+});
+
+test('the ironman lines follow the fleet lines, and their alerts join the alerts line',()=>{
+    const ironman={lines:['ironman A online','ironman B OFFLINE 5 min'],alerts:['ironman offline with no runner and no stop file (B)']};
+    const lines=nowLines(state(),local({ironman}),NOW);
+    expect(lines).toContain('alerts  stuck 1 (A); ironman offline with no runner and no stop file (B)');
+    const at=lines.indexOf('ironman A online');
+    expect(at).toBeGreaterThan(lines.findIndex(l=>l.startsWith('prs ')));
+    expect(lines[at+1]).toBe('ironman B OFFLINE 5 min');
+    // With no dashboard alerts, the Ironman alerts make the line by themselves.
+    expect(nowLines({...state(),alerts:[]},local({ironman}),NOW)).toContain('alerts  ironman offline with no runner and no stop file (B)');
+    expect(nowLines({...state(),alerts:[]},local({ironman:{lines:[],alerts:[]}}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+    // With no dashboard, the Ironman alerts still print.
+    const bare=nowLines(null,local({ironman}),NOW);
+    expect(bare).toContain('alerts  ironman offline with no runner and no stop file (B)');
+    expect(bare).toContain('ironman B OFFLINE 5 min');
+    expect(nowLines(null,local({ironman:{lines:['ironman A online'],alerts:[]}}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+    expect(nowLines(state(),local({ironman:null}),NOW)).toContain('ironman not known: the live runs could not be read');
+    expect(nowLines(state(),local({ironman:{lines:[],alerts:[]}}),NOW)).toContain('ironman no enabled live runner job');
+    expect(nowLines(state(),local(),NOW).some(l=>l.startsWith('ironman'))).toBe(false);
 });
 
 test('every fact of the state gets a line',()=>{
