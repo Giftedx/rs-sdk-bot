@@ -1,8 +1,8 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
-import { sellerShelf } from '../../../core/src/shop-index';
+import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
 import { accountOf, sessionDied } from '../../../core/src/bot';
-import { crossesSea } from '../../../core/src/spawn-index';
+import { crossesSea, landmass, SEA } from '../../../core/src/spawn-index';
 import { gameTextWatch } from '../../../core/src/game-messages';
 import { foodHealOf } from '../../../core/src/danger';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
@@ -40,6 +40,7 @@ import {
     ELENA_HOUSE,
     extractSpellRunes,
     FAR_SELLER,
+    shelfCamped,
     generalStores,
     HECKEL_DUST,
     hopsTo,
@@ -2314,11 +2315,21 @@ export function drainedMarkMs(shelf: { stock: number; restockTicks: number | nul
  * The logged-out wait, in ticks, until the first drained mark of these sellers ends; 0 when one of them is not drained.
  * A mark lasts the shop memory cooldown (packages/core/src/shop-memory.ts). The server restocks on its own ticks, so a
  * seller whose mark has ended is walked to again.
+ * `readEmptyMs` gives the wait for a seller that this run read empty and does not walk to again (buyFromShops emptyAt)
+ * when its mark has ended: a live shelf wait of 110 ticks outlasts a 110-tick mark (44 s at 400 ms a tick). Live
+ * HaggisIron plan-16-dig-site: the Jatix vial mark ended during the wait, the requeued buy skipped Jatix, and the stage
+ * failed "no seller within 800 tiles" in place of a logged-out wait.
  */
-export function drainedSellersWait(sellers: readonly { npcId: number }[], itemId: number, nowMs?: number): number {
+export function drainedSellersWait(
+    sellers: readonly { npcId: number }[],
+    itemId: number,
+    nowMs?: number,
+    readEmptyMs: (npcId: number) => number = () => 0,
+): number {
     let least = Infinity;
     for (const c of sellers) {
-        const ms = shopItemDrainedRemainingMs(c.npcId, itemId, nowMs);
+        const marked = shopItemDrainedRemainingMs(c.npcId, itemId, nowMs);
+        const ms = marked > 0 ? marked : readEmptyMs(c.npcId);
         if (ms <= 0) return 0;
         least = Math.min(least, ms);
     }
@@ -2347,8 +2358,36 @@ export function outOfCoinsText(
     return `bought ${bought} of ${b.count} ${b.name} from ${sellers} sellers: out of coins (${coins} left)`;
 }
 
-export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile): boolean =>
-    travelDistance(from, seller) <= FAR_SELLER || (!!dest && travelDistance(seller, dest) <= FAR_SELLER);
+// A seller is in reach within FAR_SELLER tiles of here or of the destination. A seller across the sea counts SEA tiles
+// more (travelDistance); with `toKaramja` the Karamja crossing counts only its tiles: the route tables sail it from Port
+// Sarim for 30 coins and no quest (Seaman Lorris, Taverley to Jiminua 517 ticks).
+export const sellerInRange = (from: Tile, seller: Tile, dest?: Tile, toKaramja = false): boolean => {
+    const far = (a: Tile, b: Tile) =>
+        travelDistance(a, b) - (toKaramja && crossesSea(a, b) && landmass(a) !== 'isles' && landmass(b) !== 'isles' ? SEA : 0);
+    return far(from, seller) <= FAR_SELLER || (!!dest && far(seller, dest) <= FAR_SELLER);
+};
+
+/**
+ * Whether a buy sails to a Karamja seller: every seller in reach is camped (shelfCamped) and a seller over the sea is
+ * not. Live HaggisIron plan-16-dig-site: Jatix had a vial on 3 of 24 opens (0 of 4 in the window), Jiminua on 6 of 6.
+ */
+export function karamjaSellersOpen(
+    sellers: readonly { npcId: number; tile: Tile }[],
+    from: Tile,
+    dest: Tile | undefined,
+    camped: (npcId: number) => boolean,
+): boolean {
+    const near = sellers.filter(c => sellerInRange(from, c.tile, dest));
+    const over = sellers.filter(c => !near.includes(c) && sellerInRange(from, c.tile, dest, true));
+    return near.length > 0 && over.length > 0 && near.every(c => camped(c.npcId)) && over.some(c => !camped(c.npcId));
+}
+
+/** The default camped check of buyFromShops: the world's open record of the seller's shop (shelfCamped). */
+export const campedFor = (account: string | undefined) => (npcId: number, itemId: number): boolean => {
+    const item = catalogItem(itemId)?.debugname;
+    if (!account || !item) return false;
+    return shelfCamped(account, sellersByDistance(item, { x: 0, z: 0, level: 0 }).find(x => x.npcId === npcId)?.title, itemId);
+};
 
 export async function buyFromShops(
     s: Session,
@@ -2358,6 +2397,7 @@ export async function buyFromShops(
     approach = reachStart,
     reserve?: ReadonlyMap<number, number>,
     dest?: Tile,
+    camped: (npcId: number, itemId: number) => boolean = campedFor(s.name),
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => countItems((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -2376,6 +2416,12 @@ export async function buyFromShops(
     };
     const isEmptyHere = (npcId: number, itemId: number) =>
         Boolean(emptyAt.get(npcId)?.has(itemId)) || isShopItemDrained(npcId, itemId);
+    // A seller read empty in this run is not walked to again, so its wait is one more restock of its shelf.
+    const readEmptyMs = (itemId: number, missing: number) => (npcId: number): number => {
+        if (!emptyAt.get(npcId)?.has(itemId)) return 0;
+        const item = catalogItem(itemId)?.debugname;
+        return drainedMarkMs(item ? sellerShelf(npcId, item) : null, missing);
+    };
     let openNpcId: number | null = null;
     try {
         while (left.length) {
@@ -2404,15 +2450,18 @@ export async function buyFromShops(
                 if ((dA <= 40 && dZ > 100) || (dZ <= 40 && dA > 100)) return dA - dZ;
                 return 0;
             });
+            const toKaramja = karamjaSellersOpen(rawSellers, here(), dest, npcId => camped(npcId, b.id));
+            if (toKaramja) console.log(`QUEST_SWEEP_SELLERS_CAMPED ${JSON.stringify({ item: b.id, name: b.name, from: here() })}`);
+            const inRange = (t: Tile) => sellerInRange(here(), t, dest, toKaramja);
             // The sellers the loop below can use: in range (or on the scorpion cure journey) and not refused at the Magic
             // Guild door. A seller outside them takes no part in the drained wait.
             const usable = () => rawSellers.filter(c =>
-                (sellerInRange(here(), c.tile, dest) || (observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c })))
+                (inRange(c.tile) ||(observeScorpionTravel && scorpionCureJourney(here(), { ...b, ...c })))
                 && !magicGuildApproach(c.tile, here(), s.sdk.getSkill('Magic')?.level ?? 1).refused);
             // Every usable seller drained: end with a logged-out wait and no walk. An open seller is still read.
             const openSeller = openNpcId !== null && !!st()?.shop?.isOpen && rawSellers.some(c => c.npcId === openNpcId);
             const usableAtStart = usable();
-            const allDrainedWait = openSeller ? 0 : drainedSellersWait(usableAtStart, b.id);
+            const allDrainedWait = openSeller ? 0 : drainedSellersWait(usableAtStart, b.id, undefined, readEmptyMs(b.id, b.count));
             if (allDrainedWait > 0) {
                 console.log(`QUEST_SWEEP_SELLERS_DRAINED ${JSON.stringify({ item: b.id, name: b.name, sellers: usableAtStart.map(c => c.npc), waitTicks: allDrainedWait })}`);
                 return drainedBuyText(b, usableAtStart.length, allDrainedWait);
@@ -2452,7 +2501,7 @@ export async function buyFromShops(
                         cure = out.ok && scorpionCureJourney(here(), { ...b, ...c });
                         console.log(`QUEST_SWEEP_CURE_EXIT ${JSON.stringify({ to: exit, at: here(), ok: out.ok, cure })}`);
                     }
-                    if (!cure && !sellerInRange(here(), c.tile, dest)) {
+                    if (!cure && !inRange(c.tile)) {
                         console.log(`QUEST_SWEEP_SELLER_FAR ${JSON.stringify({ npc: c.npc, tile: c.tile, from: here() })}`);
                         continue;
                     }
@@ -2515,7 +2564,7 @@ export async function buyFromShops(
                 tried++;
                 const magicLv = s.sdk.getSkill('Magic')?.level ?? 1;
                 const hasNextSeller = sellers.slice(k + 1).some((alt) =>
-                    sellerInRange(here(), alt.tile, dest) && !magicGuildApproach(alt.tile, here(), magicLv).refused);
+                    inRange(alt.tile) && !magicGuildApproach(alt.tile, here(), magicLv).refused);
                 const had0 = held(b.id);
                 // The last seller in reach buys until the count is held: a shop that keeps 1 and restocks 1 each 100
                 // ticks (port_sarim.inv wydinstore redberries,1,100) needs a buy and a restock wait for each unit. A
@@ -2582,7 +2631,7 @@ export async function buyFromShops(
             }
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
                 const usableNow = usable();
-                const drainedWait = drainedSellersWait(usableNow, b.id);
+                const drainedWait = drainedSellersWait(usableNow, b.id, undefined, readEmptyMs(b.id, target - held(b.id)));
                 if (drainedWait > slowWait) return tried ? shortBuyText(held(b.id) - before, b, tried, drainedWait) : drainedBuyText(b, usableNow.length, drainedWait);
             }
             if (!tried) {

@@ -629,3 +629,108 @@ test('a drained shelf is marked until the missing units restock, not the 600 s d
     expect(drainedMarkMs(null, 2)).toBe(600_000);
     expect(drainedMarkMs({ stock: 1, restockTicks: null }, 1)).toBe(600_000);
 });
+
+const JATIX = { x: 2899, z: 3427, level: 0 };
+const JIMINUA = { x: 2767, z: 3122, level: 0 };
+const OBLI = { x: 2824, z: 2959, level: 0 };
+// A Jatix shop whose vial shelf stays at 0 (a bot farm buys each restock). onOpen runs at each open with its count.
+function campedJatix(onOpen: (opens: number) => void = () => {}) {
+    const stock: Record<number, number> = { 229: 0, 233: 3 };
+    let tick = 0, open = false, opens = 0;
+    const listeners = new Set<() => void>();
+    const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
+    const timer = setInterval(() => { tick++; for (const fn of [...listeners]) fn(); }, 1);
+    const s: any = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        sdk: {
+            getSkill: () => ({ level: 1, baseLevel: 1 }),
+            getEquipment: () => [],
+            getState: () => ({
+                player: { worldX: JATIX.x, worldZ: JATIX.z, level: 0 },
+                skills: [],
+                inventory: inv,
+                nearbyNpcs: [{ id: 587, npcId: 587, name: 'Jatix', x: JATIX.x, z: JATIX.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyLocs: [],
+                shop: { isOpen: open, shopItems: open ? [{ id: 229, count: stock[229], name: 'Vial' }, { id: 233, count: stock[233], name: 'Pestle and mortar' }] : [] },
+            }),
+        },
+        bot: {
+            openShop: async () => { open = true; onOpen(++opens); return { success: true }; },
+            closeShop: async () => { open = false; return { success: true }; },
+            buyFromShop: async (row: { id: number }, want: number) => {
+                const n = Math.min(stock[row.id] ?? 0, want);
+                if (n <= 0) return { success: false, reason: 'out_of_stock' };
+                stock[row.id]! -= n;
+                inv.push({ id: row.id, count: n });
+                return { success: true };
+            },
+            openDoor: async () => ({ success: false }),
+        },
+    };
+    // The walk reaches Jatix's own tile only; every walk target is recorded.
+    const routed: { x: number; z: number }[] = [];
+    const world: any = {
+        route: (_from: unknown, to: { x: number; z: number }) => {
+            routed.push({ x: to.x, z: to.z });
+            return to.x === JATIX.x && to.z === JATIX.z ? { ok: true, cost: 0, legs: [] } : { ok: false, reason: 'no_route' };
+        },
+        navigationGraph: () => ({ transports: [], travel: [] }),
+    };
+    return { s, world, inv, routed, stop: () => clearInterval(timer) };
+}
+
+// Live HaggisIron plan-16-dig-site: the 110-tick vial mark (44 s at 400 ms a tick) ended during the 110-tick live shelf
+// wait at Jatix. The requeued buy skipped Jatix as read empty, found Obli and Jiminua out of reach, and failed "shop walk
+// to Obli at 2824,2959 and 2 more failed: no seller within 800 tiles" with no logged-out wait.
+test('a live requeued buy whose near seller read empty and whose mark ended asks for a restock wait, not a hard failure', async () => {
+    resetDrainedShopsForTest();
+    const saved = process.env.IRONMAN_LIVE_STAGE;
+    process.env.IRONMAN_LIVE_STAGE = '1';
+    // The second open (the pestle buy) comes after the shelf wait: the vial mark has ended by then.
+    const shop = campedJatix((opens) => { if (opens === 2) markShopItemDrained(587, 229, Date.now() - 600_001); });
+    try {
+        const err = await buyFromShops(shop.s, shop.world, [
+            { id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: JATIX, alts: [
+                { npc: 'Obli', npcId: 516, tile: OBLI },
+                { npc: 'Jiminua', npcId: 560, tile: JIMINUA },
+            ] },
+            { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: JATIX },
+        ], false, undefined, undefined, undefined, () => false);
+        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(109|110)$/);
+        expect(shop.inv.find(x => x.id === 233)?.count).toBe(1);
+    } finally {
+        shop.stop();
+        if (saved === undefined) delete process.env.IRONMAN_LIVE_STAGE; else process.env.IRONMAN_LIVE_STAGE = saved;
+        resetDrainedShopsForTest();
+    }
+});
+
+test('a buy whose sellers in reach are all camped sails to the Karamja seller', async () => {
+    const { karamjaSellersOpen, sellerInRange } = await import('../src/quest/sweep-travel');
+    const sellers = [{ npcId: 587, tile: JATIX }, { npcId: 560, tile: JIMINUA }];
+    const digSite = { x: 3360, z: 3402, level: 0 };
+    expect(sellerInRange(JATIX, JIMINUA, digSite)).toBe(false);
+    expect(sellerInRange(JATIX, JIMINUA, digSite, true)).toBe(true);
+    // Miscellania stays out of reach: its boat needs The Fremennik Trials.
+    expect(sellerInRange({ x: 2650, z: 3680, level: 0 }, { x: 2516, z: 3864, level: 0 }, undefined, true)).toBe(false);
+    expect(karamjaSellersOpen(sellers, JATIX, digSite, (id) => id === 587)).toBe(true);
+    expect(karamjaSellersOpen(sellers, JATIX, digSite, () => false)).toBe(false);
+    expect(karamjaSellersOpen(sellers, JATIX, digSite, () => true)).toBe(false);
+    expect(karamjaSellersOpen([sellers[1]!], JATIX, digSite, () => false)).toBe(false);
+
+    resetDrainedShopsForTest();
+    const shop = campedJatix();
+    try {
+        const camped = (npcId: number) => npcId === 587;
+        const err = await buyFromShops(shop.s, shop.world, [
+            { id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: JATIX, alts: [{ npc: 'Jiminua', npcId: 560, tile: JIMINUA }] },
+        ], false, undefined, undefined, digSite, camped);
+        // The fake world has no route to Karamja, so the walk to Jiminua fails after the sweep chose it.
+        expect(shop.routed).toContainEqual({ x: JIMINUA.x, z: JIMINUA.z });
+        expect(err).toBe('bought 0 of 1 Vial from 1 sellers');
+    } finally {
+        shop.stop();
+        resetDrainedShopsForTest();
+    }
+});

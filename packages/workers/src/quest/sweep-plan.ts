@@ -1738,6 +1738,15 @@ export function shopStockChance(account: string, title: string | undefined, id: 
     const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
 }
+// A camped shelf: other players buy each restocked unit, so the world's record (SHOP_SEEN_MIN_OPENS or more opens in the
+// window) lists the item in stock on fewer than CAMPED_SHELF_CHANCE of the opens. Live shop-seen: Jatix's vial on 3 of
+// 24 opens and Aemad's vial of water on 2 of 22; Jiminua's vial on 6 of 6.
+export const CAMPED_SHELF_CHANCE = 0.25;
+export function shelfCamped(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
+    if (!title) return false;
+    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    return opens >= SHOP_SEEN_MIN_OPENS && chance < CAMPED_SHELF_CHANCE;
+}
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));
 export const catalogItem = (id: number) => loadItemsById().get(id);
