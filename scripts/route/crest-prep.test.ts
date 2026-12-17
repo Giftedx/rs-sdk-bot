@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CREST_PREP_ITEMS, SHILO_GEM_RESPAWN_TICKS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, shiloGemRespawnWait, shiloGemsEmptyText, type CrestPrepHandle } from './crest-prep';
+import { CREST_PREP_ITEMS, SHILO_BLIND_TICKS, SHILO_GEM_RESPAWN_TICKS, SHILO_SETTLE_TICKS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, shiloGemRespawnWait, shiloGemsEmpty, shiloGemsEmptyText, type CrestPrepHandle } from './crest-prep';
 import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 
 test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
@@ -827,4 +827,13 @@ test('a rerun at the Shilo gem rocks goes on mining before any bank and waits lo
     expect(err).toContain('crest-prep shilo gem rocks contested');
     expect(parseWaitOffline(err!)).toBe(SHILO_GEM_RESPAWN_TICKS);
     expect(banks).toBe(0);
+});
+
+test('the Shilo gem rocks count as all mined only once the view has loaded after arrival', () => {
+    expect(shiloGemsEmpty(3, 0, 5)).toBe(false);
+    expect(shiloGemsEmpty(3, 40, 5)).toBe(false);
+    expect(shiloGemsEmpty(2, 40, SHILO_SETTLE_TICKS)).toBe(false);
+    expect(shiloGemsEmpty(3, 40, SHILO_SETTLE_TICKS)).toBe(true);
+    expect(shiloGemsEmpty(3, 0, SHILO_SETTLE_TICKS)).toBe(false);
+    expect(shiloGemsEmpty(3, 0, SHILO_BLIND_TICKS)).toBe(true);
 });

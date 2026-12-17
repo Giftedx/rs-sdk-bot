@@ -480,6 +480,14 @@ async function talkChoiceUntil(
 // for a login, against up to 200 logged in. The live stall watch also ends a stage idle for 180 ticks.
 export const SHILO_GEM_RESPAWN_TICKS = 200;
 const SHILO_EMPTY_CHECKS = 3;
+export const SHILO_SETTLE_TICKS = 10;
+// The 7 gem rock tiles (m44_46.jm2 loc 2111). A mined one turns into rocks2 (rocks.loc next_loc_stage_mining).
+const SHILO_GEM_TILES = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]] as const;
+/** The rocks count as all mined after SHILO_EMPTY_CHECKS empty looks SHILO_SETTLE_TICKS after arrival, with locs in view
+ * (or with none by SHILO_BLIND_TICKS, so a view that never loads still ends logged out). */
+export const SHILO_BLIND_TICKS = 40;
+export const shiloGemsEmpty = (emptyLooks: number, locsInView: number, ticksSinceArrival: number) =>
+    emptyLooks >= SHILO_EMPTY_CHECKS && ticksSinceArrival >= SHILO_SETTLE_TICKS && (locsInView > 0 || ticksSinceArrival >= SHILO_BLIND_TICKS);
 export const shiloGemsEmptyText = (gems: number, wait: number) =>
     `crest-prep shilo gem rocks contested, all mined after ${gems} gems this login ${waitOfflineText(wait)}`;
 /** Ticks to wait logged out for the first gem rock back: the oldest depletion of this login, else a full respawn. */
@@ -500,6 +508,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     }
     await q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]);
     await dropJunk(q);
+    const arrived = q.s.tick();
     const deadline = q.s.tick() + 3600;
     const legendsDone = questFlags(q.s.client)?.find(f => f.name === 'Legends Quest')?.state === 'complete';
     let miss = 0;
@@ -514,13 +523,19 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
             await q.waitTicks(1);
         }
         if (q.inv().length >= 28) await q.fail('crest-prep no space to mine a ruby at Shilo');
-        const rocks = (q.st()?.nearbyLocs ?? [])
+        const locs: any[] = q.st()?.nearbyLocs ?? [];
+        const rocks = locs
             .filter((l: any) => l.id === 2111 && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
             .sort((a: any, b: any) => a.distance - b.distance);
         const rock = rocks[miss % Math.max(1, rocks.length)];
         if (!rock) {
-            // Other players mine these rocks too ("contested" lets the runner poll past a repeated result).
-            if (++empty >= SHILO_EMPTY_CHECKS) {
+            // Other players mine these rocks too ("contested" lets the runner poll past a repeated result). Live
+            // IronKilt plan-50 called the rocks empty 5 ticks after each of 4 logins, 200 ticks apart: the view may not have
+            // loaded yet. Judge only SHILO_SETTLE_TICKS after arrival, with locs in view; SHILO_GEM_EMPTY shows what was seen.
+            if (shiloGemsEmpty(++empty, locs.length, q.s.tick() - arrived)) {
+                const atRocks = locs.filter((l: any) => SHILO_GEM_TILES.some(([x, z]) => l.x === x && l.z === z))
+                    .map((l: any) => [l.x, l.z, l.id]);
+                console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ locs: locs.length, atRocks, gems, tick: q.s.tick() - arrived })}`);
                 await q.fail(shiloGemsEmptyText(gems, shiloGemRespawnWait(firstMineTick, q.s.tick())));
             }
             await q.waitTicks(2);
