@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    combatKitLine,
+    combatLoadoutWanted,
     AMMO_REACH,
     AMMO_WORTH,
     CONFIGS,
@@ -698,11 +700,13 @@ test('combat bank return closes a bank that an earlier step left open, then bank
 });
 
 // A generic combat session at the Wizards' Tower. The walk hook stands in for the travel; no test here gets as far as a bank.
+// A worn rune scimitar: the fight keeps its kit (combatLoadoutWanted runs the loadout step only when no weapon is worn).
+const ARMED=[{id:1333,count:1,slot:3,name:'Rune scimitar'}];
 function genericCombat(pack=0){
  let tick=0;const player:any={worldX:3110,worldZ:3162,level:0,lifeId:1,respawnCount:0,isDead:false,combat:{inCombat:false,targetType:'none',targetIndex:-1}};
  const inventory=Array.from({length:pack},(_,slot)=>({id:1511,name:'Logs',count:1,slot}));
  const s:any={name:'generic-combat',client:{selfSlot:1,executeBotAction:()=>({success:true}),npc:{}},tick:()=>tick,ended:new Promise(()=>{}),onTick:()=>()=>{},
-  sdk:{getState:()=>({player,inventory,equipment:[],nearbyNpcs:[],nearbyLocs:[],groundItems:[],bank:{isOpen:false}}),getInventory:()=>inventory,
+  sdk:{getState:()=>({player,inventory,equipment:ARMED,nearbyNpcs:[],nearbyLocs:[],groundItems:[],bank:{isOpen:false}}),getInventory:()=>inventory,
    getSkill:(name:string)=>name==='Hitpoints'?{name,level:50,baseLevel:50,experience:0}:undefined,getStateAge:()=>0},
   bot:{},bankObservation:()=>null,direct:async()=>({success:true})};
  return{s,player,setTick:(n:number)=>{tick=n;}};
@@ -826,7 +830,7 @@ function bankingCombat(pack:{id:number;name:string}[],food:{id:number;name:strin
  const inventory=pack.map((p,slot)=>({...p,count:1,slot}));
  const s:any={name:'full-pack',client:{selfSlot:1,executeBotAction:()=>({success:true}),npc:{}},tick:()=>tick,ended:new Promise(()=>{}),
   onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},bankObservation:()=>({generation,items:bank}),direct:async()=>({success:true}),
-  sdk:{getState:()=>({player,inventory,equipment:[],nearbyNpcs:[],nearbyLocs:[],groundItems:[],bank:{isOpen:open,items:bank},interface:{isOpen:false}}),getInventory:()=>inventory,
+  sdk:{getState:()=>({player,inventory,equipment:ARMED,nearbyNpcs:[],nearbyLocs:[],groundItems:[],bank:{isOpen:open,items:bank},interface:{isOpen:false}}),getInventory:()=>inventory,
    getSkill:(name:string)=>name==='Hitpoints'?{name,level:50,baseLevel:50,experience:0}:undefined,getStateAge:()=>0,sendCloseModal:async()=>{open=false;}},
   bot:{openBank:async()=>{open=true;generation++;return{success:true};},closeInterface:async()=>{open=false;return{success:true};},
    withdrawItem:async(row:{id:number},n:number)=>{const b=bank.find(i=>i.id===row.id&&i.count>=n);if(!open||!b)return{success:false};b.count-=n;
@@ -2375,4 +2379,20 @@ test('checkUntilBankedBeforeFight withdraws teleport runes and casts Camelot Tel
     } finally {
         clearInterval(timer);
     }
+});
+
+test('combatLoadoutWanted wears the best kit when no weapon is worn, except for a cow or a Telegrab run', () => {
+    const gasMask = [{ slot: 0 }];
+    const armed = [{ slot: 0 }, { slot: 3 }];
+    // Live IronKilt fought the Ardougne guards in a gas mask only, with a mithril scimitar banked.
+    expect(combatLoadoutWanted({ asked: false, target: 'ardougne_guard', telegrab: false, equipment: gasMask })).toBe(true);
+    expect(combatLoadoutWanted({ asked: false, target: 'ardougne_guard', telegrab: false, equipment: armed })).toBe(false);
+    expect(combatLoadoutWanted({ asked: true, target: 'giant', telegrab: false, equipment: armed })).toBe(true);
+    expect(combatLoadoutWanted({ asked: false, target: 'cow', telegrab: false, equipment: [] })).toBe(false);
+    expect(combatLoadoutWanted({ asked: true, target: 'giant', telegrab: true, equipment: [] })).toBe(false);
+});
+
+test('combatKitLine names the worn weapon, or null when the fight is unarmed', () => {
+    expect(combatKitLine('start', [{ slot: 0, name: 'Gas mask' }])).toBe('COMBAT_KIT {"at":"start","weapon":null}');
+    expect(combatKitLine('bank', [{ slot: 3, name: 'Mithril scimitar' }])).toBe('COMBAT_KIT {"at":"bank","weapon":"Mithril scimitar"}');
 });

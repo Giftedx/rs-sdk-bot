@@ -75,7 +75,7 @@ test('roamTarget selects nearest mob when alone and runGenericCombatSession elim
                 nearbyLocs: [],
                 groundItems,
                 inventory: inv,
-                equipment: [],
+                equipment: [{ id: 1333, count: 1, slot: 3, name: 'Rune scimitar' }],
                 bank: { isOpen: bankOpen, items: bank },
                 dialog: { isOpen: false },
                 interface: { isOpen: false },

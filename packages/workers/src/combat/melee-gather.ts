@@ -90,6 +90,21 @@ export { COW_BEAR_BOXES, guardCowWalker };
 const cowBearTile = (p: PathTile) =>
     COW_BEAR_BOXES.some(([x1, z1, x2, z2]) => Math.max(Math.max(x1 - p.x, 0, p.x - x2), Math.max(z1 - p.z, 0, p.z - z2)) <= 7);
 
+/**
+ * Whether a fight runs its loadout step (reconcileCombatLoadout): a config or RECONCILE_LOADOUT asks for it, or the account
+ * wears no weapon. Live IronKilt (Attack and Strength 99, a mithril scimitar banked) fought the Ardougne guards in a gas
+ * mask only: 24 ticks a kill. A cow or a Telegrab run keeps its own kit.
+ */
+export function combatLoadoutWanted(o: { asked: boolean; target: string; telegrab: boolean; equipment: readonly { slot?: number }[] }): boolean {
+    if (o.target === 'cow' || o.telegrab) return false;
+    return o.asked || !o.equipment.some(i => i?.slot === 3);
+}
+
+/** The worn weapon at a fight's start and after each bank, so a log shows whether the fight is armed. */
+export function combatKitLine(at: 'start' | 'bank', equipment: readonly { slot?: number; name?: string }[]): string {
+    return `COMBAT_KIT ${JSON.stringify({ at, weapon: equipment.find(i => i?.slot === 3)?.name ?? null })}`;
+}
+
 export function cowProfile(bankProfile = 'south', foodMode = 'held', maximum = 5) {
     if (!['south', 'north'].includes(bankProfile) || !['held', 'banked'].includes(foodMode) || (foodMode === 'banked' && bankProfile !== 'north')) {
         throw Error('cow prerequisite: unsupported bank/food profile');
@@ -3193,7 +3208,8 @@ export async function runGenericCombatSession(
             effectiveTelegrab ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
         if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
-        const loadoutOn = () => wantLoadout || loadoutStyle === 'ranged';
+        const loadoutOn = () => loadoutStyle === 'ranged'
+            || combatLoadoutWanted({ asked: wantLoadout, target: TARGET_KEY, telegrab: !!effectiveTelegrab, equipment: s.sdk.getState()?.equipment ?? [] });
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
             await prayerFlicker.tick(false);
@@ -3223,6 +3239,7 @@ export async function runGenericCombatSession(
                     strict: false,
                     label: `${TARGET_KEY} loadout`,
                 })).weaponChanged;
+                console.log(combatKitLine('bank', s.sdk.getState()?.equipment ?? []));
             }
             const extras = await prepareGenericCombatBankExtras(s, targetConf);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
@@ -3263,6 +3280,7 @@ export async function runGenericCombatSession(
             });
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
+        console.log(combatKitLine('start', s.sdk.getState()?.equipment ?? []));
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
         const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
         const startPos = pos();
@@ -3798,7 +3816,8 @@ export async function runMeleeGatherCli(
             effectiveTelegrab || TARGET_KEY === 'cow' ? ('melee' as const) : openBoardLoadoutStyle(gearStock(bankItems), readSkillLevels(n => s.sdk.getSkill(n)), undefined, n => s.sdk.getSkill(n)?.experience);
         let loadoutStyle = pickLoadoutStyle(s.bankObservation?.()?.items);
         if (loadoutStyle === 'ranged') console.log(`OPEN_BOARD_KIT ${JSON.stringify({ style: loadoutStyle, target: TARGET_KEY, at: 'start' })}`);
-        const loadoutOn = () => wantLoadout || loadoutStyle === 'ranged';
+        const loadoutOn = () => loadoutStyle === 'ranged'
+            || combatLoadoutWanted({ asked: wantLoadout, target: TARGET_KEY, telegrab: !!effectiveTelegrab, equipment: s.sdk.getState()?.equipment ?? [] });
 
         // False when the tick cap stopped the walk to the bank (combatBankWalk): the loot stays in the pack.
         const bank = async (): Promise<boolean> => {
@@ -3829,6 +3848,7 @@ export async function runMeleeGatherCli(
                     strict: false,
                     label: `${TARGET_KEY} loadout`,
                 })).weaponChanged;
+                console.log(combatKitLine('bank', s.sdk.getState()?.equipment ?? []));
             }
             await prepareGenericCombatBankExtras(s, targetConf);
 
@@ -3866,6 +3886,7 @@ export async function runMeleeGatherCli(
             });
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
+        console.log(combatKitLine('start', s.sdk.getState()?.equipment ?? []));
         console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
         if (dungeonGiant && bankPack && allowBury && prayerGoal === 99 && !untilTargets) {
             walkTicks += await rechargeGiantDeparture(s, () => travelStop() || lifeDied());
