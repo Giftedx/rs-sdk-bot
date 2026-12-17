@@ -1,8 +1,9 @@
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
+import type { DoorInfo } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { atTile, checked, type Outcome } from './act';
 import type { TickSource } from './ticks';
 import type { TripPlan } from './trip';
-import { blockUncrossedStartDoors } from './walk-start-doors';
+import { blockUncrossedStartDoors, releaseStartDoors } from './walk-start-doors';
 import type { Account, Tile } from './world-types';
 
 /** Subtract reserved item counts from a routing Account snapshot so planning/travel ignore reserved stock. */
@@ -84,16 +85,23 @@ function walkLegInner(s: Walker, to: Tile, opts: WalkOptions, wrap: (f: () => Pr
     const p = s.sdk.getState()?.player;
     // A long walk keeps running inside walkTo, so the budget grows with distance.
     const budget = opts.legTimeoutTicks ?? (p ? cheb(to, p) * 2 + 30 : 60);
+    // checked() decides the leg on the tile, not on walkTo: once it aborts the leg's context, walkTo can stay pending, so
+    // its own finally is not enough. The leg's end ends the start door blocks, and a guard that returns after it too.
+    let ended = false;
+    const blocked: DoorInfo[] = [];
     return checked(s, {
         name: `walk to ${to.x},${to.z},${to.level}`,
         pre: st => (st?.player?.level === to.level ? null : `on level ${st?.player?.level}, leg is on level ${to.level}`),
         send: wrap(async () => {
-            await blockUncrossedStartDoors(s.sdk, to, tolerance);
-            return s.bot.walkTo(to.x, to.z, tolerance);
+            const doors = await blockUncrossedStartDoors(s.sdk, to, tolerance);
+            blocked.push(...doors);
+            if (ended) releaseStartDoors(s.sdk, doors);
+            try { return await s.bot.walkTo(to.x, to.z, tolerance); }
+            finally { releaseStartDoors(s.sdk, doors); }
         }),
         rejectOnFeedback: false,
         effect: atTile(to.x, to.z, to.level, tolerance),
         timeoutTicks: budget,
         signal: opts.signal,
-    });
+    }).finally(() => { ended = true; releaseStartDoors(s.sdk, blocked); });
 }
