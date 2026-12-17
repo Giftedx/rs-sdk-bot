@@ -12,6 +12,7 @@ import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
 import { loadTransports, type World } from '../world';
 import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../vendor/rs-sdk/sdk/action-quantity';
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
+import { objSpotter, raceObjTake, type ObjSpotter } from './respawn-race';
 import {
     ARROWS,
     AXES,
@@ -58,6 +59,8 @@ type GatherCtx = {
     targets: ReadonlyMap<number, number>;
     blockedGround: Set<string>;
     groundKey: (item: { id: number; x: number; z: number }) => string;
+    // The spawn spotters of this gather run, by item and source tile (stepSpawn).
+    spotters: Map<string, { tiles: Tile[]; spotter: ObjSpotter }>;
 };
 
 // A gather walks to at most SOURCE_WALKS sources, nearest first, from the SOURCE_CANDIDATES nearest tiles. The tiles of
@@ -773,14 +776,44 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
 }
 
 const SPAWN_WAIT_TICKS = 100;
-async function stepSpawn(ctx: GatherCtx, g: Gather, offlineRespawn: boolean, onArrival: number, rotate: boolean): Promise<StepOutcome> {
+const SPAWN_VIEW_TILES = 10;
+async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
-    const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= 10);
+    const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= SPAWN_VIEW_TILES);
     if (rotate && ctx.held(g.id) > onArrival && !available()) return 'break';
     if (offlineRespawn && ctx.held(g.id) > onArrival && !available()) {
         const ask = offlineRespawnAsk({ waitTicks: SPAWN_WAIT_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
         if (ask) return { error: `spawn depleted item=${g.id} held=${ctx.held(g.id)} ${ask}` };
+    }
+    // The contested race (gather/respawn-race.ts): the take leaves in the tick callback that shows the item, and the
+    // bot waits on the spawn tile due back soonest. A window, a tile with no route or a session with no direct channel
+    // falls through to the slower path below.
+    if (typeof s.direct === 'function') {
+        const key = `${g.id}:${at.x},${at.z},${at.level}`;
+        let spot = ctx.spotters.get(key);
+        if (!spot) {
+            const tiles = spawnsByDistance(g.id, at).filter(t => t.level === at.level && cheb(t, at) <= SPAWN_VIEW_TILES);
+            spot = { tiles, spotter: objSpotter(g.id, tiles) };
+            ctx.spotters.set(key, spot);
+        }
+        const raced = await raceObjTake(s, {
+            items: state => (state?.groundItems ?? []).filter((i: any) => candidate(i) && i.distance <= SPAWN_VIEW_TILES),
+            held: state => count((state?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), g.id),
+            sendable: (item, state) => item.reachable !== false && !isAnyWindowOpen(state),
+            timeoutTicks: SPAWN_WAIT_TICKS,
+            spotter: spot.spotter,
+            tiles: spot.tiles,
+        });
+        if (raced.kind === 'timeout') return 'break';
+        if (raced.kind === 'taken' || raced.kind === 'lost') {
+            if (raced.kind === 'lost') console.log(`QUEST_SWEEP_SPAWN_LOST ${JSON.stringify({ item: g.id, at: { x: raced.item.x, z: raced.item.z }, sentTick: raced.sentTick })}`);
+            return 'continue';
+        }
+        if (raced.kind === 'refused') {
+            if (isOwnKillLootBlockedResult(raced.reply)) blockedGround.add(groundKey(raced.item));
+            return 'continue';
+        }
     }
     if (!await waitUntil(s, available, { timeoutTicks: SPAWN_WAIT_TICKS })) return 'break';
     const item = (st()?.groundItems ?? []).filter(candidate).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -846,7 +879,7 @@ export async function gatherItems(
         const countOnTile = (st()?.groundItems ?? []).filter((i: any) => i.id === item.id && i.x === item.x && i.z === item.z).length;
         return `${item.id}:${item.x},${item.z}:${countOnTile}`;
     };
-    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey };
+    const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map() };
 
     for (const [i, g] of gathers.entries()) {
         const target = goals[i]!;
@@ -935,7 +968,7 @@ export async function gatherItems(
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)
                         : g.how === 'loc' ? await stepLoc(ctx, g)
-                        : await stepSpawn(ctx, g, !!opts.offlineRespawn, onArrival, rotate && walks === 1);
+                        : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }

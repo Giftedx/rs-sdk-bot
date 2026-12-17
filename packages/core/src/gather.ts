@@ -47,4 +47,23 @@ export {
     type MagicKit,
 } from './gather/combat';
 export { gatherPlan } from './gather/plan';
+export {
+    GROUND_VIEW_TILES,
+    OBJ_MAX_RESPAWN_TICKS,
+    measuredRespawn,
+    nextDue,
+    objSpotter,
+    objUp,
+    raceObjTake,
+    raceTake,
+    respawnSpotter,
+    standTile,
+    type GroundFrame,
+    type ObjRaceResult,
+    type ObjSpotter,
+    type SpawnTile,
+    type SpotRecord,
+    type SpotRock,
+    type SpotterOptions,
+} from './gather/respawn-race';
 export { climbDownToGround, gatherItems, gatherTourTiles, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice, seaweedForRange, nextVillagePack } from './gather/execute';

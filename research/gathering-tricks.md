@@ -1,7 +1,8 @@
-# Gathering tricks: flinch 2-tick and delayed-click 3-tick
+# Gathering tricks: flinch 2-tick, delayed-click 3-tick and contested respawns
 
 This file checks two tricks from `research/tick-tricks-web.md` (sections 1.2 and 1.3) in the rev 289 code, and
-measures them on the local practice server (150 ms tick, presets). Paths start at
+measures them on the local practice server (150 ms tick, presets). The last section gives the take timing for a
+contested respawn. Paths start at
 `vendor/rs-sdk/server/content/scripts/` unless they start with `engine/` (`vendor/rs-sdk/server/engine/src/`).
 
 All rates are XP per tick at 25x, from `RESULT` lines of `scripts/measure/*.ts`. Each run is a fresh preset
@@ -203,3 +204,28 @@ Fishing 78-99 at Lumbridge (765,957 XP, `packages/planner/src/curve.ts`): with o
 gives 1,957 ticks (652 rolls); at the measured 3.06 ticks a cycle, about 2,000. The record route plans 2,054 and took
 2,257. Gap: practice preset runs to Fishing 80, not a live run from 78 to 99; spot moves over 2,000 ticks are in the
 3.06 only as far as these runs saw them.
+
+## Contested respawns: the take on the first state
+
+**Claim:** a bot takes a contested respawn (a ground obj such as grapes or snape grass, or a loc such as a rock or a
+tree) at the earliest tick only when it sends the take in the tick callback of the first state that shows the thing.
+The stock SDK take `bot.pickupItem` waits one tick before its send (`vendor/rs-sdk/sdk/actions.ts:899-900`, "Wait one
+tick before picking up"), so its take is processed one tick after the earliest take and loses to a player that reacts
+at once. `bot.interactLoc` has no such wait (`actions.ts` `_interactLocOnce`): a loc click after a `waitUntil` on the
+loc leaves in the same tick, so the woodcutting and quest-sweep mine and chop steps have no reaction gap.
+**Conditions:** the engine cycle (`engine/engine/World.ts:497-570`) runs processClientsIn, processNpcs,
+processPlayers, processLogouts, processLogins, processZones, processInfo, processClientsOut. A static obj respawns in
+processZones (`engine/entity/Obj.ts:47` World.addObj) and a loc reverts there (`engine/entity/Loc.ts:65`
+World.revertLoc), so the respawn of tick T is in tick T's update and the earliest take is processed in T+1. An obj's
+delay is its ObjType respawnrate scaled by the player count (`engine/script/handlers/ObjOps.ts` OBJ_TAKEITEM,
+`World.ts` scaleByPlayerCount). All tiles of one item share the delay, so the tile taken first is back first. A tie in
+T+1 goes to the server's player order, which a script does not control.
+**Evidence:** `packages/core/test/respawn-race.test.ts` runs a fake server on this order: the obj respawns in tick 5
+and a rival takes it in tick 7. The shared race (`packages/core/src/gather/respawn-race.ts` raceObjTake, called by
+stepSpawn in `packages/core/src/gather/execute.ts` and by runGrapes in `packages/workers/src/gather/foraging.ts`)
+sends in tick 5's callback and gets the item. With the stock path the send goes out in tick 6 and the gather ends
+"gathered 0 of 1". Practice, one run with no rival: `extra:snape-spawns-27` (lockstep, seed 7) banks 27 in 581 ticks
+from one source walk (`.practice/respawn-race/bench-snape-seed7.log`). The recorded figure is 609 ticks at seeds 7, 8
+and 9 (hosted run 47423361914, an older commit), so the race is not slower; one run is not a speed comparison.
+**Gap:** no live run against a real rival. The step to the spawn tile due back soonest (objSpotter, standTile) has
+unit proof only: the practice case has no rival and one bot.
