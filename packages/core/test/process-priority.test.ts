@@ -1,0 +1,49 @@
+import { expect, test } from 'bun:test';
+import { raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
+
+function fake(start: { memory: number | null; io: number | null; cpu: number | null }) {
+    const v = { ...start }, sets: string[] = [];
+    const access: PriorityAccess = {
+        memory: () => v.memory, setMemory: n => { sets.push(`memory=${n}`); v.memory = n; return true; },
+        io: () => v.io, setIo: n => { sets.push(`io=${n}`); v.io = n; return true; },
+        cpu: () => v.cpu, setCpu: n => { sets.push(`cpu=${n}`); v.cpu = n; return true; },
+    };
+    return { access, v, sets };
+}
+
+test('a scheduled-task process (memory 2, io 1, cpu below normal) is raised to normal on all three axes', () => {
+    const f = fake({ memory: 2, io: 1, cpu: 10 });
+    const r = raiseToNormalPriority(f.access);
+    expect(f.sets).toEqual(['memory=5', 'io=2', 'cpu=0']);
+    expect(r).toEqual({
+        memory: { before: 2, after: 5, raised: true },
+        io: { before: 1, after: 2, raised: true },
+        cpu: { before: 10, after: 0, raised: true },
+    });
+});
+
+test('normal or higher priorities are never lowered, and unreadable axes are left alone', () => {
+    const f = fake({ memory: 5, io: 3, cpu: -7 });
+    raiseToNormalPriority(f.access);
+    expect(f.sets).toEqual([]);
+    const g = fake({ memory: null, io: 2, cpu: null });
+    raiseToNormalPriority(g.access);
+    expect(g.sets).toEqual([]);
+});
+
+test.skipIf(process.platform !== 'win32')('the Windows calls lower and restore this process memory and I/O priority', () => {
+    const a = windowsPriorityAccess()!;
+    expect(a).not.toBeNull();
+    const before = { memory: a.memory(), io: a.io() };
+    try {
+        expect(a.setMemory(2)).toBe(true);
+        expect(a.setIo(1)).toBe(true);
+        expect([a.memory(), a.io()]).toEqual([2, 1]);
+        const r = raiseToNormalPriority({ ...a, cpu: () => null });
+        expect([r.memory.after, r.io.after]).toEqual([5, 2]);
+        expect([a.memory(), a.io()]).toEqual([5, 2]);
+    } finally {
+        if (before.memory !== null) a.setMemory(before.memory);
+        if (before.io !== null) a.setIo(before.io);
+    }
+});

@@ -164,6 +164,34 @@ test('startLedger names each idle tick from the state and the last action', () =
     expect(led.rows.map(r => r.why)).toEqual(['after:interactLoc', 'after:interactLoc', 'hurt', 'combat', 'bank']);
 });
 
+test('a fight tick with the weapon ready and no swing is combat-ready, a cooldown tick is combat', () => {
+    expect(idleWhy({ fight: true, swingReady: true }, 'interactNpc')).toBe('combat-ready');
+    expect(isStandingStillReason('combat-ready')).toBe(false);
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    // A 4-tick scimitar: swings at ticks 1 and 5, then none until the fight window ends.
+    const scimitar = { id: 1329, name: 'Mithril scimitar', slot: 3 };
+    let state: any = { tick: 0, player: { worldX: 1, worldZ: 1, level: 0, animId: -1, combat: { inCombat: true, lastDamageTick: -1 } }, skills: [], dialog: { isOpen: false }, equipment: [scimitar], combatEvents: [] };
+    const led = startLedger({ sdk: { getState: () => state }, onTick: cb => { cbs.push(cb); return () => {}; }, tick: () => t }, () => 'interactNpc');
+    const step = (swing = false) => {
+        t++;
+        state = { ...state, tick: t, combatEvents: swing ? [...state.combatEvents, { type: 'damage_dealt', tick: t, damage: 0 }] : state.combatEvents };
+        for (const cb of cbs) cb();
+    };
+    step(true); step(); step(); step(); step(true); step(); step(); step(); step(); step(); step(); step(); step(); step();
+    // Tick 1 and 5 are swings (idle rows: a miss gives no XP), 2-4 and 6-8 cool down, 9-13 wait with the weapon ready
+    // (the fight window lasts 8 ticks after the last splat), 14 is no fight.
+    expect(led.rows.map(r => r.why)).toEqual(['combat', 'combat', 'combat', 'combat', 'combat', 'combat', 'combat', 'combat',
+        'combat-ready', 'combat-ready', 'combat-ready', 'combat-ready', 'combat-ready', 'after:interactNpc']);
+    const snap = led.snapshot(14);
+    expect(snap.windowCombatWastePct).toBeCloseTo((100 * 5) / 14, 1);
+    expect(snap.windowStandStillPct).toBeCloseTo(100 / 14, 1);
+    // A 7-tick two-handed sword is still cooling down 4 ticks after its swing.
+    state = { ...state, equipment: [{ id: 1319, name: 'Rune 2h sword', slot: 3 }] };
+    step(true); step(); step(); step(); step();
+    expect(led.rows.slice(-4).map(r => r.why)).toEqual(['combat', 'combat', 'combat', 'combat']);
+});
+
 test('an idle tick inside the 8 ticks after a stun message counts as stun, not idle', async () => {
     const { classifyTick: c } = await import('../src/ledger');
     expect(c(st({}), st({}), true)).toBe('stun');
