@@ -507,6 +507,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
         bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 562, count: 80 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s) && /^RESULT ok qp=2 /m.test(s) },
+    // The Treus pack that morytania-prep treusSharkShortfall leaves an account with 167 salmon and no sharks: 8 sharks
+    // and 13 salmon in place of the 21 sharks (mealPlan fill), from the cart-end ladder through the boss fight.
+    { key: 'extra:hauntedmine-treus-salmon-pack', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine_lift', scriptArgs: ['hauntedmine', 'HM_FROM=lift'], timeoutMs: 180_000,
+      presetConfig: { ...PRESETS.quest_hauntedmine_lift!,
+        inventory: [...PRESETS.quest_hauntedmine_lift!.inventory!.filter(i => i.id !== 385), ...[...Array(8).fill(385), ...Array(13).fill(329)].map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && /^MILESTONE 8 /m.test(s) && /^MILESTONE 9 /m.test(s) && /\bdied=false\b/.test(s) },
     // No teleport runes: collect both whistles, descend the spiral and the north-facing manor stairs, finish both voyages and return the Grail.
     { key: 'extra:ironman-grail-manor', script: 'scripts/aio-quester.ts', preset: 'quest_grail_s4', scriptArgs: ['grail', 'HG_FROM=4'], timeoutMs: 60_000,
       presetConfig: { ...PRESETS.quest_grail_s4!, coins: 120, inventory: PRESETS.quest_grail_s4!.inventory!.filter(i => ![563, 556, 555].includes(i.id)) },
