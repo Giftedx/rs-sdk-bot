@@ -110,6 +110,39 @@ test('a logged-out miner wakes when the spotter sees a rock up or due back withi
     }
 });
 
+test('an old done file does not end a new spotter; a new one, the hours or the served rune axe do', async () => {
+    const { spotterEnd, spotDoneMtime, ownsRuneAxe } = await import('../src/gather/runite-spot');
+    const { mkdtempSync, rmSync, writeFileSync, utimesSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    // Live: the done file of IronKilt's rune axe stays on disk, so a spotter started for another miner sees an old one.
+    const doneAt = 1797444800000;
+    const startedAtMs = doneAt + 60_000;
+    const base = { startedAtMs, nowMs: startedAtMs + 1_000, endAtMs: startedAtMs + 3_600_000 };
+    expect(spotterEnd({ ...base, doneMtimeMs: doneAt })).toBeNull();
+    expect(spotterEnd({ ...base, doneMtimeMs: null })).toBeNull();
+    expect(spotterEnd({ ...base, doneMtimeMs: startedAtMs })).toBe('done');
+    expect(spotterEnd({ ...base, nowMs: base.endAtMs, doneMtimeMs: null })).toBe('hours');
+    const axe = { id: 1359, count: 1 };
+    expect(spotterEnd({ ...base, doneMtimeMs: null, servedRow: { inventory: [{ id: 995, count: 88 }], bank: [{ id: 1351, count: 1 }] } })).toBeNull();
+    expect(spotterEnd({ ...base, doneMtimeMs: null, servedRow: { bank: [axe] } })).toBe('axe');
+    expect(ownsRuneAxe({ inventory: [axe] })).toBe(true);
+    expect(ownsRuneAxe({ equipment: [{ slot: 3, id: 1359 }] })).toBe(true);
+    expect(ownsRuneAxe({ bank: [{ id: 1359, count: 0 }] })).toBe(false);
+    expect(ownsRuneAxe(undefined)).toBe(false);
+    const dir = mkdtempSync(join(tmpdir(), 'spot-done-'));
+    try {
+        const path = join(dir, 'runite-spot.done');
+        expect(spotDoneMtime(path)).toBeNull();
+        writeFileSync(path, '');
+        utimesSync(path, doneAt / 1000, doneAt / 1000);
+        expect(spotDoneMtime(path)).toBe(doneAt);
+        expect(spotterEnd({ ...base, doneMtimeMs: spotDoneMtime(path) })).toBeNull();
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('the spotter measures the respawn delay, which the server scales by the player count', async () => {
     const { runiteSpotter, nextSnipe, measuredRespawn } = await import('../src/gather/runite-spot');
     const rock = (id: number, x: number, z: number) => ({ id, x, z, level: 0, name: 'Rocks', optionsWithIndex: id === 2107 || id === 2106 ? [{ text: 'Mine', opIndex: 1 }] : [] });
