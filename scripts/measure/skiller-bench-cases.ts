@@ -2093,28 +2093,34 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // steps equal): Magic Guild staff of fire and 794 nature runes, then the zoo iron Superheat loop to Smithing 99 with
     // 119 bars kept, from about the state the plan reaches its Smithing row in (Smithing 83 = 329,063 XP against
     // IronHaggis's 328,860; Mining 61; Magic 66 for the guild door).
-    {
-      key: 'extra:smith-superheat-shop-99',
+    ...(['full', 'empty'] as const).map(shelf => ({
+      key: shelf === 'full' ? 'extra:smith-superheat-shop-99' : 'extra:smith-superheat-shop-99-empty',
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
-      // Magic 65 (93,971 XP) with the runes of 10 Curses: the first step splashes to 66 for the guild door, as
-      // HaggisIron does at its row 40 (99,500 XP live: 2 Curses).
+      // The row from HaggisIron's live state before it (Magic 65, Smithing 87): the first step splashes Curses to 66
+      // for the guild door. With the guild shelf full the guild sells all 685 natures and the Lundail step finds a cap
+      // of 0. The empty case leaves the guild nature buy out (an empty shelf ends it after one tick) and gives the
+      // Lundail step the cap of HaggisIron's plan order (plan-row-live.ts superheatLundailCap: 163); the smith step
+      // Superheats those 163 bars and smelts the other 522 at the furnace.
       scriptArgs: [
         'scripts/aio-skiller.ts magic splash 66 600',
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
-        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=795 STOP_AT_TARGET=1 MAX_ITEMS=795 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 NO_BUY_TICKS=1 -- shop-buy magic_guild 3000',
+        ...(shelf === 'full' ? ['scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=685 STOP_AT_TARGET=1 MAX_ITEMS=685 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 NO_BUY_TICKS=1 -- shop-buy magic_guild 3000'] : []),
+        `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=685 NATURES_CAP=${shelf === 'full' ? 0 : 163}`,
         'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=1578',
       ],
-      timeoutMs: 1_800_000,
+      timeoutMs: shelf === 'full' ? 1_800_000 : 3_600_000,
+      output: /"ticks":(\d+)/,
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 },
-        skills: { Mining: 61, Smithing: 83, Magic: 65, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
+        skills: { Mining: 61, Smithing: 87, Magic: 65, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
         bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 75000 },
           { id: 559, count: 10 }, { id: 555, count: 20 }, { id: 557, count: 30 }],
       },
-      pass: s => /ok=4 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s),
-    },
+      pass: (s: string) => new RegExp(`ok=${shelf === 'full' ? 5 : 4} failed=0`).test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s)
+        && (shelf === 'full' ? /"barsSuperheated":685,/.test(s) : /SMITH_SUPERHEAT_SHORT \{"natures":163,"bars":685,"furnaceBars":522\}/.test(s) && /"barsSuperheated":163,/.test(s)),
+    })),
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {
       key: 'extra:rune-axe-route',

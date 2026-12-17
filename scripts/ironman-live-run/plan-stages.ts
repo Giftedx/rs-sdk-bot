@@ -169,12 +169,12 @@ const threadOrder = (count: number): RowStep => ({
     skipIfOwnedIds: [1734], skipIfOwnedMin: count,
 });
 /**
- * Superheat bars from the Smithing XP at which the plan reaches its Smithing row (328,860: IronHaggis plan-22
- * STAGE_STATE) to 99 with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 795 bars, one
- * nature rune each. plan-row-live.ts superheatNatureStep sizes the live buy from the account's bank.
+ * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
+ * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 685 bars, one nature rune each.
+ * plan-row-live.ts superheatNatureStep sizes the live buys from the account's bank.
  */
-export const SUPERHEAT_SHOP_NATURES = 795;
-export const SUPERHEAT_SHOP_FROM_XP = 328_860;
+export const SUPERHEAT_SHOP_NATURES = 685;
+export const SUPERHEAT_SHOP_FROM_XP = 434_374;
 const savedCoins = (save: PracticeSave) =>
     countById([PACK_INV, BANK_INV].flatMap(inv => save.inventories[inv] ?? []), COINS);
 const bankedCount = (save: PracticeSave, id: number) =>
@@ -581,7 +581,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // Stock targets count the pack and bank, so a rerun buys only the rest. The staff buy waits logged out for a
     // restock (wait_offline=1000, core/src/wait-offline.ts). The nature buy takes what the shelf holds and stops after
     // one tick without a buy (NO_BUY_TICKS=1, a stock-wait end that counts as ok): the live guild shelf read 0 on 34 of
-    // 37 visits (.practice/live/shop-seen), and smith-iron-furnace smelts the bars the natures do not pay for.
+    // 37 visits (.practice/live/shop-seen). A Lundail trip then buys the natures short, up to the shelf the alch row
+    // leaves, and smith-iron-furnace smelts the bars the natures do not pay for.
     // An account below Magic 66 first splashes Curses on the Ardougne cows (SUPERHEAT_CURSE_RUNES). The staff and nature
     // buys read the bank first (fundingBank), so the knight farm pays them (plan-row-live.ts purchaseCost), and
     // plan-row-live.ts superheatNatureStep sizes the nature buy to the bars the smith step still makes. The smith step
@@ -592,6 +593,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/aio-skiller.ts magic splash 66 600', trains: { skill: 'Magic', level: 66 } },
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
             { text: `scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=${SUPERHEAT_SHOP_NATURES} STOP_AT_TARGET=1 MAX_ITEMS=${SUPERHEAT_SHOP_NATURES} MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 NO_BUY_TICKS=1 -- shop-buy magic_guild 3000` },
+            // The natures the guild shelf did not hold, from Lundail up to the shelf the alch row leaves (plan-row-live.ts
+            // superheatNatureStep sets NATURES_TOTAL and NATURES_CAP; without a bank read the cap stays 0 and the step buys none).
+            { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_CAP=0` },
             { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, trains: { skill: 'Smithing', level: 99 } },
         ],
         evidence: 'magic_guild staff of fire and nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, Varrock anvil, keeping 119 iron bars)',

@@ -11,10 +11,11 @@ import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, superheatLundailCap, superheatLundailCapNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
+import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
@@ -140,7 +141,10 @@ describe('the optimized-order stage plan', () => {
         expect(plan.ironOresNeeded).toBe(plan.ironBarsToSmelt);
         const spec = PLAN_ROWS['smith-superheat-shop-99'] as { fundingBank?: unknown; steps: { text: string; trains?: { skill: string; level: number }; skipIfOwnedIds?: readonly number[] }[] };
         expect(spec.fundingBank).toBe('nearest');
-        const [curse, staff, natures, smith] = spec.steps;
+        const [curse, staff, natures, lundail, smith] = spec.steps;
+        // Without a bank read the Lundail top-up keeps a cap of 0 and buys none.
+        expect(parseStep(lundail!.text).script).toBe('scripts/route/lundail-laws.ts');
+        expect(parseStep(lundail!.text).env).toMatchObject({ NATURES_TOTAL: String(SUPERHEAT_SHOP_NATURES), NATURES_CAP: '0' });
         // Magic 65 to 66 for the guild door, skipped at 66.
         expect(curse!.trains).toEqual({ skill: 'Magic', level: 66 });
         expect(parseStep(curse!.text).args.slice(0, 2)).toEqual(['magic', 'splash']);
@@ -186,10 +190,40 @@ describe('the optimized-order stage plan', () => {
         expect(superheatNatureStep('magic-alch-lundail', spec.steps[2]!, v)).toBe(spec.steps[2]!);
         expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[1]!, v)).toBe(spec.steps[1]!);
         expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[2]!, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(spec.steps[2]!);
-        expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(FIRE_STAFF_PRICE + shelfCostSpan(20, 0, n));
+        // The farm pays the dearer source: the guild for every bar, or Lundail up to its cap (the guild shelf empty).
+        const price = (short: number) => Math.max(shelfCostSpan(20, 0, short), lundailShelfCost(561, Math.min(short, superheatLundailCapNow(v))));
+        expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(FIRE_STAFF_PRICE + price(n));
         v.ownedCounts!.set(1387, 1);
         v.ownedCounts!.set(561, 100);
-        expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(shelfCostSpan(20, 0, n - 100));
+        expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(price(n - 100));
+    });
+
+    test('the Superheat row takes from Lundail only the natures the alch row leaves on the shelf', () => {
+        // HaggisIron's order: the smith row 39, the alch row 48, 48,940 planned ticks from the smith row to the alch row.
+        const order = ['smith-superheat-shop-99', 'rune-axe', 'plague-city', 'magic-alch-lundail'];
+        const ticks = (id: string) => ({ 'rune-axe': 30_000, 'plague-city': 12_000 } as Record<string, number>)[id];
+        const need = lundailAlchCasts(100_950, 99);
+        expect(need).toBe(250);
+        // 42,000 ticks restock 140 natures, and the alch row needs a full shelf.
+        expect(superheatLundailCap(100_950, order, 'smith-superheat-shop-99', ticks)).toBe(140);
+        // No alch row after this one (or none at all): the whole shelf.
+        expect(superheatLundailCap(100_950, ['magic-alch-lundail', ...order.slice(0, 3)], 'smith-superheat-shop-99', ticks)).toBe(250);
+        // Adjacent rows: no restock, nothing to take.
+        expect(superheatLundailCap(100_950, ['smith-superheat-shop-99', 'magic-alch-lundail'], 'smith-superheat-shop-99', ticks)).toBe(0);
+        // Magic near 99: the alch row needs few natures, so most of the shelf is free.
+        expect(superheatLundailCap(990_000, ['smith-superheat-shop-99', 'magic-alch-lundail'], 'smith-superheat-shop-99', ticks)).toBe(250 - lundailAlchCasts(990_000, 99));
+
+        const v = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Smithing', xp: 447_422 }, { name: 'Magic', xp: 100_950 }],
+            bank: [{ id: 995, name: 'Coins', count: 9038 }, { id: 946, name: 'Knife', count: 1 }],
+        }, 'Solo')!;
+        const n = superheatNatures(v);
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
+        const top = superheatNatureStep('smith-superheat-shop-99', spec.steps[3]!, v, () => 140);
+        expect(parseStep(top.text).env).toMatchObject({ NATURES_TOTAL: String(n), NATURES_CAP: '140' });
+        // The step skips once the guild sold all but fewer than LUNDAIL_TOPUP_MIN of the natures.
+        expect(top.skipIfOwnedIds).toEqual([561]);
+        expect(top.skipIfOwnedMin).toBe(n - LUNDAIL_TOPUP_MIN + 1);
     });
 
     test('the Curse runes for Magic 66 stay banked from the Lundail trip to the Superheat row', () => {

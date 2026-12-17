@@ -50,8 +50,8 @@ import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
-import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
+import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -203,11 +203,48 @@ export function superheatNatures(view: AccountView): number {
     }).ironBarsToSmelt;
 }
 
-/** The Superheat row's nature buy, sized from the bank (superheatNatures). Without a bank read it keeps the plan's count. */
-export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null): RowStep {
-    if (row !== 'smith-superheat-shop-99' || !/\bITEMS=\^Nature\.rune\$/.test(step.text) || !view?.bankObserved) return step;
+/** Ticks for one Lundail nature rune to restock (mage_arena.inv stock7=naturerune,250,300). */
+export const LUNDAIL_NATURE_RESTOCK_TICKS = 300;
+
+/**
+ * The Lundail natures the Superheat row may take: the shelf the alch row does not need. The alch row buys
+ * lundailAlchCasts(Magic, its NATURES_TO_LEVEL) natures in one trip (at most the 250 of a full shelf). The shelf restocks
+ * one a LUNDAIL_NATURE_RESTOCK_TICKS over the planned logged-in ticks of the rows between (planRowTicks: logged-out time
+ * restocks too, so the count is a lower bound). Magic XP now is below Magic at the alch row, so the alch need is an upper
+ * bound. With no alch row after this one, the whole shelf.
+ */
+export function superheatLundailCap(magicXp: number, order: readonly string[], row: string, rowTicks: (id: string) => number | undefined): number {
+    const shelf = LUNDAIL_SHELF[NATURE_RUNE]!.base;
+    const at = order.indexOf(row), alch = order.indexOf('magic-alch-lundail');
+    if (at < 0 || alch < at) return shelf;
+    let gap = 0;
+    for (let i = at + 1; i < alch; i++) gap += rowTicks(order[i]!) ?? 0;
+    const need = lundailAlchCasts(magicXp, alchLundailStep().toLevel);
+    return Math.max(0, Math.min(shelf, shelf - need + Math.floor(gap / LUNDAIL_NATURE_RESTOCK_TICKS)));
+}
+
+/** superheatLundailCap on the account's plan order. */
+export function superheatLundailCapNow(view: AccountView): number {
+    return superheatLundailCap(view.skills.Magic ?? 0, planSchedule().order.map(s => s.id), 'smith-superheat-shop-99', planRowTicks);
+}
+
+/**
+ * The Superheat row's nature buys, sized from the bank (superheatNatures): the Magic Guild buy, then the Lundail top-up
+ * (NATURES_TOTAL, NATURES_CAP from cap). Without a bank read the steps keep the plan's count, and the top-up buys none.
+ */
+export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, cap: (view: AccountView) => number = superheatLundailCapNow): RowStep {
+    if (row !== 'smith-superheat-shop-99' || !view?.bankObserved) return step;
     const n = superheatNatures(view);
-    return { ...step, text: step.text.replace(/\bSTOCK_TARGET=\d+/, `STOCK_TARGET=${n}`).replace(/\bMAX_ITEMS=\d+/, `MAX_ITEMS=${n}`) };
+    if (/\bITEMS=\^Nature\.rune\$/.test(step.text)) {
+        return { ...step, text: step.text.replace(/\bSTOCK_TARGET=\d+/, `STOCK_TARGET=${n}`).replace(/\bMAX_ITEMS=\d+/, `MAX_ITEMS=${n}`) };
+    }
+    if (!/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
+    return {
+        ...step,
+        text: step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_CAP=\d+/, `NATURES_CAP=${cap(view)}`),
+        skipIfOwnedIds: [NATURE_RUNE],
+        skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
+    };
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
@@ -310,7 +347,10 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // The staff of fire and the natures short at the Magic Guild price (runes.obj naturerune cost 20, delta 10).
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        return Math.max(cost, staff + shelfCostSpan(20, 0, Math.max(0, superheatNatures(view) - have(NATURE_RUNE))));
+        // With the guild shelf empty, the Lundail top-up buys up to its cap at the Lundail price (delta 30).
+        const short = Math.max(0, superheatNatures(view) - have(NATURE_RUNE));
+        const lundail = lundailShelfCost(NATURE_RUNE, Math.min(short, superheatLundailCapNow(view)));
+        return Math.max(cost, staff + Math.max(shelfCostSpan(20, 0, short), lundail));
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
@@ -1540,7 +1580,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     } else {
         let errands: StackedErrand[] | undefined;
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
+            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' ? observedView() : view();
             const step = superheatNatureStep(row, prayerBuryStep(info.spec.steps[i]!, stepView), stepView);
             if (step.quest && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
