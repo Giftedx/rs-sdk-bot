@@ -119,13 +119,18 @@ test('optimizeIronmanSchedule is deterministic and matches fastSimulateForTest o
     }
 }, 30_000);
 
-test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves, priced the same by both simulators', () => {
+test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves, the Lundail rune trip is a prep row, priced the same by both simulators', () => {
     const main = loadIronmanActivities();
     const all = loadIronmanActivitiesWithCandidates();
     const candidates = all.filter(a => !main.some(m => m.id === a.id));
-    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99', 'lundail-runes']);
     // No candidate has a stage or a strict proof, so none may enter the live seed.
     for (const a of candidates) expect(a.strict).toBeUndefined();
+    // The Lundail rune trip is priced at its hosted probe pair (runs 50006358123 and 50006362729: 205/196/241 ticks).
+    const lundail = all.find(a => a.id === 'lundail-runes')!;
+    expect(lundail.ticks?.floor).toBe(196);
+    expect(lundail.ticks?.realistic).toBeGreaterThanOrEqual(196);
+    expect(lundail.ticks?.realistic).toBeLessThanOrEqual(241);
     const curse = all.find(a => a.id === 'magic-curse-shop-99')!;
     expect(coinShelves(curse).map(sh => [sh.id, sh.cost, sh.unitXp])).toEqual([['magic-guild-body', 3, 725], ['magic-guild-water', 4, 362.5]]);
     // Every shelf is paid for the XP still to gain: 1 body and 2 water runes a 725-XP Curse.
@@ -169,7 +174,10 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
             const full = slideToFeasible([...order, ...candidates.map(a => a.id).filter(x => !order.includes(x))], byId, 'realistic')!;
             const ref = simulateIronmanSchedule(full, all, snapshot, 'realistic');
             const step = ref.order.find(s => s.id === id)!;
-            if (order === early) expect(step.workTicks).toBeGreaterThan(0);
+            // A prep trip (lundail-runes) costs its own ticks at any place; a Magic shop row costs nothing at Magic 99.
+            const prep = byId.get(id)!.kind === 'prep' ? byId.get(id)!.ticks?.realistic : undefined;
+            if (prep !== undefined) expect(step.workTicks).toBe(prep);
+            else if (order === early) expect(step.workTicks).toBeGreaterThan(0);
             else expect(step.workTicks).toBe(0);
             const fast = fastSimulateForTest(full, all, snapshot, 'realistic');
             expect(fast.ok).toBe(true);

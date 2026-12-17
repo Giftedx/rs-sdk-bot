@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { lundailNaturesShort, lundailRunesShort, parseLundailLawArgs, parseNaturesToLevel } from './lundail-laws';
+import { lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
 import { lundailLawTrip } from './regicide-prep';
@@ -57,4 +57,30 @@ test('the nature buy takes every banked coin: IronKilt banks 14,456 of 19,682 fo
     expect(lundailCoinTake(50_000, [{ short: 209 }])).toBe(22_400);
     expect(lundailCoinTake(50_000, [])).toBe(1_500);
     expect(lundailCoinTake(0, [{ short: 209 }])).toBe(0);
+});
+
+test('RUNES_HELD buys the teleport runes the bank lacks on the same trip, one stock line for each rune', () => {
+    const knife = 946, air = 556, fire = 554, water = 555, earth = 557;
+    expect(parseRunesHeld(undefined)).toEqual({});
+    expect(parseRunesHeld('556:107,554:9')).toEqual({ [air]: 107, [fire]: 9 });
+    expect(() => parseRunesHeld('563:5')).toThrow('RUNES_HELD');
+    expect(() => parseRunesHeld('556:0')).toThrow('RUNES_HELD');
+    expect(() => parseRunesHeld('556')).toThrow('RUNES_HELD');
+    // HaggisIron's bank: 24 air, 5 fire, 3 water, 10 earth and a knife.
+    const bank = { [knife]: 1, [air]: 24, [fire]: 5, [water]: 3, [earth]: 10 };
+    const held = { [air]: 107, [fire]: 9, [water]: 7, [earth]: 3 };
+    expect(lundailHeldShort(bank, held).map((r) => [r.id, r.short])).toEqual([[fire, 4], [water, 4], [air, 83]]);
+    expect(lundailHeldShort({ ...bank, [knife]: 0 }, held)).toEqual([]);
+    const merged = mergeRuneShort(lundailHeldShort(bank, held), [{ id: water, pattern: /^water rune$/i, short: 6 }]);
+    expect(merged.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!)).toEqual([[fire, 4], [water, 6], [air, 83]]);
+});
+
+test('with RUNES_HELD the trip buys that list and not the preset runes; without it, the presets as before', () => {
+    const knife = 946, air = 556, fire = 554, water = 555, earth = 557, death = 560;
+    // HaggisIron's bank: no death runes, which the Family Crest preset wants.
+    const bank = { [knife]: 1, [air]: 24, [fire]: 5, [water]: 3, [earth]: 10 };
+    const held = { [air]: 107, [fire]: 9, [water]: 7, [earth]: 3 };
+    const ids = (rs: { id: number; short: number }[]) => rs.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!);
+    expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, held))).toEqual([[fire, 4], [water, 4], [air, 83]]);
+    expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, {})).some(([id]) => id === death)).toBe(true);
 });
