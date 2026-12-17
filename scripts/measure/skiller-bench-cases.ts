@@ -2342,10 +2342,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s),
     })),
-    // A restart of the prep in Morytania from IronKilt's state at the plan-70 restart. 'stay': the held kit and meals
-    // cover Haunted Mine, so the prep reads the Canifis bank and stays. 'leave': without the chisel the prep leaves through
-    // Paterdomus (the walker has no link west of the Salve) and buys it in Varrock.
-    ...(['stay', 'leave'] as const).map(mode => ({
+    // A restart of the prep from IronKilt's state at the plan-70 restart. 'stay': the held kit and meals cover Haunted
+    // Mine, so the prep reads the Canifis bank and stays. 'leave': without the chisel the prep leaves through Paterdomus
+    // (the walker has no link west of the Salve) and buys it in Varrock. 'yanille': the same kit from the Magic Guild
+    // upstairs in Yanille (IronKilt's restart after its Haunted Mine sweep waited for blood runes) reads the Yanille bank
+    // and stays.
+    ...(['stay', 'leave', 'yanille'] as const).map(mode => ({
       key: `extra:morytania-prep-resume-${mode}`,
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/route/morytania-prep.ts',
@@ -2355,11 +2357,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/,
       presetConfig: (() => {
         const st = IRONKILT_MORYTANIA_RESUME();
+        if (mode === 'yanille') return { ...st, position: { x: 2595, z: 3088, level: 1 } };
         return mode === 'stay' ? st : { ...st, bank: st.bank.filter(i => i.id !== 1755) };
       })(),
-      pass: (s: string) => ok(s) && (mode === 'stay'
-        ? /^MORYTANIA_PREP_FROM_MORYTANIA \{"work":\[\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)
-        : /^MORYTANIA_PREP_FROM_MORYTANIA \{"work":\["chisel"\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s)),
+      pass: (s: string) => ok(s) && (mode === 'leave'
+        ? /^MORYTANIA_PREP_CHECK \{"bank":\{"x":3512,"z":3480,"level":0\},"work":\["chisel"\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s)
+        : new RegExp(`^MORYTANIA_PREP_CHECK \\{"bank":\\{"x":${mode === 'stay' ? '3512,"z":3480' : '2613,"z":3092'},"level":0\\},"work":\\[\\],`, 'm').test(s)
+          && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)),
     })),
     // The rest of the plan-70 qp-morytania-chain row from IronKilt's restart state: the prep stays, the 4 complete quests
     // skip, Haunted Mine runs with 19 sharks, and the exit step leaves Morytania to the Varrock east bank.
@@ -2373,6 +2377,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: IRONKILT_MORYTANIA_RESUME(),
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts".*stayed/m.test(s)
         && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts exit.*RESULT ok morytania-exit/m.test(s),
+    },
+    // The same row from the Magic Guild upstairs in Yanille (IronKilt's restart after its Haunted Mine sweep waited for
+    // blood runes): the row time, prep and sweep travel together, for any prep behaviour.
+    {
+      key: 'extra:morytania-chain-resume-row-yanille',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
+      timeoutMs: 900_000,
+      presetConfig: { ...IRONKILT_MORYTANIA_RESUME(), position: { x: 2595, z: 3088, level: 1 } },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s)
+        && /^PLAN_ROW_STEP .*morytania-prep\.ts exit.*RESULT ok morytania-exit/m.test(s),
     },
     // A live Ironman coal gather from the Varrock east bank toward the Elemental Workshop (HaggisIron's sweep): 6 coal,
     // more than the 4 Barbarian Village rocks hold before they respawn.

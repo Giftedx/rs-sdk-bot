@@ -20,7 +20,7 @@ import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { inMorytania, leaveMorytania, onMorytaniaSurface, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
-import { fightMeals, mealPlan, MEALS, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
+import { fightMeals, mealPlan, MEALS, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
 import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
@@ -1060,42 +1060,62 @@ export function morytaniaPrepTrip(plan: MorytaniaPrepPlan): string[] {
 const CANIFIS_BANK = { x: 3512, z: 3480, level: 0 };
 
 /**
- * A prep that starts on the Morytania surface (a row restart after a quest of the chain) reads the Canifis bank. It
- * stays when the held kit and meals cover the open quests (morytaniaPrepTrip) and returns the receipt. Otherwise it
- * returns null after it leaves Morytania through Paterdomus, the way the account came: the walker has no link west of
- * the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
+ * The bank where a prep reads its stock before it plans: Canifis on the Morytania surface (the bank list of the
+ * walker has no Morytania bank), else the nearest bank. The cellar, the grotto and the Haunted Mine have none: the prep
+ * leaves Morytania first.
  */
-async function prepFromMorytania(s: Session, start: number): Promise<{ craftedSickle: boolean; nails: number; stayed: true; ticks: number } | null> {
-    const p = s.sdk.getState()?.player;
-    if (!p || !inMorytania(p)) return null;
-    if (onMorytaniaSurface(p)) {
-        await walk(s, CANIFIS_BANK, 'Canifis bank');
-        if (!(await ensureBankOpen(s as any, { targetBank: CANIFIS_BANK, boundsRadius: 4 })).ok) throw Error('Canifis bank did not open');
-        const journal = await waitForCompleteQuests(s, s.name);
-        if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
-        const countOf = (id: number) => bankCount(s, id) + held(s, id);
-        const plan = planMorytaniaPrep(
-            bankAndWorn(countOf, s.sdk.getEquipment()),
-            s.sdk.getSkill('Magic')?.baseLevel ?? 1,
-            s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
-            journal.names,
-            (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
-            s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
-        );
-        const work = morytaniaPrepTrip(plan);
-        const nails = countOf(STEEL_NAILS);
-        await s.bot.closeBank();
-        console.log(`MORYTANIA_PREP_FROM_MORYTANIA ${JSON.stringify({ work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
-        if (work.length === 0) return { craftedSickle: false, nails, stayed: true, ticks: s.tick() - start };
+export function prepCheckBank(p: { worldX: number; worldZ: number; level: number }): { x: number; z: number; level: number } | null {
+    if (onMorytaniaSurface(p)) return CANIFIS_BANK;
+    if (inMorytania(p)) return null;
+    const bank = nearestBanks({ x: p.worldX, z: p.worldZ, level: p.level })[0];
+    return bank ? { x: bank.x, z: bank.z, level: bank.level } : null;
+}
+
+/**
+ * Every prep start (a row restart from any place) first reads the nearest bank (prepCheckBank). The prep stays and
+ * returns the receipt when the held kit and meals cover the open quests (morytaniaPrepTrip): the quest sweeps stage
+ * their own runes. Otherwise it returns null, out of Morytania by Paterdomus, the way the account came: the walker has
+ * no link west of the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
+ */
+async function prepStays(s: Session, start: number): Promise<{ craftedSickle: boolean; nails: number; stayed: true; ticks: number } | null> {
+    const here = () => s.sdk.getState()?.player;
+    let p = here();
+    if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
+        const left = await leaveMorytania(s);
+        if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+        p = here();
     }
-    const left = await leaveMorytania(s);
-    if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+    const bank = p ? prepCheckBank(p) : null;
+    if (!bank) return null;
+    await walk(s, bank, 'prep check bank');
+    if (!(await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4 })).ok) throw Error(`prep check bank at ${bank.x},${bank.z} did not open`);
+    const journal = await waitForCompleteQuests(s, s.name);
+    if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
+    const countOf = (id: number) => bankCount(s, id) + held(s, id);
+    const plan = planMorytaniaPrep(
+        bankAndWorn(countOf, s.sdk.getEquipment()),
+        s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+        s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
+        journal.names,
+        (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
+        s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
+    );
+    const work = morytaniaPrepTrip(plan);
+    const nails = countOf(STEEL_NAILS);
+    await s.bot.closeBank();
+    console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
+    if (work.length === 0) return { craftedSickle: false, nails, stayed: true, ticks: s.tick() - start };
+    p = here();
+    if (p && inMorytania(p)) {
+        const left = await leaveMorytania(s);
+        if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+    }
     return null;
 }
 
 export async function morytaniaPrep(s: Session) {
     const start = s.tick();
-    const stayed = await prepFromMorytania(s, start);
+    const stayed = await prepStays(s, start);
     if (stayed) return stayed;
     await walk(s, VARROCK_EAST_BANK, 'Varrock east bank entry');
     if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
