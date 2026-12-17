@@ -150,7 +150,7 @@ export interface PickedAltar {
 export const ALTAR_MIN_MS = 2_000;
 export const altarShareMs = (remainingMs: number) => Math.min(remainingMs, Math.max(ALTAR_MIN_MS, remainingMs / 3));
 
-function rankAltarCandidates(
+export function rankAltarCandidates(
     from: Tile,
     acct: Account,
     opts: PickBestAltarOptions,
@@ -175,6 +175,21 @@ function rankAltarCandidates(
 
     const planeLb = (a: Tile, b: Tile) =>
         (a.z >= 6400) === (b.z >= 6400) ? Math.max(0, cheb(a, b) - 1) : 0;
+    // The estimate of a walk between the planes counts an underground tile (z 6400 and up) at its surface z. The lower
+    // bound (planeLb) counts it 0, and as the reach of a fixed travel's start it ranked the Kalphite burrow exit
+    // (3483,9509 to 3226,3108) as a free way to Lumbridge: from 2527,3413 Lumbridge Church (est 103, route cost 760,
+    // 19 to 45 s to search) went before East Ardougne Church (est 105, cost 164, 0.1 s), and the 5 s live pick ended on
+    // it (route chains 50054769635 and 50051113099, plan-05-fight-arena).
+    const surface = (t: Tile): Tile => t.z >= 6400 ? { ...t, z: t.z - 6400 } : t;
+    const planeEst = (a: Tile, b: Tile) => cheb(surface(a), surface(b));
+    const entryEst = (p: Tile): number => {
+        let best = planeEst(from, p);
+        for (const t of anywhereTeles) {
+            const d = t.cost + planeEst(t.to, p);
+            if (d < best) best = d;
+        }
+        return best;
+    };
 
     const entryLb = (p: Tile): number => {
         let best = planeLb(from, p);
@@ -191,6 +206,7 @@ function rankAltarCandidates(
         if (e + ft.cost < minFixedEntry) minFixedEntry = e + ft.cost;
         return e;
     });
+    const fixedEntryEsts = fixedTravels.map(ft => entryEst(ft.from));
 
     const ranked = pool.map(altar => {
         let est = cheb(from, altar.stand) + (from.level === altar.stand.level ? 0 : 3);
@@ -204,7 +220,7 @@ function rankAltarCandidates(
         for (let i = 0; i < fixedTravels.length; i++) {
             const ft = fixedTravels[i]!;
             const reach = fixedEntryLbs[i]!;
-            const c = reach + ft.cost + cheb(ft.to, altar.stand) + (ft.to.level === altar.stand.level ? 0 : 3);
+            const c = fixedEntryEsts[i]! + ft.cost + cheb(ft.to, altar.stand) + (ft.to.level === altar.stand.level ? 0 : 3);
             if (c < est) est = c;
             const l = Math.min(reach, minFixedEntry) + ft.cost + planeLb(ft.to, altar.stand);
             if (l < lb) lb = l;
