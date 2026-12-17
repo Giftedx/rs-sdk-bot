@@ -1029,7 +1029,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
     }),
     // The same start with Magic 33 and banked law and air runes: Telekinetic Grab takes the two water spawns.
-    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000'], {
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'TELEGRAB=1'], {
       key: 'extra:craft-entrana-glass-telegrab-99', timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
       presetConfig: {

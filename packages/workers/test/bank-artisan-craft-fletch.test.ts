@@ -62,8 +62,8 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
-    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: true, waitRespawn: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '0', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: false, waitRespawn: true });
+    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true });
 });
 
 test('the two water seaweed spawns take Telekinetic Grab, and only with runes', () => {

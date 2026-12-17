@@ -2671,7 +2671,7 @@ export type EntranaGlassOptions = {
     bucketCount: number;
     members: boolean;
     returnPort: boolean;
-    /** Telekinetic Grab the water spawns when Magic, law and air runes allow (TELEGRAB=0 turns it off). */
+    /** Telekinetic Grab the water spawns with banked law and air runes (TELEGRAB=1). Off by default: it spends laws a teleport float holds. */
     telegrab: boolean;
     /** Wait at the seaweed for respawns until the batch is full (SEAWEED_WAIT=1). */
     waitRespawn: boolean;
@@ -2717,7 +2717,7 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         bucketCount,
         members: env.MEMBERS === '1',
         returnPort: env.RETURN_MAINLAND !== '0',
-        telegrab: env.TELEGRAB !== '0',
+        telegrab: env.TELEGRAB === '1',
         waitRespawn: env.SEAWEED_WAIT === '1',
     };
 }
