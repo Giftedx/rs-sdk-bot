@@ -96,6 +96,11 @@ export const DEFAULT_RECYCLE_COOLDOWN_MS = 5 * 60_000;
 // The service stops this long after its last request, so a host with no walking bots holds no route workers.
 export const DEFAULT_IDLE_MS = 15 * 60_000;
 const REV_POLL_MS = 30_000;
+// A service that hands over (another service took its record, or its route code or data changed) answers its requests
+// in flight for up to this long, then stops: a live plan has a 15 s search budget (route-plan.ts
+// DEFAULT_LIVE_PLAN_BUDGET_MS).
+export const DRAIN_MAX_MS = 20_000;
+const DRAIN_POLL_MS = 50;
 // A live ('normal') plan this slow writes ROUTE_PLAN_SLOW: a live walk waits at most 2 s (route-plan.ts LIVE_PLAN_WAIT_MS).
 export const SLOW_LIVE_PLAN_MS = 1_000;
 const LATENCY_WINDOW = 256;
@@ -481,6 +486,11 @@ export function serveRoutes(opts: {
     planCacheKey?: string;
     // Why the service holds on past its idle time, or null to stop (default with real workers: liveIronmanJob of swarm.json).
     holdIdle?: () => string | null;
+    // Starts the service of the new route code or data on a hand-over (default with real workers: launchService).
+    launchNext?: () => void;
+    // The current route revision (default: routeServiceRev, refreshed), and the longest drain (default DRAIN_MAX_MS).
+    currentRev?: () => string;
+    drainMs?: number;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const slowPlanMs = opts.slowPlanMs ?? SLOW_LIVE_PLAN_MS;
@@ -663,12 +673,13 @@ export function serveRoutes(opts: {
     };
     const holdIdle = opts.holdIdle ?? (opts.makeWorker ? () => null : swarmLiveJob);
     let held: string | null = null;
-    let stopped = false;
+    let stopped = false, draining: ReturnType<typeof setInterval> | undefined;
     const stop = (why: string) => {
         if (stopped) return;
         stopped = true;
         console.log(`ROUTE_SERVICE_STOP ${JSON.stringify({ pid: process.pid, why, ...metrics() })}`);
         clearInterval(timer);
+        clearInterval(draining);
         // A service whose code or data changed, or that another service took over from, leaves the file to the newer one.
         if (why === 'idle' || why === 'signal') save();
         pool.stop();
@@ -679,8 +690,22 @@ export function serveRoutes(opts: {
         if (readServiceInfo(file)?.pid === process.pid) try { unlinkSync(file); } catch { /* gone */ }
         opts.onStop?.();
     };
+    // A hand-over: the new service takes new requests (clients read its record), and this one stops once its requests
+    // in flight are answered, or after drainMs. Stopping at once dropped them.
+    const launchNext = opts.launchNext ?? (opts.makeWorker ? () => {} : () => launchService());
+    const drainMs = opts.drainMs ?? DRAIN_MAX_MS;
+    const drain = (why: string, launch: boolean) => {
+        if (draining || stopped) return;
+        clearInterval(timer);
+        const inFlight = () => pool.inFlight() + queryPool.inFlight();
+        console.log(`ROUTE_SERVICE_DRAIN ${JSON.stringify({ pid: process.pid, why, inFlight: inFlight(), launch })}`);
+        if (launch) try { launchNext(); } catch (e) { console.log(`ROUTE_SERVICE_DRAIN_LAUNCH_FAIL ${JSON.stringify({ pid: process.pid, error: String(e) })}`); }
+        const end = Date.now() + drainMs;
+        draining = setInterval(() => { if (inFlight() === 0 || Date.now() >= end) stop(why); }, DRAIN_POLL_MS);
+    };
+    const currentRev = opts.currentRev ?? (() => { clearCheckoutRevMemo(); return routeServiceRev(undefined, { refresh: true }); });
     const timer = setInterval(() => {
-        if (readServiceInfo(file)?.pid !== process.pid) return stop('another service owns the record');
+        if (readServiceInfo(file)?.pid !== process.pid) return drain('another service owns the record', false);
         if (pool.inFlight() === 0 && queryPool.inFlight() === 0 && Date.now() - last > idleMs) {
             const why = holdIdle();
             if (!why) return stop('idle');
@@ -693,9 +718,8 @@ export function serveRoutes(opts: {
             lastLoggedRecycles = snap.workerRecycles;
             console.log(`ROUTE_SERVICE_STATS ${JSON.stringify({ pid: process.pid, ...snap })}`);
         }
-        clearCheckoutRevMemo();
-        if (routeServiceRev(undefined, { refresh: true }) !== info.rev) return stop('route worker compatibility revision changed');
-        if (pathfindingDataKey() !== info.dataKey) return stop('pathfinding data changed');
+        if (currentRev() !== info.rev) return drain('route worker compatibility revision changed', true);
+        if (pathfindingDataKey() !== info.dataKey) return drain('pathfinding data changed', true);
         // A kill or a power cut skips stop(): each poll after a change saves the cache.
         save();
     }, Math.min(REV_POLL_MS, idleMs));

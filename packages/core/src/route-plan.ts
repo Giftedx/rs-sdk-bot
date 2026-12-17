@@ -88,6 +88,21 @@ async function planByService(
 export const LIVE_PLAN_WAIT_MS = 2_000;
 export const LIVE_PLAN_WAIT_MS_PER_TILE = 40;
 export const DEFAULT_LIVE_PLAN_BUDGET_MS = 15_000;
+
+// A live plan whose wait ends while no service holds it (a restart: the old service stopped or lost the request, and
+// the new one starts) waits up to this long more for the new service and its plan.
+// A failed live walk costs a relog and a rerun: IronKilt Regicide failed with "route-service timeout (2002 ms)" while
+// the route service restarted after a merge. A service starts in about 2 to 5 s (route-query.ts SERVICE_START_WAIT_MS).
+export const ROUTE_RESTART_WAIT_MS = 15_000;
+
+export function routeRestartWaitMs(env: Readonly<Record<string, string | undefined>> = process.env): number {
+    const v = env.ROUTE_RESTART_WAIT_MS;
+    const n = v === undefined || v === '' ? ROUTE_RESTART_WAIT_MS : Number(v);
+    return Number.isSafeInteger(n) && n >= 0 && n <= 60_000 ? n : ROUTE_RESTART_WAIT_MS;
+}
+
+// Whether a plan request waits for a service: a lookup, a launch, or a retry after a lost one.
+type ServiceWatch = { waiting: boolean };
 export function livePlanWaitMs(from: Tile, to: Tile, budgetMs = DEFAULT_LIVE_PLAN_BUDGET_MS): number {
     const tiles = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
     return Math.max(LIVE_PLAN_WAIT_MS, Math.min(budgetMs, tiles * LIVE_PLAN_WAIT_MS_PER_TILE));
@@ -186,17 +201,25 @@ export async function planTripOffThreadOutcome(
     const limit = new AbortController();
     const waitMs = Math.min(livePlanWaitMs(from, to, budgetMs), opts.timeoutMs ?? Infinity);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const watch: ServiceWatch = { waiting: false };
+    let timer: ReturnType<typeof setTimeout> | undefined, restart = false;
     const deadline = new Promise<PlanTripOutcome>(resolve => {
-        timer = setTimeout(() => {
+        const fail = () => {
             // stock: the prewarm plans the same search (tools/route-prewarm.ts slowWalks).
-            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit', stock: !!stock })}`);
+            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit', stock: !!stock, ...(restart ? { restart } : {}) })}`);
             resolve({ status: 'timeout', plan: null });
             limit.abort();
+        };
+        timer = setTimeout(() => {
+            const restartMs = routeRestartWaitMs();
+            if (!watch.waiting || restartMs === 0) return fail();
+            restart = true;
+            console.log(`WALK_PLAN_RESTART_WAIT ${JSON.stringify({ from, to, waitedMs: waitMs, restartMs })}`);
+            timer = setTimeout(fail, restartMs);
         }, waitMs);
     });
     try {
-        const result = await Promise.race([requestPlan(from, to, acct, stock, budgetMs, opts, bounded), deadline]);
+        const result = await Promise.race([requestPlan(from, to, acct, stock, budgetMs, opts, bounded, watch), deadline]);
         if (signal?.aborted) throw signal.reason;
         return result;
     } finally {
@@ -218,7 +241,7 @@ export function planDelayMs(env: Record<string, string | undefined> = process.en
 }
 
 async function requestPlan(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined,
-    budgetMs: number | undefined, opts: PlanOptions, signal: AbortSignal | undefined): Promise<PlanTripOutcome> {
+    budgetMs: number | undefined, opts: PlanOptions, signal: AbortSignal | undefined, watch?: ServiceWatch): Promise<PlanTripOutcome> {
     const delay = opts.priority === 'low' ? 0 : planDelayMs();
     if (delay > 0) {
         await new Promise<void>((resolve, reject) => {
@@ -234,10 +257,17 @@ async function requestPlan(from: Tile, to: Tile, acct: Account, stock: BankStock
             ? { from, to, acct, stock, budgetMs, priority: 'low' as const }
             : { from, to, acct, stock, budgetMs };
         const outcome = await retryUnavailableInHostedPool('plan', () => trackRemoteRouteWork(async (): Promise<ServicePlanOutcome> => {
+            if (watch) watch.waiting = true;
             const info = await discoverRouteService();
             if (signal?.aborted) throw signal.reason;
-            return info ? await planByService(info, body, signal, timeoutMs) : { kind: 'unavailable' };
+            if (!info) return { kind: 'unavailable' };
+            if (watch) watch.waiting = false;
+            const out = await planByService(info, body, signal, timeoutMs);
+            // A lost connection (the service stopped) leaves the plan with no service until the next lookup.
+            if (watch && out.kind === 'unavailable') watch.waiting = true;
+            return out;
         }), signal);
+        if (watch) watch.waiting = false;
         if (outcome.kind === 'ok') {
             const timing = outcome.timing ? { timing: outcome.timing } : {};
             return outcome.plan
