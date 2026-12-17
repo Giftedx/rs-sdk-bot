@@ -124,7 +124,12 @@ const LAW_RUNE = 563;
 export const RUNE_PICKAXE_SPEND = 32000;
 // Regicide's own Lundail visit (regicide-prep.ts lundailLawsFirst) also buys LUNDAIL_FLOAT for an account whose order
 // has no lundail-runes row (live IronKilt: 1 law, so rows 59-71 walk every leg a teleport would cut). It adds no trip.
-export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
+// The same visit buys what legends-quest would fetch from Lundail on a trip of its own: the 2 laws legends-prep keeps
+// in the bank (legends-prep.ts law check before acquireCosmicRunes) and its 3 cosmic runes (legends-helpers.ts
+// needCosmic), plus 1 cosmic for the ring of dueling of rc-fire-yanille (strict-fire.ts tryCraftInitialDuelingRing).
+export const LEGENDS_BANK_LAWS = 2;
+export const REGICIDE_FLOAT_COSMICS = 3 + 1;
+export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
 export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_FLOAT.law} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },

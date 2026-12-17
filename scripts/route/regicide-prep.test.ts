@@ -131,13 +131,14 @@ test('the Regicide Lundail visit also buys the teleport float, and keeps the run
     const { law, coins } = REGICIDE_PREP_ITEMS;
     // Live IronKilt before plan-59: 1 law, 49,317 coins after the pack deposit, 100 air, mithril scimitar for the webs.
     const bank: Record<number, number> = { [law]: 1, [coins]: 49_317, 556: 100, 554: 79, 555: 77, 557: 71, 1329: 1 };
-    const float = regicideFloatFromEnv({ FLOAT_LAWS: '24', RUNES_HELD: '556:107,554:9,555:7,557:3', FLOAT_COIN_RESERVE: '32000' })!;
+    // plan-stages.ts REGICIDE_FLOAT_ARGS: 24 teleport laws + 2 Legends laws, the elemental runes, 3 Legends cosmics + 1 ring.
+    const float = regicideFloatFromEnv({ FLOAT_LAWS: '26', RUNES_HELD: '554:9,555:7,556:107,557:3,564:4', FLOAT_COIN_RESERVE: '32000' })!;
     const buy = regicideFloatBuy(bank, lundailLawTrip(bank, REGICIDE_LAWS), float)!;
-    // 1 held + 4 for Regicide + 24 float = 29 laws; only air is short of RUNES_HELD.
-    expect(buy.laws).toBe(24);
-    expect(buy.runes.map((r) => [r.id, r.short])).toEqual([[556, 7]]);
-    // Twice the rune value: 80 x 28 laws + 8 x 7 air.
-    expect(buy.coins).toBe(80 * 28 + 8 * 7);
+    // 1 held + 4 for Regicide + 26 float = 31 laws; air and cosmic are short of RUNES_HELD.
+    expect(buy.laws).toBe(26);
+    expect(buy.runes.map((r) => [r.id, r.short])).toEqual([[556, 7], [564, 4]]);
+    // Twice the rune value: 80 x 30 laws + 8 x 7 air + 30 x 4 cosmic.
+    expect(buy.coins).toBe(80 * 30 + 8 * 7 + 30 * 4);
     expect(bank[coins]! - buy.coins).toBeGreaterThanOrEqual(32_000);
     // The float adds no trip, and never spends the reserve.
     expect(regicideFloatBuy(bank, 0, float)).toBeUndefined();
