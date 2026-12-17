@@ -8,6 +8,8 @@ import { planRouteSegments } from './ironman-plan-route';
 
 export type RouteSegment = {
   id: string;
+  // The plan rows the segment plays in one login, in order (ironman-plan-route.ts); a segment without rows is one row.
+  rows?: string[];
   script: string;
   args: string[];
   pass: (stdout: string) => boolean;
@@ -30,7 +32,8 @@ export type Route = {
 };
 
 // The live stage plan of the planner's optimized order (scripts/ironman-live-run/plan-stages.ts) on practice: each
-// segment runs a row's live stage module and passes on its receipt; the route ends before the first gap row.
+// segment runs the rows of one live-runner login in one session and passes on the receipt of each row; the route ends
+// before the first gap row.
 export const IRONMAN_PLAN_STAGES: Route = {
   name: 'ironman-plan-stages',
   start: 'new-account',
@@ -44,13 +47,31 @@ export const ROUTES: Readonly<Record<string, Route>> = {
 
 export const segmentKey = (route: Route, i: number) => `extra:route:${route.name}:${String(i).padStart(2, '0')}-${route.segments[i]!.id}`;
 
-export function routeForSessions(route: Route, carry: boolean, staged = carry): Route {
-  return (carry || staged) && route.name === IRONMAN_PLAN_STAGES.name ? { ...route, segments: planRouteSegments(carry, staged) } : route;
+// The rows a chain run plays: route-chain.ts --from and --to. It gives them to its bench children in ROUTE_CHAIN_FROM and
+// ROUTE_CHAIN_TO, which no case hash reads (bench-exec.ts isHashableEnvKey): the segment arguments carry the span.
+export type ChainSpan = { from?: string; to?: string };
+
+export const envSpan = (env: Readonly<Record<string, string | undefined>> = process.env): ChainSpan =>
+  ({ ...(env.ROUTE_CHAIN_FROM ? { from: env.ROUTE_CHAIN_FROM } : {}), ...(env.ROUTE_CHAIN_TO ? { to: env.ROUTE_CHAIN_TO } : {}) });
+
+/**
+ * The segments of `route` that a chain run plays under `env`. The Ironman plan plays the span as one live-runner
+ * invocation: one segment for each login. IRONMAN_AUDIT_SAVES=1 (the stage audit and the stage probe) plays the whole
+ * plan one row at a time, and IRONMAN_SESSION_CHAIN=1 (the session rehearsal) gives the partner rows staged partners.
+ */
+export function chainRoute(route: Route, span: ChainSpan = {}, env: Readonly<Record<string, string | undefined>> = process.env): Route {
+  if (route.name !== IRONMAN_PLAN_STAGES.name) return route;
+  const audit = env.IRONMAN_AUDIT_SAVES === '1';
+  return { ...route, segments: planRouteSegments({ perRow: audit, staged: audit || env.IRONMAN_SESSION_CHAIN === '1', ...(audit ? {} : span) }) };
 }
 
+/** The index of the segment that plays `row`, or with `starts` of the segment that starts at `row`; -1 when none does. */
+export const segmentOfRow = (route: Route, row: string, starts = false): number =>
+  route.segments.findIndex(s => (starts ? (s.rows?.[0] ?? s.id) === row : (s.rows ?? [s.id]).includes(row)));
+
 export function routeCases(): BenchCase[] {
-  const carry = process.env.IRONMAN_SESSION_CHAIN === '1';
-  return Object.values(ROUTES).map(r => routeForSessions(r, carry, carry || process.env.IRONMAN_AUDIT_SAVES === '1')).flatMap(route => route.segments.map((seg, i) => ({
+  const span = envSpan();
+  return Object.values(ROUTES).map(r => chainRoute(r, span)).flatMap(route => route.segments.map((seg, i) => ({
     key: segmentKey(route, i), script: seg.script, preset: seg.preset ?? 'fresh_lumbridge', scriptArgs: seg.args, pass: seg.pass,
     timeoutMs: seg.timeoutMs, ...(seg.companions ? { companions: seg.companions } : {}), known: 'route segment: scripts/measure/route-chain.ts runs it from the previous segment\'s save',
   })));

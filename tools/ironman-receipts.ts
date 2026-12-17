@@ -39,7 +39,7 @@ if (import.meta.main) {
   if (account) usePlanAccount(account);
 }
 const groups = sessionGroups(planStages());
-const segments = planRouteSegments(true);
+const segments = planRouteSegments({ staged: true });
 const profile = {
   BENCH_PACKET_COUNTS: '1', IRONMAN_SESSION_CHAIN: '1', ROUTE_SERVICE: '1',
   BENCH_TICK_MS: tick, SIM_TICK_MS: tick, SIM_WAIT_TICK_MS: tick,

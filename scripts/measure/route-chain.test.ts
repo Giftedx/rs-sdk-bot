@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, checkSegmentIronman, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { auditStart, cacheKey, checkSegmentIronman, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
 
 test('probe deadline covers setup and drains a timed out replay before returning', async () => {
   expect(probeDeadline(100, '89000')).toBe(89100);
@@ -52,7 +52,7 @@ test('Ironman sessions pin every simulated clock before creating engines or hash
   }
 });
 import { PLAN_ROWS } from '../ironman-live-run/plan-stages';
-import { ROUTES, routeCases, routeForSessions, segmentKey, type Route } from './route-cases';
+import { chainRoute, ROUTES, routeCases, segmentKey, type Route } from './route-cases';
 import { firstDifference, normalizeNames } from './trace-diff';
 import { runAttempts, safeStop } from '../route/retry-safe-stop';
 
@@ -60,7 +60,7 @@ describe('route chain', () => {
   test('stage probes validate the completed predecessor inside an interrupted session', () => {
     const dir = mkdtempSync(join(tmpdir(), 'stage-probe-'));
     try {
-      const route = routeForSessions(ROUTES['ironman-plan-stages']!, true);
+      const route = chainRoute(ROUTES['ironman-plan-stages']!, {}, { IRONMAN_SESSION_CHAIN: '1' });
       const rows = [{ id: 'start', i: 0, cached: false, ok: false, startPlaytime: 0, startFingerprint: 'new-account' }];
       writeFileSync(join(dir, 'report.json'), JSON.stringify({ route: route.name, seed: 7, of: route.segments.length, ok: false, rows }));
       writeFileSync(join(dir, 'start.sav'), '');
@@ -198,7 +198,7 @@ describe('trace diff', () => {
   });
 
   test('the knight segment of ironman-plan-stages passes only a save at Thieving 99', () => {
-    const seg = ROUTES['ironman-plan-stages']!.segments.find(s => s.id === 'thieve-knights')!;
+    const seg = chainRoute(ROUTES['ironman-plan-stages']!, {}, { IRONMAN_AUDIT_SAVES: '1' }).segments.find(s => s.id === 'thieve-knights')!;
     const save = (thieving: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {}, inventories: {},
       skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 17 ? thieving : 1 })) });
     expect(() => seg.checkSaves!(save(57), save(99), '')).not.toThrow();
@@ -208,7 +208,7 @@ describe('trace diff', () => {
   });
 
   test('the smith segment passes only a save at Smithing 15 with two iron bars banked', () => {
-    const seg = ROUTES['ironman-plan-stages']!.segments.find(s => s.id === 'smith-15-unlock')!;
+    const seg = chainRoute(ROUTES['ironman-plan-stages']!, {}, { IRONMAN_AUDIT_SAVES: '1' }).segments.find(s => s.id === 'smith-15-unlock')!;
     const save = (smithing: number, bars: number) => ({ version: 1, position: { x: 0, z: 0, level: 0 }, vars: {},
       inventories: { 95: bars ? [{ slot: 0, id: 2351, count: bars }] : [] },
       skills: Array.from({ length: 21 }, (_, index) => ({ index, rawExperience: 0, xp: 0, level: index === 13 ? smithing : 1 })) });
@@ -481,4 +481,18 @@ test('a probe accepts the Iron Man guards and a live plan latency, and no other 
   for (const bad of ['ROUTE_SERVICE=1', 'IRONMAN_ELIGIBLE=0', 'ROUTE_PLAN_DELAY_MS=', 'ROUTE_PLAN_DELAY_MS=123456', 'X=1 ROUTE_PLAN_DELAY_MS=5']) expect(PROBE_SETS.test(bad)).toBe(false);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500'])).toBe(true);
   expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_SERVICE=1'])).toBe(false);
+});
+
+test('a segment that plays rows in one login splits its ticks at each row checkpoint', () => {
+  const cp = (stage: string, playtime: number, carried: boolean) =>
+    'SESSION_CHECKPOINT ' + JSON.stringify({ stage, tick: 1, playtime, carried, logins: 1 });
+  const log = ['x', cp('plan-02-restless-ghost', 1300, false), cp('plan-03-dorics-quest', 2100, true), cp('plan-04-waterfall', 2900, true)].join('\n');
+  expect(sessionRowTicks(log, ['restless-ghost', 'dorics-quest', 'waterfall'], 1000, 2904)).toEqual([
+    { row: 'restless-ghost', ticks: 300, carried: false, logins: 1 },
+    { row: 'dorics-quest', ticks: 800, carried: true, logins: 1 },
+    // The last row runs to the end save, past its logout.
+    { row: 'waterfall', ticks: 804, carried: true, logins: 1 },
+  ]);
+  expect(sessionRowTicks(log, ['restless-ghost', 'fight-arena'], 1000, 2904)).toBeNull();
+  expect(sessionRowTicks('', ['start'], 0, 256)).toEqual([{ row: 'start', ticks: 256, carried: false, logins: 1 }]);
 });
