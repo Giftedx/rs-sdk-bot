@@ -95,3 +95,20 @@ test('live admission reads producer proofs and status rows from .practice/live w
  writeFileSync(join(liveStatusDir,'LiveRod.json'),JSON.stringify({name:'LiveRod',server,at:Date.now()+10_000,result:''}));
  expect(()=>liveLogoutRef('LiveRod',base)).toThrow('not covered');
 });
+
+test('only a start that asks for it admits a session that the server dropped; every other held proof stays held',()=>{
+ const f=fixture();let launches=0;
+ const drop=f.attempt('Dropped');drop.record('connected');drop.record('ended','disconnected');
+ // The default start, a repair and the trade and live-update readers keep a dropped session held.
+ for(const required of [true,false])expect(()=>liveLogoutRef('Dropped',f.base,required,Date.now(),dead)).toThrow('account logout is not confirmed: Dropped ended disconnected');
+ expect(()=>withSessionAdmission(['Dropped'],f.base,()=>++launches)).toThrow('not confirmed');
+ expect(launches).toBe(0);
+ expect(liveLogoutRef('Dropped',f.base,false,Date.now(),dead,{dropped:true})).toEqual({kind:'producer',attemptId:drop.attemptId});
+ expect(withSessionAdmission(['Dropped'],f.base,()=>++launches,{dropped:true})).toBe(1);
+ // An open session, a failed connect and an unknown end stay held for the session recovery.
+ const open=f.attempt('Open');open.record('connected');
+ const failed=f.attempt('Failed');failed.record('connect-failed','LoginError: Account already logged in');
+ f.attempt('Unknown');
+ for(const account of ['Open','Failed','Unknown'])expect(()=>withSessionAdmission([account],f.base,()=>++launches,{dropped:true})).toThrow('not confirmed');
+ expect(launches).toBe(1);
+});

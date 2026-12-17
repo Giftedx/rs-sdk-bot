@@ -47,7 +47,8 @@ import { hasStopFile, lifecycleReadRoots, liveRoot, operatorCommandsDir, practic
 import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processMatchesRecentAsync, processStartTimes, processStartTimesAsync } from '../../core/src/proc';
 import { ensureLiveProcessPriority } from '../../core/src/process-priority';
 import {
-    BOOTSTRAP_STATUS_AGE_MS, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
+    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
+    type LiveAdmissionOptions,
 } from '../../core/src/session-admission';
 import {
     listAttempts, readLogoutProof, verifyLegacyLogout,
@@ -1635,6 +1636,23 @@ const replaceablePriorEnd = (reason: string) =>
     successfulEnd(reason)
     || (reason !== 'stopped by owner' && /^(?:stopped|blocked|gave-up|release-paused)(?:\b|$)/.test(reason));
 
+// A held proof of a session that the server dropped (session-admission.ts DROPPED_SESSION_REASON), on an account whose
+// enabled live Ironman job the swarm starts again: the next login of that job takes the player over (live-repair.ts
+// liveRepairStep), and the swarm start admits that proof (withSessionAdmission `dropped`). An `exit orphaned` end on such
+// an account holds the job with no repair, and the standalone recovery refuses an enabled job
+// (session-recovery-permit/authority.ts). So the orphan scan records no end for it, and clears such an end.
+const droppedRetry = (p: LogoutProof, account: string, retries: (a: string) => boolean): boolean =>
+    p.state === 'held' && p.reason === DROPPED_SESSION_REASON && retries(account);
+
+/** The accounts of the enabled, non-standing live Ironman jobs, lower case: the swarm retries their dropped sessions. */
+export function droppedSessionRetries(planned: readonly ParsedJob[]): Set<string> {
+    return new Set(planned.filter(p => p.job.enabled === true && !p.job.standing && isLiveIronmanScript(p.job.script))
+        .flatMap(p => p.accounts.map(a => a.toLowerCase())));
+}
+
+/** The session admission of a swarm start: a live Ironman job takes over a session that the server dropped. */
+export const swarmStartAdmission = (job: Pick<Job, 'script'>): LiveAdmissionOptions => ({ dropped: isLiveIronmanScript(job.script) });
+
 export function orphanedSessionEnds(
     accounts: readonly string[],
     ended: ReadonlyMap<string, EndRecord>,
@@ -1643,6 +1661,7 @@ export function orphanedSessionEnds(
     producer: (a: string, attemptId: string) => { pid: number; createdAt: number; updatedAt: number } | undefined,
     alive: (pid: number) => boolean,
     starts: (pids: readonly number[]) => ReadonlyMap<number, number> | null = () => null,
+    retriesDropped: (a: string) => boolean = () => false,
 ): [string, string][] {
     const found: { end: [string, string]; pid: number; createdAt: number; answers: boolean }[] = [], seen = new Set<string>();
     for (const a of accounts) {
@@ -1651,7 +1670,7 @@ export function orphanedSessionEnds(
         seen.add(key);
         let p: LogoutProof;
         try { p = proof(a); } catch { continue; }
-        if (p.state !== 'held') continue;
+        if (p.state !== 'held' || droppedRetry(p, a, retriesDropped)) continue;
         const receipt = producer(a, p.attemptId);
         if (!receipt || !Number.isSafeInteger(receipt.pid) || receipt.pid < 1 || !Number.isFinite(receipt.createdAt) || !Number.isFinite(receipt.updatedAt)) continue;
         const prior = [...ended].find(([name]) => name.toLowerCase() === key);
@@ -1669,20 +1688,26 @@ export function orphanedSessionEnds(
 // swarm never starts its job again (endedForGood), and the brain keeps the account's plan slot (scheduler.ts
 // max_bots_limit). The server holds one session for each account, so a logout confirmed after the orphaned attempt
 // started shows that no session is open. ORPHAN_SETTLE_MS leaves the logout time to settle, as a standing retry does.
-// Returns each such end with the attempt whose logout is confirmed.
+// Returns each such end with the attempt whose logout is confirmed, and each end of a dropped session that the swarm
+// retries (droppedSessionRetries) with that attempt.
 export const ORPHAN_SETTLE_MS = 15_000;
 export function resolvedOrphanEnds(
     ended: ReadonlyMap<string, EndRecord>,
     busy: readonly string[],
     proof: (a: string) => LogoutProof,
     now: number,
-): { account: string; reason: string; confirmed: string }[] {
-    const out: { account: string; reason: string; confirmed: string }[] = [], busyKeys = new Set(busy.map(b => b.toLowerCase()));
+    retriesDropped: (a: string) => boolean = () => false,
+): { account: string; reason: string; confirmed: string; dropped?: true }[] {
+    const out: { account: string; reason: string; confirmed: string; dropped?: true }[] = [], busyKeys = new Set(busy.map(b => b.toLowerCase()));
     for (const [account, end] of ended) {
         const named = /^exit orphaned: attempt (\S+) /.exec(end.reason)?.[1], key = account.toLowerCase();
         if (!named || PROTECTED_ACCOUNTS.includes(key) || busyKeys.has(key)) continue;
         let p: LogoutProof;
         try { p = proof(account); } catch { continue; }
+        if (p.state === 'held' && p.attemptId === named && droppedRetry(p, account, retriesDropped)) {
+            out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
+            continue;
+        }
         if (p.state !== 'confirmed' || !Number.isFinite(p.loggedOutAt) || now - p.loggedOutAt < ORPHAN_SETTLE_MS) continue;
         const started = /^\d{13}-/.test(named) ? Number(named.slice(0, 13)) : end.at;
         if (p.loggedOutAt <= started) continue;
@@ -2507,7 +2532,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         runs.set(p.key, run); saveRuns();
         console.log(`SWARM start ${poolSlot ? `pooled ${accounts[0]} (${poolSlot.id})` : p.host ? `host ${accounts.join(',')}` : accounts[0]} ${job.script} ${JSON.stringify(job.env ?? {})}`);
         follow(p.key, run, child);
-    });
+    }, swarmStartAdmission(p.job));
 
     // The release a start of the job would pin (the run start's workRelease); undefined when its entries do not resolve.
     const asyncReleaseCache = new Map<string, { value: string; at: number }>();
@@ -2921,14 +2946,15 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             const accounts = planned.flatMap(p => p.accounts).concat(
                 lifecycleReadRoots(root).flatMap(lcRoot => lifecycleAccounts(join(lcRoot, 'live', LIVE_SERVER))),
             );
-            for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), producer, pidAlive, orphanStartsLookup)) {
+            const dropRetries = droppedSessionRetries(planned), retriesDropped = (a: string) => dropRetries.has(a.toLowerCase());
+            for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), producer, pidAlive, orphanStartsLookup, retriesDropped)) {
                 ended.set(a, { at: Date.now(), reason });
                 console.log(`SWARM end ${a} ${reason}`);
             }
-            const resolved = resolvedOrphanEnds(ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), Date.now());
+            const resolved = resolvedOrphanEnds(ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), Date.now(), retriesDropped);
             for (const r of resolved) {
                 ended.delete(r.account);
-                console.log(`SWARM end ${r.account} cleared: ${r.reason}; logout confirmed for attempt ${r.confirmed}`);
+                console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the server dropped' : 'logout confirmed for'} attempt ${r.confirmed}`);
             }
             if (resolved.length) persistEnded(deathsFile, ended);
         }

@@ -62,8 +62,12 @@ function priorConfirmedAfterDeadPreConnects(account:string,root:string,status:an
  return result;
 }
 
+/** `dropped`: admit a held proof of a session that the server dropped (session-lifecycle.ts `ended disconnected`). */
+export type LiveAdmissionOptions={dropped?:boolean};
+export const DROPPED_SESSION_REASON='ended disconnected';
+
 export function liveLogoutRef(account:string,base:string,required=false,now=Date.now(),
- alive:(pid:number)=>boolean=pidAlive):LiveLogoutRef|null{
+ alive:(pid:number)=>boolean=pidAlive,options:LiveAdmissionOptions={}):LiveLogoutRef|null{
  assertNoRecoveryLease(account,base);
  const root=resolveLifecycleRoot(account,LIVE_SERVER,base),proof=readLogoutProof(account,LIVE_SERVER,{root});
  const statusDirs=statusReadDirs(base);
@@ -77,6 +81,10 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
   return{kind:'producer',attemptId:proof.attemptId};
  }
  if(proof.state==='held'){
+  // Only the swarm start of a live Ironman job sets `dropped`. The server keeps a dropped player in the world, and the
+  // next login takes the player over (World.ts "Taking over existing session"), which is not a relog (Playtime.ts).
+  // A session that is still open, a failed connect and an unknown end stay held for the session recovery.
+  if(options.dropped&&proof.reason===DROPPED_SESSION_REASON)return{kind:'producer',attemptId:proof.attemptId};
   const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,root,status,alive,now);
   if(fallback)return fallback;
  }
@@ -98,7 +106,7 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
 
 // Re-read every selected participant in the same synchronous turn as the launch.
 // This blocks stale controller admission and partial hosted/orchestrated connection attempts.
-export function withSessionAdmission<T>(accounts:readonly string[],base:string,launch:()=>T):T {
- for(const account of accounts)liveLogoutRef(account,base);
+export function withSessionAdmission<T>(accounts:readonly string[],base:string,launch:()=>T,options:LiveAdmissionOptions={}):T {
+ for(const account of accounts)liveLogoutRef(account,base,false,Date.now(),pidAlive,options);
  return launch();
 }
