@@ -1,8 +1,9 @@
 import { expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { liveIronmanJob, serveRoutes } from '../src/route-service';
+import { releaseFiles } from '../src/worker-release/closure';
 
 class FakeWorker {
     static made: FakeWorker[] = [];
@@ -26,6 +27,9 @@ test('a live Ironman job is an enabled swarm job of the live runner', () => {
     expect(liveIronmanJob({ jobs: [null, { script: 'scripts/aio.ts', enabled: true }] })).toBeNull();
     expect(liveIronmanJob({ jobs: 'x' })).toBeNull();
     expect(liveIronmanJob(null)).toBeNull();
+    // The runner path is a pattern, not a path string: the live runner stays out of the release of every worker
+    // that imports the route service.
+    expect(releaseFiles(['packages/core/src/route-service.ts'], resolve(import.meta.dir, '../../..'))).not.toContain(runner);
 });
 
 test('a service saves its plan cache when it stops and the next service of the same key loads it', async () => {

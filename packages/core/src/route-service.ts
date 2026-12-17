@@ -33,7 +33,10 @@ export const SLOW_PLAN_DIR = join(repoRoot, '.practice', 'route-service', 'slow'
 // of their 18,650 plans came from the cache (tools/route-service-report.ts).
 export const PLAN_CACHE_FILE = join(repoRoot, '.practice', 'route-service', 'plan-cache.json');
 // The live runner of an Ironman run (scripts/ironman-live-run/live-runner.ts; planner ironman-hiscores.ts RUNNER_SCRIPT).
-const IRONMAN_RUNNER_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
+// A regular expression, not a path string: the release closure reads a path string as an input
+// (worker-release/closure.ts literalPaths), and the live runner would join the release of every worker that imports
+// this file.
+const IRONMAN_RUNNER_SCRIPT = /(^|\/)scripts\/ironman-live-run\/live-runner\.ts$/;
 
 /**
  * The account of an enabled swarm.json job that runs the Ironman live runner, or null. A live run walks after a wait
@@ -44,7 +47,7 @@ export function liveIronmanJob(swarm: unknown): string | null {
     const jobs = (swarm as { jobs?: unknown } | null)?.jobs;
     if (!Array.isArray(jobs)) return null;
     for (const j of jobs as { account?: unknown; script?: unknown; enabled?: unknown }[]) {
-        if (j?.enabled === true && typeof j.script === 'string' && j.script.replace(/\\/g, '/').endsWith(IRONMAN_RUNNER_SCRIPT)) return typeof j.account === 'string' ? j.account : '?';
+        if (j?.enabled === true && typeof j.script === 'string' && IRONMAN_RUNNER_SCRIPT.test(j.script.replace(/\\/g, '/'))) return typeof j.account === 'string' ? j.account : '?';
     }
     return null;
 }
