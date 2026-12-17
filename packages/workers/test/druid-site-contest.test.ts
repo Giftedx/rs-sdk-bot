@@ -7,7 +7,11 @@ import {
     SITE_SWITCH_MARGIN,
     SITE_SWITCH_TRAVEL_TICKS,
     SITE_TRIP_TICKS,
+    TRIP_END_MIN_SITE_TICKS,
     UNCONTESTED_TICKS_PER_HERB,
+    DRUID_SPAWNS,
+    censusAfterTrip,
+    censusTicksPerHerb,
     chooseContestAwareSite,
     createDruidContestCounter,
     expectedTicksPerHerb,
@@ -21,6 +25,7 @@ import {
     type ContestSite,
     type DruidContestSummary,
     type DruidContestTick,
+    type SiteCensus,
 } from '../src/bank-artisan/druid-site-contest';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
 
@@ -235,6 +240,90 @@ describe('druid site contention', () => {
         expect(JSON.parse(line.slice('DRUID_SITE_SWITCH '.length))).toMatchObject({
             reason: 'early', from: 'yanille', to: 'taverley', tick: 500, expectedTicksPerHerb: 58, siteTicks: CONTEST_SAMPLE_SITE_TICKS,
         });
+    });
+});
+
+describe('census of other players a druid spawn', () => {
+    // Live IronKilt plan-72 restart: DRUID_SITE_CENSUS {"order":["ardougne","edgeville","yanille","taverley"],
+    // "others":{"yanille":7,"edgeville":5,"taverley":14,"ardougne":3}}. The 36 trips before it gave Edgeville 85.8
+    // ticks a herb, Yanille 143.3, Taverley 131.2 and Ardougne 324.1.
+    const others = { yanille: 7, edgeville: 5, taverley: 14, ardougne: 3 };
+    const census: SiteCensus = { others, tick: 0 };
+    const rawOrder: ContestSite[] = ['ardougne', 'edgeville', 'yanille', 'taverley'];
+    const eligible = () => true;
+    const trip = (site: ContestSite, tripTicks: number, siteTicks: number, herbs: number, refusals: number): DruidContestSummary => ({
+        site, tripTicks, siteTicks, refusals, noFreeTicks: 0, herbs,
+        refusalsPer100: (100 * refusals) / siteTicks, noFreeShare: 0, ticksPerHerb: tripTicks / herbs,
+    });
+
+    test('the spawn counts are those of the server maps', () => {
+        expect(DRUID_SPAWNS).toEqual({ yanille: 7, taverley: 6, ardougne: 4, edgeville: 11 });
+    });
+
+    test('Ardougne with 3 players at 4 druids ranks below Edgeville with 5 at 11', () => {
+        const t = Object.fromEntries(rawOrder.map(s => [s, censusTicksPerHerb(s, others[s])])) as Record<ContestSite, number>;
+        expect([...rawOrder].sort((a, b) => t[a] - t[b])).toEqual(['edgeville', 'yanille', 'ardougne', 'taverley']);
+        expect(t.edgeville).toBeLessThan(t.ardougne);
+        // No count or an empty site: the empty rate.
+        expect(censusTicksPerHerb('yanille', undefined)).toBe(UNCONTESTED_TICKS_PER_HERB.yanille);
+        expect(censusTicksPerHerb('yanille', 0)).toBe(UNCONTESTED_TICKS_PER_HERB.yanille);
+    });
+
+    test('the first trip of a restart goes to Edgeville, not to the first site of the list', () => {
+        expect(chooseContestAwareSite({ order: rawOrder, eligible, memory: {}, trip: 0, tick: 0, census })).toBe('edgeville');
+        // Without a census the list order decides (the live first trip: Ardougne, 203.5 ticks a herb).
+        expect(chooseContestAwareSite({ order: rawOrder, eligible, memory: {}, trip: 0, tick: 0 })).toBe('ardougne');
+        // A site with no measured rate takes its census rate.
+        expect(expectedTicksPerHerb('yanille', {}, 1, { sites: rawOrder, tick: 0, census })).toBe(censusTicksPerHerb('yanille', 7));
+    });
+
+    test('after the live Ardougne trip the run goes to Edgeville, not to Yanille at its empty rate', () => {
+        // DRUID_TRIP {"site":"ardougne","trip":1,"tripTicks":407,"siteTicks":301,"herbs":2,"refusals":41} at tick 688.
+        const memory = rememberSiteTrip({}, trip('ardougne', 407, 301, 2, 41), 1, TRIP_END_MIN_SITE_TICKS, 688);
+        expect(chooseContestAwareSite({ order: rawOrder, eligible, memory, trip: 1, tick: 701, from: 'ardougne', census })).toBe('edgeville');
+        expect(chooseContestAwareSite({ order: rawOrder, eligible, memory, trip: 1, tick: 701, from: 'ardougne' })).toBe('yanille');
+    });
+
+    test('Edgeville at 79 ticks a herb stays: Taverley with 14 players is no better', () => {
+        // DRUID_SITE_SWITCH {"reason":"early","from":"edgeville","to":"taverley","expectedTicksPerHerb":58,
+        // "tripTicks":474,"siteTicks":300,"herbs":6,"refusals":17} after Ardougne 203.5 and Yanille 421.
+        let memory = rememberSiteTrip({}, trip('ardougne', 407, 301, 2, 41), 1, TRIP_END_MIN_SITE_TICKS, 688);
+        memory = rememberSiteTrip(memory, trip('yanille', 421, 308, 1, 89), 2, TRIP_END_MIN_SITE_TICKS, 1122);
+        const sum = trip('edgeville', 474, 300, 6, 17);
+        expect(shouldLeaveContestedSite({ sum, order: rawOrder, eligible, memory, trip: 3, tick: 1596, census })).toEqual({ leave: false });
+        // Without the census the empty Taverley rate of 58 draws the run away: the live fault.
+        expect(shouldLeaveContestedSite({ sum, order: rawOrder, eligible, memory, trip: 3, tick: 1596 })).toMatchObject({ leave: true, to: 'taverley' });
+    });
+
+    test('after the Edgeville trip at 90.8 the next trip stays: unmeasured Taverley takes its census rate', () => {
+        // DRUID_TRIP {"site":"edgeville","trip":3,"tripTicks":545,"siteTicks":300,"herbs":6,"refusals":17}, then live
+        // DRUID_SITE_SWITCH {"reason":"choose","from":"edgeville","to":"taverley","tick":1681,"expectedTicksPerHerb":58}
+        // and DRUID_TRIP {"site":"taverley","trip":4,"tripTicks":617,"siteTicks":305,"herbs":2,"refusals":41}.
+        let memory = rememberSiteTrip({}, trip('ardougne', 407, 301, 2, 41), 1, TRIP_END_MIN_SITE_TICKS, 688);
+        memory = rememberSiteTrip(memory, trip('yanille', 421, 308, 1, 89), 2, TRIP_END_MIN_SITE_TICKS, 1122);
+        memory = rememberSiteTrip(memory, trip('edgeville', 545, 300, 6, 17), 3, TRIP_END_MIN_SITE_TICKS, 1667);
+        expect(memory.edgeville?.ticksPerHerb).toBeCloseTo(90.8, 1);
+        expect(memory.taverley).toBeUndefined();
+        const scope = { sites: rawOrder, tick: 1681, census };
+        expect(expectedTicksPerHerb('taverley', memory, 3, scope)).toBeGreaterThan(200);
+        expect(chooseContestAwareSite({ order: rawOrder, eligible, memory, trip: 3, tick: 1681, from: 'edgeville', census })).toBe('edgeville');
+        // Without the census the empty Taverley rate of 58 beats the measured 90.8: the live fault.
+        expect(chooseContestAwareSite({ order: rawOrder, eligible, memory, trip: 3, tick: 1681, from: 'edgeville' })).toBe('taverley');
+    });
+
+    test('a census older than CONTESTED_MEMORY_ALL_TICKS gives the empty rate again', () => {
+        const scope = (tick: number) => ({ sites: rawOrder, tick, census });
+        expect(expectedTicksPerHerb('taverley', {}, 1, scope(CONTESTED_MEMORY_ALL_TICKS - 1))).toBe(censusTicksPerHerb('taverley', 14));
+        expect(expectedTicksPerHerb('taverley', {}, 1, scope(CONTESTED_MEMORY_ALL_TICKS))).toBe(UNCONTESTED_TICKS_PER_HERB.taverley);
+    });
+
+    test('a whole trip that measures its site free clears the census count; a contested or short trip keeps it', () => {
+        const free = trip('yanille', 2000, 1800, 40, 20);
+        expect(isSiteContested(free, TRIP_END_MIN_SITE_TICKS)).toBe(false);
+        expect(censusAfterTrip(census, free)?.others).toEqual({ ...others, yanille: 0 });
+        expect(censusAfterTrip(census, trip('yanille', 421, 308, 1, 89))).toBe(census);
+        expect(censusAfterTrip(census, trip('yanille', 120, TRIP_END_MIN_SITE_TICKS - 1, 1, 0))).toBe(census);
+        expect(censusAfterTrip(undefined, free)).toBeUndefined();
     });
 });
 

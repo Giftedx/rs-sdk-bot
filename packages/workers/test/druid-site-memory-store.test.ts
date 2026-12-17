@@ -124,7 +124,7 @@ describe('druid site memory store', () => {
         }
         const memory = loadSiteMemory(file, { nowMs: end + 2 * 60_000, tick: 0, trip: 0 });
         expect(chooseContestAwareSite({ order: census, eligible: () => true, memory, trip: 0, tick: 0 })).toBe('yanille');
-        // No stored trips: the census order picks Ardougne (278 ticks a herb on the live trip after the restart).
+        // No stored trips and no census counts: the list order picks Ardougne (278 ticks a herb on the live trip after the restart).
         expect(chooseContestAwareSite({ order: census, eligible: () => true, memory: {}, trip: 0, tick: 0 })).toBe('ardougne');
     });
 });

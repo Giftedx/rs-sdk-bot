@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../../core/src/roster-feed';
 import { CONTEST_SITES, DRUID_SITE_BOUNDS } from '../src/bank-artisan/druid-site-contest';
-import { censusDruidSites, CENSUS_SITES, DRUID_CENSUS_SITES, freeSites, liveCensusSiteOrder, orderSitesByCensus, parseCensusSites, type DruidCensus } from '../src/bank-artisan/druid-site-census';
+import { censusDruidSites, CENSUS_SITES, DRUID_CENSUS_SITES, freeSites, liveDruidSiteCensus, orderSitesByCensus, parseCensusSites, type DruidCensus } from '../src/bank-artisan/druid-site-census';
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [0, name, x, z, level, 100];
@@ -51,9 +51,20 @@ test('site list parsing', () => {
     expect(() => parseCensusSites('lumbridge')).toThrow('invalid census site lumbridge');
 });
 
-test('a census orders the sites by fewest other players; equal counts keep the list order', () => {
-    const census = { yanille: ['a', 'b', 'c'], 'yanille-north': [], taverley: ['a', 'b', 'c'], ardougne: ['a'], edgeville: ['a'] } as DruidCensus;
-    expect(orderSitesByCensus(['yanille', 'edgeville', 'taverley', 'ardougne'], census)).toEqual(['edgeville', 'ardougne', 'yanille', 'taverley']);
+const players = (n: number) => Array.from({ length: n }, (_, i) => `p${i}`);
+
+test('a census orders the sites by expected ticks a herb from the other players a druid spawn', () => {
+    const census = { yanille: players(3), 'yanille-north': [], taverley: players(3), ardougne: players(1), edgeville: players(1) } as DruidCensus;
+    expect(orderSitesByCensus(['yanille', 'edgeville', 'taverley', 'ardougne'], census)).toEqual(['edgeville', 'yanille', 'ardougne', 'taverley']);
+    // An empty census ranks by the empty rates: Yanille 39, Edgeville 45, Taverley 58, Ardougne 70.
+    const empty = { yanille: [], 'yanille-north': [], taverley: [], ardougne: [], edgeville: [] } as DruidCensus;
+    expect(orderSitesByCensus(['ardougne', 'taverley', 'edgeville', 'yanille'], empty)).toEqual(['yanille', 'edgeville', 'taverley', 'ardougne']);
+});
+
+test('live IronKilt census: Edgeville with 5 players at 11 druids ranks above Ardougne with 3 at 4', () => {
+    // DRUID_SITE_CENSUS {"order":["ardougne","edgeville","yanille","taverley"],"others":{"yanille":7,"edgeville":5,"taverley":14,"ardougne":3}}
+    const census = { yanille: players(7), 'yanille-north': [], taverley: players(14), ardougne: players(3), edgeville: players(5) } as DruidCensus;
+    expect(orderSitesByCensus(['yanille', 'edgeville', 'taverley', 'ardougne'], census)).toEqual(['edgeville', 'yanille', 'ardougne', 'taverley']);
 });
 
 test('the live site order reads the census before login; practice, one site and a feed failure keep the list', async () => {
@@ -61,14 +72,19 @@ test('the live site order reads the census before login; practice, one site and 
     const rows = [row('Steve051', 2612, 9485), row('Bennettsw14', 2613, 9486), row('IronHaggis', 3110, 9930), row('Steve004', 3112, 9933)];
     const read = async () => rows;
     const sites = ['yanille', 'edgeville', 'taverley'] as const;
-    expect(await liveCensusSiteOrder('IronHaggis', sites, LIVE_SERVER, read, l => lines.push(l))).toEqual(['taverley', 'edgeville', 'yanille']);
+    // Yanille 2 at 7 druids and Edgeville 1 at 11 beat an empty Taverley: 39 x 1.4, 45 x 1.13 and 58 ticks a herb.
+    expect(await liveDruidSiteCensus('IronHaggis', sites, LIVE_SERVER, read, l => lines.push(l))).toEqual({
+        order: ['edgeville', 'yanille', 'taverley'],
+        others: { yanille: 2, edgeville: 1, taverley: 0 },
+    });
     expect(lines[0]).toContain('"others":{"yanille":2,"edgeville":1,"taverley":0}');
+    expect(lines[0]).toContain('"expectedTicksPerHerb":{"yanille":54.6,"edgeville":50.7,"taverley":58}');
     let reads = 0;
     const counted = async () => { reads++; return rows; };
-    expect(await liveCensusSiteOrder('IronHaggis', sites, 'localhost:43594', counted, () => {})).toEqual([...sites]);
-    expect(await liveCensusSiteOrder('IronHaggis', ['yanille'], LIVE_SERVER, counted, () => {})).toEqual(['yanille']);
+    expect(await liveDruidSiteCensus('IronHaggis', sites, 'localhost:43594', counted, () => {})).toEqual({ order: [...sites] });
+    expect(await liveDruidSiteCensus('IronHaggis', ['yanille'], LIVE_SERVER, counted, () => {})).toEqual({ order: ['yanille'] });
     expect(reads).toBe(0);
     const failed: string[] = [];
-    expect(await liveCensusSiteOrder('IronHaggis', sites, LIVE_SERVER, async () => { throw Error('world feed: no roster'); }, l => failed.push(l))).toEqual([...sites]);
+    expect(await liveDruidSiteCensus('IronHaggis', sites, LIVE_SERVER, async () => { throw Error('world feed: no roster'); }, l => failed.push(l))).toEqual({ order: [...sites] });
     expect(failed[0]).toContain('world feed: no roster');
 });
