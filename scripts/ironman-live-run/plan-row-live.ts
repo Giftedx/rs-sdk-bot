@@ -243,6 +243,24 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
 }
 
+const LUNDAIL_NATURE = 561, LUNDAIL_NATURE_STOCK = 250, HIGH_ALCH_XP = 1625, ALCH_FIRE_STAVES = [1387, 1393, 1401];
+/** The k-th nature rune bought from Lundail's full shelf: floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2
+ *  calc_shop_value; mage_arena.npc shop_delta 30; runes.obj naturerune cost 20). */
+export const lundailNaturePrice = (k: number): number => Math.floor((1000 + Math.min(30 * k, 5000)) * 20 / 1000);
+
+/** magic-alch-lundail: the staff of fire when no fire staff is owned (the market step's FLOAT=2100), and Lundail's
+ *  natures for the casts to Magic 99, at most the 250 in stock, less the natures owned. Without these coins the trip
+ *  buys fewer natures, and magic-curse-99 trains their XP at 38.74 XP a tick against the alch's 310.99. */
+export function alchRowCoins(view: AccountView | null): number {
+    if (!view) return 0;
+    const owned = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const staff = ALCH_FIRE_STAVES.some(id => owned(id) > 0) ? 0 : 2100;
+    const casts = Math.min(LUNDAIL_NATURE_STOCK, Math.max(0, Math.ceil((XP_99 - (view.skills.Magic ?? 0)) / HIGH_ALCH_XP)));
+    let natures = 0;
+    for (let k = 0; k < casts - owned(LUNDAIL_NATURE); k++) natures += lundailNaturePrice(k);
+    return casts > 0 ? staff + natures : 0;
+}
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
@@ -254,6 +272,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const feathers = Math.max(0, batch - have(53) - have(314));
         return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
     }
+    if (row === 'magic-alch-lundail') return alchRowCoins(view);
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
