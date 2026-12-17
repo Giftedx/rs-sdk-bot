@@ -119,11 +119,11 @@ test('optimizeIronmanSchedule is deterministic and matches fastSimulateForTest o
     }
 }, 30_000);
 
-test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves, the Lundail rune trip is a prep row, priced the same by both simulators', () => {
+test('candidate rows: shop-rune Magic buys from Magic Guild shelves, the Lundail rune trip is a prep row, priced the same by both simulators', () => {
     const main = loadIronmanActivities();
     const all = loadIronmanActivitiesWithCandidates();
     const candidates = all.filter(a => !main.some(m => m.id === a.id));
-    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99']);
     // No candidate has a stage or a strict proof, so none may enter the live seed.
     for (const a of candidates) expect(a.strict).toBeUndefined();
     // The Lundail rune trip is a board row with a stage (HaggisIron row 31, after cook-catherby), priced from its strict
@@ -147,14 +147,7 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
     const alch = main.find(a => a.id === 'magic-alch-lundail')!;
     expect(stepCoins(alch, xp, sold)).toMatchObject({ cost: shelfCostSpan(20, 0, 250, 30) + 1500, need: 250 * 1625 });
     xp.magic = XP_LEVELS[99]!;
-    expect(stepCoins(bolt, xp, sold)).toEqual({ cost: 0, gain: 0, units: 0, need: 0 });
-    // Superheat pays a nature rune a bar for the Smithing XP still to gain, and its staff of fire once.
-    const superheat = all.find(a => a.id === 'smith-superheat-shop-99')!;
-    expect(coinShelves(superheat).map(sh => [sh.id, sh.cost])).toEqual([['magic-guild-nature', 20], ['magic-guild-staff-of-fire', 1500]]);
-    xp.smithing = 329_063;
-    const smithGain = XP_LEVELS[99]! - xp.smithing;
-    expect(Math.ceil(smithGain / 843.83)).toBe(794);
-    expect(stepCoins(superheat, xp, newCoinState()).cost).toBe(shelfCostSpan(20, 0, 794) + 1500);
+    expect(stepCoins(bolt, xp, sold)).toEqual({ cost: 0, gain: 0, units: 0, need: 0, gives: {} });
 
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const seed = loadIronmanSeeds('realistic')[0]!;
@@ -164,11 +157,9 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
     for (const id of candidates.map(a => a.id)) {
         const rest = seed.filter(x => x !== id);
         const late = [...rest, id];
-        // Each candidate early: Superheat at Magic 66 with the furnace row after it, the Magic rows before the own-rune Curse.
-        const shFirst = id === 'smith-superheat-shop-99';
-        const base = shFirst ? rest.filter(x => x !== 'smith-iron-furnace') : rest;
-        const at = shFirst ? base.indexOf('magic-66-curse') + 1 : base.indexOf('magic-curse-99');
-        const early = [...base.slice(0, at), id, ...(shFirst ? ['smith-iron-furnace'] : []), ...base.slice(at)];
+        // Each candidate early: the Magic rows before the own-rune Curse.
+        const at = rest.indexOf('magic-curse-99');
+        const early = [...rest.slice(0, at), id, ...rest.slice(at)];
         for (const order of [late, early]) {
             // Each row at the first point its gates hold, in this order.
             const full = slideToFeasible([...order, ...candidates.map(a => a.id).filter(x => !order.includes(x))], byId, 'realistic')!;
@@ -227,6 +218,87 @@ test('a shelf with a delta and a stock: prices follow shop_delta, and the stock 
     for (const [order, list] of [[['bank', 'alch', 'curse'], acts], [['bank', 'curse', 'alch'], acts], [['bank', 'alch', 'alch2', 'curse'], [...acts, alch2]]] as const) {
         const ref = simulateIronmanSchedule([...order], [...list], snapshot, 'realistic');
         const fast = fastSimulateForTest([...order], [...list], snapshot, 'realistic');
+        expect(fast.ok).toBe(true);
+        if (fast.ok) {
+            expect(fast.boardTickSum).toBe(ref.boardTickSum);
+            expect(fast.endTick).toBe(ref.endTick);
+        }
+    }
+});
+
+test('a fixed-unit shelf: Superheat buys its natures from the alch shelf, which restocks, and each gives Magic XP', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const base = { guideOrder: 1, evidence: 'ESTIMATE' as const, source: 'test' };
+    const bank = { ...base, id: 'bank', label: 'Bank', kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, coins: { gain: 1_000_000, source: 's' } };
+    const nature = { id: 'nature', cost: 20, delta: 30, stock: 250, restockTicks: 300 };
+    // A smith row with a speed-up shelf: 120 natures whatever its Smithing XP, 1,325 Magic XP each; the staff once.
+    const heat: IronmanActivity = { ...base, id: 'heat', label: 'Heat', kind: 'skill', requires: ['bank'],
+        train: { skill: 'smithing', toLevel: 99, xpPerTick: { floor: 50, realistic: 50 } },
+        coins: { shelf: [{ ...nature, units: 120, gives: { magic: 1325 } }, { id: 'staff', cost: 1500, units: 1, delta: 20, stock: 2 }], source: 's' } };
+    // A row of its own that waits `gap` ticks: the shelf restocks one nature each 300.
+    const gapRow = (gap: number): IronmanActivity => ({ ...base, id: 'gap', label: 'Gap', kind: 'skill', requires: ['bank'],
+        train: { skill: 'cooking', toLevel: 99, xpPerTick: { floor: XP_LEVELS[99]! / gap, realistic: XP_LEVELS[99]! / gap } } });
+    const alch: IronmanActivity = { ...base, id: 'alch', label: 'Alch', kind: 'skill', requires: ['bank'],
+        train: { skill: 'magic', toLevel: 99, xpPerTick: { floor: 100, realistic: 100 } },
+        coins: { shelf: { ...nature, unitXp: 1625 }, source: 's' } };
+    const xp = createStartingXp();
+    xp.smithing = XP_LEVELS[87]!;
+    const st = newCoinState();
+    const c = stepCoins(heat, xp, st);
+    expect(c).toMatchObject({ cost: shelfCostSpan(20, 0, 120, 30) + 1500, units: 121, need: XP_LEVELS[99]! - XP_LEVELS[87]!, gives: { magic: 120 * 1325 } });
+    // The natures do not cap the Smithing XP (the rest is smelted at a furnace), and at Smithing 99 the row buys nothing.
+    xp.smithing = XP_LEVELS[99]!;
+    expect(stepCoins(heat, xp, st)).toEqual({ cost: 0, gain: 0, units: 0, need: 0, gives: {} });
+
+    for (const gap of [300 * 40, 300 * 200]) {
+        const acts = [bank, heat, gapRow(gap), alch];
+        const r = simulateIronmanSchedule(['bank', 'heat', 'gap', 'alch'], acts, snapshot, 'realistic');
+        const at = (id: string) => r.order.find(s => s.id === id)!;
+        expect(at('heat').xpGained.magic).toBe(120 * 1325);
+        // 120 of the 250 sold; the shelf restocks one each 300 logged-in ticks after the sale, at most to its stock:
+        // some back after the short gap (heat's own ticks and the gap; the alch row runs out), all 120 after the long one.
+        const left = 250 - 120 + Math.min(120, Math.floor((at('gap').end - at('heat').start) / 300));
+        if (gap === 300 * 40) expect(left).toBeLessThan(250);
+        else expect(left).toBe(250);
+        const casts = Math.min(left, Math.ceil((XP_LEVELS[99]! - STARTING_XP.magic - 120 * 1325) / 1625));
+        expect(at('alch').xpGained.magic).toBe(Math.min(XP_LEVELS[99]! - STARTING_XP.magic - 120 * 1325, casts * 1625));
+        for (const order of [['bank', 'heat', 'gap', 'alch'], ['bank', 'alch', 'gap', 'heat'], ['bank', 'gap', 'heat', 'alch']]) {
+            const ref = simulateIronmanSchedule(order, acts, snapshot, 'realistic');
+            const fast = fastSimulateForTest(order, acts, snapshot, 'realistic');
+            expect(fast.ok).toBe(true);
+            if (fast.ok) {
+                expect(fast.boardTickSum).toBe(ref.boardTickSum);
+                expect(fast.endTick).toBe(ref.endTick);
+            }
+        }
+    }
+    // Rows that name one shelf must agree on its shop; units take no unitXp; gives and restock need units and a stock.
+    expect(() => validateIronmanActivities([bank, heat, { ...alch, coins: { shelf: { ...nature, unitXp: 1625, delta: 10 }, source: 's' } }])).toThrow(/prices shelf nature/);
+    expect(() => validateIronmanActivities([bank, { ...heat, coins: { shelf: { id: 'n', cost: 20, units: 2, unitXp: 9 }, source: 's' } }])).toThrow(/invalid coins.shelf/);
+    expect(() => validateIronmanActivities([bank, { ...alch, coins: { shelf: { id: 'n', cost: 20, unitXp: 9, gives: { magic: 1 } }, source: 's' } }])).toThrow(/invalid coins.shelf/);
+    expect(() => validateIronmanActivities([bank, { ...alch, coins: { shelf: { id: 'n', cost: 20, unitXp: 9, restockTicks: 300 }, source: 's' } }])).toThrow(/invalid coins.shelf/);
+});
+
+test('back coins count the units of each row that made them, and a train row with no XP left pays no fixed cost', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const base = { guideOrder: 1, evidence: 'ESTIMATE' as const, source: 'test' };
+    const bank = { ...base, id: 'bank', label: 'Bank', kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, coins: { gain: 1_000_000, source: 's' } };
+    const smith = (id: string): IronmanActivity => ({ ...base, id, label: id, kind: 'skill', requires: ['bank'],
+        train: { skill: 'smithing', toLevel: 99, xpPerTick: { floor: 50, realistic: 50 } }, coins: { cost: 10, source: 's' } });
+    const alch: IronmanActivity = { ...base, id: 'alch', label: 'Alch', kind: 'skill', requires: ['bank', 'furnace'],
+        train: { skill: 'magic', toLevel: 99, xpPerTick: { floor: 100, realistic: 100 } },
+        coins: { back: { unitXp: 1625, each: 336, from: 'furnace', fromUnitXp: 5075, alsoFrom: [{ from: 'heat', fromUnitXp: 6172 }] }, source: 's' } };
+    const acts = [bank, smith('heat'), smith('furnace'), alch];
+    const r = simulateIronmanSchedule(['bank', 'heat', 'furnace', 'alch'], acts, snapshot, 'realistic');
+    const at = (id: string) => r.order.find(s => s.id === id)!;
+    // heat trains Smithing to 99, so furnace has no XP left: it pays no toll, and the platebodies are heat's.
+    expect(at('furnace').workTicks).toBe(0);
+    expect(at('furnace').coinsAfter).toBe(at('heat').coinsAfter);
+    const plates = Math.floor((XP_LEVELS[99]! - STARTING_XP.smithing) / 6172);
+    expect(at('alch').coinsAfter - at('furnace').coinsAfter).toBe(Math.min(Math.ceil((XP_LEVELS[99]! - STARTING_XP.magic) / 1625), plates) * 336);
+    for (const order of [['bank', 'heat', 'furnace', 'alch'], ['bank', 'furnace', 'heat', 'alch']]) {
+        const ref = simulateIronmanSchedule(order, acts, snapshot, 'realistic');
+        const fast = fastSimulateForTest(order, acts, snapshot, 'realistic');
         expect(fast.ok).toBe(true);
         if (fast.ok) {
             expect(fast.boardTickSum).toBe(ref.boardTickSum);

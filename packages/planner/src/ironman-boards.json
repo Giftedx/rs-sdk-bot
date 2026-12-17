@@ -657,6 +657,38 @@
       "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
     },
     {
+      "id": "fletch-40-unlock",
+      "label": "Fletching 40 Unlock for fletch-willow (Lumbridge Normal-Log Arrow Shafts and Held Feathers)",
+      "guideOrder": 19.6,
+      "kind": "prep",
+      "place": "lumbridge",
+      "qp": 0,
+      "requires": [
+        "fletch-10-unlock"
+      ],
+      "train": {
+        "skill": "fletching",
+        "toLevel": 40,
+        "xpPerTick": {
+          "floor": 10.94,
+          "realistic": 10.74,
+          "evidence": "MEASURED",
+          "source": "extra:fletch-40-unlock hosted run 50010483259 (seeds 7, 8, 9): Fletching 12 -> 40 at the trees east of Lumbridge castle with a mithril axe, a knife and 105 feathers: 14,625 Fletching XP in 1,337 / 1,345 / 1,402 ticks (64 normal logs cut into 15 arrow shafts each, 105 headless arrows). Realistic pooled (43,875 / 4,084), floor the best seed. A normal tree falls after one log, so walks and empty-tree waits (noTreeTicks 315-399) are most of the ticks; Draynor's few trees took 2,748 ticks in a local run."
+        }
+      },
+      "evidence": "MEASURED",
+      "strict": {
+        "segment": "ironman-plan-stages 39-fletch-40-unlock",
+        "run": "50012270084",
+        "ticks": [
+          981,
+          887,
+          860
+        ]
+      },
+      "source": "Fletching 40 is the minLevel of fletch-banked-willows and fletch-willow. Without this row only arrows-own (after smith-iron-furnace) or qp-frem-ikov-misc (after heroes-quest) reach it, which holds Fletching 99 late. Step: scripts/aio-skiller.ts woodcutting fresh45 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=40 (scripts/ironman-live-run/plan-stages.ts)."
+    },
+    {
       "id": "tourist-trap",
       "label": "The Tourist Trap (1x Agility, 1x Smithing)",
       "guideOrder": 20,
@@ -1996,6 +2028,74 @@
       }
     },
     {
+      "id": "smith-superheat-shop-99",
+      "label": "Lundail Nature Runes and Zaff's Staff of Fire, Ardougne Zoo Iron Superheated, the Rest Smelted at the Furnace, Iron Platebodies at the Varrock West Anvil -> Smithing 99",
+      "guideOrder": 47.25,
+      "kind": "skill",
+      "place": "ardougne",
+      "endPlace": "varrock",
+      "qp": 0,
+      "requires": [],
+      "minLevel": {
+        "magic": 43,
+        "mining": 49,
+        "smithing": 33
+      },
+      "train": {
+        "skill": "smithing",
+        "toLevel": 99,
+        "xpPerTick": {
+          "floor": 33.88,
+          "realistic": 33.84,
+          "evidence": "MEASURED",
+          "source": "extra:smith-superheat-shop-99 hosted lockstep run 50037249148 (PR #2545, the stage's exact steps) from Smithing 87 (434,374 XP), seeds 7/8/9: SMITH_SUPERHEAT_SHORT natures 120, bars 685, furnaceBars 565; 567,812 Smithing XP (RESULT smithingXp 1,002,186). The smith step took 17,247 / 17,234 / 17,285 ticks, of which the start and kit legs (6), walk-furnace (321 / 320 / 323) and walk-anvil (151 / 150 / 150) are setup: 33.86 / 33.88 / 33.79 XP a tick. Realistic the pooled 1,703,436 / 50,333, floor the best seed. The rate holds for 120 Superheated bars from Smithing 87 (HaggisIron's live level before the row): from a lower level the furnace share is larger and the rate falls toward smith-iron-furnace's. The furnace control of the same run (extra:smith-furnace-from-87) took 18,520 / 18,672 / 18,622 ticks for the same XP. Side XP a Smithing XP: Mining 875 an ore x 1,322 / 567,812 = 2.03720. The Magic XP is 1,325 a cast (magic_spells.dbrow magic_spell_superheat experience 530, x 25 / 10), one cast for each nature (coins.shelf lundail-nature gives), whatever Smithing XP is left."
+        },
+        "side": {
+          "mining": 2.0372
+        }
+      },
+      "setupTicks": {
+        "floor": 1143,
+        "realistic": 1174,
+        "evidence": "MEASURED",
+        "source": "The same run: the Lundail trip (lundail-laws.ts NATURES_TOTAL: the Ardougne lever, the Mage Arena, back to Ardougne) 307 / 282 / 307 ticks, Zaff's staff of fire (aio-market shop-buy zaff) 387 / 385 / 388 ticks, and the smith step's setup legs 478 / 476 / 479 ticks at seeds 7, 8, 9. Realistic the slowest seed (1,174), floor the fastest (1,143)."
+      },
+      "coins": {
+        "shelf": [
+          {
+            "id": "lundail-nature",
+            "cost": 20,
+            "units": 120,
+            "delta": 30,
+            "stock": 250,
+            "restockTicks": 300,
+            "gives": {
+              "magic": 1325
+            }
+          },
+          {
+            "id": "zaff-staff-of-fire",
+            "cost": 1500,
+            "units": 1,
+            "delta": 20,
+            "stock": 2
+          }
+        ],
+        "source": "A Superheat Item costs 1 nature rune and 4 fire runes (magic_spells.dbrow magic_spell_superheat runesrequired); the worn staff of fire pays the fire runes. The row buys 120 nature runes at Lundail's Arena-side Rune Shop: the shelf less the natures it leaves for magic-alch-lundail (plan-row-live.ts superheatLundailLeave, 130 on HaggisIron's order). Both rows buy from the one shelf of 250 (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; shop_delta 30); the shelf gets 1 back each 300 ticks (restockTicks; the plan counts logged-in ticks only, so fewer than the shop gives). The step smelts a bar at the furnace for each nature it lacks (smith-iron-furnace SUPERHEAT=1, superheatBarsFor), so the natures do not cap its Smithing XP. The staff of fire from Zaff's staff shop (varrock.inv staffshop stock6=staff_of_fire,2; varrock.npc shop_delta 20; staves.obj cost 1500; plan-row-live.ts ZAFF_FIRE_STAFF_PRICE). The run spent 1,500 coins on the staff."
+      },
+      "evidence": "MEASURED",
+      "source": "The zoo iron loop of smith-iron-furnace with Superheat Item on 120 Lundail natures, run as three steps (scripts/ironman-live-run/plan-stages.ts smith-superheat-shop-99): the Lundail natures, Zaff's staff of fire (only with 20 or more natures held), then smith-iron-furnace SUPERHEAT=1. A Superheated bar takes 1 ore (superheat.rs2 has no fail roll; a furnace iron smelt fails half the time). When this row runs first, smith-iron-furnace has no Smithing XP left and keeps none of its setup. When Smithing is already 99 (IronKilt's order), each step skips (skipAtLevel Smithing 99) and the row ends with no login. Strict proof: route chain run 50059703458 on HaggisIron's order (bench_ref 4254c4f1b1), seeds 7/8/9, from a new account: segment 07-smith-superheat-shop-99 took 12,061 / 12,169 / 12,027 ticks from Smithing 629,997 XP to 99 (+370,938). The segment first farmed coins at the knights (381 / 430 / 467 ticks), then bought 120 natures (Lundail trip 322 / 308 / 307 ticks) and the staff (46 / 47 / 45), superheated 120 bars, smelted 355, smithed 50 platebodies and kept 119 iron bars; Magic +164,400 / +166,450 / +166,775. Less the farm, 11,680 / 11,739 / 11,560 ticks against the 12,136 this price gives for that XP (1,174 + 370,938 / 33.84), so the bench rate stays.",
+      "strict": {
+        "segment": "ironman-plan-stages 07-smith-superheat-shop-99",
+        "run": "50059703458",
+        "ticks": [
+          12061,
+          12169,
+          12027
+        ]
+      }
+    },
+    {
       "id": "rune-pickaxe",
       "label": "Rune Pickaxe from Nurmof (Dwarven Mine pickaxeshop, stock 1)",
       "guideOrder": 47.05,
@@ -2675,7 +2775,8 @@
             "cost": 20,
             "unitXp": 1625,
             "delta": 30,
-            "stock": 250
+            "stock": 250,
+            "restockTicks": 300
           },
           {
             "id": "magic-guild-staff-of-fire",
@@ -2687,9 +2788,15 @@
           "unitXp": 1625,
           "each": 336,
           "from": "smith-iron-furnace",
-          "fromUnitXp": 5075
+          "fromUnitXp": 5075,
+          "alsoFrom": [
+            {
+              "from": "smith-superheat-shop-99",
+              "fromUnitXp": 6172
+            }
+          ]
         },
-        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan does not count; the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted."
+        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan counts over logged-in ticks only (restockTicks); the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. smith-superheat-shop-99 (alsoFrom) smiths the same platebodies: 92 for 567,812 Smithing XP from Smithing 87 (bench run 50037249148, RESULT platesSmithed 92), one each 6,172 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted."
       },
       "evidence": "MEASURED",
       "source": "High Alchemy option for Magic 66-99 on bought nature runes (research/smith-magic-strict.md 'Magic methods': 323.8 XP a tick against 107.47 for magic-curse-shop-99). The stage is scripts/ironman-live-run/plan-stages.ts magic-alch-lundail; no strict route chain proves it; the cast rate is a hosted bench and the Lundail trip one live run. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing. Camelot Teleport on Lundail law runes (347 XP a tick for the casts, tools/measure/floor-teleport.ts) is not priced: no hosted bench at this volume.",

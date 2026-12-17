@@ -604,22 +604,30 @@ function compileFastSim(
     const relogCount = new Float64Array(N);
     const relogXpPer = new Float64Array(N);
     const farmCharge = new Map<number, number>();
-    // Each row's shelves (coinShelves): shelf slot, unit cost, unit XP, stock (Infinity with none), the first sale at
-    // the price cap (shelfCapStart) and the price prefix sums of the units before it.
+    // Each row's shelves (coinShelves): shelf slot, unit cost, unit XP, fixed units (0 for a shelf priced by unit XP),
+    // stock (Infinity with none), the first sale at the price cap (shelfCapStart) and the price prefix sums of the units
+    // before it.
     const shelfIdx: Int32Array[] = new Array(N);
     const shelfUnitCost: Float64Array[] = new Array(N);
     const shelfUnitXp: Float64Array[] = new Array(N);
+    const shelfFixed: Float64Array[] = new Array(N);
+    // restockTicks (0 with none), and the XP a fixed unit gives: shelf index j, skill index and XP of each entry.
+    const shelfRestock: Float64Array[] = new Array(N);
+    const shelfGiveShelf: Int32Array[] = new Array(N);
+    const shelfGiveSkill: Int32Array[] = new Array(N);
+    const shelfGiveXp: Float64Array[] = new Array(N);
+    let maxShelves = 0;
     const shelfStock: Float64Array[] = new Array(N);
     const shelfCap: Int32Array[] = new Array(N);
     const shelfMap = new Map<string, number>();
     const shelfPrefixes: Float64Array[][] = new Array(N);
     const shelfPreCache = new Map<string, Float64Array>();
 
-    const backTrainSlot = new Int32Array(N);
-    backTrainSlot.fill(-1);
+    // coins.back: the train slots of its `from` and `alsoFrom` steps (-1 for an unknown id) and their unit XP.
+    const backTrainSlots: Int32Array[] = new Array(N);
     const backUnitXp = new Float64Array(N);
     const backEach = new Float64Array(N);
-    const backFromUnitXp = new Float64Array(N);
+    const backFromUnitXps: Float64Array[] = new Array(N);
 
     for (let i = 0; i < N; i++) {
         const a = activities[i]!;
@@ -684,6 +692,10 @@ function compileFastSim(
         const sIdx = new Int32Array(shelves.length);
         const sCost = new Float64Array(shelves.length);
         const sXp = new Float64Array(shelves.length);
+        const sFixed = new Float64Array(shelves.length);
+        const sRestock = new Float64Array(shelves.length);
+        const gives: [number, number, number][] = [];
+        maxShelves = Math.max(maxShelves, shelves.length);
         const sStock = new Float64Array(shelves.length);
         const sCap = new Int32Array(shelves.length);
         const sPre: Float64Array[] = [];
@@ -692,7 +704,10 @@ function compileFastSim(
             if (sId === undefined) { sId = shelfMap.size; shelfMap.set(s.id, sId); }
             sIdx[j] = sId;
             sCost[j] = s.cost;
-            sXp[j] = s.unitXp;
+            sXp[j] = s.unitXp ?? 0;
+            sFixed[j] = s.units ?? 0;
+            sRestock[j] = s.restockTicks ?? 0;
+            for (const [sk, v] of skillEntries(s.gives)) gives.push([j, skillToIdx.get(sk)!, v]);
             sStock[j] = s.stock ?? Number.POSITIVE_INFINITY;
             const cap = shelfCapStart(s.delta);
             sCap[j] = cap;
@@ -708,6 +723,11 @@ function compileFastSim(
         shelfIdx[i] = sIdx;
         shelfUnitCost[i] = sCost;
         shelfUnitXp[i] = sXp;
+        shelfFixed[i] = sFixed;
+        shelfRestock[i] = sRestock;
+        shelfGiveShelf[i] = Int32Array.from(gives, g => g[0]);
+        shelfGiveSkill[i] = Int32Array.from(gives, g => g[1]);
+        shelfGiveXp[i] = Float64Array.from(gives, g => g[2]);
         shelfStock[i] = sStock;
         shelfCap[i] = sCap;
         shelfPrefixes[i] = sPre;
@@ -716,11 +736,14 @@ function compileFastSim(
     for (let i = 0; i < N; i++) {
         const b = activities[i]!.coins?.back;
         if (b) {
-            const fromIdx = idToIdx.get(b.from);
-            backTrainSlot[i] = fromIdx !== undefined ? trainSlot[fromIdx]! : -1;
+            const froms = [{ from: b.from, fromUnitXp: b.fromUnitXp }, ...(b.alsoFrom ?? [])];
+            backTrainSlots[i] = Int32Array.from(froms, f => {
+                const fromIdx = idToIdx.get(f.from);
+                return fromIdx !== undefined ? trainSlot[fromIdx]! : -1;
+            });
             backUnitXp[i] = b.unitXp;
             backEach[i] = b.each;
-            backFromUnitXp[i] = b.fromUnitXp;
+            backFromUnitXps[i] = Float64Array.from(froms, f => f.fromUnitXp);
         }
     }
     // Activity.suppliedBy: the train slot of each supplier, in list order (supplyMissChance).
@@ -773,6 +796,7 @@ function compileFastSim(
         skillFinish: Float64Array;
         spare: Float64Array;
         sold: Float64Array;
+        shelfAt: Float64Array;
         trained: Float64Array;
         qp: Float64Array;
         laws: Float64Array;
@@ -801,6 +825,7 @@ function compileFastSim(
         skillFinish: new Float64Array((N + 1) * S),
         spare: new Float64Array((N + 1) * spareCount),
         sold: new Float64Array((N + 1) * shelfCount),
+        shelfAt: new Float64Array((N + 1) * shelfCount),
         trained: new Float64Array((N + 1) * trainCount),
         qp: new Float64Array(N + 1),
         laws: new Float64Array(N + 1),
@@ -826,6 +851,9 @@ function compileFastSim(
     const workSkillFinish = new Float64Array(S);
     const workSpare = new Float64Array(spareCount);
     const workSold = new Float64Array(shelfCount);
+    // The restock count start of each shelf (-1 with none): restockShelves and recordCoins.
+    const workShelfAt = new Float64Array(shelfCount);
+    const bought = new Float64Array(Math.max(1, maxShelves));
     const workTrained = new Float64Array(trainCount);
     const gainedAmt = new Float64Array(S);
     const gainedList = new Int32Array(S);
@@ -876,6 +904,7 @@ function compileFastSim(
             for (let j = 0; j < spareCount; j++) workSpare[j] = fromCk.spare[spBase + j]!;
             const shBase = k0 * shelfCount;
             for (let j = 0; j < shelfCount; j++) workSold[j] = fromCk.sold[shBase + j]!;
+            for (let j = 0; j < shelfCount; j++) workShelfAt[j] = fromCk.shelfAt[shBase + j]!;
             const trBase = k0 * trainCount;
             for (let j = 0; j < trainCount; j++) workTrained[j] = fromCk.trained[trBase + j]!;
             qp = fromCk.qp[k0]!;
@@ -900,6 +929,7 @@ function compileFastSim(
             workSkillFinish.fill(-1);
             workSpare.fill(-1);
             workSold.fill(-1);
+            workShelfAt.fill(-1);
             workTrained.fill(-1);
             qp = 0; laws = 0; coins = 0; farmRate = 0; farmPlace = -1;
             qpFinish = -1; t = 0; currentPlace = -1; walkLevel = 0;
@@ -924,6 +954,7 @@ function compileFastSim(
             for (let j = 0; j < spareCount; j++) ck.spare[spBase + j] = workSpare[j]!;
             const shBase = k * shelfCount;
             for (let j = 0; j < shelfCount; j++) ck.sold[shBase + j] = workSold[j]!;
+            for (let j = 0; j < shelfCount; j++) ck.shelfAt[shBase + j] = workShelfAt[j]!;
             const trBase = k * trainCount;
             for (let j = 0; j < trainCount; j++) ck.trained[trBase + j] = workTrained[j]!;
             ck.qp[k] = qp; ck.laws[k] = laws; ck.coins[k] = coins;
@@ -961,6 +992,10 @@ function compileFastSim(
             for (let j = 0; j < spareCount; j++) if (workSpare[j]! !== ck.spare[spBase + j]!) return false;
             const shBase = k * shelfCount;
             for (let j = 0; j < shelfCount; j++) if (workSold[j]! !== ck.sold[shBase + j]!) return false;
+            for (let j = 0; j < shelfCount; j++) {
+                const at = workShelfAt[j]!, ckAt = ck.shelfAt[shBase + j]!;
+                if ((at < 0) !== (ckAt < 0) || (at >= 0 && at - ckAt !== shift)) return false;
+            }
             const trBase = k * trainCount;
             for (let j = 0; j < trainCount; j++) if (workTrained[j]! !== ck.trained[trBase + j]!) return false;
             return true;
@@ -996,18 +1031,36 @@ function compileFastSim(
             const hasTr = hasTrain[u]!;
             let need = hasTr ? Math.max(0, trainTargetXp[u]! - workXp[trSk]!) : 0;
             const sIdxs = shelfIdx[u]!;
+            // restockShelves: units back since the restock count start.
+            for (let j = 0; j < sIdxs.length; j++) {
+                const r = shelfRestock[u]![j]!;
+                if (r <= 0) continue;
+                const sIdx = sIdxs[j]!;
+                const sold = workSold[sIdx]!;
+                const at = workShelfAt[sIdx]!;
+                if (sold <= 0 || at < 0) continue;
+                const back = Math.floor((t - at) / r);
+                if (back <= 0) continue;
+                workSold[sIdx] = Math.max(0, sold - back);
+                workShelfAt[sIdx] = at + back * r;
+            }
             // trainNeed: no more XP than the units left on a shelf with a stock give.
             for (let j = 0; j < sIdxs.length && need > 0; j++) {
                 const stock = shelfStock[u]![j]!;
-                if (stock === Number.POSITIVE_INFINITY) continue;
+                if (stock === Number.POSITIVE_INFINITY || shelfFixed[u]![j]! > 0) continue;
                 const soldNow = workSold[sIdxs[j]!]! >= 0 ? workSold[sIdxs[j]!]! : 0;
                 need = Math.min(need, Math.max(0, stock - soldNow) * shelfUnitXp[u]![j]!);
             }
+            if (hasTr && need <= 0) cost = 0;
             if (need > 0) {
                 for (let j = 0; j < sIdxs.length; j++) {
                     const sIdx = sIdxs[j]!;
-                    const shelfUnits = Math.ceil(need / shelfUnitXp[u]![j]!);
                     const kSold0 = workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0;
+                    const fixed = shelfFixed[u]![j]!;
+                    const shelfUnits = fixed > 0
+                        ? Math.min(fixed, Math.max(0, shelfStock[u]![j]! - kSold0))
+                        : Math.ceil(need / shelfUnitXp[u]![j]!);
+                    bought[j] = shelfUnits;
                     const kEndSold = kSold0 + shelfUnits;
                     const pre = shelfPrefixes[u]![j]!;
                     const cap = shelfCap[u]![j]!;
@@ -1020,10 +1073,15 @@ function compileFastSim(
                     }
                 }
             }
-            const bTrSlot = backTrainSlot[u]!;
-            if (bTrSlot >= 0 && need > 0) {
-                const trVal = workTrained[bTrSlot]! >= 0 ? workTrained[bTrSlot]! : 0;
-                const made = Math.floor(trVal / backFromUnitXp[u]!);
+            const bSlots = backTrainSlots[u];
+            if (bSlots && need > 0) {
+                let made = 0;
+                for (let b = 0; b < bSlots.length; b++) {
+                    const slot = bSlots[b]!;
+                    if (slot < 0) continue;
+                    const trVal = workTrained[slot]! >= 0 ? workTrained[slot]! : 0;
+                    made += Math.floor(trVal / backFromUnitXps[u]![b]!);
+                }
                 coinGain += Math.min(Math.ceil(need / backUnitXp[u]!), made) * backEach[u]!;
             }
 
@@ -1039,7 +1097,11 @@ function compileFastSim(
             if (need > 0) {
                 for (let j = 0; j < sIdxs.length; j++) {
                     const sIdx = sIdxs[j]!;
-                    workSold[sIdx] = (workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0) + Math.ceil(need / shelfUnitXp[u]![j]!);
+                    const sold = workSold[sIdx]! >= 0 ? workSold[sIdx]! : 0;
+                    const fixed = shelfFixed[u]![j]!;
+                    const n = fixed > 0 ? Math.min(fixed, Math.max(0, shelfStock[u]![j]! - sold)) : Math.ceil(need / shelfUnitXp[u]![j]!);
+                    if (shelfRestock[u]![j]! > 0 && sold <= 0 && n > 0) workShelfAt[sIdx] = t;
+                    workSold[sIdx] = sold + n;
                 }
             }
             if (hasTr) workTrained[trainSlot[u]!] = need;
@@ -1104,6 +1166,10 @@ function compileFastSim(
                     const spAmt = spareXpAmts[u]!;
                     for (let j = 0; j < spSk.length; j++) addGain(spSk[j]!, units * spAmt[j]!);
                 }
+            }
+            if (need > 0) {
+                const gSh = shelfGiveShelf[u]!;
+                for (let g = 0; g < gSh.length; g++) addGain(shelfGiveSkill[u]![g]!, bought[gSh[g]!]! * shelfGiveXp[u]![g]!);
             }
             const fSk = fixedXpSkills[u]!;
             if (fSk.length > 0 && (!hasTr || rawWork > 0)) {
