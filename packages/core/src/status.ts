@@ -13,6 +13,7 @@ import {readLogoutProof, resolveLifecycleRoot} from './session-lifecycle';
 import {observedDoorStates} from './door-policy';
 import {statusDirForServer} from './practice-paths';
 import { clearLoopBotPhase, createLiveLagSink, isLoopWatchdogRunning, noteLoopPhase, startLoopWatchdog, stopLoopWatchdog, watchStatusFile } from './loop-watchdog';
+import { ensureLiveProcessPriority } from './process-priority';
 import type { LedgerLiveSnapshot } from './ledger';
 
 // Live status for the dashboard (packages/dashboard): live bots write .practice/live/status/<name>.json
@@ -409,6 +410,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     (beat as { unref?(): void }).unref?.();
     // A main loop that blocks stops this heartbeat as well: the watchdog thread (loop-watchdog.ts) marks the row as
     // stalled and ends the process after LOOP_STALL_MS.
+    if (!localServer) ensureLiveProcessPriority();
     if (!isLoopWatchdogRunning()) {
         startLoopWatchdog(localServer ? {} : { onLag: createLiveLagSink({ server }) });
         startedWatchdogByStatus = isLoopWatchdogRunning();
