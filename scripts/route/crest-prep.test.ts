@@ -1,7 +1,31 @@
 import { expect, test } from 'bun:test';
-import { ARDOUGNE_RUBY_RESTOCK_TICKS, ardougneRubyGone, CREST_PREP_ITEMS, CREST_RUBIES, SHILO_BLIND_TICKS, SHILO_GEM_RESPAWN_TICKS, SHILO_SETTLE_TICKS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, shiloGemRespawnWait, shiloGemsEmpty, shiloGemsEmptyText, type CrestPrepHandle } from './crest-prep';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+    ARDOUGNE_RUBY_RESTOCK_TICKS,
+    ardougneRubyGone,
+    CREST_PREP_ITEMS,
+    CREST_RUBIES,
+    SHILO_GEM_RESPAWN_TICKS,
+    SHILO_IDLE_TICKS,
+    ensureCrestPrep,
+    planCrestCoinBudget,
+    shiloGemDrops,
+    shiloGemMiner,
+    shiloGemSpot,
+    shiloGemStep,
+    shiloGemsEmptyText,
+    shiloGemUp,
+    type CrestPrepHandle,
+} from './crest-prep';
+import { SNIPE_LEAD_TICKS, SNIPE_ONLINE_MAX_TICKS, rockSpotter, type RuniteSpot } from '../../packages/workers/src/gather/runite-spot';
 import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
+
+// The gem rock record of each test goes to its own temporary file.
+const freshSpot = () => { shiloGemSpot.path = join(mkdtempSync(join(tmpdir(), 'shilo-spot-')), 'spot.json'); };
+freshSpot();
 
 test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
     let pos = { worldX: 3092, worldZ: 3242, level: 0 };
@@ -448,6 +472,8 @@ test('ensureCrestPrep tries the gem merchant, then mines Shilo gem rocks and cut
     const bank = new Map<number, number>([
         [1275, 1],
         [CREST_PREP_ITEMS.chisel, 1],
+        [946, 1],
+        [1511, 1],
         [CREST_PREP_ITEMS.shrimp, 1],
         [CREST_PREP_ITEMS.bass, 1],
         [CREST_PREP_ITEMS.tuna, 1],
@@ -473,7 +499,8 @@ test('ensureCrestPrep tries the gem merchant, then mines Shilo gem rocks and cut
     let dialogState: { isWaiting: boolean; options: Array<{ index: number; text: string }> } | null = null;
     const itemName = (id: number) => id === 995 ? 'Coins' : String(id);
     const invList = () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: itemName(id), count, slot }));
-    const bankList = () => [...bank].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: itemName(id), count, slot }));
+    // Slots stay put within a tick, as in a real bank: a batch withdraw sends every packet from one snapshot.
+    const bankList = () => [...bank].map(([id, count], slot) => ({ id, name: itemName(id), count, slot })).filter(r => r.count > 0);
     const fakeQ: CrestPrepHandle = {
         s: {
             tick: () => ticks++,
@@ -605,7 +632,30 @@ test('ensureCrestPrep tries the gem merchant, then mines Shilo gem rocks and cut
         waitUntil: async (pred: () => boolean) => pred(),
         fail: async (msg: string) => { throw Error(msg); },
     };
-    await ensureCrestPrep(fakeQ);
+    // The shared rock rotation mines; this fake gives an opal, then uncut rubies, until its stop check is true.
+    const realMine = shiloGemMiner.mine;
+    const mineCalls: Array<{ knife: boolean; keep: readonly number[] }> = [];
+    shiloGemMiner.mine = async (_q, o) => {
+        mineCalls.push({ knife: o.knife, keep: o.keep });
+        let gems = 0;
+        while (!o.stop() && gems < 10) {
+            mineSwing++;
+            gems++;
+            if (mineSwing === 1) inv.set(1625, 1); // uncut opal (kept once for Legends Quest)
+            else inv.set(CREST_PREP_ITEMS.uncutRuby, (inv.get(CREST_PREP_ITEMS.uncutRuby) ?? 0) + 1);
+        }
+        return { gems, end: 'mining stopped' };
+    };
+    freshSpot();
+    try {
+        await ensureCrestPrep(fakeQ);
+    } finally {
+        shiloGemMiner.mine = realMine;
+    }
+    expect(mineCalls.length).toBe(2);
+    expect(mineCalls.every(c => c.knife)).toBe(true);
+    expect(mineCalls[0]!.keep).toContain(1625);
+    expect(mineCalls[1]!.keep).not.toContain(1625);
     clearShopItemDrained(/^gem merchant$/i, CREST_PREP_ITEMS.ruby);
     expect(merchantOpens).toBe(1);
     expect(bank.get(CREST_PREP_ITEMS.ruby)).toBe(CREST_RUBIES);
@@ -797,10 +847,7 @@ test('the last mining slot is for the Family Crest ruby even when Legends needs 
     expect(shiloGemDrops([...pack.slice(1), opal, { id: 1619 }], () => 0, false)).toEqual([]);
 });
 
-test('emptied Shilo gem rocks end the step with a logged-out wait for the first rock back', () => {
-    expect(shiloGemRespawnWait(null, 500)).toBe(SHILO_GEM_RESPAWN_TICKS);
-    expect(shiloGemRespawnWait(1000, 1030)).toBe(SHILO_GEM_RESPAWN_TICKS + 5 - 30);
-    expect(shiloGemRespawnWait(1000, 1400)).toBe(20);
+test('the Shilo gem rocks empty text asks for a contested logged-out wait', () => {
     const text = `RESULT fail script threw: Error: ${shiloGemsEmptyText(7, 175)}`;
     expect(parseWaitOffline(text)).toBe(175);
     expect(isContestedWait(text)).toBe(true);
@@ -808,9 +855,77 @@ test('emptied Shilo gem rocks end the step with a logged-out wait for the first 
     expect(shouldWaitOffline(text, 3, text)).toBe(175);
 });
 
+const TICK = 400;
+const spotOf = (rocks: RuniteSpot['rocks'], respawnTicks?: number): RuniteSpot => ({ at: 0, tickMs: TICK, rocks, ...(respawnTicks ? { respawnTicks } : {}) });
+const NOW = 1_000_000;
+const ago = (ticks: number) => NOW - ticks * TICK;
+
+test('a gem rock up means mine; a rock due back within the online limit means wait beside the rocks', () => {
+    expect(shiloGemStep(spotOf([{ x: 1, z: 1, up: true }, { x: 2, z: 2, up: false, depletedAtMs: ago(10) }]), NOW, 0)).toEqual({ action: 'mine' });
+    const soon = spotOf([{ x: 1, z: 1, up: false, depletedAtMs: ago(SHILO_GEM_RESPAWN_TICKS - SNIPE_ONLINE_MAX_TICKS) }]);
+    expect(shiloGemStep(soon, NOW, 0)).toEqual({ action: 'wait' });
+});
+
+test('all gem rocks down at seen times means log out until the lead before the first one is due', () => {
+    const spot = spotOf([
+        { x: 1, z: 1, up: false, depletedAtMs: ago(50) },
+        { x: 2, z: 2, up: false, depletedAtMs: ago(100) },
+    ]);
+    expect(shiloGemStep(spot, NOW, 0)).toEqual({
+        action: 'leave',
+        waitTicks: SHILO_GEM_RESPAWN_TICKS - 100 - SNIPE_LEAD_TICKS,
+        next: { x: 2, z: 2, dueTicks: SHILO_GEM_RESPAWN_TICKS - 100, known: true },
+    });
+    // A measured respawn (fewer ticks with more players online) moves the login earlier.
+    const measured = shiloGemStep({ ...spot, respawnTicks: 147 }, NOW, 0);
+    expect(measured.action === 'leave' && measured.waitTicks).toBe(147 - 100 - SNIPE_LEAD_TICKS);
+});
+
+test('gem rocks first seen down are watched online up to the idle limit, then the wait runs to their latest return', () => {
+    const spot = spotOf([1, 2, 3].map(x => ({ x, z: 1, up: false, downSinceMs: ago(30) })));
+    expect(shiloGemStep(spot, NOW, SHILO_IDLE_TICKS - 1)).toEqual({ action: 'wait' });
+    expect(shiloGemStep(spot, NOW, SHILO_IDLE_TICKS)).toEqual({
+        action: 'leave',
+        waitTicks: SHILO_GEM_RESPAWN_TICKS - 30 - SNIPE_LEAD_TICKS,
+        next: { x: 1, z: 1, dueTicks: SHILO_GEM_RESPAWN_TICKS - 30, known: false },
+    });
+    // A rock up that the other miners keep taking does not hold the miner online past the limit.
+    expect(shiloGemStep(spotOf([{ x: 1, z: 1, up: true }]), NOW, SHILO_IDLE_TICKS).action).toBe('leave');
+});
+
+test('the gem rock watcher times only depletions it saw, and a rock left up before the logout counts as unknown', () => {
+    const loc = (id: number) => [{ id, x: 2823, z: 3002, level: 0, optionsWithIndex: id === 2111 ? [{ text: 'Mine' }] : [] }];
+    const rocks = [{ x: 2823, z: 3002, level: 0 }];
+    const opts = { rocks, isUp: shiloGemUp, tickMs: TICK, maxRespawnTicks: SHILO_GEM_RESPAWN_TICKS, continuityTicks: 3, trackUnknown: true };
+    const a = rockSpotter(opts);
+    a.observe(loc(2111), ago(20));
+    a.observe(loc(452), ago(19));
+    expect(a.snapshot(NOW).rocks[0]).toMatchObject({ up: false, depletedAtMs: ago(19) });
+    a.observe(loc(452), ago(19) + 146 * TICK);
+    a.observe(loc(2111), ago(19) + 147 * TICK);
+    expect(a.snapshot(NOW).respawnTicks).toBe(147);
+    // Out of view for 10 ticks: the rock went down at an unknown tick of that gap.
+    a.observe(loc(452), ago(19) + 157 * TICK);
+    expect(a.snapshot(NOW).rocks[0]).toEqual({ x: 2823, z: 3002, up: false, downSinceMs: ago(19) + 157 * TICK });
+    // After a logout gap the watcher saw the change at an unknown time: no depletion time, no measurement.
+    const b = rockSpotter({ ...opts, seed: spotOf([{ x: 2823, z: 3002, up: true }], 147) });
+    expect(b.snapshot(NOW).rocks[0]!.up).toBeNull();
+    b.observe(loc(452), NOW);
+    expect(b.snapshot(NOW).rocks[0]).toEqual({ x: 2823, z: 3002, up: false, downSinceMs: NOW });
+    expect(b.snapshot(NOW).respawnTicks).toBe(147);
+    // A depletion time a respawn old is stale: the rock came back and went down again unseen.
+    const c = rockSpotter({ ...opts, seed: spotOf([{ x: 2823, z: 3002, up: false, depletedAtMs: ago(400) }]) });
+    c.observe(loc(452), NOW);
+    expect(c.snapshot(NOW).rocks[0]).toEqual({ x: 2823, z: 3002, up: false, downSinceMs: NOW });
+});
+
+const MINED_ROCKS = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]]
+    .map(([x, z]) => ({ id: 452, x, z, level: 0, name: 'Rocks', optionsWithIndex: [] }));
+
 // A rerun that logs in at the Shilo rocks with all 7 mined: the Ardougne gem merchant's ruby comes first, then a
 // logged-out wait for the rocks when the merchant's shelf is empty.
 async function shiloRerun(rubyStock: number, rubiesHeld: number) {
+    freshSpot();
     const pos = { worldX: 2823, worldZ: 3001, level: 0 };
     const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1], [CREST_PREP_ITEMS.ruby, rubiesHeld]]);
     const invList = () => [...inv].filter(([, n]) => n > 0).map(([id, count], slot) => ({ id, count, slot }));
@@ -837,9 +952,12 @@ async function shiloRerun(rubyStock: number, rubiesHeld: number) {
                 closeShop: async () => { shopOpen = false; return { success: true }; },
             },
             direct: async (a: { type: string }) => { if (a.type === 'interactNpc' && atMerchant()) shopOpen = true; },
+            onTick: () => () => {},
+            sdk: { getSkill: () => ({ level: 1, baseLevel: 1 }) },
         },
         st: () => ({
-            nearbyLocs: [],
+            nearbyLocs: atMerchant() ? [] : MINED_ROCKS,
+            nearbyPlayers: [],
             nearbyNpcs: atMerchant() ? [merchant] : [],
             shop: { isOpen: shopOpen, shopItems: shopOpen ? [{ id: CREST_PREP_ITEMS.ruby, name: 'Ruby', count: stock }] : [] },
         }),
@@ -875,7 +993,8 @@ test('a rerun at mined-out Shilo rocks holding 1 ruby waits logged out when the 
     const r = await shiloRerun(0, 1);
     expect(r.trips).toEqual(['to ardougne gem merchant']);
     expect(r.err).toContain('crest-prep shilo gem rocks contested');
-    expect(parseWaitOffline(r.err!)).toBe(SHILO_GEM_RESPAWN_TICKS);
+    // The 7 rocks were first seen down at login: the wait runs to their latest return, less the login lead.
+    expect(parseWaitOffline(r.err!)).toBe(SHILO_GEM_RESPAWN_TICKS - SNIPE_LEAD_TICKS);
     expect(r.banks).toBe(0);
 });
 
@@ -895,11 +1014,3 @@ test('the gem merchant ruby counts as gone for one 60000-tick restock after an o
     expect(ardougneRubyGone(open(0, now - ARDOUGNE_RUBY_RESTOCK_TICKS * 400), now)).toBe(false);
 });
 
-test('the Shilo gem rocks count as all mined only once the view has loaded after arrival', () => {
-    expect(shiloGemsEmpty(3, 0, 5)).toBe(false);
-    expect(shiloGemsEmpty(3, 40, 5)).toBe(false);
-    expect(shiloGemsEmpty(2, 40, SHILO_SETTLE_TICKS)).toBe(false);
-    expect(shiloGemsEmpty(3, 40, SHILO_SETTLE_TICKS)).toBe(true);
-    expect(shiloGemsEmpty(3, 0, SHILO_SETTLE_TICKS)).toBe(false);
-    expect(shiloGemsEmpty(3, 0, SHILO_BLIND_TICKS)).toBe(true);
-});

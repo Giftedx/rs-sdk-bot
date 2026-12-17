@@ -103,6 +103,11 @@ function buildSameJobCases(): BenchCase[] {
       jobFiles: { '.practice/sim/aio-bench/jobs/{bot}-same-mine.json': { maximum: 26, batch: 26, cap: 1500, returnTicks: 200, travelTicks: 200, members: false, mode: 'bank', routes: [{ profile: 'iron_rock_table', ...VARROCK_EAST, tool: 1269 }] } },
     }),
     sameJob('mine-at-site', ['mining', 'at-site', 'iron_rock_table', '26', '1000'], SAME_MINE(VARROCK_EAST.site.x, VARROCK_EAST.site.z), /"made":(\d+)/, { pass: s => ok(s) && /"made":26/.test(s) }),
+    // Family Crest's rubies (scripts/route/crest-prep.ts shiloGemMiner): the 7 Shilo gem rocks with the knife rotation, a
+    // bronze pickaxe and Mining 99. Junk gems drop in the roll ticks and uncut rubies stay; 14 gems is two rounds of the rocks.
+    sameJob('mine-gem-knife', ['mining', 'at-site', 'gem_rock', '14', '600', 'MINING_ROTATE=1', 'MINING_KNIFE=1', 'MINING_DROP=1', 'MINING_KEEP=1619'],
+      { position: { x: 2823, z: 3001, level: 0 }, skills: { Mining: 99, Attack: 20, Strength: 20, Defence: 20, Hitpoints: 30 }, inventory: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+      /"made":(\d+)/, { pass: s => ok(s) && /"made":14/.test(s) && /"knifeCuts":[1-9]/.test(s) }),
     ...(['knights', 'knights-stable'] as const).map(method => sameJob(method, ['thieving', method, 'TICKS=600', 'BANK_AT=50000'], PRESETS.goldfarm_knights!, /coinsGained=(\d+)/)),
   ];
 }

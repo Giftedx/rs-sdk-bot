@@ -19,6 +19,24 @@ import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
+import { XP_RATE } from '../../packages/core/src/content-facts';
+import { componentId } from '../../packages/core/src/logout';
+import { liveRoot } from '../../packages/core/src/practice-paths';
+import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut } from '../../packages/workers/src/gather/knife-reset';
+import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import {
+    SNIPE_LEAD_TICKS,
+    SNIPE_ONLINE_MAX_TICKS,
+    nextSnipe,
+    primeAction,
+    readRuniteSpot,
+    respawnBound,
+    rockSpotter,
+    writeRuniteSpot,
+    type RuniteSpot,
+} from '../../packages/workers/src/gather/runite-spot';
+import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 
 export const CREST_PREP_ITEMS = {
     coins: 995,
@@ -476,24 +494,92 @@ async function talkChoiceUntil(
 }
 
 // A mined gem rock comes back after at most 200 ticks (mine.dbrow gem_rock rock_respawnrate, which
-// scale_by_playercount only shortens). Shilo has 7 (m44_46.jm2 loc 2111), and a gem is a ruby 5 times in 128
-// (gem_rock_table), so the search empties the rocks about 3 times. Each wait runs logged out: about 7 logged-in ticks
-// for a login, against up to 200 logged in. The live stall watch also ends a stage idle for 180 ticks.
+// scale_by_playercount shortens: about 147 with 1060 players). Shilo has 7 (m44_46.jm2 loc 2111). Each gem empties its
+// rock, and a gem is a ruby 5 times in 128 (gem_rock_table), so a ruby takes about 26 gems. Other players mine these
+// rocks too. A watcher records when each rock goes down, in a record that outlasts the logout (rockSpotter in
+// gather/runite-spot.ts). The miner waits online only for a rock due back soon. Else it logs out until just before the
+// first rock is due, and logs in beside the rocks with the knife kit set to roll at once.
 export const SHILO_GEM_RESPAWN_TICKS = 200;
-const SHILO_EMPTY_CHECKS = 3;
-export const SHILO_SETTLE_TICKS = 10;
+/** XP for one gem: mine.dbrow gem_rock rock_exp 650 tenths, times the server XP rate (Player.ts addXp). */
+export const SHILO_GEM_XP = 65 * XP_RATE;
 // The 7 gem rock tiles (m44_46.jm2 loc 2111). A mined one turns into rocks2 (rocks.loc next_loc_stage_mining).
 const SHILO_GEM_TILES = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]] as const;
-/** The rocks count as all mined after SHILO_EMPTY_CHECKS empty looks SHILO_SETTLE_TICKS after arrival, with locs in view
- * (or with none by SHILO_BLIND_TICKS, so a view that never loads still ends logged out). */
-export const SHILO_BLIND_TICKS = 40;
-export const shiloGemsEmpty = (emptyLooks: number, locsInView: number, ticksSinceArrival: number) =>
-    emptyLooks >= SHILO_EMPTY_CHECKS && ticksSinceArrival >= SHILO_SETTLE_TICKS && (locsInView > 0 || ticksSinceArrival >= SHILO_BLIND_TICKS);
+const SHILO_GEM_SPOT_ROCKS = SHILO_GEM_TILES.map(([x, z]) => ({ x, z, level: 0 }));
+/** The record path; a test points it at a temporary folder. */
+export const shiloGemSpot = { path: `${liveRoot()}/shilo-gem-spot.json` };
+// A measured respawn stays useful while the player count holds; the spotter drops depletion times a respawn old.
+const SHILO_SPOT_FRESH_MS = 3_600_000;
+/** The longest online stretch without a gem in one login. A relog costs 6 ticks on each open board. */
+export const SHILO_IDLE_TICKS = SNIPE_ONLINE_MAX_TICKS;
+
+/** True for a gem rock up, false for rocks2 (mined), null when the tile is not in view. */
+export function shiloGemUp(locs: readonly { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] }[], r: { x: number; z: number; level: number }): boolean | null {
+    const here = locs.filter(l => l.x === r.x && l.z === r.z && (l.level ?? 0) === r.level);
+    if (!here.length) return null;
+    return here.some(l => l.id === 2111 && (l.optionsWithIndex ?? []).some(o => /^mine$/i.test(o.text)));
+}
+
+export type ShiloGemStep =
+    | { action: 'mine' }
+    | { action: 'wait' }
+    | { action: 'leave'; waitTicks: number; next: { x: number; z: number; dueTicks: number; known: boolean } | null };
+
+/**
+ * What the ruby search does with the watcher's record after `idle` online ticks without a gem: mine a rock that is up;
+ * wait online for a rock due back within SNIPE_ONLINE_MAX_TICKS, or while rocks with unknown depletion times may come
+ * back; else log out until SNIPE_LEAD_TICKS before the first rock due (a seen depletion, else the latest return of a
+ * rock first seen down).
+ */
+export function shiloGemStep(spot: RuniteSpot, nowMs: number, idle: number): ShiloGemStep {
+    if (idle < SHILO_IDLE_TICKS) {
+        if (spot.rocks.some(r => r.up === true)) return { action: 'mine' };
+        const known = nextSnipe(spot, nowMs, SHILO_GEM_RESPAWN_TICKS);
+        if (known && known.dueTicks <= SNIPE_ONLINE_MAX_TICKS) return { action: 'wait' };
+        // A rock not yet in view, or first seen down, may be back any tick.
+        if (spot.rocks.some(r => r.up !== false || r.depletedAtMs === undefined)) return { action: 'wait' };
+    }
+    const known = nextSnipe(spot, nowMs, SHILO_GEM_RESPAWN_TICKS);
+    const bound = respawnBound(spot, nowMs, SHILO_GEM_RESPAWN_TICKS);
+    const next = known && (!bound || known.dueTicks <= bound.dueTicks) ? { ...known, known: true }
+        : bound ? { ...bound, known: false } : null;
+    const due = next ? Math.min(next.dueTicks, spot.respawnTicks ?? SHILO_GEM_RESPAWN_TICKS) : (spot.respawnTicks ?? SHILO_GEM_RESPAWN_TICKS);
+    return { action: 'leave', waitTicks: Math.max(1, due - SNIPE_LEAD_TICKS), next };
+}
+
 export const shiloGemsEmptyText = (gems: number, wait: number) =>
     `crest-prep shilo gem rocks contested, all mined after ${gems} gems this login ${waitOfflineText(wait)}`;
-/** Ticks to wait logged out for the first gem rock back: the oldest depletion of this login, else a full respawn. */
-export const shiloGemRespawnWait = (firstMineTick: number | null, tick: number) =>
-    firstMineTick === null ? SHILO_GEM_RESPAWN_TICKS : Math.max(20, SHILO_GEM_RESPAWN_TICKS + 5 - (tick - firstMineTick));
+
+/**
+ * Mines the Shilo gem rocks with the shared rock rotation (gather/mining-rotation.ts): knife-reset rolls every 3 ticks
+ * when the pack holds a knife and logs, junk gems dropped in the same ticks. It ends when `stop` is true, or after
+ * `idleTicks` without a gem. A test replaces `mine`.
+ */
+export const shiloGemMiner = {
+    async mine(q: QuestPrepHandle, o: { keep: readonly number[]; knife: boolean; stop: () => boolean; idleTicks: number }): Promise<{ gems: number; end: string }> {
+        const xp0 = q.xp('Mining');
+        let end = 'done';
+        try {
+            const r = await runMiningSession(q.s as Session, normalizeGatherConfig({
+                skill: 'mining',
+                method: 'at-site',
+                args: ['gem_rock', '64', '3600'],
+                env: {
+                    MINING_ROTATE: '1',
+                    MINING_DROP: '1',
+                    MINING_KNIFE: o.knife ? '1' : '0',
+                    MINING_KEEP: o.keep.join(','),
+                    IDLE_TICKS: String(o.idleTicks),
+                },
+            }), o.stop);
+            if (!r.ok) end = r.detail;
+        } catch (e) {
+            end = (e as Error).message;
+        }
+        return { gems: Math.round((q.xp('Mining') - xp0) / SHILO_GEM_XP), end };
+    },
+};
+/** A mining end that the ruby search handles; any other end fails the step. */
+const SHILO_MINE_ENDS = /^(done|mining stopped|mining no useful ore progress|mining tick cap)$/;
 
 const inShilo = (q: QuestPrepHandle) => {
     const p = q.pos();
@@ -543,51 +629,73 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     }
     await q.walk('to shilo gem rocks', [{ x: SHILO_GEM_ROCKS.x, z: SHILO_GEM_ROCKS.z, tol: 2 }]);
     await dropJunk(q);
-    const arrived = q.s.tick();
     const deadline = q.s.tick() + 3600;
     const legendsDone = questFlags(q.s.client)?.find(f => f.name === 'Legends Quest')?.state === 'complete';
-    let miss = 0;
-    let empty = 0;
+    const spotter = rockSpotter({
+        rocks: SHILO_GEM_SPOT_ROCKS,
+        isUp: shiloGemUp,
+        tickMs: LIVE_TICK_MS,
+        maxRespawnTicks: SHILO_GEM_RESPAWN_TICKS,
+        continuityTicks: 3,
+        trackUnknown: true,
+        seed: readRuniteSpot(Date.now(), shiloGemSpot.path, SHILO_SPOT_FRESH_MS),
+    });
+    const look = () => {
+        if (spotter.observe(q.st()?.nearbyLocs ?? [], Date.now()).length) writeRuniteSpot(spotter.snapshot(Date.now()), shiloGemSpot.path);
+    };
+    const offTick = q.s.onTick(look);
+    const fletchLv = () => q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     let gems = 0;
-    let firstMineTick: number | null = null;
-    while (held() < want && q.s.tick() < deadline) {
-        await q.guard('mine shilo gem rock');
-        await closeAnyDialog(q);
-        for (const it of shiloGemDrops(q.inv(), id => bank[id] ?? 0, legendsDone)) {
-            await q.s.bot.dropItem(it as any).catch(() => undefined);
-            await q.waitTicks(1);
-        }
-        if (q.inv().length >= 28) await q.fail('crest-prep no space to mine a ruby at Shilo');
-        const locs: any[] = q.st()?.nearbyLocs ?? [];
-        const rocks = locs
-            .filter((l: any) => l.id === 2111 && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
-            .sort((a: any, b: any) => a.distance - b.distance);
-        const rock = rocks[miss % Math.max(1, rocks.length)];
-        if (!rock) {
-            // Other players mine these rocks too ("contested" lets the runner poll past a repeated result). Live
-            // IronKilt plan-50 called the rocks empty 5 ticks after each of 4 logins, 200 ticks apart: the view may not have
-            // loaded yet. Judge only SHILO_SETTLE_TICKS after arrival, with locs in view; SHILO_GEM_EMPTY shows what was seen.
-            if (shiloGemsEmpty(++empty, locs.length, q.s.tick() - arrived)) {
-                const atRocks = locs.filter((l: any) => SHILO_GEM_TILES.some(([x, z]) => l.x === x && l.z === z))
-                    .map((l: any) => [l.x, l.z, l.id]);
-                console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ locs: locs.length, atRocks, gems, tick: q.s.tick() - arrived })}`);
-                // The merchant keeps 1 ruby: walk there only when it completes the rubies.
-                if (want - held() <= 1 && await buyArdougneRuby(q, want)) break;
-                await q.fail(shiloGemsEmptyText(gems, shiloGemRespawnWait(firstMineTick, q.s.tick())));
+    let idleFrom = q.s.tick();
+    let primeBase = -1;
+    try {
+        while (held() < want && q.s.tick() < deadline) {
+            await q.guard('mine shilo gem rock');
+            await closeAnyDialog(q);
+            for (const it of shiloGemDrops(q.inv(), id => bank[id] ?? 0, legendsDone)) {
+                await q.s.bot.dropItem(it as any).catch(() => undefined);
+                await q.waitTicks(1);
             }
-            await q.waitTicks(2);
-            continue;
+            if (q.inv().length >= 28) await q.fail('crest-prep no space to mine a ruby at Shilo');
+            look();
+            const spot = spotter.snapshot(Date.now());
+            const step = shiloGemStep(spot, Date.now(), q.s.tick() - idleFrom);
+            const kit = findKnifeResetLog(q.inv(), fletchLv());
+            if (step.action === 'mine') {
+                primeBase = -1;
+                // Keep one of each gem Legends still needs while 2 slots stay free: one for the roll, one for the ruby.
+                const keep = [CREST_PREP_ITEMS.uncutRuby, ...[...SHILO_GEM_JUNK].filter(id => !legendsDone && 28 - q.inv().length > 2
+                    && LEGENDS_GEM_PAIRS.some(([cut, uncut]) => uncut === id && (bank[cut] ?? 0) + (bank[uncut] ?? 0) + q.cnt(cut) + q.cnt(uncut) === 0))];
+                const packKept = () => keep.some(id => id !== CREST_PREP_ITEMS.uncutRuby && q.cnt(id) > 0);
+                const r = await shiloGemMiner.mine(q, { keep, knife: Boolean(kit), stop: () => held() >= want || packKept(), idleTicks: SHILO_IDLE_TICKS });
+                gems += r.gems;
+                if (r.gems > 0) idleFrom = q.s.tick();
+                if (!SHILO_MINE_ENDS.test(r.end)) await q.fail(`crest-prep shilo gem mining: ${r.end}`);
+                continue;
+            }
+            if (step.action === 'wait') {
+                // The knife prime keeps %action_delay at the clock, so the click on a rock that comes back rolls at once.
+                if (kit && typeof q.s.direct === 'function') {
+                    if (primeBase < 0) primeBase = q.s.tick();
+                    const act = primeAction(q.s.tick(), primeBase);
+                    const cut = act === 'knife' ? knifeCut(q.inv(), componentId(kit.menu), kit.id) : undefined;
+                    if (cut) await Promise.all(cut.map(c => q.s.direct!({ ...c, reason: 'SDK' } as any)));
+                    else if (act === 'close' && q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' } as any);
+                }
+                await q.waitTicks(1);
+                continue;
+            }
+            const me = q.pos();
+            const players = ((q.st()?.nearbyPlayers ?? []) as any[])
+                .map(p => ({ name: p.name, x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
+                .filter(p => me && p.x !== undefined && Math.max(Math.abs(p.x - me.worldX), Math.abs(p.z - me.worldZ)) <= 12);
+            console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ gems, idle: q.s.tick() - idleFrom, respawn: spot.respawnTicks ?? null, next: step.next, waitTicks: step.waitTicks, rocks: spot.rocks.map(r => [r.x, r.z, r.up, r.depletedAtMs ?? null, r.downSinceMs ?? null]), players })}`);
+            // The merchant keeps 1 ruby: walk there only when it completes the rubies.
+            if (want - held() <= 1 && await buyArdougneRuby(q, want)) break;
+            await q.fail(shiloGemsEmptyText(gems, step.waitTicks));
         }
-        empty = 0;
-        const xp0 = q.xp('Mining');
-        const uncut0 = q.cnt(CREST_PREP_ITEMS.uncutRuby);
-        await q.opLoc(rock, q.opIndex(rock, /^mine$/i));
-        const got = await q.waitUntil(() => q.cnt(CREST_PREP_ITEMS.uncutRuby) > uncut0 || q.xp('Mining') > xp0 || q.dialogOpen(), 16);
-        if (q.xp('Mining') > xp0) {
-            gems++;
-            firstMineTick ??= q.s.tick();
-        }
-        miss = got ? 0 : miss + 1;
+    } finally {
+        offTick();
     }
     if (held() < want) {
         await q.fail('crest-prep failed to mine uncut ruby at Shilo gem rocks');
@@ -715,6 +823,11 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     if (needUncut > 0) reqs.push({ id: CREST_PREP_ITEMS.uncutRuby, amount: needUncut });
     if ((needCutRubies > 0 || needMineRuby) && !q.has(CREST_PREP_ITEMS.chisel) && (bank[CREST_PREP_ITEMS.chisel] ?? 0) > 0) {
         reqs.push({ id: CREST_PREP_ITEMS.chisel, amount: 1 });
+    }
+    // The knife kit (gather/knife-reset.ts) rolls a gem rock every 3 ticks, not every 7 with a bronze pickaxe.
+    if (needMineRuby && (q.has(KNIFE) || (bank[KNIFE] ?? 0) > 0) && (q.has(NORMAL_LOGS) || (bank[NORMAL_LOGS] ?? 0) > 0)) {
+        if (!q.has(KNIFE)) reqs.push({ id: KNIFE, amount: 1 });
+        if (!q.has(NORMAL_LOGS)) reqs.push({ id: NORMAL_LOGS, amount: 1 });
     }
     if (haveBars < 2 || needMineRuby) {
         const wornIds = new Set<number>((q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown) => typeof id === 'number'));
