@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems, KILL_STALE_TICKS, killTarget } from '../src/gather/execute';
+import { gatherItems, KILL_STALE_TICKS, killTarget } from '../src/gather';
 import type { Session } from '../src/inprocess';
 
 // West of the village box of nextVillagePack, so no fight walks to the other pack.
