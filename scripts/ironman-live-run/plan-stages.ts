@@ -470,9 +470,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
-    // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof.
+    // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof. An account
+    // that completed Regicide bought the float on the regicide Lundail visit (REGICIDE_FLOAT_ARGS) and can have spent
+    // laws below LUNDAIL_FLOAT.law since: the row makes no trip for it (IronKilt runs this row after Regicide).
     'lundail-runes': {
-        steps: [LUNDAIL_FLOAT_STEP],
+        steps: [{ ...LUNDAIL_FLOAT_STEP, quest: 'Regicide' }],
         evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
     },
     'shilo-village': {

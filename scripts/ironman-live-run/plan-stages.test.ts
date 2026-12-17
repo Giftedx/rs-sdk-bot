@@ -383,7 +383,17 @@ describe('the row runner rules', () => {
     });
 
     test('the lundail-runes row buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
-        expect((PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps).toEqual([LUNDAIL_FLOAT_STEP]);
+        const [trip] = (PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps;
+        expect(trip).toEqual({ ...LUNDAIL_FLOAT_STEP, quest: 'Regicide' });
+        // After Regicide (its prep bought the float on the regicide Lundail visit) the row makes no trip, whatever laws
+        // are left: IronKilt runs the row after Regicide.
+        expect(stepDecision(trip!, view({ skills: { Magic: XP_99 }, completeQuests: new Set(['regicide']) }))).toEqual({ run: false, why: 'Regicide complete' });
+        const ironKilt = loadIronmanAccountOrder('IronKilt')!;
+        expect(ironKilt.indexOf('lundail-runes')).toBeGreaterThan(ironKilt.indexOf('regicide'));
+        // HaggisIron runs it at row 31, before Regicide.
+        const haggis = loadIronmanAccountOrder('HaggisIron')!;
+        expect(haggis.indexOf('lundail-runes')).toBe(30);
+        expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
         expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3');
         const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
