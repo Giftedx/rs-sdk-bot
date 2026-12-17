@@ -46,6 +46,7 @@ import {
     withdrawFastOrBot,
 } from './tick-combat';
 import { awaitRespawn, watchNpcRespawns } from './npc-spot';
+import { watchFightTicks } from './swing-gaps';
 import {
     ELEMENTAL_STAFF_RUNES,
     gearLevelWatch,
@@ -3186,6 +3187,15 @@ export async function runGenericCombatSession(
         const swingTracker = createCombatSwingTracker(s);
         // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
         const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
+        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle.
+        const fightTicks = watchFightTicks(s, {
+            ids: genericCombatNpcIds(TARGET_KEY),
+            speed: () => swingTracker.weaponSpeed(),
+            away: () => {
+                const p = pos();
+                return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
+            },
+        });
         const failedStands = new Set<string>();
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
@@ -3481,6 +3491,8 @@ export async function runGenericCombatSession(
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
             respawns.dispose();
+            fightTicks.dispose();
+            console.log(fightTicks.line());
         }
         const preRecoveryIds = until.packIds();
         if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
@@ -3796,6 +3808,15 @@ export async function runMeleeGatherCli(
         const swingTracker = createCombatSwingTracker(s);
         // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
         const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
+        // The fight ticks by cause (swing-gaps.ts): the FIGHT_TICKS line splits the ledger's `combat` idle.
+        const fightTicks = watchFightTicks(s, {
+            ids: genericCombatNpcIds(TARGET_KEY),
+            speed: () => swingTracker.weaponSpeed(),
+            away: () => {
+                const p = pos();
+                return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
+            },
+        });
         const failedStands = new Set<string>();
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
@@ -4093,6 +4114,8 @@ export async function runMeleeGatherCli(
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
             respawns.dispose();
+            fightTicks.dispose();
+            console.log(fightTicks.line());
         }
         const preRecoveryIds = until.packIds();
         if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();

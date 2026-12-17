@@ -1,0 +1,87 @@
+import { expect, test } from 'bun:test';
+import { classifyFightTick, fightTargetOf, formatFightTicks, watchFightTicks, type FightTickView } from '../src/combat/swing-gaps';
+
+const view = (o: Partial<FightTickView>): FightTickView => ({
+    away: false, swung: false, cooldownLeft: 0, packGained: false, packLost: false, moved: false, target: 'engaged', ...o,
+});
+
+test('a fight tick takes the first cause in order: away, swing, cooldown, loot, eat, respawn, walk, retarget, ready', () => {
+    expect(classifyFightTick(view({ away: true, swung: true }))).toBe('away');
+    expect(classifyFightTick(view({ swung: true, cooldownLeft: 3 }))).toBe('swing');
+    expect(classifyFightTick(view({ cooldownLeft: 1, moved: true, packGained: true }))).toBe('cooldown');
+    expect(classifyFightTick(view({ packGained: true, packLost: true }))).toBe('loot');
+    expect(classifyFightTick(view({ packLost: true, target: 'none' }))).toBe('eat');
+    expect(classifyFightTick(view({ target: 'none', moved: true }))).toBe('respawn');
+    expect(classifyFightTick(view({ target: 'free', moved: true }))).toBe('walk');
+    expect(classifyFightTick(view({ target: 'free' }))).toBe('retarget');
+    expect(classifyFightTick(view({ target: 'engaged' }))).toBe('ready');
+});
+
+test('the target of a tick: engaged beats free, a dead or taken NPC is no target', () => {
+    const ids = new Set([32]);
+    const npc = (o: object) => ({ index: 1, id: 32, hp: 22, distance: 3, reachable: true, inCombat: false, targetIndex: -1, ...o });
+    expect(fightTargetOf({ nearbyNpcs: [npc({})] }, ids, 5)).toBe('free');
+    expect(fightTargetOf({ nearbyNpcs: [npc({}), npc({ index: 2, targetIndex: 32768 + 5, inCombat: true })] }, ids, 5)).toBe('engaged');
+    expect(fightTargetOf({ player: { combat: { targetType: 'npc', targetIndex: 1 } }, nearbyNpcs: [npc({ inCombat: true })] }, ids, 5)).toBe('engaged');
+    expect(fightTargetOf({ nearbyNpcs: [npc({ hp: 0 })] }, ids, 5)).toBe('none');
+    expect(fightTargetOf({ nearbyNpcs: [npc({ inCombat: true, targetIndex: 32768 + 9 })] }, ids, 5)).toBe('none');
+    expect(fightTargetOf({ nearbyNpcs: [npc({ id: 7 })] }, ids, 5)).toBe('none');
+    expect(fightTargetOf({ nearbyNpcs: [npc({ reachable: false })] }, ids, 5)).toBe('none');
+});
+
+// A 4-tick weapon fight: swings at ticks 1, 5 and 9 kill guard 1 (hp 0 at tick 9); the loop stands 2 ticks with the
+// next guard free (ticks 13 and 14 after the weapon is ready at 13), walks 1 tick (15) and swings at 16.
+test('watchFightTicks splits the ticks of a fight and measures the kill-to-swing gap', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    let state: any;
+    const sent: string[] = [];
+    const s: any = {
+        sdk: { getState: () => state },
+        tick: () => t,
+        onTick: (cb: () => void) => { cbs.push(cb); return () => cbs.splice(cbs.indexOf(cb), 1); },
+        direct: (a: any) => { sent.push(a.type); return { success: true }; },
+        client: { selfSlot: 5 },
+    };
+    const guard = (index: number, o: object = {}) => ({ index, id: 32, hp: 22, distance: 1, reachable: true, inCombat: false, targetIndex: -1, ...o });
+    let events: any[] = [{ type: 'damage_dealt', sourceType: 'player', targetType: 'npc', targetIndex: 1, tick: -3, observationId: 1 }];
+    let obs = 1;
+    const hit = (index: number) => { events = [...events, { type: 'damage_dealt', sourceType: 'player', targetType: 'npc', targetIndex: index, tick: t, observationId: ++obs }]; };
+    let x = 10;
+    let npcs: any[] = [guard(1, { inCombat: true, targetIndex: 32768 + 5 }), guard(2, { distance: 2 })];
+    const frame = () => { state = { tick: t, player: { worldX: x, worldZ: 10, combat: {} }, nearbyNpcs: npcs, combatEvents: events, inventory: [] }; };
+    frame();
+    const w = watchFightTicks(s, { ids: new Set([32]), speed: () => 4 });
+    const step = (before?: () => void) => { t++; before?.(); frame(); for (const cb of [...cbs]) cb(); };
+    step(() => hit(1)); // 1 swing
+    step(); step(); step(); // 2-4 cooldown
+    step(() => hit(1)); // 5 swing
+    step(); step(); step(); // 6-8 cooldown
+    step(() => { hit(1); npcs = [guard(1, { hp: 0, inCombat: true, targetIndex: 32768 + 5 }), guard(2, { distance: 2 })]; }); // 9 killing swing
+    step(() => { npcs = [guard(2, { distance: 2 })]; }); // 10 cooldown
+    step(); step(); // 11-12 cooldown
+    s.direct({ type: 'togglePrayer' });
+    step(); // 13 retarget, after a prayer toggle
+    step(); // 14 retarget
+    step(() => { x = 11; npcs = [guard(2, { inCombat: true, targetIndex: 32768 + 5 })]; }); // 15 walk
+    step(() => hit(2)); // 16 swing
+    step(() => { npcs = []; }); // 17 cooldown
+    step(); step(); step(); // 18-20: 18-19 cooldown, 20 respawn
+    const tally = w.tally();
+    expect(tally.counts).toEqual({ swing: 4, cooldown: 12, loot: 0, eat: 0, respawn: 1, walk: 1, retarget: 2, ready: 0, away: 0 });
+    expect(tally.kills).toBe(2);
+    expect(tally.killGaps).toEqual([3]);
+    expect(tally.prayerTicks).toBe(1);
+    expect(w.line()).toBe('FIGHT_TICKS {"swing":4,"cooldown":12,"loot":0,"eat":0,"respawn":1,"walk":1,"retarget":2,"ready":0,"away":0,"fight":20,"waste":4,"wastePct":20,"kills":2,"killGapSum":3,"killGapMedian":3,"killGapMax":3,"prayer":1,"speed":4}');
+    w.dispose();
+    expect(cbs.length).toBe(0);
+    expect(typeof s.direct).toBe('function');
+    s.direct({ type: 'walkTo' });
+    expect(sent).toEqual(['togglePrayer', 'walkTo']);
+});
+
+test('the FIGHT_TICKS line of an empty fight has no waste share', () => {
+    const counts = { swing: 0, cooldown: 0, loot: 0, eat: 0, respawn: 0, walk: 0, retarget: 0, ready: 0, away: 5 };
+    expect(formatFightTicks({ counts, ticks: 5, kills: 0, killGaps: [], prayerTicks: 0, speed: 4 }))
+        .toBe('FIGHT_TICKS {"swing":0,"cooldown":0,"loot":0,"eat":0,"respawn":0,"walk":0,"retarget":0,"ready":0,"away":5,"fight":0,"waste":0,"wastePct":0,"kills":0,"killGapSum":0,"killGapMedian":0,"killGapMax":0,"prayer":0,"speed":4}');
+});

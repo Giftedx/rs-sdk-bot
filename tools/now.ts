@@ -38,7 +38,7 @@ export type DashState={
         dialogStalls?:{name:string;ticks:number;script:string|null}[];
         windowStalls?:{name:string;ticks:number;kind:string;script:string|null}[];
         moveStalls?:{name:string;ticks:number;script:string|null}[];
-        highWaste:{name:string;standStillPct:number;windowStandStillPct:number;windowTicks:number;maxStandStill:number;why:string|null;script:string|null}[];
+        highWaste:{name:string;standStillPct:number;windowStandStillPct:number;windowTicks:number;maxStandStill:number;why:string|null;script:string|null;combatWastePct?:number}[];
     }|null;
     scoreboard?:{available:boolean;at?:number|null;skills99?:number|null;remaining?:string[];goals?:{version:number;main:{rank:number|null;gapTicks:number|null};specialists:{rank1s:unknown[]};quests:{complete:number;total:number};collection:{scopeKnown:boolean};army:{maxed:number;roster:string[]}}|null}|null;
     fleetSides?:{sides:{side:string;at:number|null;late:boolean}[]}|null;
@@ -196,7 +196,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
                 parts.push(`${th.moveStalls.length} move stall (${top}${th.moveStalls.length>3?', ...':''})`);
             }
             if(th.highWaste.length){
-                const top=th.highWaste.slice(0,4).map(x=>`${x.name} ${Math.round(x.windowStandStillPct)}%${x.why?' '+x.why:''}`).join(', ');
+                const top=th.highWaste.slice(0,4).map(x=>`${x.name} ${Math.round(x.combatWastePct??x.windowStandStillPct)}%${x.why?' '+x.why:''}`).join(', ');
                 parts.push(`${th.highWaste.length} high-waste (${top}${th.highWaste.length>4?', ...':''})`);
             }
             return parts.length?`ticks   WARN ${parts.join('; ')}`:null;
