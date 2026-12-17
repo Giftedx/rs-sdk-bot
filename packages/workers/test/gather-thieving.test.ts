@@ -2718,7 +2718,7 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
 
     // opts.bankCoins starts the bank with coins the run can withdraw; opts.noted adds a noted lobster, which sends the run
     // to the bank first.
-    function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean } = {}) {
+    function makeKnightSession(initialLevel: number, opts: { bankCoins?: number; noted?: boolean; packCoins?: number; emptyReads?: number } = {}) {
         let tick = 0;
         let thievingLevel = initialLevel;
         let xp = 200_000;
@@ -2729,6 +2729,10 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         const player = { worldX: 2653, worldZ: 3302, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1, spotanimId: -1, combat: { inCombat: false } };
         const inv: any[] = [{ id: 379, name: 'Lobster', count: 5, slot: 0, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
         if (opts.noted) inv.push({ id: 380, name: 'Lobster', count: 10, slot: 1, optionsWithIndex: [] });
+        if (opts.packCoins) inv.push({ id: 995, name: 'Coins', count: opts.packCoins, slot: inv.length, optionsWithIndex: [] });
+        // The first reads of a fresh login can see an empty pack before the inventory arrives.
+        let emptyReads = opts.emptyReads ?? 0;
+        const invView = () => (emptyReads-- > 0 ? [] : inv.map(i => ({ ...i })));
         const listeners = new Set<() => void>();
         const timer = setInterval(() => {
             tick++;
@@ -2786,7 +2790,7 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
                 getState: () => ({
                     inGame: true,
                     player,
-                    inventory: inv.map(i => ({ ...i })),
+                    inventory: invView(),
                     bank: { isOpen: bankOpen, items: bankItems() },
                     dialog: { isOpen: false },
                     gameMessages: [],
@@ -2798,7 +2802,7 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
                     ],
                     nearbyPlayers: [],
                 }),
-                getInventory: () => inv.map(i => ({ ...i })),
+                getInventory: invView,
                 getEquipment: () => [],
                 getSkill: (name: string) =>
                     name === 'Thieving'
@@ -2884,6 +2888,21 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         expect(out.detail).toContain('packCoins=400 ');
     } finally {
         kCoins.stop();
+    }
+
+    // 2c. A pack that reads empty before the login inventory arrives: its 60 coins are not picks (route chain
+    // 50044053458 seed 9 stopped TARGET_COINS=5067 at 5,050 picked coins and hero-prep ran short).
+    const kLate = makeKnightSession(98, { packCoins: 60, emptyReads: 2 });
+    try {
+        const out = await runGoldfarmKnights(
+            kLate.s,
+            normalizeGatherConfig({ skill: 'thieving', method: 'knights', env: { TICKS: '9000', TARGET_COINS: '100' } }),
+            () => false,
+        );
+        expect(out.ok).toBe(true);
+        expect(out.detail).toContain('picks=2 ');
+    } finally {
+        kLate.stop();
     }
 
     // 3. runGoldfarmStableSession stops cleanly when cfg.target.level is reached instead of exhausting TICKS.
