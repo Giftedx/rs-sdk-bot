@@ -55,7 +55,6 @@ import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCas
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
-import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -229,16 +228,12 @@ export function superheatLundailCapNow(view: AccountView): number {
 }
 
 /**
- * The Superheat row's nature buys, sized from the bank (superheatNatures): the Magic Guild buy, then the Lundail top-up
- * (NATURES_TOTAL, NATURES_CAP from cap). Without a bank read the steps keep the plan's count, and the top-up buys none.
+ * The Superheat row's Lundail nature buy, sized from the bank (superheatNatures) and capped by the shelf the alch row
+ * leaves (cap). Without a bank read the step keeps a cap of 0 and buys none.
  */
 export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, cap: (view: AccountView) => number = superheatLundailCapNow): RowStep {
-    if (row !== 'smith-superheat-shop-99' || !view?.bankObserved) return step;
+    if (row !== 'smith-superheat-shop-99' || !view?.bankObserved || !/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
     const n = superheatNatures(view);
-    if (/\bITEMS=\^Nature\.rune\$/.test(step.text)) {
-        return { ...step, text: step.text.replace(/\bSTOCK_TARGET=\d+/, `STOCK_TARGET=${n}`).replace(/\bMAX_ITEMS=\d+/, `MAX_ITEMS=${n}`) };
-    }
-    if (!/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
     return {
         ...step,
         text: step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_CAP=\d+/, `NATURES_CAP=${cap(view)}`),
@@ -307,6 +302,8 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
 // 1500; yanille.npc shop_sell_multiplier 1000, shop_delta 10).
 export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
+/** The last of the two staves of fire in Zaff's staff shop (varrock.inv staffshop stock6=staff_of_fire,2; shop_delta 20). */
+export const ZAFF_FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 20, 1, 2);
 /** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and its RUNES_HELD lines. Without
  *  RUNES_HELD the step buys the preset runes instead (lundail-laws.ts lundailTripRunes). */
 export function alchLundailStep(): { laws: number; toLevel: number; held: Record<number, number> | undefined } {
@@ -344,13 +341,11 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return Math.max(cost, laws + runes);
     }
     if (row === 'smith-superheat-shop-99' && view?.bankObserved) {
-        // The staff of fire and the natures short at the Magic Guild price (runes.obj naturerune cost 20, delta 10).
+        // Zaff's staff of fire and the Lundail natures short, up to the cap, at the Lundail price (delta 30).
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        // With the guild shelf empty, the Lundail top-up buys up to its cap at the Lundail price (delta 30).
+        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : ZAFF_FIRE_STAFF_PRICE;
         const short = Math.max(0, superheatNatures(view) - have(NATURE_RUNE));
-        const lundail = lundailShelfCost(NATURE_RUNE, Math.min(short, superheatLundailCapNow(view)));
-        return Math.max(cost, staff + Math.max(shelfCostSpan(20, 0, short), lundail));
+        return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, superheatLundailCapNow(view))));
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the

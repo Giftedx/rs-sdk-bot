@@ -125,21 +125,12 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // run 50018078942 made 530 glass in 13,925 ticks against 15,274). Each cast takes 1 law and 1 air.
 export const TELEGRAB_GLASS = { law: 102, air: 102 } as const;
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
-/**
- * Two Curses lift Magic 65 to 66 for the Magic Guild door of smith-superheat-shop-99 (combat/magic.ts: 725 XP, 1 body,
- * 2 water and 3 earth runes each). HaggisIron reaches that row at Magic 65: live status 99,500 XP, practice route chain
- * 50023135676 seed 7 100,525 XP at row 37, and no row before it gives Magic XP.
- */
-export const SUPERHEAT_CURSE_RUNES = { 559: 2, 555: 4, 557: 6 } as const;
-/** The lundail-runes buy: the teleport float, the Telekinetic Grab runes and the Curse runes. Regicide's float stays LUNDAIL_FLOAT. */
+/** The lundail-runes buy: the teleport float and the Telekinetic Grab runes. Regicide's float stays LUNDAIL_FLOAT. */
 export const LUNDAIL_ROW_BUY = {
     law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
     held: {
         ...LUNDAIL_FLOAT.held,
         556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air,
-        555: LUNDAIL_FLOAT.held[555] + SUPERHEAT_CURSE_RUNES[555],
-        557: LUNDAIL_FLOAT.held[557] + SUPERHEAT_CURSE_RUNES[557],
-        559: SUPERHEAT_CURSE_RUNES[559],
     },
 } as const;
 const LAW_RUNE = 563;
@@ -245,8 +236,6 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     // Family Crest's own Lundail step holds 10 (CREST_BIOHAZARD_LAWS) in the bank: with 10 held it makes no trip.
     { name: 'lawrune', count: CREST_BIOHAZARD_LAWS, from: ['magic-alch-lundail'], until: 'family-crest', why: 'Family Crest Lundail step' },
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
-    { name: 'waterrune', count: SUPERHEAT_CURSE_RUNES[555], from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Curses to Magic 66 before the Superheat guild buys' },
-    { name: 'earthrune', count: SUPERHEAT_CURSE_RUNES[557], from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Curses to Magic 66 before the Superheat guild buys' },
 ];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
@@ -576,29 +565,23 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         },
     },
     // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
-    // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The Magic Guild store
-    // (magic_guild.inv: naturerune 1,000 restocked 1 each 300 ticks, staff_of_fire 2) needs Magic 66 for its door.
-    // Stock targets count the pack and bank, so a rerun buys only the rest. The staff buy waits logged out for a
-    // restock (wait_offline=1000, core/src/wait-offline.ts). The nature buy takes what the shelf holds and stops after
-    // one tick without a buy (NO_BUY_TICKS=1, a stock-wait end that counts as ok): the live guild shelf read 0 on 34 of
-    // 37 visits (.practice/live/shop-seen). A Lundail trip then buys the natures short, up to the shelf the alch row
-    // leaves, and smith-iron-furnace smelts the bars the natures do not pay for.
-    // An account below Magic 66 first splashes Curses on the Ardougne cows (SUPERHEAT_CURSE_RUNES). The staff and nature
-    // buys read the bank first (fundingBank), so the knight farm pays them (plan-row-live.ts purchaseCost), and
-    // plan-row-live.ts superheatNatureStep sizes the nature buy to the bars the smith step still makes. The smith step
-    // also makes the arrows-own tips, so smith-iron-furnace after it finds Smithing 99 and the tips made.
+    // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The row does not use the Magic Guild:
+    // its nature shelf read 0 on 34 of 37 live visits and never more than 27 (.practice/live/shop-seen/magic-guild-store.jsonl),
+    // and its door needs Magic 66. The staff of fire comes from Zaff (varrock.inv staffshop: 2, read 2 on every visit;
+    // the step waits logged out for a restock, wait_offline=1000). The natures come from Lundail, up to the shelf the
+    // alch row leaves (plan-row-live.ts superheatNatureStep sets NATURES_TOTAL and NATURES_CAP from the bank and the
+    // plan; without a bank read the cap stays 0 and the step buys none). smith-iron-furnace SUPERHEAT=1 Superheats one
+    // bar a nature and smelts the rest at the furnace. The buys read the bank first (fundingBank), so the knight farm
+    // pays them (plan-row-live.ts purchaseCost). The smith step also makes the arrows-own tips, so smith-iron-furnace
+    // after it finds Smithing 99 and the tips made.
     'smith-superheat-shop-99': {
         fundingBank: 'nearest',
         steps: [
-            { text: 'scripts/aio-skiller.ts magic splash 66 600', trains: { skill: 'Magic', level: 66 } },
-            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
-            { text: `scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=${SUPERHEAT_SHOP_NATURES} STOP_AT_TARGET=1 MAX_ITEMS=${SUPERHEAT_SHOP_NATURES} MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 NO_BUY_TICKS=1 -- shop-buy magic_guild 3000` },
-            // The natures the guild shelf did not hold, from Lundail up to the shelf the alch row leaves (plan-row-live.ts
-            // superheatNatureStep sets NATURES_TOTAL and NATURES_CAP; without a bank read the cap stays 0 and the step buys none).
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: FIRE_STAVES },
             { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_CAP=0` },
             { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, trains: { skill: 'Smithing', level: 99 } },
         ],
-        evidence: 'magic_guild staff of fire and nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, Varrock anvil, keeping 119 iron bars)',
+        evidence: 'Zaff staff of fire and Lundail nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, the rest smelted at the furnace, keeping 119 iron bars)',
         checkSaves: (_before, after) => {
             const level = after.skills[SMITHING_SKILL]?.level ?? 0;
             const bars = bankedCount(after, IRON_BAR);
