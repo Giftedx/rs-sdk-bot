@@ -112,4 +112,19 @@ describe('druid site memory store', () => {
         // Without the stored memory the same measurement leaves for Taverley: the live fault.
         expect(shouldLeaveContestedSite({ sum: live('yanille', 80.5), order, eligible, memory: {}, trip: 1, tick: 532 })).toMatchObject({ leave: true, to: 'taverley' });
     });
+
+    test('live IronKilt plan-72 restart: the stored trips beat a census that lists Ardougne first', () => {
+        // DRUID_SITE_CENSUS {"order":["ardougne","edgeville","yanille","taverley"]} at the restart. The run before it
+        // measured every site contested: Yanille 145.2 (trip 9), Ardougne 444 (trip 8), Edgeville 548, Taverley 615.
+        const census: ContestSite[] = ['ardougne', 'edgeville', 'yanille', 'taverley'];
+        const end = 1_000_000_000_000;
+        const trips: [ContestSite, number, number][] = [['taverley', 615, 30], ['edgeville', 548, 20], ['ardougne', 444, 8], ['yanille', 145.2, 0]];
+        for (const [site, ticksPerHerb, minutesAgo] of trips) {
+            storeSiteTrip(file, { site, ticksPerHerb, contested: true }, { nowMs: end - minutesAgo * 60_000 });
+        }
+        const memory = loadSiteMemory(file, { nowMs: end + 2 * 60_000, tick: 0, trip: 0 });
+        expect(chooseContestAwareSite({ order: census, eligible: () => true, memory, trip: 0, tick: 0 })).toBe('yanille');
+        // No stored trips: the census order picks Ardougne (278 ticks a herb on the live trip after the restart).
+        expect(chooseContestAwareSite({ order: census, eligible: () => true, memory: {}, trip: 0, tick: 0 })).toBe('ardougne');
+    });
 });
