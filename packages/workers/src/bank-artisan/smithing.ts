@@ -2887,6 +2887,11 @@ export function smithFurnaceBank(
     return nearest && distance(nearest) <= 80 ? nearest : fallback;
 }
 
+/** Bars the Superheat loop casts on: one nature rune a bar, the rest go to the furnace. */
+export function superheatBarsFor(natures: number, bars: number): number {
+    return Math.max(0, Math.min(bars, Math.floor(natures)));
+}
+
 export function planSmithFurnaceLoop(input: SmithFurnacePlanInput): SmithFurnacePlan {
     const barType = input.barType ?? 'iron';
     const targetLevel = input.targetLevel ?? 99;
@@ -3015,7 +3020,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
     const targetLevel = opts.targetLevel ?? 99;
     const reserveIronBars = opts.reserveIronBars ?? 119;
     const barType = opts.barType ?? 'iron';
-    const superheat = !!opts.superheat && barType === 'iron';
+    let superheat = !!opts.superheat && barType === 'iron';
     const split = tickSplit(SMITH_FURNACE_PARTS, () => s.tick());
     const idle0 = ledgerIdleByOf(s) ?? {};
     const tickFields = () => smithFurnaceTickFields(s.tick() - start, split.ticks, idleByDelta(idle0, ledgerIdleByOf(s) ?? {}));
@@ -3134,17 +3139,24 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
 
     const mineKeep = superheat ? [NATURE_RUNE] : tollCoins > 0 ? [995] : [];
     // A furnace smelt fails half the time, so the furnace loop mines a margin; a Superheat bar takes exactly one ore.
-    const ironMineTarget =
-        !superheat && barType === 'iron' && plan.ironOresNeeded > 0 && plan.ironBarsToSmelt >= 50
-            ? plan.ironOresNeeded + Math.min(84, Math.ceil(Math.sqrt(plan.ironBarsToSmelt) * 3))
-            : plan.ironOresNeeded;
+    const furnaceOres = (p: typeof plan) =>
+        barType === 'iron' && p.ironOresNeeded > 0 && p.ironBarsToSmelt >= 50
+            ? p.ironOresNeeded + Math.min(84, Math.ceil(Math.sqrt(p.ironBarsToSmelt) * 3))
+            : p.ironOresNeeded;
+    const ironMineTarget = superheat ? plan.ironOresNeeded : furnaceOres(plan);
+    // A short nature shelf does not stop the row: Superheat the bars the natures pay for, then smelt the rest at the furnace.
+    let superheatBars = superheat ? ironMineTarget : 0;
     if (superheat && ironMineTarget > 0 && !over()) {
-        // The staff of fire pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
         await openNearestOrTargetBank(ARDOUGNE_SOUTH_BANK);
+        const bankRows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
+        const natures = held(NATURE_RUNE) + countById(bankRows, NATURE_RUNE);
+        superheatBars = superheatBarsFor(natures, ironMineTarget);
+        if (superheatBars < ironMineTarget) console.log(`SMITH_SUPERHEAT_SHORT ${JSON.stringify({ natures, bars: ironMineTarget, furnaceBars: ironMineTarget - superheatBars })}`);
+    }
+    if (superheat && superheatBars > 0 && !over()) {
+        // The staff of fire pays the 4 fire runes of a cast (magic_spells.dbrow); the pickaxe then rides in the pack.
         const bankRows = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
         const staffWorn = () => (s.sdk.getEquipment?.() ?? []).some(e => e.id === STAFF_OF_FIRE);
-        const natures = held(NATURE_RUNE) + countById(bankRows(), NATURE_RUNE);
-        if (natures < ironMineTarget) throw Error(`smith-superheat needs ${ironMineTarget} nature runes, holds ${natures}`);
         if (!staffWorn() && held(STAFF_OF_FIRE) === 0 && countById(bankRows(), STAFF_OF_FIRE) === 0) throw Error('smith-superheat needs a staff of fire');
         const take: { id: number; amount: number }[] = [];
         if (countById(bankRows(), NATURE_RUNE) > 0) take.push({ id: NATURE_RUNE, amount: countById(bankRows(), NATURE_RUNE) });
@@ -3167,21 +3179,30 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         if (!cast.ok) throw Error(`smith-superheat cast failed: ${cast.stop} casts=${cast.casts}`);
         await waitTicks(s, 3);
     };
-    if (ironMineTarget > 0 && !over()) {
+    const mineIron = async (target: number, heat: boolean) => {
         const mineRes = await runBankedRotationMining(s, {
             siteKey: 'ardougne-zoo-iron',
-            targetOres: ironMineTarget,
+            targetOres: target,
             cap: left(),
             stop: over,
-            keep: mineKeep,
-            coinReserve: superheat ? 0 : tollCoins,
-            ...(superheat ? { toBank: superheatToBank, bankedId: IRON_BAR } : {}),
+            keep: heat ? [NATURE_RUNE] : tollCoins > 0 ? [995] : [],
+            coinReserve: heat ? 0 : tollCoins,
+            ...(heat ? { toBank: superheatToBank, bankedId: IRON_BAR } : {}),
         });
         addMineLegs(mineRes);
-        if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${ironMineTarget}`);
-        oresMined += superheat ? mineRes.mined : mineRes.banked;
-        if (superheat) barsSuperheated = mineRes.banked;
-        leg(superheat ? 'mine-superheat' : 'mine', mineRes.banked);
+        if (!mineRes.ok) throw Error(`smith-furnace zoo iron failed: banked ${mineRes.banked}/${target}`);
+        oresMined += heat ? mineRes.mined : mineRes.banked;
+        if (heat) barsSuperheated += mineRes.banked;
+        leg(heat ? 'mine-superheat' : 'mine', mineRes.banked);
+    };
+    if (superheat ? superheatBars > 0 : ironMineTarget > 0) {
+        if (!over()) await mineIron(superheat ? superheatBars : ironMineTarget, superheat);
+    }
+    if (superheat && superheatBars < ironMineTarget && !over()) {
+        superheat = false;
+        plan = planFrom(await inspectTotals(ARDOUGNE_SOUTH_BANK, WOOD_AXE_IDS), s.sdk.getSkillXp('Smithing') ?? xp0);
+        const ores = furnaceOres(plan);
+        if (ores > 0 && !over()) await mineIron(ores, false);
     }
 
     if (plan.coalNeeded > 0 && !over()) {
