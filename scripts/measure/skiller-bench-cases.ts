@@ -1731,6 +1731,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
       pass: s => ok(s) && /"casts":54,/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
+    // The ironman row magic-alch-lundail from HaggisIron's state before it (9,000 coins, no fire staff, no natures, 13
+    // iron platebodies and willow longbows banked, Thieving 99): the knight farm pays the staff and the 250 Lundail
+    // natures (plan-row-live.ts purchaseCost), then the row buys and alchs them. The row's own stage receipt needs the
+    // plan's quest points, so the pass reads its step lines.
+    { key: 'extra:alch-row-farm', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'], timeoutMs: 900_000,
+      pass: s => /^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s)
+        && ['Staff.of.fire', 'lundail-laws.ts', 'ALCH_ITEM=iron_platebody'].every(step => new RegExp(`^PLAN_ROW_STEP .*${step}.*"result":"RESULT ok`, 'm').test(s)),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66 },
+        bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),

@@ -704,6 +704,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // status view can miss the natures the trip bought). Own-curse trains any Magic XP the natures leave, as in
     // magic-firebolt-shop-99, so the row ends at Magic 99.
     'magic-alch-lundail': {
+        // A status with no bank read prices the staff and natures at 0 (plan-row-live.ts purchaseCost): read the nearest
+        // bank first, so the knight farm covers them.
+        fundingBank: 'nearest',
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
             { text: 'scripts/route/lundail-laws.ts 1 NATURES_TO_LEVEL=99' },
