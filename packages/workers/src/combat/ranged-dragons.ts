@@ -15,6 +15,7 @@ import { DRAGON_BONES_ID } from './survivability';
 import { equipBatchFastOrBot } from './tick-combat';
 import { BLACK_ARROWS, TRIP_HOMES, combatTrip, type CombatKit, type TripHome } from './trip-kit';
 import type { CombatSession } from './types';
+import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 
 export const MAGIC_SHORTBOW_ID = 861;
@@ -616,6 +617,17 @@ export function tripFailureContinues(trip: { banked: boolean; escaped: boolean }
     return trip.banked && !trip.escaped && xpGain > 0;
 }
 
+// The blue dragons near the safespot and why each one is or is not a target: the line a respawn wait prints.
+export function campDragonRoster(
+    npcs: readonly NearbyNpc[],
+    safe: { x: number; z: number },
+    shootable: (n: NearbyNpc) => boolean,
+): string[] {
+    return npcs
+        .filter(n => n.id === BLUE_DRAGON.npc && Math.max(Math.abs(n.x - safe.x), Math.abs(n.z - safe.z)) <= 12)
+        .map(n => `${n.index}@${n.tileX ?? n.x},${n.tileZ ?? n.z} hp=${n.hp ?? '?'}/${n.maxHp ?? '?'}${n.inCombat ? ` fight=${n.targetIndex}` : ''}${shootable(n) ? ' shot' : ''}`);
+}
+
 export async function campBlueDragonKills(
     s: CombatSession,
     o: { kills: number; perKillCap: number; stop: () => boolean; targetXp?: number; hidesNeeded?: number; safe?: { x: number; z: number } },
@@ -733,7 +745,12 @@ export async function campBlueDragonKills(
                     await equipBowAndArrows();
                 }
             }
-            await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 });
+            if (!ready() && !o.stop()) {
+                const waitFrom = s.tick();
+                console.log('RANGED_DRAGONS_WAIT ' + JSON.stringify({ tick: waitFrom, kills, dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable) }));
+                await waitUntil(s, () => o.stop() || ready(), { timeoutTicks: 200 });
+                console.log('RANGED_DRAGONS_WAITED ' + JSON.stringify({ ticks: s.tick() - waitFrom, ready: ready(), dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable) }));
+            }
             if (!ready()) {
                 if (!o.stop()) failure = 'no dragon in bow range for 200 ticks';
                 break;
@@ -772,6 +789,7 @@ export async function campBlueDragonKills(
                 }
             }
             if (!res.ok) {
+                console.log('RANGED_DRAGONS_CAMP_MISS ' + JSON.stringify({ tick: s.tick(), failure: res.failure, witness: res.witness, foreign: res.foreign, injured: res.injured, xp: res.rangedXp, ticks: res.ticks, dragons: campDragonRoster(s.sdk.getState()?.nearbyNpcs ?? [], campProfile.safe, shootable) }));
                 // Recovery takes bones or hide anywhere near the safespot: with another player in view they may be theirs.
                 if (res.witness && !res.injured && !res.foreign && !o.stop() && (res.loot[0] ?? 0) === 0 && !occupied()) {
                     const wanted = !hidingDone && s.sdk.getInventory().length <= 26
