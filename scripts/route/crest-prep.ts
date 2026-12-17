@@ -202,8 +202,13 @@ async function topUpCoinsAtFaladorStore(
 }
 
 async function enterYanilleMagicGuild(q: QuestPrepHandle): Promise<void> {
+    const inGuild = () => (q.pos()?.worldX ?? 0) >= 2585 && (q.pos()?.worldX ?? 0) <= 2596 && (q.pos()?.worldZ ?? 0) >= 3082 && (q.pos()?.worldZ ?? 0) <= 3093;
+    // An upper floor elsewhere (the Gnome Stronghold bank is on level 1) is not the guild's store floor.
+    if (q.lvl() !== 0 && !(q.lvl() === 1 && inGuild())) {
+        await q.travel('to magic guild door', { x: YANILLE_MAGIC_DOOR.x, z: YANILLE_MAGIC_DOOR.z, level: 0, tol: 0 });
+    }
     if (q.lvl() === 0) {
-        const inside0 = (q.pos()?.worldX ?? 0) >= 2585 && (q.pos()?.worldX ?? 0) <= 2596 && (q.pos()?.worldZ ?? 0) >= 3082 && (q.pos()?.worldZ ?? 0) <= 3093;
+        const inside0 = inGuild();
         if (!inside0) {
             await q.travel('to magic guild door', { x: YANILLE_MAGIC_DOOR.x, z: YANILLE_MAGIC_DOOR.z, tol: 0 });
             for (let i = 0; i < 6 && (q.pos()?.worldX ?? 0) < 2585; i++) {
