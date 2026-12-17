@@ -571,3 +571,67 @@ export function quietBullroarerSpot(animals: readonly { x: number; z: number; ti
 export function shouldBurnLegendsBlessPrayer(points: number): boolean {
     return points > LEGENDS_BLESS_MAX_PRAYER;
 }
+
+// One phase of a Legends fight: one NPC instance from its first sighting to its last. The final fight at the evil pole
+// (nezikchened.rs2 summon_nezi_part3) spawns Nezikchened, who chants and leaves, then a hero, once per hero alive, and
+// Nezikchened last. Ticks are counted from the start of the fight.
+// late: the ticks of the phase that the weapon was ready with no swing: the wait from the sighting to the first hit
+// over one weapon cycle, plus each gap between two hits over one weapon cycle.
+export interface LegendsFightPhase {
+    npc: string; index: number; seen: number; firstHit: number | null; gone: number;
+    hits: number; dmg: number; late: number;
+}
+export interface LegendsFightNpc { index: number; id: number; hp: number | null }
+export interface LegendsFightHit { tick: number; type: string; damage: number; sourceType: string; targetType: string; targetIndex: number }
+
+// Collects the phases of one fight from the state of each tick: the NPCs of the fight in view and the combat events.
+// observe() returns the lines of the phases that ended; end() returns the rest and the summary line.
+export function legendsFightLog(label: string, names: Readonly<Record<number, string>>, start: number, weaponTicks: number) {
+    const open = new Map<number, LegendsFightPhase & { last: number }>();
+    const done: LegendsFightPhase[] = [];
+    let lastEvent = -1, noTarget = 0, lastTick = start;
+    const line = (p: LegendsFightPhase) => `LEGENDS_FIGHT_PHASE ${JSON.stringify({ fight: label, ...p })}`;
+    const close = (p: LegendsFightPhase & { last: number }, at: number): string => {
+        if (p.firstHit === null) p.late += Math.max(0, at - p.seen - weaponTicks);
+        else p.late += Math.max(0, at - p.last - weaponTicks);
+        const { last: _last, ...out } = p;
+        out.gone = at;
+        done.push(out);
+        open.delete(p.index);
+        return line(out);
+    };
+    const observe = (tick: number, npcs: readonly LegendsFightNpc[], events: readonly LegendsFightHit[]): string[] => {
+        const t = tick - start, out: string[] = [];
+        lastTick = tick;
+        const alive = npcs.filter(n => n.hp !== 0);
+        if (!alive.length) noTarget++;
+        for (const n of alive) {
+            if (!open.has(n.index)) open.set(n.index, { npc: names[n.id] ?? String(n.id), index: n.index, seen: t, firstHit: null, gone: t, hits: 0, dmg: 0, late: 0, last: t });
+        }
+        let newest = lastEvent;
+        for (const e of events) {
+            if (e.tick <= lastEvent) continue;
+            newest = Math.max(newest, e.tick);
+            if (e.type !== 'damage_dealt' || e.sourceType !== 'player' || e.targetType !== 'npc') continue;
+            const p = open.get(e.targetIndex);
+            if (!p) continue;
+            const at = e.tick - start;
+            if (p.firstHit === null) { p.firstHit = at; p.late += Math.max(0, at - p.seen - weaponTicks); }
+            else p.late += Math.max(0, at - p.last - weaponTicks);
+            p.last = at; p.hits++; p.dmg += e.damage;
+        }
+        lastEvent = newest;
+        for (const p of [...open.values()]) if (!alive.some(n => n.index === p.index)) out.push(close(p, t));
+        return out;
+    };
+    const end = (): string[] => {
+        const t = lastTick - start;
+        const out = [...open.values()].map(p => close(p, t));
+        const sum = (k: 'hits' | 'dmg' | 'late') => done.reduce((n, p) => n + p[k], 0);
+        out.push(`LEGENDS_FIGHT_END ${JSON.stringify({ fight: label, ticks: t, phases: done.length, noTarget, hits: sum('hits'), dmg: sum('dmg'), late: sum('late'), weaponTicks })}`);
+        return out;
+    };
+    // True once a hit of the player landed on the instance: the fight has taken the target.
+    const struck = (index: number): boolean => (open.get(index)?.firstHit ?? null) !== null || done.some(p => p.index === index && p.firstHit !== null);
+    return { observe, end, struck, phases: () => done as readonly LegendsFightPhase[] };
+}
