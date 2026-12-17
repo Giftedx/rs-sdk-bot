@@ -18,6 +18,7 @@ import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
+import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -38,6 +39,12 @@ export interface RowStep {
     text: string;
     /** Quest journal name: the step is skipped when the quest is complete. */
     quest?: string;
+    /** Quest journal name: the step is skipped when the quest is complete. Unlike `quest`, the stage does not need
+     *  the quest complete: the step is an errand that a later quest makes unnecessary. */
+    skipIfQuest?: string;
+    /** Quest journal names: the step gathers an item that only these quests use (itemConsumerQuests), so it is skipped
+     *  when every one is complete. */
+    skipIfQuestsDone?: readonly string[];
     /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
@@ -103,7 +110,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99', 'lundail-runes']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -201,7 +208,16 @@ export const MM_WOOL_STEP: RowStep = { text: 'scripts/route/strict-wool.ts 1', s
 // Ned 319); the sweep carries the Edgeville gloves on its walk from the earth runes to Port Sarim (396 tiles, 393 direct).
 // The cheese is banked because quest sustain eats any food in the pack; the gloves stay in the pack.
 export const CHEESE = 1985, LEATHER_GLOVES = 1059;
-export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE] };
+/** The quests that use an item: those whose own quest preset (presets-data.json quest_<script name>, chain.ts
+ *  QUEST_NAMES) holds it in the pack, the bank or the gear. Partner and helper presets are not quests. */
+export function itemConsumerQuests(id: number): string[] {
+    const presets = QUEST_PRESETS as Record<string, { inventory?: { id: number }[]; bank?: { id: number }[]; equipment?: { id: number }[] }>;
+    return Object.entries(QUEST_NAMES)
+        .filter(([key]) => [...(presets[`quest_${key}`]?.inventory ?? []), ...(presets[`quest_${key}`]?.bank ?? []), ...(presets[`quest_${key}`]?.equipment ?? [])].some(i => i.id === id))
+        .map(([, name]) => name)
+        .sort();
+}
+export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE], skipIfQuestsDone: itemConsumerQuests(CHEESE) };
 export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 
 // Snape grass grows only at 2906,3297, 2907,3295 and 2917,3274 (knowledge/item-sources.json), about 80 tiles from the
@@ -271,7 +287,7 @@ export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
 // back costs about 590 ticks. qp-free-early ends Ernest the Chicken in Draynor Manor and then walks south past Morgan's
 // house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
 export const GARLIC = 1550;
-export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC] };
+export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC], skipIfQuestsDone: itemConsumerQuests(GARLIC) };
 // Digsite takes 2 ropes (presets-data.json quest_dig). Its row comes after Tourist Trap, and with no rope banked the
 // sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
@@ -448,13 +464,24 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         }],
         evidence: 'extra:ranged-30-strict',
     },
+    // Shield of Arrav is the only free quest Hero's Quest needs; the others give no XP, so they wait in qp-free-late.
+    // Elemental Workshop's bellows take one thread and the curse kit the rest; the fancy dress shop is in Varrock.
+    // The pair quester walks only Varrock legs: from the Seers' bank (flax-bowstrings) its first walk stalled the tick
+    // stream at seeds 7, 8, 9 (hosted run 50005168908), so the bank walk takes the account to Varrock first.
     'qp-free-early': {
         steps: [
-            sweep('rj', 'Romeo & Juliet'),
+            { text: 'scripts/aio-logistics.ts bank-all 3185 3436 0', quest: 'Shield of Arrav' },
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
-            sweep('demon', 'Demon Slayer'),
-            // Ernest's bank is next to the shop. One thread repairs the Workshop bellows.
             threadOrder(CURSE_KIT_THREAD + 1),
+        ],
+        needsAlt: true,
+        altRole: 'arrav',
+        evidence: 'route ironman-qp-free-early 04-arrav; Shield of Arrav takes its Phoenix half from the partner account',
+    },
+    'qp-free-late': {
+        steps: [
+            sweep('rj', 'Romeo & Juliet'),
+            sweep('demon', 'Demon Slayer'),
             sweep('haunted', 'Ernest the Chicken'),
             GARLIC_STEP,
             { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Prince Ali Rescue', needsFreeSlots: 4, needsPackClearOf: SHEEP_WOOL_IDS },
@@ -462,9 +489,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('prince', 'Prince Ali Rescue'),
             sweep('cog', 'Clock Tower'),
         ],
-        needsAlt: true,
-        altRole: 'arrav',
-        evidence: 'route ironman-qp-free-early 03-rj..08-cog; Shield of Arrav takes its Phoenix half from the partner account',
+        evidence: 'route ironman-qp-free-early 03-rj, 05-demon..08-cog',
     },
     'wc-36-unlock': {
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=36 WC_SITE=draynor CAP=4000', trains: { skill: 'Woodcutting', level: 36 } }],
@@ -479,35 +504,48 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 30) throw Error(`fm-30-unlock ended at Firemaking ${level}, not 30`);
         },
     },
+    // The three quests that give Crafting XP; the other six give XP in skills at 99 by then, or none: qp-early-late.
     'qp-early-xp': {
+        steps: [sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('gobdip', 'Goblin Diplomacy')],
+        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy)',
+    },
+    'qp-early-late': {
         steps: [
             sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
             sweep('sheepherder', 'Sheep Herder'), sweep('fluffs', "Gertrude's Cat"), sweep('hunt', "Pirate's Treasure"),
-            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'),
-            sweep('gobdip', 'Goblin Diplomacy'), sweep('blackknight', "Black Knight's Fortress"),
+            sweep('blackknight', "Black Knight's Fortress"),
         ],
-        evidence: 'quest benches of hosted run 47447197255 (the 9 quests of the row)',
+        evidence: 'quest benches of hosted run 47447197255 (the other 6 quests of the old qp-early-xp row)',
     },
     'sea-slug': { steps: [sweep('seaslug', 'Sea Slug Quest')], evidence: 'haggis-boards.json rival-seaslug' },
+    // Hero's Quest needs Lost City, and Horror from the Deep the Barcrawl that Scorpion Catcher does. Elemental Workshop
+    // gives Crafting and Smithing XP, Big Chompy Bird Hunting the Fletching for arrows-own. Entrana banks worn gear: keep
+    // the current kit for the wolves in Feldip first. Lost City is last, and the quest worker leaves through Lumbridge.
     'qp-mid-skilling': {
         steps: [
-            // Entrana banks worn gear. Keep the current kit for the wolves in Feldip first.
-            sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
-            sweep('scorpion', 'Scorpion Catcher'),
+            sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('scorpion', 'Scorpion Catcher'),
+            sweep('zanaris', 'Lost City'),
+        ],
+        evidence: 'research/quest-points-board.md (Elemental Workshop, Big Chompy Bird Hunting, Scorpion Catcher, Lost City)',
+    },
+    // Tribal Totem gives Thieving XP, at 99 by then; Tai Bwo Wannai Trio needs Jungle Potion (shilo-village).
+    'qp-mid-late': {
+        steps: [
+            sweep('totem', 'Tribal Totem'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
-            // Leave the Karamja crossing with the quest worker. Glass can bank near the Lumbridge swamp exit.
-            sweep('zanaris', 'Lost City'),
         ],
         evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
-    // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof.
+    // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof. An account
+    // that completed Regicide bought the float on the regicide Lundail visit (REGICIDE_FLOAT_ARGS) and can have spent
+    // laws below LUNDAIL_FLOAT.law since: the row makes no trip for it (IronKilt runs this row after Regicide).
     'lundail-runes': {
         // lundail-laws.ts buys no law unless the bank holds 100 coins a law (regicide-prep.ts lundailLawTrip): 12,800 for
         // 126. A fresh session has seen only the pack, so read the nearest bank first and the knight farm pays the
         // shortfall (route chain 50023135676 seed 7: 5,993 coins, 0 of 126 laws bought, no farm).
         fundingBank: 'nearest',
-        steps: [LUNDAIL_FLOAT_STEP],
+        steps: [{ ...LUNDAIL_FLOAT_STEP, skipIfQuest: 'Regicide' }],
         evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
     },
     'shilo-village': {

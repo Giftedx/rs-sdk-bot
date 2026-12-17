@@ -22,7 +22,7 @@ test('shelfCostSpan matches iterative shelfUnitPrice across pre-cap, boundary, a
     }
 });
 
-test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bit-for-bit across 500 random perturbations', () => {
+test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bit-for-bit across 600 random perturbations', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const byId = new Map(activities.map(a => [a.id, a]));
@@ -37,7 +37,7 @@ test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bi
         };
         let feasibleCount = 0;
         let infeasibleCount = 0;
-        for (let iter = 0; iter < 250; iter++) {
+        for (let iter = 0; iter < 300; iter++) {
             const cand = [...base];
             for (let m = 0, moves = 1 + rand(2); m < moves; m++) {
                 const len = 1 + rand(3);
@@ -123,14 +123,14 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
     const main = loadIronmanActivities();
     const all = loadIronmanActivitiesWithCandidates();
     const candidates = all.filter(a => !main.some(m => m.id === a.id));
-    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99', 'lundail-runes']);
+    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
     // No candidate has a stage or a strict proof, so none may enter the live seed.
     for (const a of candidates) expect(a.strict).toBeUndefined();
-    // The Lundail rune trip is priced at its hosted probe pair (runs 50006358123 and 50006362729: 205/196/241 ticks).
-    const lundail = all.find(a => a.id === 'lundail-runes')!;
-    expect(lundail.ticks?.floor).toBe(196);
-    expect(lundail.ticks?.realistic).toBeGreaterThanOrEqual(196);
-    expect(lundail.ticks?.realistic).toBeLessThanOrEqual(241);
+    // The Lundail rune trip is a board row with a stage (HaggisIron row 31, after cook-catherby), priced from its strict
+    // segment (run 50009473118: 412/412/472 ticks) less the planner's walk in.
+    const lundail = main.find(a => a.id === 'lundail-runes')!;
+    expect(lundail.strict?.ticks).toEqual([412, 412, 472]);
+    expect(lundail.ticks!.realistic + (lundail.strict!.travel ?? 0)).toBe(472);
     const curse = all.find(a => a.id === 'magic-curse-shop-99')!;
     expect(coinShelves(curse).map(sh => [sh.id, sh.cost, sh.unitXp])).toEqual([['magic-guild-body', 3, 725], ['magic-guild-water', 4, 362.5]]);
     // Every shelf is paid for the XP still to gain: 1 body and 2 water runes a 725-XP Curse.

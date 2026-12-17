@@ -9,6 +9,7 @@ import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/wor
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
+import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
@@ -19,7 +20,7 @@ import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -73,7 +74,7 @@ describe('the optimized-order stage plan', () => {
 
     // The rows each live account has played: its own order must keep them at their shared-order index, or the stage ids
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
-    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 23 };
+    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 30 };
 
     test('each live account order and the next order hold every planner row once; played rows keep their index', () => {
         const shared = loadIronmanSeeds('realistic')[0]!;
@@ -124,7 +125,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(71);
+        expect(order.length).toBe(75);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
@@ -457,7 +458,22 @@ describe('the row runner rules', () => {
     });
 
     test('the lundail-runes row buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
-        expect((PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps).toEqual([LUNDAIL_FLOAT_STEP]);
+        const [trip] = (PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps;
+        expect(trip).toEqual({ ...LUNDAIL_FLOAT_STEP, skipIfQuest: 'Regicide' });
+        // After Regicide (its prep bought the float on the regicide Lundail visit) the row makes no trip, whatever laws
+        // are left: IronKilt completed Regicide live before its plan put this row ahead of the qp-*-late rows.
+        expect(stepDecision(trip!, view({ skills: { Magic: XP_99 }, completeQuests: new Set(['regicide']) }))).toEqual({ run: false, why: 'Regicide complete' });
+        // The skip quest is no output of the row: HaggisIron's row 31 comes before Regicide (route chain run
+        // 50028066411 s7: "outputs not met: quest Regicide not complete" when the step named it as its quest).
+        expect(planStageForRow('lundail-runes')!.outputs.questsComplete).toBeUndefined();
+        // The qp-*-late sweeps cast teleports on these runes (route chain run 50074382764), so every account order runs
+        // the row before them.
+        const ironKilt = loadIronmanAccountOrder('IronKilt')!;
+        for (const late of ['qp-free-late', 'qp-early-late', 'qp-mid-late']) expect(ironKilt.indexOf('lundail-runes')).toBeLessThan(ironKilt.indexOf(late));
+        // HaggisIron runs it at row 31, before Regicide.
+        const haggis = loadIronmanAccountOrder('HaggisIron')!;
+        expect(haggis.indexOf('lundail-runes')).toBe(30);
+        expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
         // The teleport float (24 laws, 107 airs) plus craft-flax's 102 Telekinetic Grab casts (1 law and 1 air each).
         expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3');
@@ -947,8 +963,8 @@ test("the bench cases run the Waterfall row's cheese step and the strict sweep e
 test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, the dragon nail trip makes the willow axe, a started quest skips its nails', () => {
     const order = rows();
     const stepsOf = (row: string) => (PLAN_ROWS[row] as Extract<(typeof PLAN_ROWS)[string], { steps: RowStep[] }>).steps;
-    // Demon Slayer (qp-free-early) needs 25 bones; the chicken row before it banks them.
-    expect(order.indexOf('ranged-30-unlock')).toBeLessThan(order.indexOf('qp-free-early'));
+    // Demon Slayer (qp-free-late) needs 25 bones; the chicken row before it banks them.
+    expect(order.indexOf('ranged-30-unlock')).toBeLessThan(order.indexOf('qp-free-late'));
     expect(stepsOf('ranged-30-unlock')[0]!.text).toContain(' RANGED_LOOT=0 RANGED_KEEP_BONES=25 ');
     // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
     expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
@@ -1053,21 +1069,28 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
     expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    // qp-free-early buys one more for Elemental Workshop's bellows (qp-mid-skilling), right after Shield of Arrav.
     const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
-    const beforeErnest = early[early.findIndex(s => s.quest === 'Ernest the Chicken') - 1]!;
-    expect(beforeErnest.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
+    // The bank walk takes the pair quester to Varrock first (it stalled on the walk from the Seers' bank).
+    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', 'Shield of Arrav', undefined]);
+    expect(early[0]!.text).toBe('scripts/aio-logistics.ts bank-all 3185 3436 0');
+    const afterArrav = early[2]!;
+    expect(afterArrav.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
+    expect(afterArrav.text).toContain('shop-buy varrock_fancy_dress');
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');
-    expect(stepDecision(beforeErnest, owned).run).toBe(true);
+    expect(stepDecision(afterArrav, owned).run).toBe(true);
     expect(stepDecision(thread, owned).run).toBe(false);
     expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
     expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });
 
-test("qp-free-early banks Fishing Contest's garlic from Morgan's cupboard; the row runs before fishing-contest", () => {
+test("qp-free-late banks Fishing Contest's garlic from Morgan's cupboard; the row runs before fishing-contest", () => {
     const order = rows();
-    expect(order.indexOf('qp-free-early')).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf('qp-free-early')).toBeLessThan(order.indexOf('fishing-contest'));
-    const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+    expect(order.indexOf('qp-free-late')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('qp-free-late')).toBeLessThan(order.indexOf('fishing-contest'));
+    // The planner holds the same edge, so no searched order puts Fishing Contest first.
+    expect(loadIronmanActivities().find(a => a.id === 'fishing-contest')!.requires).toContain('qp-free-late');
+    const steps = (PLAN_ROWS['qp-free-late'] as { steps: RowStep[] }).steps;
     const at = steps.indexOf(GARLIC_STEP);
     expect(steps[at - 1]!.quest).toBe('Ernest the Chicken');
     const bank = steps[at + 1]!;
@@ -1082,6 +1105,24 @@ test("qp-free-early banks Fishing Contest's garlic from Morgan's cupboard; the r
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron');
     expect(stepDecision(GARLIC_STEP, owned)).toEqual({ run: false, why: `item ${GARLIC} already owned` });
     expect(stepDecision(GARLIC_STEP, view()).run).toBe(true);
+});
+
+test('an item gather step skips when every quest that uses the item is complete, and only then', () => {
+    // The quest presets that hold the item name its users; the partner presets are no quests.
+    expect(itemConsumerQuests(GARLIC)).toEqual(['Fishing Contest', 'Vampire Slayer']);
+    expect(itemConsumerQuests(CHEESE)).toEqual(["Witch's House"]);
+    expect(GARLIC_STEP.skipIfQuestsDone).toEqual(itemConsumerQuests(GARLIC));
+    expect(WITCH_CHEESE_STEP.skipIfQuestsDone).toEqual(itemConsumerQuests(CHEESE));
+    // An account that finished both garlic quests (and none of the qp-free-late quests it gathers beside) makes no trip.
+    const done = view({ completeQuests: new Set(['fishing contest', 'vampire slayer']) });
+    expect(stepDecision(GARLIC_STEP, done)).toEqual({ run: false, why: 'every quest that uses the item is complete (Fishing Contest, Vampire Slayer)' });
+    expect(planErrandRows(planStages().find(s => s.id.endsWith('-qp-free-late'))!.id, done).flatMap(r => r.steps).some(s => s.gives?.id === GARLIC)).toBe(false);
+    // One user still open: the step runs (its own owned-item skip still applies).
+    const half = view({ completeQuests: new Set(['fishing contest']) });
+    expect(stepDecision(GARLIC_STEP, half).run).toBe(true);
+    expect(planErrandRows(planStages().find(s => s.id.endsWith('-qp-free-late'))!.id, half).flatMap(r => r.steps).some(s => s.gives?.id === GARLIC)).toBe(true);
+    // The quests of the row the step sits in are not its users.
+    expect(stepDecision(GARLIC_STEP, view({ completeQuests: new Set(['romeo & juliet', 'demon slayer', 'ernest the chicken', 'prince ali rescue', 'clock tower']) })).run).toBe(true);
 });
 
 test('bank the Tourist Trap hammer and MM wool before the Digsite junk drops, only when carried', () => {

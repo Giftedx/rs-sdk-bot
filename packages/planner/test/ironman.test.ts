@@ -298,9 +298,10 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.notStrict).toEqual([]);
         // wc-36-unlock (an ESTIMATE rate) trains only when the order puts it before wc-3t-draynor (floor mode).
-        // magic-curse-99 (an ESTIMATE setup) trains only the Magic that quest XP and the capped alch row leave: none at the
-        // floor alch rate.
-        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock')).toEqual(mode === 'floor' ? ['smith-15-unlock'] : ['smith-15-unlock', 'magic-curse-99']);
+        // magic-curse-99 (an ESTIMATE setup) trains only the Magic that quest XP and the capped alch row leave. The floor
+        // optimum runs rune-mysteries (which curse-kit needs) after the Magic quests, so magic-66-curse gains nothing,
+        // the alch row stops short of 99 and magic-curse-99 trains the rest (973 ticks, also feeding Runecraft).
+        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock')).toEqual(['smith-15-unlock', 'magic-curse-99']);
         // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
         // small quest done while the account is already at its place can beat a later trip back, even when it delays a
         // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
@@ -479,7 +480,8 @@ test('strict proofs: every activity has a strict proof from a new account and re
 test('rows are never faster than a kit bench of the same work, which only skips the gathering', () => {
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
     // Kit benches (haggis-boards.json, research/quest-points-board.md) and the strict Rimmington gather plus hand-in.
-    const kitBest: Record<string, number> = { 'qp-free-early': 2903, 'legends-quest': 4085, watchtower: 1977, 'heroes-quest': 1526, 'dorics-quest': 239 + 18 };
+    // qp-free-late: the six free-quest kit benches (2,903) less Shield of Arrav, at most its strict 228 ticks.
+    const kitBest: Record<string, number> = { 'qp-free-late': 2903 - 228, 'legends-quest': 4085, watchtower: 1977, 'heroes-quest': 1526, 'dorics-quest': 239 + 18 };
     for (const [id, best] of Object.entries(kitBest)) expect(byId.get(id)!.ticks!.floor).toBeGreaterThanOrEqual(best);
 });
 
@@ -606,9 +608,9 @@ test('a row with an end place moves the account: the next row travels from where
     // (2959,3339), the Crandor landing (2856,3166), Shilo (2852,2955), the Varrock anvil (3188,3427).
     const ends = Object.fromEntries(activities.filter(a => a.endPlace).map(a => [a.id, a.endPlace]));
     expect(ends).toEqual({
-        'fm-30-unlock': 'draynor', 'qp-free-early': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
-        'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock', 'rune-mysteries': 'draynor',
-        'qp-mid-skilling': 'lumbridge',
+        'fm-30-unlock': 'draynor', 'qp-free-late': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
+        'qp-early-late': 'falador', 'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock',
+        'rune-mysteries': 'draynor', 'qp-mid-skilling': 'lumbridge', 'qp-mid-late': 'karamja',
     });
     for (const p of Object.values(ends)) expect(boards.places[p!]).toBeDefined();
     const snap = { takenAt: 'none', boards: new Map() };

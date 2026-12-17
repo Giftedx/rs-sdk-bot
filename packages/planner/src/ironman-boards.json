@@ -128,31 +128,65 @@
     },
     {
       "id": "qp-free-early",
-      "label": "Early Free Quests (6: R&J, Arrav, Ernest, Demon Slayer, Prince Ali, Clock Tower)",
+      "label": "Shield of Arrav and the Thread (Hero's Quest Gate)",
       "guideOrder": 5,
       "kind": "quest",
       "place": "varrock",
-      "endPlace": "ardougne",
-      "qp": 17,
+      "qp": 1,
       "lump": true,
       "ticks": {
-        "floor": 6121,
-        "realistic": 6179
+        "floor": 392,
+        "realistic": 395
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 14-qp-free-early hosted lockstep run 48184926601 (6121/6136/6179t, seeds 7/8/9) from a new account in plan order",
-      "strict": {
-        "segment": "ironman-plan-stages 14-qp-free-early",
-        "run": "48184926601",
-        "ticks": [
-          6121,
-          6136,
-          6179
-        ]
-      },
+      "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late.",
       "coins": {
-        "gain": 2100,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500"
+        "gain": 600,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 33-qp-free-early",
+        "run": "50011059952",
+        "ticks": [
+          586,
+          589,
+          586
+        ],
+        "travel": 194
+      }
+    },
+    {
+      "id": "qp-free-late",
+      "label": "Free Quests With No XP (5: R&J, Demon Slayer, Ernest, Prince Ali, Clock Tower)",
+      "guideOrder": 5.5,
+      "kind": "quest",
+      "place": "varrock",
+      "endPlace": "ardougne",
+      "qp": 16,
+      "requires": [
+        "qp-free-early",
+        "lundail-runes"
+      ],
+      "lump": true,
+      "ticks": {
+        "floor": 4689,
+        "realistic": 4884
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 60-qp-free-late (hosted run 50074382764, 4940/4820/5015t for the five quests; strict). The segment ran after lundail-runes, and its quest sweeps cast teleports on those runes (19-21 teleports in rows 60-65 at each seed), so the price needs that row. No quest of the row gives XP (quest_romeojuliet, quest_demon, quest_haunted, quest_prince, quest_cog have no stat_advance), and no later row needs one of them except Fishing Contest's garlic, which the row banks.",
+      "coins": {
+        "gain": 1500,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_haunted 300, quest_prince 700, quest_cog 500"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 60-qp-free-late",
+        "run": "50074382764",
+        "ticks": [
+          4940,
+          4820,
+          5015
+        ],
+        "travel": 131
       }
     },
     {
@@ -408,41 +442,77 @@
     },
     {
       "id": "qp-early-xp",
-      "label": "Early Mid-QP Quests (9: GobDip, Hazeel, Monk, SheepHerder, Cat, Pirate, Murder, Obs, BKF)",
+      "label": "Early Crafting Quests (3: Murder Mystery, Observatory, GobDip)",
       "guideOrder": 17,
       "kind": "quest",
-      "place": "ardougne",
+      "place": "catherby",
       "endPlace": "falador",
-      "qp": 22,
-      "minQp": 12,
+      "qp": 10,
       "requires": [
         "qp-free-early"
       ],
       "xp": {
-        "crafting": 96400,
+        "crafting": 96400
+      },
+      "lump": true,
+      "ticks": {
+        "floor": 3310,
+        "realistic": 3663
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 34-qp-early-xp on HaggisIron's order (hosted chained run 50011059952): 3,895/3,639/3,542 ticks at seeds 7/8/9, less the planner's 232-tick walk in. 0.31 of ironman-plan-stages 15-qp-early-xp (hosted run 48184926601, 11372/10781/12479t for the nine quests). Crafting XP: quest_murder 14,060, quest_itgronigen 22,500, quest_gobdip 2,000 tenths (x2.5 at 25x). The other six quests give no XP or XP in skills the plan has at 99 by then: row qp-early-late.",
+      "coins": {
+        "gain": 2000,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_murder 2,000"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 34-qp-early-xp",
+        "run": "50011059952",
+        "ticks": [
+          3895,
+          3639,
+          3542
+        ],
+        "travel": 232
+      }
+    },
+    {
+      "id": "qp-early-late",
+      "label": "Mid-QP Quests With Dead or No XP (6: Hazeel, Monk, SheepHerder, Cat, Pirate, BKF)",
+      "guideOrder": 17.05,
+      "kind": "quest",
+      "place": "ardougne",
+      "endPlace": "falador",
+      "qp": 12,
+      "minQp": 12,
+      "requires": [
+        "qp-free-early",
+        "lundail-runes"
+      ],
+      "xp": {
         "thieving": 37500,
         "woodcutting": 50000,
         "cooking": 38125
       },
       "lump": true,
       "ticks": {
-        "floor": 10781,
-        "realistic": 12479
+        "floor": 3102,
+        "realistic": 3143
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 15-qp-early-xp hosted lockstep run 48184926601 (11372/10781/12479t, seeds 7/8/9) from a new account in plan order",
+      "source": "ironman-plan-stages 65-qp-early-late (hosted run 50074382764, 3140/3102/3143t; strict). The segment ran after lundail-runes, and its quest sweeps cast teleports on those runes (19-21 teleports in rows 60-65 at each seed), so the price needs that row. XP: quest_hazeelcult Thieving 15,000, quest_drunkmonk Woodcutting 20,000, quest_fluffs Cooking 15,250 tenths (x2.5 at 25x); quest_sheepherder, quest_hunt and quest_blackknight have no stat_advance. Black Knights' Fortress needs 12 QP (blackknight_journal.rs2:9-10).",
       "coins": {
         "cost": 100,
-        "gain": 10085,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500"
+        "gain": 8085,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_blackknight 2,500"
       },
       "strict": {
-        "segment": "ironman-plan-stages 15-qp-early-xp",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 65-qp-early-late",
+        "run": "50074382764",
         "ticks": [
-          11372,
-          10781,
-          12479
+          3140,
+          3102,
+          3143
         ]
       }
     },
@@ -727,7 +797,8 @@
       "place": "catherby",
       "qp": 1,
       "requires": [
-        "sea-slug"
+        "sea-slug",
+        "qp-free-late"
       ],
       "minLevel": {
         "fishing": 10
@@ -1051,28 +1122,25 @@
     },
     {
       "id": "qp-mid-skilling",
-      "label": "Mid Skilling Quests (6: Elemental Workshop, Chompy, Totem, Scorpion, TBWT, Lost City)",
+      "label": "Elemental Workshop, Big Chompy Bird Hunting, Scorpion Catcher and Lost City (Hero's Quest and Barcrawl Gates)",
       "guideOrder": 30,
       "kind": "quest",
-      "place": "karamja",
+      "place": "catherby",
       "endPlace": "lumbridge",
-      "qp": 10,
+      "qp": 7,
       "requires": [
-        "shilo-village",
+        "qp-free-early",
         "druidic-ritual",
         "sea-slug",
         "fm-30-unlock",
         "fletch-10-unlock",
         "wc-36-unlock",
         "ranged-30-unlock",
-        "herb-34-unlock",
         "qp-early-xp",
         "knights-sword",
         "fight-arena"
       ],
       "minLevel": {
-        "fishing": 10,
-        "firemaking": 30,
         "woodcutting": 36,
         "crafting": 31,
         "fletching": 5,
@@ -1080,10 +1148,7 @@
         "ranged": 30,
         "mining": 20,
         "smithing": 20,
-        "thieving": 21,
-        "prayer": 43,
-        "agility": 15,
-        "herblore": 34
+        "prayer": 43
       },
       "xp": {
         "crafting": 125000,
@@ -1091,23 +1156,71 @@
         "fletching": 6550,
         "cooking": 36750,
         "ranged": 18375,
-        "thieving": 44375,
         "strength": 165625
       },
       "lump": true,
       "ticks": {
-        "floor": 14977,
-        "realistic": 18215
+        "floor": 5635,
+        "realistic": 6375
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 28-qp-mid-skilling hosted lockstep run 48184926601 (14977/18215/18123t, seeds 7/8/9) from a new account in plan order",
+      "source": "ironman-plan-stages 37-qp-mid-skilling on HaggisIron's order (hosted chained run 50011059952): 6,566/5,826/5,894 ticks at seeds 7/8/9, less the planner's 191-tick walk in. Half of ironman-plan-stages 28-qp-mid-skilling (hosted run 48184926601, 14977/18215/18123t for the six quests) plus 3,000t for Scorpion Catcher with Alfred Grimhand's Barcrawl (kit benches 910-942t and 1,466-1,486t, research/quest-points-board.md). XP: quest_elemental_workshop Crafting 50,000 and Smithing 50,000; quest_chompybird Fletching 2,620, Cooking 14,700, Ranged 7,350; quest_scorpcatcher Strength 66,250 tenths (x2.5 at 25x); quest_zanaris has no stat_advance. Hero's Quest needs Lost City (quest_hero.rs2:2); Horror from the Deep (qp-frem-ikov-misc, after Hero's Quest) needs the Barcrawl that Scorpion Catcher does (modes.ts QUEST_PREREQUISITES horror). Elemental Workshop takes the thread qp-free-early buys; Lost City's tree spirit fight uses Protect from Melee (sweep-plan.ts prayer guard 43). Big Chompy Bird Hunting stays here: its Fletching XP gives arrows-own its Fletching 15 in the orders the live accounts played, and it needs Ranged 30 (chompybird_journal.rs2:10-28). The other quests of the old row: qp-mid-late.",
       "strict": {
-        "segment": "ironman-plan-stages 28-qp-mid-skilling",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 37-qp-mid-skilling",
+        "run": "50011059952",
         "ticks": [
-          14977,
-          18215,
-          18123
+          6566,
+          5826,
+          5894
+        ],
+        "travel": 191
+      }
+    },
+    {
+      "id": "qp-mid-late",
+      "label": "Mid Quests With Dead XP (2: Tribal Totem, TBWT)",
+      "guideOrder": 30.5,
+      "kind": "quest",
+      "place": "ardougne",
+      "endPlace": "karamja",
+      "qp": 3,
+      "requires": [
+        "shilo-village",
+        "druidic-ritual",
+        "sea-slug",
+        "fm-30-unlock",
+        "herb-34-unlock",
+        "qp-early-xp",
+        "knights-sword",
+        "fight-arena",
+        "lundail-runes"
+      ],
+      "minLevel": {
+        "fishing": 10,
+        "firemaking": 30,
+        "cooking": 30,
+        "thieving": 21,
+        "prayer": 43,
+        "agility": 15,
+        "herblore": 34
+      },
+      "xp": {
+        "thieving": 44375
+      },
+      "lump": true,
+      "ticks": {
+        "floor": 5559,
+        "realistic": 6596
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 61-qp-mid-late (hosted run 50074382764, 5559/6596/6242t; strict). The segment ran after lundail-runes, and its quest sweeps cast teleports on those runes (19-21 teleports in rows 60-65 at each seed), so the price needs that row. XP: quest_totem Thieving 17,750 tenths (x2.5 at 25x); Tai Bwo Wannai Trio's Fishing XP (tbwt_lubufu.rs2:365) is not counted. Tai Bwo Wannai Trio needs Jungle Potion (shilo-village) and the Agility potion of herb-34-unlock (tbwt-agility-potion.ts).",
+      "strict": {
+        "segment": "ironman-plan-stages 61-qp-mid-late",
+        "run": "50074382764",
+        "ticks": [
+          5559,
+          6596,
+          6242
         ]
       }
     },
@@ -1147,6 +1260,37 @@
           3824,
           3839
         ]
+      }
+    },
+    {
+      "id": "lundail-runes",
+      "label": "Lundail Trip for the Teleport Runes of the Later Quest Sweeps: 24 Law, 107 Air, 9 Fire, 7 Water, 3 Earth",
+      "guideOrder": 22.5,
+      "kind": "prep",
+      "place": "ardougne",
+      "qp": 0,
+      "requires": [
+        "sea-slug"
+      ],
+      "ticks": {
+        "floor": 302,
+        "realistic": 362
+      },
+      "coins": {
+        "cost": 2047,
+        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): 24 law 1,282, 83 air 701 (the account banks 24), 4 fire, 4 water. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
+      },
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 31-lundail-runes on HaggisIron's order (plan_account HaggisIron, hosted run 50009473118): 412/412/472 ticks at seeds 7/8/9 from the cook-catherby end to the Ardougne north bank, less the planner's 110-tick Catherby to Ardougne walk. lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet.",
+      "strict": {
+        "segment": "ironman-plan-stages 31-lundail-runes",
+        "run": "50009473118",
+        "ticks": [
+          412,
+          412,
+          472
+        ],
+        "travel": 110
       }
     },
     {
@@ -1224,8 +1368,8 @@
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 34-heroes-quest hosted lockstep run 48184926601 (4146/4449/4299t, seeds 7/8/9) from a new account in plan order",
       "coins": {
-        "cost": 6850,
-        "source": "the black armour at base cost (black_full_helm 1,056, black_platebody 3,840, black_platelegs 1,920; stock 1 each, so the first unit) and the 30-coin Brimhaven ship fare"
+        "cost": 7934,
+        "source": "hero-prep's coin budget (scripts/route/hero-prep.ts planHeroArmourCoins): the black armour at base cost (black_full_helm 1,056, black_platebody 3,840, black_platelegs 1,920; stock 1 each) times the 1.12 price margin, plus the 300-coin reserve for Gerrant's rod and bait, the Jatix vial and the two 30-coin ships. Route chain 50044053458 seed 9 logged HERO_PREP_COINS estimatedCost 7934."
       },
       "strict": {
         "segment": "ironman-plan-stages 34-heroes-quest",

@@ -1,6 +1,6 @@
 // Compare the static Ironman Master Guide order against the 21-board mathematically optimized schedule.
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
-//        [--no-seed] [--write-seed] [--candidates]
+//        [--no-seed] [--write-seed] [--candidates] [--account <name> --keep <n> | --next] [--write-account]
 // The optimizer also searches the mode's stored best order (ironman-seeds.json); --no-seed leaves it out, and
 // --write-seed stores this run's best order for the mode. --candidates adds the candidate rows (ironman-candidates.json)
 // and also seeds the search with the best order found without them; it refuses --write-seed, because no stage plays a
@@ -10,8 +10,8 @@ import { defaultHiscoresPath, type Mode } from './haggis';
 import { RELOG_PENALTY_TICKS, type BoardId } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
-    loadIronmanSeeds, optimizeIronmanSchedule,
-    rankOptimizationLevers, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
+    loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail,
+    rankOptimizationLevers, writeIronmanAccountOrder, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
 const BOARD_SHORT: Partial<Record<BoardId, string>> = {
@@ -55,7 +55,7 @@ function summarize(name: string, r: IronmanScheduleResult) {
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const mode = parseCliMode(args);
-    const snapArg = args.find(a => !a.startsWith('--'));
+    const snapArg = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--account' && args[i - 1] !== '--keep');
     const snapPath = snapArg ? resolve(snapArg) : defaultHiscoresPath();
 
     const withCandidates = args.includes('--candidates');
@@ -71,8 +71,23 @@ if (import.meta.main) {
         console.error(`Without candidates: 21-board tick sum ${base.boardTickSum.toLocaleString('en-US')}`);
         seeds.push(base.order.map(s => s.id));
     }
-    const optimized = optimizeIronmanSchedule(activities, snapshot, mode, seeds);
+    // --account <name> --keep <n>: the account's order (ironman-seeds.json accounts) with its first n rows kept in place,
+    // the rest searched; --write-account stores it. --next --write-account searches and stores the fresh-account order.
+    const account = args.includes('--account') ? args[args.indexOf('--account') + 1] : undefined;
+    const keep = args.includes('--keep') ? Number(args[args.indexOf('--keep') + 1]) : 0;
+    if (account !== undefined && (!/^[A-Za-z0-9_]+$/.test(account) || !Number.isInteger(keep) || keep < 1)) {
+        throw new Error('Use --account <name> --keep <rows played, at least 1>');
+    }
+    const optimized = account !== undefined
+        ? optimizeIronmanTail(activities, snapshot, mode, loadIronmanAccountOrder(account) ?? seeds[0] ?? [], keep, seeds)
+        : optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--next') ? [...seeds, ...(loadIronmanNextOrder() ? [loadIronmanNextOrder()!] : [])] : seeds);
     if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
+    if (args.includes('--write-account')) {
+        if (mode !== 'realistic' || withCandidates || (account === undefined && !args.includes('--next'))) {
+            throw new Error('--write-account needs --account <name> --keep <n> or --next, in realistic mode, without --candidates');
+        }
+        writeIronmanAccountOrder(account, optimized.order.map(s => s.id));
+    }
     const levers = rankOptimizationLevers(optimized, 15);
 
     if (args.includes('--json')) {

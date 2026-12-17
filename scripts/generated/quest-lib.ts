@@ -10,7 +10,7 @@ import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { arenaContactTick, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
@@ -1157,7 +1157,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         };
         // The corridor walk; `signal` stops it when a plan with a travel leg comes while it walks (early-walk.ts).
         const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure()||!!signal?.aborted,
-            near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
+            near:(point,tolerance)=>{const p=pos();return atCorridorPoint(p&&{x:p.worldX,z:p.worldZ,level:p.level},point,tolerance);},walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge
             // during this walk is not a respawn, and the quest guards abort it between and inside its legs.
@@ -1165,13 +1165,24 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 const t1=T(),ac=new AbortController();
                 routing=true;
                 const stopOff=s.onTick(()=>{if(stats.died||retreating||sustain.failure()||T()>CAP)ac.abort('quest guard');});
-                let routed:{ok:boolean;reason?:string};
-                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);routed=await walkFar(s,world,{x:to.x,z:to.z,level:0},150,{signal:ac.signal});}
+                let routed:{ok:boolean;reason?:string}={ok:false,reason:'no target'};
+                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);
+                    const p0=pos();
+                    for(const target of corridorRouteTargets(to,p0&&{x:p0.worldX,z:p0.worldZ,level:p0.level})){
+                        if(ac.signal.aborted)break;
+                        if(target.level===corridorRouteTarget(to).level){routed=await walkFar(s,world,target,150,{signal:ac.signal});continue;}
+                        // The ground walk ends near the point on the surface; the walk up the stairs plans from there.
+                        const near=new AbortController();
+                        const nearOff=s.onTick(()=>{const p=pos();if(nearCorridorGround(p&&{x:p.worldX,z:p.worldZ,level:p.level},target))near.abort('near');});
+                        try{routed=await walkFar(s,world,target,150,{signal:AbortSignal.any([ac.signal,near.signal])});}finally{nearOff();}
+                        const g=pos();
+                        console.log(`QUEST_CORRIDOR_GROUND ${JSON.stringify({label,to:target,ok:routed.ok,near:near.signal.aborted,reason:routed.ok?undefined:routed.reason,at:g&&{x:g.worldX,z:g.worldZ,level:g.level}})}`);
+                    }}
                 catch(e){routed={ok:false,reason:String(e)};}
                 finally{stopOff();routing=false;lastCastAt=T();stats.walkTicks+=T()-t1;}
                 const at=pos();
                 console.log(`QUEST_CORRIDOR_ROUTE ${JSON.stringify({label,to:{x:to.x,z:to.z},ok:routed.ok,reason:routed.ok?undefined:routed.reason,at:at&&{x:at.worldX,z:at.worldZ,level:at.level}})}`);
-                return routed.ok&&lvl()===0&&near(to.x,to.z,Math.max(4,to.tol??2));
+                return routed.ok&&atCorridorPoint(at&&{x:at.worldX,z:at.worldZ,level:at.level},{...to,level:corridorRouteTarget(to).level},Math.max(4,to.tol??2));
             } : undefined,
         },pts,t0+CAP);
         // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the

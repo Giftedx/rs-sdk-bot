@@ -22,7 +22,7 @@ export interface ProvisionReceipt {
 
 /** A step that the row decides by nothing but its own run: no quest, trained level, bone count, consumed item or pack room. */
 export const isProvisionStep = (s: RowStep): boolean =>
-    !s.quest && !s.trains && !s.prayerBones && s.needsOwnedId === undefined && !s.skipIfOwnedIds?.length && s.needsFreeSlots === undefined;
+    !s.quest && !s.skipIfQuest && !s.trains && !s.prayerBones && s.needsOwnedId === undefined && !s.skipIfOwnedIds?.length && s.needsFreeSlots === undefined;
 
 export function provisionFileFor(dir: string, account: string, stage: string): string {
     const safe = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_');

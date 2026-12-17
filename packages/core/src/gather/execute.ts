@@ -926,6 +926,10 @@ export async function gatherItems(
         if (!sources.length && here().level > 0) {
             await climbDownToGround(s, st, here);
             sources = gatherSources(g, here(), skillLevel);
+            // No way down in view: rank the ground sources from the tile below, and the routed walk takes the stairs.
+            // Route chain 50066689913 seed 8 combined pineapple chunks at Heckel Funch (Grand Tree, 2489,3488,1), saw no
+            // climb-down, and failed "gathered 0 of 5 item 2138 (kill)" with no walk: every chicken spawn is on floor 0.
+            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel);
         }
         const rest = tourSets.slice(i + 1);
         if (ranksByTour(gathers, i, destination)) {
