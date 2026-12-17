@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797528478458,
+ "at": 1797529104333,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -39,9 +39,14 @@
   },
   {
    "account": "IronHaggis",
-   "script": "scripts/ironman-live-run/live-runner.ts",
-   "enabled": false,
-   "goal": "Strict solo Ironman live run (optimized ironman-plan-stages 71/71) via scripts/ironman-live-run/live-runner.ts",
+   "script": "scripts/route/runite-spotter.ts",
+   "args": [
+    "FOR=HaggisIron",
+    "HOURS=12"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Runite spotter for HaggisIron rune-axe row: stands at the Heroes' Guild runite rocks, mines nothing, writes .practice/live/runite-spot.json; ends when HaggisIron owns a rune axe",
    "role": "rehearsal"
   },
   {
@@ -128,7 +133,6 @@
   "fingersmith",
   "hocuspokeus",
   "irnbru",
-  "ironhaggis",
   "knightrider",
   "mineyourbiz",
   "mmtha0205",
