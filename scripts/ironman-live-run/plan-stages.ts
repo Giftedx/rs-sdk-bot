@@ -753,6 +753,12 @@ export function planSchedule(): IronmanScheduleResult {
     return cachedSchedule;
 }
 
+/** The planner's realistic logged-in ticks for a row (work plus travel), or undefined for a row the schedule does not place. */
+export function planRowTicks(row: string): number | undefined {
+    const step = planSchedule().order.find(s => s.id === row);
+    return step ? step.workTicks + step.travelTicks : undefined;
+}
+
 /** XP of one Legends Quest reward pick (scripts/generated/quest-legends.ts: 4 x 191,250 XP of the LEG_TRAIN skills). */
 export const LEGENDS_PICK_XP = 191_250;
 /**

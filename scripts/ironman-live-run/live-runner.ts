@@ -18,7 +18,7 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable } from './plan-stages';
 import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -420,6 +420,26 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
     return stages.slice(startIdx, endIdx + 1);
 }
 
+// A stage past this many times its planner ticks prints STAGE_OVERRUN once: live IronKilt's body talisman stage took about
+// 2750 logged-in ticks against a benched 1264, and only a person reading LIVE_HEALTH lines could see it.
+export const STAGE_OVERRUN_FACTOR = 2;
+
+/** Adds up a stage's logged-in ticks from status ticks; a lower tick is a new session, which counts from 0. */
+export function stageTickCounter(): (tick: number) => number {
+    let last: number | undefined, total = 0;
+    return tick => {
+        if (last !== undefined) total += tick >= last ? tick - last : tick;
+        last = tick;
+        return total;
+    };
+}
+
+/** The STAGE_OVERRUN line once a stage passes STAGE_OVERRUN_FACTOR times its planner ticks, else null. */
+export function stageOverrunLine(stageId: string, ticks: number, planned: number | undefined): string | null {
+    if (!planned || planned <= 0 || ticks <= STAGE_OVERRUN_FACTOR * planned) return null;
+    return `STAGE_OVERRUN ${JSON.stringify({ stage: stageId, ticks, planned, ratio: Math.round(ticks / planned * 10) / 10 })}`;
+}
+
 function startAnomalyWatch(
     stageId: string,
     account: string,
@@ -432,6 +452,9 @@ function startAnomalyWatch(
     let consecutiveAnomalies = 0;
     let pollCount = 0;
     let abortWritten = false;
+    const stageTicks = stageTickCounter();
+    const planned = planRowTicks(stageId.replace(/^plan-\d+-/, ''));
+    let overrunWritten = false;
     return setInterval(() => {
         if (!existsSync(statusPath)) return;
         try {
@@ -439,6 +462,13 @@ function startAnomalyWatch(
             if (!raw || typeof raw.tick !== 'number') return;
             const role = stageStatusRole(raw, startMs);
             if (role === 'stale') return;
+            const overrun = role === 'carried' ? null : stageOverrunLine(stageId, stageTicks(raw.tick), planned);
+            if (overrun && !overrunWritten) {
+                overrunWritten = true;
+                const line = `[live-runner][${stageId}] WARN ${overrun}`;
+                process.stdout.write(line + '\n');
+                appendFileSync(logPath, line + '\n');
+            }
             if (role === 'carried' && !prevWatch) {
                 prevWatch = analyzeLiveStatus(raw, null).snapshot;
                 return;
