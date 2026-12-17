@@ -556,6 +556,27 @@ export interface WildernessThreatWatchOptions {
     attackStyle?: (anim: number, spot: number) => CombatStyle | null;
 }
 
+/**
+ * Why a quest walk leaves the Wilderness for these dangerous players, or null to walk on. The Wilderness is full of bots
+ * that attack each player they can, most of them unarmed: a punch does little, so the walk goes on with the protect prayer
+ * up. It leaves for two or more of them on multi-way ground (here or at a player; the Chaos Temple at 3239,3608 and the
+ * walk to it from Varrock are multi-way), a weapon or an appearance the client did not read, a spell or ranged attack,
+ * and for half hitpoints or less while a player attacks.
+ */
+export function wildyRetreatReason(threats: readonly ThreatClass[], me: { hp: number; maxHp: number; multi: boolean }, wornKnown: (name: string) => boolean): string | null {
+    if (threats.length === 0) return null;
+    // On multi-way ground each of them can hit at once: one unarmed player is a punch, two or more are a pile.
+    if (threats.length >= 2 && (me.multi || threats.some(t => t.record.multi))) return `${threats.length} players on multi-way ground`;
+    for (const t of threats) {
+        const r = t.record;
+        if (!wornKnown(r.name)) return `${r.name} worn items unread`;
+        if (r.worn.weapon !== undefined) return `${r.name} armed ${r.worn.weapon}`;
+        if (r.lastAttack && r.lastAttack.style !== 'melee') return `${r.name} attacks with ${r.lastAttack.style}`;
+    }
+    if (threats.some(t => t.record.targeting !== null) && me.hp * 2 <= me.maxHp) return `hp ${me.hp} of ${me.maxHp} under attack`;
+    return null;
+}
+
 /** Tracks non-fleet Wilderness players via ThreatBook/classifyThreat and returns active dangerous threats. */
 export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWatchOptions = {}) {
     const friends = opts.friends ?? defaultFleetFriends();
@@ -567,6 +588,8 @@ export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWa
         wildAt: (x, z) => wildernessLevel(x, z),
     });
 
+    // Names whose worn items the client read on the last look: an unread appearance may hide a weapon.
+    const wornSeen = new Set<string>();
     const check = (): ThreatClass[] => {
         const st = s.sdk.getState();
         const p = st?.player;
@@ -587,6 +610,7 @@ export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWa
         for (const q of st?.nearbyPlayers ?? []) {
             if (!q?.name || q.name.toLowerCase() === s.name.toLowerCase()) continue;
             const opp = oppByIndex.get(q.index);
+            if (opp) wornSeen.add(q.name.toLowerCase()); else wornSeen.delete(q.name.toLowerCase());
             const targeting = q.combatTargetType === 'player' && selfSlot !== undefined && q.combatTargetIndex === selfSlot ? s.name : null;
             sightings.push({
                 name: q.name,
@@ -608,6 +632,7 @@ export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWa
     };
 
     return {
+        wornKnown: (name: string) => wornSeen.has(name.toLowerCase()),
         inWilderness: () => {
             const p = s.sdk.getState()?.player;
             return !!p && wildernessLevel(p.worldX, p.worldZ) > 0;
@@ -769,6 +794,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     let wildyProtect: { release(): void } | null = null;
     let wildyProtectIdx: number | undefined;
     let wildyToggleTick = -10;
+    let wildyPassKey = '';
     const off = s.onTick(() => {
         tally.pull();
         const p = pos();
@@ -784,8 +810,11 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             const threats = wildyWatch.check();
             if (threats.length > 0) {
                 const top = threats[0]!;
-                wildyThreat = top;
-                retreating = true;
+                const why = wildyRetreatReason(threats, { hp: h, maxHp: maxHp(), multi: isMulti(0, p.worldX, p.worldZ) }, wildyWatch.wornKnown);
+                if (why) {
+                    wildyThreat = top;
+                    retreating = true;
+                }
                 const prayers = st()?.prayers;
                 const prayPts = prayers?.prayerPoints ?? 0;
                 const prayLvl = s.sdk.getSkill('Prayer')?.level ?? 1;
@@ -802,7 +831,10 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                         void s.direct({ type: 'togglePrayer', prayerIndex: prayIdx, reason: 'SDK' }).catch(() => undefined);
                     }
                 }
-                console.log(`WARN wildy threat: ${top.record.name} cb=${top.record.combat} d=${top.record.nearest.dist} wild=${top.record.wild} style=${top.style} targeting=${top.record.targeting ?? '-'} at ${T()}`);
+                const passKey = threats.map(t => t.record.name).join(',');
+                if (why) console.log(`WARN wildy threat: ${top.record.name} cb=${top.record.combat} d=${top.record.nearest.dist} wild=${top.record.wild} style=${top.style} targeting=${top.record.targeting ?? '-'} why=${why} at ${T()}`);
+                else if (passKey !== wildyPassKey) console.log(`WILDY_PASS ${JSON.stringify({ players: threats.map(t => ({ name: t.record.name, cb: t.record.combat, d: t.record.nearest.dist, targeting: t.record.targeting !== null })), wild: top.record.wild, hp: h, at: T() })}`);
+                wildyPassKey = why ? '' : passKey;
             }
         }
         if (p?.isDead || (p && p.respawnCount > respawn0) || (p && life0 !== undefined && p.lifeId !== life0)) stats.died = true;

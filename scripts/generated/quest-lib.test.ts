@@ -1172,6 +1172,92 @@ test('wildernessThreat triggers protective prayer and escape for approaching att
 });
 
 
+test('wildernessThreat keeps walking past an unarmed single-way attacker with the protect prayer up', async () => {
+ const { openQuest, createWildernessThreatWatch } = await import('./quest-lib');
+ let tick = 1;
+ const callbacks = new Set<() => void>();
+ const actions: any[] = [];
+ let player = { lifeId: 1, respawnCount: 0, worldX: 3239, worldZ: 3605, level: 0, combatLevel: 60, index: 1 };
+ let nearbyPlayers: any[] = [];
+ let activePrayers = Array(18).fill(false);
+ const client: any = {
+  selfSlot: 1,
+  localPlayer: {},
+  playerIds: [1, 2],
+  playerCount: 2,
+  players: [
+   null,
+   { name: 'QuestBot', combatLevel: 60 },
+   { name: 'RivalPker', combatLevel: 62, headicons: 0, appearance: [0, 0, 0, 0] },
+  ],
+ };
+ const session: any = {
+  name: 'QuestBot',
+  client,
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    tick,
+    player,
+    skills: [{ name: 'Hitpoints', level: 60, baseLevel: 60 }, { name: 'Prayer', level: 43, baseLevel: 43 }],
+    prayers: { prayerPoints: 40, activePrayers },
+    inventory: [{ id: 379, slot: 0, count: 1, optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+    nearbyPlayers,
+    nearbyNpcs: [],
+    recentDialogs: [],
+    gameMessages: [],
+   }),
+   getInventory: () => [{ id: 379, slot: 0, count: 1 }],
+   getEquipment: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: (n: string) => n === 'Prayer' ? { level: 43, baseLevel: 43 } : { level: 60, baseLevel: 60 },
+   getSkillXp: () => 0,
+  },
+  direct: async (a: any) => {
+   actions.push(a);
+   if (a.type === 'togglePrayer') activePrayers[a.prayerIndex] = !activePrayers[a.prayerIndex];
+   if (a.type === 'walkTo') player = { ...player, worldX: a.x, worldZ: a.z };
+   return { success: true };
+  },
+ };
+
+ // Fleet friend and out-of-combat-bracket players do not trigger threat.
+ const watch = createWildernessThreatWatch(session, { friends: new Set(['fleetpal']) });
+ nearbyPlayers = [
+  { index: 2, name: 'FleetPal', combatLevel: 60, x: 3239, z: 3607, combatTargetType: 'player', combatTargetIndex: 1 },
+  { index: 3, name: 'Level3', combatLevel: 3, x: 3239, z: 3607, combatTargetType: 'none', combatTargetIndex: -1 },
+ ];
+ expect(watch.check()).toEqual([]);
+
+ // Attackable non-fleet player approaching/targeting in Wildy 11 triggers prayer (Protect from Magic 12 for staff of fire 1387) and immediate retreat.
+ nearbyPlayers = [{ index: 2, name: 'RivalPker', combatLevel: 62, x: 3239, z: 3608, combatTargetType: 'player', combatTargetIndex: 1 }];
+ const prevPrayerEnv = process.env.PRAYER_GUARD;
+ process.env.PRAYER_GUARD = '0';
+ try {
+  const q = await openQuest({
+   session,
+   burst: false,
+   preserveAutoRetaliate: true,
+   wildernessThreat: true,
+   threatFriends: new Set(['fleetpal']),
+  });
+  const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+  try {
+   await q.waitTicks(4);
+   expect(actions.some(a => a.type === 'togglePrayer' && a.prayerIndex === 14)).toBe(true);
+   expect(actions.some(a => a.type === 'walkTo')).toBe(false);
+  } finally {
+   clearInterval(timer);
+   await q.dispose();
+  }
+ } finally {
+  if (prevPrayerEnv === undefined) delete process.env.PRAYER_GUARD; else process.env.PRAYER_GUARD = prevPrayerEnv;
+ }
+});
+
+
 test('questRetryLine names the retry kind, step label, attempt, tick and tile', async () => {
     const { questRetryLine } = await import('./quest-lib');
     expect(questRetryLine('talk', 'curator', 2, 4810, '3257,3449,0')).toBe(
@@ -1183,4 +1269,28 @@ test('every quest retry is counted through noteRetry, so each one prints a QUEST
     const src = await Bun.file(new URL('./quest-lib.ts', import.meta.url)).text();
     expect(src.match(/stats\.retries\+\+/g)?.length).toBe(1);
     expect(src.match(/noteRetry\('(step|talk|walk)'/g)?.length).toBe(3);
+});
+
+test('a quest walk passes unarmed single-way attackers and leaves for weapons, multi-way, unread worn items, spells and half hp', async () => {
+ const { wildyRetreatReason } = await import('./quest-lib');
+ const threat = (o: { name?: string; weapon?: number; multi?: boolean; targeting?: boolean; last?: 'melee' | 'magic' | 'ranged' } = {}): any => ({
+  record: { name: o.name ?? 'Puncher', combat: 90, wild: 14, multi: o.multi ?? false, worn: o.weapon === undefined ? {} : { weapon: o.weapon },
+   targeting: o.targeting ? 'HaggisIron' : null, lastAttack: o.last ? { style: o.last, tick: 1 } : null, nearest: { dist: 2 } },
+  style: 'melee', cover: 'melee', by: 'weapon', canHit: ['HaggisIron'], dangerous: true,
+ });
+ const me = { hp: 76, maxHp: 76, multi: false };
+ const known = () => true;
+ // Live HaggisIron left Merlin's Crystal for Nickzenith (cb 119, melee) at Wilderness 14 with 99 of 99 hp.
+ expect(wildyRetreatReason([threat({ targeting: true })], me, known)).toBeNull();
+ expect(wildyRetreatReason([threat(), threat({ name: 'Puncher2', targeting: true })], me, known)).toBeNull();
+ expect(wildyRetreatReason([], me, known)).toBeNull();
+ expect(wildyRetreatReason([threat({ weapon: 1333 })], me, known)).toMatch(/armed 1333/);
+ // The Chaos Temple and the walk to it from Varrock are multi-way (isMulti at 3239,3608 and 3243,3530).
+ expect(wildyRetreatReason([threat({ multi: true, targeting: true })], { ...me, multi: true }, known)).toBeNull();
+ expect(wildyRetreatReason([threat({ multi: true }), threat({ name: 'Puncher2', multi: true })], me, known)).toMatch(/2 players on multi-way ground/);
+ expect(wildyRetreatReason([threat(), threat({ name: 'Puncher2' })], { ...me, multi: true }, known)).toMatch(/multi-way/);
+ expect(wildyRetreatReason([threat()], me, () => false)).toMatch(/worn items unread/);
+ expect(wildyRetreatReason([threat({ last: 'magic' })], me, known)).toMatch(/attacks with magic/);
+ expect(wildyRetreatReason([threat({ targeting: true })], { ...me, hp: 38 }, known)).toMatch(/hp 38 of 76/);
+ expect(wildyRetreatReason([threat()], { ...me, hp: 38 }, known)).toBeNull();
 });
