@@ -384,10 +384,13 @@ describe('the row runner rules', () => {
 
     test('the lundail-runes row buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
         const [trip] = (PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps;
-        expect(trip).toEqual({ ...LUNDAIL_FLOAT_STEP, quest: 'Regicide' });
+        expect(trip).toEqual({ ...LUNDAIL_FLOAT_STEP, skipIfQuest: 'Regicide' });
         // After Regicide (its prep bought the float on the regicide Lundail visit) the row makes no trip, whatever laws
         // are left: IronKilt runs the row after Regicide.
         expect(stepDecision(trip!, view({ skills: { Magic: XP_99 }, completeQuests: new Set(['regicide']) }))).toEqual({ run: false, why: 'Regicide complete' });
+        // The skip quest is no output of the row: HaggisIron's row 31 comes before Regicide (route chain run
+        // 50028066411 s7: "outputs not met: quest Regicide not complete" when the step named it as its quest).
+        expect(planStageForRow('lundail-runes')!.outputs.questsComplete).toBeUndefined();
         const ironKilt = loadIronmanAccountOrder('IronKilt')!;
         expect(ironKilt.indexOf('lundail-runes')).toBeGreaterThan(ironKilt.indexOf('regicide'));
         // HaggisIron runs it at row 31, before Regicide.

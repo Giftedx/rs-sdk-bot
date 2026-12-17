@@ -36,6 +36,9 @@ export interface RowStep {
     text: string;
     /** Quest journal name: the step is skipped when the quest is complete. */
     quest?: string;
+    /** Quest journal name: the step is skipped when the quest is complete. Unlike `quest`, the stage does not need
+     *  the quest complete: the step is an errand that a later quest makes unnecessary. */
+    skipIfQuest?: string;
     /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
@@ -474,7 +477,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // that completed Regicide bought the float on the regicide Lundail visit (REGICIDE_FLOAT_ARGS) and can have spent
     // laws below LUNDAIL_FLOAT.law since: the row makes no trip for it (IronKilt runs this row after Regicide).
     'lundail-runes': {
-        steps: [{ ...LUNDAIL_FLOAT_STEP, quest: 'Regicide' }],
+        steps: [{ ...LUNDAIL_FLOAT_STEP, skipIfQuest: 'Regicide' }],
         evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
     },
     'shilo-village': {
