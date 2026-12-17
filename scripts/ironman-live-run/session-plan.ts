@@ -50,6 +50,19 @@ export function releaseMovedSinceStart(release: string, startRelease: string | n
     return startRelease !== null && release !== startRelease;
 }
 
+/** The error a step throws when the release moved: the supervisor ends the run as release-paused (isWorkerReleaseHold). */
+export const STEP_RELEASE_HOLD = 'no worker progress: release source changed; live starts paused';
+
+/**
+ * The hold before a step (or a rerun after an offline wait) loads its script, or null. A stage runs in the runner's
+ * process, which keeps every module it loaded. A step that loads a module of a newer release beside the old ones it
+ * holds can fail on a missing export: live HaggisIron plan-12 threw "Export named 'sellerShelf' not found" when a
+ * deploy landed during its offline wait and the rerun loaded the new sweep-travel.ts beside the old shop-index.ts.
+ */
+export function stepReleaseHold(stageRelease: string, release: string): string | null {
+    return releaseMovedSinceStart(release, stageRelease) ? STEP_RELEASE_HOLD : null;
+}
+
 export const stepSpawnsChild = (text: string) => text.trimStart().split(/\s+/, 1)[0] === 'scripts/route/retry-safe-stop.ts';
 
 function stageSpawnsChild(stage: StageDef): boolean {

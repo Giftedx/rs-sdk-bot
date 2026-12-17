@@ -37,7 +37,8 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { stepSpawnsChild } from './session-plan';
+import { stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
@@ -1196,9 +1197,26 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     if (activeSession) watchSessionEnd(activeSession);
 
+    // The release this stage loaded. The runner checks it at each stage edge; each step and rerun checks it here, before
+    // it loads its script, and logs out and holds when it moved (session-plan.ts stepReleaseHold).
+    const stageRelease = await cachedReleaseForAsync([], ROOT);
+    const holdIfReleaseMoved = async () => {
+        const release = await cachedReleaseForAsync([], ROOT);
+        const hold = stepReleaseHold(stageRelease, release);
+        if (!hold) return;
+        emit(`PLAN_ROW_RELEASE_MOVED ${JSON.stringify({ stage: stage.id, from: stageRelease.slice(0, 12), to: release.slice(0, 12), online: Boolean(activeSession && !activeEnded) })}`);
+        if (activeSession && !activeEnded) {
+            await settleForOfflineWait(ctx, activeSession, stage.id);
+            activeSession = null;
+            activeEnded = false;
+        }
+        throw new Error(hold);
+    };
+
     const accountKey = ctx.account.toLowerCase();
     const runOnce = async (text: string): Promise<string> => {
         abortIfFlagged();
+        await holdIfReleaseMoved();
         const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
         const tripRequest = coldTripScope.getStore();
         if (tripRequest && partnerStep(step.script)) tripRequest.unsafe = true;
