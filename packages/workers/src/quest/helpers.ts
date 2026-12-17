@@ -287,6 +287,16 @@ export function arenaContactTick(events: readonly { tick: number; type: string; 
     return previous;
 }
 
+// Arrival at a corridor point: within its tolerance, and on its floor when the point names one. Rune Mysteries walked
+// to the Duke's door (3207,3221) from the Troll Stronghold upstairs: the routed walk took the ground floor's tile, and
+// the x,z check passed it (route chain 50051113099 seed 8, "duke: no npc" at 3207,3221,0).
+export function atCorridorPoint(at: { x: number; z: number; level: number } | null, point: PathPoint, tolerance: number): boolean {
+    return !!at && Math.max(Math.abs(at.x - point.x), Math.abs(at.z - point.z)) <= tolerance && (point.level === undefined || at.level === point.level);
+}
+
+/** The tile a routed walk to a corridor point goes to: the point's floor, else the ground floor. */
+export const corridorRouteTarget = (point: PathPoint): { x: number; z: number; level: number } => ({ x: point.x, z: point.z, level: point.level ?? 0 });
+
 // A quest job that restarts after a failure starts where the last run stopped: underground, upstairs or away from the
 // corridor's first leg. walkPath keeps to one floor and its local plan, so from there the corridor gets no further.
 // Then one routed walk (the world router knows the ladders, stairs and doors) takes the account to the corridor's
