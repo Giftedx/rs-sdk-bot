@@ -50,7 +50,7 @@ import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
 import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
@@ -258,15 +258,18 @@ function missingArrowFeathers(view: AccountView): number {
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
 // 1500; yanille.npc shop_sell_multiplier 1000, shop_delta 10).
 export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
-/** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and whether RUNES_HELD replaces the
- *  preset runes (lundail-laws.ts lundailTripRunes). */
-export function alchLundailStep(): { laws: number; toLevel: number; presetRunes: boolean } {
+/** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and its RUNES_HELD lines. Without
+ *  RUNES_HELD the step buys the preset runes instead (lundail-laws.ts lundailTripRunes). */
+export function alchLundailStep(): { laws: number; toLevel: number; held: Record<number, number> | undefined } {
     const spec = PLAN_ROWS['magic-alch-lundail'];
     const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('lundail-laws.ts')) : undefined;
     const parsed = step ? parseStep(step.text) : undefined;
     const toLevel = Number(parsed?.env.NATURES_TO_LEVEL ?? NaN);
     if (!parsed || !Number.isSafeInteger(toLevel)) throw Error('magic-alch-lundail has no Lundail step with NATURES_TO_LEVEL');
-    return { laws: Number(parsed.args[0] ?? 0), toLevel, presetRunes: !parsed.env.RUNES_HELD };
+    const held = parsed.env.RUNES_HELD
+        ? Object.fromEntries(parsed.env.RUNES_HELD.split(',').filter(Boolean).map(p => p.split(':').map(Number) as [number, number]))
+        : undefined;
+    return { laws: Number(parsed.args[0] ?? 0), toLevel, held };
 }
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
@@ -281,6 +284,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     }
     // arrows-own buys the feathers it still needs, at most 12 coins each: no farm when the feathers or arrows are owned.
     if (row === 'arrows-own' && view?.bankObserved) return 12 * missingArrowFeathers(view);
+    if (row === 'lundail-runes' && view?.bankObserved) {
+        // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
+        // the laws short, the 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws) and the
+        // runes short of RUNES_HELD, at the full-shelf price.
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const lawsShort = Math.max(0, LUNDAIL_ROW_BUY.law - have(LAW_RUNE));
+        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        const runes = Object.entries(LUNDAIL_ROW_BUY.held).reduce((n, [id, want]) => n + lundailShelfCost(Number(id), Math.max(0, want - have(Number(id)))), 0);
+        return Math.max(cost, laws + runes);
+    }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
         // row's coin cost is 0 and no farm ran before it. HaggisIron reaches it with the rows before it farmed to their
@@ -293,7 +306,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const step = alchLundailStep();
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
         const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, step.toLevel) - have(NATURE_RUNE));
-        const presets = step.presetRunes ? [...lundailPresetRunes(QUEST_PRESETS as any)].reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0) : 0;
+        const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
+        const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
         return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
@@ -1405,6 +1419,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
+    // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
+    const reserve = runeHolds(row, planStages().map(s => String(s.args?.[1] ?? '')));
+    if (Object.keys(reserve).length) {
+        process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
+        emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve })}`);
+    } else delete process.env.WALK_RESERVE_COUNTS;
     const sessionView = (): AccountView | null => {
         const session = activeEnded ? null : activeSession;
         if (!session) return null;

@@ -1,6 +1,7 @@
 import {test,expect} from 'bun:test';
 import {runPrayer,planPrayer,prayerOptions,prayerBank,prayerTravelBank,BONE_XP,levelForXp,xpForLevel} from '../src/bank-artisan';
 import {statusBankBones} from '../src/bank-artisan/prayer';
+import {buryRunner} from '../src/wait-filler';
 import type {Session} from '../../core/src/inprocess';
 
 function fixture(options:{position?:{worldX:number;worldZ:number;level:number};bones?:number;rawXp?:number;rate?:number;missingOption?:boolean;stalled?:boolean;stopAfter?:number;offFails?:boolean;queuedStopLateUi?:boolean;queuedStopAt?:number}={}){
@@ -160,4 +161,17 @@ test('an in-place bury that reaches the target keeps the unneeded bones in the p
     for(let i=0;i<5;i++)f.inventory.push({id:526,name:'Bones',count:1,slot:10+i,optionsWithIndex:[{text:'Bury',opIndex:1}]});
     try{const r=await runPrayer(f.s,{target:43,cap:5000,maximum:1000000,reserve:0,held:true,bankBones:0},async()=>{throw Error('no walk expected');});
         expect(r).toMatchObject({ok:true,targetMet:true,buried:1,heldBones:4,preserved:true,stop:'target-level',failure:'-'});}finally{f.dispose();}
+});
+test('keepFreeSlots leaves pack slots free at each withdrawal (the wait filler keeps one for the summons)',async()=>{
+    for(const keep of [0,1]){
+        const f=fixture({bones:60,rawXp:196875});let most=0;const withdraw=(f.s as any).bot.withdrawItem;
+        (f.s as any).bot.withdrawItem=async(item:any,n:number)=>{const r=await withdraw(item,n);most=Math.max(most,f.inventory.length);return r;};
+        try{const r=await runPrayer(f.s,{target:99,cap:5000,maximum:1000000,reserve:0,held:true,keepFreeSlots:keep});
+            expect(r).toMatchObject({ok:true,buried:60,heldBones:0});expect(most).toBe(28-keep);}finally{f.dispose();}
+    }
+});
+test('the wait filler bury runner buries every bone above the reserve and is ok, with a free slot kept',async()=>{
+    const f=fixture({bones:60,rawXp:196875});
+    try{const r=await buryRunner(f.s,{task:'prayer-bury',skill:'Prayer',id:526,count:54,keep:6},{stop:()=>false,cap:5000,freeSlots:1});
+        expect(r.ok).toBe(true);expect(r.detail).toStartWith('input-insufficient buried=54');expect(f.bank[0].count).toBe(6);}finally{f.dispose();}
 });

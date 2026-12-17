@@ -1,6 +1,7 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
+import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -153,6 +154,7 @@ import {
     wornKitPlan,
     sweepBankView,
     bankPassWork,
+    netBankPass,
 } from './sweep-plan';
 import {
     amikIO,
@@ -270,6 +272,16 @@ export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magi
         for (const item of exit.items) if (item.id === 563) laws += item.count;
     }
     return laws;
+}
+
+/** The laws a sweep may not stage for teleports: the exit laws of the chain's next quests and the laws a later row
+ *  holds (WALK_RESERVE_COUNTS lawrune, set by plan-row-live.ts from plan-stages.ts RUNE_HOLDS). */
+export function sweepReserveLaws(
+    upcomingQuests: readonly string[],
+    magicLevel: number,
+    env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+    return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
 }
 
 // Trims non-buyable teleport runes when Magic < 66 or live Law-rune shelves are empty while keeping usable owned laws.
@@ -1317,7 +1329,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             if (jungle) upcomingQuests.shift();
-            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
+            const reserveLaws = sweepReserveLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
@@ -1712,7 +1724,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
             ];
             if (viewRows) {
-                const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                // A deposit that only makes room for a withdrawal of the same item is no bank work (netBankPass).
+                const net = netBankPass(planDeposits, p.withdraw, pack());
+                const planned = p.withdraw;
+                p.withdraw = net.withdraw;
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                if (work) p.withdraw = planned;
+                else planDeposits.length = 0;
                 if (work) {
                     if (wydinBeforeBank(here(), pack(), shop)) {
                         // Finish a one-stock berry purchase on the next login before leaving the shop.

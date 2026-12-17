@@ -135,3 +135,36 @@ describe('the controller path: end record, repair step, start', async () => {
         expect(liveRepairRecord({ endReason: 'blocked after 1 runs', script: live, attempts: 0 })?.kind).toBe('unknown');
     });
 });
+
+describe("the runner's verdict on a failed stage", () => {
+    test('a stage the runner calls safe to retry is retried', () => {
+        expect(classifyLiveEnd({
+            reason: GAVE_UP, result: 'RESULT fail script exit 1',
+            runnerLine: '[live-runner] Stage plan-59-regicide failed (exited with code 75: ECONNRESET); transient launch failure, safe to retry.',
+        })).toMatchObject({ kind: 'transient-stage', retry: true });
+    });
+
+    // The live IronKilt ends of plan-59-regicide (.practice/swarm-logs/IronKilt.log).
+    test('a stage the runner sends to practice holds, even after an offline-wait logout', () => {
+        expect(classifyLiveEnd({
+            reason: GAVE_UP, result: 'RESULT ok wait-offline logout (plan-59-regicide)',
+            runnerLine: '[live-runner] Stage plan-59-regicide failed (exited with code 1); trace and repair on practice before a retry.',
+        })).toMatchObject({ kind: 'stage-failure', retry: false });
+    });
+
+    test('a repeated failure and an owner stop hold even when the runner calls the stage safe to retry', () => {
+        expect(classifyLiveEnd({
+            reason: GAVE_UP, result: 'RESULT fail REPEAT_FAILURE plan-59-regicide: the same failure 2 times in a row with no progress: x',
+            runnerLine: '[live-runner] Stage plan-59-regicide failed (x); transient launch failure, safe to retry.',
+        }).kind).toBe('repeat-failure');
+        expect(classifyLiveEnd({
+            reason: GAVE_UP, result: 'RESULT fail stop file present',
+            runnerLine: '[live-runner] Stage plan-59-regicide failed (x); transient launch failure, safe to retry.',
+        }).kind).toBe('owner-hold');
+        // The owner stop holds from either line: here it is the runner line, read after the RESULT line.
+        expect(classifyLiveEnd({
+            reason: GAVE_UP, result: 'RESULT fail Stage plan-59-regicide failed (x); transient launch failure, safe to retry.',
+            runnerLine: '[live-runner] stop file present at F:\\x\\.practice\\ironman-live-run\\stop-IronKilt.held',
+        }).kind).toBe('owner-hold');
+    });
+});
