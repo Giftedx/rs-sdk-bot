@@ -12,7 +12,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { DRAGON_CAKES } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -763,16 +763,41 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
 /** Planner Skill id (lower case) to the game's skill name. */
 const gameSkill = (skill: Skill | string): string => skill.charAt(0).toUpperCase() + skill.slice(1);
 
-/** The planner's optimized realistic order: the stored best order, which the optimizer also searches. */
+/** The live account whose own order the plan uses. live-runner.ts sets it from --account before it reads a stage, and
+ *  each stage process inherits it. Unset (route chains, benches, tools), the plan uses the shared order. */
+export const PLAN_ACCOUNT_ENV = 'IRONMAN_PLAN_ACCOUNT';
+
+/** The planner's optimized realistic order: the account's own order (ironman-seeds.json accounts) when
+ *  IRONMAN_PLAN_ACCOUNT names one, else the stored best order, which the optimizer also searches. */
 export function planOrder(): string[] {
+    const account = process.env[PLAN_ACCOUNT_ENV];
+    const own = account ? loadIronmanAccountOrder(account) : undefined;
+    if (own) return own;
     const order = loadIronmanSeeds('realistic')[0];
     if (!order) throw new Error('packages/planner/src/ironman-seeds.json has no realistic order');
     return order;
 }
 
+/** Make this process and the stage processes it starts play `account`'s own order. Call it before the first stage read. */
+export function usePlanAccount(account: string): void {
+    process.env[PLAN_ACCOUNT_ENV] = account;
+}
+
+// The caches below hold the plan of one account (planCacheKey); a change of IRONMAN_PLAN_ACCOUNT rebuilds them.
+let cachedFor: string | undefined;
+const planCacheKey = () => process.env[PLAN_ACCOUNT_ENV] ?? '';
+function checkPlanCache(): void {
+    if (cachedFor === planCacheKey()) return;
+    cachedFor = planCacheKey();
+    cachedSchedule = undefined;
+    cachedStages = undefined;
+    cachedInfo = undefined;
+}
+
 let cachedSchedule: IronmanScheduleResult | undefined;
 /** The planner's schedule of planOrder(); outputs do not depend on the hiscore snapshot, so none is read. */
 export function planSchedule(): IronmanScheduleResult {
+    checkPlanCache();
     cachedSchedule ??= simulateIronmanSchedule(planOrder(), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
     return cachedSchedule;
 }
@@ -854,6 +879,7 @@ let cachedInfo: Map<string, PlanRowInfo> | undefined;
  * items it makes. Every stage runs plan-row-live.ts through run-module.ts with `--row <id>`.
  */
 export function planStages(): readonly StageDef[] {
+    checkPlanCache();
     if (cachedStages) return cachedStages;
     const schedule = planSchedule();
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));

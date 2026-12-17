@@ -4,7 +4,7 @@ import { xpForLevel } from '../packages/core/src/xp-curve';
 import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import type { SegmentRow } from '../scripts/measure/route-chain';
 import { harnessDigest } from '../scripts/measure/bench-exec';
-import { boardClocks, checkBenchIdentity, checkPracticeManifest, hostedSdkBytes, scoreBoards, traceLength, verifyPractice } from './ironman-receipts';
+import { boardClocks, checkBenchIdentity, checkPracticeManifest, hostedSdkBytes, scoreBoards, takeAccountArg, traceLength, verifyPractice } from './ironman-receipts';
 
 test('trace numbering starts at one for each login, with a terminal newline', () => {
   const first = '[1,"idle","3094,3106","login",false,null,null]\n';
@@ -131,4 +131,13 @@ test('a fresh login after max QP preserves the earlier finish and counts only re
   expect(result.questPoints).toBe(21);
   expect(result.stages[1]).toEqual({ stage: 'rc', ticks: 13, finishes: ['Runecraft', 'Overall'], boardTicks: 12 });
   expect(result.score).toBe(18 * 7 + 2 * 33 + 21);
+});
+
+test('--account takes the account name out of the arguments; a missing or bad name is refused', () => {
+  const argv = ['bun', 'tools/ironman-receipts.ts', 'dir', 'abc', '--account', 'HaggisIron', '7,8,9'];
+  expect(takeAccountArg(argv)).toBe('HaggisIron');
+  expect(argv).toEqual(['bun', 'tools/ironman-receipts.ts', 'dir', 'abc', '7,8,9']);
+  expect(takeAccountArg(['dir', 'abc'])).toBeUndefined();
+  expect(() => takeAccountArg(['dir', '--account'])).toThrow();
+  expect(() => takeAccountArg(['dir', '--account', 'x/../y'])).toThrow();
 });

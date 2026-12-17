@@ -9,7 +9,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ensureLiveRouteServiceAndPrewarm } from './live-runner';
-import { parseStagePlan, stageTable } from './plan-stages';
+import { parseStagePlan, stageTable, usePlanAccount } from './plan-stages';
 import { EXIT_TRANSIENT, loadKeyedState, resumeIndex } from './stage-receipt';
 import { liveHold, livePair } from './owner-hold';
 
@@ -24,6 +24,7 @@ if (import.meta.main) {
     const { account, alt } = livePair(args);
     const hold = liveHold(account, alt);
     if (hold) throw Error(hold);
+    usePlanAccount(account);
     const stages = stageTable(parseStagePlan(args));
     const nextStage = (): string | null => {
         const { state } = loadKeyedState(DIR, account, alt, args.includes('--accept-legacy-state'));

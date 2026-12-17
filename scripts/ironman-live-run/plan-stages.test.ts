@@ -6,7 +6,7 @@ import { parseStep } from '../../packages/core/src/chain-step';
 import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
-import { loadIronmanActivities, loadIronmanSeeds } from '../../packages/planner/src/ironman-model';
+import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
@@ -15,7 +15,7 @@ import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, par
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
-    parseStagePlan, planGaps, planRowInfo, planSchedule, planStageForRow, planStages, stageTable,
+    PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, CURSE_KIT_THREAD } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -64,6 +64,57 @@ describe('the optimized-order stage plan', () => {
         expect(held).toBe(16);
         await restockForFireTalisman(session);
         expect(closes).toBe(1);
+    });
+
+    // The rows each live account has played: its own order must keep them at their shared-order index, or the stage ids
+    // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
+    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 23 };
+
+    test('each live account order and the next order hold every planner row once; played rows keep their index', () => {
+        const shared = loadIronmanSeeds('realistic')[0]!;
+        const rows = [...shared].sort();
+        for (const [account, played] of Object.entries(PLAYED)) {
+            const own = loadIronmanAccountOrder(account)!;
+            expect([...own].sort()).toEqual(rows);
+            expect(own.slice(0, played)).toEqual(shared.slice(0, played));
+        }
+        expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
+        expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
+    });
+
+    test('IRONMAN_PLAN_ACCOUNT picks the account order; unset, the plan uses the shared order', () => {
+        const before = process.env[PLAN_ACCOUNT_ENV];
+        try {
+            delete process.env[PLAN_ACCOUNT_ENV];
+            const shared = loadIronmanSeeds('realistic')[0]!;
+            expect(planOrder()).toEqual(shared);
+            usePlanAccount('HaggisIron');
+            const own = loadIronmanAccountOrder('HaggisIron')!;
+            expect(planOrder()).toEqual(own);
+            const first = own.findIndex((id, i) => id !== shared[i]);
+            expect(first).toBeGreaterThanOrEqual(PLAYED.HaggisIron!);
+            expect(planStages()[first + 1]!.id).toBe(`plan-${String(first + 1).padStart(2, '0')}-${own[first]}`);
+            expect(planStageForRow(own[first]!)!.id).toBe(`plan-${String(first + 1).padStart(2, '0')}-${own[first]}`);
+            usePlanAccount('NoSuchAcct');
+            expect(planOrder()).toEqual(shared);
+        } finally {
+            if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else process.env[PLAN_ACCOUNT_ENV] = before;
+        }
+    });
+
+    test('writeIronmanSeed keeps the account orders and the next order', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'seeds-'));
+        try {
+            const path = join(dir, 'seeds.json');
+            writeFileSync(path, readFileSync(IRONMAN_SEEDS_FILE, 'utf8'));
+            writeIronmanSeed('floor', ['x'], path);
+            const out = JSON.parse(readFileSync(path, 'utf8'));
+            expect(out.orders.floor).toEqual(['x']);
+            expect(out.orders.realistic).toEqual(loadIronmanSeeds('realistic')[0]);
+            expect(loadIronmanAccountOrder('HaggisIron', path)).toEqual(loadIronmanAccountOrder('HaggisIron'));
+            expect(loadIronmanNextOrder(path)).toEqual(loadIronmanNextOrder());
+        } finally { rmSync(dir, { recursive: true, force: true }); }
     });
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
