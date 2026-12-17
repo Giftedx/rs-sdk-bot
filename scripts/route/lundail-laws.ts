@@ -60,7 +60,8 @@ export function lundailNaturesShort(
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
 }
 
-/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. */
+/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
+ *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
 export function parseRunesHeld(v: string | undefined): Record<number, number> {
     const out: Record<number, number> = {};
     for (const part of (v ?? '').split(',').filter(Boolean)) {
@@ -87,6 +88,25 @@ export function mergeRuneShort(...lists: { id: number; pattern: RegExp; short: n
     const byId = new Map<number, { id: number; pattern: RegExp; short: number }>();
     for (const r of lists.flat()) if ((byId.get(r.id)?.short ?? 0) < r.short) byId.set(r.id, r);
     return [...byId.values()];
+}
+
+/**
+ * The rune lines one Lundail trip buys. RUNES_HELD names the whole rune list: the preset runes of a later row (Family
+ * Crest's 24 deaths) stay that row's buy, so their coins are not spent before the alch row's natures. The hosted probe
+ * run 50004404135 bought them with the float: 3,541 coins against the float's 2,047.
+ */
+export function lundailTripRunes(
+    bank: Readonly<Record<number, number>>,
+    presets: Parameters<typeof lundailRunesShort>[1],
+    magicXp: number,
+    naturesTo: number | undefined,
+    held: Readonly<Record<number, number>>,
+): { id: number; pattern: RegExp; short: number }[] {
+    return mergeRuneShort(
+        Object.keys(held).length ? [] : lundailRunesShort(bank, presets),
+        lundailNaturesShort(bank, magicXp, naturesTo),
+        lundailHeldShort(bank, held),
+    );
 }
 
 export function parseNaturesToLevel(v: string | undefined): number | undefined {
@@ -123,11 +143,7 @@ if (import.meta.main) {
         };
         let bank = await openBankChecked(handle, 'lundail laws start');
         const short = lundailLawTrip(bank, parsed.want);
-        const runes = mergeRuneShort(
-            lundailRunesShort(bank, PRESETS as any),
-            lundailNaturesShort(bank, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo),
-            lundailHeldShort(bank, held),
-        );
+        const runes = lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
         if (short > 0 || runes.length > 0) {
             await acquireCosmicRunes(handle, bank, 0, short, runes);
             bank = await openBankChecked(handle, 'lundail laws return', ARDOUGNE_NORTH_BANK);

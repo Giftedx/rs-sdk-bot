@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { lundailHeldShort, lundailNaturesShort, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
 import { lundailLawTrip } from './regicide-prep';
@@ -73,4 +73,14 @@ test('RUNES_HELD buys the teleport runes the bank lacks on the same trip, one st
     expect(lundailHeldShort({ ...bank, [knife]: 0 }, held)).toEqual([]);
     const merged = mergeRuneShort(lundailHeldShort(bank, held), [{ id: water, pattern: /^water rune$/i, short: 6 }]);
     expect(merged.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!)).toEqual([[fire, 4], [water, 6], [air, 83]]);
+});
+
+test('with RUNES_HELD the trip buys that list and not the preset runes; without it, the presets as before', () => {
+    const knife = 946, air = 556, fire = 554, water = 555, earth = 557, death = 560;
+    // HaggisIron's bank: no death runes, which the Family Crest preset wants.
+    const bank = { [knife]: 1, [air]: 24, [fire]: 5, [water]: 3, [earth]: 10 };
+    const held = { [air]: 107, [fire]: 9, [water]: 7, [earth]: 3 };
+    const ids = (rs: { id: number; short: number }[]) => rs.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!);
+    expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, held))).toEqual([[fire, 4], [water, 4], [air, 83]]);
+    expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, {})).some(([id]) => id === death)).toBe(true);
 });

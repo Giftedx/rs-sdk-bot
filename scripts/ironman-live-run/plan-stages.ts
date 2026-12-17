@@ -110,9 +110,9 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // without the runes (.practice/walk-ticks/teleport) saved 7,530 walked tiles on the median runs; on HaggisIron's order
 // that is about 3,565 running ticks in rows 33-58, for 24 casts (Varrock, Camelot, Falador and Lumbridge Teleport):
 // 24 law, 107 air, 9 fire, 7 water and 3 earth runes. Lundail stocks 250 laws on every logged visit; the Magic Guild
-// store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever, 220
-// ticks from the lever and back to the Ardougne north bank) starts beside Ardougne after sea-slug (row lundail-runes). The spells need Magic
-// 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
+// store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever) runs
+// after cook-catherby, near the lever: it adds 196-241 ticks to the next row (hosted runs 50006358123, 50006362729).
+// The spells need Magic 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
 const LAW_RUNE = 563;
 export const LUNDAIL_FLOAT_STEP: RowStep = {
