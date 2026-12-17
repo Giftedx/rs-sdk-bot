@@ -1817,6 +1817,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
+    // A coin-cost row that opens a fresh session with no status row (a null view). fight-arena costs 5 coins and the pack
+    // holds 100: the row needs no bank read. plague-city costs 374 and the account holds 100 (in the bank): the row reads
+    // the bank and the knight farm pays the rest (route chain 50040810155 seed 9: heroes-quest failed this shape).
+    { key: 'extra:row-coins-in-pack', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'fight-arena'], timeoutMs: 900_000,
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^PLAN_ROW_FARM /m.test(s),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(4),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
+        inventory: [{ id: 995, count: 100 }], bank: [{ id: 333, count: 20 }] } },
+    { key: 'extra:row-short-coins-farm', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'plague-city'], timeoutMs: 900_000,
+      pass: s => /^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(104),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
+          Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
+        bank: [{ id: 995, count: 100 }, { id: 333, count: 20 }] } },
     // HaggisIron's row-31 Lundail buy right after its knight farm: the farm's coins are in the pack, the bank holds the
     // rest (route chain 50026144190 seed 7: 12,805 in the pack, 4,484 banked, and the trip bought 0 of 126 laws).
     { key: 'extra:lundail-laws-pack-coins', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
