@@ -4086,6 +4086,7 @@ export async function runMiningSession(s: Session, cfg: NormalizedGatherConfig, 
                       rocks,
                       keep: keepIds,
                       pick: pickRaw === 'nearest' || pickRaw === 'roll' ? (pickRaw as 'nearest' | 'roll') : undefined,
+                      contest: resolveSetting(cfg, 'MINING_CONTEST') === '1',
                   }
                 : undefined;
             const r = await runAtSiteMining(

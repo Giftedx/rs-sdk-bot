@@ -288,6 +288,9 @@ export interface RotationOptions {
     players?: number;
     rocks?: readonly Tile[];
     pick?: 'roll' | 'nearest';
+    // Mine a rock with another player beside it, after the free rocks. A race for a few rocks (the Shilo gem rocks,
+    // where live IronKilt shared 7 rocks with one rival) loses every rock the rival stands by when it skips them.
+    contest?: boolean;
 }
 
 export interface RotationResult {
@@ -543,9 +546,10 @@ export async function runRotationMining(
             }
         }
         if (!active) {
+            const crowded = (r: Tile) => s.nearbyPlayers.some(q => cheb(q, r) <= 1);
             const free = rocks
                 .map(r => ({ r, loc: locAt(r) }))
-                .filter(v => v.loc && v.loc.reachable !== false && !s.nearbyPlayers.some(q => cheb(q, v.r) <= 1));
+                .filter(v => v.loc && v.loc.reachable !== false && (o.contest || !crowded(v.r)));
             const freeRoll = (r: Tile) => {
                 const op = n + 1 + ticksTo(r);
                 return delay >= op ? delay : canCut ? Math.max(op, n + 3) : op + rate;
@@ -557,7 +561,7 @@ export async function runRotationMining(
             const byRoll = (o.pick ?? (canCut ? 'roll' : 'nearest')) === 'roll';
             const best = free
                 .map(v => ({ ...v, roll: freeRoll(v.r) }))
-                .sort((a, b) => (byRoll ? a.roll - b.roll : 0) || stepsTo(a.r) - stepsTo(b.r))[0];
+                .sort((a, b) => Number(crowded(a.r)) - Number(crowded(b.r)) || (byRoll ? a.roll - b.roll : 0) || stepsTo(a.r) - stepsTo(b.r))[0];
             const soon = rocks
                 .filter(r => depleted.has(key(r)))
                 .map(r => ({ r, back: depleted.get(key(r))! + respawn }))

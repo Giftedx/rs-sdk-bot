@@ -1240,3 +1240,32 @@ test('two side gems close a banked iron trip early with both gems retained and o
     expect(out).toMatchObject({made:24,sideGems:2,outputs:{440:24,1619:2}});
     expect(inventory.length).toBe(28);
 });
+
+// Live IronKilt at the Shilo gem rocks: a rival stood inside the 7-rock cluster, and the rotation skipped every rock
+// beside him. With contest on, a rock beside a player is still mined, after the free rocks.
+test('runRotationMining with contest mines a rock that another player stands beside', async () => {
+    const p = miningProfiles().find(p => p.name === 'iron_rock_table')!;
+    const rock = { x: 2602, z: 3233, level: 0 };
+    const run = async (contest: boolean) => {
+        let tick = 0;
+        const sent: any[] = [];
+        await runRotationMining({
+            tick: () => tick, stop: () => false,
+            mine: async () => { throw Error('unexpected single mine'); },
+            wait: async () => { throw Error('unexpected wait'); },
+            state: () => ({
+                player: { worldX: 2602, worldZ: 3232, level: 0, hp: 10, lifeId: 1 },
+                skills: [{ name: 'Mining', level: 50, experience: 0 }, { name: 'Hitpoints', level: 10 }],
+                equipment: [{ slot: 3, id: 1265 }], inventory: [],
+                nearbyLocs: [{ id: p.rocks[0]!, name: 'Rocks', x: rock.x, z: rock.z, level: 0, distance: 1, optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] }],
+                nearbyPlayers: [{ name: 'Qu3st', x: 2603, z: 3233, worldX: 2603, worldZ: 3233 }],
+            } as any),
+            step: async () => { tick++; },
+            send: async actions => { sent.push(...actions); },
+        }, p, { maximum: 1, cap: 6, idleTicks: 4, knife: false, drop: false, make1: 8892, rocks: [rock], contest }, 3, [])
+            .catch((e: Error) => { if (!/no useful ore progress|tick cap/.test(e.message)) throw e; });
+        return sent.filter(a => a.type === 'interactLoc').length;
+    };
+    expect(await run(false)).toBe(0);
+    expect(await run(true)).toBeGreaterThan(0);
+});

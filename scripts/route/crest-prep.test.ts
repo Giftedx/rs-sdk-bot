@@ -18,6 +18,8 @@ import {
     shiloGemSpot,
     shiloGemStep,
     shiloGemsEmptyText,
+    shiloPlayersFor,
+    SHILO_RELOG_TICKS,
     shiloGemUp,
     type CrestPrepHandle,
 } from './crest-prep';
@@ -1050,3 +1052,21 @@ test('the merchant skip reads the live record by account, with no session server
     expect(ardougneRubyGone(last, at + 2_451_011)).toBe(true);
 });
 
+
+test('the measured gem rock respawn gives the player count that scales the rotation to it', async () => {
+    const { respawnTicks } = await import('../../packages/workers/src/gather/mining-rotation');
+    // Live IronKilt measured 143 ticks at the Shilo rocks.
+    expect(shiloPlayersFor(143)).toBe(1140);
+    for (const r of [120, 143, 150, 199]) expect(respawnTicks(SHILO_GEM_RESPAWN_TICKS, shiloPlayersFor(r))).toBe(r);
+});
+
+// Live IronKilt with the rival Qu3st at the rocks: two logins left with "dueTicks":0 and a 1-tick wait, each paying a
+// 6-tick relog on every open board to save 1 tick.
+test('past the idle limit, a rock due within a relog waits online and a rock past its due tick waits a full respawn', () => {
+    const due = (ticks: number) => spotOf([{ x: 1, z: 1, up: false, depletedAtMs: ago(143 - ticks) }], 143);
+    expect(shiloGemStep(due(20), NOW, SHILO_IDLE_TICKS)).toEqual({ action: 'wait' });
+    expect(shiloGemStep(due(SNIPE_LEAD_TICKS + SHILO_RELOG_TICKS + 1), NOW, SHILO_IDLE_TICKS))
+        .toMatchObject({ action: 'leave', waitTicks: SHILO_RELOG_TICKS + 1 });
+    // Still down at its due tick: the rival mined it as it came back.
+    expect(shiloGemStep(due(0), NOW, SHILO_IDLE_TICKS)).toMatchObject({ action: 'leave', waitTicks: 143 - SNIPE_LEAD_TICKS });
+});
