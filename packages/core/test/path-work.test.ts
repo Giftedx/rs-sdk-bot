@@ -25,3 +25,26 @@ test('pathWork counts a leg that the pathfinder measures, and not a leg that the
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+// A slow live plan logs its process CPU time and page faults (route-service.ts ROUTE_PLAN_SLOW): CPU time far below the
+// search time means the worker waited for the CPU or for memory pages.
+test('a plan reports the CPU time and page faults of its search, and a worker logs the scope labels it preloads', async () => {
+    const { cpuMark, cpuSince, preloadScopeLabels } = await import('../src/route-worker');
+    const mark = cpuMark();
+    let x = 0;
+    const until = performance.now() + 60;
+    while (performance.now() < until) x++;
+    const used = cpuSince(mark);
+    expect(x).toBeGreaterThan(0);
+    expect(used.cpuMs).toBeGreaterThanOrEqual(30);
+    expect(used.faults).toBeGreaterThanOrEqual(0);
+    const lines: string[] = [], log = console.log;
+    console.log = (line: string) => { lines.push(line); };
+    try {
+        expect(preloadScopeLabels({ preloadScopeLabels: () => 2 })).toBe(2);
+        expect(preloadScopeLabels({ preloadScopeLabels: () => 0 })).toBe(0);
+        expect(preloadScopeLabels({})).toBe(0);
+    } finally { console.log = log; }
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toMatch(/^ROUTE_WORKER_SCOPE_LABELS \{"loaded":2,"ms":\d+\}$/);
+});

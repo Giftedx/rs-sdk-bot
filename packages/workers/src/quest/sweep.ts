@@ -62,6 +62,7 @@ import {
     QUEST_KEEP,
     QUEST_PICKUPS,
     STACKS,
+    spareStacks,
     STURDY,
     sturdyFoodTrim,
     STURDY_MEALS,
@@ -1770,12 +1771,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             console.log(`QUEST_SWEEP_BANK_PASS ${JSON.stringify({ withdraw: p.withdraw, slots, free: 28 - pack().length })}`);
             const carryBank = rows();
-            const reserve = () => {
+            const keptStack = (id: number) => keep(id) || inputRows().some((i) => i.id === id);
+            const reserve = (trimStacks = false) => {
                 const inputs = inputRows();
                 return reserveInputSlots(
                     s,
                     inputs,
-                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || STACKS.has(id))]),
+                    new Set([...need.keys(), ...toolIds, ...inputs.map((i) => i.id), ...pack().map((i) => i.id).filter((id) => keep(id) || (STACKS.has(id) && !trimStacks))]),
                 );
             };
             let capacity = await reserve();
@@ -1786,6 +1788,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = p.withdraw.filter((w) => !foodRows.includes(w));
                 console.log(`QUEST_SWEEP_FOOD_TRIM ${JSON.stringify({ quest, left: foodRows })}`);
                 capacity = await reserve();
+            }
+            const spare = capacity?.startsWith('input capacity short') ? spareStacks(pack(), keptStack) : [];
+            if (spare.length) {
+                console.log(`QUEST_SWEEP_STACK_TRIM ${JSON.stringify({ quest, deposit: spare })}`);
+                capacity = await reserve(true);
             }
             if (capacity) {
                 await s.bot.closeBank();

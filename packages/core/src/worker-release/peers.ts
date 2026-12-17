@@ -19,7 +19,8 @@ void COMPUTE_WORKER_URL;
 const POOL_RELEASE_CACHE_TTL_MS = 3_000;
 const STATUS_READ_BATCH = 32;
 const peerStatusCache = new Map<string, { at: number; rows: { dir: string; row: any }[] }>();
-const standingCache = new Map<string, { mtimeMs: number; size: number; accounts: Set<string> }>();
+type PeerOwners = { standing: Set<string>; ironman: Set<string> };
+const standingCache = new Map<string, { mtimeMs: number; size: number; owners: PeerOwners }>();
 
 onForgetReleaseMemory(() => {
     peerStatusCache.clear();
@@ -60,12 +61,25 @@ export async function assertWorkerReleaseAsync(
     return pin;
 }
 
+// A row of an account in `accounts` that carries a revision and has no run id.
+function pinnedPeer(row: any, accounts: ReadonlySet<string>): boolean {
+    return typeof row?.name === 'string' && accounts.has(row.name.toLowerCase()) && row.coordinatorRunId == null
+        && typeof row.workRevision === 'string' && /^[a-f0-9]{64}$/.test(row.workRevision);
+}
 // A standing peer runs the source its swarm pinned at start and is exempt from release equality, like its own start
 // (assertLiveWorkerRelease). It must be an account a standing job in swarm.json names, carry a revision, and have no
 // run id. Any other unfinished peer on another release (a manual session, a managed run) is incompatible.
 export function standingPeer(row: any, standingAccounts: ReadonlySet<string>): boolean {
-    return typeof row?.name === 'string' && standingAccounts.has(row.name.toLowerCase()) && row.coordinatorRunId == null
-        && typeof row.workRevision === 'string' && /^[a-f0-9]{64}$/.test(row.workRevision);
+    return pinnedPeer(row, standingAccounts);
+}
+// An Ironman run is solo: it trades with no account, takes no fleet order and holds no trade claim. Its stages run the
+// launch release that the runner checked before the stage (ironman-live-run/live-runner.ts liveStageEnv), and the
+// runner stops at the next stage boundary when the release moved. A login on another release shares no protocol with
+// such a session, so the session is exempt from release equality, and the two Ironman runs do not hold each other
+// offline for a stage after a merge. It must be the --account of a swarm.json job that runs the Ironman live runner,
+// carry a revision, and have no run id. A partner account of the run (--alt) is not exempt: other jobs can use it.
+export function ironmanRunPeer(row: any, ironmanAccounts: ReadonlySet<string>): boolean {
+    return pinnedPeer(row, ironmanAccounts);
 }
 // current gives a peer's current release; assertLiveWorkerRelease uses the release of the peer's own workEntry.
 export function assertCompatibleWorkers(
@@ -101,20 +115,43 @@ export const silentSessionRow = (row: any, now = Date.now()): boolean =>
 const unknownPeerRow = (s: any, now: number, skewMs = 0) => !Number.isFinite(s.at) || s.at <= 0 || s.at > now + skewMs || now - s.at >= PEER_STALE_MS;
 const openPeerRows = (server: string, statuses: readonly any[], now: number, closed: (row: any) => boolean) =>
     statuses.filter(s => s?.server === server && !s.result && !silentSessionRow(s, now) && !closed(s));
-// Every standing job counts, on or off: a job just turned off still owns its open session. Unreadable means none.
-export function standingAccounts(base = root): Set<string> {
+// The live runner of an Ironman run (planner ironman-hiscores.ts RUNNER_SCRIPT). A regular expression, not a path
+// string: the release closure reads a path string as an input (worker-release/closure.ts literalPaths).
+const IRONMAN_RUNNER_SCRIPT = /(^|\/)scripts\/ironman-live-run\/live-runner\.ts$/;
+// The account a job of the Ironman live runner plays: its --account argument, else its account field (planner
+// ironman-hiscores.ts ironmanAccounts).
+function ironmanJobAccount(j: any): string | null {
+    if (typeof j?.script !== 'string' || !IRONMAN_RUNNER_SCRIPT.test(j.script.replace(/\\/g, '/'))) return null;
+    const args: string[] = Array.isArray(j.args) ? j.args.map(String) : [], at = args.indexOf('--account');
+    const named = at >= 0 ? args[at + 1] : undefined;
+    return named && !named.startsWith('--') ? named : typeof j.account === 'string' ? j.account : null;
+}
+// The accounts whose peers are exempt from release equality. Every standing job and every Ironman runner job counts,
+// on or off: a job just turned off still owns its open session.
+function peerOwnersOf(jobs: unknown): PeerOwners {
+    const list: any[] = Array.isArray(jobs) ? jobs : [];
+    const standing = new Set(list.filter(j => j?.standing === true)
+        .flatMap(j => j.accounts ?? (j.account ? [j.account] : [])).filter((a: unknown) => typeof a === 'string').map((a: string) => a.toLowerCase()));
+    const ironman = new Set(list.map(ironmanJobAccount).filter((a): a is string => !!a).map(a => a.toLowerCase()));
+    return { standing, ironman };
+}
+const NO_OWNERS = (): PeerOwners => ({ standing: new Set(), ironman: new Set() });
+// Unreadable means none.
+function peerOwners(base = root): PeerOwners {
     const file = join(base, 'swarm.json');
     try {
         const st = statSync(file);
         const hit = standingCache.get(file);
-        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.accounts;
-        const jobs = JSON.parse(readFileSync(file, 'utf8')).jobs;
-        const accounts = new Set((Array.isArray(jobs) ? jobs : []).filter((j: any) => j?.standing === true)
-            .flatMap((j: any) => j.accounts ?? (j.account ? [j.account] : [])).filter((a: unknown) => typeof a === 'string').map((a: string) => a.toLowerCase()));
-        standingCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, accounts });
-        return accounts;
-    } catch { return new Set(); }
+        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.owners;
+        const owners = peerOwnersOf(JSON.parse(readFileSync(file, 'utf8')).jobs);
+        standingCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, owners });
+        return owners;
+    } catch { return NO_OWNERS(); }
 }
+export function standingAccounts(base = root): Set<string> {
+    return peerOwners(base).standing;
+}
+const exemptPeer = (owners: PeerOwners) => (row: any) => standingPeer(row, owners.standing) || ironmanRunPeer(row, owners.ironman);
 
 export function isWorkerReleaseHold(result: string): boolean {
     return /^(?:\[[^\]]+\]\s+)?RESULT fail (?:login: |script threw: )?(?:Error: )?no worker progress: (?:release (?:pin missing|source changed|peer state unknown|build in progress|update pending)|active legacy\/different release)/.test(result);
@@ -133,28 +170,26 @@ export function assertLiveWorkerRelease(server: string, env: Record<string, stri
     if (env.STANDING === '1') return;
     if (existsSync(join(liveRoot(base), 'build-lock.json'))) throw Error('no worker progress: release build in progress; live starts paused');
     const memo: ReleaseMemo = new Map(), pin = assertWorkerRelease(env, base, memo), statuses = readPeerStatuses(base).map(s => s.row);
-    const owners = standingAccounts(base);
+    const exempt = exemptPeer(peerOwners(base));
     // A peer whose entries are gone or do not resolve has no current release, so it counts as stale.
     const releases = new Map<string, string>(), current = (row: any) => {
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
         if (!releases.has(key)) { let value = ''; try { value = cachedReleaseFor(releaseEntries(key), base); } catch { /* stale */ } releases.set(key, value); }
         return releases.get(key)!;
     };
-    assertCompatibleWorkers(pin, server, statuses, Date.now(), peerClosed(server, base), row => standingPeer(row, owners), current);
+    assertCompatibleWorkers(pin, server, statuses, Date.now(), peerClosed(server, base), exempt, current);
 }
 
-async function standingAccountsAsync(base = root): Promise<Set<string>> {
+async function peerOwnersAsync(base = root): Promise<PeerOwners> {
     const file = join(base, 'swarm.json');
     try {
         const st = await stat(file);
         const hit = standingCache.get(file);
-        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.accounts;
-        const jobs = JSON.parse(await readFile(file, 'utf8')).jobs;
-        const accounts = new Set((Array.isArray(jobs) ? jobs : []).filter((j: any) => j?.standing === true)
-            .flatMap((j: any) => j.accounts ?? (j.account ? [j.account] : [])).filter((a: unknown) => typeof a === 'string').map((a: string) => a.toLowerCase()));
-        standingCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, accounts });
-        return accounts;
-    } catch { return new Set(); }
+        if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.owners;
+        const owners = peerOwnersOf(JSON.parse(await readFile(file, 'utf8')).jobs);
+        standingCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, owners });
+        return owners;
+    } catch { return NO_OWNERS(); }
 }
 
 const TRANSIENT_STATUS_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'ENOENT']);
@@ -292,8 +327,9 @@ export async function assertLiveWorkerReleaseAsync(
     const [pin, peerRows, owners] = await Promise.all([
         assertWorkerReleaseAsync(env, base, memo, { ttlMs: releaseTtlMs, now: readAt }),
         readPeerStatusesAsync(base, { ttlMs: statusTtlMs, now: readAt }),
-        standingAccountsAsync(base),
+        peerOwnersAsync(base),
     ]);
+    const exempt = exemptPeer(owners);
     const statuses = peerRows.map(s => s.row);
     const alive = opts.alive ?? pidAlive;
     const candidatePids = new Set<number>();
@@ -343,7 +379,7 @@ export async function assertLiveWorkerReleaseAsync(
     const unfinished = openPeerRows(server, statuses, checkNow, closed);
     const peerEntryKeys = new Set<string>();
     for (const row of unfinished) {
-        if (unknownPeerRow(row, checkNow, skewMs) || standingPeer(row, owners)) continue;
+        if (unknownPeerRow(row, checkNow, skewMs) || exempt(row)) continue;
         peerEntryKeys.add(typeof row?.workEntry === 'string' ? row.workEntry : '');
     }
     const releases = new Map<string, string>();
@@ -360,7 +396,7 @@ export async function assertLiveWorkerReleaseAsync(
         const key = typeof row?.workEntry === 'string' ? row.workEntry : '';
         return releases.get(key) ?? '';
     };
-    assertCompatibleWorkers(pin, server, statuses, finalNow, closed, row => standingPeer(row, owners), current, skewMs);
+    assertCompatibleWorkers(pin, server, statuses, finalNow, closed, exempt, current, skewMs);
 }
 // The status rows the release gate reads: the live directory first, then the legacy one; one row per account file.
 export function readPeerStatuses(base = root, opts: { ttlMs?: number; now?: number } = {}): { dir: string; row: any }[] {

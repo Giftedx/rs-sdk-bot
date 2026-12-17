@@ -93,6 +93,9 @@ function stageSpawnsChild(stage: StageDef): boolean {
  * stage with no quest only when its guard can be restored (`eatGuardRestorable`: plan-row-live.ts restores it at the
  * stage start, sustain.ts restoreSessionEater); else that edge logs out, and the next login starts a new guard. Each
  * such logout cost every open board a relog (6 ticks plus the login): 15 of the 20 group edges of the optimized plan.
+ * A stage with a partner carries the main's session too: the main's login stays pooled through its steps and the partner
+ * logs in on its own (plan-row-live.ts pooledOpen). The runner still logs out before a partner stage whose pre-stage
+ * has not finished (partnerWaitLogsOut), so that wait costs no logged-in tick.
  */
 export function canShareLiveSession(
     prevStage: StageDef,
@@ -102,12 +105,14 @@ export function canShareLiveSession(
     if (!opts.releaseMatches || opts.nextHasGap || opts.nextHasStopFile) return false;
     if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
     if (prevStage.script !== PLAN_ROW_SCRIPT || nextStage.script !== PLAN_ROW_SCRIPT) return false;
-    if (prevStage.needsAlt || nextStage.needsAlt) return false;
     if (stageSpawnsChild(nextStage)) return false;
     if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
     if (opts.sessionUsedQuest && !stageUsesQuest(nextStage) && !opts.eatGuardRestorable) return false;
     return true;
 }
+
+/** True when the main logs out before a partner stage: it carries a session and the partner pre-stage still runs. */
+export const partnerWaitLogsOut = (carried: boolean, prestageDone: boolean): boolean => carried && !prestageDone;
 
 /**
  * Gives a carried session its eat guard back when it enters a stage with no quest: a quest worker holds the guard with

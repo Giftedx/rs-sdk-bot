@@ -94,6 +94,12 @@ export async function depositObserved(s: Session, item: { id: number; name: stri
     } finally { off(); trace('exit'); if (!accepted) for (const line of lines) console.log(line); }
 }
 
+// The server refuses these items in the bank (interface_bank/scripts/bank.rs2 bank_check_allowed): param=unbankable
+// (Bloated toad 2875, genie lamp 2528), the strange box (3062), the anthems (3894, 3895) and the Monkey (4033). Route chain
+// 50068779204 seed 7 carried a Bloated toad from Big Chompy Bird Hunting into plan-38-craft-flax, and the whole-pack
+// deposit failed "no deposit progress: pack debit/bank credit unobserved 2875".
+export const UNBANKABLE: ReadonlySet<number> = new Set([2875, 2528, 3062, 3894, 3895, 4033]);
+
 // Banks the whole pack except what `keep` names, one deposit per item id, with the bank already open. A pack left
 // full by an earlier job (quest leftovers, a farmer's feathers) otherwise blocks a production or shop job that
 // needs free slots. When `s.direct` is available and multiple distinct non-coin items are deposited, batches up to
@@ -107,6 +113,10 @@ export async function depositPack(s: Session, keep: (item: { id: number; name: s
         const item = inv[i]!;
         if (seen.has(item.id) || keep(item)) continue;
         seen.add(item.id);
+        if (UNBANKABLE.has(item.id)) {
+            console.log(`DEPOSIT_UNBANKABLE ${JSON.stringify({ id: item.id, name: item.name })}`);
+            continue;
+        }
         distinct.push(item);
     }
     if (distinct.length === 0) return 0;

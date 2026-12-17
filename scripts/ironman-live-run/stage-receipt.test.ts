@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -73,6 +73,30 @@ describe('stage receipts', () => {
         });
         expect(crashed.pass).toBe(false);
         expect(evaluateStage(stage('plan-01-coop'), { qp: 13, completedQuests: 0, skills: {}, source: 'CHECKPOINT' }).missing).toEqual(['qp 13 < 14']);
+    });
+
+    // HaggisIron passed rows 1-31 of master's order (plan-31-flax-bowstrings, plan-32-qp-free-early). The new order puts
+    // lundail-runes at 31 and renumbers the rows after it: resume runs lundail-runes and none of the passed rows.
+    test('resume maps passed rows to a renumbered plan by row id', () => {
+        const row = (id: string): StageDef => ({ id, kind: 'module', script: 'scripts/ironman-live-run/plan-row-live.ts', args: ['--row', id.replace(/^plan-\d+-/, '')], outputs: { qpAtLeast: 0 } });
+        const pass = (id: string, account = 'A') => ({
+            status: 'passed' as const,
+            receipt: buildReceipt({ stage: row(id), account, alt: null, source, exitCode: 0, state: { qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE' as const } }),
+        });
+        const masterDone = ['plan-30-cook-catherby', 'plan-31-flax-bowstrings', 'plan-32-qp-free-early'];
+        const state: KeyedState = { account: 'A', alt: 'P', stages: Object.fromEntries(masterDone.map(id => [id, pass(id)])) };
+        const next = ['plan-30-cook-catherby', 'plan-31-lundail-runes', 'plan-32-flax-bowstrings', 'plan-33-qp-free-early', 'plan-34-qp-early-xp'].map(row);
+        expect(resumeIndex(next, state, 'A', 'P')).toBe(1);
+        expect(resumeStages(next, state, 'A', 'P').map(s => s.id)).toEqual(['plan-31-lundail-runes', 'plan-34-qp-early-xp']);
+        // lundail-runes passed too: resume starts at the first row that never passed.
+        const lundail = { ...state, stages: { ...state.stages, 'plan-31-lundail-runes': pass('plan-31-lundail-runes') } };
+        expect(resumeStages(next, lundail, 'A', 'P').map(s => s.id)).toEqual(['plan-34-qp-early-xp']);
+        // The same plan as the receipts: unchanged.
+        const same = ['plan-30-cook-catherby', 'plan-31-flax-bowstrings', 'plan-32-qp-free-early', 'plan-33-qp-early-xp'].map(row);
+        expect(resumeStages(same, state, 'A', 'P').map(s => s.id)).toEqual(['plan-33-qp-early-xp']);
+        // Another account's pass of the row does not count, and a failed record of the row does not count.
+        const other: KeyedState = { account: 'A', alt: 'P', stages: { 'plan-31-flax-bowstrings': pass('plan-31-flax-bowstrings', 'B'), 'plan-29-qp-free-early': { status: 'failed' } } };
+        expect(resumeStages(next.slice(2, 4), other, 'A', 'P').map(s => s.id)).toEqual(['plan-32-flax-bowstrings', 'plan-33-qp-free-early']);
     });
 
     test('resume skips only stages with a passing receipt for this account and partner', () => {
@@ -211,4 +235,28 @@ test('a server tick stall in play is a rerun, not a stage fault', () => {
     expect(isServerStall(1, 'RESULT fail Error: Seers bank walk: route-service timeout (2001 ms)')).toBe(false);
     expect(isServerStall(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isServerStall(0, 'tick stream stalled')).toBe(false);
+});
+
+// Live HaggisIron, plan-32 (.practice/swarm-logs/HaggisIron.log): the server dropped the session in play, the runner held
+// the stage for a practice repair, and the player stood in the world.
+test('a session that the server dropped in play is a rerun at once, not a stage fault', () => {
+    const dropped = '[lite] HaggisIron: session ended (disconnected) \nLOGOUT disconnected\nWARN logout did not complete: disconnected\n'
+        + 'RESULT fail session ended: disconnected\nPLAN_ROW_STEP {"stage":"plan-32-qp-free-early","step":"scripts/aio-quester.ts sweep cog"}\n'
+        + 'RESULT fail step water on cog  xp= at=2612,9639,0 ticks=107';
+    expect(isDroppedSession(1, dropped)).toBe(true);
+    expect(isDroppedSession(0, dropped)).toBe(false);
+    expect(isDroppedSession(1, 'RESULT fail session ended: logged-out')).toBe(false);
+    expect(isDroppedSession(1, 'RESULT fail session ended: fled at low hitpoints: hp=3 max=40')).toBe(false);
+    expect(isDroppedSession(1, 'RESULT fail script threw: Error: fleet account claim held by swarm (haggisiron by pid 824; logout held)')).toBe(false);
+});
+
+// Live IronKilt, plan-61 (.practice/swarm-logs/IronKilt.log): `ERROR script threw: WebSocket {}` and
+// `RESULT fail script threw: [object WebSocket]` before any session; the swarm held it as a stage failure.
+test('a game socket that failed before the session opened is a transient launch failure', () => {
+    const text = 'PLAN_ROW_SKIP {"stage":"plan-61-legends-quest"}\n'
+        + 'RESULT fail script threw: Error: login: the game socket failed before the session opened ([object WebSocket])';
+    expect(isTransientStageFailure(1, text)).toBe(true);
+    expect(isTransientStageFailure(1, `STAGE_STATE {}\n${text}`)).toBe(false);
+    expect(classifyLiveEnd({ reason: 'gave-up after 1 runs', result: 'RESULT fail script threw: Error: login: the game socket failed before the session opened ([object WebSocket])' }))
+        .toMatchObject({ retry: true });
 });

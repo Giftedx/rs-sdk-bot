@@ -19,7 +19,7 @@ import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
-    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
+    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
     BORROWED_FROM, borrowedFrom, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
@@ -47,7 +47,7 @@ import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
-import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
+import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
@@ -263,6 +263,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (!view) return { run: true, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
+    if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view.completeQuests.has(q.toLowerCase()))) {
+        return { run: false, why: `every quest that uses the item is complete (${step.skipIfQuestsDone.join(', ')})` };
+    }
     if (step.prayerBones) {
         const short = prayerBonesShort(view);
         return short > 0 ? { run: true, why: `Prayer 99 needs ${short} more dragon bones` } : { run: false, why: 'Prayer 99 dragon bones owned' };
@@ -892,12 +895,8 @@ interface StepHostInstance {
 
 const fmtStep = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : inspect(a, { depth: 4 }))).join(' ');
 const RAW_PROCESS_ENV = process.env;
-const RAW_CONSOLE = {
-    log: console.log.bind(console),
-    info: console.info.bind(console),
-    warn: console.warn.bind(console),
-    error: console.error.bind(console),
-};
+// The console before any host patched it (host-scope.ts rawConsole), even when host.ts patched it before this module loaded.
+const RAW_CONSOLE = rawConsole;
 let stepHostInstalled = false;
 let activeStepInst: StepHostInstance | undefined;
 
@@ -1655,11 +1654,17 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.
             errands ??= hostErrands(stage.id, stepView);
+            // A host sweep that gathers the item at the same spawns takes the errand's units itself (carryStep).
+            const carried: StackedErrand[] = [];
             for (const e of errands.filter(x => x.before === i)) {
                 const es = errandStep(e);
                 const ed = stepDecision(es, view());
-                emit(`PLAN_ROW_ERRAND ${JSON.stringify({ stage: stage.id, step: es.text, run: ed.run, why: ed.why, source: e.source, hostTiles: e.hostTiles, for: e.for })}`);
+                emit(`PLAN_ROW_ERRAND ${JSON.stringify({ stage: stage.id, step: es.text, run: ed.run, why: ed.why, source: e.source, hostTiles: e.hostTiles, for: e.for, ...(e.carry ? { carry: true } : {}) })}`);
                 if (!ed.run) continue;
+                if (e.carry) {
+                    carried.push(e);
+                    continue;
+                }
                 try {
                     await runStep(es.text, es);
                 } catch (error) {
@@ -1675,7 +1680,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 else delete process.env.QUEST_CHAIN_NEXT;
             }
             try {
-                await runStep(step.text, step);
+                await runStep(carryStep(step.text, carried), step);
             } finally {
                 if (prevChainNext === undefined) delete process.env.QUEST_CHAIN_NEXT;
                 else process.env.QUEST_CHAIN_NEXT = prevChainNext;

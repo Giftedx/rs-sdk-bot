@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { altarAllowed, isSafePassingAltarLoc, passingAltarPrayOp, pickBestAltar, PRAYER_ALTARS } from '../src/altar-catalog';
+import { altarAllowed, isSafePassingAltarLoc, passingAltarPrayOp, pickBestAltar, PRAYER_ALTARS, rankAltarCandidates } from '../src/altar-catalog';
 import { rechargePrayerNearest } from '../src/altar';
 import { loadTravel } from '../src/travel';
 import { walkPath, type PathDeps, type PathLoc } from '../src/walk';
@@ -438,4 +438,24 @@ test('rechargePrayerNearest withholds reserveCounts runes so reserved quest exit
     } finally {
         clearInterval(timer);
     }
+});
+
+// A fixed travel that starts underground is not free to reach from the surface. The Kalphite burrow exit (3483,9509 to
+// 3226,3108) ranked Lumbridge Church first from 2527,3413 (route cost 760, 19 to 45 s to search) before East Ardougne
+// Church (cost 164, 0.1 s), and the 5 s live pick ended on it (route chains 50054769635 and 50051113099).
+test('an underground travel start counts at its surface distance in the altar ranking', () => {
+    const order: string[] = [];
+    const world = { route: (_from: Tile, to: Tile) => { order.push(`${to.x},${to.z}`); return { ok: false as const, reason: 'no_route' as const }; } };
+    const weak = { skills: { hitpoints: 10, prayer: 47, magic: 1 }, varps: {}, items: [] };
+    pickBestAltar(world as never, { x: 2527, z: 3413, level: 0 }, weak, { routeOpts: { deadline: performance.now() + 5_000 } });
+    expect(loadTravel().some(t => t.from && t.from.z >= 6400 && t.to.z < 6400 && Math.abs(t.to.x - 3226) <= 2 && Math.abs(t.to.z - 3108) <= 2)).toBe(true);
+    expect(order[0]).toBe('2617,3308');
+    expect(order.indexOf('3243,3206')).toBeGreaterThan(order.indexOf('2694,3461'));
+});
+
+// From underground, a travel that starts on the surface counts at its surface distance too: in the Ardougne sewers the
+// nearest altar is East Ardougne Church by the sewer exit, not the Monastery that a raw z distance ranks first.
+test('from the Ardougne sewers the altar by the sewer exit ranks first', () => {
+    const weak = { skills: { hitpoints: 10, prayer: 47, magic: 1 }, varps: {}, items: [] };
+    expect(rankAltarCandidates({ x: 2632, z: 9694, level: 0 }, weak, {})!.ranked[0]!.altar.name).toBe('East Ardougne Church Altar');
 });

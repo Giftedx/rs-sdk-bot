@@ -18,7 +18,7 @@ export const isLiveIronmanScript = (script: string | undefined): boolean =>
 
 export type LiveRepairKind =
     | 'release-refusal' | 'release-reload' | 'login-refused' | 'route-service' | 'lease-held' | 'low-ram' | 'offline-wait' | 'transient-stage'
-    | 'owner-hold' | 'died' | 'repeat-failure' | 'stage-failure' | 'unknown';
+    | 'owner-hold' | 'died' | 'repeat-failure' | 'stage-failure' | 'partner-recovery' | 'unknown';
 
 export interface LiveRepair {
     kind: LiveRepairKind;
@@ -59,6 +59,9 @@ const OWNER: ReadonlyArray<[LiveRepairKind, RegExp]> = [
 const TRANSIENT_STAGE = /Stage \S+ failed \(.*\); transient launch failure, safe to retry/;
 
 const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
+    // live-runner.ts stops before a partner stage whose partner needs an authenticated session recovery
+    // (owner-hold.ts partnerClaimHold). A retry logs the main in again and stops at the same claim.
+    ['partner-recovery', /\bpartner \S+ needs a session recovery\b/],
     ['stage-failure', /PLAN_ROW_STEP_FAILED|LIVE_ANOMALY_ABORT|IRONMAN_LOST|Stage \S+ failed/],
 ];
 
@@ -94,10 +97,35 @@ export type LiveRepairStep =
     | { act: 'hold'; why: string };
 
 /**
+ * The logout state of an account's last session for a repair: the proof state (session-lifecycle.ts readLogoutProof),
+ * or `dropped` for a held proof of a session that the server dropped (`ended disconnected`).
+ */
+export type LiveRepairLogout = 'confirmed' | 'held' | 'dropped' | 'none' | 'invalid';
+
+/** The repair logout state of a logout proof. */
+export const liveRepairLogout = (proof: { state: 'confirmed' | 'held' | 'none' | 'invalid'; reason?: string }): LiveRepairLogout =>
+    proof.state === 'held' && proof.reason === 'ended disconnected' ? 'dropped' : proof.state;
+
+/**
+ * The repair logout state of `account`, read on the server that its bot.env names (ironman-status.ts accountServer), or
+ * on `fallback` when it names none. The session lifecycle keys each proof by the server of the login: live HaggisIron
+ * logs in to rs-sdk.maxbittker.com, and a read on rs-sdk-demo.fly.dev found no proof and held every end of the run.
+ */
+export function liveRepairLogoutOf(account: string, o: {
+    serverOf: (account: string) => string | null;
+    fallback: string;
+    read: (account: string, server: string) => { state: 'confirmed' | 'held' | 'none' | 'invalid'; reason?: string };
+}): LiveRepairLogout {
+    try { return liveRepairLogout(o.read(account, o.serverOf(account) ?? o.fallback)); } catch { return 'invalid'; }
+}
+
+/**
  * The next step for an ended job with repair `repair`, after `attempts` repair runs in this streak. A retry needs no
  * owner stop file and a session that the server confirmed logged out. A failed connect leaves the proof held
  * (session-lifecycle.ts attemptOutcome): the server can have logged the account in. The session recovery confirms the
- * logout, and the step is a retry at the next check after that.
+ * logout, and the step is a retry at the next check after that. A dropped session is a retry at once, with no backoff:
+ * the server keeps the player in the world while the board clock runs, and the next login of the run takes the player
+ * over (fleet-trade-claim.ts droppedOwnSession).
  */
 export function liveRepairStep(o: {
     repair: LiveRepair;
@@ -105,13 +133,14 @@ export function liveRepairStep(o: {
     endedAt: number;
     now: number;
     stopFile: boolean;
-    logout: 'confirmed' | 'held' | 'none' | 'invalid';
+    logout: LiveRepairLogout;
 }): LiveRepairStep {
     if (!o.repair.retry) return { act: 'hold', why: `${o.repair.kind}: ${o.repair.why}` };
     if (o.stopFile) return { act: 'hold', why: 'stop file present' };
     if (o.attempts >= LIVE_REPAIR_MAX_ATTEMPTS) {
         return { act: 'hold', why: `${o.repair.kind}: ${o.attempts} repair runs in a row ended the same way: ${o.repair.why}` };
     }
+    if (o.logout === 'dropped') return { act: 'retry', attempt: o.attempts + 1 };
     if (o.logout === 'held') return { act: 'hold', why: 'logout held: the retry waits for the session recovery to confirm the logout' };
     if (o.logout !== 'confirmed') return { act: 'hold', why: 'no confirmed logout proof for the last session' };
     const wait = o.endedAt + liveRepairBackoffMs(o.attempts + 1) - o.now;
@@ -141,7 +170,7 @@ export function liveRepairSteps(o: {
     end: (account: string) => { at: number; repair?: LiveRepair & { attempts: number } } | undefined;
     now: number;
     stopFile: (account: string) => boolean;
-    logout: (account: string) => 'confirmed' | 'held' | 'none' | 'invalid';
+    logout: (account: string) => LiveRepairLogout;
 }): { account: string; step: LiveRepairStep }[] {
     const out: { account: string; step: LiveRepairStep }[] = [];
     for (const account of o.accounts) {
