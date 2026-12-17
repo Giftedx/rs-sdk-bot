@@ -265,6 +265,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: (PRESETS.quest_desertrescue!.equipment ?? []).filter(i => ![1833, 1835, 1837].includes(i.id)), inventory: [],
         bank: [{ id: 995, count: 2000 }, { id: 2349, count: 5 }, { id: 385, count: 6 }] },
       pass: ok },
+    // Dwarf Cannon with 4 free pack slots, as the route chain left IronKilt after Legends (run 50007666165 seed 7):
+    // the commander's 6 railings do not all fit, and the quest goes on with the 4 that do.
+    { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
+      pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
