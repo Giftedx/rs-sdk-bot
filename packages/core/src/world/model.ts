@@ -3,7 +3,6 @@ import { join, resolve } from 'node:path';
 import type { InteractionTarget, TransportMeta } from '../../../knowledge/src/transports';
 import type { Account, Door, DoorBlock, Tile } from '../world-types';
 import type { Travel } from '../travel';
-import type { Landmarks } from './landmarks';
 
 export type { Account, Door, DoorBlock, Tile } from '../world-types';
 
@@ -44,9 +43,6 @@ export type PathLength = ((from: Tile, to: Tile, blocked: DoorBlock[], tol: numb
     // The account fields that withDanger and escapeAt read, as one key (danger/guard.ts routeDangerAccountKey). A measure
     // with withDanger or escapeAt and no accountKey turns off the route cache (world/route-cache.ts).
     accountKey?(acct: Account): string;
-    // Walk distances from a few landmarks on the grid with every door open and no danger (landmarks.ts), or null when
-    // they cannot be built. The world graph reads them once, for lower bounds that see walls.
-    landmarks?(): Landmarks | null;
     walkable?(t: Tile): boolean;
     areaOf?(t: Tile): number;
     // The area labels of the active scope (shut doors and closed danger ground), or null while that scope has none.

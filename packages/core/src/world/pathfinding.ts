@@ -10,7 +10,6 @@ import { npcBlockTiles, withNpcBlocks } from './npc-blocks';
 import { HINT_MOD, NO_CHANGES, WAYPOINT_LIMIT, changeBuilder, legKey, tileTable, windowKey, withHint, type ChangeTable } from './leg-key';
 import { cheb, tileKey, worldRepoRoot, type DoorBlock, type PathLength, type Tile } from './model';
 import { canTravelDirect, DIRECT_COLLISION_MASKS, resolveDirectCollisionGrid } from '../wasm-grid';
-import { buildLandmarks, LUMBRIDGE, MAINLAND_BOX, type Landmarks } from './landmarks';
 import { unwrapGuarded } from '../worker-execution';
 
 let rsPath: { findLongPath: Function; getDoorAt: Function } | null = null;
@@ -976,20 +975,6 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     measure.escapeAt = (acct, at) => closedOf(acct.avoidHarm ? [...escapeTiles(acct, at), ...routeHarmKeep(accountCombatLevel(acct), [at], harmThreats(acct.avoidHarm).list).tiles] : escapeTiles(acct, at));
     measure.accountKey = routeDangerAccountKey;
     measure.withOpened = (open, at, query) => withOpened(getGrid(), open, `${at.level},${at.x},${at.z}`, query);
-    // Built once on the grid with every door open and no danger ground closed (about 0.3 s for 8 landmarks). Not inside
-    // a door or danger scope: the shut doors and closed ground of one account would raise every account's bound.
-    // ROUTE_LANDMARKS=0 builds none: the search then uses straight-line bounds only.
-    let landmarkTable: Landmarks | null | undefined;
-    measure.landmarks = () => {
-        if (landmarkTable !== undefined) return landmarkTable;
-        if (process.env.ROUTE_LANDMARKS === '0') return landmarkTable = null;
-        if (activePathPolicy || dangerDepth > 0 || activeDanger()) return null;
-        initPathfindingGuarded(getPf() as any, 'rsPathLength.landmarks');
-        const direct = resolveDirectCollisionGrid(getGrid());
-        if (!direct) return landmarkTable = null;
-        const level = MAINLAND_BOX.level;
-        return landmarkTable = buildLandmarks((x, z, dx, dz) => canTravelDirect(direct, level, x, z, dx, dz), MAINLAND_BOX, LUMBRIDGE);
-    };
     return measure;
 }
 
