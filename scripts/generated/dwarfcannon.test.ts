@@ -31,13 +31,17 @@ test('the railing loop stops before a cut can kill an account with no meal', () 
  expect(railingRefusal(4,97,false)).toBe('low hp 4 of 97, no food');
 });
 
-test('a start far from the commander takes the teleport runes from the nearest bank within 80 tiles', () => {
+test('a start far from the commander takes the teleport runes from the bank with the shortest detour', () => {
  const lawgof = {x: 2571, z: 3463};
  // Live IronKilt after Legends: the Camelot Teleport landing, 185 tiles from the commander, 29 from the Seers bank.
  expect(runeBankFor(2756, 3479, lawgof)).toEqual({x: 2726, z: 3492});
+ // The Legends' Guild gate, where Legends ends: Ardougne North is 87 tiles out of the way, Seers 142.
+ expect(runeBankFor(2728, 3346, lawgof)).toEqual({x: 2615, z: 3332});
  expect(runeBankFor(2600, 3300, lawgof)).toEqual({x: 2615, z: 3332});
+ // Lumbridge: in Chebyshev tiles the Seers bank costs no detour.
+ expect(runeBankFor(3222, 3218, lawgof)).toEqual({x: 2726, z: 3492});
  // Beside the commander (the preset start): no bank stop.
  expect(runeBankFor(2572, 3464, lawgof)).toBeUndefined();
- // Far from every bank: the script walks or uses the runes it holds.
- expect(runeBankFor(3222, 3218, lawgof)).toBeUndefined();
+ // North of the commander both banks are more than RUNE_BANK_DETOUR tiles out of the way.
+ expect(runeBankFor(2600, 3600, lawgof)).toBeUndefined();
 });

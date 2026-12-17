@@ -88,11 +88,17 @@ export const GIVE_RAILINGS = /gives you six railings|replace them with these new
 // The banks where a start far from the commander takes the teleport runes: Ardougne North, and Seers' Village beside
 // the Camelot Teleport landing. Live IronKilt began the quest at the landing after Legends with laws and airs but no
 // water rune (legends-helpers.ts shiloSwapLoadout 'E'), skipped the Falador Teleport and walked 382 ticks to Nulodion.
+// The bank with the shortest detour on the way to the commander (Chebyshev tiles) is taken when the detour is at most
+// RUNE_BANK_DETOUR tiles: about 60 running ticks, against the 295 ticks that the teleport saves (bench
+// extra:dwarfcannon-camelot-no-water: 386 ticks from the commander to Nulodion on foot, 91 with the teleport).
 export const RUNE_BANKS = [{ x: 2615, z: 3332 }, { x: 2726, z: 3492 }] as const;
+export const RUNE_BANK_DETOUR = 120;
 export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number }): { x: number; z: number } | undefined => {
-    const d = (b: { x: number; z: number }) => Math.max(Math.abs(b.x - x), Math.abs(b.z - z));
-    if (d(lawgof) <= 60) return undefined;
-    return RUNE_BANKS.filter(b => d(b) <= 80).sort((a, b) => d(a) - d(b))[0];
+    const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+    const at = { x, z };
+    if (d(at, lawgof) <= 60) return undefined;
+    const detour = (b: { x: number; z: number }) => d(at, b) + d(b, lawgof) - d(at, lawgof);
+    return RUNE_BANKS.filter(b => detour(b) <= RUNE_BANK_DETOUR).sort((a, b) => detour(a) - detour(b))[0];
 };
 
 export async function runDwarfCannon(opts: DwarfCannonOptions = {}): Promise<{ ok: boolean; craftingXp: number; detail: string }> {
