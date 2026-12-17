@@ -78,6 +78,14 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
           { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
       pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,}),/m.test(s) },
+    // Regicide prep after Underground Pass with no summons: every other item is banked, so the prep goes to the messenger
+    // wait at once (live IronKilt plan-59 run 2). The login after Underground Pass starts the messenger timer (400-1200
+    // ticks); the watcher or the declared wait takes the summons.
+    { key: 'extra:regicide-prep-messenger', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, varps: { ...PRESETS.quest_regicide!.varps, 328: 0 }, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
+          { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: s => ok(s) && /^LOGIN_TRIGGER \{"id":"regicide-messenger","action":"armed"/m.test(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) },
     // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS) from live IronKilt's bank before plan-59:
     // 1 law, 100 air, 0 cosmic, 49,317 coins. It holds 31 laws, 107 air and 4 cosmics after Lundail and keeps the 32,000
     // pickaxe coins.
