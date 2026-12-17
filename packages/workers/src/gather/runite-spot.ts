@@ -4,8 +4,8 @@
 // delay from each depletion it sees to the next respawn and the record carries the last one. The miner
 // (scripts/route/rune-axe.ts) reads the record, waits logged out until just before the next respawn, logs in beside
 // that rock and mines on the respawn tick. A lost race moves it to the next rock due back. Live IronKilt plan-40 found
-// both rocks camped by five players.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+// both rocks camped by five players. The spotter ends when the account it serves owns a rune axe (spotterEnd).
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { liveRoot } from '../../../core/src/practice-paths';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
@@ -15,6 +15,12 @@ import { HEROES_RUNITE_ROCKS, RUNITE_ROCK_IDS, type RuniteRockLoc } from './mini
 export const RUNITE_SPOT_PATH = join(liveRoot(), 'runite-spot.json');
 /** The spotter that writes RUNITE_SPOT_PATH. */
 export const RUNITE_SPOTTER_SCRIPT = 'scripts/route/runite-spotter.ts';
+/** A file that ends the spotter. Only a file written after the spotter started ends it (spotterEnd). */
+export const SPOT_DONE_PATH = join(liveRoot(), 'runite-spot.done');
+/** The rune axe: the spotter ends when the account it serves holds, wears or banks one. */
+export const SPOT_RUNE_AXE = 1359;
+/** How often the spotter reads the done file and the served account's status row. */
+export const SPOT_END_CHECK_MS = 5_000;
 /** The server's runite respawn delay (mine.dbrow runite_rock_table rock_respawnrate). */
 export const SPOT_RESPAWN_TICKS = 2400;
 /** A record older than this means the spotter is gone. */
@@ -154,4 +160,32 @@ export function spotterWake(nowMs: number, path = RUNITE_SPOT_PATH): boolean {
     const spot = readRuniteSpot(nowMs, path);
     const next = spot ? nextSnipe(spot, nowMs) : null;
     return next !== null && next.dueTicks <= SNIPE_LEAD_TICKS;
+}
+
+/** The write time of the done file, or null when there is none. */
+export function spotDoneMtime(path = SPOT_DONE_PATH): number | null {
+    try { return statSync(path).mtimeMs; } catch { return null; }
+}
+
+/** True when a status row (core/src/practice-paths.ts readStatusRow) shows a rune axe in the pack, worn or in the bank. */
+export function ownsRuneAxe(row: { inventory?: unknown; equipment?: unknown; bank?: unknown } | null | undefined): boolean {
+    const has = (list: unknown) => Array.isArray(list) && list.some(i => (i as { id?: number } | null)?.id === SPOT_RUNE_AXE && ((i as { count?: number }).count ?? 1) > 0);
+    return !!row && (has(row.inventory) || has(row.equipment) || has(row.bank));
+}
+
+/**
+ * Why the spotter stops, or null to go on. A done file written before the spotter started belongs to a run that is
+ * complete: the done file of IronKilt's rune axe stays on disk and must not end a later spotter at its first frame.
+ */
+export function spotterEnd(o: {
+    startedAtMs: number;
+    nowMs: number;
+    endAtMs: number;
+    doneMtimeMs: number | null;
+    servedRow?: Parameters<typeof ownsRuneAxe>[0];
+}): 'hours' | 'done' | 'axe' | null {
+    if (o.nowMs >= o.endAtMs) return 'hours';
+    if (o.doneMtimeMs !== null && o.doneMtimeMs >= o.startedAtMs) return 'done';
+    if (ownsRuneAxe(o.servedRow)) return 'axe';
+    return null;
 }
