@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { buildRegicidePrepPlan, grainDuringSummons, lundailLawTrip, regicideCoalApproach, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
@@ -77,6 +77,25 @@ test('lundailLawTrip buys the short laws at Lundail with a slash item and the co
     expect(lundailLawTrip({ [law]: 5, [coins]: 3000, 1333: 1 }, 5)).toBe(0);
     expect(lundailLawTrip({ [law]: 0, [coins]: 3000 }, 5)).toBe(0);
     expect(lundailLawTrip({ [law]: 0, [coins]: 400, 1333: 1 }, 5)).toBe(0);
+});
+
+// IronKilt before Regicide: 1 law, a mithril scimitar and about 49k coins. The Lundail buy runs first, from the
+// Ardougne South Bank, so the druid branch (Falador West Bank) no longer walks to the Ardougne lever and back.
+test('lundailLawsFirst buys the short laws before the prep legs when Lundail can supply them', () => {
+    const { law, coins } = REGICIDE_PREP_ITEMS;
+    const bank: Record<number, number> = { [law]: 1, [coins]: 49_000, 1329: 1 };
+    const plan = buildRegicidePrepPlan(bank, 0);
+    expect(plan.needDruidLaws).toBe(true);
+    expect(lundailLawsFirst(plan, bank)).toBe(REGICIDE_LAWS - 1);
+    const after = { ...bank, [law]: REGICIDE_LAWS };
+    const replanned = buildRegicidePrepPlan(after, 0);
+    expect(replanned.needDruidLaws).toBe(false);
+    expect(lundailLawsFirst(replanned, after)).toBe(0);
+    // With the laws banked, the prep keeps its Ardougne legs (ropes and wool) and takes no Falador law detour.
+    expect(replanned.needRopes).toBe(2);
+    expect(replanned.needWool).toBe(4);
+    // No slash item: the druids supply the laws on the Falador branch, as before.
+    expect(lundailLawsFirst(plan, { [law]: 1, [coins]: 49_000 })).toBe(0);
 });
 
 test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank has none', () => {

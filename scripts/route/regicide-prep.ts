@@ -94,22 +94,42 @@ export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: num
     return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
 }
 
+/** The laws Regicide keeps in the bank: 1 Falador and 2 Ardougne Teleports (quest-regicide.ts). */
+export const REGICIDE_LAWS = 5;
+
+// The Lundail trip starts at the Ardougne lever, and the Wilderness lever brings the player back to Ardougne
+// (wilderness_lever.rs2 wildoutlever: wilderness_to_ardougne_coord). So the prep buys the laws from the Ardougne South
+// Bank before its other legs. From the Falador bank of the druid branch, the trip walked Falador -> Ardougne lever and
+// Ardougne -> Falador bank: two crossings of about 390 tiles each.
+export function lundailLawsFirst(plan: Pick<RegicidePrepPlan, 'needDruidLaws'>, bank: Readonly<Record<number, number>>): number {
+    return plan.needDruidLaws ? lundailLawTrip(bank, REGICIDE_LAWS) : 0;
+}
+
+type BankTile = { readonly x: number; readonly z: number; readonly level: number };
+
+async function buyLundailLaws(q: QuestPrepHandle, bank: Record<number, number>, want: number, returnBank: BankTile): Promise<Record<number, number>> {
+    const lundail = lundailLawTrip(bank, want);
+    if (lundail <= 0) return bank;
+    await acquireCosmicRunes(q, bank, 0, lundail);
+    await openBankChecked(q, 'post lundail law bank', returnBank);
+    await unequipAll(q);
+    await depositAllExcept(q, new Set());
+    const after = bankCounts(q.s);
+    console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({ want, short: lundail, laws: after[REGICIDE_PREP_ITEMS.law] ?? 0 })}`);
+    return after;
+}
+
 async function ensureBankLaws(
     q: QuestPrepHandle,
     initialBank: Record<number, number>,
     want: number,
-    returnBank: { readonly x: number; readonly z: number; readonly level: number },
+    returnBank: BankTile,
+    lundail = true,
 ): Promise<Record<number, number>> {
     let bank = initialBank;
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
-    const lundail = lundailLawTrip(bank, want);
-    if (lundail > 0) {
-        await acquireCosmicRunes(q, bank, 0, lundail);
-        bank = await openBankChecked(q, 'post lundail law bank', returnBank);
-        await unequipAll(q);
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-        console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({ want, short: lundail, laws: bank[REGICIDE_PREP_ITEMS.law] ?? 0 })}`);
+    if (lundail) {
+        bank = await buyLundailLaws(q, bank, want, returnBank);
         if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
     }
     const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
@@ -300,7 +320,14 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
-    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = buildRegicidePrepPlan(bank, varp328);
+    let plan = buildRegicidePrepPlan(bank, varp328);
+    // One Lundail visit at most: an empty law shelf leaves the rest to the druids, as before.
+    const lundailFirst = lundailLawsFirst(plan, bank) > 0;
+    if (lundailFirst) {
+        bank = await buyLundailLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK);
+        plan = buildRegicidePrepPlan(bank, varp328);
+    }
+    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = plan;
 
     if (!needSummons && needIronArrows === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
         await closeBankChecked(q);
@@ -338,7 +365,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
         // Reserve 5 laws in bank for quest-regicide (1 Falador + 2x Ardougne).
-        bank = await ensureBankLaws(q, bank, 5, FALADOR_WEST_BANK);
+        bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, FALADOR_WEST_BANK, !lundailFirst);
 
         const falPickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
         const remShortbow = (bank[REGICIDE_PREP_ITEMS.shortbow] ?? 0) === 0 && !q.has(REGICIDE_PREP_ITEMS.shortbow);
@@ -463,8 +490,8 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
-    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
-        bank = await ensureBankLaws(q, bank, 5, ARDY_SOUTH_BANK);
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < REGICIDE_LAWS) {
+        bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, !lundailFirst);
     }
     await closeBankChecked(q);
 
