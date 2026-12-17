@@ -420,6 +420,11 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
 }
+/** The coins the Lundail trip takes from the bank: 1,500 for the cosmic runes and 100 for each other rune short, at most
+ *  the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and add to it. */
+export function lundailCoinTake(bankCoins: number, extraShort: readonly { short: number }[]): number {
+    return Math.min(1500 + 100 * extraShort.reduce((n, e) => n + Math.max(0, e.short), 0), bankCoins);
+}
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
@@ -446,7 +451,7 @@ export async function acquireCosmicRunes(
     const useArdyTele = lundailTravelLaws(bank) > 0;
     await withdrawIdsChecked(q, [
         // A rune's shop price is at most about twice its value; 100 coins each covers any Lundail rune but the cosmic.
-        { id: LEGENDS_ITEMS.coins, amount: Math.min(1500 + 100 * extraShort.reduce((n, e) => n + e.short, 0), bank[LEGENDS_ITEMS.coins] ?? 0) },
+        { id: LEGENDS_ITEMS.coins, amount: lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, extraShort) },
         { id: slashId!, amount: 1 },
         ...wantFood,
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),

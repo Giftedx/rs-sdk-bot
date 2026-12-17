@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { lundailNaturesShort, lundailRunesShort, parseLundailLawArgs, parseNaturesToLevel } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
 import { lundailLawTrip } from './regicide-prep';
 
 test('lundail-laws takes an account and a law count of 1 to 250 (the Lundail shelf)', () => {
@@ -46,4 +47,14 @@ test('NATURES_TO_LEVEL buys the natures for High Alchemy casts to the level, at 
     expect(parseNaturesToLevel(undefined)).toBeUndefined();
     expect(parseNaturesToLevel('99')).toBe(99);
     expect(() => parseNaturesToLevel('40')).toThrow();
+});
+
+test('the nature buy takes every banked coin: IronKilt banks 14,456 of 19,682 for 209 natures (16,630 coins)', () => {
+    // 1,500 + 100 x 209 = 22,400 asks for more than the bank holds, so the trip withdraws the whole stack. The 5,226 pack
+    // coins stay in the pack (openBankChecked deposits nothing), so the trip carries all 19,682.
+    expect(lundailCoinTake(14_456, [{ short: 209 }])).toBe(14_456);
+    expect(lundailCoinTake(14_456, [{ short: 209 }]) + 5_226).toBe(19_682);
+    expect(lundailCoinTake(50_000, [{ short: 209 }])).toBe(22_400);
+    expect(lundailCoinTake(50_000, [])).toBe(1_500);
+    expect(lundailCoinTake(0, [{ short: 209 }])).toBe(0);
 });
