@@ -18,7 +18,7 @@ import {
 } from '../../packages/core/src/route-service';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable } from './plan-stages';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
 import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -593,6 +593,10 @@ async function main(): Promise<void> {
     const args = process.argv.slice(2);
     // --plan optimized (default): one stage for each row of the planner's optimized order (plan-stages.ts).
     const stagePlan = parseStagePlan(args);
+    const pair = livePair(args);
+    const { account, alt } = pair;
+    // The account's own order (ironman-seeds.json accounts) when it has one; the stage processes inherit the choice.
+    usePlanAccount(account);
     const stages = stageTable(stagePlan);
     if (args.includes('--help') || args.includes('-h')) {
         console.log(`Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state] [${RETRY_REPEAT_FLAG} <stage id>]`);
@@ -601,8 +605,6 @@ async function main(): Promise<void> {
     }
 
     for (const stage of stages) assertStageGuards(liveStageEnv(stage, process.env, 'preflight'));
-    const pair = livePair(args);
-    const { account, alt } = pair;
     const arravAlt = 'arravAlt' in pair ? pair.arravAlt : undefined;
     const altOf = (stage: StageDef) => stageAlt(stage, alt, arravAlt);
     const hold = liveHold(account);

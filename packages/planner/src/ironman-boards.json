@@ -2380,9 +2380,9 @@
         "toLevel": 99,
         "xpPerTick": {
           "floor": 900,
-          "realistic": 820,
+          "realistic": 8.785,
           "evidence": "MEASURED",
-          "source": "floor-prayer.ts 1800 XP per 2 ticks + bank withdraw"
+          "source": "floor 900: floor-prayer.ts 1800 XP per 2 ticks + bank withdraw (an account that brings the dragon bones of ranged-dragons). realistic 8.785: the IronHaggis live stage plan-52-pray-finish, 83,446 Prayer XP from Legends to 99 in 9,499 logged-in ticks: 16 dragon and 37 big bones gave 42,675 XP, and the Edgeville hill giants of the row's giant steps gave the other 40,771 in about 9,390 ticks (scripts/ironman-live-run/plan-stages.ts GIANT_PRAYER_XP_PER_TICK note). The live accounts reach the row with few banked bones, so the giants set the rate."
         }
       },
       "evidence": "MEASURED",

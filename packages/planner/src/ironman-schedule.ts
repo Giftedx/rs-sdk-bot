@@ -538,12 +538,34 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
     return order ? [order] : [];
 }
 
-/** Store `order` as the mode's seed in the seeds file; the other mode's seed stays. */
+/** The realistic order one live account plays (the seeds file's `accounts`): the shared order with the rows it has
+ *  played kept in place and the rest ordered from its own state. Undefined when the account has none. */
+export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FILE): string[] | undefined {
+    if (!existsSync(path)) return undefined;
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { accounts?: Record<string, string[]> };
+    const order = raw.accounts?.[account];
+    return order ? [...order] : undefined;
+}
+
+/** The best realistic order for a fresh account (the seeds file's `next`); undefined when the file has none. */
+export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | undefined {
+    if (!existsSync(path)) return undefined;
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { next?: string[] };
+    return raw.next ? [...raw.next] : undefined;
+}
+
+export const IRONMAN_SEEDS_ABOUT = 'orders: the best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search. accounts: the realistic order of one live account (scripts/ironman-live-run/plan-stages.ts planOrder, chosen by live-runner.ts --account), with the rows the account played at the same index as in orders.realistic. next: the best realistic order for a fresh account.';
+
+/** Store `order` as the mode's seed in the seeds file; the other mode's seed, the account orders and the next order stay. */
 export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
-    const raw = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>> } : {};
+    const raw = existsSync(path)
+        ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; next?: string[] }
+        : {};
     const out = {
-        about: 'The best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search.',
+        about: IRONMAN_SEEDS_ABOUT,
         orders: { ...raw.orders, [mode]: [...order] },
+        ...(raw.accounts ? { accounts: raw.accounts } : {}),
+        ...(raw.next ? { next: raw.next } : {}),
     };
     writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
 }
