@@ -624,6 +624,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_hero!,
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Fishing: 99, Cooking: 99, Woodcutting: 99, Firemaking: 99, Prayer: 81, Magic: 87, Crafting: 82, Smithing: 90, Agility: 82, Thieving: 99, Mining: 64, Herblore: 48, Ranged: 46 },
         inventory: PRESETS.quest_hero!.inventory!.filter(i => ![554, 555, 556, 560, 563, 1712, 2434].includes(i.id)) } },
+    // The Heroes partner pre-stage (live-runner.ts PARTNER_PRESTAGE): from the Varrock bank to the arrow slit, then out.
+    { key: 'extra:hero-helper-prep', script: 'scripts/generated/quest-hero.ts', preset: 'quest_hero_assist', scriptArgs: ['--prepare-helper'],
+      timeoutMs: 600_000, pass: s => ok(s) && s.includes('hero-helper staged') && s.includes('sideRoom=1 key=1') },
+    // The pair with a pre-staged partner: the helper skips its bank and its walk (phoenixAssist staged=true).
+    { key: 'extra:hero-assist-staged', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
+      pass: s => ok(s) && s.includes('assist=true') && s.includes('staged=true') },
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('helperPrep=preset') && s.includes('helperDone=true') },

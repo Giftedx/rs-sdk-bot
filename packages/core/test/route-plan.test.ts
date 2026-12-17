@@ -284,3 +284,49 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
         expect(code).toBe(0);
     } finally { clearTimeout(deadline); }
 });
+
+test('ROUTE_PLAN_DELAY_MS holds a walk plan back like a queued live service, but not a low-priority prewarm plan', async () => {
+    const { planDelayMs } = await import('../src/route-plan');
+    expect(planDelayMs({})).toBe(0);
+    expect(planDelayMs({ ROUTE_PLAN_DELAY_MS: '' })).toBe(0);
+    expect(planDelayMs({ ROUTE_PLAN_DELAY_MS: '2500' })).toBe(2500);
+    expect(() => planDelayMs({ ROUTE_PLAN_DELAY_MS: '-1' })).toThrow('ROUTE_PLAN_DELAY_MS');
+    expect(() => planDelayMs({ ROUTE_PLAN_DELAY_MS: '30001' })).toThrow('ROUTE_PLAN_DELAY_MS');
+    expect(() => planDelayMs({ ROUTE_PLAN_DELAY_MS: '1.5' })).toThrow('ROUTE_PLAN_DELAY_MS');
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: async () => Response.json({ plan: { cost: 5, legs: [] } }) });
+        mock.module(resolve('packages/core/src/route-service-client.ts'), () => ({
+            checkoutRev: () => 'rev',
+            routeServiceRevAsync: async () => 'rev',
+            readServiceInfo: () => ({ pid: process.pid, port: server.port, rev: 'rev', dataKey: 'k', workers: 1, started: 0 }),
+            usableService: i => i,
+            pidAlive: () => true,
+            launchService: () => {},
+        }));
+        mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
+        process.env.ROUTE_SERVICE = '1';
+        process.env.RS_HOST_POOL = '1';
+        process.env.ROUTE_SERVICE_WAIT_MS = '0';
+        process.env.ROUTE_PLAN_DELAY_MS = '400';
+        const { planTripOffThreadOutcome } = await import('./packages/core/src/route-plan');
+        const from = { x: 1, z: 1, level: 0 }, to = { x: 9, z: 9, level: 0 };
+        let t = performance.now();
+        assert.equal((await planTripOffThreadOutcome(from, to, { skills: {} })).status, 'ok');
+        assert.ok(performance.now() - t >= 390, 'walk plan held back');
+        t = performance.now();
+        assert.equal((await planTripOffThreadOutcome(from, to, { skills: {} }, undefined, undefined, 0, { priority: 'low' })).status, 'ok');
+        assert.ok(performance.now() - t < 300, 'prewarm plan not held back');
+        server.stop(true);
+        process.exit(0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        expect(stderr).not.toContain('AssertionError');
+        expect(code).toBe(0);
+    } finally { clearTimeout(deadline); }
+});

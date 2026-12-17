@@ -1,5 +1,6 @@
-import { RosterFeed, type RosterRow } from '../../../core/src/roster-feed';
-import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from '../../../core/src/websocket-proxy';
+import type { RosterRow } from '../../../core/src/roster-feed';
+import { playersIn, readWorldRoster } from '../../../core/src/site-census';
+import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { CONTEST_SITES, type ContestSite } from './druid-site-contest';
 
 // The players at each chaos druid spawn group, read from the public world feed (`/worldfeed` roster rows: slot, name,
@@ -33,16 +34,7 @@ export type DruidCensus = Record<CensusSite, string[]>;
 
 /** The names of the players at each druid site. `exclude` holds lower-case names that do not count (own accounts). */
 export function censusDruidSites(rows: readonly RosterRow[], exclude: ReadonlySet<string> = new Set()): DruidCensus {
-    const out = Object.fromEntries(CENSUS_SITES.map(site => [site, [] as string[]])) as DruidCensus;
-    for (const [, name, x, z, level] of rows) {
-        if (exclude.has(String(name).toLowerCase())) continue;
-        for (const site of CENSUS_SITES) {
-            const b = DRUID_CENSUS_SITES[site];
-            if (level === b.level && x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) out[site].push(String(name));
-        }
-    }
-    for (const site of CENSUS_SITES) out[site].sort();
-    return out;
+    return Object.fromEntries(CENSUS_SITES.map(site => [site, playersIn(rows, DRUID_CENSUS_SITES[site], exclude)])) as DruidCensus;
 }
 
 /** The sites of `order` with at most `maxOthers` players in every one of the last `consecutive` censuses. */
@@ -79,22 +71,8 @@ export function orderSitesByCensus<S extends CensusSite>(order: readonly S[], ce
     return order.map((site, i) => ({ site, i, n: census[site].length })).sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.site);
 }
 
-/** One full roster of the live world feed. It needs no login. Throws after `timeoutMs`. */
-export function readWorldRoster(timeoutMs = 15_000): Promise<RosterRow[]> {
-    installGameWebSocketProxy();
-    return new Promise((resolve, reject) => {
-        const feed = new RosterFeed();
-        const ws = new WebSocket(gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`));
-        const done = (f: () => void) => { clearTimeout(timer); try { ws.close(); } catch { /* closed */ } f(); };
-        const timer = setTimeout(() => done(() => reject(Error('world feed: no roster'))), timeoutMs);
-        ws.onopen = () => ws.send(JSON.stringify({ t: 'roster', on: true }));
-        ws.onmessage = e => {
-            const m = feed.expand(JSON.parse(String(e.data))) as { t?: string; p?: RosterRow[] };
-            if (m.t === 'roster' && Array.isArray(m.p)) done(() => resolve(m.p as RosterRow[]));
-        };
-        ws.onerror = () => done(() => reject(Error('world feed: socket error')));
-    });
-}
+/** One full roster of the live world feed (core/src/site-census.ts). */
+export { readWorldRoster };
 
 /**
  * The druid worker's site list for a run on the live server, ordered by a census taken before the login: a census

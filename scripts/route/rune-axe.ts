@@ -11,6 +11,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { siteToken } from '../../packages/core/src/site-census';
 import { CONTESTED_WORD, type RespawnWatch, offlineRespawnAsk, respawnWatch } from '../../packages/core/src/wait-offline';
 import { goTo } from '../../packages/core/src/walk';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
@@ -48,14 +49,17 @@ export const RUNITE_RERUN_COST_TICKS = 15;
 /** The logged-out wait while the spotter has timed no respawn yet: one respawn shows within 2400 ticks. */
 export const SPOT_UNKNOWN_WAIT_TICKS = 600;
 
-/** The error for depleted rocks. `waitTicks` is the respawn left: the full delay when the depletion tick is unknown. */
+/**
+ * The error for depleted rocks. `waitTicks` is the respawn left: the full delay when the depletion tick is unknown. The
+ * site token lets the runner keep the rerun logged out while another player stands at the rocks (core/src/site-census.ts).
+ */
 export function runiteDepletedError(waitedTicks: number, waitTicks = RUNITE_RESPAWN_TICKS): string {
     const ask = offlineRespawnAsk({
         waitTicks,
         rerunCostTicks: RUNITE_RERUN_COST_TICKS,
         targetMet: false,
     });
-    return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask} ${CONTESTED_WORD}` : ''}`;
+    return `runite: depleted after ${waitedTicks}t${ask ? ` ${ask} ${CONTESTED_WORD} ${siteToken('heroes-runite')}` : ''}`;
 }
 
 /**

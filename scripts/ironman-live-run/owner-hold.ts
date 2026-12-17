@@ -40,6 +40,42 @@ export function stageAlt(stage: { needsAlt?: boolean; altRole?: 'arrav' }, alt: 
     return stage.altRole === 'arrav' && arravAlt ? arravAlt : alt;
 }
 
+// The stages ahead whose partner the runner stages first: the current stage and the next `lookahead`.
+export const PARTNER_PRESTAGE_LOOKAHEAD = 2;
+
+export interface PartnerPrestage { stageId: string; alt: string; argv: string[] }
+
+/**
+ * The partner pre-stages to start before plan[idx] runs: each stage in plan[idx..idx+lookahead] with a partner and an
+ * altPrep. argv is the script, the partner's name, then the altPrep flags.
+ */
+export function partnerPrestages(
+    plan: readonly { id: string; needsAlt?: boolean; altRole?: 'arrav'; altPrep?: string }[],
+    idx: number, alt: string, arravAlt?: string, lookahead = PARTNER_PRESTAGE_LOOKAHEAD,
+): PartnerPrestage[] {
+    const out: PartnerPrestage[] = [];
+    for (const stage of plan.slice(Math.max(0, idx), Math.max(0, idx) + lookahead + 1)) {
+        const partner = stageAlt(stage, alt, arravAlt);
+        const [script, ...flags] = stage.altPrep?.trim().split(/\s+/) ?? [];
+        if (partner && script) out.push({ stageId: stage.id, alt: partner, argv: [script, partner, ...flags] });
+    }
+    return out;
+}
+
+// A pre-stage prints this marker when the partner's bank lacks its kit (quest-hero.ts --prepare-helper).
+export const PARTNER_KIT_MISSING = 'PARTNER_KIT_MISSING';
+
+/**
+ * What a finished pre-stage means for its stage. A missing kit stops the run before the main account logs in for a
+ * stage the partner cannot serve. Any other failure lets the stage run: the stage's own partner run banks and walks.
+ */
+export function prestageVerdict(code: number, text: string): { block: boolean; reason: string } {
+    const kit = text.match(new RegExp(PARTNER_KIT_MISSING + ' (\\[[^\\]]*\\])'));
+    if (kit) return { block: true, reason: 'partner kit missing ' + kit[1] };
+    if (code !== 0) return { block: false, reason: 'pre-stage exit ' + code + '; the stage stages the partner itself' };
+    return { block: false, reason: 'partner staged' };
+}
+
 // Read on each launch and stage boundary. A controller may pause a run during prewarm or retry.
 export function liveHold(account: string, alt?: string,
     readConfig: () => string = () => readFileSync(config, 'utf8'),

@@ -271,6 +271,10 @@ export const shouldUseWarmSegments = (traceDir: string | null, env: Readonly<Rec
   !traceDir && env.ROUTE_CHAIN_WARM_REUSE !== '0';
 
 // Bound the whole independent replay. The case's own (possibly shorter) timer still applies.
+/** The case settings a probe accepts: the Iron Man guards and a live plan latency (route-plan.ts planDelayMs). */
+export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5})$/;
+export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SETS.test(s));
+
 export function probeDeadline(start: number, limit = '90000'): number {
   const ms = Number(limit);
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
@@ -1030,9 +1034,10 @@ if (import.meta.main) {
   const probe = value('--probe');
   const deadline = probe ? probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS) : undefined;
   if (requestedProbe) {
-    // A probe takes one case setting: IRONMAN_ELIGIBLE=1, the Iron Man guards and the end-save status check.
-    if (!probe || !hydrateFrom || seeds || from || to || sets.some(s => s !== 'IRONMAN_ELIGIBLE=1') || verify || guessSlice || parallelCheckpoints || fastSim ||
-        process.env.IRONMAN_SESSION_CHAIN === '1') throw Error('Use --probe <stage> --hydrate-from <seed directory> --seed <n> [--set IRONMAN_ELIGIBLE=1] alone');
+    // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
+    // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
+    if (!probe || !hydrateFrom || seeds || from || to || !probeSetsOk(sets) || verify || guessSlice || parallelCheckpoints || fastSim ||
+        process.env.IRONMAN_SESSION_CHAIN === '1') throw Error('Use --probe <stage> --hydrate-from <seed directory> --seed <n> [--set IRONMAN_ELIGIBLE=1] [--set ROUTE_PLAN_DELAY_MS=<n>] alone');
     process.env.BENCH_SKIP_PLANNERS = '1';
     sets.push('IRONMAN_AUDIT_SAVES=1', 'ROUTE_SERVICE=1', ...['BENCH_TICK_MS', 'SIM_TICK_MS', 'SIM_WAIT_TICK_MS'].map(k => k + '=' + LIVE_TICK_MS));
   }

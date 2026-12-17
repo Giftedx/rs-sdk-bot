@@ -14,6 +14,27 @@ export interface Quest {
     // so XP from repeatable in-quest activities is not counted.
     xp: { skill: string; xp: number; src: string }[];
     src: string; // the count_questpoints line for this quest
+    // Item ids that the quest folder's scripts take from the pack (`inv_del(inv, <item>, ...)` with a named item),
+    // coins left out, sorted. The quest uses these up: an account that runs it holds fewer after it. Present when the
+    // build passes the item ids; a quest with no folder has none.
+    takes?: number[];
+}
+
+const COINS_NAME = 'coins';
+const INV_DEL = /\binv_del\(\s*inv\s*,\s*([a-z_][a-z0-9_]*)\s*,/g;
+
+/** The item ids that `files` take from the pack with `inv_del(inv, <name>, ...)`, coins left out, sorted. */
+export function questTakes(files: readonly { text: string }[], itemIds: ReadonlyMap<string, number>): number[] {
+    const out = new Set<number>();
+    for (const f of files) {
+        for (const line of cleanLines(f.text)) {
+            for (const m of line.matchAll(INV_DEL)) {
+                const id = m[1] === COINS_NAME ? undefined : itemIds.get(m[1]!);
+                if (id !== undefined) out.add(id);
+            }
+        }
+    }
+    return [...out].sort((a, b) => a - b);
 }
 
 export function parseConstants(text: string, file: string): Map<string, { value: number; src: string }> {
@@ -54,6 +75,8 @@ export function buildQuests(input: {
     proc: { text: string; file: string };
     varpFolders: Map<string, string>;
     folderScripts: Map<string, { text: string; file: string }[]>;
+    // Item ids by debugname, for each quest's `takes`.
+    itemIds?: ReadonlyMap<string, number>;
 }): { quests: Quest[]; skipped: { line: string; text: string }[] } {
     const quests: Quest[] = [];
     const skipped: { line: string; text: string }[] = [];
@@ -116,6 +139,7 @@ export function buildQuests(input: {
             questPoints: points.value,
             xp,
             src: `${input.proc.file}:${i + 1}`,
+            ...(input.itemIds ? { takes: questTakes(folderFiles, input.itemIds) } : {}),
         });
     });
     return { quests, skipped };

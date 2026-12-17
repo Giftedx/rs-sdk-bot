@@ -19,7 +19,7 @@ import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
-import { goTo, sessionWalker, walkPath, walkRoute, type PathDeps } from '../../../core/src/walk';
+import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
@@ -1487,9 +1487,9 @@ async function walkFarLegs(
         if (stopped()) return STOPPED;
     }
     const acct = accountWithoutReserve(accountOf(s), reserve);
-    const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> =>
+    const go = (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan; near?: boolean }): Promise<Walked> =>
         goToReserved(s, world, t, { legTimeoutTicks, planBudgetMs: SWEEP_PLAN_BUDGET_MS, signal, ...(precomputedPlan ? { precomputedPlan } : {}) }, reserve);
-    const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan }): Promise<Walked> => {
+    const router = async (t: Tile, precomputedPlan?: { from: Tile; to: Tile; plan: TripPlan; near?: boolean }): Promise<Walked> => {
         if (stopped()) return STOPPED;
         if (routerOverride) return routerOverride(t);
         let r = await go(t, precomputedPlan);
@@ -1535,6 +1535,44 @@ async function walkFarLegs(
         if (!r.ok) return r;
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
+    const ground = async (t: Tile): Promise<Walked> => {
+        if (stopped()) return STOPPED;
+        if (t.z >= UNDERGROUND || crossesWilderness(atTile(s), t)) return router(t);
+        if (atTile(s).level !== 0 || t.level !== 0) return router(t);
+        const direct = async () => walkCorridor(await sessionWalker(s), [[t.x, t.z, 3]], (d, pts) => walkPath(d, pts, { signal }));
+        let r = await direct();
+        if (!r.ok && dangerRefusedLeg(r.detail) && !stopped()) {
+            const passed = await prayPastRefusal(s, world, r, signal, reserve, direct);
+            if (passed) r = { ok: true, at: atTile(s) };
+        }
+        return r.ok && (cheb(atTile(s), t) <= 1 || (await sameArea(atTile(s), t))) ? { ok: true } : router(t);
+    };
+    // The ground walk after any plan: down to the ground, the east boats, the hops, then the goal.
+    const walkRest = async (): Promise<Walked> => {
+        const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
+        for (let i = 0; i < 3 && atTile(s).level !== 0 && cheb(atTile(s), to) > MAX_HOP; i++) {
+            const down = wayDown(transports, atTile(s));
+            console.log(`QUEST_SWEEP_DOWN ${JSON.stringify({ from: atTile(s), to: down })}`);
+            const r = await router(down);
+            if (!r.ok) return r;
+        }
+        const under = to.z >= UNDERGROUND;
+        const beneath = approachOf(transports, to);
+        if (eastOfArdougne(atTile(s), under ? beneath : to, acct)) {
+            const r = await crossEast(s, world, under ? beneath : to, signal, reserve);
+            if (!r.ok) return r;
+        }
+        for (const hop of atTile(s).level === 0 && atTile(s).z < UNDERGROUND ? hopsTo(atTile(s), beneath) : []) {
+            console.log(`QUEST_SWEEP_HOP ${JSON.stringify({ from: atTile(s), to: hop })}`);
+            const r = await ground(hop);
+            if (!r.ok) return r;
+        }
+        if ((to.level !== 0 || under) && atTile(s).level === 0 && atTile(s).z < UNDERGROUND && cheb(atTile(s), beneath) > (under ? 30 : MAX_HOP)) {
+            const r = await ground(beneath);
+            if (!r.ok) return r;
+        }
+        return !under && to.level === 0 && atTile(s).level === 0 && cheb(atTile(s), to) > 30 ? ground(to) : router(to);
+    };
     // A land corridor to the opposite coast strands the next search at the
     // shoreline. Route the crossing once, before committing to a ground hop.
     if (curPos.level === 0 && to.level === 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND &&
@@ -1543,12 +1581,38 @@ async function walkFarLegs(
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
     } else if (curPos.level === 0 && to.level === 0 && straight > 30 && !crossesWilderness(curPos, to)) {
-        const { plan, noRoute } = await sweepPlanOutcome(world, curPos, to, acct);
-        const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
         const hops = to.z < UNDERGROUND ? hopsTo(curPos, to) : [];
-        const significantShortcut = !!plan && plannedWalkFirst(plan.cost, !!fastEdge, curPos, to, hops);
-        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, to, hops) } : {}), ...(noRoute ? { noRoute } : {}) })}`);
-        if (significantShortcut && plan) return router(to, { from: curPos, to, plan });
+        const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
+            !!o.plan && plannedWalkFirst(o.plan.cost, o.plan.legs.some((l) => l.kind === 'travel'), curPos, to, hops);
+        const planning = settle(sweepPlanOutcome(world, curPos, to, acct));
+        // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
+        // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
+        // keep their own walks.
+        const early = routerOverride || (curPos.z < 3383 && to.x === 2466 && to.z === 3494) || eastOfArdougne(curPos, to, acct)
+            ? { kind: 'plan' as const, plan: await planning }
+            : await walkWhilePlanning({
+                planned: planning,
+                graceMs: EARLY_WALK_GRACE_MS,
+                // goTo walks the plan only from near its start (precomputedPlan near): farther on, a shortcut would
+                // be searched again from there, so the walk goes on.
+                wants: (o) => o.noRoute || (shortcut(o) && nearPlanStart(atTile(s), curPos)),
+                walk: async (stop) => {
+                    const outer = signal;
+                    signal = outer ? AbortSignal.any([outer, stop]) : stop;
+                    console.log(`QUEST_SWEEP_EARLY_WALK ${JSON.stringify({ from: curPos, to })}`);
+                    try { return await walkRest(); } finally { signal = outer; }
+                },
+            });
+        if (early.kind === 'walked') {
+            console.log(`QUEST_SWEEP_EARLY_END ${JSON.stringify({ from: curPos, to, at: atTile(s), ok: early.walked.ok })}`);
+            return early.walked;
+        }
+        const { plan, noRoute } = early.kind === 'splice' ? early.plan : unwrap(early.plan);
+        const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
+        const significantShortcut = !!plan && shortcut({ plan });
+        console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, to, hops) } : {}), ...(noRoute ? { noRoute } : {}), ...(early.kind === 'splice' ? { spliced: atTile(s) } : {}) })}`);
+        if (stopped()) return STOPPED;
+        if (significantShortcut && plan) return router(to, { from: curPos, to, plan, near: true });
         // A straight corridor from Ardougne ends outside the east fence.
         // Keep any valid tree transport, otherwise cross the observed gate.
         if (!routerOverride && curPos.z < 3383 && to.x === 2466 && to.z === 3494 && !noRoute) {
@@ -1563,42 +1627,8 @@ async function walkFarLegs(
         // walked from Draynor to 3002,3133 for the spawns at 2989,3061 and 2963,3058, then found no route to either.
         if (noRoute) return router(to);
     }
-    const ground = async (t: Tile): Promise<Walked> => {
-        if (stopped()) return STOPPED;
-        if (t.z >= UNDERGROUND || crossesWilderness(atTile(s), t)) return router(t);
-        if (atTile(s).level !== 0 || t.level !== 0) return router(t);
-        const direct = async () => walkCorridor(await sessionWalker(s), [[t.x, t.z, 3]], (d, pts) => walkPath(d, pts, { signal }));
-        let r = await direct();
-        if (!r.ok && dangerRefusedLeg(r.detail) && !stopped()) {
-            const passed = await prayPastRefusal(s, world, r, signal, reserve, direct);
-            if (passed) r = { ok: true, at: atTile(s) };
-        }
-        return r.ok && (cheb(atTile(s), t) <= 1 || (await sameArea(atTile(s), t))) ? { ok: true } : router(t);
-    };
     if (stopped()) return STOPPED;
-    const transports = world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports());
-    for (let i = 0; i < 3 && atTile(s).level !== 0 && cheb(atTile(s), to) > MAX_HOP; i++) {
-        const down = wayDown(transports, atTile(s));
-        console.log(`QUEST_SWEEP_DOWN ${JSON.stringify({ from: atTile(s), to: down })}`);
-        const r = await router(down);
-        if (!r.ok) return r;
-    }
-    const under = to.z >= UNDERGROUND;
-    const beneath = approachOf(transports, to);
-    if (eastOfArdougne(atTile(s), under ? beneath : to, acct)) {
-        const r = await crossEast(s, world, under ? beneath : to, signal, reserve);
-        if (!r.ok) return r;
-    }
-    for (const hop of atTile(s).level === 0 && atTile(s).z < UNDERGROUND ? hopsTo(atTile(s), beneath) : []) {
-        console.log(`QUEST_SWEEP_HOP ${JSON.stringify({ from: atTile(s), to: hop })}`);
-        const r = await ground(hop);
-        if (!r.ok) return r;
-    }
-    if ((to.level !== 0 || under) && atTile(s).level === 0 && atTile(s).z < UNDERGROUND && cheb(atTile(s), beneath) > (under ? 30 : MAX_HOP)) {
-        const r = await ground(beneath);
-        if (!r.ok) return r;
-    }
-    return !under && to.level === 0 && atTile(s).level === 0 && cheb(atTile(s), to) > 30 ? ground(to) : router(to);
+    return walkRest();
 }
 
 // A walk leg that the harm check refused: if the account can pray Protect from Melee, walk to the refused waypoint

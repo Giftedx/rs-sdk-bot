@@ -10,6 +10,7 @@ import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, typ
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
 import { earnKaramjaFare, needsKaramjaFareEscape } from './karamja-fare';
+import { EARLY_WALK_GRACE_MS, nearPlanStart, settle, spliceWorth, unwrap, walkWhilePlanning } from './early-walk';
 import { walkRoute } from './legs';
 import { leaveMineJail } from './mine-jail';
 import { expandPath, type PathTile } from './path';
@@ -376,14 +377,49 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         }
     };
     const sameTile = (a: Tile, b: Tile) => a.x === b.x && a.z === b.z && a.level === b.level;
-    const pre = !fareToppedUp && !opts.noJewelry && opts.precomputedPlan && sameTile(opts.precomputedPlan.from, from) && sameTile(opts.precomputedPlan.to, to)
+    // A plan made before a walk that stopped part way (early-walk.ts) is walked from a near tile.
+    const pre = !fareToppedUp && !opts.noJewelry && opts.precomputedPlan && sameTile(opts.precomputedPlan.to, to)
+        && (sameTile(opts.precomputedPlan.from, from) || (opts.precomputedPlan.near === true && nearPlanStart(from, opts.precomputedPlan.from)))
         ? opts.precomputedPlan.plan
         : null;
     let r = pre ?? (await tryShortSinglePlaneBypass());
     // Give the guarded query an idle worker before the trip search takes one. Both share the live wait window.
     const surface = !r && ironStage && routePlanMod ? tryShortSinglePlaneBypass(true) : null;
-    r ??= await plan(acct);
-    if (!r && surface && why === 'timeout' && !opts.signal?.aborted) {
+    // A plan that does not come in the grace: the account walks the ground path while the search goes on
+    // (early-walk.ts), and a much cheaper plan stops that walk and is walked from where the account stands.
+    let walkedEarly = false;
+    if (!r && surface) {
+        let ground: TripPlan | null = null;
+        const planned = settle(plan(acct));
+        const early = await walkWhilePlanning({
+            planned,
+            graceMs: EARLY_WALK_GRACE_MS,
+            wants: p => {
+                const q = s.sdk.getState()?.player;
+                return spliceWorth(p, ground?.cost ?? 0, from, q ? { x: q.worldX, z: q.worldZ, level: q.level } : undefined);
+            },
+            walk: async signal => {
+                ground = await surface;
+                if (!ground || opts.signal?.aborted) return null;
+                if (!opts.noHarmCheck && (await routeHarm(s, from, to, acct, ground, async () => null)).action !== 'clear') return null;
+                walkedEarly = true;
+                console.log(`WALK_EARLY ${JSON.stringify({ from, to, steps: ground.cost })}`);
+                return walkRoute(s, ground.legs, { ...opts, signal: opts.signal ? AbortSignal.any([opts.signal, signal]) : signal });
+            },
+        });
+        if (early.kind === 'plan') r = unwrap(early.plan);
+        else {
+            const q = s.sdk.getState()?.player;
+            const here = q ? { x: q.worldX, z: q.worldZ, level: q.level } : from;
+            console.log(`WALK_EARLY_END ${JSON.stringify({ from, to, at: here, end: early.kind === 'splice' ? 'splice' : early.walked.ok ? 'arrived' : 'stopped', ticks: s.tick() - started })}`);
+            if (early.kind === 'walked' && early.walked.ok) return { ok: true, ticks: s.tick() - started };
+            if (early.kind === 'walked' && (('reason' in early.walked && early.walked.reason === 'aborted') || opts.signal?.aborted)) return { ...early.walked, ticks: s.tick() - started };
+            // The plan was made from the first tile: its first leg walks there from here, or casts from here.
+            from = here;
+            r = early.kind === 'splice' ? early.plan : unwrap(await planned);
+        }
+    } else r ??= await plan(acct);
+    if (!r && surface && !walkedEarly && why === 'timeout' && !opts.signal?.aborted) {
         r = await surface;
         if (r) console.log(`WALK_SURFACE_RECOVERY ${JSON.stringify({ from, to, steps: r.cost })}`);
     }
