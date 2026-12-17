@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QUALIFY_RETRY_MS, QUALIFY_RUN_MAX_MS, QUALIFY_SCRIPT, ensureHostedQualification, findDeliveries, importQualifyRun, qualifyDispatchWait, qualifyStateFile, type Exec, type QualifyRun } from '../src/recovery-qualify';
+import { currentRecoveryQualification } from '../src/session-recovery';
 
 const dirs: string[] = [];
 const scratch = () => { const d = mkdtempSync(join(tmpdir(), 'recovery-qualify-test-')); dirs.push(d); return d; };
@@ -53,7 +54,7 @@ test('the watchdog dispatches the qualify script to the CI measure job, then imp
         }
         return { ok: false, out: `unexpected ${line}` };
     };
-    const pass = () => ensureHostedQualification(base, () => clock, l => logs.push(l), { exec, source: () => source, qualified: () => true, scratch: () => tmp });
+    const pass = () => ensureHostedQualification(base, () => clock, l => logs.push(l), { exec, source: () => source, qualified: () => ({ ok: true, rev: 'a'.repeat(64) }), scratch: () => tmp });
 
     // The main checkout is behind master: a run there would qualify a source that the PC does not run.
     head = 'e'.repeat(40);
@@ -74,7 +75,7 @@ test('the watchdog dispatches the qualify script to the CI measure job, then imp
 
     status = 'completed'; conclusion = 'success'; clock += 600_000;
     pass();
-    expect(logs.at(-1)).toBe('recovery qualification: run 456 imported owned-bank-observation-1795600000000, session-recovery-only-1795600000000; it qualifies for source cccccccccccc');
+    expect(logs.at(-1)).toBe('recovery qualification: run 456 imported owned-bank-observation-1795600000000, session-recovery-only-1795600000000; it qualifies for recovery code aaaaaaaaaaaa (source cccccccccccc)');
     expect(JSON.parse(readFileSync(join(base, '.practice', 'deliveries', 'session-recovery-only-1795600000000', 'report.json'), 'utf8'))).toEqual({ id: 'session-recovery-only-1795600000000' });
     expect(JSON.parse(readFileSync(qualifyStateFile(base), 'utf8')).state).toBe('imported');
     expect(existsSync(join(tmp, 'recovery-qualify-'))).toBe(false);
@@ -108,7 +109,7 @@ test('a run that cannot be imported, read or finished counts as failed, so a fre
     };
     const state = () => JSON.parse(readFileSync(qualifyStateFile(base), 'utf8')) as QualifyRun;
     const write = (v: QualifyRun) => { mkdirSync(join(qualifyStateFile(base), '..'), { recursive: true }); writeFileSync(qualifyStateFile(base), JSON.stringify(v)); };
-    const pass = (s = source) => ensureHostedQualification(base, () => clock, l => logs.push(l), { exec, source: () => s, qualified: () => true, scratch: () => tmp });
+    const pass = (s = source) => ensureHostedQualification(base, () => clock, l => logs.push(l), { exec, source: () => s, qualified: () => ({ ok: true, rev: 'a'.repeat(64) }), scratch: () => tmp });
 
     // An expired artifact: two passes keep the run, the third counts it as failed, and its source then waits for the retry time.
     write(run('dispatched', source, clock));
@@ -176,4 +177,22 @@ test('an artifact with two copies of one delivery imports both into one folder, 
     rmSync(join(to, 'proof.json'));
     expect(importQualifyRun(base, '1', exec, scratch)).toEqual([]);
     expect(existsSync(join(to, 'proof.json'))).toBe(false);
+});
+
+// A delivery made at 192c55fe20 carried a proof for recovery code 11c4b0c0, while the launch source was 0f76b339: the
+// check against the launch source logged "it does not qualify", though the recovery pass accepted it and recovered.
+test('the qualification is checked against the recovery code revision on both sides, as the recovery pass checks it', () => {
+    const calls: unknown[][] = [];
+    const find = ((...a: unknown[]) => { calls.push(a); return a[1] === 'r'.repeat(64) && a[4] === 'r'.repeat(64) ? REF : null; }) as any;
+    const REF = { delivery: { path: 'd', sha256: '0'.repeat(64) }, proof: { path: 'p', sha256: '1'.repeat(64) } };
+    expect(currentRecoveryQualification('/base', 5, 9, { rev: () => 'r'.repeat(64), find })).toEqual({ rev: 'r'.repeat(64), ref: REF });
+    expect(calls).toEqual([['/base', 'r'.repeat(64), 5, 9, 'r'.repeat(64)]]);
+    expect(currentRecoveryQualification('/base', 0, 9, { rev: () => undefined, find })).toEqual({ rev: undefined, ref: null });
+    expect(calls).toHaveLength(1);
+    const src = readFileSync(join(import.meta.dir, '../src/session-recovery.ts'), 'utf8');
+    expect(src).toContain('= currentRecoveryQualification(resolvedRoot, target.endedAt, nowFn());');
+    expect(src).toContain('${QUALIFICATION_MISSING} for recovery code ${recoveryProofRev?.slice(0, 12)');
+    const qualify = readFileSync(join(import.meta.dir, '../src/recovery-qualify.ts'), 'utf8');
+    expect(qualify).toContain('const { rev, ref } = currentRecoveryQualification(base);');
+    expect(qualify).toContain('(deps.qualified ?? recoveryQualified)(base)');
 });

@@ -132,10 +132,19 @@ export interface CrestCoinBudgetInput {
     needMineRuby?: boolean;
 }
 
+// Karamja shop prices on the server (shop.rs2 calc_shop_value: item cost x the keeper's sell multiplier at base stock,
+// plus the keeper's delta for each item under base). Jiminua (karamja.npc, 1500, delta 20) sells Antipoison(3) (cost 288)
+// at 432, then 437. Alfonse (brimhaven.npc, 1300) sells tuna (cost 100) at 130 and swordfish (cost 200) at 260. Route chain
+// 50059665101 seeds 8 and 9 budgeted 200 an antipoison and 100 for both fish, and Jiminua refused the antipoison:
+// "You don't have enough coins."
+export const CREST_KARAMJA_PRICES = { ship: 30, antipoison: 440, tuna: 130, swordfish: 260 } as const;
+
 /** Computes coins required across Harry, Brimhaven ship/Alfonse/Jiminua, Magic Guild runes, Shilo carts, and quest-crest tolls. */
 export function planCrestCoinBudget(input: CrestCoinBudgetInput): number {
     const harry = (input.haveShrimp ? 0 : 10) + (input.haveBass ? 0 : 25) + (!input.buyFishAtAlfonse && (!input.haveTuna || !input.haveSwordfish) ? 10 : 0);
-    const karamja = input.haveAnti < 2 ? 30 + (2 - input.haveAnti) * 200 + (input.buyFishAtAlfonse ? 100 : 0) : 0;
+    const p = CREST_KARAMJA_PRICES;
+    const alfonse = input.buyFishAtAlfonse ? (input.haveTuna ? 0 : p.tuna) + (input.haveSwordfish ? 0 : p.swordfish) : 0;
+    const karamja = input.haveAnti < 2 ? p.ship + (2 - input.haveAnti) * p.antipoison + alfonse : 0;
     const guild = input.needGuildRunes ? input.needLaw * 300 + input.needDeath * 220 + input.needElemental * 8 : 0;
     const shilo = input.needMineRuby ? 400 : 0;
     return Math.max(500, harry + karamja + guild + shilo + 350);

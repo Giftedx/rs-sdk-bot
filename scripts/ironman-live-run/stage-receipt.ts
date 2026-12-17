@@ -209,15 +209,42 @@ export function stateFileFor(liveDir: string, account: string, alt: string): str
 export function passedFor(record: StageRecordLike | undefined, stage: StageDef, account: string, alt: string, arravAlt?: string): boolean {
     const r = record?.receipt;
     if (record?.status !== 'passed' || !r || !r.pass) return false;
-    if (r.account !== account || r.stage !== stage.id) return false;
+    if (r.account !== account || stageRow(r.stage) !== stageRow(stage.id)) return false;
     if (!stage.needsAlt) return true;
     // The Shield of Arrav stage runs with its own partner (live-runner --arrav-alt): its receipt names that partner.
     return r.alt === alt || (stage.altRole === 'arrav' && arravAlt !== undefined && r.alt === arravAlt);
 }
 
+/** The row of a plan stage id (plan-31-flax-bowstrings: flax-bowstrings). Any other stage id is its own row. */
+export const stageRow = (id: string): string => id.replace(/^plan-\d+-/, '');
+
+/**
+ * The record of a stage: the record under its own id, else a passed record of the same row under another stage number.
+ * A plan that inserts or moves a row renumbers the rows after it, and a row that an account passed under its old number
+ * must not run again (an order change while HaggisIron was live: plan-31-flax-bowstrings became plan-32-flax-bowstrings).
+ */
+export function stageRecord(state: KeyedState, stage: StageDef): StageRecordLike | undefined {
+    const own = state.stages[stage.id];
+    if (own?.status === 'passed' || !stage.id.startsWith('plan-')) return own;
+    const row = stageRow(stage.id);
+    const moved = Object.entries(state.stages).find(([id, r]) => id !== stage.id && id.startsWith('plan-') && stageRow(id) === row && r?.status === 'passed');
+    return moved?.[1] ?? own;
+}
+
+/** Whether the account passed this stage's row, under this stage number or another. */
+export function passedStage(state: KeyedState, stage: StageDef, account: string, alt: string, arravAlt?: string): boolean {
+    return passedFor(stageRecord(state, stage), stage, account, alt, arravAlt);
+}
+
 /** The first stage to run on --resume, or -1 when every stage has a passing receipt. */
 export function resumeIndex(stages: readonly StageDef[], state: KeyedState, account: string, alt: string, arravAlt?: string): number {
-    return stages.findIndex(s => !passedFor(state.stages[s.id], s, account, alt, arravAlt));
+    return stages.findIndex(s => !passedStage(state, s, account, alt, arravAlt));
+}
+
+/** The stages that --resume runs: from the first stage without a pass, less the later stages whose rows passed. */
+export function resumeStages(stages: readonly StageDef[], state: KeyedState, account: string, alt: string, arravAlt?: string): StageDef[] {
+    const first = resumeIndex(stages, state, account, alt, arravAlt);
+    return first < 0 ? [] : stages.slice(first).filter(s => !passedStage(state, s, account, alt, arravAlt));
 }
 
 /**
@@ -281,13 +308,20 @@ export const EXIT_TRANSIENT = 75;
  */
 /**
  * A failure in play from the server: a tick stall (tick-stream.ts TickStallError). No repair applies, so the stage runs
- * again. A dropped session (`session ended: disconnected`) is not one: its fleet claim stays held until a controlled
- * recovery confirms the logout (fleet-trade-claim.ts), so a rerun in this process fails with
- * `fleet account claim held by swarm` and spends a retry.
+ * again.
  */
 export const STALL_RERUNS = 2;
 export function isServerStall(exitCode: number, text: string): boolean {
     return exitCode !== 0 && /\bTickStallError\b|tick stream stalled/.test(text);
+}
+
+/**
+ * A session that the server dropped in play (`RESULT fail session ended: disconnected`). The server keeps the player in
+ * the world for up to 500 ticks, and each tick counts on every open board. The stage runs again at once: its login takes
+ * the player over (fleet-trade-claim.ts droppedOwnSession), which is not a relog, and its finished steps are skipped.
+ */
+export function isDroppedSession(exitCode: number, text: string): boolean {
+    return exitCode !== 0 && /^RESULT fail session ended: disconnected\b/m.test(text);
 }
 
 /**
@@ -305,7 +339,7 @@ export function isTransientStageFailure(exitCode: number, text: string): boolean
     // A release hold can come after play, so the play markers below do not make it a gameplay failure.
     if (isReleaseHoldStageEnd(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
-    return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager/i.test(text);
+    return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager|game socket failed before the session opened/i.test(text);
 }
 
 /** The state of the newest receipt of `account` in receipts.jsonl (live-runner.ts writeReceipt) that holds one. */

@@ -22,7 +22,7 @@ test('shelfCostSpan matches iterative shelfUnitPrice across pre-cap, boundary, a
     }
 });
 
-test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bit-for-bit across 500 random perturbations', () => {
+test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bit-for-bit across 600 random perturbations', () => {
     const activities = loadIronmanActivities();
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const byId = new Map(activities.map(a => [a.id, a]));
@@ -37,7 +37,7 @@ test('fastSimulateForTest matches simulateResumed and simulateIronmanSchedule bi
         };
         let feasibleCount = 0;
         let infeasibleCount = 0;
-        for (let iter = 0; iter < 250; iter++) {
+        for (let iter = 0; iter < 300; iter++) {
             const cand = [...base];
             for (let m = 0, moves = 1 + rand(2); m < moves; m++) {
                 const len = 1 + rand(3);

@@ -29,6 +29,7 @@ export {
     assertWorkerReleaseAsync,
     closedSessionRow,
     crashResidue,
+    ironmanRunPeer,
     isWorkerReleaseHold,
     loginBlockers,
     readPeerStatuses,

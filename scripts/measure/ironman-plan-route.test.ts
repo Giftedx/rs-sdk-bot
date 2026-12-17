@@ -6,9 +6,9 @@ import {
     carriesSessionInto, keepsSessionAfter, OPENING_PILOT_END, runsInProcess, sessionGroups, sessionQuestAfter, stageUsesQuest,
 } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
-import { PLAN_ROW_COMPANIONS, planRouteSegments } from './ironman-plan-route';
+import { PARTNER_SUFFIXES, PLAN_ROW_COMPANIONS, planRouteSegments } from './ironman-plan-route';
 
-test('session rehearsal preserves the order, isolates partners and requires every receipt', () => {
+test('session rehearsal preserves the order, names a partner for each partner row and requires every receipt', () => {
     const groups = sessionGroups(planStages());
     const segments = planRouteSegments({ staged: true });
     expect(groups[0]!.map(s => s.id)).toEqual(['plan-00-start','plan-01-cooks-assistant']);
@@ -16,15 +16,20 @@ test('session rehearsal preserves the order, isolates partners and requires ever
     expect(segments.map(s => s.id)).toEqual(groups.map(g => g[0]!.args![1]!));
     for (const [i, group] of groups.entries()) {
         const seg = segments[i]!;
-        if (group.some(s => s.needsAlt)) {
-            expect(group.length).toBe(1);
-            const preset = seg.id === 'qp-free-early' ? 'quest_arrav_staged' : 'quest_hero_assist';
-            expect(seg.companions).toEqual([{suffix:'p',preset}]);
-            expect(seg.args.slice(-2)).toEqual(['--staged-helper',preset]);
-            expect(planRouteSegments({ perRow: true, staged: true }).find(s => s.id === seg.id)?.companions).toEqual(seg.companions);
+        const partners = group.filter(s => s.needsAlt).map(s => s.args![1]!);
+        const presets = partners.map(row => row === 'qp-free-early' ? 'quest_arrav_staged' : 'quest_hero_assist');
+        if (group.length < 2) {
+            // A partner row alone keeps the <account>p partner of its own segment.
+            if (partners.length) expect(seg.companions).toEqual([{ suffix: 'p', preset: presets[0]! }]);
+            continue;
         }
-        if (group.length < 2) continue;
-        expect(seg.args.slice(-2)).toEqual(['--session-end', group.at(-1)!.args![1]!]);
+        expect(seg.args.slice(4, 6)).toEqual(['--session-end', group.at(-1)!.args![1]!]);
+        // A session that carries the main through partner rows names a partner for each: <account>p, then <account>q.
+        expect(seg.companions ?? []).toEqual(presets.map((preset, j) => ({ suffix: PARTNER_SUFFIXES[j]!, preset })));
+        if (partners.length) {
+            expect(seg.args).toContain(partners.map((row, j) => `${row}=${PARTNER_SUFFIXES[j]}`).join(','));
+            expect(seg.args.slice(-2)).toEqual(['--staged-helper', presets.join(',')]);
+        }
         const receipts = group.map(s => 'STAGE_RECEIPT ' + JSON.stringify({ stage: s.id, pass: true, evaluation: { pass: true } }));
         const log = (lines: string[]) => ['IRONMAN_STAGE_GUARDS ' + JSON.stringify(STAGE_GUARDS), ...lines, 'LOGOUT logged-out'].join('\n');
         expect(seg.pass(log(receipts))).toBe(true);
@@ -39,6 +44,10 @@ test('a plan row that needs a partner account gets one in the route; no other ro
     const needs = new Set(planStages().filter(s => s.needsAlt).map(s => s.args![1]!));
     for (const row of needs) expect(PLAN_ROW_COMPANIONS[row]).toBeDefined();
     for (const seg of planRouteSegments()) {
+        const partners = seg.rows.filter(row => needs.has(row));
+        expect((seg.companions ?? []).map(k => k.preset)).toEqual(partners.map(row => PLAN_ROW_COMPANIONS[row]![0]!.preset));
+    }
+    for (const seg of planRouteSegments({ perRow: true })) {
         if (needs.has(seg.id)) expect(seg.companions).toEqual(PLAN_ROW_COMPANIONS[seg.id]);
         else expect(seg.companions).toBeUndefined();
     }
@@ -83,7 +92,7 @@ test('the practice chain logs in and out at the same row edges as the live runne
     expect(rowsOf().some(rows => rows.length > 1)).toBe(true);
     // Each multi-row segment hands run-module.ts the span it plays in one session.
     for (const seg of planRouteSegments()) {
-        if (seg.rows.length > 1) expect(seg.args.slice(-2)).toEqual(['--session-end', seg.rows.at(-1)!]);
+        if (seg.rows.length > 1) expect(seg.args.slice(seg.args.indexOf('--session-end'), seg.args.indexOf('--session-end') + 2)).toEqual(['--session-end', seg.rows.at(-1)!]);
         else expect(seg.args).not.toContain('--session-end');
     }
 });

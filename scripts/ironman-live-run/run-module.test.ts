@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openHooks } from '../../packages/core/src/bot';
@@ -253,5 +253,45 @@ describe('the state of a row that logged in nothing', () => {
         expect(stageStateFromStatus(status(), 'HaggisIron', qp)).toBeUndefined();
         expect(stageStateFromStatus(status({ skills: SKILLS.slice(1).map(name => ({ name, xp: 1 })) }), 'IronKilt', qp)).toBeUndefined();
         expect(stageStateFromStatus(null, 'IronKilt', qp)).toBeUndefined();
+    });
+});
+
+describe('a practice session that carries the main through partner rows', () => {
+    test('names each partner row and checks each staged partner against the span', async () => {
+        const { partnerSuffixes, sessionBoundariesValid, sessionSpan, stagedHelpersValid } = await import('./run-module');
+        const { planStages } = await import('./plan-stages');
+        const stages = planStages();
+        const ids = stages.map(s => s.args![1]!);
+        const arrav = ids.indexOf('qp-free-early'), hero = ids.indexOf('heroes-quest');
+        const span = sessionSpan(stages, ids[arrav - 1]!, ids[hero + 1]!);
+        expect(span.map(s => s.args![1])).toEqual(ids.slice(arrav - 1, hero + 2));
+        expect(sessionSpan(stages, ids[hero]!, ids[arrav]!)).toEqual([]);
+        expect(sessionSpan(stages, 'heroes-quest').map(s => s.args![1])).toEqual(['heroes-quest']);
+        expect(stagedHelpersValid(span, ['quest_arrav_staged', 'quest_hero_assist'])).toBe(true);
+        expect(stagedHelpersValid(span, ['quest_hero_assist'])).toBe(true);
+        expect(stagedHelpersValid(sessionSpan(stages, 'heroes-quest'), ['quest_arrav_staged'])).toBe(false);
+        expect(stagedHelpersValid(span, ['quest_hero_assist', 'quest_hero_assist'])).toBe(false);
+        expect(stagedHelpersValid(span, ['quest_arrav_helper'])).toBe(false);
+        expect([...partnerSuffixes('qp-free-early=p,heroes-quest=q')]).toEqual([['qp-free-early', 'p'], ['heroes-quest', 'q']]);
+        expect(partnerSuffixes(undefined).size).toBe(0);
+        expect(() => partnerSuffixes('qp-free-early=pp')).toThrow('Invalid --partners');
+        // The first chain segment (plan-00-start .. plan-01-cooks-assistant) has no partner row.
+        const opening = sessionSpan(stages, ids[0]!, ids[1]!);
+        expect(opening.length).toBe(2);
+        expect(sessionBoundariesValid(opening, new Map())).toBe(true);
+        expect(sessionBoundariesValid(opening, new Map([[ids[0]!, 'p']]))).toBe(false);
+        expect(sessionBoundariesValid([], new Map())).toBe(false);
+        const both = partnerSuffixes('qp-free-early=p,heroes-quest=q');
+        expect(sessionBoundariesValid(span, both)).toBe(true);
+        expect(sessionBoundariesValid(span, partnerSuffixes('qp-free-early=p'))).toBe(false);
+        expect(sessionBoundariesValid(sessionSpan(stages, 'heroes-quest'), both)).toBe(false);
+    });
+
+    test('sets each stage its own gameplay env and partner, as the live runner does', () => {
+        const src = readFileSync(join(import.meta.dir, 'run-module.ts'), 'utf8');
+        const body = src.slice(src.indexOf('async function practiceSession('), src.indexOf('export function sessionSpan('));
+        expect(body).toContain("if (!sessionBoundariesValid(group, partners)) throw Error('Invalid session boundaries');");
+        expect(body).toContain('for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base)))');
+        expect(body).toContain("...(partner ? ['--alt', account + partner] : [])");
     });
 });

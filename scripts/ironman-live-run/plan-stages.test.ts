@@ -9,6 +9,7 @@ import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/wor
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
+import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowLevelDone, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
@@ -19,7 +20,7 @@ import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
@@ -496,13 +497,15 @@ describe('the row runner rules', () => {
         const [trip] = (PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps;
         expect(trip).toEqual({ ...LUNDAIL_FLOAT_STEP, skipIfQuest: 'Regicide' });
         // After Regicide (its prep bought the float on the regicide Lundail visit) the row makes no trip, whatever laws
-        // are left: IronKilt runs the row after Regicide.
+        // are left: IronKilt completed Regicide live before its plan put this row ahead of the qp-*-late rows.
         expect(stepDecision(trip!, view({ skills: { Magic: XP_99 }, completeQuests: new Set(['regicide']) }))).toEqual({ run: false, why: 'Regicide complete' });
         // The skip quest is no output of the row: HaggisIron's row 31 comes before Regicide (route chain run
         // 50028066411 s7: "outputs not met: quest Regicide not complete" when the step named it as its quest).
         expect(planStageForRow('lundail-runes')!.outputs.questsComplete).toBeUndefined();
+        // The qp-*-late sweeps cast teleports on these runes (route chain run 50074382764), so every account order runs
+        // the row before them.
         const ironKilt = loadIronmanAccountOrder('IronKilt')!;
-        expect(ironKilt.indexOf('lundail-runes')).toBeGreaterThan(ironKilt.indexOf('regicide'));
+        for (const late of ['qp-free-late', 'qp-early-late', 'qp-mid-late']) expect(ironKilt.indexOf('lundail-runes')).toBeLessThan(ironKilt.indexOf(late));
         // HaggisIron runs it at row 31, before Regicide.
         const haggis = loadIronmanAccountOrder('HaggisIron')!;
         expect(haggis.indexOf('lundail-runes')).toBe(30);
@@ -520,6 +523,18 @@ describe('the row runner rules', () => {
         // A rerun after the trip holds the laws.
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law - 1)).run).toBe(true);
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);
+    });
+
+    test('the glass row casts Telekinetic Grab with the laws the Lundail trip holds for it', () => {
+        const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
+        expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
+        expect(parseStep(spec.steps[0]!.text).env.TELEGRAB).toBe('1');
+        // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
+        const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;
+        expect([bench.script, ...bench.scriptArgs].join(' ')).toBe(spec.steps[0]!.text);
+        const banked = (id: number) => bench.presetConfig!.bank!.find(b => b.id === id)?.count;
+        expect(banked(563)).toBe(LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law);
+        expect(banked(556)).toBe(LUNDAIL_ROW_BUY.held[556]);
     });
 
     test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {
@@ -1126,6 +1141,24 @@ test("qp-free-late banks Fishing Contest's garlic from Morgan's cupboard; the ro
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: GARLIC, name: 'Garlic', count: 1 }] }, 'Iron');
     expect(stepDecision(GARLIC_STEP, owned)).toEqual({ run: false, why: `item ${GARLIC} already owned` });
     expect(stepDecision(GARLIC_STEP, view()).run).toBe(true);
+});
+
+test('an item gather step skips when every quest that uses the item is complete, and only then', () => {
+    // The quest presets that hold the item name its users; the partner presets are no quests.
+    expect(itemConsumerQuests(GARLIC)).toEqual(['Fishing Contest', 'Vampire Slayer']);
+    expect(itemConsumerQuests(CHEESE)).toEqual(["Witch's House"]);
+    expect(GARLIC_STEP.skipIfQuestsDone).toEqual(itemConsumerQuests(GARLIC));
+    expect(WITCH_CHEESE_STEP.skipIfQuestsDone).toEqual(itemConsumerQuests(CHEESE));
+    // An account that finished both garlic quests (and none of the qp-free-late quests it gathers beside) makes no trip.
+    const done = view({ completeQuests: new Set(['fishing contest', 'vampire slayer']) });
+    expect(stepDecision(GARLIC_STEP, done)).toEqual({ run: false, why: 'every quest that uses the item is complete (Fishing Contest, Vampire Slayer)' });
+    expect(planErrandRows(planStages().find(s => s.id.endsWith('-qp-free-late'))!.id, done).flatMap(r => r.steps).some(s => s.gives?.id === GARLIC)).toBe(false);
+    // One user still open: the step runs (its own owned-item skip still applies).
+    const half = view({ completeQuests: new Set(['fishing contest']) });
+    expect(stepDecision(GARLIC_STEP, half).run).toBe(true);
+    expect(planErrandRows(planStages().find(s => s.id.endsWith('-qp-free-late'))!.id, half).flatMap(r => r.steps).some(s => s.gives?.id === GARLIC)).toBe(true);
+    // The quests of the row the step sits in are not its users.
+    expect(stepDecision(GARLIC_STEP, view({ completeQuests: new Set(['romeo & juliet', 'demon slayer', 'ernest the chicken', 'prince ali rescue', 'clock tower']) })).run).toBe(true);
 });
 
 test('bank the Tourist Trap hammer and MM wool before the Digsite junk drops, only when carried', () => {

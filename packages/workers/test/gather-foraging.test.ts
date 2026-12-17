@@ -30,7 +30,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { chickenTakenByOther, selectFeatherChicken } from '../src/gather/foraging';
+import { chickenTakenByOther, parseTileArg, selectFeatherChicken, spawnDepositMiss, spawnNearWalk, spawnWaitOffline } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -663,7 +663,7 @@ test('a stack trip takes all that is left; other items fill the free slots', () 
     expect(tripSize(-3, true, 9)).toBe(0);
 });
 
-async function runSpawnCli(mode: 'complete' | 'partial' | 'error' | 'missing-credit' | 'world-error' | 'close-error') {
+async function runSpawnCli(mode: 'complete' | 'partial' | 'error' | 'missing-credit' | 'world-error' | 'close-error' | 'slow-walk' | 'no-bank', extraEnv: Record<string, string> = {}) {
     const root = resolve(import.meta.dir, '../../..');
     const directory = resolve(root, '.practice/catalog-useful-gaps/unit-fixtures');
     mkdirSync(directory, { recursive: true });
@@ -671,7 +671,7 @@ async function runSpawnCli(mode: 'complete' | 'partial' | 'error' | 'missing-cre
     writeFileSync(
         preload,
         `import {mock} from 'bun:test';
-const mode=${JSON.stringify(mode)};let tick=0,pack=[],bank=0,generation=0,opened=false,calls=0;
+const mode=${JSON.stringify(mode)};let tick=0,pack=[],bank=0,generation=0,opened=false,calls=0,dest=null,walked=[];
 const state=()=>({player:{worldX:3185,worldZ:3436,level:0},inventory:pack,bank:{isOpen:opened,items:[]}});
 const session={name:'fixture',tick:()=>tick,onTick:()=>()=>{},ended:new Promise(()=>{}),client:{objType:()=>({stackable:false})},
  sdk:{getState:state,getInventory:()=>pack},bankObservation:()=>generation?{generation,items:bank?[{id:1573,name:'Doogle leaves',count:bank}]:[]}:null,
@@ -680,16 +680,16 @@ const session={name:'fixture',tick:()=>tick,onTick:()=>()=>{},ended:new Promise(
 const botMod=${JSON.stringify(resolve(root, 'packages/core/src/bot.ts'))},gatherMod=${JSON.stringify(resolve(root, 'packages/core/src/gather.ts'))},walkMod=${JSON.stringify(resolve(root, 'packages/core/src/walk.ts'))},ticksMod=${JSON.stringify(resolve(root, 'packages/core/src/ticks.ts'))},qsMod=${JSON.stringify(resolve(root, 'packages/workers/src/quest/sweep.ts'))};
 const [realBot,realGather,realWalk,realTicks,realQs]=await Promise.all([import(botMod),import(gatherMod),import(walkMod),import(ticksMod),import(qsMod)]);
 mock.module(botMod,()=>({...realBot,openBot:async()=>session,getWorld:async()=>{if(mode==='world-error')throw Error('world unavailable');return{};},accountOf:()=>({}),countItems:()=>0,
- finish:async(_sessions,ok,detail)=>{console.log('TEST_FINAL '+JSON.stringify({ok,detail,bank,calls}));process.exitCode=ok?0:1;}}));
-mock.module(gatherMod,()=>({...realGather,gatherItems:async()=>{calls++;tick++;if(calls>1&&mode==='error')throw Error('collector fault after bank');pack=[{id:1573,name:'Doogle leaves',count:mode==='complete'||mode==='close-error'?2:1,slot:0}];return null;}}));
-mock.module(walkMod,()=>({...realWalk,goTo:async()=>({ok:true})}));
+ finish:async(_sessions,ok,detail)=>{console.log('TEST_FINAL '+JSON.stringify({ok,detail,bank,calls,dest,walked}));process.exitCode=ok?0:1;}}));
+mock.module(gatherMod,()=>({...realGather,gatherItems:async(_s,_w,_g,_walk,o)=>{calls++;tick+=mode==='slow-walk'||mode==='no-bank'?150:1;dest=o?.destination??null;if(calls>1&&mode==='error')throw Error('collector fault after bank');pack=[{id:1573,name:'Doogle leaves',count:mode==='complete'||mode==='close-error'||mode==='slow-walk'||mode==='no-bank'?2:1,slot:0}];return null;}}));
+mock.module(walkMod,()=>({...realWalk,goTo:async(_s,_w,to)=>{walked.push({x:to.x,z:to.z});return mode==='no-bank'?{ok:false,reason:'timeout'}:{ok:true};}}));
 mock.module(ticksMod,()=>({...realTicks,waitUntil:async(_s,test,options)=>{for(let i=0;i<(options?.timeoutTicks??20);i++){if(test(state()))return true;tick++;}return test(state());}}));
 mock.module(qsMod,()=>({...realQs,nearestBanks:()=>[{x:3185,z:3436,level:0}]}));
 `,
     );
     const child = Bun.spawn([process.execPath, '--preload', preload, resolve(root, 'scripts/aio-skiller.ts'), 'fixture', 'gather', 'foraging', 'spawn', '1573', '2'], {
         cwd: root,
-        env: { ...process.env, TICKS: '100' },
+        env: { ...process.env, TICKS: '100', ...extraEnv },
         windowsHide: true,
         stdout: 'pipe',
         stderr: 'pipe',
@@ -755,6 +755,55 @@ test('ground gather CLI retains a confirmed credit when bank closing fails', asy
     expect(result.detail).toContain('banked=2');
     expect(result.detail).toContain('remaining=0');
     expect(result.detail).toContain('bank close after credit failed');
+});
+
+// Live HaggisIron plan-33: the walk to the spawn spent the budget, the item was held, and the run stopped at the bank
+// with `wait_offline=100 no bank in reach`, so a relog only banked it.
+test('ground gather CLI banks a held item after the gather budget is spent, with no offline wait', async () => {
+    const result = await runSpawnCli('slow-walk', { NEAR: '3152,3401,0' });
+    expect(result.code).toBe(0);
+    expect(result.ok).toBe(true);
+    expect(result.bank).toBe(2);
+    expect(result.detail).not.toContain('wait_offline');
+    expect(result.dest).toEqual({ x: 3152, z: 3401, level: 0 });
+    // The planned source is walked to first (35 tiles from the start), then the bank.
+    expect(result.walked).toEqual([{ x: 3152, z: 3401 }, { x: 3185, z: 3436 }]);
+});
+
+test('ground gather CLI asks no respawn wait for a held item that no bank took', async () => {
+    const result = await runSpawnCli('no-bank');
+    expect(result.ok).toBe(false);
+    expect(result.bank).toBe(0);
+    expect(result.dest).toBeNull();
+    expect(result.walked.every((w: { x: number }) => w.x !== 3152)).toBe(true);
+    expect(result.detail).toContain('no bank in reach');
+    expect(result.detail).not.toContain('wait_offline');
+});
+
+test('spawnWaitOffline asks a wait only for a spawn that was not there', () => {
+    expect(spawnWaitOffline({ failed: false, targetMet: false, held: 0 })).toBe('wait_offline=100');
+    expect(spawnWaitOffline({ failed: false, targetMet: false, held: 1 })).toBeNull();
+    expect(spawnWaitOffline({ failed: false, targetMet: true, held: 0 })).toBeNull();
+    expect(spawnWaitOffline({ failed: true, targetMet: false, held: 0 })).toBeNull();
+});
+
+test('spawnDepositMiss names the cause of an unbanked held item', () => {
+    expect(spawnDepositMiss({ stopped: true, reachedBank: true })).toBe('stopped before the deposit');
+    expect(spawnDepositMiss({ stopped: false, reachedBank: true })).toBe('no bank took the item');
+    expect(spawnDepositMiss({ stopped: false, reachedBank: false })).toBe('no bank in reach');
+});
+
+test('spawnNearWalk walks to a planned source past SPAWN_NEAR_TILES or on another floor', () => {
+    expect(spawnNearWalk({ x: 2617, z: 3299, level: 0 }, { x: 3152, z: 3401, level: 0 })).toBe(true);
+    expect(spawnNearWalk({ x: 3150, z: 3410, level: 0 }, { x: 3152, z: 3401, level: 0 })).toBe(false);
+    expect(spawnNearWalk({ x: 3152, z: 3401, level: 1 }, { x: 3152, z: 3401, level: 0 })).toBe(true);
+});
+
+test('parseTileArg reads x,z[,level]', () => {
+    expect(parseTileArg('3152,3401,0')).toEqual({ x: 3152, z: 3401, level: 0 });
+    expect(parseTileArg('2562,2973')).toEqual({ x: 2562, z: 2973, level: 0 });
+    expect(parseTileArg(undefined)).toBeUndefined();
+    expect(parseTileArg('near')).toBeUndefined();
 });
 
 test('safeSpawnWalk and nonWildernessBanks block Wilderness coordinates by default', async () => {
