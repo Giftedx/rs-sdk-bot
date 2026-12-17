@@ -1187,9 +1187,7 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 const r = await runItemMagic(s, o.combo, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
                 if (!r.ok) throw Error('teleport alch combo ' + r.stop);
                 combos++;
-                if (casts < o.casts && !over()) {
-                    await rest(spellDelay(o.combo.name) + 1);
-                }
+                // runItemMagic returns after the alch's spellDelay + 1, so the next teleport click is not lost.
             } else if (startedAtDest && casts < o.casts && !over()) {
                 const delayRem = castStart + 4 - s.tick();
                 if (delayRem > 0) await rest(delayRem);
