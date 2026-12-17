@@ -119,9 +119,19 @@ export function trackLoginTriggers(s: Session, maxTicks = 50): () => void {
     let welcome = false;
     let stopped = false;
     const start = s.tick();
+    // The SDK's own getState, taken now: a host that lends the session (plan-row-live.ts borrowSession) puts a
+    // getState on the SDK that hides every message from before the loan, the welcome message too. Live IronKilt
+    // plan-59 read realLogin=false on a real login through it and relogged for nothing.
+    const sdk = s.sdk as { getState: (...a: unknown[]) => unknown };
+    const getState = sdk.getState;
+    const seeWelcome = () => {
+        if (welcome) return;
+        const st = getState.call(sdk) as { gameMessages?: { text?: string }[] } | null;
+        welcome = (st?.gameMessages ?? []).some(m => WELCOME.test(String(m?.text ?? '').trim()));
+    };
+    seeWelcome();
     const observe = (): boolean => {
-        const st = s.sdk.getState() as { gameMessages?: { text?: string }[] } | null;
-        if (!welcome) welcome = (st?.gameMessages ?? []).some(m => WELCOME.test(String(m?.text ?? '').trim()));
+        seeWelcome();
         const flags = questFlags((s as { client?: unknown }).client);
         const armed: Record<string, boolean> = {};
         for (const t of LOGIN_TRIGGERS) {
