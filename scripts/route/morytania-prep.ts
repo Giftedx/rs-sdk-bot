@@ -92,6 +92,10 @@ const SILVER_ROCK_IDS = new Set([2100, 2101]);
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const bankCount = (s: Session, id: number) => countById((s.sdk.getState()?.bank?.items ?? []), id);
 const wornHas = (s: Session, ids: readonly number[]) => s.sdk.getEquipment().some(e => ids.includes(e.id));
+// The prep plan counts the bank and the worn gear: depositPack leaves the gear on, so a worn staff of fire counted as
+// none and sent the account to Zaff for a second one (1,500 coins and the walk).
+export const bankAndWorn = (bank: (id: number) => number, worn: readonly { id: number; count?: number }[]) =>
+    (id: number) => bank(id) + worn.reduce((n, e) => n + (e.id === id ? Math.max(1, e.count ?? 1) : 0), 0);
 
 async function walkNoSpells(s: Session, to: { x: number; z: number; level: number }, what: string) {
     // Full-ore/bar/shark legs have 0 free slots so plan on foot without goTo's bank-stock teleport stop.
@@ -942,7 +946,7 @@ export async function morytaniaPrep(s: Session) {
         || await ensureCleanTarrominAtOpenBank(s, VARROCK_EAST_BANK);
 
     const plan = planMorytaniaPrep(
-        id => bankCount(s, id),
+        bankAndWorn(id => bankCount(s, id), s.sdk.getEquipment()),
         s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
         done,
