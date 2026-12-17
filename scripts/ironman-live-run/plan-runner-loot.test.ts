@@ -734,7 +734,8 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
         expect(canShareLiveSession(slug, combat, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
         expect(canShareLiveSession(fm, combat, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
-        expect(canShareLiveSession(slug, hero, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        // A partner stage carries the main's session: the partner logs in on its own.
+        expect(canShareLiveSession(slug, hero, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
         expect(canShareLiveSession(fm, slug, { releaseMatches: false, sessionUsedQuest: false })).toBe(false);
         expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false, nextHasGap: true })).toBe(false);
         expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false, nextHasStopFile: true })).toBe(false);
