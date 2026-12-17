@@ -974,7 +974,8 @@ let giveSlotsByFolder: Map<string, number> | undefined;
 /**
  * The free pack slots a quest needs for what it picks up and what its NPCs give: the larger of the hard minimum
  * (MIN_PICKUP_SLOTS, the four orbs of Underground Pass) and the quest's `giveSlots` (knowledge/quests.json, an upper
- * bound over every `inv_add` of the quest folder). Undefined when the quest has no folder or no count.
+ * bound over every `inv_add` of the quest folder) plus the slots of its QUEST_PICKUPS (ground pickups, which no
+ * `inv_add` counts), at most 28. Undefined when the quest has no folder or no count.
  */
 export function questPickupSlots(quest: string): number | undefined {
     giveSlotsByFolder ??= new Map(
@@ -983,7 +984,8 @@ export function questPickupSlots(quest: string): number | undefined {
     );
     const gives = giveSlotsByFolder.get(SWEEP_QUEST_FOLDERS[quest] ?? `quest_${quest}`);
     if (gives === undefined) return undefined;
-    return Math.max(quest === 'upass' ? PASS_ORBS.length : MIN_PICKUP_SLOTS, gives);
+    const pickups = slotsFor(QUEST_PICKUPS[quest] ?? [], []);
+    return Math.min(28, Math.max(quest === 'upass' ? PASS_ORBS.length : MIN_PICKUP_SLOTS, gives + pickups));
 }
 
 /**

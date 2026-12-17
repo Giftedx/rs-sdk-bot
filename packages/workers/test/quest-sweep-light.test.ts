@@ -499,6 +499,10 @@ test('questPickupSlots keeps the hard minimum and the gives of the quest folder'
     // A sweep key whose folder is not quest_<key>.
     expect(questPickupSlots('elemental')).toBe(8);
     expect(questPickupSlots('no-such-quest')).toBeUndefined();
+    // Ground pickups that no inv_add counts: hunt gives 6 slots and lists 11 slots of pickups (QUEST_PICKUPS).
+    expect(questPickupSlots('hunt')).toBe(17);
+    // At most the whole pack.
+    expect(questPickupSlots('chompybird')).toBe(28);
 });
 
 test('the bank view gives the pickup slots only when every deposit came from depositPlan', () => {
