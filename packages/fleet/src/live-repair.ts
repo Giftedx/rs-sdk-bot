@@ -9,11 +9,12 @@
 //   the reason in the SWARM log line and in the end record.
 
 import { isWorkerReleaseHold } from '../../core/src/worker-release';
-import { scriptKey } from './swarm-stop';
 
 /** The live runner script of the strict Ironman accounts. */
 export const LIVE_IRONMAN_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
-export const isLiveIronmanScript = (script: string | undefined): boolean => !!script && scriptKey(script) === LIVE_IRONMAN_SCRIPT;
+// The same key as swarm-stop.ts scriptKey. swarm-stop.ts imports this module, so this module does not import it.
+export const isLiveIronmanScript = (script: string | undefined): boolean =>
+    !!script && script.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase() === LIVE_IRONMAN_SCRIPT;
 
 export type LiveRepairKind =
     | 'release-refusal' | 'release-reload' | 'login-refused' | 'route-service' | 'lease-held' | 'low-ram' | 'offline-wait'
