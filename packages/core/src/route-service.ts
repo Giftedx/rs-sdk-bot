@@ -16,7 +16,7 @@ import { pathfindingDataKey } from './pathcache';
 import { createPlanCache, type PlanCache } from './plan-cache';
 import { ownerPlanPath } from './plan-lock';
 import { ensureLiveProcessPriority } from './process-priority';
-import { cachedReleaseFor } from './worker-release';
+import { cachedClosureRevision } from './worker-release';
 import { routeRequestKey } from './route-request-key';
 import type { TripPlan } from './trip';
 import {
@@ -58,11 +58,18 @@ function swarmLiveJob(): string | null {
     try { return liveIronmanJob(JSON.parse(readFileSync(ownerPlanPath(repoRoot), 'utf8'))); } catch { return null; }
 }
 
-/** What a saved plan cache depends on: the route worker and plan cache code (their release hash) and the route data. */
-export function planCacheFileKey(dataKey: string): string {
+// The code whose change can change a saved plan: the route worker, the plan cache and every file they name, with the
+// knowledge files of the travel rules. The route service client is hashed, but not the files it names: they are the
+// session, login and release code of a client process (bot/, host.ts, worker-release/), which no plan runs. With them,
+// most merges changed the key and a restarted service loaded no plans.
+export const PLAN_CODE_ENTRIES = ['packages/core/src/route-worker.ts', 'packages/core/src/plan-cache.ts'];
+export const PLAN_CODE_STOPS = ['packages/core/src/route-service-client.ts'];
+
+/** What a saved plan cache depends on: the plan code (PLAN_CODE_ENTRIES) and the route data. */
+export function planCacheFileKey(dataKey: string, base = repoRoot): string {
     let code: string;
-    try { code = cachedReleaseFor(['packages/core/src/route-worker.ts', 'packages/core/src/plan-cache.ts'], repoRoot); } catch { code = routeServiceRev(); }
-    return JSON.stringify({ v: 1, code, dataKey });
+    try { code = cachedClosureRevision(PLAN_CODE_ENTRIES, PLAN_CODE_STOPS, base); } catch { code = routeServiceRev(); }
+    return JSON.stringify({ v: 2, code, dataKey });
 }
 
 /** Writes the cache's plans under `key`; false when the write failed. */
