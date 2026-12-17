@@ -17,6 +17,7 @@ import {
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { waitOfflineText } from '../../packages/core/src/wait-offline';
 
 export const CREST_PREP_ITEMS = {
     coins: 995,
@@ -473,13 +474,26 @@ async function talkChoiceUntil(
     if (!done()) await q.fail(`crest-prep ${label} failed`);
 }
 
+// A mined gem rock comes back after at most 200 ticks (mine.dbrow gem_rock rock_respawnrate, which
+// scale_by_playercount only shortens). Shilo has 7 (m44_46.jm2 loc 2111), and a gem is a ruby 5 times in 128
+// (gem_rock_table), so the search empties the rocks about 3 times. Each wait runs logged out: about 7 logged-in ticks
+// for a login, against up to 200 logged in. The live stall watch also ends a stage idle for 180 ticks.
+export const SHILO_GEM_RESPAWN_TICKS = 200;
+const SHILO_EMPTY_CHECKS = 3;
+export const shiloGemsEmptyText = (gems: number, wait: number) =>
+    `crest-prep shilo gem rocks contested, all mined after ${gems} gems this login ${waitOfflineText(wait)}`;
+/** Ticks to wait logged out for the first gem rock back: the oldest depletion of this login, else a full respawn. */
+export const shiloGemRespawnWait = (firstMineTick: number | null, tick: number) =>
+    firstMineTick === null ? SHILO_GEM_RESPAWN_TICKS : Math.max(20, SHILO_GEM_RESPAWN_TICKS + 5 - (tick - firstMineTick));
+
+const inShilo = (q: QuestPrepHandle) => {
+    const p = q.pos();
+    return Boolean(p && p.worldX >= 2815 && p.worldX <= 2875 && p.worldZ <= 3015);
+};
+
 async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     if (q.cnt(CREST_PREP_ITEMS.ruby) >= 1) return;
-    const inShilo = () => {
-        const p = q.pos();
-        return Boolean(p && p.worldX >= 2815 && p.worldX <= 2875 && p.worldZ <= 3015);
-    };
-    if (!inShilo()) {
+    if (!inShilo(q)) {
         await q.travel('to brimhaven hajedy', { x: BRIMHAVEN_HAJEDY.x, z: BRIMHAVEN_HAJEDY.z, tol: 3 });
         await talkChoiceUntil(q, 'hajedy to shilo', 510, [/^Yes please, I'd like to go to Shilo Village\.$/i], () => q.near(2834, 2951, 6), 80);
         await closeAnyDialog(q);
@@ -489,6 +503,9 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     const deadline = q.s.tick() + 3600;
     const legendsDone = questFlags(q.s.client)?.find(f => f.name === 'Legends Quest')?.state === 'complete';
     let miss = 0;
+    let empty = 0;
+    let gems = 0;
+    let firstMineTick: number | null = null;
     while (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1 && q.s.tick() < deadline) {
         await q.guard('mine shilo gem rock');
         await closeAnyDialog(q);
@@ -502,12 +519,21 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
             .sort((a: any, b: any) => a.distance - b.distance);
         const rock = rocks[miss % Math.max(1, rocks.length)];
         if (!rock) {
+            // Other players mine these rocks too ("contested" lets the runner poll past a repeated result).
+            if (++empty >= SHILO_EMPTY_CHECKS) {
+                await q.fail(shiloGemsEmptyText(gems, shiloGemRespawnWait(firstMineTick, q.s.tick())));
+            }
             await q.waitTicks(2);
             continue;
         }
+        empty = 0;
         const xp0 = q.xp('Mining');
         await q.opLoc(rock, q.opIndex(rock, /^mine$/i));
         const got = await q.waitUntil(() => q.has(CREST_PREP_ITEMS.uncutRuby) || q.xp('Mining') > xp0 || q.dialogOpen(), 16);
+        if (q.xp('Mining') > xp0) {
+            gems++;
+            firstMineTick ??= q.s.tick();
+        }
         miss = got ? 0 : miss + 1;
     }
     if (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1) {
@@ -526,6 +552,10 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
 }
 
 export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
+    // A rerun after the logged-out wait at the Shilo gem rocks (shiloGemsEmptyText) logs in at the rocks. No known bank
+    // is near (the nearest, Yanille, is 210 tiles off Karamja), so the ruby search goes on before the entry bank. An
+    // empty bank view keeps one of each gem Legends Quest needs.
+    if (inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < 1) await acquireShiloRuby(q, {});
     const firstBank = q.cheb(CATHERBY_BANK.x, CATHERBY_BANK.z) <= 10 ? CATHERBY_BANK : undefined;
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
     const haveShrimp = q.cnt(CREST_PREP_ITEMS.shrimp) + (bank[CREST_PREP_ITEMS.shrimp] ?? 0);

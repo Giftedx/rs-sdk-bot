@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { CREST_PREP_ITEMS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, type CrestPrepHandle } from './crest-prep';
+import { CREST_PREP_ITEMS, SHILO_GEM_RESPAWN_TICKS, ensureCrestPrep, planCrestCoinBudget, shiloGemDrops, shiloGemRespawnWait, shiloGemsEmptyText, type CrestPrepHandle } from './crest-prep';
+import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 
 test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys Law runes upstairs, and teleports to Al Kharid Bank', async () => {
     let pos = { worldX: 3092, worldZ: 3242, level: 0 };
@@ -787,4 +788,43 @@ test('the last mining slot is for the Family Crest ruby even when Legends needs 
     const bycatch = { id: 341 };
     expect(shiloGemDrops([...pack.slice(1), opal, bycatch], () => 0, false)).toEqual([bycatch]);
     expect(shiloGemDrops([...pack.slice(1), opal, { id: 1619 }], () => 0, false)).toEqual([]);
+});
+
+test('emptied Shilo gem rocks end the step with a logged-out wait for the first rock back', () => {
+    expect(shiloGemRespawnWait(null, 500)).toBe(SHILO_GEM_RESPAWN_TICKS);
+    expect(shiloGemRespawnWait(1000, 1030)).toBe(SHILO_GEM_RESPAWN_TICKS + 5 - 30);
+    expect(shiloGemRespawnWait(1000, 1400)).toBe(20);
+    const text = `RESULT fail script threw: Error: ${shiloGemsEmptyText(7, 175)}`;
+    expect(parseWaitOffline(text)).toBe(175);
+    expect(isContestedWait(text)).toBe(true);
+    // The same text after a rerun (7 more gems, no ruby) still waits: the rocks come back by themselves.
+    expect(shouldWaitOffline(text, 3, text)).toBe(175);
+});
+
+test('a rerun at the Shilo gem rocks goes on mining before any bank and waits logged out when the rocks are empty', async () => {
+    const pos = { worldX: 2823, worldZ: 3001, level: 0 };
+    const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1]]);
+    const invList = () => [...inv].filter(([, n]) => n > 0).map(([id, count], slot) => ({ id, count, slot }));
+    let tick = 0;
+    let banks = 0;
+    const fake = {
+        s: { tick: () => tick, client: undefined, bot: { dropItem: async () => ({ success: true }) }, direct: async () => {} },
+        st: () => ({ nearbyLocs: [], nearbyNpcs: [] }),
+        pos: () => pos,
+        inv: invList,
+        cnt: (id: number) => inv.get(id) ?? 0,
+        has: (id: number) => (inv.get(id) ?? 0) > 0,
+        cheb: (x: number, z: number) => Math.max(Math.abs(pos.worldX - x), Math.abs(pos.worldZ - z)),
+        near: () => true,
+        dialogOpen: () => false,
+        guard: async (label: string) => { if (/bank/i.test(label)) banks++; },
+        walk: async () => {},
+        travel: async () => { throw Error('travel off Shilo'); },
+        waitTicks: async (n = 1) => { tick += n; },
+        fail: async (msg: string) => { throw Error(msg); },
+    } as unknown as CrestPrepHandle;
+    const err = await ensureCrestPrep(fake).then(() => null, (e: Error) => e.message);
+    expect(err).toContain('crest-prep shilo gem rocks contested');
+    expect(parseWaitOffline(err!)).toBe(SHILO_GEM_RESPAWN_TICKS);
+    expect(banks).toBe(0);
 });
