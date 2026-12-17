@@ -427,7 +427,7 @@ describe('tick-workers zero-wasted-tick regressions', () => {
 
     test('stealStall steals consecutive units with zero post-steal idle wait when stall is up', async () => {
         const clock = makeTickClock();
-        const r = stallRecipes().find(x => !x.questGate)!;
+        const r = stallRecipes().find(x => !x.questGate && x.name !== 'stealing_bakery_stall')!;
         const lootId = r.loot[0]!;
         let lootCount = 0;
         let xp = 1000;

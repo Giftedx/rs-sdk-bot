@@ -59,85 +59,29 @@ export const THIEVING_DIRECT_CWARS_WAYPOINTS: readonly [number, number, number][
     [2621, 3293, 2],
 ];
 
-const BAKERS_STALL_SAFE_CENTER = { x: 2667, z: 3310 };
-const BAKERS_STALL_SIDE_OFFSETS: readonly [number, number][] = [
-    [2, 0], [2, 1], [-1, 0], [-1, 1], [0, -1], [1, -1], [0, 2], [1, 2],
-];
+/** The emergency stall steal ends at a stop, the steal limit, or the bites wanted. */
+export const emergencyStallDone = (v: { stopped: boolean; steals: number; maxSteals: number; bites: number; targetBites: number }) =>
+    v.stopped || v.steals >= v.maxSteals || v.bites >= v.targetBites;
 
-/** Steal an emergency food buffer from an Ardougne Baker's stall using native sight + walkability checks. */
+/** Steal an emergency food buffer from the tucked tile east of the Ardougne east baker's stall (stealAtBakerTuck). */
 async function stealEmergencyStallFood(main: Session, stop: () => boolean, targetBites = 6, maxSteals = 4): Promise<boolean> {
     const startBites = foodBitesCount(main);
+    const { BAKER_TUCK_TILE, stealAtBakerTuck } = await import('../packages/workers/src/gather/baker-tuck');
     const curPos = main.sdk.getState()?.player;
-    if (curPos && chebDist({ x: curPos.worldX, z: curPos.worldZ }, BAKERS_STALL_SAFE_CENTER) > 8) {
-        await walkWaypointsSafe(main, [[2662, 3305, 2], [BAKERS_STALL_SAFE_CENTER.x + 2, BAKERS_STALL_SAFE_CENTER.z, 1]], stop);
+    if (curPos && chebDist({ x: curPos.worldX, z: curPos.worldZ }, BAKER_TUCK_TILE) > 8) {
+        await walkWaypointsSafe(main, [[2662, 3305, 2], [BAKER_TUCK_TILE.x, BAKER_TUCK_TILE.z, 1]], stop);
     }
-    const pf = await import('../vendor/rs-sdk/sdk/pathfinding').catch(() => undefined);
-    if (pf) {
-        const { loadPathfinding } = await import('../packages/core/src/pathcache');
-        await loadPathfinding();
-    }
-    const { stallRecipes, stallSight, stallWatched } = await import('../packages/workers/src/gather');
-    const bakeryRecipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
-    const sight = bakeryRecipe ? await stallSight(main, bakeryRecipe) : undefined;
-    const blockedTiles = new Set<string>();
-    let noTileStreak = 0;
-
-    for (let step = 0, steals = 0; step < 36 && steals < maxSteals && !stop() && foodBitesCount(main) < targetBites && main.sdk.getInventory().length < 28; step++) {
-        const st = main.sdk.getState();
-        const me = st?.player;
-        if (!st || !me) {
-            await waitTicks(main, 1);
-            continue;
-        }
-        if (me.hp <= 5) {
-            await eatAnyFood(main);
-            if ((main.sdk.getState()?.player?.hp ?? 0) <= 4 && !hasAnyFood(main)) break;
-        }
-        const stalls = st.nearbyLocs
-            .filter(l => /^baker'?s stall$/i.test(l.name) && l.x >= 2664 && l.optionsWithIndex.some(o => /steal/i.test(o.text)));
-        const useStalls = stalls.length > 0 ? stalls : st.nearbyLocs.filter(l => /^baker'?s stall$/i.test(l.name) && l.optionsWithIndex.some(o => /steal/i.test(o.text)));
-        if (useStalls.length === 0) {
-            await waitTicks(main, 1);
-            continue;
-        }
-        const watchers = st.nearbyNpcs.filter(n => /^(guard|baker)$/i.test(n.name));
-        const tileWatched = (x: number, z: number) => bakeryRecipe && sight
-            ? stallWatched(bakeryRecipe, { worldX: x, worldZ: z, level: me.level ?? 0 }, st.nearbyNpcs, sight)
-            : watchers.some(w => chebDist({ x: w.x, z: w.z }, { x, z }) <= 5);
-        const candidates = useStalls.flatMap(stall =>
-            BAKERS_STALL_SIDE_OFFSETS
-                .map(([dx, dz]) => ({ stall, x: stall.x + dx, z: stall.z + dz }))
-                .filter(t => !blockedTiles.has(`${t.x},${t.z}`))
-                .filter(t => !pf || pf.isTileWalkable(me.level ?? 0, t.x, t.z))
-                .filter(t => !tileWatched(t.x, t.z)),
-        ).sort((a, b) => chebDist(a, { x: me.worldX, z: me.worldZ }) - chebDist(b, { x: me.worldX, z: me.worldZ }));
-        const pick = candidates[0];
-        if (!pick) {
-            if (++noTileStreak >= 6) break;
-            await waitTicks(main, 1);
-            continue;
-        }
-        noTileStreak = 0;
-        if (me.worldX !== pick.x || me.worldZ !== pick.z) {
-            const walkRes = await main.bot.walkTo(pick.x, pick.z, 0);
-            const after = main.sdk.getState()?.player;
-            if (!walkRes.success || (after?.worldX === me.worldX && after?.worldZ === me.worldZ)) {
-                blockedTiles.add(`${pick.x},${pick.z}`);
-            }
-            continue;
-        }
-        if (tileWatched(me.worldX, me.worldZ)) {
-            await waitTicks(main, 1);
-            continue;
-        }
-        const op = pick.stall.optionsWithIndex.find(o => /steal/i.test(o.text));
-        if (!op) break;
-        const before = foodBitesCount(main);
-        steals++;
-        await main.direct({ type: 'interactLoc', x: pick.stall.x, z: pick.stall.z, locId: pick.stall.id, optionIndex: op.opIndex, reason: 'SDK' });
-        for (let w = 0; w < 4 && !stop() && foodBitesCount(main) === before; w++) {
-            await waitTicks(main, 1);
-        }
+    let steals = 0;
+    try {
+        // The caller restocks at low Hitpoints with no food, and eats after the restock. Only a guard in sight of the
+        // tucked tile holds a steal.
+        await stealAtBakerTuck(main, {
+            done: () => emergencyStallDone({ stopped: stop(), steals, maxSteals, bites: foodBitesCount(main), targetBites }),
+            deadline: main.tick() + 36,
+            onSteal: () => steals++,
+        });
+    } catch (error) {
+        console.log(`WARN emergency stall food: ${String((error as Error)?.message ?? error).slice(0, 120)}`);
     }
     return foodBitesCount(main) > startBites || foodBitesCount(main) >= targetBites;
 }
@@ -202,8 +146,9 @@ const MARKET_STALLS: readonly MarketStallSpec[] = [
         locPattern: /^baker'?s stall$/i,
         maxX: 2675,
         lootIds: [1891, 2309, 1901], // cake, bread, chocolate slice
-        anchor: { x: 2667, z: 3310 },
-        offsets: [[2, 0], [2, 1], [-1, 0], [-1, 1], [0, -1], [1, -1], [0, 2], [1, 2]],
+        // The steals go through stealAtBakerTuck: the tucked tile, 2 east of the east stall at 2667,3310.
+        anchor: { x: 2669, z: 3310 },
+        offsets: [[2, 0]],
     },
 ];
 const MARKET_STALL_LOOT_IDS = new Set<number>(MARKET_STALLS.flatMap(s => s.lootIds));
@@ -456,8 +401,30 @@ export async function runArdougneStunRelogThieving(opts: {
 
         // Lv 5..54: steal from Ardougne Market stalls (0 stun, 0 relog, 3t cycle) before Knights at 55.
         if (lvl >= 5 && lvl < 55 && process.env.THIEVING_STALLS !== '0' && st.nearbyLocs.some(l => /stall$/i.test(l.name))) {
-            const ctx = await getStallCtx();
             const spec = MARKET_STALLS.find(m => lvl >= m.minLevel);
+            if (spec?.recipeName === 'stealing_bakery_stall') {
+                // The baker's stall: steal from the tucked tile in slices of up to 100 ticks, so the checks above run
+                // between them. A slice ends at a level up, low Hitpoints, a stop or the cap.
+                const { stealAtBakerTuck } = await import('../packages/workers/src/gather/baker-tuck');
+                const stopped = () => opts.isStopped() || elapsedNow() >= opts.cap;
+                const t0 = main.tick();
+                try {
+                    const r = await stealAtBakerTuck(main, {
+                        done: () => stopped() || (main.sdk.getSkill('Thieving')?.baseLevel ?? 0) !== lvl,
+                        deadline: main.tick() + 100,
+                        hpLow: () => (main.sdk.getState()?.player?.hp ?? 0) <= tier.stunDamage,
+                        walkTo: t => walkWaypointsSafe(main, [[2662, 3305, 2], [t.x, t.z, 1]], stopped),
+                    });
+                    attempts += r.stolen + r.refused;
+                } catch (error) {
+                    console.log(`WARN bakery stall: ${String((error as Error)?.message ?? error).slice(0, 120)}`);
+                }
+                // The Baker's refusals are no guard alert. A Hitpoints loss still shows on the next pass (prevHp).
+                lastMsgMark = latestMark(main.sdk.getState()?.gameMessages ?? [], lastMsgMark);
+                if (main.tick() === t0) await waitTicks(main, 1);
+                continue;
+            }
+            const ctx = await getStallCtx();
             const recipe = spec ? ctx.recipes.get(spec.recipeName) : undefined;
             const sight = spec ? ctx.sightMap.get(spec.recipeName) : undefined;
             if (spec && recipe && sight) {

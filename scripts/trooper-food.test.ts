@@ -1,5 +1,6 @@
 import {test,expect} from 'bun:test';
-import {stageTrooperFood,stallChoice,trooperCookPlan,RAW_BEEF,COOKED_MEAT,BURNT_MEAT,TROOPER_RANGE,TROOPER_COOK_TILE,TROOPER_COOK_WANT,TROOPER_COOK_PACKS,STALL_SPOT,STALL_FILL,GUARD_SAFE} from './trooper-food';
+import {stageTrooperFood,stealStallFood,trooperCookPlan,trooperStallDone,RAW_BEEF,COOKED_MEAT,BURNT_MEAT,TROOPER_RANGE,TROOPER_COOK_TILE,TROOPER_COOK_WANT,TROOPER_COOK_PACKS,STALL_FILL} from './trooper-food';
+import {BAKER_TUCK_TILE} from '../packages/workers/src/gather/baker-tuck';
 import {TROOPER_SITE} from '../packages/workers/src/combat';
 import type {Session} from '../packages/core/src/inprocess';
 
@@ -17,10 +18,10 @@ test('the cook plan: nothing while owned trooper food covers the want, else pack
 });
 
 // A bank, a pack, the range and a baker's stall: a cook turns one raw beef into cooked meat, the first of each pack
-// into burnt meat; a steal from the stall's west side tile gives one cake.
+// into burnt meat; a steal from the tucked tile east of the stall gives one cake.
 const STALL={id:635,name:"Baker's stall",x:2667,z:3310,level:0,options:['Steal-from'],optionsWithIndex:[{text:'Steal-from',opIndex:2}]};
 function fixture(o:{beef:number;food?:number;range?:boolean;thieving?:number;guard?:{x:number;z:number}}){
-    let tick=0,open=false,generation=0,pos={x:2619,z:3332};const walks:string[]=[];
+    let tick=0,open=false,generation=0,pos={x:2619,z:3332};const walks:string[]=[],clicks:string[]=[];
     const listeners=new Set<()=>void>();
     const inv:any[]=[{id:1895,name:'Slice of cake',count:1,slot:0},{id:1895,name:'Slice of cake',count:1,slot:1},{id:995,name:'Coins',count:7750,slot:2}];
     const bank:any[]=[{id:RAW_BEEF,name:'Raw beef',count:o.beef,slot:0},...(o.food?[{id:COOKED_MEAT,name:'Cooked meat',count:o.food,slot:1}]:[])];
@@ -31,7 +32,7 @@ function fixture(o:{beef:number;food?:number;range?:boolean;thieving?:number;gua
     let cooks=0;
     const session:any={name:'cook-fixture',tick:()=>tick,onTick:(f:()=>void)=>{listeners.add(f);return()=>listeners.delete(f);},ended:new Promise(()=>{}),
         bankObservation:()=>open?{generation,at:Date.now(),items:bank}:null,
-        direct:async(a:any)=>{if(a.type!=='interactLoc'||a.locId!==STALL.id||a.optionIndex!==2||pos.x!==STALL.x-1||pos.z!==STALL.z)return{success:false};add(inv,1891,'Cake',1,false);return{success:true};},
+        direct:async(a:any)=>{if(a.type==='interactLoc')clicks.push(`${pos.x},${pos.z}`);if(a.type!=='interactLoc'||a.locId!==STALL.id||a.optionIndex!==2||pos.x!==BAKER_TUCK_TILE.x||pos.z!==BAKER_TUCK_TILE.z)return{success:false};add(inv,1891,'Cake',1,false);return{success:true};},
         sdk:{getState:state,getInventory:()=>inv,getSkill:(n:string)=>n==='Thieving'?{level:o.thieving??99,baseLevel:o.thieving??99}:{level:60,baseLevel:60},
             sendUseItemOnLoc:async(slot:number,x:number,z:number,id:number)=>{
                 const i=inv.findIndex(r=>r.slot===slot&&r.id===RAW_BEEF);
@@ -43,7 +44,7 @@ function fixture(o:{beef:number;food?:number;range?:boolean;thieving?:number;gua
             withdrawItem:async(item:any,n:number)=>{item.count-=n;add(inv,item.id,item.name,n,false);generation++;return{success:true};}}};
     const walk=async(x:number,z:number)=>{walks.push(`${x},${z}`);pos={x,z};return true;};
     const banked=(id:number)=>bank.filter(r=>r.id===id).reduce((n,r)=>n+r.count,0);
-    return {session:session as Session,inv,bank,walk,walks,banked,dispose:()=>clearInterval(timer)};
+    return {session:session as Session,inv,bank,walk,walks,clicks,banked,dispose:()=>clearInterval(timer)};
 }
 
 test('an account short of trooper food cooks its banked raw beef at the range and banks the meat',async()=>{
@@ -82,7 +83,9 @@ test('short of food with no beef left, it steals a pack at the baker\'s stalls a
         expect(f.banked(1891)).toBe(STALL_FILL);expect(f.inv).toEqual([]);
         // The pack it arrived with went to the bank first, so the stall trip starts with every slot free.
         expect(f.banked(995)).toBe(7750);
-        expect(f.walks).toEqual([`${STALL_SPOT.x},${STALL_SPOT.z}`,`${TROOPER_SITE.bank.x},${TROOPER_SITE.bank.z}`]);
+        expect(f.walks).toEqual([`${BAKER_TUCK_TILE.x},${BAKER_TUCK_TILE.z}`,`${TROOPER_SITE.bank.x},${TROOPER_SITE.bank.z}`]);
+        // Every steal leaves from the tucked tile.
+        expect(new Set(f.clicks)).toEqual(new Set([`${BAKER_TUCK_TILE.x},${BAKER_TUCK_TILE.z}`]));
     }finally{f.dispose();}
     // The beef comes first: 10 raw beef make 9 meat, under the 20 wanted, so the stall follows.
     const both=fixture({beef:10});try{
@@ -92,22 +95,22 @@ test('short of food with no beef left, it steals a pack at the baker\'s stalls a
     }finally{both.dispose();}
 });
 
-test('the thief stands on a stall side tile with no guard near, one away from the Baker first',()=>{
-    const here={x:2660,z:3310},free=()=>false;
-    // Alone at the market: the nearest side tile of the stall.
-    expect(stallChoice([STALL],[],here,free)).toMatchObject({tile:{x:STALL.x-1,z:STALL.z},loc:STALL});
-    // A guard within GUARD_SAFE tiles of that tile rules it out; the far side of the stall is taken.
-    const guard={name:'Guard',x:STALL.x-1-GUARD_SAFE,z:STALL.z};
-    const far=stallChoice([STALL],[guard],here,free)!;
-    expect(Math.max(Math.abs(far.tile.x-guard.x),Math.abs(far.tile.z-guard.z))).toBeGreaterThan(GUARD_SAFE);
-    // Guards on every side: no tile, so the thief waits.
-    expect(stallChoice([STALL],[guard,{name:'Guard',x:STALL.x+3,z:STALL.z}],here,free)).toBeUndefined();
-    // A tile the Baker watches comes after one he does not.
-    const baker={name:'Baker',x:STALL.x-3,z:STALL.z};
-    expect(stallChoice([STALL],[baker],here,free)!.tile.x).toBe(STALL.x+2);
-    // A refused tile rests; a stall with nothing to steal is no stall.
-    expect(stallChoice([STALL],[],here,t=>t.x===STALL.x-1)!.tile).not.toMatchObject({x:STALL.x-1});
-    expect(stallChoice([{...STALL,options:[],optionsWithIndex:[]}],[],here,free)).toBeUndefined();
+test('the stall steal ends at the fill, a stop, or Hitpoints at the floor',()=>{
+    const v={food:3,fill:24,hp:40,floor:30,stop:false};
+    expect(trooperStallDone(v)).toBe(false);
+    expect(trooperStallDone({...v,food:24})).toBe(true);
+    expect(trooperStallDone({...v,stop:true})).toBe(true);
+    expect(trooperStallDone({...v,hp:30})).toBe(true);
+    expect(trooperStallDone({...v,hp:31})).toBe(false);
+});
+
+test('a guard in sight of the tucked tile holds every steal; the thief never moves to another tile',async()=>{
+    const f=fixture({beef:0,guard:{x:BAKER_TUCK_TILE.x+2,z:BAKER_TUCK_TILE.z}});try{
+        const r=await stealStallFood(f.session,{walk:f.walk,cap:20});
+        expect(r).toMatchObject({stolen:0,refused:0});
+        expect(f.clicks).toEqual([]);
+        expect(f.walks).toEqual([`${BAKER_TUCK_TILE.x},${BAKER_TUCK_TILE.z}`]);
+    }finally{f.dispose();}
 });
 
 test('a stop request or a missing range ends the stage with an error; the pack is never dropped',async()=>{

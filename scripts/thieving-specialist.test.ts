@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '../packages/core/src/inprocess';
 import {
+    emergencyStallDone,
     pickNearestStallTile,
     runArdougneStunRelogThieving,
 } from './thieving-specialist';
@@ -168,5 +169,13 @@ describe('thieving-specialist residual optimizations', () => {
         expect(pickNearestStallTile(choices, 2662, 3314)?.id).toBe('near');
         expect(pickNearestStallTile(choices, 2665, 3314)?.id).toBe('mid');
         expect(pickNearestStallTile([], 2662, 3314)).toBeUndefined();
+    });
+
+    test('the emergency stall steal ends at a stop, the steal limit or the bites wanted', () => {
+        const v = { stopped: false, steals: 1, maxSteals: 4, bites: 2, targetBites: 6 };
+        expect(emergencyStallDone(v)).toBe(false);
+        expect(emergencyStallDone({ ...v, stopped: true })).toBe(true);
+        expect(emergencyStallDone({ ...v, steals: 4 })).toBe(true);
+        expect(emergencyStallDone({ ...v, bites: 6 })).toBe(true);
     });
 });

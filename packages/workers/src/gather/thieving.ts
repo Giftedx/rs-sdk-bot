@@ -38,6 +38,7 @@ import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { defaultWalkTargetPersist, productionStopRequested, watchProductionLife } from './runtime';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
+import { BAKER_TUCK_TILE, stealAtBakerTuck } from './baker-tuck';
 
 const ROOT = resolve(import.meta.dir, '../../../..');
 const CONTENT = resolve(ROOT, 'vendor/rs-sdk/server/content');
@@ -1015,6 +1016,7 @@ export async function stealStall(s: Session, name: string, maximum: number, cap:
     if (!Number.isSafeInteger(maximum) || maximum < 1 || !Number.isSafeInteger(cap) || cap < 1) throw Error('invalid stall order');
     const r = stallRecipes().find(x => x.name === name);
     if (!r) throw Error('unknown native stall');
+    if (r.name === BAKERY_STALL) return stealBakeryStall(s, r, maximum, cap, stop);
     const life = watchProductionLife(s, stop);
     const start = s.tick();
     const over = () => life.stopped() || s.tick() - start >= cap;
@@ -1078,6 +1080,38 @@ export async function stealStall(s: Session, name: string, maximum: number, cap:
         : null;
     if (offlineAsk) detail = `${detail} ${offlineAsk}`;
     return { ok: !detail && made === maximum && preserved, made, attempts, loot, preserved, xpGain: xp() - xp0, ticks: s.tick() - start, detail };
+}
+
+export const BAKERY_STALL = 'stealing_bakery_stall';
+
+/** The baker's stall steals from the tucked tile east of the east stall (stealAtBakerTuck), with the stealStall receipt. */
+async function stealBakeryStall(s: Session, r: StallRecipe, maximum: number, cap: number, stop: () => boolean) {
+    const life = watchProductionLife(s, stop);
+    const start = s.tick();
+    const inv = () => s.sdk.getInventory().map(i => ({ id: i.id, count: i.count }));
+    const xp = () => s.sdk.getSkillXp('Thieving') ?? 0;
+    const initial = inv();
+    const xp0 = xp();
+    const made = () => r.loot.reduce((n, id) => n + stockCount(inv(), id) - stockCount(initial, id), 0);
+    let detail = '';
+    let attempts = 0;
+    try {
+        if ((s.sdk.getSkill('Thieving')?.level ?? 0) < r.level) throw Error('stall thieving level short');
+        const t = await stealAtBakerTuck(s, { done: () => life.stopped() || made() >= maximum, deadline: start + cap });
+        attempts = t.stolen + t.refused;
+        if (made() < maximum) throw Error(life.reason() || `stall tick budget (${t.why})`);
+    } catch (error) {
+        detail = String(error);
+    }
+    const final = inv();
+    const loot: Record<number, number> = {};
+    for (const id of r.loot) {
+        const n = stockCount(final, id) - stockCount(initial, id);
+        if (n) loot[id] = n;
+    }
+    const preserved = initial.every(i => stockCount(final, i.id) === stockCount(initial, i.id) + (loot[i.id] ?? 0));
+    detail ||= life.reason();
+    return { ok: !detail && made() === maximum && preserved, made: made(), attempts, loot, preserved, xpGain: xp() - xp0, ticks: s.tick() - start, detail };
 }
 
 // ---------------------------------------------------------------------------
@@ -1795,11 +1829,10 @@ export const refugeDue = (v: { ticks: number; none: number; moved: boolean; atRe
 const LOBSTER_RE = /^lobster$/i;
 const BANK_FOOD_PATTERNS = [/^trout$/i, /^salmon$/i, LOBSTER_RE, /^shark$/i, /^cake$/i, /^2\/3 cake$/i, /^slice of cake$/i, /^bread$/i, /^chocolate slice$/i];
 const BIG_FOOD = /^(trout|salmon|lobster|shark)$/i;
-const STALL_SPOT: Tile = { x: 2655, z: 3310 };
-const STALL = /^baker'?s stall$/i;
+// The Baker of the west baker's stall (2654,3311) keeps the bakery shop.
+const BAKER_SHOP_SPOT: Tile = { x: 2655, z: 3310 };
 const GUARD = /^guard$/i;
 const BAKER = /^baker$/i;
-const GUARD_SAFE = 6;
 export const FOOD_ORDER = [/^slice of cake$/i, /^2\/3 cake$/i, /^cake$/i, /^chocolate slice$/i, /^bread$/i, /^trout$/i, /^salmon$/i, LOBSTER_RE, /^shark$/i];
 const foodRank = (i: { name: string }) => FOOD_ORDER.findIndex(re => re.test(i.name));
 export const foodBiteHeal = (i: { id: number }): number | undefined => questFoodDefinitions().get(i.id)?.heal;
@@ -2836,7 +2869,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let stolen = 0;
     let refused = 0;
     let stallEmptyTrips = 0;
-    let stallPickTicks = 0;
+    // No knight pick runs during a stall trip: the log keeps the key at 0.
+    const stallPickTicks = 0;
+    // The ticks a guard in sight of the tucked tile held the stall steal.
     let stallOwnerWaits = 0;
     const banned = new Map<number, number>();
     let noopRun = 0;
@@ -3385,154 +3420,60 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     };
 
     // fillTo: the Hitpoints of held food at which the trip ends; without it the trip fills STALL_FILL items.
+    // The thief steals from the tucked tile east of the east baker's stall (stealAtBakerTuck).
     const stallTrip = async (fillTo?: number) => {
         stallTrips++;
         const f0 = food();
         const stolenAtStart = stolen;
         const xpAt = xpOf();
-        let knightXpInTrip = 0;
-        await walk(STALL_SPOT, 2);
+        await walk(BAKER_TUCK_TILE, 2);
         const s0 = clock();
-        const badUntil = new Map<string, number>();
-        const pick0 = stallPickTicks;
-        const key = (t: Tile) => `${t.x},${t.z}`;
-        const d = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+        // No knight pick runs at the stall, so a Hitpoints loss there is a guard hit. A frail thief leaves on one.
         let seen = hp();
-        let picked = false;
-        const watch = new Map<number, { recipe: StallRecipe; sight: StallSight } | null>();
-        const watchOf = async (locId: number) => {
-            if (!watch.has(locId)) {
-                let found: { recipe: StallRecipe; sight: StallSight } | null = null;
-                if (STALL_SIGHT) {
-                    try {
-                        const recipe = stallRecipes().find(r => r.loc === locId);
-                        const sight = recipe && (await stallSight(s, recipe));
-                        if (recipe && sight) found = { recipe, sight };
-                    } catch (e) {
-                        console.log(`WARN stall sight unavailable: ${String((e as Error)?.message ?? e).slice(0, 120)}`);
-                    }
-                }
-                watch.set(locId, found);
-            }
-            return watch.get(locId)!;
+        let hit = false;
+        const guardHitSeen = () => {
+            if (guardHit(seen, hp(), false)) hit = true;
+            seen = hp();
+            return hit;
         };
         try {
-            while (food() < STALL_FILL && (fillTo === undefined || heldHeal() < fillTo) && 28 - inv().length > 0 && clock() - s0 < 400 && !died && now() < TICKS) {
-                if (stopFilePresent() || stop() || targetReached()) return;
-                const hurt = guardHit(seen, hp(), picked);
-                seen = hp();
-                picked = false;
-                if (frail() && hurt) {
-                    console.log(`STALL left: a guard hit, hp=${hp()} food=${food()} t=${now()}`);
-                    if (hp() <= eatAt() && food() > 0) await eat();
-                    stallRestUntil = clock() + STALL_REST;
-                    stallFled = true;
-                    break;
-                }
-                if (randomEventsOf(s)?.busy()) {
-                    await waitTicks(s, 1);
-                    continue;
-                }
-                if (hp() <= eatAt() && food() > 0) {
-                    await eat();
-                    continue;
-                }
-                const npcs = (st()?.nearbyNpcs ?? []) as any[];
-                const guards = npcs.filter(n => GUARD.test(n.name)).map(n => ({ x: n.x, z: n.z }));
-                const bakers = npcs.filter(n => BAKER.test(n.name)).map(n => ({ x: n.x, z: n.z }));
-                const locs = (st()?.nearbyLocs ?? []) as any[];
-                const blocked = new Set<string>();
-                for (const l of locs) if (/stall/i.test(l.name)) for (const dx of [0, 1]) for (const dz of [0, 1]) blocked.add(key({ x: l.x + dx, z: l.z + dz }));
-                const me = pos();
-                if (!me) {
-                    await waitTicks(s, 1);
-                    continue;
-                }
-                const here = { x: me.worldX, z: me.worldZ };
-                const opts: { tile: Tile; loc: any; score: number }[] = [];
-                let ownerSees = 0;
-                for (const l of locs) {
-                    if (!STALL.test(l.name) || !(l.options ?? []).some((o: string) => /steal/i.test(o))) continue;
-                    const o = { x: l.x, z: l.z };
-                    const w = await watchOf(l.id);
-                    const sides = [
-                        { x: o.x - 1, z: o.z },
-                        { x: o.x - 1, z: o.z + 1 },
-                        { x: o.x + 2, z: o.z },
-                        { x: o.x + 2, z: o.z + 1 },
-                        { x: o.x, z: o.z - 1 },
-                        { x: o.x + 1, z: o.z - 1 },
-                        { x: o.x, z: o.z + 2 },
-                        { x: o.x + 1, z: o.z + 2 },
-                    ];
-                    for (const t of sides) {
-                        if (blocked.has(key(t)) || (badUntil.get(key(t)) ?? 0) > clock()) continue;
-                        // Keep the full radius for frail accounts or missing sight data. Otherwise a stall
-                        // between the thief and a guard can put this side out of view (stealing.rs2).
-                        const nearGuard = guards.some(g => d(g, t) <= GUARD_SAFE);
-                        if (nearGuard && (frail() || !w)) continue;
-                        const sees = w ? ownerSeesTile(w.recipe, t, me.level ?? 0, npcs, w.sight) : null;
-                        if (sees) {
-                            ownerSees++;
-                            continue;
-                        }
-                        if (w && tileWatchedNextTick(t, npcs, w.recipe, w.sight, me.level ?? 0)) continue;
-                        const bakerD = Math.min(99, ...bakers.map(b => d(b, t)));
-                        opts.push({ tile: t, loc: l, score: (sees === false || bakerD > 5 ? 0 : 100 - bakerD * 10) + d(t, here) + (nearGuard ? 4 : 0) });
-                    }
-                }
-                if (opts.length === 0 && ownerSees > 0) stallOwnerWaits++;
-                if (opts.length === 0) {
-                    const k = npcs.some(n => KNIGHT.test(n.name) && d({ x: n.x, z: n.z }, here) <= 6);
-                    if (k && knightPickSafe(hp(), guardFloor()) && !(frail() && food() < FRAIL_FLOOR)) {
-                        const k0 = clock();
-                        const kx0 = xpOf();
-                        picked = true;
-                        await steal(6);
-                        stallPickTicks += clock() - k0;
-                        knightXpInTrip += xpOf() - kx0;
-                    } else {
-                        idleTicks++;
-                        idleWhy.stall++;
-                        await waitTicks(s, 1);
-                    }
-                    continue;
-                }
-                opts.sort((a, b) => a.score - b.score);
-                const best = opts[0]!;
-                if (d(best.tile, here) > 0) {
-                    if (typeof s.direct === 'function' && typeof s.onTick === 'function' && Boolean(s.client)) {
-                        const walker = await (cachedWalker ??= sessionWalker(s, { noFareFloat: true }));
-                        await walkPath(walker, [{ x: best.tile.x, z: best.tile.z, tol: 0 }], {
-                            stop: () => died || ended !== '' || stop() || !!randomEventsOf(s)?.busy(),
-                        });
-                    } else {
-                        await s.bot.walkTo(best.tile.x, best.tile.z, 0, { timeout: 8000 });
-                    }
-                    const p = pos();
-                    if (!p || p.worldX !== best.tile.x || p.worldZ !== best.tile.z) badUntil.set(key(best.tile), clock() + 30);
-                    continue;
-                }
-                const op = best.loc.optionsWithIndex.find((o: any) => /steal/i.test(o.text))?.opIndex ?? 2;
-                const before = food();
-                await s.direct({ type: 'interactLoc', x: best.loc.x, z: best.loc.z, locId: best.loc.id, optionIndex: op, reason: 'SDK' } as any);
-                let got = false;
-                for (let i = 0; i < 3 && !got; i++) {
-                    await waitTicks(s, 1);
-                    got = food() > before;
-                }
-                if (got) {
+            const r = await stealAtBakerTuck(s, {
+                done: () =>
+                    food() >= STALL_FILL ||
+                    (fillTo !== undefined && heldHeal() >= fillTo) ||
+                    died ||
+                    ended !== '' ||
+                    stopFilePresent() ||
+                    stop() ||
+                    targetReached() ||
+                    now() >= TICKS ||
+                    (frail() && guardHitSeen()),
+                deadline: s.tick() + Math.max(1, Math.min(400, TICKS - now())),
+                // With no food the thief steals at any Hitpoints; the first steal feeds it.
+                hpLow: () => hp() <= eatAt() && food() > 0,
+                eat: () => eat(),
+                // Without stall sight, each guard in range sees the tile.
+                sight: STALL_SIGHT ? undefined : () => true,
+                onSteal: () => {
                     stolen++;
                     lastSteal = clock();
                     saveSteal();
-                } else {
-                    refused++;
-                    badUntil.set(key(best.tile), clock() + 6);
-                }
+                },
+            });
+            refused += r.refused;
+            stallOwnerWaits += r.guardTicks;
+            if (hit) {
+                console.log(`STALL left: a guard hit, hp=${hp()} food=${food()} t=${now()}`);
+                if (hp() <= eatAt() && food() > 0) await eat();
+                stallRestUntil = clock() + STALL_REST;
+                stallFled = true;
             }
+        } catch (e) {
+            lastFail = `stall: ${String((e as Error)?.message ?? e).slice(0, 120)}`;
+            console.log(`WARN ${lastFail}`);
         } finally {
-            stallTicks += clock() - s0 - (stallPickTicks - pick0);
-            stallXp += stallStealXp(xpOf() - xpAt, knightXpInTrip);
+            stallTicks += clock() - s0;
+            stallXp += stallStealXp(xpOf() - xpAt, 0);
             stallEmptyTrips = knightEmptyTrips(stallEmptyTrips, stolen - stolenAtStart, food() - f0);
             console.log(`STALL trip=${stallTrips} food=${food()} heal=${heldHeal()} fillTo=${fillTo ?? '-'} stolen=${stolen} refused=${refused} t=${now()}`);
         }
@@ -3550,7 +3491,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         shopTrips++;
         const before = food();
         let healLeft = fillTo === undefined ? Infinity : fillTo - heldHeal();
-        await walk(STALL_SPOT, 3);
+        await walk(BAKER_SHOP_SPOT, 3);
         const q0 = clock();
         try {
             const o = await s.bot.openShop(BAKER);

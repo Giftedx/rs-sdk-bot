@@ -114,6 +114,8 @@ export type TuckOptions = {
     walkTo?: (t: typeof BAKER_TUCK_TILE) => Promise<unknown>;
     /** Line of sight. Default: the client collision map, else the stalls as blockers. */
     sight?: StallSight;
+    /** Runs in the tick callback that shows the loot of each steal. */
+    onSteal?: () => void;
 };
 
 export type TuckResult = { stolen: number; refused: number; guardTicks: number; ticks: number; why: TuckAction | 'deadline' };
@@ -146,6 +148,8 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
     const loot = () => countWhere(s.sdk.getInventory(), i => isLoot(i.id));
     const extra = () => s.sdk.getInventory().find(i => isLoot(i.id) && !keep(i.id));
     let stolen = 0, refused = 0, guardTicks = 0, walks = 0;
+    // The click in flight outlives one wait: a wait can time out in the tick that sends a click.
+    let pending: TuckPending | null = null;
     const finish = (why: TuckResult['why']): TuckResult => {
         const r = { stolen, refused, guardTicks, ticks: s.tick() - start, why };
         console.log(`BAKER_TUCK ${JSON.stringify(r)}`);
@@ -189,16 +193,19 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
             continue;
         }
         // act === 'steal': one look a tick, each in the tick callback, with no await between the look and the click.
-        let pending: TuckPending | null = null;
         await waitUntil(
             s,
             state => {
-                if (o.done() || (o.hpLow?.() ?? false)) return !pending;
+                // The loot of the click in flight can be what makes the caller done: count it before the wait ends.
+                const halt = o.done() || (o.hpLow?.() ?? false);
                 const stall = tuckStall((state?.nearbyLocs ?? []) as readonly TuckLoc[]);
-                const guard = !!stall && guardSeesTuck((state?.nearbyNpcs ?? []) as readonly BakerNpc[], sight);
+                const guard = !halt && !!stall && guardSeesTuck((state?.nearbyNpcs ?? []) as readonly BakerNpc[], sight);
                 if (guard) guardTicks++;
-                const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard });
-                if (step.result === 'stolen') stolen++;
+                const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard: guard || halt });
+                if (step.result === 'stolen') {
+                    stolen++;
+                    o.onSteal?.();
+                }
                 if (step.result === 'refused') refused++;
                 if (step.result === 'stolen') {
                     // The stall is bare for 8 ticks: unwanted loot drops now, so the pack never fills with it.
@@ -209,7 +216,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                 if (step.click && stall && typeof s.direct === 'function') {
                     void s.direct({ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: stealOption(stall), reason: 'SDK' } as never);
                 }
-                if (s.sdk.getInventory().length >= 28 && !pending) return true;
+                if (halt || s.sdk.getInventory().length >= 28) return !pending;
                 return false;
             },
             { timeoutTicks: Math.max(1, Math.min(20, o.deadline - s.tick())) },

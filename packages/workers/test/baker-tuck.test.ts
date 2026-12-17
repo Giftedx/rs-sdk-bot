@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { BAKER_EAST_STALL, BAKER_TUCK_TILE, guardSeesTuck, stealOption, tuckAction, tuckStall, tuckTick } from '../src/gather/baker-tuck';
+import { BAKER_EAST_STALL, BAKER_TUCK_TILE, guardSeesTuck, stealAtBakerTuck, stealOption, tuckAction, tuckStall, tuckTick } from '../src/gather/baker-tuck';
+import { BAKERY_STALL, stallRecipes, stealStall } from '../src/gather/thieving';
 
 const stall = (x: number, z: number, name = "Baker's stall", steal = true) => ({
     id: steal ? 2561 : 634,
@@ -66,4 +67,100 @@ test('a refused click is seen two ticks on and the next click leaves in that tic
     expect(tuckTick({ pending: sent.pending, tick: 103, loot: 4, stallUp: false, guard: false })).toEqual({ pending: null, click: false, result: 'lost' });
     // A guard in sight holds the click.
     expect(tuckTick({ pending: null, tick: 100, loot: 4, stallUp: true, guard: true }).click).toBe(false);
+});
+
+// A market with the east baker's stall. A steal works only from the tucked tile: it gives one cake, and the stall is
+// bare for 8 ticks. `guardUntil` keeps a guard beside the tile until that tick.
+function market(o: { at?: { x: number; z: number }; guardUntil?: number; bare?: number } = {}) {
+    let tick = 0;
+    let pos = o.at ?? { ...BAKER_TUCK_TILE };
+    let bareUntil = -1;
+    const clicks: { tick: number; x: number; z: number }[] = [];
+    const listeners = new Set<() => void>();
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const state = () => ({
+        player: { worldX: pos.x, worldZ: pos.z, level: 0, lifeId: 1, respawnCount: 0, isDead: false },
+        inventory: inv,
+        nearbyLocs: tick < bareUntil ? [stall(2667, 3310, 'Market stall', false)] : [stall(2667, 3310)],
+        nearbyNpcs: tick < (o.guardUntil ?? -1) ? [{ id: 32, name: 'Guard', x: 2671, z: 3310, inCombat: false }] : [],
+    });
+    const timer = setInterval(() => {
+        tick++;
+        for (const f of [...listeners]) f();
+    }, 1);
+    const session: any = {
+        name: 'tuck-fixture',
+        tick: () => tick,
+        onTick: (f: () => void) => {
+            listeners.add(f);
+            return () => listeners.delete(f);
+        },
+        ended: new Promise(() => {}),
+        direct: async (a: any) => {
+            if (a.type !== 'interactLoc') return { success: false };
+            clicks.push({ tick, x: pos.x, z: pos.z });
+            if (pos.x !== BAKER_TUCK_TILE.x || pos.z !== BAKER_TUCK_TILE.z || tick < bareUntil) return { success: false };
+            inv.push({ id: 1891, name: 'Cake', count: 1, slot: inv.length });
+            bareUntil = tick + (o.bare ?? 8);
+            return { success: true };
+        },
+        sdk: {
+            getState: state,
+            getInventory: () => inv,
+            getSkill: (n: string) => (n === 'Thieving' ? { level: 5, baseLevel: 5 } : { level: 10, baseLevel: 10 }),
+            getSkillXp: () => 16 * inv.length,
+        },
+        bot: {
+            dismissBlockingUI: async () => ({ success: true }),
+            walkTo: async (x: number, z: number) => {
+                pos = { x, z };
+                return { success: true };
+            },
+        },
+    };
+    return { session, inv, clicks, tick: () => tick, dispose: () => clearInterval(timer) };
+}
+
+test('the stall skiller takes the baker recipe to the tucked tile and steals there', async () => {
+    const recipe = stallRecipes().find(r => r.name === BAKERY_STALL)!;
+    const m = market({ at: { x: 2657, z: 3311 } });
+    try {
+        const r = await stealStall(m.session, recipe.name, 2, 60);
+        expect(r).toMatchObject({ ok: true, made: 2, loot: { 1891: 2 }, preserved: true });
+        // Steal at tick 0, the stall back at 8, the second loot at 9: the last loot ends the work in its own tick.
+        expect(r.ticks).toBeLessThanOrEqual(10);
+        expect(m.clicks.length).toBeGreaterThanOrEqual(2);
+        expect(m.clicks.every(c => c.x === BAKER_TUCK_TILE.x && c.z === BAKER_TUCK_TILE.z)).toBe(true);
+    } finally {
+        m.dispose();
+    }
+});
+
+test('each steal calls onSteal, and a guard in sight holds the click', async () => {
+    const m = market({ guardUntil: 6 });
+    try {
+        let calls = 0;
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 2, deadline: m.tick() + 60, onSteal: () => calls++ });
+        expect(r).toMatchObject({ stolen: 2, why: 'done' });
+        expect(calls).toBe(2);
+        expect(r.guardTicks).toBeGreaterThan(0);
+        expect(m.clicks[0]!.tick).toBeGreaterThanOrEqual(6);
+        expect(r.ticks).toBeLessThanOrEqual(16);
+    } finally {
+        m.dispose();
+    }
+});
+
+test('a click in flight when a wait times out still counts its steal', async () => {
+    // A stall that never goes bare: a click every other tick, so some wait ends in the tick that sends a click.
+    const m = market({ bare: 0 });
+    try {
+        let calls = 0;
+        const r = await stealAtBakerTuck(m.session, { done: () => m.inv.length >= 15, deadline: m.tick() + 200, onSteal: () => calls++ });
+        expect(r).toMatchObject({ stolen: 15, refused: 0, why: 'done' });
+        expect(calls).toBe(15);
+        expect(m.clicks).toHaveLength(15);
+    } finally {
+        m.dispose();
+    }
 });
