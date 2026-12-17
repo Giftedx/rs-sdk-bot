@@ -19,6 +19,7 @@ import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
+import { relogBeatsWait } from '../../../core/src/relog-cost';
 import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
@@ -2314,17 +2315,26 @@ export async function enterMagicGuild(
 const SLOW_RESTOCK_RUNES = new Map([[560, 150], [561, 300], [563, 300], [565, 300]]);
 
 // The restock waits a buy spends with the shop open at the last seller in reach. Practice waits for every unit. A live
-// stage waits logged out (wait_offline), because a logged-out tick costs no board, except for a single unit: a bot farm
-// camps some live shelves and buys each restocked unit within seconds (live IronKilt Dig Site: Jatix showed 1 vial at
-// 03:28:06 and 0 at 03:28:12; .practice/live/shop-seen: 0 vials on 13 of 15 opens). A logged-out wait never wins that
-// unit. A wait with the shop open sends a buy each tick and takes the unit on the tick after its restock, before a
-// bot that buys when it sees the unit (core/src/shop-stock-wait.ts): at most LIVE_SHELF_WAITS restocks of 110 ticks.
+// stage waits logged out (wait_offline), because a logged-out tick costs no board, unless the restock comes sooner than
+// a relog pays back (relog-cost.ts relogBeatsWait). The engine restocks a shelf on the world ticks that are multiples of
+// its restock interval (World.ts: tick % stockrate === 0), and a client does not see the world tick, so the restock
+// after an empty read comes on average (restockTicks + 1) / 2 ticks later; after a restock that another buyer took, the
+// next one comes restockTicks later. A wait with the shop open sends a buy each tick and takes the unit on the tick after
+// its restock, before a bot that buys when it sees the unit (core/src/shop-stock-wait.ts). Live HaggisIron
+// plan-16-dig-site stood 111 and 199 ticks at Jatix's empty vial shelf (100 ticks a vial) and bought none; live IronKilt
+// plan-50 stood 111 ticks at the Ardougne gem stall's ruby (60,000 ticks a ruby).
 export const LIVE_SHELF_WAITS = 3;
-export function shelfWaits(o: { timed: boolean; hasNextSeller: boolean; slowRune: boolean; want: number }): number {
+export function shelfWaits(o: { timed: boolean; hasNextSeller: boolean; slowRune: boolean; want: number; restockTicks: number | null }): number {
     if (o.hasNextSeller || o.slowRune) return 0;
     if (!o.timed) return Math.max(2, 2 * o.want);
-    return o.want <= 1 ? LIVE_SHELF_WAITS : 0;
+    const rate = o.restockTicks;
+    if (o.want > 1 || !rate || rate <= 0) return 0;
+    if (!relogBeatsWait(rate)) return LIVE_SHELF_WAITS;
+    return relogBeatsWait((rate + 1) / 2) ? 0 : 1;
 }
+
+/** The ticks of one shelf wait: the restock interval and 2 ticks for the state that shows it, at most 110 ticks. */
+export const shelfWaitTicks = (restockTicks: number | null): number => (restockTicks && restockTicks > 0 ? Math.min(110, restockTicks + 2) : 110);
 
 /** The failure text of a short buy; a slow rune left short by an empty last seller asks for a logged-out wait. */
 export function shortBuyText(bought: number, b: { count: number; name: string }, sellers: number, slowWait: number): string {
@@ -2617,7 +2627,9 @@ export async function buyFromShops(
                 // wait does not use up a buy round (route run 47669596109: "bought 2 of 3 Redberries from 1 sellers").
                 const rounds = hasNextSeller ? 1 : Math.max(3, target - had0);
                 const timed = process.env.IRONMAN_LIVE_STAGE === '1';
-                const maxWaits = shelfWaits({ timed, hasNextSeller, slowRune: SLOW_RESTOCK_RUNES.has(b.id), want: target - had0 });
+                const shelfItem = catalogItem(b.id)?.debugname;
+                const restockTicks = SLOW_RESTOCK_RUNES.get(b.id) ?? (shelfItem ? sellerShelf(c.npcId, shelfItem)?.restockTicks ?? null : null);
+                const maxWaits = shelfWaits({ timed, hasNextSeller, slowRune: SLOW_RESTOCK_RUNES.has(b.id), want: target - had0, restockTicks });
                 const coinsBefore = held(COINS);
                 let stock: number | null = null;
                 let restockWaits = 0;
@@ -2635,7 +2647,7 @@ export async function buyFromShops(
                         restockWaits++;
                         // Send a buy each tick until a unit is held or shows (or the shop closes): a camped shelf goes to
                         // the buyer whose request is in when the unit restocks. 110 ticks covers a 100-tick restock.
-                        const shelf = await waitShelfBuying(s, { itemId: b.id, held: () => held(b.id), timeoutTicks: 110 });
+                        const shelf = await waitShelfBuying(s, { itemId: b.id, held: () => held(b.id), timeoutTicks: timed ? shelfWaitTicks(restockTicks) : 110 });
                         if (shelf.end === 'held') clearShopItemDrained(c.npcId, b.id);
                         if (!st()?.shop?.isOpen) {
                             openNpcId = null;

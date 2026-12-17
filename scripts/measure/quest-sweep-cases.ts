@@ -198,6 +198,11 @@ export function buildQuestSweepCases(): BenchCase[] {
   };
 
   return [
+    // A live quest sweep buy at an empty shelf: the Ardougne gem stall keeps 1 ruby and restocks it each 60,000 ticks
+    // (ardougne_east.inv). The bot buys it, then asks for one more as a live stage; output is the ticks of that buy.
+    { key: 'extra:sweep-shop-empty-ruby', script: 'scripts/measure/shop-empty-wait.ts', preset: 'fresh_lumbridge', scriptArgs: [],
+      timeoutMs: 300_000, presetConfig: { position: { x: 2668, z: 3306, level: 0 }, coins: 10_000 }, output: /^SHOP_EMPTY_WAIT .*"ticks":(\d+)/m,
+      pass: s => ok(s) && /^SHOP_EMPTY_WAIT .*"held0":1,"held":1,.*"result":"bought 0 of 1 Ruby from 1 sellers wait_offline=\d+"/m.test(s) },
     { key: 'extra:ironman-sheep-sweep-bank-stage', script: 'scripts/aio-quester.ts', preset: 'quest_sheep_bank_stage',
       scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       // The hosted traversal needs food when the harm check prices the Highwayman approach.
