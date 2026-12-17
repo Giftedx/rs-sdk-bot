@@ -385,6 +385,14 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
  * not added. The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and the
  * STAGE_SUPPLY line names the shortfall.
  */
+// The bank a row reads its coins at before it prices a purchase. A row with a coin cost that names none reads the
+// nearest bank: a fresh session (a segment head in practice, every row after a relog or a release reload live) has
+// seen only the pack, and with no bank read the row never ran the knight farm (route chain 50040810155 seed 9:
+// heroes-quest reached hero-prep with 1,795 of 6,850 coins, "bank withdraw short on item 1125").
+export function rowFundingBank(spec: { fundingBank?: readonly [number, number] | 'nearest' }, coinCost: number): readonly [number, number] | 'nearest' | undefined {
+    return spec.fundingBank ?? (coinCost > 0 ? 'nearest' : undefined);
+}
+
 export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null, stage?: string): ReturnType<typeof coinFarmStep> {
     // A knight trip can spend two 30-coin fares after the bank quote.
     if (stage === 'rune-pickaxe' && view && view.coins < cost) cost += 60;
@@ -1494,7 +1502,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();
-    const { fundingBank, prayerBank, stockBank } = info.spec;
+    const { prayerBank, stockBank } = info.spec;
+    const fundingBank = rowFundingBank(info.spec, info.coinCost);
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
@@ -1513,6 +1522,17 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
+    // With no view yet (a fresh session and no status row), look in the pack before a walk to the nearest bank: coins
+    // that the pack already holds need no bank read.
+    if (checkBank === 'nearest' && !curView) {
+        abortIfFlagged();
+        if (!activeSession || activeEnded) {
+            activeEnded = false;
+            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            watchSessionEnd(activeSession);
+        }
+        curView = observedView();
+    }
     const needBank = prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
