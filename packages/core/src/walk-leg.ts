@@ -2,7 +2,7 @@ import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { atTile, checked, type Outcome } from './act';
 import type { TickSource } from './ticks';
 import type { TripPlan } from './trip';
-import { blockUncrossedStartDoors } from './walk-start-doors';
+import { blockUncrossedStartDoors, releaseStartDoors } from './walk-start-doors';
 import type { Account, Tile } from './world-types';
 
 /** Subtract reserved item counts from a routing Account snapshot so planning/travel ignore reserved stock. */
@@ -88,8 +88,9 @@ function walkLegInner(s: Walker, to: Tile, opts: WalkOptions, wrap: (f: () => Pr
         name: `walk to ${to.x},${to.z},${to.level}`,
         pre: st => (st?.player?.level === to.level ? null : `on level ${st?.player?.level}, leg is on level ${to.level}`),
         send: wrap(async () => {
-            await blockUncrossedStartDoors(s.sdk, to, tolerance);
-            return s.bot.walkTo(to.x, to.z, tolerance);
+            const doors = await blockUncrossedStartDoors(s.sdk, to, tolerance);
+            try { return await s.bot.walkTo(to.x, to.z, tolerance); }
+            finally { releaseStartDoors(s.sdk, doors); }
         }),
         rejectOnFeedback: false,
         effect: atTile(to.x, to.z, to.level, tolerance),
