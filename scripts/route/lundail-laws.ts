@@ -16,15 +16,13 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { lundailLawTrip } from './regicide-prep';
+import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+
+export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 
 const LAW = 563;
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
 
-// Lundail's runes other than the law (mage_arena.inv magearena_runeshop), by name on the shop.
-export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
-    554: /^fire rune$/i, 555: /^water rune$/i, 556: /^air rune$/i, 557: /^earth rune$/i, 558: /^mind rune$/i,
-    559: /^body rune$/i, 561: /^nature rune$/i, 562: /^chaos rune$/i, 564: /^cosmic rune$/i, 560: /^death rune$/i,
-};
 // The sweeps that take these laws from the bank (plan-stages.ts CREST_BIOHAZARD_LAWS). Their other Lundail runes come on
 // the same visit: live IronKilt bought 10 laws beside 250 death runes, then waited offline at Aubury, Betty and the Magic
 // Guild (each 0 death runes) for the 24 of Family Crest.
@@ -58,29 +56,6 @@ export function lundailNaturesShort(
     const casts = Math.min(LUNDAIL_NATURE_STOCK, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));
     const short = casts - (bank[NATURE] ?? 0);
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
-}
-
-/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
- *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
-export function parseRunesHeld(v: string | undefined): Record<number, number> {
-    const out: Record<number, number> = {};
-    for (const part of (v ?? '').split(',').filter(Boolean)) {
-        const [id, count] = part.split(':').map(Number);
-        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
-            throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
-        }
-        out[id!] = count!;
-    }
-    return out;
-}
-
-/** The runes short of `held` in the bank, each a Lundail stock line; none without a slash item. */
-export function lundailHeldShort(
-    bank: Readonly<Record<number, number>>,
-    held: Readonly<Record<number, number>>,
-): { id: number; pattern: RegExp; short: number }[] {
-    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    return Object.entries(held).map(([id, n]) => ({ id: Number(id), pattern: LUNDAIL_RUNES[Number(id)]!, short: n - (bank[Number(id)] ?? 0) })).filter((r) => r.short > 0);
 }
 
 /** One stock line for each rune: the largest shortfall that any list gives it. */
