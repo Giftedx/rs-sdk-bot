@@ -43,6 +43,7 @@ import {
     extractSpellRunes,
     FAR_SELLER,
     shelfCamped,
+    shelfShortSinceSeen,
     generalStores,
     HECKEL_DUST,
     hopsTo,
@@ -2498,6 +2499,40 @@ export const campedFor = (account: string | undefined) => (npcId: number, itemId
     return shelfCamped(account, sellersByDistance(item, { x: 0, z: 0, level: 0 }).find(x => x.npcId === npcId)?.title, itemId);
 };
 
+/**
+ * The default seen-short check of buyFromShops: the account's last open of the seller's shop showed less than `want`
+ * of the item, within the time its shelf takes to restock the rest (shelfShortSinceSeen). Live IronKilt plan-70
+ * planned 44 chaos runes from Aubury 103 s after an Aubury open with 0 chaos, then went to Betty (0 chaos 190 s
+ * before), with the Magic Guild (1000 chaos) last.
+ */
+export const seenShortFor = (account: string | undefined) => (npcId: number, itemId: number, want: number): boolean => {
+    const item = catalogItem(itemId)?.debugname;
+    if (!account || !item) return false;
+    const seller = sellersByDistance(item, { x: 0, z: 0, level: 0 }).find(x => x.npcId === npcId);
+    return shelfShortSinceSeen(account, seller?.title, itemId, want, seller?.restockTicks);
+};
+
+/**
+ * The order in which a buy tries its sellers: the open shop first, then the sellers not marked drained, then the
+ * sellers whose last seen shelf was not short (seenShortFor), and a seller near here before one far away.
+ */
+export function sellerOrder<T extends { npcId: number; tile: Tile }>(
+    sellers: readonly T[],
+    o: { open: (npcId: number) => boolean; drained: (npcId: number) => boolean; seenShort: (npcId: number) => boolean; here: Tile },
+): T[] {
+    return [...sellers].sort((a, z) => {
+        const aOpen = o.open(a.npcId) ? 0 : 1, zOpen = o.open(z.npcId) ? 0 : 1;
+        if (aOpen !== zOpen) return aOpen - zOpen;
+        const aEmpty = o.drained(a.npcId) ? 1 : 0, zEmpty = o.drained(z.npcId) ? 1 : 0;
+        if (aEmpty !== zEmpty) return aEmpty - zEmpty;
+        const aSeen = o.seenShort(a.npcId) ? 1 : 0, zSeen = o.seenShort(z.npcId) ? 1 : 0;
+        if (aSeen !== zSeen) return aSeen - zSeen;
+        const dA = travelDistance(o.here, a.tile), dZ = travelDistance(o.here, z.tile);
+        if ((dA <= 40 && dZ > 100) || (dZ <= 40 && dA > 100)) return dA - dZ;
+        return 0;
+    });
+}
+
 export async function buyFromShops(
     s: Session,
     world: World,
@@ -2507,6 +2542,7 @@ export async function buyFromShops(
     reserve?: ReadonlyMap<number, number>,
     dest?: Tile,
     camped: (npcId: number, itemId: number) => boolean = campedFor(s.name),
+    seenShort: (npcId: number, itemId: number, want: number) => boolean = seenShortFor(s.name),
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => countItems((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -2546,19 +2582,26 @@ export async function buyFromShops(
             const before = held(b.id);
             const target = before + b.count;
             const rawSellers = [b, ...(b.alts ?? [])];
-            const sellers = [...rawSellers].sort((a, z) => {
-                const aOpen = openNpcId !== null && st()?.shop?.isOpen && a.npcId === openNpcId && !emptyAt.get(a.npcId)?.has(b.id) ? 0 : 1;
-                const zOpen = openNpcId !== null && st()?.shop?.isOpen && z.npcId === openNpcId && !emptyAt.get(z.npcId)?.has(b.id) ? 0 : 1;
-                if (aOpen !== zOpen) return aOpen - zOpen;
-                const aEmpty = isEmptyHere(a.npcId, b.id) ? 1 : 0;
-                const zEmpty = isEmptyHere(z.npcId, b.id) ? 1 : 0;
-                if (aEmpty !== zEmpty) return aEmpty - zEmpty;
-                const pos = here();
-                const dA = travelDistance(pos, a.tile);
-                const dZ = travelDistance(pos, z.tile);
-                if ((dA <= 40 && dZ > 100) || (dZ <= 40 && dA > 100)) return dA - dZ;
-                return 0;
+            const sellers = sellerOrder(rawSellers, {
+                open: npcId => openNpcId !== null && !!st()?.shop?.isOpen && npcId === openNpcId && !emptyAt.get(npcId)?.has(b.id),
+                drained: npcId => isEmptyHere(npcId, b.id),
+                seenShort: npcId => seenShort(npcId, b.id, b.count),
+                here: here(),
             });
+            if (sellers.some(c => seenShort(c.npcId, b.id, b.count))) {
+                console.log(`QUEST_SWEEP_SELLER_ORDER ${JSON.stringify({ item: b.id, count: b.count, order: sellers.map(c => c.npc), seenShort: sellers.filter(c => seenShort(c.npcId, b.id, b.count)).map(c => c.npc) })}`);
+            }
+            // A seller whose walk or Magic Guild door failed goes once more to the end of the list, so every seller is
+            // tried before a logged-out wait. Live IronKilt plan-70: the guild door left the bot at 2597,3088, then
+            // Betty and Aubury read 0 death and the sweep ended "bought 0 of 22 Death rune from 2 sellers wait_offline=150".
+            const queue = [...sellers];
+            const again = new Set<number>();
+            const tryAgain = (c: (typeof queue)[number]) => {
+                if (again.has(c.npcId)) return;
+                again.add(c.npcId);
+                queue.push(c);
+                console.log(`QUEST_SWEEP_SELLER_AGAIN ${JSON.stringify({ item: b.id, npc: c.npc })}`);
+            };
             const toKaramja = karamjaSellersOpen(rawSellers, here(), dest, npcId => camped(npcId, b.id));
             if (toKaramja) console.log(`QUEST_SWEEP_SELLERS_CAMPED ${JSON.stringify({ item: b.id, name: b.name, from: here() })}`);
             const inRange = (t: Tile) => sellerInRange(here(), t, dest, toKaramja);
@@ -2582,7 +2625,8 @@ export async function buyFromShops(
             let swapped = false;
             // The first seller walk that hit the live route-plan limit, with the leg the runner plans offline.
             let timedOut: { text: string; trip: ColdTrip | undefined } | null = null;
-            for (const [k, c] of sellers.entries()) {
+            for (let k = 0; k < queue.length; k++) {
+                const c = queue[k]!;
                 if (held(b.id) >= target) break;
                 const reuseOpen = openNpcId === c.npcId && !!st()?.shop?.isOpen;
                 if (!reuseOpen) {
@@ -2594,7 +2638,7 @@ export async function buyFromShops(
                     // A far seller for the rest of a short buy is one more stop of the tour: nextBuyIndex places it among
                     // the other buys.
                     if (tried > 0 && left.length > 0 && travelDistance(here(), c.tile) > REQUEUE_REACH) {
-                        const rest = requeueBuy(b, c, requeueAlts(sellers, k, npcId => isEmptyHere(npcId, b.id)), held(b.id) - before);
+                        const rest = requeueBuy(b, c, requeueAlts(queue, k, npcId => isEmptyHere(npcId, b.id)), held(b.id) - before);
                         console.log(`QUEST_SWEEP_BUY_REQUEUE ${JSON.stringify({ item: b.id, npc: c.npc, tile: c.tile, count: rest.count })}`);
                         left.push(rest);
                         requeued = true;
@@ -2621,7 +2665,10 @@ export async function buyFromShops(
                     if (guild.refused || guild.door) {
                         walked = guild.door ? await enterMagicGuild(s, world, guild.door) : { ok: false, reason: 'precondition', detail: guild.refused };
                         console.log(`QUEST_SWEEP_GUILD ${JSON.stringify({ npc: c.npc, door: guild.door, at: here(), ...walked })}`);
-                        if (!walked.ok) continue;
+                        if (!walked.ok) {
+                            if (guild.door) tryAgain(c);
+                            continue;
+                        }
                     }
                     const coinsBeforeTravel = held(COINS);
                     const from = here();
@@ -2634,7 +2681,7 @@ export async function buyFromShops(
                     if (!walked.ok) {
                         if (!timedOut && routeTimedOut(walked)) {
                             timedOut = { text: `shop walk to ${c.npc} at ${c.tile.x},${c.tile.z} failed: ${walked.detail}`, trip: coldTripScope.getStore()?.trip };
-                        }
+                        } else tryAgain(c);
                         continue;
                     }
                     if (observeScorpionTravel && b.id === 175) {
@@ -2672,7 +2719,7 @@ export async function buyFromShops(
                         await goToReserved(s, world, shopTile, { legTimeoutTicks: 40, planBudgetMs: SWEEP_PLAN_BUDGET_MS }, reserve).catch(() => {});
                         console.log(`QUEST_SWEEP_SHOP_DOOR ${JSON.stringify({ npc: c.npc, at: here(), door })}`);
                         if (!(await opened())) {
-                            if (k + 1 < sellers.length) continue;
+                            if (k + 1 < queue.length) continue;
                             return `${c.npc} shop did not open`;
                         }
                     }
@@ -2702,7 +2749,7 @@ export async function buyFromShops(
                 }
                 tried++;
                 const magicLv = s.sdk.getSkill('Magic')?.level ?? 1;
-                const hasNextSeller = sellers.slice(k + 1).some((alt) =>
+                const hasNextSeller = queue.slice(k + 1).some((alt) =>
                     inRange(alt.tile) && !magicGuildApproach(alt.tile, here(), magicLv).refused);
                 const had0 = held(b.id);
                 // The last seller in reach buys until the count is held: a shop that keeps 1 and restocks 1 each 100

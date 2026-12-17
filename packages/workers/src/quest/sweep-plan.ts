@@ -1450,8 +1450,8 @@ export function shopPlan(
     missing: readonly Item[],
     at: Tile,
     item: (id: number) => { debugname: string; name: string; cost: number } | undefined,
-    seller: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile; stock?: number } | null,
-    alts: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile; stock?: number }[] = () => [],
+    seller: (debugname: string, at: Tile, count: number) => { npc: string; npcId: number; tile: Tile; stock?: number } | null,
+    alts: (debugname: string, at: Tile, count: number) => { npc: string; npcId: number; tile: Tile; stock?: number }[] = () => [],
     // The seller's price of one unit at its base stock (its sell multiplier, shop.rs2 calc_shop_value), or undefined.
     unit: (debugname: string, seller: { npc: string; npcId: number; tile: Tile }, cost: number) => number | undefined = () => undefined,
 ) {
@@ -1462,12 +1462,12 @@ export function shopPlan(
     const entries: { m: Item; it: { debugname: string; name: string; cost: number }; primary: SellerCand; cands: SellerCand[] }[] = [];
     for (const m of missing) {
         const it = item(m.id);
-        const s = it && m.id !== COINS ? seller(it.debugname, at) : null;
+        const s = it && m.id !== COINS ? seller(it.debugname, at, m.count) : null;
         if (!it || !s) {
             unsold.push(m);
             continue;
         }
-        const rawAlts = alts(it.debugname, at).filter((a) => m.count <= 1 || (a.stock !== undefined && a.stock >= m.count));
+        const rawAlts = alts(it.debugname, at, m.count).filter((a) => m.count <= 1 || (a.stock !== undefined && a.stock >= m.count));
         const seen = new Set<string>([keyOf(s)]);
         const cands: SellerCand[] = [s];
         for (const a of rawAlts) {
