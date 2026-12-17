@@ -1297,6 +1297,13 @@ export function parseTileArg(text: string | undefined): Tile | undefined {
     return m ? { x: Number(m[1]), z: Number(m[2]), level: Number(m[3] ?? 0) } : undefined;
 }
 
+/** Tiles from the planned source within which the gather picks its spawn with no walk to the source first. */
+export const SPAWN_NEAR_TILES = 16;
+/** Whether a spawn run with a planned source walks there before the gather. */
+export function spawnNearWalk(here: Tile, near: Tile): boolean {
+    return here.level !== near.level || Math.max(Math.abs(here.x - near.x), Math.abs(here.z - near.z)) > SPAWN_NEAR_TILES;
+}
+
 /**
  * Why a spawn trip that holds the item did not bank it. The tick budget is not a cause: the deposit of a held item
  * runs past it (runSpawn).
@@ -1342,6 +1349,7 @@ export async function runSpawn(
     let trips = 0;
     let last = '';
     let failed = '';
+    let nearWalked = false;
     try {
         const world = await getWorld();
         start = s.tick();
@@ -1358,6 +1366,12 @@ export async function runSpawn(
                 || [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566].includes(id);
             const n = tripSize(target - banked - held(), stackable, 28 - inv().length);
             if (n > 0) {
+                // The planned source first: from a far start, the tour rank can still pick another spawn on the way.
+                if (opts.near && !nearWalked && spawnNearWalk(here(), opts.near)) {
+                    nearWalked = true;
+                    const w = await walkSpawn(opts.near);
+                    console.log(`GATHER_SPAWN_NEAR ${JSON.stringify({ to: opts.near, ok: w.ok, ...(w.detail ? { detail: w.detail } : {}) })}`);
+                }
                 const gathers = [{ id, count: n, how: spawnGatherHow(id) }];
                 last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near } : {})) ?? '';
             }
