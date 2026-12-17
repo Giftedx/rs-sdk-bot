@@ -6,7 +6,7 @@
 // practice the door is an invisible wall for 3 ticks after the pick (open_and_close_door), and the lockstep walk starts
 // inside them, so practice did not see it.
 // This blocks such doors in the SDK session for the start of the walk, and walkTo does not open a blocked door. It can
-// go when findDoorsAlongPath lists only the doors that a path step goes through (the Giftedx/rs-sdk change of it).
+// go when the pinned SDK holds Giftedx/rs-sdk PR 27, in which findDoorsAlongPath keeps only the doors a path needs.
 import type { DoorInfo } from '../../../../vendor/rs-sdk/sdk/pathfinding';
 import type { Tile } from '../world-types';
 
