@@ -216,7 +216,8 @@ export function superheatLundailLeave(magicXp: number, order: readonly string[],
     const at = order.indexOf(row), alch = order.indexOf('magic-alch-lundail');
     if (at < 0 || alch < at) return 0;
     let gap = 0;
-    for (let i = at + 1; i < alch; i++) gap += rowTicks(order[i]!) ?? 0;
+    // smith-iron-furnace after the Superheat row finds Smithing 99 and ends at once: its planned ticks restock nothing.
+    for (let i = at + 1; i < alch; i++) if (order[i] !== 'smith-iron-furnace') gap += rowTicks(order[i]!) ?? 0;
     const need = lundailAlchCasts(magicXp, alchLundailStep().toLevel);
     return Math.max(0, need - Math.floor(gap / LUNDAIL_NATURE_RESTOCK_TICKS));
 }

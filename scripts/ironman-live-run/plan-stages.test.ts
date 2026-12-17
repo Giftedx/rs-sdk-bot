@@ -158,7 +158,7 @@ describe('the optimized-order stage plan', () => {
         expect(smith!.trains).toEqual({ skill: 'Smithing', level: 99 });
         // The bench plays the steps with the count HaggisIron's order leaves, from Smithing 87, whose XP needs the plan's bars.
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:smith-superheat-shop-99')!;
-        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text.replace(/\bNATURES_LEAVE=250\b/, 'NATURES_LEAVE=87')));
+        expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text.replace(/\bNATURES_LEAVE=250\b/, 'NATURES_LEAVE=130')));
         expect(planSmithFurnaceLoop({ xpNow: xpForLevel(bench.presetConfig!.skills!.Smithing!), barsHave: 0, oresHave: 0, superheat: true, ironArrowTarget: IRON_ARROW_GOAL }).ironBarsToSmelt).toBe(SUPERHEAT_SHOP_NATURES);
     });
 
@@ -195,15 +195,17 @@ describe('the optimized-order stage plan', () => {
         expect(superheatLundailLeave(100_950, order, 'smith-superheat-shop-99', ticks)).toBe(110);
         // No alch row after this one (or none at all): leave none.
         expect(superheatLundailLeave(100_950, ['magic-alch-lundail', ...order.slice(0, 3)], 'smith-superheat-shop-99', ticks)).toBe(0);
+        // smith-iron-furnace after the Superheat row ends at Smithing 99, so its planned ticks restock nothing.
+        expect(superheatLundailLeave(100_950, ['smith-superheat-shop-99', 'smith-iron-furnace', ...order.slice(1)], 'smith-superheat-shop-99', id => id === 'smith-iron-furnace' ? 12_655 : ticks(id))).toBe(110);
         // Adjacent rows: no restock, leave the whole need.
         expect(superheatLundailLeave(100_950, ['smith-superheat-shop-99', 'magic-alch-lundail'], 'smith-superheat-shop-99', ticks)).toBe(250);
         // Magic near 99: the alch row needs few natures.
         expect(superheatLundailLeave(990_000, ['smith-superheat-shop-99', 'magic-alch-lundail'], 'smith-superheat-shop-99', ticks)).toBe(lundailAlchCasts(990_000, 99));
 
-        // The buy leaves the count on the shelf it finds: IronKilt left 78 (shop-seen 12-17 09:41), so leaving 87 buys none.
-        expect(shopBuyAmount(685, 250, 87)).toBe(163);
-        expect(shopBuyAmount(685, 78, 87)).toBe(0);
-        expect(shopBuyAmount(40, 250, 87)).toBe(40);
+        // The buy leaves the count on the shelf it finds: IronKilt left 78 (shop-seen 12-17 09:41), so leaving 130 buys none.
+        expect(shopBuyAmount(685, 250, 130)).toBe(120);
+        expect(shopBuyAmount(685, 78, 130)).toBe(0);
+        expect(shopBuyAmount(40, 250, 130)).toBe(40);
         expect(lundailTopUpRoom(250 - LUNDAIL_TOPUP_MIN)).toBe(true);
         expect(lundailTopUpRoom(250 - LUNDAIL_TOPUP_MIN + 1)).toBe(false);
 

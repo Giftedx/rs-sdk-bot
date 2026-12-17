@@ -2090,12 +2090,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => /ok=1 failed=0/.test(s) && /SMITH_SUPERHEAT_SHORT \{"natures":80,"bars":205,"furnaceBars":125\}/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":80,/.test(s),
     },
     // The candidate row smith-superheat-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the
-    // steps equal): Magic Guild staff of fire and 794 nature runes, then the zoo iron Superheat loop to Smithing 99 with
-    // 119 bars kept, from about the state the plan reaches its Smithing row in (Smithing 83 = 329,063 XP against
-    // IronHaggis's 328,860; Mining 61; Magic 66 for the guild door).
-    // The row from HaggisIron's live state before it (Smithing 87, Magic 65): Zaff's staff of fire, the Lundail natures
-    // less the 87 that HaggisIron's plan order leaves for the alch row (plan-row-live.ts superheatLundailLeave: 250 needed,
-    // 163 restocked), so 163 from a full shelf, then Superheat on those 163 bars and the other 522 at the furnace.
+    // steps equal) from HaggisIron's live state before it (Smithing 87, Magic 65): Zaff's staff of fire, the Lundail
+    // natures less the 130 that HaggisIron's plan order leaves for the alch row (plan-row-live.ts superheatLundailLeave:
+    // 250 needed, 120 restocked), so 120 from a full shelf, then Superheat on those 120 bars and the other 565 at the
+    // furnace. extra:smith-furnace-from-87 is its furnace-only control.
     {
       key: 'extra:smith-superheat-shop-99',
       engineEnv: { NODE_MEMBERS: 'true' },
@@ -2103,7 +2101,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       preset: 'fresh_lumbridge',
       scriptArgs: [
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500',
-        'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=685 NATURES_LEAVE=87',
+        'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=685 NATURES_LEAVE=130',
         'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=1578',
       ],
       timeoutMs: 3_600_000,
@@ -2114,7 +2112,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 30000 }],
       },
       pass: s => /ok=3 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s)
-        && /SMITH_SUPERHEAT_SHORT \{"natures":163,"bars":685,"furnaceBars":522\}/.test(s) && /"barsSuperheated":163,/.test(s),
+        && /SMITH_SUPERHEAT_SHORT \{"natures":120,"bars":685,"furnaceBars":565\}/.test(s) && /"barsSuperheated":120,/.test(s),
+    },
+    // The control of extra:smith-superheat-shop-99: the same start, smith-iron-furnace to Smithing 99 at the furnace only.
+    {
+      key: 'extra:smith-furnace-from-87',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 IRON_ARROW_TARGET=1578'],
+      timeoutMs: 3_600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 61, Smithing: 87, Magic: 65, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
+        bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 30000 }],
+      },
+      pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":119,/.test(s) && /"barsSuperheated":0,/.test(s),
     },
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {
