@@ -164,7 +164,8 @@
       "endPlace": "ardougne",
       "qp": 16,
       "requires": [
-        "qp-free-early"
+        "qp-free-early",
+        "lundail-runes"
       ],
       "lump": true,
       "ticks": {
@@ -172,7 +173,7 @@
         "realistic": 4884
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 60-qp-free-late (hosted run 50074382764, 4940/4820/5015t for the five quests; strict). No quest of the row gives XP (quest_romeojuliet, quest_demon, quest_haunted, quest_prince, quest_cog have no stat_advance), and no later row needs one of them except Fishing Contest's garlic, which the row banks.",
+      "source": "ironman-plan-stages 60-qp-free-late (hosted run 50074382764, 4940/4820/5015t for the five quests; strict). The segment ran after lundail-runes, and its quest sweeps cast teleports on those runes (19-21 teleports in rows 60-65 at each seed), so the price needs that row. No quest of the row gives XP (quest_romeojuliet, quest_demon, quest_haunted, quest_prince, quest_cog have no stat_advance), and no later row needs one of them except Fishing Contest's garlic, which the row banks.",
       "coins": {
         "gain": 1500,
         "source": "server quest scripts inv_add(inv, coins, N): quest_haunted 300, quest_prince 700, quest_cog 500"
@@ -485,7 +486,8 @@
       "qp": 12,
       "minQp": 12,
       "requires": [
-        "qp-free-early"
+        "qp-free-early",
+        "lundail-runes"
       ],
       "xp": {
         "thieving": 37500,
@@ -498,7 +500,7 @@
         "realistic": 3143
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 65-qp-early-late (hosted run 50074382764, 3140/3102/3143t; strict). XP: quest_hazeelcult Thieving 15,000, quest_drunkmonk Woodcutting 20,000, quest_fluffs Cooking 15,250 tenths (x2.5 at 25x); quest_sheepherder, quest_hunt and quest_blackknight have no stat_advance. Black Knights' Fortress needs 12 QP (blackknight_journal.rs2:9-10).",
+      "source": "ironman-plan-stages 65-qp-early-late (hosted run 50074382764, 3140/3102/3143t; strict). The segment ran after lundail-runes, and its quest sweeps cast teleports on those runes (19-21 teleports in rows 60-65 at each seed), so the price needs that row. XP: quest_hazeelcult Thieving 15,000, quest_drunkmonk Woodcutting 20,000, quest_fluffs Cooking 15,250 tenths (x2.5 at 25x); quest_sheepherder, quest_hunt and quest_blackknight have no stat_advance. Black Knights' Fortress needs 12 QP (blackknight_journal.rs2:9-10).",
       "coins": {
         "cost": 100,
         "gain": 8085,
@@ -1190,7 +1192,8 @@
         "herb-34-unlock",
         "qp-early-xp",
         "knights-sword",
-        "fight-arena"
+        "fight-arena",
+        "lundail-runes"
       ],
       "minLevel": {
         "fishing": 10,
@@ -1210,7 +1213,7 @@
         "realistic": 6596
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 61-qp-mid-late (hosted run 50074382764, 5559/6596/6242t; strict). XP: quest_totem Thieving 17,750 tenths (x2.5 at 25x); Tai Bwo Wannai Trio's Fishing XP (tbwt_lubufu.rs2:365) is not counted. Tai Bwo Wannai Trio needs Jungle Potion (shilo-village) and the Agility potion of herb-34-unlock (tbwt-agility-potion.ts).",
+      "source": "ironman-plan-stages 61-qp-mid-late (hosted run 50074382764, 5559/6596/6242t; strict). The segment ran after lundail-runes, and its quest sweeps cast teleports on those runes (19-21 teleports in rows 60-65 at each seed), so the price needs that row. XP: quest_totem Thieving 17,750 tenths (x2.5 at 25x); Tai Bwo Wannai Trio's Fishing XP (tbwt_lubufu.rs2:365) is not counted. Tai Bwo Wannai Trio needs Jungle Potion (shilo-village) and the Agility potion of herb-34-unlock (tbwt-agility-potion.ts).",
       "strict": {
         "segment": "ironman-plan-stages 61-qp-mid-late",
         "run": "50074382764",
