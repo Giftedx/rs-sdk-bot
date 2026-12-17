@@ -19,7 +19,21 @@ export interface CheckedSpec {
     // Default true: a silent server refusal ends the action. Walk legs turn it off, because bot.walkTo already
     // handles a refused step (it opens the shut door and walks on); stopping on the refusal cut that short.
     rejectOnFeedback?: boolean;
+    // When set: after the send has settled, the action ends as `rejected` ("stalled") once the player has stood still
+    // this many ticks (standingStill) with no effect. The server can drop an op with no message and leave the player
+    // idle, and the action then waited its whole timeout.
+    stallTicks?: number;
 }
+
+/**
+ * Whether the player stood still from one tick to the next: the same tile and plane, no animation, and no dialog or
+ * modal open that waits for an answer. A climb plays an animation in its delay, so its ticks do not count.
+ */
+export const standingStill = (prev: any, now: any): boolean => {
+    const a = prev?.player, b = now?.player;
+    return !!a && !!b && a.worldX === b.worldX && a.worldZ === b.worldZ && a.level === b.level
+        && (b.animId ?? -1) === -1 && !now?.dialog?.isOpen && !now?.modalOpen;
+};
 
 const rejectedCount = (st: any): number => st?.opFeedback?.opRejectedCount ?? 0;
 
@@ -35,7 +49,7 @@ export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome
     if (spec.signal?.aborted) return { ok: false, reason: 'aborted', detail: String(spec.signal.reason ?? 'aborted'), ticks: 0 };
 
     const base = rejectedCount(before);
-    let ticks = 0;
+    let ticks = 0, settled = false, still = 0, prev = before;
     let finish: (o: Outcome) => void = () => {};
     const result = executionWait<Outcome>(resolve => {
         let done = false;
@@ -52,6 +66,9 @@ export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome
                 const now = s.sdk.getState();
                 if (spec.effect(before, now)) return finish({ ok: true, ticks });
                 if (spec.rejectOnFeedback !== false && rejectedCount(now) > base) return finish({ ok: false, reason: 'rejected', detail: `${spec.name}: server refused the op`, ticks });
+                still = settled && standingStill(prev, now) ? still + 1 : 0;
+                prev = now;
+                if (spec.stallTicks !== undefined && still >= spec.stallTicks) return finish({ ok: false, reason: 'rejected', detail: `${spec.name}: stalled ${still} ticks with no effect`, ticks });
                 if (ticks >= spec.timeoutTicks) return finish({ ok: false, reason: 'timeout', detail: `${spec.name}: no effect in ${ticks} ticks`, ticks });
             } catch (error) {
                 finish({ ok: false, reason: 'rejected', detail: `${spec.name}: ${String(error)}`, ticks });
@@ -65,6 +82,7 @@ export async function checked(s: TickSource, spec: CheckedSpec): Promise<Outcome
     void Promise.resolve()
         .then(() => spec.send())
         .then((reply: any) => {
+            settled = true;
             if (reply && typeof reply === 'object' && reply.success === false) {
                 finish({ ok: false, reason: 'rejected', detail: `${spec.name}: ${reply.message ?? reply.reason ?? 'failed'}`, ticks });
             }

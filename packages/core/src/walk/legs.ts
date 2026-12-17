@@ -66,10 +66,12 @@ async function walkRouteInner(s: Walker, legs: Leg[], opts: WalkOptions): Promis
             }
         }
         let last: Outcome | null = null;
+        let stalled = false;
         for (let attempt = 0; attempt < retries; attempt++) {
             last = leg.kind === 'walk' ? await (farWalk(s, leg.to) ? walkFar(s, leg.to, opts, leg.tolerance ?? 2) : walkLeg(s, leg.to, opts, leg.tolerance ?? 2))
-                : leg.kind === 'travel' ? await (await import('./travel')).travelLeg(s, leg, opts) : await climbLeg(s, leg, opts);
+                : leg.kind === 'travel' ? await (await import('./travel')).travelLeg(s, leg, opts) : await climbLeg(s, leg, opts, stalled);
             total += last.ticks;
+            stalled = !last.ok && last.reason === 'rejected' && last.detail.includes(CLIMB_STALLED);
             if (last.ok || last.reason === 'aborted' || opts.signal?.aborted || attempt + 1 === retries || (leg.kind === 'travel' && leg.travel.run.how === 'npc' && leg.travel.run.button && last.reason !== 'precondition')) break;
             // Right after a climb the server refuses movement until the arrival delay ends (seen live: 3 quick
             // retries all refused within 11 ticks). Wait a little longer before each retry.
@@ -136,13 +138,21 @@ async function walkFar(s: Walker, to: Tile, opts: WalkOptions, tolerance: number
     return (await walkFarPoints(s, [{ x: to.x, z: to.z, tol: tolerance }], to.level, opts)).outcome;
 }
 
-function climbLeg(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts: WalkOptions): Promise<Outcome> {
+// A climb whose player stands still this many ticks after the op ends at once (act.ts stallTicks), and the retry sends
+// the op through bot.interactLoc. Live and bench: the Magic Guild stairstop (2590,3090,1) op sent from the face at
+// 2591,3092 was dropped by the server (engine trace `act target=Loc op=-1 kept=false at=2589,3092`). The player stood
+// on level 1 for the 150-tick leg timeout (LEDGER longestIdle=149@t6(2589,3092)), and bot.interactLoc then climbed
+// down in 2 ticks.
+export const CLIMB_STALL_TICKS = 8;
+const CLIMB_STALLED = 'stalled';
+
+function climbLeg(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts: WalkOptions, viaBot = false): Promise<Outcome> {
     const canonical = canonicalTransportLeg(leg);
     if (!canonical) return Promise.resolve({ ok: false, reason: 'precondition', detail: 'legacy transport destination does not match its canonical physical route', ticks: 0 });
-    return cancellable(opts, (wrap, signal) => climbLegInner(s, canonical, { ...opts, signal }, wrap));
+    return cancellable(opts, (wrap, signal) => climbLegInner(s, canonical, { ...opts, signal }, wrap, viaBot));
 }
 
-function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts: WalkOptions, wrap: (f: () => Promise<unknown>) => () => Promise<unknown>): Promise<Outcome> {
+function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts: WalkOptions, wrap: (f: () => Promise<unknown>) => () => Promise<unknown>, viaBot = false): Promise<Outcome> {
     const findLoc = (st: any) => (st?.nearbyLocs ?? []).find((l: any) => l.x === leg.at.x && l.z === leg.at.z && l.level === leg.at.level && (!leg.interaction || l.id === leg.interaction.id));
     const arrive = atTile(leg.to.x, leg.to.z, leg.to.level, leg.exact ? 0 : 3);
     const onLevel = levelIs(leg.to.level);
@@ -152,7 +162,7 @@ function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts
         send: wrap(async () => {
             const op = Number(leg.option.replace(/^op/, ''));
             let reply: unknown;
-            if (leg.interaction && !leg.entry) {
+            if (leg.interaction && !leg.entry && !viaBot) {
                 const endpoint = await interactionApproach(s.sdk, leg.at, leg.interaction);
                 if (opts.signal?.aborted) return { success: false, message: 'transport approach cancelled' };
                 if (!endpoint) return { success: false, message: 'no operable transport approach' };
@@ -184,6 +194,7 @@ function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts
         effect: (b, n) => leg.landing ? !!n?.player && n.player.level === leg.landing.level && n.player.worldX >= leg.landing.minX && n.player.worldX <= leg.landing.maxX && n.player.worldZ >= leg.landing.minZ && n.player.worldZ <= leg.landing.maxZ : onLevel(b, n) && arrive(b, n),
         // interactLoc first walks round to a usable side of the loc (24 ticks measured for a 2x2 staircase).
         timeoutTicks: opts.legTimeoutTicks ?? 60,
+        stallTicks: CLIMB_STALL_TICKS,
         signal: opts.signal,
     });
 }
