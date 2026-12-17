@@ -497,3 +497,15 @@ test('a ledger reads its idle ticks by every reason', () => {
     expect(Object.values(by).reduce((a, b) => a + b, 0)).toBe(led.counts().idle ?? 0);
     led.stop();
 });
+
+test("a session's stall check reads the limit of the stage it is in", async () => {
+    // A session the live runner carries into a partner stage takes that stage's limit (quest-hero.ts sets
+    // STALL_TICKS to its cap); a limit above the kept rows never stops the session.
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const src = readFileSync(join(import.meta.dir, '..', 'src', 'bot', 'open.ts'), 'utf8');
+    expect(src).toContain('stalled: () => stalled(led.rows, stallTicksNow()),');
+    const idle = Array.from({ length: 300 }, () => ({ kind: 'idle', at: '1,1,0' }) as any);
+    expect(stalled(idle, 300)).toBe(true);
+    expect(stalled(idle, 1200)).toBe(false);
+});
