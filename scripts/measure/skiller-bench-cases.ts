@@ -1820,13 +1820,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // fight-arena (a 5-coin buy) from a fresh session with no status row, so the row has no account view. With 100 coins
     // in the pack the row needs no bank read. With none, the row reads the bank and the knight farm pays the cost (route
     // chain 50040810155 seed 9: heroes-quest failed this shape with no farm). The row's strict sources need the 3
-    // prayer potions.
+    // prayer potions and Prayer 43 (Protect from Melee; a potion must restore points).
     ...([['extra:row-coins-in-pack', 100], ['extra:row-short-coins-farm', 0]] as const).map(([key, coins]) => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'fight-arena'], timeoutMs: 900_000,
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_FARM /m.test(s) === !coins,
       presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(4),
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Prayer: 43 },
         inventory: coins ? [{ id: 995, count: coins }] : [], bank: [{ id: 2434, count: 3 }, { id: 333, count: 20 }] } })),
     // HaggisIron's row-31 Lundail buy right after its knight farm: the farm's coins are in the pack, the bank holds the
     // rest (route chain 50026144190 seed 7: 12,805 in the pack, 4,484 banked, and the trip bought 0 of 126 laws).
