@@ -12,7 +12,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { DRAGON_CAKES } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -52,6 +52,8 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
+    /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
+    needsLevel?: { skill: string; level: number };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -65,6 +67,11 @@ export type RowSpec =
         needsAlt?: boolean;
         /** The Shield of Arrav helper must not have done the quest, so the run can name a fresh one (--arrav-alt). */
         altRole?: 'arrav';
+        /**
+         * With needsAlt: a script and flags that stage the partner alone (its kit, its spot, logged out). The live runner
+         * runs it with the partner's name while the main account plays the stages before (live-runner.ts PARTNER_PRESTAGE).
+         */
+        altPrep?: string;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number] | 'nearest';
         /** Inspect the supplies of an earlier stage when the status has no bank. */
@@ -94,7 +101,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99', 'lundail-runes']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -103,8 +110,33 @@ export const FIREBOLT_COW_XP = 767.8;
 export const FIREBOLT_SHOP_CASTS = Math.ceil((xpForLevel(99) - xpForLevel(66)) / FIREBOLT_COW_XP);
 /** Coins for `units` bought from a full Magic Guild shelf (shop.rs2 calc_shop_value, delta 10), rounded up to 1,000. */
 export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(shelfCostSpan(unitCost, 0, units) / 1000) * 1000;
+// The teleport runes of the quest sweeps after shilo-village. The route planner casts a teleport only with laws in the
+// pack or the bank (core/src/walk/goto.ts withoutSpells). An offline replay of 208 logged walks of rows 24-70 with and
+// without the runes (.practice/walk-ticks/teleport) saved 7,530 walked tiles on the median runs; on HaggisIron's order
+// that is about 3,565 running ticks in rows 33-58, for 24 casts (Varrock, Camelot, Falador and Lumbridge Teleport):
+// 24 law, 107 air, 9 fire, 7 water and 3 earth runes. Lundail stocks 250 laws on every logged visit; the Magic Guild
+// store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever) runs
+// after cook-catherby, near the lever: it adds 196-241 ticks to the next row (hosted runs 50006358123, 50006362729).
+// The spells need Magic 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
+export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
+const LAW_RUNE = 563;
+// Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
+export const RUNE_PICKAXE_SPEND = 32000;
+// Regicide's own Lundail visit (regicide-prep.ts lundailLawsFirst) also buys LUNDAIL_FLOAT for an account whose order
+// has no lundail-runes row (live IronKilt: 1 law, so rows 59-71 walk every leg a teleport would cut). It adds no trip.
+// The same visit buys what legends-quest would fetch from Lundail on a trip of its own: the 2 laws legends-prep keeps
+// in the bank (legends-prep.ts law check before acquireCosmicRunes) and its 3 cosmic runes (legends-helpers.ts
+// needCosmic), plus 1 cosmic for the ring of dueling of rc-fire-yanille (strict-fire.ts tryCraftInitialDuelingRing).
+export const LEGENDS_BANK_LAWS = 2;
+export const REGICIDE_FLOAT_COSMICS = 3 + 1;
+export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
+export const LUNDAIL_FLOAT_STEP: RowStep = {
+    text: `scripts/route/lundail-laws.ts ${LUNDAIL_FLOAT.law} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },
+};
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 const FIRE_STAVES = [1387, 1393, 1401];
+const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
@@ -418,6 +450,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
+    // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof.
+    'lundail-runes': {
+        steps: [LUNDAIL_FLOAT_STEP],
+        evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
+    },
     'shilo-village': {
         steps: [
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
@@ -451,7 +488,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/route/hero-prep.ts', quest: "Hero's Quest" },
             quester('hero', "Hero's Quest"),
-        ], needsAlt: true,
+        ], needsAlt: true, altPrep: 'scripts/generated/quest-hero.ts --prepare-helper',
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
     'smith-iron-furnace': {
@@ -593,7 +630,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     regicide: {
         steps: [
-            { text: 'scripts/route/regicide-prep.ts EADGAR_GRAIN=10', quest: 'Regicide' },
+            { text: `scripts/route/regicide-prep.ts EADGAR_GRAIN=10 ${REGICIDE_FLOAT_ARGS}`, quest: 'Regicide' },
             sweep('regicide', 'Regicide'),
         ],
         evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts',
@@ -668,6 +705,24 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [{ text: 'scripts/aio-skiller.ts magic own-curse 66 20000', trains: { skill: 'Magic', level: 66 } }],
         evidence: 'magic:own-curse to Magic 66 (self-mined essence, Water/Body runecrafting, Ardougne fence Curse)',
     },
+    // High Alchemy on Lundail nature runes with a staff of fire: 317.93 Magic XP a tick against 38.74 for own-curse
+    // (ironman-boards.json magic-alch-lundail). The staff comes from the Magic Guild, as for Fire Bolt. The Lundail trip
+    // (lundail-laws.ts, the Family Crest law route) buys the natures for the casts to 99, at most the shelf's 250, with
+    // the coins the bank holds. The casts take the iron platebodies of the smithing loop first (336 coins back each),
+    // then willow longbows of the Fletching rows (192 coins back each). Each cast step needs its item owned, and ends
+    // when the natures or the items run out (ALCH_ALLOW_EMPTY=1: a step with no nature left is a no-op, because the
+    // status view can miss the natures the trip bought). Own-curse trains any Magic XP the natures leave, as in
+    // magic-firebolt-shop-99, so the row ends at Magic 99.
+    'magic-alch-lundail': {
+        steps: [
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
+            { text: 'scripts/route/lundail-laws.ts 1 NATURES_TO_LEVEL=99' },
+            { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
+            { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
+        ],
+        // The nature stock caps the row at 250 casts. magic-curse-99, a later row in every order, trains the rest.
+        evidence: 'extra:magic-alch-platebody-banked (hosted run 48885279805) for the casts; lundail-laws.ts for the trip (live IronKilt Family Crest visit)',
+    },
     'magic-curse-99': {
         steps: [{ text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } }],
         evidence: 'magic:own-curse to Magic 99 (Distentor essence, Water/Body runecrafting, -65 splash gear, Ardougne fence Curse)',
@@ -712,7 +767,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
         fundingBank: 'nearest',
-        steps: [{ text: 'scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=32000 FLOAT=32000 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000' }],
+        steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }],
         items: ['Rune pickaxe'],
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
     },
@@ -739,16 +794,41 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
 /** Planner Skill id (lower case) to the game's skill name. */
 const gameSkill = (skill: Skill | string): string => skill.charAt(0).toUpperCase() + skill.slice(1);
 
-/** The planner's optimized realistic order: the stored best order, which the optimizer also searches. */
+/** The live account whose own order the plan uses. live-runner.ts sets it from --account before it reads a stage, and
+ *  each stage process inherits it. Unset (route chains, benches, tools), the plan uses the shared order. */
+export const PLAN_ACCOUNT_ENV = 'IRONMAN_PLAN_ACCOUNT';
+
+/** The planner's optimized realistic order: the account's own order (ironman-seeds.json accounts) when
+ *  IRONMAN_PLAN_ACCOUNT names one, else the stored best order, which the optimizer also searches. */
 export function planOrder(): string[] {
+    const account = process.env[PLAN_ACCOUNT_ENV];
+    const own = account ? loadIronmanAccountOrder(account) : undefined;
+    if (own) return own;
     const order = loadIronmanSeeds('realistic')[0];
     if (!order) throw new Error('packages/planner/src/ironman-seeds.json has no realistic order');
     return order;
 }
 
+/** Make this process and the stage processes it starts play `account`'s own order. Call it before the first stage read. */
+export function usePlanAccount(account: string): void {
+    process.env[PLAN_ACCOUNT_ENV] = account;
+}
+
+// The caches below hold the plan of one account (planCacheKey); a change of IRONMAN_PLAN_ACCOUNT rebuilds them.
+let cachedFor: string | undefined;
+const planCacheKey = () => process.env[PLAN_ACCOUNT_ENV] ?? '';
+function checkPlanCache(): void {
+    if (cachedFor === planCacheKey()) return;
+    cachedFor = planCacheKey();
+    cachedSchedule = undefined;
+    cachedStages = undefined;
+    cachedInfo = undefined;
+}
+
 let cachedSchedule: IronmanScheduleResult | undefined;
 /** The planner's schedule of planOrder(); outputs do not depend on the hiscore snapshot, so none is read. */
 export function planSchedule(): IronmanScheduleResult {
+    checkPlanCache();
     cachedSchedule ??= simulateIronmanSchedule(planOrder(), loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
     return cachedSchedule;
 }
@@ -830,6 +910,7 @@ let cachedInfo: Map<string, PlanRowInfo> | undefined;
  * items it makes. Every stage runs plan-row-live.ts through run-module.ts with `--row <id>`.
  */
 export function planStages(): readonly StageDef[] {
+    checkPlanCache();
     if (cachedStages) return cachedStages;
     const schedule = planSchedule();
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
@@ -843,6 +924,7 @@ export function planStages(): readonly StageDef[] {
             id, kind: 'module', script: PLAN_ROW_SCRIPT, args: ['--row', row], outputs,
             ...('steps' in spec && spec.needsAlt ? { needsAlt: true } : {}),
             ...('steps' in spec && spec.needsAlt && spec.altRole ? { altRole: spec.altRole } : {}),
+            ...('steps' in spec && spec.needsAlt && spec.altPrep ? { altPrep: spec.altPrep } : {}),
         });
         info.set(id, { index, row, spec, ...(train ? { train } : {}), coinCost });
     };

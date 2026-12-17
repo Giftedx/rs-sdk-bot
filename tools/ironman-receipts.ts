@@ -1,6 +1,7 @@
 // Offline audit of downloaded, uncached ironman-plan-stages runs. No client or campaign starts.
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
 // Append --qualify to check the full three-seed rehearsal against this clean, patched checkout.
+// Add --account <name> to audit a run of that live account's order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -11,7 +12,7 @@ import type { TickKind } from '../packages/core/src/ledger';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { MAX_QP } from '../packages/planner/src/haggis/model';
 import type { QuestClock } from '../packages/practice/src/save-endpoint';
-import { planStages, stageGameplay, STAGE_GUARDS } from '../scripts/ironman-live-run/plan-stages';
+import { PLAN_ACCOUNT_ENV, planOrder, planStages, stageGameplay, STAGE_GUARDS, usePlanAccount } from '../scripts/ironman-live-run/plan-stages';
 import { sourceRevision } from '../scripts/ironman-live-run/stage-receipt';
 import { sessionGroups } from '../scripts/ironman-live-run/session-plan';
 import { planRouteSegments, planReceiptPassed } from '../scripts/measure/ironman-plan-route';
@@ -24,6 +25,19 @@ import { ROOT, SKILLS } from './route-runs';
 
 const route = 'ironman-plan-stages';
 const tick = String(LIVE_TICK_MS);
+// The account order is chosen before the stage groups: their ids (plan-NN-row) come from it.
+export function takeAccountArg(argv: string[]): string | undefined {
+  const i = argv.indexOf('--account');
+  if (i < 0) return undefined;
+  const name = argv[i + 1];
+  ok(name && /^[A-Za-z0-9_ -]{1,12}$/.test(name), 'expected an account name after --account');
+  argv.splice(i, 2);
+  return name;
+}
+if (import.meta.main) {
+  const account = takeAccountArg(process.argv);
+  if (account) usePlanAccount(account);
+}
 const groups = sessionGroups(planStages());
 const segments = planRouteSegments(true);
 const profile = {
@@ -344,7 +358,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   eq(clock, report.ticks);
   const scored = scoreBoards(boards, ends);
   if (target) {
-    eq(receipts, 71);
+    eq(receipts, planOrder().length);
     ok(scored.score !== null, 'missing exact quest finish');
   }
   return { seed, clock, logins, receipts, boards: scored, timings };
@@ -365,7 +379,7 @@ if (import.meta.main) {
   const targets = seeds.map(seed => target?.(seed));
   const runs = seeds.map((seed, i) => verifyPractice(folder, sha, seed, targets[i]));
   console.log(JSON.stringify({ proof: strict ? 'uncached practice identity and clocks' : 'saved practice only',
-    sha, sdk: targets[0]?.sdk, vendorTreeDigest: targets[0]?.vendorTreeDigest, profile: targets[0]?.sets,
+    sha, account: process.env[PLAN_ACCOUNT_ENV] || null, stages: planStages().slice(1).map(st => st.id), sdk: targets[0]?.sdk, vendorTreeDigest: targets[0]?.vendorTreeDigest, profile: targets[0]?.sets,
     packetAudit: 'not evaluated', liveAuthorized: false,
     runs, elapsedMs: Math.round(performance.now() - start) }));
 }

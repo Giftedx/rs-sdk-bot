@@ -1,4 +1,5 @@
 // Hero's Quest as a pair. Usage: bun scripts/generated/quest-hero.ts <blackarm> [phoenix=<blackarm>p]
+// To stage a started Phoenix helper alone: bun scripts/generated/quest-hero.ts <phoenix> --prepare-helper.
 // Presets: <blackarm> quest_hero, <phoenix> quest_hero_helper (both outside the Heroes' Guild door; every skill 99; nothing
 // worn: Entrana bans weapons and armour). Reward: 1 QP and the guild (quests/quest_hero/scripts/quest_hero.rs2).
 // Route, order, regions and dialogue answers are adapted from rs-stun-toolkit `q-heros-quest.ts` (MIT,
@@ -19,6 +20,8 @@
 //    anywhere else you land on the door tile. So every quest door is used from an exact tile, and blocked for the planner.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
+import { FIRE_SPELLS, FIRE_STAVES } from '../../packages/workers/src/quest/fire-spells';
+import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { journalText } from '../../packages/core/src/quest-journal';
@@ -101,6 +104,42 @@ export function buildPhoenixAssistWithdraw(
     };
 }
 
+export const PREPARE_HELPER_FLAG = '--prepare-helper';
+
+/** A Phoenix helper that started or finished the quest only assists Grip (phoenixAssist); a new one plays its side. */
+export function heroHelperAssists(forced: boolean, heroState: string | undefined): boolean {
+    return forced || heroState === 'started' || heroState === 'complete';
+}
+
+// The side room behind pete_sidedoor: the arrow slit tile 2780,3198 is the one line of fire at Grip.
+export function inHeroSideRoom(pos: { worldX: number; worldZ: number; level?: number } | undefined): boolean {
+    return !!pos && (pos.level ?? 0) === 0 && pos.worldZ >= 3197 && pos.worldZ <= 3200 && pos.worldX >= 2780 && pos.worldX <= 2782;
+}
+
+// The Grip casts a staged kit holds. Live IronKilt's assist cast 2 Fire Waves (plan-38-heroes-quest DEPOSIT_RECEIPT:
+// 40 blood runes out, 38 back).
+export const HERO_ASSIST_CASTS = 10;
+const MISC_KEY = 1586, AIR_RUNE = 556, FIRE_RUNE = 554;
+// The air runes of the Varrock Teleport after Grip. Its law rune is optional: tele() walks without one.
+const EXIT_TELE_AIR = 3;
+
+/** The Fire Wave or Fire Blast that the held items (pack and worn) cast HERO_ASSIST_CASTS times, else undefined. */
+export function heroAssistSpell(held: Readonly<Record<number, number>>, magicLevel: number): string | undefined {
+    const n = (id: number) => held[id] ?? 0;
+    const staff = FIRE_STAVES.some(id => n(id) > 0);
+    return FIRE_SPELLS.find(s => s.rune !== 562 && magicLevel >= s.level && n(s.rune) >= HERO_ASSIST_CASTS
+        && n(AIR_RUNE) >= HERO_ASSIST_CASTS * s.air + EXIT_TELE_AIR
+        && (staff || n(FIRE_RUNE) >= HERO_ASSIST_CASTS * s.fire + 1))?.comp;
+}
+
+/** What the held items lack for the assist from the arrow slit: the Grip spell and, with needKey, the side-door key. */
+export function heroAssistKitMissing(held: Readonly<Record<number, number>>, magicLevel: number, needKey: boolean): string[] {
+    const missing: string[] = [];
+    if (needKey && (held[MISC_KEY] ?? 0) < 1) missing.push('Miscellaneous key');
+    if (!heroAssistSpell(held, magicLevel)) missing.push(`Fire Wave or Fire Blast runes for ${HERO_ASSIST_CASTS} casts`);
+    return missing;
+}
+
 const BRONZE_PICKAXE = 1265;
 export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefined, ids: number[]): Set<number> | undefined {
     if (!blackArm || smithing === undefined || smithing >= 99 || !ids.includes(BRONZE_PICKAXE)) return;
@@ -109,7 +148,10 @@ export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefin
 
 export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
-const HELPER = process.argv[3] ?? `${MAIN}p`;
+// `<helper> --prepare-helper` stages the Phoenix helper alone (phoenixAssist): its kit in the pack, the helper at the
+// arrow slit, logged out. The live runner runs it while the main account is offline or stages away (plan-stages.ts altPrep).
+const PREPARE = process.argv[3] === PREPARE_HELPER_FLAG;
+const HELPER = PREPARE ? MAIN : process.argv[3] ?? `${MAIN}p`;
 const CAP = Number(process.env.HERO_CAP ?? 7000);
 
 const ITEM = {
@@ -160,15 +202,14 @@ let pClosed = false;
 // account walked (run 47466296409). The run's own cap (HERO_CAP) bounds it, so the guard defaults to that cap. The pair
 // waits below are timeouts, so their size costs no ticks.
 process.env.STALL_TICKS ??= String(CAP);
-const p: Q = await openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] });
-b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => pClosed ? [] : [p.s] });
-const B: Q = b;
-
-const helperHeroState = questFlags((p.s as { client?: unknown }).client)
-    ?.find(f => /^hero(?:'s|es') quest$/i.test(f.name))?.state;
-const assistMode = process.env.HERO_HELPER_ASSIST === '1'
-    || helperHeroState === 'started'
-    || helperHeroState === 'complete';
+// The main does not wait for the partner's login. The helper logs in while the main plays: the main needs the helper
+// only after Grip's misc key. Live IronKilt stood 27 ticks at Achietties for Mightyrod's login (plan-38-heroes-quest,
+// LEDGER longestIdle=27@t600).
+let p: Q | undefined;
+const pOpen: Promise<Q> = openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] }).then(q => (p = q));
+pOpen.catch(() => {});
+if (!PREPARE) b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => p && !pClosed ? [p.s] : [] });
+const B: Q | undefined = b;
 
 // Shared state: each account's script waits on the other's flags.
 const flags = new Set<string>();
@@ -187,7 +228,14 @@ const npcsOf = (q: Q, ids: number[]): any[] => (q.st()?.nearbyNpcs ?? []).filter
 const liveLoc = (q: Q, l: Door, ids = [l.id]) => q.findLoc((k: any) => k.x === l.x && k.z === l.z && ids.includes(k.id)) ?? l;
 const shut = (q: Q, ticks = 12) => q.converse([], () => !q.dialogOpen(), ticks);
 const questDone = (q: Q) => { let d = false; q.s.onTick(() => { if (q.msgCount(/quest complete|completed the hero/i) > 0) d = true; }); return () => d; };
-const bDone = questDone(B), pDone = questDone(p);
+const bDone = B ? questDone(B) : () => false;
+let pDone = () => false;
+const helperReady = pOpen.then(q => { pDone = questDone(q); return q; });
+const assistMode: Promise<boolean> = helperReady.then(q => heroHelperAssists(
+    process.env.HERO_HELPER_ASSIST === '1',
+    questFlags((q.s as { client?: unknown }).client)?.find(f => /^hero(?:'s|es') quest$/i.test(f.name))?.state,
+));
+assistMode.catch(() => {});
 
 const pfmOn = (q: Q): boolean => !!q.st()?.prayers?.activePrayers?.[PFM];
 const pfm = async (q: Q, on: boolean) => { if (!q.prayerGuardOn() && pfmOn(q) !== on) await q.step(`pfm ${on}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn(q) === on, 3, 3); };
@@ -296,6 +344,7 @@ async function leaveTaverley(q: Q, label: string): Promise<void> {
 // (boatardy.ts leg 2; the deck at 2683,3268). The walker does not cross the sea: hosted run 47465386715 stopped at the
 // mansion (2772,3197) on "quest corridor exhausted" at every seed.
 const onKaramja = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2740 && x(q) <= 2970 && z(q) >= 2870 && z(q) <= 3240;
+const inBrimhaven = (q: Q) => onKaramja(q) && x(q) <= 2820 && z(q) >= 3140;
 const onEntrana = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2795 && x(q) <= 2880 && z(q) >= 3325 && z(q) <= 3405;
 async function leaveKaramja(q: Q, label: string): Promise<void> {
     const onDeck = () => q.lvl() === 1 && q.near(2683, 3268, 8);
@@ -663,22 +712,42 @@ function prepHandle(q: Q): QuestPrepHandle {
     };
 }
 
+const heldCounts = (q: Q): Record<number, number> => {
+    const out: Record<number, number> = {};
+    for (const it of [...q.inv(), ...(q.st()?.equipment ?? [])]) if (it?.id) out[it.id] = (out[it.id] ?? 0) + (it.count ?? 1);
+    return out;
+};
+
 // ---- Phoenix assist mode (started or complete Phoenix helper; logs out cleanly right after Grip) ----
-async function phoenixAssist(q: Q): Promise<void> {
+// A helper staged by --prepare-helper logs in at the arrow slit with its kit: it skips the bank and the walk.
+// With prepareOnly it stops at the arrow slit (or at the meet, without the misc key) and the caller logs it out.
+async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     blockQuestDoors(q);
     const stage = await readQuestJournalStage(q, 'hero', /Hero(?:'s|es') Quest/i, heroPhoenixStage);
     if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
-    console.log(`NOTE phoenixAssist journal stage=${stage}`);
+    const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
+    const staged = stage >= 4 && inHeroSideRoom(q.pos()) && heroAssistKitMissing(heldCounts(q), magic, true).length === 0;
+    console.log(`NOTE phoenixAssist journal stage=${stage} staged=${staged}`);
     const handle = prepHandle(q);
     const varrockBank = { x: 3185, z: 3436, level: 0 } as const;
-    if (under(q)) await tele(q, 'assist surface tele', 'magic:varrock_teleport');
-    await openBankChecked(handle, 'phoenix assist stage', varrockBank);
-    await unequipAll(handle);
-    await depositAllExcept(handle, new Set());
-    const bank = bankCounts(q.s);
-    const { requests, spellComp } = buildPhoenixAssistWithdraw(bank, q.s.sdk.getSkill('Magic')?.level ?? 1);
-    await withdrawIdsChecked(handle, requests);
-    await closeBankChecked(handle);
+    let spellComp = heroAssistSpell(heldCounts(q), magic) ?? 'magic:fire_blast';
+    if (!staged) {
+        if (inHeroSideRoom(q.pos())) await tele(q, 'assist side room exit', 'magic:varrock_teleport');
+        if (under(q)) await tele(q, 'assist surface tele', 'magic:varrock_teleport');
+        // The stage run banks at Varrock, where it ends. A pre-stage banks at the nearest bank.
+        await openBankChecked(handle, 'phoenix assist stage', prepareOnly ? undefined : varrockBank);
+        await unequipAll(handle);
+        await depositAllExcept(handle, new Set());
+        const bank = bankCounts(q.s);
+        const withdraw = buildPhoenixAssistWithdraw(bank, magic);
+        await withdrawIdsChecked(handle, withdraw.requests);
+        await closeBankChecked(handle);
+        spellComp = withdraw.spellComp;
+        if (prepareOnly) {
+            const missing = heroAssistKitMissing(heldCounts(q), magic, false);
+            if (missing.length) await q.fail(`${PARTNER_KIT_MISSING} ${JSON.stringify(missing)}`);
+        }
+    }
     if (q.has(1387)) await wear(q, 1387);
     if (q.has(ITEM.miscKey)) set('p-has-misc-key');
     set('p-bank-checked');
@@ -697,32 +766,38 @@ async function phoenixAssist(q: Q): Promise<void> {
         await q.climb('assist hq ladder up', () => liveLoc(q, hqLadder), /climb-up/i, () => !under(q));
     }
 
-    await toBrimhaven(q);
-    const inKitchen = () => z(q) >= 3190 && x(q) >= 2787 && x(q) <= 2799;
-    if (stage < 3) {
-        await q.walk('assist to alfonse', [{ x: AT.alfonse.x, z: AT.alfonse.z - 1, tol: 2 }]);
-        await q.talk('assist alfonse', /^alfonse/i, [/sell gherkins/i], () => q.sawText(/alfonse winks at you/i) && !q.dialogOpen(), AT.alfonse, 40);
-    }
-    if (stage < 4) {
-        await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'assist kitchen door');
-        await q.talk('assist charlie', /^charlie/i, [/looking for a gherkin/i, /steal scarface pete's candlesticks/i], () => q.sawText(/quicker we get that loot/i) && !q.dialogOpen(), AT.charlie, 60);
-        q.milestone('charlie');
-        if (!q.has(ITEM.miscKey)) {
-            await doorFrom(q, LOC.kitchen, { x: 2788, z: 3190 }, () => z(q) <= 3189, 'assist kitchen door out');
+    if (!staged) {
+        // A pre-stage that stopped at the meet logs in on Brimhaven: the boat is behind it.
+        if (!inBrimhaven(q)) await toBrimhaven(q);
+        const inKitchen = () => z(q) >= 3190 && x(q) >= 2787 && x(q) <= 2799;
+        if (stage < 3) {
+            await q.walk('assist to alfonse', [{ x: AT.alfonse.x, z: AT.alfonse.z - 1, tol: 2 }]);
+            await q.talk('assist alfonse', /^alfonse/i, [/sell gherkins/i], () => q.sawText(/alfonse winks at you/i) && !q.dialogOpen(), AT.alfonse, 40);
         }
+        if (stage < 4) {
+            await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'assist kitchen door');
+            await q.talk('assist charlie', /^charlie/i, [/looking for a gherkin/i, /steal scarface pete's candlesticks/i], () => q.sawText(/quicker we get that loot/i) && !q.dialogOpen(), AT.charlie, 60);
+            q.milestone('charlie');
+            if (!q.has(ITEM.miscKey)) {
+                await doorFrom(q, LOC.kitchen, { x: 2788, z: 3190 }, () => z(q) <= 3189, 'assist kitchen door out');
+            }
+        }
+        if (!q.has(ITEM.miscKey)) {
+            await q.walk('assist meet', [{ ...AT.meet, tol: 1 }]);
+            // Without the key the pre-stage ends at the meet, where the main account hands it over.
+            if (prepareOnly) return;
+            set('p-at-meet');
+            if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 2400))) await q.fail('no misc key from the partner');
+        }
+        if (!inKitchen()) {
+            await q.walk('assist kitchen', [{ x: 2788, z: 3188, tol: 1 }]);
+            await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'assist kitchen door 2');
+        }
+        await doorFrom(q, LOC.panel, { x: 2787, z: 3190 }, () => x(q) <= 2786 && z(q) >= 3188 && z(q) <= 3199, 'assist panel');
+        await doorFrom(q, LOC.side, { x: 2781, z: 3196 }, () => z(q) >= 3197 && x(q) >= 2780 && x(q) <= 2782, 'assist side door', ITEM.miscKey);
     }
-    if (!q.has(ITEM.miscKey)) {
-        await q.walk('assist meet', [{ ...AT.meet, tol: 1 }]);
-        set('p-at-meet');
-        if (!(await q.waitUntil(() => q.has(ITEM.miscKey), 2400))) await q.fail('no misc key from the partner');
-    }
-    if (!inKitchen()) {
-        await q.walk('assist kitchen', [{ x: 2788, z: 3188, tol: 1 }]);
-        await doorFrom(q, LOC.kitchen, { x: 2788, z: 3189 }, inKitchen, 'assist kitchen door 2');
-    }
-    await doorFrom(q, LOC.panel, { x: 2787, z: 3190 }, () => x(q) <= 2786 && z(q) >= 3188 && z(q) <= 3199, 'assist panel');
-    await doorFrom(q, LOC.side, { x: 2781, z: 3196 }, () => z(q) >= 3197 && x(q) >= 2780 && x(q) <= 2782, 'assist side door', ITEM.miscKey);
     await q.dash('assist arrow slit', 2780, 3198, 0, 10);
+    if (prepareOnly) return;
     set('p-ready');
     q.milestone('side room');
     await waitFlag(q, 'b-cabinet', 2400);
@@ -753,7 +828,7 @@ async function phoenixAssist(q: Q): Promise<void> {
 }
 
 // ---- The Black Arm account ----
-async function blackarm(q: Q, done: () => boolean, isAssist: boolean): Promise<void> {
+async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): Promise<void> {
     blockQuestDoors(q);
     await start(q);
     q.blockDoor(0, LOC.baDoor.x, LOC.baDoor.z);
@@ -793,11 +868,11 @@ async function blackarm(q: Q, done: () => boolean, isAssist: boolean): Promise<v
     await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     await q.talk('grip', /^grip$/i, [/anything i can do now/i, /what do my duties involve/i], () => q.has(ITEM.miscKey) && !q.dialogOpen(), AT.grip, 60);
     q.milestone('misc key');
-    if (isAssist) await waitFlag(q, 'p-bank-checked', 300);
+    if (await assisted) await waitFlag(q, 'p-bank-checked', 300);
     if (!flags.has('p-has-misc-key')) {
         await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
         await waitFlag(q, 'p-at-meet', 2400);
-        await hand(q, p, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
+        await hand(q, await helperReady, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
         await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
     }
     await waitFlag(q, 'p-ready', 1500);
@@ -829,10 +904,10 @@ async function blackarm(q: Q, done: () => boolean, isAssist: boolean): Promise<v
     if (q.cnt(ITEM.candle) < 2) await q.fail(`candlesticks ${q.cnt(ITEM.candle)}/2`);
     q.milestone('candlesticks');
     await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
-    if (!isAssist) {
+    if (!(await assisted)) {
         await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
         await waitFlag(q, 'p-varrock', 2400);
-        await hand(q, p, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
+        await hand(q, await helperReady, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
     }
     await toKatrine('katrine armband');
     await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
@@ -843,16 +918,29 @@ async function blackarm(q: Q, done: () => boolean, isAssist: boolean): Promise<v
     await finish(q, done);
 }
 
+if (PREPARE) {
+    const h = await pOpen;
+    try {
+        await phoenixAssist(h, true);
+        await h.end(true, `hero-helper staged at=${x(h)},${z(h)} sideRoom=${inHeroSideRoom(h.pos()) ? 1 : 0} key=${h.has(ITEM.miscKey) ? 1 : 0}`);
+    } catch (e) { await h.fail(String(e)); }
+    return;
+}
+const main: Q = B!;
 try {
-    const tick0 = B.T();
+    const tick0 = main.T();
     let bTicks = -1, pTicks = -1;
     await Promise.all([
-        blackarm(B, bDone, assistMode).then(() => { bTicks = B.T() - tick0; }),
-        (assistMode ? phoenixAssist(p) : phoenix(p, pDone)).then(() => { pTicks = p.T(); }),
+        blackarm(main, bDone, assistMode).then(() => { bTicks = main.T() - tick0; }),
+        helperReady.then(async h => {
+            await ((await assistMode) ? phoenixAssist(h) : phoenix(h, pDone));
+            pTicks = h.T();
+        }),
     ]);
-    const ok = assistMode ? bDone() : (bDone() && pDone());
-    await B.end(ok, `qp=1 assist=${assistMode} mainTicks=${bTicks} helperTicks=${pTicks} mainDone=${bDone()} helperDone=${pDone()} helperHpMin=${p.stats.hpMin} helperEats=${p.stats.eats}`);
-} catch (e) { await B.fail(String(e)); }
+    const assist = await assistMode;
+    const ok = assist ? bDone() : (bDone() && pDone());
+    await main.end(ok, `qp=1 assist=${assist} mainTicks=${bTicks} helperTicks=${pTicks} mainDone=${bDone()} helperDone=${pDone()} helperHpMin=${p?.stats.hpMin} helperEats=${p?.stats.eats}`);
+} catch (e) { await main.fail(String(e)); }
 }
 
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {

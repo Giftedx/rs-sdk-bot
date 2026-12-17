@@ -482,6 +482,7 @@ export async function runArtisan(
                         target: Number(cfg.args[0] ?? setting('TARGET_LEVEL', '55')),
                         cap: Number(cfg.args[1] ?? setting('CAP', '5000')),
                         item: setting('ALCH_ITEM', 'feather')!,
+                        allowEmpty: setting('ALCH_ALLOW_EMPTY') === '1',
                         stop: halted,
                         walk: async (x, z) =>
                             cfg.deps?.walkTargetPersist

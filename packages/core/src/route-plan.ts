@@ -189,7 +189,8 @@ export async function planTripOffThreadOutcome(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<PlanTripOutcome>(resolve => {
         timer = setTimeout(() => {
-            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit' })}`);
+            // stock: the prewarm plans the same search (tools/route-prewarm.ts slowWalks).
+            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit', stock: !!stock })}`);
             resolve({ status: 'timeout', plan: null });
             limit.abort();
         }, waitMs);
@@ -203,8 +204,28 @@ export async function planTripOffThreadOutcome(
     }
 }
 
+/**
+ * ROUTE_PLAN_DELAY_MS holds each walk plan back this long before it asks for the plan, as a live route service with a
+ * queue does (live plans wait up to 15 s; hosted CI plans take about 1 s). A route probe sets it to exercise the early
+ * walk (walk/early-walk.ts). Low-priority plans (the prewarm) are not held back.
+ */
+export function planDelayMs(env: Record<string, string | undefined> = process.env): number {
+    const v = env.ROUTE_PLAN_DELAY_MS;
+    if (v === undefined || v === '') return 0;
+    const n = Number(v);
+    if (!Number.isSafeInteger(n) || n < 0 || n > 30_000) throw Error(`ROUTE_PLAN_DELAY_MS=${v}: expected 0..30000`);
+    return n;
+}
+
 async function requestPlan(from: Tile, to: Tile, acct: Account, stock: BankStock | undefined,
     budgetMs: number | undefined, opts: PlanOptions, signal: AbortSignal | undefined): Promise<PlanTripOutcome> {
+    const delay = opts.priority === 'low' ? 0 : planDelayMs();
+    if (delay > 0) {
+        await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(resolve, delay);
+            signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+        });
+    }
     // The search counts as pending route work from the service lookup on (a lookup can wait for a new service), until
     // the service answers or the plan goes to this process's own worker, which counts it from then.
     if (serviceWanted()) {

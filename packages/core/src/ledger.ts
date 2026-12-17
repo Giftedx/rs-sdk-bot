@@ -13,12 +13,15 @@
 // ticks of the session before the ledger started (idle rows, reason `login`); the work; and `post`, the ticks from
 // logout() to stop() (the settlement's combat leave and logout; idle rows there have the reason `logout`). The
 // LEDGER line counts both segments in `ticks=` and names them in `pre=` and `post=`.
-// Each idle tick also gets a reason (idleWhy), counted in the LEDGER line as `idleBy=`: a fight between two swings
-// (`combat`), damage in the last FIGHT_TICKS ticks with no fight (`hurt`: a failed pickpocket hurts the thief with no
+// Each idle tick also gets a reason (idleWhy), counted in the LEDGER line as `idleBy=`: a fight tick while the weapon
+// cools down after a swing (`combat`, the weapon speed of weapon-speed.ts), a fight tick with the weapon ready and no
+// swing (`combat-ready`: retargeting, waiting for a respawn or a lost swing, the fight's waste), damage in the last
+// FIGHT_TICKS ticks with no fight (`hurt`: a failed pickpocket hurts the thief with no
 // fight, thieving.rs2 fail_pick_pocket), an open bank, shop or other window, or else the type of the last action the script sent (`after:<type>`,
 // `none` when it sent none). scripts/tick-waste.ts sums the reasons by script family.
 
 import { isGameText } from './game-messages';
+import { inferWeaponSpeedTicks } from './weapon-speed';
 
 export type TickKind = 'xp' | 'inventory' | 'move' | 'anim' | 'dialog' | 'stun' | 'idle';
 // `dialogTicks`, on a dialog row of startLedger: the open-dialog ticks in a row that showed the same words, this one
@@ -34,6 +37,8 @@ export interface LedgerLiveSnapshot {
     windowTicks: number;
     windowIdlePct: number;
     windowStandStillPct: number;
+    /** The `combat-ready` ticks of the window (isCombatWasteReason), percent of the window's ticks. */
+    windowCombatWastePct: number;
     currentIdle: number;
     currentStandStill: number;
     currentStandStillAt: string | null;
@@ -80,10 +85,18 @@ export function phaseIdleReason(phase: string | null | undefined): string | null
     return null;
 }
 
-// Idle ticks caused by active combat swings (`combat`) or recent damage (`hurt`) are combat ticks, not standing still.
+// Idle ticks caused by active combat swings (`combat`, `combat-ready`) or recent damage (`hurt`) are combat ticks, not
+// standing still. `combat-ready` has its own waste share (isCombatWasteReason, COMBAT_READY_WASTE_PCT).
 export function isStandingStillReason(why: string | undefined): boolean {
-    return why !== 'combat' && why !== 'hurt';
+    return why !== 'combat' && why !== 'combat-ready' && why !== 'hurt';
 }
+// A fight tick with the weapon ready and no swing: the waste inside a fight.
+export function isCombatWasteReason(why: string | undefined): boolean {
+    return why === 'combat-ready';
+}
+// The share of a live window of `combat-ready` ticks that marks a fight as high waste (dashboard tickHealthView). A
+// 4-tick weapon that retargets in 1 tick after a kill of 3 swings spends 1 of 13 ticks (8%) there.
+export const COMBAT_READY_WASTE_PCT = 15;
 
 const MULTI_DISPATCH_SCRIPTS = new Set(['aio', 'aio-skiller', 'aio-combat', 'aio-market', 'aio-logistics', 'aio-quester']);
 const SAFE_SCRIPT_TOKEN = /[^A-Za-z0-9_./:-]/g;
@@ -119,7 +132,7 @@ export function ledgerScriptId(script: string | undefined, argv: readonly string
 // The reason for one idle tick, from the state of that tick, an explicit phase tag (setLedgerPhase), the last action
 // the script sent, and any passive status phase fallback.
 export function idleWhy(now: any, lastAction: string | null, phase?: string | null, explicitPhase?: string | null): string {
-    if (now?.fight) return 'combat';
+    if (now?.fight) return now.swingReady ? 'combat-ready' : 'combat';
     if (now?.hurt) return 'hurt';
     if (now?.bank) return 'bank';
     if (now?.shop) return 'shop';
@@ -381,11 +394,15 @@ export function startLedger(
         hasInv: boolean;
         inv: Map<number, number>;
         fight: boolean;
+        swingReady: boolean;
         hurt: boolean;
         bank: boolean;
         shop: boolean;
         window: boolean;
     };
+    // The tick of the player's last swing (a damage_dealt splat from the player, a miss included): the weapon is
+    // ready again at that tick plus the weapon speed.
+    let lastSwing = -Infinity;
     const readSnap = (into: SnapState): void => {
         const st = s.sdk.getState(), p = st?.player, hit = p?.combat?.lastDamageTick ?? -1, now = st?.tick ?? 0;
         let dealt = false;
@@ -393,7 +410,10 @@ export function startLedger(
         if (events?.length) {
             for (let i = 0; i < events.length; i++) {
                 const e = events[i];
-                if (e?.type === 'damage_dealt' && now - (e.tick ?? -Infinity) <= FIGHT_TICKS) { dealt = true; break; }
+                if (e?.type !== 'damage_dealt') continue;
+                if (now - (e.tick ?? -Infinity) <= FIGHT_TICKS) dealt = true;
+                // StateCollector publishes damage_dealt only for a splat on the entity the player faces.
+                if ((e.tick ?? -Infinity) > lastSwing) lastSwing = e.tick;
             }
         }
         into.xp = xpSum(st);
@@ -413,13 +433,19 @@ export function startLedger(
         if (into.hasInv) fillInventoryTotals(st.inventory, into.inv);
         else into.inv.clear();
         into.fight = dealt;
+        if (dealt) {
+            const weapon = (st?.equipment as any[] | undefined)?.find(i => i?.slot === 3);
+            into.swingReady = now - lastSwing >= inferWeaponSpeedTicks(weapon?.id, weapon?.name, st?.combatStyle?.currentStyle);
+        } else {
+            into.swingReady = false;
+        }
         into.hurt = hit >= 0 && now - hit <= FIGHT_TICKS;
         into.bank = !!st?.bank?.isOpen;
         into.shop = !!st?.shop?.isOpen;
         into.window = !!st?.interface?.isOpen || !!st?.modalOpen;
     };
-    let last: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', hasInv: false, inv: new Map(), fight: false, hurt: false, bank: false, shop: false, window: false };
-    let cur: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', hasInv: false, inv: new Map(), fight: false, hurt: false, bank: false, shop: false, window: false };
+    let last: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', hasInv: false, inv: new Map(), fight: false, swingReady: false, hurt: false, bank: false, shop: false, window: false };
+    let cur: SnapState = { xp: 0, hasPlayer: false, x: 0, z: 0, level: 0, animId: -1, dialogOpen: false, dialogWords: '', hasInv: false, inv: new Map(), fight: false, swingReady: false, hurt: false, bank: false, shop: false, window: false };
     readSnap(last);
     // Total XP over all skills at the start, so the summary can state the XP the run gained.
     const xpStart = last.xp;
@@ -508,12 +534,13 @@ export function startLedger(
     const snapshot = (window = 300): LedgerLiveSnapshot => {
         const w = Math.min(rows.length, Math.max(1, window));
         const startIdx = rows.length - w;
-        let wIdle = 0, wStandStill = 0;
+        let wIdle = 0, wStandStill = 0, wCombatWaste = 0;
         for (let i = startIdx; i < rows.length; i++) {
             const r = rows[i]!;
             if (r.kind === 'idle') {
                 wIdle++;
                 if (isStandingStillReason(r.why)) wStandStill++;
+                else if (isCombatWasteReason(r.why)) wCombatWaste++;
             }
         }
         const curStand = tally.currentStandStill();
@@ -533,6 +560,7 @@ export function startLedger(
             windowTicks: w,
             windowIdlePct: w > 0 ? round1((100 * wIdle) / w) : 0,
             windowStandStillPct: w > 0 ? round1((100 * wStandStill) / w) : 0,
+            windowCombatWastePct: w > 0 ? round1((100 * wCombatWaste) / w) : 0,
             currentIdle: curIdle?.length ?? 0,
             currentStandStill: curStand?.length ?? 0,
             currentStandStillAt: curStand?.at ?? null,

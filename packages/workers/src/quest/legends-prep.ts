@@ -7,6 +7,7 @@ import { POTION_INPUT_DELAY, recordOpHeldInputDelay } from '../../../core/src/su
 
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
+import { shopUnitPrice } from '../market/shop-price';
 import { combatTargetFinished } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -420,6 +421,35 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
 }
+/** Lundail's shelf (mage_arena.inv magearena_runeshop; lundail npc shop_sell_multiplier 1000, shop_delta 30): the default
+ *  count and the item cost of each rune. lundail-laws.test.ts holds it equal to the content. */
+export const LUNDAIL_SHELF: Readonly<Record<number, { base: number; cost: number }>> = {
+    554: { base: 200, cost: 4 }, 555: { base: 200, cost: 4 }, 556: { base: 200, cost: 4 }, 557: { base: 200, cost: 4 },
+    558: { base: 140, cost: 3 }, 559: { base: 140, cost: 3 }, 561: { base: 250, cost: 20 }, 562: { base: 250, cost: 15 },
+    563: { base: 250, cost: 40 }, 564: { base: 20, cost: 15 }, 560: { base: 250, cost: 30 },
+};
+export const LUNDAIL_SELL = 1000, LUNDAIL_DELTA = 30;
+/** The coins `units` runes cost from a full Lundail shelf, bought one at a time. Lundail sells no units past the shelf count. */
+export function lundailShelfCost(id: number, units: number): number {
+    const line = LUNDAIL_SHELF[id];
+    if (!line) return 0;
+    let coins = 0;
+    for (let k = 0; k < Math.min(units, line.base); k++) coins += shopUnitPrice(line.cost, LUNDAIL_SELL, LUNDAIL_DELTA, line.base - k, line.base);
+    return coins;
+}
+/** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
+export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
+/**
+ * The coins the Lundail trip takes from the bank: the full-shelf price of the rune lines times LUNDAIL_COIN_MARGIN, plus
+ * LUNDAIL_COIN_SPARE, at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
+ * add to it. The trip crosses Wilderness level 56, where a death drops the coins: the old take of 1,500 plus 100 a rune
+ * withdrew HaggisIron's whole 8,950-coin bank for a teleport float of about 2,000 coins.
+ */
+export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[]): number {
+    const price = lines.reduce((n, l) => n + lundailShelfCost(l.id, Math.max(0, l.short)), 0);
+    if (price <= 0) return 0;
+    return Math.min(Math.ceil(price * LUNDAIL_COIN_MARGIN) + LUNDAIL_COIN_SPARE, bankCoins);
+}
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
@@ -443,10 +473,16 @@ export async function acquireCosmicRunes(
             remFood -= take;
         }
     }
-    const useArdyTele = lundailTravelLaws(bank) > 0;
+    const travelLaws = lundailTravelLaws(bank);
+    const useArdyTele = travelLaws > 0;
+    // The lines of the buy below: max(needCosmic, 4) cosmics, needLaw laws plus the travel laws they replace, the extras.
+    const coinTake = lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, [
+        ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
+        ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws }] : []),
+        ...extraShort,
+    ]);
     await withdrawIdsChecked(q, [
-        // A rune's shop price is at most about twice its value; 100 coins each covers any Lundail rune but the cosmic.
-        { id: LEGENDS_ITEMS.coins, amount: Math.min(1500 + 100 * extraShort.reduce((n, e) => n + e.short, 0), bank[LEGENDS_ITEMS.coins] ?? 0) },
+        { id: LEGENDS_ITEMS.coins, amount: coinTake },
         { id: slashId!, amount: 1 },
         ...wantFood,
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),

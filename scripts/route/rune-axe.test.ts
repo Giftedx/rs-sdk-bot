@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { HAMMER } from '../../packages/workers/src/bank-artisan/smithing';
 import { KNIFE, WILLOW_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { RUNE_AXE_ORES_SLOTS, RUNE_PICKAXE, RUNITE_RERUN_COST_TICKS, RUNITE_RESPAWN_TICKS, RUNITE_SCAN_TICKS, runeAxeKitMissing, runiteDepletedError, runiteNoRockStep } from './rune-axe';
+import { parseSiteToken } from '../../packages/core/src/site-census';
 import { RESPAWN_MARGIN_TICKS, parseWaitOffline, respawnWatch } from '../../packages/core/src/wait-offline';
 import { componentId } from '../../packages/core/src/logout';
 
@@ -29,7 +30,8 @@ test('runiteDepletedError asks for the full server respawn by default: held coal
     expect(RUNITE_RESPAWN_TICKS).toBe(2400);
     const msg = runiteDepletedError(30);
     expect(msg).toContain('runite: depleted after 30t');
-    expect(msg).toMatch(/ contested$/);
+    expect(msg).toMatch(/ contested site=heroes-runite$/);
+    expect(parseSiteToken(msg)).toBe('heroes-runite');
     expect(parseWaitOffline(msg)).toBe(2400);
     expect(parseWaitOffline(runiteDepletedError(3, 900))).toBe(900);
     expect(parseWaitOffline(runiteDepletedError(3, RUNITE_RERUN_COST_TICKS))).toBeNull();

@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { buildQuests, parseConstants } from '../src/quests';
+import { buildQuests, parseConstants, questTakes } from '../src/quests';
 
 const CONST = '^cook_complete = 2\n^dragon_complete = 10\n^cook_questpoints = 1\n^dragon_questpoints = 2\n';
 const PROC = `[proc,count_questpoints]()(int)
@@ -115,4 +115,24 @@ test('testbit(^true), ~get_cog_progress, folder fallback, and completion-queue X
         ['priestperil', 'quest_priestperil', 60, [['prayer', 1406]]],
         ['horrorquest', 'quest_horror', 10, [['magic', 4662]]],
     ]);
+});
+
+test('questTakes lists the items that inv_del removes from the pack, without coins, comments or other inventories', () => {
+    const ids = new Map([['swamp_tar', 1939], ['plank', 960], ['coins', 995], ['spade', 952]]);
+    const files = [
+        { text: 'inv_del(inv, swamp_tar, 1);\ninv_del(inv, coins, 100);\n// inv_del(inv, spade, 1);\n' },
+        { text: 'inv_del(bank, spade, 1);\ninv_del( inv , plank, 3); inv_del(inv, swamp_tar, 1);\ninv_del(inv, unknown_item, 1);\n' },
+    ];
+    expect(questTakes(files, ids)).toEqual([960, 1939]);
+});
+
+test('buildQuests adds takes only when it has item ids', () => {
+    const input = {
+        constants: parseConstants('^cook_complete = 2\n^cook_questpoints = 1\n', 'c'),
+        proc: { text: 'if (%cookquest = ^cook_complete) {\n    $questpoints = add($questpoints, ^cook_questpoints);\n}\n', file: 'q' },
+        varpFolders: new Map([['cookquest', 'quest_cook']]),
+        folderScripts: new Map([['quest_cook', [{ text: 'inv_del(inv, egg, 1);\n', file: 'f.rs2' }]]]),
+    };
+    expect(buildQuests(input).quests[0]!.takes).toBeUndefined();
+    expect(buildQuests({ ...input, itemIds: new Map([['egg', 1944]]) }).quests[0]!.takes).toEqual([1944]);
 });

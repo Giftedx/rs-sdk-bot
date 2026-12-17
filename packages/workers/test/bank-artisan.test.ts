@@ -289,6 +289,11 @@ test('artisanPreflight checks Varrock-Al Kharid toll coins, missing supplies, sk
         bank: { items: {}, observedAt: 1, trusted: true },
     });
     expect(artisanPreflight(highMagic, { skill: 'magic', method: 'alch-train', args: ['55'], env: { ALCH_ITEM: 'feather' } }, makeWorld(highMagic)).ok).toBe(true);
+    // A trusted empty bank blocks the casts to 99, unless ALCH_ALLOW_EMPTY makes a run with no supplies a no-op.
+    const noRunes = artisanPreflight(highMagic, { skill: 'magic', method: 'alch-train', args: ['99'], env: { ALCH_ITEM: 'willow_longbow' } }, makeWorld(highMagic));
+    expect(noRunes.ok).toBe(false);
+    expect(noRunes.missingItems?.map(m => m.itemId)).toContain(561);
+    expect(artisanPreflight(highMagic, { skill: 'magic', method: 'alch-train', args: ['99'], env: { ALCH_ITEM: 'willow_longbow', ALCH_ALLOW_EMPTY: '1' } }, makeWorld(highMagic)).ok).toBe(true);
 });
 
 test('artisanEstimate returns valid RateEstimate shapes across artisan skills', () => {

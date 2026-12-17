@@ -11,9 +11,11 @@ import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end
 import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
-import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
+import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
-import { liveHold, livePair, stageAlt } from './owner-hold';
+import {
+    liveHold, livePair, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageVerdict, stageAlt,
+} from './owner-hold';
 import {
     adoptStopRoute,
     borrowSession,
@@ -138,6 +140,28 @@ describe('Ironman live owner hold', () => {
         const hero = stages.find(s => s.args?.[1] === 'heroes-quest')!;
         expect(stageAlt(hero, 'Mightyrod', 'Kiltlifter')).toBe('Mightyrod');
         expect(stageAlt(stages[0]!, 'Mightyrod', 'Kiltlifter')).toBeUndefined();
+    });
+
+    test('the Heroes partner is staged from two stages before its stage, by name, with the prepare flag', () => {
+        const stages = planStages();
+        const at = stages.findIndex(s => s.args?.[1] === 'heroes-quest');
+        const hero = stages[at]!;
+        const want = [{ stageId: hero.id, alt: 'Mightyrod', argv: ['scripts/generated/quest-hero.ts', 'Mightyrod', '--prepare-helper'] }];
+        expect(partnerPrestages(stages, at - PARTNER_PRESTAGE_LOOKAHEAD, 'Mightyrod', 'Kiltlifter')).toEqual(want);
+        expect(partnerPrestages(stages, at, 'Mightyrod', 'Kiltlifter')).toEqual(want);
+        expect(partnerPrestages(stages, at - PARTNER_PRESTAGE_LOOKAHEAD - 1, 'Mightyrod', 'Kiltlifter')).toEqual([]);
+        expect(partnerPrestages(stages, at + 1, 'Mightyrod', 'Kiltlifter')).toEqual([]);
+        // The Arrav row has a partner but no pre-stage.
+        const arrav = stages.findIndex(s => s.altRole === 'arrav');
+        expect(partnerPrestages(stages, arrav, 'Mightyrod', 'Kiltlifter')).toEqual([]);
+    });
+
+    test('a pre-stage stops the run only when the partner lacks its kit', () => {
+        expect(prestageVerdict(0, 'RESULT ok hero-helper staged at=2780,3198')).toEqual({ block: false, reason: 'partner staged' });
+        const kit = prestageVerdict(1, `RESULT fail ${PARTNER_KIT_MISSING} ["Fire Wave or Fire Blast runes for 10 casts"] xp=`);
+        expect(kit).toEqual({ block: true, reason: 'partner kit missing ["Fire Wave or Fire Blast runes for 10 casts"]' });
+        expect(prestageVerdict(1, 'RESULT fail route-service timeout').block).toBe(false);
+        expect(prestageVerdict(-1, 'spawn failed').block).toBe(false);
     });
 
     test('the reserved login needs one explicit enabled assignment in either role', () => {
@@ -796,6 +820,13 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
+    });
+
+    test('the live runner raises itself above normal priority, and reports a refusal', () => {
+        const calls: [number, number][] = [];
+        expect(raiseLivePriority((pid, pr) => { calls.push([pid, pr]); }, 4242)).toBe('LIVE_PRIORITY above-normal');
+        expect(calls).toEqual([[4242, -7]]);
+        expect(raiseLivePriority(() => { throw new Error('EACCES'); }, 1)).toBe('LIVE_PRIORITY unchanged: EACCES');
     });
 
     test('a stage past twice its planner ticks prints STAGE_OVERRUN; the tick counter adds up across a relog', () => {

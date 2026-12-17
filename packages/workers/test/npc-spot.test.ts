@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { genericCombatNpcIds, runGenericCombatSession } from '../src/combat/melee-gather';
 import { npcSpotter, respawnStand, strikeOnSight } from '../src/combat/npc-spot';
+import { clientStep } from '../../core/src/reach';
 
 const WIZARD = [...genericCombatNpcIds('wizard')][0]!;
 const ATTACK = [{ text: 'Attack', opIndex: 2 }];
@@ -47,6 +48,36 @@ test('the stand tile is the side neighbour of the spawn footprint nearest the wa
     // A size-2 NPC: its spawn tile is the south-west tile of the footprint.
     expect(respawnStand({ ...due, size: 2 }, { x: 3120, z: 3165 })).toEqual({ x: 3116, z: 3165 });
     expect(respawnStand(null, { x: 0, z: 0 })).toBeUndefined();
+});
+
+test('a stand tile that holds a blocking loc or sits behind a wall is never picked', () => {
+    // The Wizards' Tower ground floor (m48_49): the diagonal brickwall on 3107,3159 north of the spawn 3107,3158 and
+    // the table on 3111,3159. A walk to either tile never arrives (hosted seed 11: 1,240 ticks at 3107,3160).
+    const flags = new Int32Array(104 * 104);
+    const base = { x: 3072, z: 3136 };
+    const at = (x: number, z: number) => (x - base.x) * 104 + (z - base.z);
+    flags[at(3107, 3159)] = 0x100;
+    flags[at(3111, 3159)] = 0x100;
+    // A wall on the east side of 3108,3158 parts it from 3109,3158.
+    flags[at(3108, 3158)] = 0x8;
+    flags[at(3109, 3158)] = 0x80;
+    const client = { collision: [{ flags }], minusedlevel: 0, mapBuildBaseX: base.x, mapBuildBaseZ: base.z };
+    const me = { x: 3107, z: 3160 };
+    const probe = clientStep(client, () => ({ ...me, level: 0 }))!;
+    const step = (a: { x: number; z: number }, b: { x: number; z: number }) => probe({ ...a, level: 0 }, { ...b, level: 0 });
+    const due = { index: 7, spawn: { x: 3107, z: 3158 }, size: 1, dueTicks: 4 };
+    expect(respawnStand(due, me)).toEqual({ x: 3107, z: 3159 });
+    expect(respawnStand(due, me, new Set(), step)).toEqual({ x: 3106, z: 3158 });
+    const table = { ...due, spawn: { x: 3110, z: 3159 } };
+    expect(respawnStand(table, { x: 3112, z: 3159 })).toEqual({ x: 3111, z: 3159 });
+    expect(respawnStand(table, { x: 3112, z: 3159 }, new Set(), step)).toEqual({ x: 3110, z: 3158 });
+    // The walled side: the stand 3108,3158 of the spawn 3109,3158 is a free tile, but the wall parts it from the spawn.
+    const walled = { ...due, spawn: { x: 3109, z: 3158 } };
+    expect(respawnStand(walled, { x: 3106, z: 3158 })).toEqual({ x: 3108, z: 3158 });
+    expect(respawnStand(walled, { x: 3106, z: 3158 }, new Set(), step)).toEqual({ x: 3109, z: 3157 });
+    // No collision map: the probe is absent and the stand is the nearest neighbour as before.
+    expect(clientStep({}, () => null)).toBeNull();
+    expect(probe({ x: 3107, z: 3159, level: 0 }, { x: 3107, z: 3157, level: 0 })).toBeNull();
 });
 
 // A fake world: each step is one server tick. A click sent in tick t is processed in tick t+1 (processClientsIn), in
