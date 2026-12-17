@@ -225,8 +225,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
         add('alerts',()=>{const parts=[stageAuditAlert(local.audits??[],now),...(local.ironmanBoards?.alerts??[])].filter(Boolean);return parts.length?'alerts  '+parts.join('; '):null;});
     }
-    add('ironman-boards',()=>local.ironmanBoards===undefined?null:local.ironmanBoards===null?'ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read'
-        :local.ironmanBoards.lines.length?local.ironmanBoards.lines:null);
+    add('ironman-boards',()=>local.ironmanBoards===undefined?null:local.ironmanBoards===null?'ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read':local.ironmanBoards.lines);
     add('progress',()=>local.progress===undefined?null:local.progress===null?'progress not known: tools/progress.ts did not finish':progressLine(local.progress));
     // One blocker that idles many accounts is a fault of shared code or a fleet-wide hold, not of one account.
     add('idle',()=>{

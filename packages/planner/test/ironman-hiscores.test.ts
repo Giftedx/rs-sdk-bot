@@ -87,6 +87,7 @@ test('projectFinish: exact when done, a rate from the oldest point, a rate from 
     expect(projectFinish([[50, 1000], [60, 1000]], COOK)).toBeNull();
     // Total level does not grow at a steady rate: Overall is projected from the skills.
     expect(projectFinish([[500, 1000], [600, 2000]], 0)).toBeNull();
+    expect(projectFinish([[30, 1000], [60, 2000]], 0)).toBeNull();
     expect(projectFinish([[19 * 99, 9000]], 0)).toEqual({ ticks: 9000, exact: true, fromStart: false });
 });
 
@@ -139,6 +140,11 @@ test('boardVerdicts: our finish, our accounts never rivals, rivals soonest first
     const overall = boardVerdicts(snap([board(0, [row(1, 'r', 1500, 2000)])]), 'us', new Set(['us']), new Map([[0, 9000]]), 0)[0]!;
     expect(overall.rivals).toEqual([]);
     expect(boardTimeNow(s, 'nobody')).toBe(0);
+    // A rival that finishes at our exact time is no rival. Rivals sort by finish, not by board rank.
+    const tie = boardVerdicts(snap([board(COOK, [row(1, 'us', 99, 9000), row(2, 'same', 99, 9000)])]), 'us', new Set(['us']), new Map(), 9000)[0]!;
+    expect(tie.rivals).toEqual([]);
+    const order = boardVerdicts(snap([board(COOK, [row(1, 'high', 80, 40_000), row(2, 'quick', 70, 5_000)])]), 'us', new Set(['us']), new Map([[COOK, 10_000_000]]), 0)[0]!;
+    expect(order.rivals.map(r => r.name)).toEqual(['quick', 'high']);
 });
 
 test('ironmanBoardLines: ranks, lost boards as a line, projected boards as a line and an alert', () => {
