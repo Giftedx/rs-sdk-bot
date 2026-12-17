@@ -153,6 +153,7 @@ import {
     wornKitPlan,
     sweepBankView,
     bankPassWork,
+    netBankPass,
 } from './sweep-plan';
 import {
     amikIO,
@@ -1712,7 +1713,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 ...(heckelDust ? [{ id: 1975, count: 1 }] : []),
             ];
             if (viewRows) {
-                const work = bankPassWork({ deposits: planDeposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                // A deposit that only makes room for a withdrawal of the same item is no bank work (netBankPass).
+                const net = netBankPass(planDeposits, p.withdraw, pack());
+                const planned = p.withdraw;
+                p.withdraw = net.withdraw;
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()) });
+                if (work) p.withdraw = planned;
+                else planDeposits.length = 0;
                 if (work) {
                     if (wydinBeforeBank(here(), pack(), shop)) {
                         // Finish a one-stock berry purchase on the next login before leaving the shop.
