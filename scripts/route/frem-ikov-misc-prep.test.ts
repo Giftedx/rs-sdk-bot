@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DOMMIK_SHOP, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
+import { componentId } from '../../packages/core/src/logout';
+import { DOMMIK_SHOP, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -79,4 +80,9 @@ test('a session that ended on the hobgoblin peninsula resumes at Falador West, n
 test('the ring mould walk ends beside Dommik in Al Kharid (his spawn 3322,3194, maps/m51_49.jm2)', () => {
     expect(Math.max(Math.abs(DOMMIK_SHOP.x - 3322), Math.abs(DOMMIK_SHOP.z - 3194))).toBeLessThanOrEqual(2);
     expect(DOMMIK_SHOP.level).toBe(0);
+});
+
+test('the gold ring is Make 1 on slot 0 of the furnace ring menu, a component the interface pack holds', () => {
+    expect(goldRingMenu()).toEqual({ component: 'crafting_jewelry:rings_inv', slot: 0, option: 1 });
+    expect(componentId(goldRingMenu().component)).toBeGreaterThan(0);
 });
