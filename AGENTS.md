@@ -2,9 +2,14 @@
 
 Current user instructions win. Read [GLOSSARY.md](GLOSSARY.md) for domain terms, the [plan](docs/plans/joined-plan.md) for priorities and the [script contract](docs/script-contract.md) for acceptance. Carry forward explicit authorization. Verify current state before acting.
 
-Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the IronKilt multi-hiscore Ironman speedrun (below); Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
+Goals (owner, detailed in [the plan](docs/plans/joined-plan.md)): the multi-hiscore Ironman speedrun of HaggisIron and IronKilt (below); Haggis rank 1 Overall under the record; specialist rank 1 on each winnable skill board by a priced margin (not all 24 at once); every quest; useful items and best-in-slot gear; a maxed-tribrid PK army holding the Wilderness. Gold and helper levels count only when they supply a route, unlock, kit, or specialist win.
 
-**The Ironman goal: a multi-hiscore speedrun.** IronKilt is one strict solo Ironman account that races all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. Each board has its own finish time on one shared clock: the logged-in ticks from the account's first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus 6 ticks for each relog before that tick. So:
+**The Ironman goal: a multi-hiscore speedrun.** Two strict solo Ironman runs race all 21 hiscore boards at once: Overall, the 19 skills and Quest Points.
+
+- HaggisIron is the official Iron Man run and priority 1. The server gives it Iron Man status, so it appears on the Iron Man hiscores.
+- IronKilt is the unofficial run. It started before the server had Iron Man status, so the server marks it legacy and it appears only on the all-players boards. It must finish. A failure, stall or waste that IronKilt shows on a row that HaggisIron has not reached is a lesson: fix it in shared code before HaggisIron gets there.
+
+Each run is scored on its own. Each board has its own finish time on one shared clock: the logged-in ticks from the account's first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus 6 ticks for each relog before that tick. So:
 
 - Each logged-in tick adds one tick to every board that is not complete. An idle, waiting or wasted tick costs that many board ticks at once.
 - Logged-out time does not count. Fix, plan and wait while the account is offline, never while it stands online.
