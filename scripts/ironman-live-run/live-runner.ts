@@ -23,7 +23,7 @@ import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMoved
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
-import { liveHold, livePair, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
+import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -791,6 +791,15 @@ async function main(): Promise<void> {
                 const verdict = prestageVerdict(preCode, preText);
                 console.log(`[live-runner] PARTNER_PRESTAGE ${JSON.stringify({ stage: stage.id, code: preCode, waitMs: Date.now() - waitStart, ...verdict })}`);
                 if (verdict.block) throw new StageFailure(`Stopped before ${stage.id}: ${verdict.reason}`, false);
+            }
+
+            // A partner whose last session never confirmed its logout needs a session recovery first (owner-hold.ts
+            // partnerClaimHold): the run stops here, logged out, instead of a login that the partner's claim refuses.
+            const partner = altOf(stage);
+            const partnerHold = partner ? await partnerClaimHold(partner) : undefined;
+            if (partnerHold) {
+                await settleCarried(true, `partner claim before ${stage.id}`);
+                throw new StageFailure(`Stopped before ${stage.id}: ${partnerHold}`, false);
             }
 
             // The release check and session settlement can both wait across an owner pause.

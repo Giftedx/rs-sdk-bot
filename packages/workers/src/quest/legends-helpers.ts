@@ -1,4 +1,5 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
+import { isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
     map: 714,
@@ -96,6 +97,49 @@ const LEGENDS_LAWS = 6;
 export function guildLawTarget(leftInBank: number, exitYanille: boolean): number {
     const exit = exitYanille ? 2 : 0;
     return Math.max(0, LEGENDS_LAWS - leftInBank) + exit;
+}
+
+/**
+ * The chaos druid sites of the ranarr farm (legends-prep.ts ensurePrayerPots). Edgeville is not one: its druids stand
+ * in the Wilderness, where another player can attack the account.
+ */
+export type LegendsDruidSite = Extract<ContestSite, 'yanille' | 'taverley' | 'ardougne'>;
+export const LEGENDS_DRUID_SITES: readonly LegendsDruidSite[] = ['yanille', 'taverley', 'ardougne'];
+
+/**
+ * The sites the account can farm, fastest empty site first (druid-site-contest.ts UNCONTESTED_TICKS_PER_HERB: Yanille
+ * 39, Taverley 58, Ardougne 70). The needs are those of the druid worker (herblore-druids.ts chooseDruidSite): the
+ * Yanille room door takes Thieving 82, Agility 57 and a lockpick, the Ardougne tower door Thieving 46.
+ */
+export function legendsDruidSiteOrder(o: { agility: number; thieving: number; lockpick: boolean }): LegendsDruidSite[] {
+    const eligible = (site: LegendsDruidSite) =>
+        site === 'yanille' ? o.agility >= 57 && o.thieving >= 82 && o.lockpick
+            : site === 'ardougne' ? o.thieving >= 46
+                : true;
+    return LEGENDS_DRUID_SITES.filter(eligible).sort((a, b) => UNCONTESTED_TICKS_PER_HERB[a] - UNCONTESTED_TICKS_PER_HERB[b]);
+}
+
+// A chaos druid respawns 50 ticks after its death (all.npc respawnrate=50), so at a site with no other player a druid
+// stands up within 50 ticks of the last kill; the 20 more ticks cover the walk to it and the first swings. The live
+// watch (scripts/ironman-live-run/live-watch.ts) aborts a run after 120 ticks with no progress in a small box
+// (RUBBER_BAND) or 180 (STALL_HIGH_IDLE). Live IronKilt plan-61 stood 850 ticks in the contested Ardougne tower for 13
+// kills before RUBBER_BAND and STALL_HIGH_IDLE ended it.
+export const CAMP_IDLE_LEAVE_TICKS = 70;
+// The refusal sample of a camp: shorter than the druid worker's CONTEST_SAMPLE_SITE_TICKS, because a Legends farm
+// wants 1 or 2 ranarrs, not a Herblore level.
+export const CAMP_CONTEST_SAMPLE_TICKS = 100;
+
+export type CampLeave = 'idle' | 'contested';
+
+/**
+ * Why a camp should end now: 'idle' after CAMP_IDLE_LEAVE_TICKS with no combat XP, no fight and no loot, 'contested' when the
+ * "Someone else is fighting that." refusals reach the druid worker's switch rate (isSiteContested) after the sample.
+ */
+export function campLeaveReason(o: { now: number; siteStartTick: number; lastProgressTick: number; refusals: number }): CampLeave | null {
+    if (o.now - o.lastProgressTick >= CAMP_IDLE_LEAVE_TICKS) return 'idle';
+    const siteTicks = Math.max(0, o.now - o.siteStartTick);
+    const refusalsPer100 = siteTicks > 0 ? (100 * o.refusals) / siteTicks : 0;
+    return isSiteContested({ siteTicks, refusalsPer100 }, CAMP_CONTEST_SAMPLE_TICKS) ? 'contested' : null;
 }
 
 export const LEGENDS_GEM_PAIRS: ReadonlyArray<readonly [cutId: number, uncutId: number]> = [

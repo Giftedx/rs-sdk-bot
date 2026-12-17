@@ -18,7 +18,7 @@ export const isLiveIronmanScript = (script: string | undefined): boolean =>
 
 export type LiveRepairKind =
     | 'release-refusal' | 'release-reload' | 'login-refused' | 'route-service' | 'lease-held' | 'low-ram' | 'offline-wait' | 'transient-stage'
-    | 'owner-hold' | 'died' | 'repeat-failure' | 'stage-failure' | 'unknown';
+    | 'owner-hold' | 'died' | 'repeat-failure' | 'stage-failure' | 'partner-recovery' | 'unknown';
 
 export interface LiveRepair {
     kind: LiveRepairKind;
@@ -59,6 +59,9 @@ const OWNER: ReadonlyArray<[LiveRepairKind, RegExp]> = [
 const TRANSIENT_STAGE = /Stage \S+ failed \(.*\); transient launch failure, safe to retry/;
 
 const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
+    // live-runner.ts stops before a partner stage whose partner needs an authenticated session recovery
+    // (owner-hold.ts partnerClaimHold). A retry logs the main in again and stops at the same claim.
+    ['partner-recovery', /\bpartner \S+ needs a session recovery\b/],
     ['stage-failure', /PLAN_ROW_STEP_FAILED|LIVE_ANOMALY_ABORT|IRONMAN_LOST|Stage \S+ failed/],
 ];
 

@@ -458,7 +458,15 @@ test('planCrestCoinBudget covers Harry tools, Brimhaven/Jiminua, and Magic Guild
         haveAnti: 1, buyFishAtAlfonse: true, needGuildRunes: true,
         needLaw: 7, needDeath: 2, needElemental: 105,
     });
-    expect(s7).toBe(35 + 330 + (7 * 300 + 2 * 220 + 105 * 8) + 350);
+    expect(s7).toBe(35 + (30 + 440 + 130) + (7 * 300 + 2 * 220 + 105 * 8) + 350);
+    // Route chain 50059665101 seeds 8 and 9: no antipoison and no fish. Jiminua charges 432 + 437, Alfonse 130 + 260.
+    const karamja = planCrestCoinBudget({
+        haveShrimp: true, haveBass: true, haveTuna: false, haveSwordfish: false,
+        haveAnti: 0, buyFishAtAlfonse: true, needGuildRunes: false,
+        needLaw: 0, needDeath: 0, needElemental: 0,
+    });
+    expect(karamja).toBeGreaterThanOrEqual(30 + 432 + 437 + 130 + 260);
+    expect(karamja).toBe(30 + 2 * 440 + 130 + 260 + 350);
 
     const noop = planCrestCoinBudget({
         haveShrimp: true, haveBass: true, haveTuna: true, haveSwordfish: true,

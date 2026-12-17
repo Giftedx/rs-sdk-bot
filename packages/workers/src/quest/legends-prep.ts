@@ -3,14 +3,21 @@ import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { isShopItemDrained } from '../../../core/src/shop-memory';
+import { siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { POTION_INPUT_DELAY, recordOpHeldInputDelay } from '../../../core/src/sustain';
 
-import { waitOfflineText } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
+import { classifyDruidRefusal, druidRefusalStep, messageCursor } from '../bank-artisan/druid-loop-steps';
+import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
 import { smithRecipe } from '../bank-artisan/recipes';
 import { lundailShelfCost } from '../market/lundail-shelf';
-import { combatTargetFinished } from '../combat/melee-gather';
+import { combatTargetFinished, createTaverleyTravel, createYanilleTravel } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
+    campLeaveReason,
+    legendsDruidSiteOrder,
+    type CampLeave,
+    type LegendsDruidSite,
     LEGENDS_ANTIPOS,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_GEM_PAIRS,
@@ -885,23 +892,86 @@ export function interruptedCampTarget(st: ReturnType<QuestPrepHandle['st']>, cam
         camp.npc.test(n.name ?? '') && inCampBox(camp.npcBox, n) && isNpcTargetingMe(st, n, self));
 }
 
-// Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes.
+export type CampEnd = 'done' | 'deadline' | CampLeave;
+
+/**
+ * Kills camp NPCs and loots the listed drops until wantCount are held or the deadline passes. A refused attack ("Someone
+ * else is fighting that.") blocks the clicked NPC (druid-loop-steps.ts druidRefusalStep). When campLeaveReason gives a
+ * reason that `leave` accepts, the camp ends with that reason, before the live watch sees an idle stall.
+ */
 async function farmCampDrops(
     q: QuestPrepHandle,
     camp: DropCamp,
     dropIds: readonly number[],
     wantCount: number,
     deadlineTicks: number,
-): Promise<void> {
+    leave: (reason: CampLeave) => boolean = () => false,
+): Promise<CampEnd> {
     const dropSet = new Set(dropIds);
     const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
-    const deadline = q.s.tick() + deadlineTicks;
+    const siteStartTick = q.s.tick();
+    const deadline = siteStartTick + deadlineTicks;
     const failedLootUntil = new Map<string, number>();
     const retryAt = new Map<number, number>();
     let lastTarget: number | undefined;
-    while (heldDrops() < wantCount && q.s.tick() < deadline) {
+    let clicked: number | undefined;
+    let lastProgressTick = siteStartTick;
+    let progressXp = q.xp('Hitpoints');
+    let refusals = 0;
+    let underAttackUntil = 0;
+    let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
+    // The longest gap with no progress: the margin of CAMP_IDLE_LEAVE_TICKS at a site with no other player.
+    let maxIdleTicks = 0;
+    const end = (e: CampEnd): CampEnd => {
+        console.log('LEGENDS_CAMP_END ' + JSON.stringify({ camp: camp.label, end: e, siteTicks: q.s.tick() - siteStartTick, refusals, maxIdleTicks, held: heldDrops() }));
+        return e;
+    };
+    for (;;) {
+        maxIdleTicks = Math.max(maxIdleTicks, q.s.tick() - lastProgressTick);
+        if (heldDrops() >= wantCount) return end('done');
+        if (q.s.tick() >= deadline) return end('deadline');
         await q.guard(`${camp.label} camp`);
         if (q.dialogOpen()) await shutDialog(q);
+        const xpNow = q.xp('Hitpoints');
+        if (xpNow > progressXp) {
+            progressXp = xpNow;
+            lastProgressTick = q.s.tick();
+        }
+        const msgState = q.st();
+        for (const m of msgState?.gameMessages ?? []) {
+            const c = m.observationId ?? m.tick ?? -1;
+            if (c <= msgCursor) continue;
+            msgCursor = c;
+            const refusal = classifyDruidRefusal(m.text);
+            if (!refusal || clicked === undefined) continue;
+            if (refusal === 'contested') refusals++;
+            const self = resolveSelfSlot(msgState, q.s.client);
+            const hitBy = (msgState?.nearbyNpcs ?? []).find((n: any) => n.index !== clicked && n.hp !== 0 && isNpcTargetingMe(msgState, n, self));
+            const step = druidRefusalStep(refusal, {
+                attackerIndex: hitBy?.index,
+                stateTick: msgState?.tick ?? 0,
+                lastDamageTick: msgState?.player?.combat?.lastDamageTick ?? -1,
+            });
+            if (step.kind === 'block') {
+                retryAt.set(clicked, q.s.tick() + step.ticks);
+                if (lastTarget === clicked) lastTarget = undefined;
+            } else if (step.kind === 'wait') underAttackUntil = q.s.tick() + step.ticks;
+            else retryAt.delete(step.npcIndex);
+        }
+        const reason = campLeaveReason({ now: q.s.tick(), siteStartTick, lastProgressTick, refusals });
+        if (reason && leave(reason)) {
+            const p = q.pos();
+            const ls = q.st();
+            const npcs = (ls?.nearbyNpcs ?? []).filter((n: any) => camp.npc.test(n.name ?? '') && n.hp !== 0);
+            console.log('LEGENDS_CAMP_LEAVE ' + JSON.stringify({ camp: camp.label, reason, tick: q.s.tick(), siteTicks: q.s.tick() - siteStartTick,
+                refusals, idleTicks: q.s.tick() - lastProgressTick, held: heldDrops(), x: p?.worldX, z: p?.worldZ,
+                npcs: npcs.map((n: any) => ({ i: n.index, x: n.x, z: n.z, box: inCampBox(camp.npcBox, n), inCombat: !!n.inCombat, target: n.targetIndex,
+                    reach: n.reachable, retry: (retryAt.get(n.index) ?? 0) - q.s.tick() })),
+                drops: (ls?.groundItems ?? []).filter((g: any) => dropSet.has(g.id)).map((g: any) => ({ id: g.id, x: g.x, z: g.z,
+                    retry: (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) - q.s.tick() })),
+                combat: ls?.player?.combat }));
+            return end(reason);
+        }
         const before = heldDrops();
         const curTick = q.s.tick();
         const drop = (q.st()?.groundItems ?? [])
@@ -926,7 +996,7 @@ async function farmCampDrops(
             const r: any = await q.s.bot.pickupItem(drop);
             if (!r?.success || !(await q.waitUntil(() => heldDrops() > before, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
-            }
+            } else lastProgressTick = q.s.tick();
             continue;
         }
         const now = q.s.tick();
@@ -934,6 +1004,13 @@ async function farmCampDrops(
         const self = resolveSelfSlot(st, q.s.client);
         const resume = interruptedCampTarget(st, camp, lastTarget, self, now, retryAt);
         if (!resume && campFightActive(st, lastTarget, self)) {
+            // A fight with misses gives no XP but is not idle: a refused attack starts no fight.
+            lastProgressTick = now;
+            await q.waitTicks(1);
+            continue;
+        }
+        // The account's combat window refuses every other target until it ends.
+        if (!resume && now < underAttackUntil) {
             await q.waitTicks(1);
             continue;
         }
@@ -942,6 +1019,7 @@ async function farmCampDrops(
                 && n.reachable !== false && (retryAt.get(n.index) ?? 0) <= now && inCampBox(camp.npcBox, n))
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (druid) {
+            clicked = druid.index;
             const r: any = await q.attackNpc(druid);
             if (r && r.success === false) retryAt.set(druid.index, now + 15);
             else {
@@ -954,19 +1032,43 @@ async function farmCampDrops(
             await q.waitTicks(2);
         }
     }
-
 }
 
-async function acquireArdyDruidDrops(
-    q: QuestPrepHandle,
-    bank0: Readonly<Record<number, number>>,
-    dropIds: readonly number[],
-    wantCount: number,
-    label: string,
-    deadlineTicks = 1800,
-): Promise<Readonly<Record<number, number>>> {
-    if (wantCount <= 0) return bank0;
-    await campKit(q, bank0);
+const ARDY_SOUTH_BANK = { x: 2616, z: 3333 };
+const YANILLE_BANK = { x: 2612, z: 3093 };
+// The Yanille druid room behind the Pick Lock door at 2601,9482 (combat/melee-gather.ts createYanilleTravel).
+const YANILLE_DRUID_SPOT = { x: 2613, z: 9485 };
+// The Taverley dungeon druids, west of the dusty-key gate (combat/melee-gather.ts CONFIGS taverley_druid).
+const TAVERLEY_DRUID_SPOT = { x: 2933, z: 9849 };
+
+const druidCampIn = (site: LegendsDruidSite, label: string, home: { x: number; z: number }): DropCamp => {
+    const b = DRUID_SITE_BOUNDS[site];
+    const box = { x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ };
+    return { label: `${label} ${site} druid`, npc: /^chaos druid$/i, npcBox: box, lootBox: box, home };
+};
+
+/** The resource site of each druid site (core/src/site-census.ts RESOURCE_SITES), for the census gate of a rerun. */
+export const LEGENDS_DRUID_RESOURCE_SITE: Readonly<Record<LegendsDruidSite, ResourceSite>> = {
+    yanille: 'yanille-druids',
+    taverley: 'taverley-druids',
+    ardougne: 'ardougne-druids',
+};
+// The logged-out wait after every druid site was taken: about two respawn cycles of a site's druids. The census gate
+// (site=) then keeps the rerun logged out while another player stands at the first site.
+export const LEGENDS_DRUID_OFFLINE_TICKS = 100;
+
+/**
+ * The failure of a farm that found every eligible site taken: a logged-out wait, the contested word and the first
+ * site's census token, so the rerun waits logged out (core/src/wait-offline.ts, core/src/site-census.ts).
+ */
+export function druidSitesTakenError(label: string, tried: readonly LegendsDruidSite[]): string {
+    const first = tried[0] ?? 'yanille';
+    return `legends-prep ${label}: chaos druids taken at ${tried.join(',')} ${waitOfflineText(LEGENDS_DRUID_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken(LEGENDS_DRUID_RESOURCE_SITE[first])}`;
+}
+
+interface DruidSiteTrip { camp: DropCamp; bank: { x: number; z: number }; enter(): Promise<void>; exit(): Promise<void> }
+
+async function enterArdyDruidTower(q: QuestPrepHandle, label: string): Promise<void> {
     await q.travel('to ardy druid tower', { x: 2566, z: 3356, tol: 1 });
     for (let i = 0; i < 20 && x(q) > 2564; i++) {
         await q.guard('enter ardy druid tower');
@@ -980,12 +1082,85 @@ async function acquireArdyDruidDrops(
         }
     }
     if (x(q) > 2564) await q.fail(`failed entering Ardy chaos druid tower for ${label}`);
+}
 
-    await farmCampDrops(q, ardyDruidCamp(label), dropIds, wantCount, deadlineTicks);
-    if (x(q) <= 2564) await exitArdyDruidTower(q);
+function druidSiteTrip(q: QuestPrepHandle, site: LegendsDruidSite, label: string): DruidSiteTrip {
+    // The combat travels walk their surface and dungeon legs with this, and open the stairs, ladders and doors.
+    const ground = (leg: string) => async (gx: number, gz: number, tol = 2) => {
+        await q.travel(`${leg} ${site} druids`, { x: gx, z: gz, tol });
+        return q.near(gx, gz, Math.max(tol, 3));
+    };
+    const walked = async (ok: Promise<boolean>, what: string) => {
+        if (!(await ok)) await q.fail(`failed ${what} the ${site} chaos druids for ${label}`);
+    };
+    if (site === 'ardougne') {
+        return {
+            camp: ardyDruidCamp(label),
+            bank: ARDY_SOUTH_BANK,
+            enter: () => enterArdyDruidTower(q, label),
+            exit: async () => { if (x(q) <= 2564) await exitArdyDruidTower(q); },
+        };
+    }
+    if (site === 'yanille') {
+        const travel = createYanilleTravel();
+        return {
+            camp: druidCampIn('yanille', label, YANILLE_DRUID_SPOT),
+            bank: YANILLE_BANK,
+            enter: () => walked(travel.walk(q.s as any, 'yanille_druid', YANILLE_DRUID_SPOT, ground('to'), () => false, 2), 'reaching'),
+            exit: () => walked(travel.walk(q.s as any, 'yanille_druid', YANILLE_BANK, ground('from'), () => false, 3), 'leaving'),
+        };
+    }
+    const travel = createTaverleyTravel();
+    return {
+        camp: druidCampIn('taverley', label, TAVERLEY_DRUID_SPOT),
+        bank: FALADOR_WEST_BANK,
+        enter: () => walked(travel.walk(q.s as any, 'taverley_druid', TAVERLEY_DRUID_SPOT, ground('to'), () => false, 2), 'reaching'),
+        exit: () => walked(travel.walk(q.s as any, 'taverley_druid', FALADOR_WEST_BANK, ground('from'), () => false, 3), 'leaving'),
+    };
+}
+
+/**
+ * Farms chaos druid drops at the eligible sites in legendsDruidSiteOrder. A camp that idles or meets contention
+ * (campLeaveReason) moves to the next site; the last site leaves only when idle. With every site taken the step fails
+ * with a logged-out wait and the first site's census token (druidSitesTakenError).
+ */
+async function acquireDruidDrops(
+    q: QuestPrepHandle,
+    bank0: Readonly<Record<number, number>>,
+    dropIds: readonly number[],
+    wantCount: number,
+    label: string,
+    deadlineTicks = 1800,
+): Promise<Readonly<Record<number, number>>> {
+    if (wantCount <= 0) return bank0;
+    const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+    const order = legendsDruidSiteOrder({
+        agility: level('Agility'),
+        thieving: level('Thieving'),
+        lockpick: q.has(LEGENDS_ITEMS.lockpick) || (bank0[LEGENDS_ITEMS.lockpick] ?? 0) > 0,
+    });
+    const heldDrops = () => dropIds.reduce((n, id) => n + q.cnt(id), 0);
+    await campKit(q, bank0);
+    const deadline = q.s.tick() + deadlineTicks;
+    const taken: LegendsDruidSite[] = [];
+    let bank = ARDY_SOUTH_BANK;
+    for (const [i, site] of order.entries()) {
+        const trip = druidSiteTrip(q, site, label);
+        bank = trip.bank;
+        const start = q.s.tick();
+        await trip.enter();
+        const more = i < order.length - 1;
+        const end = await farmCampDrops(q, trip.camp, dropIds, wantCount, Math.max(0, deadline - q.s.tick()),
+            reason => reason === 'idle' || more);
+        console.log('LEGENDS_DRUID_SITE ' + JSON.stringify({ label, site, end, ticks: q.s.tick() - start, held: heldDrops(), want: wantCount }));
+        await trip.exit();
+        if (end !== 'idle' && end !== 'contested') break;
+        taken.push(site);
+    }
+    if (order.length > 0 && taken.length === order.length && heldDrops() < wantCount) await q.fail(druidSitesTakenError(label, taken));
 
     await unequipAll(q);
-    await openBankChecked(q, `post druid ${label} bank`, { x: 2616, z: 3333 });
+    await openBankChecked(q, `post druid ${label} bank`, bank);
     await depositAllExcept(q, new Set());
     return bankCounts(q.s);
 }
@@ -1028,12 +1203,12 @@ export async function exitArdyDruidTower(q: QuestPrepHandle): Promise<void> {
     if (x(q) < 2565) await q.fail('failed leaving the Ardougne chaos druid tower');
 }
 
-async function acquireArdyDruidRanarrs(
+async function acquireDruidRanarrs(
     q: QuestPrepHandle,
     bank0: Readonly<Record<number, number>>,
     needRanarr: number,
 ): Promise<Readonly<Record<number, number>>> {
-    return acquireArdyDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
+    return acquireDruidDrops(q, bank0, [207, 257], needRanarr, 'ranarr');
 }
 
 // The summons drain 90% and 75% of current Prayer, regardless of level.
@@ -1056,7 +1231,7 @@ export async function ensurePrayerPots(
     let availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
     const farm = farmRanarrFor(havePots, availRanarr, q.s.sdk.getSkill?.('Prayer')?.baseLevel ?? 1);
     if (farm > 0) {
-        bank = await acquireArdyDruidRanarrs(q, bank, farm);
+        bank = await acquireDruidRanarrs(q, bank, farm);
         availRanarr = (bank[257] ?? 0) + (bank[207] ?? 0);
     }
     const wantNew = Math.min(wantPots - havePots, availRanarr);

@@ -50,10 +50,11 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
   { id: LEGENDS_ITEMS.shark, count: 30 },
 ];
 const PRAYER_POTION_4 = 2434;
+const SNAPE_GRASS = 231;
 
 // The solo Legends prep (legends-prep.ts prepSoloSegA) alone, from the places where live runs stopped, so a prep fix
 // proves on practice before a live retry. LEG_PREP_ONLY=1 ends the quest script at the guild gate. The bank holds 3
-// prayer potions, so no case farms the Ardougne druids for ranarrs (ensurePrayerPots).
+// prayer potions, so these cases farm no ranarrs (ensurePrayerPots), except druid-ranarr.
 //   yanille-resume: a run that stopped in the north part of the Yanille agility dungeon walks out by hand: stairs up,
 //     monkey bars from the south end, the balancing ledge from 2580,9512, the exit stairs and the web.
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
@@ -62,6 +63,10 @@ const PRAYER_POTION_4 = 2434;
 //   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
 //     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
 //     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
+//   druid-ranarr: no prayer potion and no ranarr, from the Legends stage start beside Seers' Village: the chaos druid
+//     farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
+//     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
+//     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
 function legendsPrepCases(): BenchCase[] {
   const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
   const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
@@ -76,6 +81,8 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
+    prepCase('druid-ranarr', { x: 2758, z: 3479 }, [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.vialWater),
+      { id: LEGENDS_ITEMS.vialWater, count: 3 }, { id: SNAPE_GRASS, count: 2 }]),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
