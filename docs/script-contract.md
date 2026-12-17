@@ -8,7 +8,7 @@ Acceptance for workers, shared helpers and accounts. Authority, pauses and accou
 2. Extend the existing home; parameterize account, server, target, supplies and limits. Never copy a worker per account.
 3. Validate IDs, coordinates, XP, prices and quest rules against pinned content (`vendor/rs-sdk/server/content`, `knowledge/`).
 
-One row per capability. The entry point is the command to start from, the home holds the canonical files, coupled state names what a change must keep consistent, and the cheapest check is the fastest command that proves a change there. `tools/task-map.test.ts` checks that each command's file, `bun run` script and flags exist. `bun tools/script-index.ts --capability <word>` prints the matching rows and scripts.
+One row per capability. The entry point is the command to start from, the home holds the canonical files, coupled state names what a change must keep consistent, and the cheapest check is the fastest command that proves a change there. `tools/task-map.test.ts` checks that each command's file, `bun run` script and flags exist. `bun tools/script-index.ts --capability <word>` prints the matching rows, the matching rows of the [Owner words](../GLOSSARY.md#owner-words) table and the matching scripts.
 
 | Need | Entry point | Home | Coupled state | Cheapest check |
 |---|---|---|---|---|

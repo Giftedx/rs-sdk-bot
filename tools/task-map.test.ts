@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { capabilityRows, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './script-index';
+import { capabilityRows, OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './script-index';
 
 const repo = resolve(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(repo, rel), 'utf8');
@@ -67,6 +67,26 @@ test('the research index task lookup: entry points and checks exist', () => {
         for (const cmd of [...codeSpans(cells[2]!), ...codeSpans(cells[3]!)]) problems.push(...commandProblems(cmd).map((p) => `${cells[0]}: ${p}`));
     }
     expect(problems).toEqual([]);
+});
+
+test('the glossary owner words: each row names a glossary entry and a start that exists', () => {
+    const glossary = read(OWNER_WORDS_FILE);
+    const rows = tableRows(glossary, OWNER_WORDS_HEADING);
+    expect(rows.length).toBeGreaterThan(20);
+    const entries = new Set([...glossary.matchAll(/^\*\*(.+?)\*\*:\s*$/gm)].map((m) => m[1]!));
+    const problems: string[] = [];
+    for (const cells of rows) {
+        expect(cells).toHaveLength(3);
+        const [said, term, start] = cells as [string, string, string];
+        for (const name of term.split(/,\s*/)) if (!entries.has(name.trim())) problems.push(`${said}: no glossary entry **${name.trim()}**`);
+        if (!codeSpans(start).length && !/\]\([^)]+\)/.test(start)) problems.push(`${said}: no start command, file or link`);
+        for (const span of codeSpans(start)) {
+            if (span.startsWith('bun ')) problems.push(...commandProblems(span).map((p) => `${said}: ${p}`));
+            else if (span.includes('/') && !existsSync(join(repo, span.replace(/ .*$/, '')))) problems.push(`${said}: missing ${span}`);
+        }
+    }
+    expect(problems).toEqual([]);
+    expect(capabilityRows(glossary, ['wasted', 'ticks'], OWNER_WORDS_HEADING).length).toBeGreaterThan(0);
 });
 
 test('commandProblems flags a missing file, script and flag', () => {

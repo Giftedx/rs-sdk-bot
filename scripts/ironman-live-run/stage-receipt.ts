@@ -31,6 +31,8 @@ export interface StageDef {
     needsAlt?: boolean;
     /** With needsAlt: the partner role. An 'arrav' stage uses the run's --arrav-alt when one is given. */
     altRole?: 'arrav';
+    /** With needsAlt: the partner's pre-stage, a script and its flags. The runner runs it with the partner's name first. */
+    altPrep?: string;
     isLoop?: boolean;
     extraEnv?: Record<string, string>;
     outputs: StageOutputs;

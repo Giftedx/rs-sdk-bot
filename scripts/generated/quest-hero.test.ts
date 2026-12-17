@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
     buildPhoenixAssistWithdraw,
+    HERO_ASSIST_CASTS,
+    heroAssistKitMissing,
+    heroAssistSpell,
     heroCastTarget,
+    heroHelperAssists,
+    inHeroSideRoom,
     heroPhoenixStage,
     heroPickaxeDeposit,
     inIceQueenLair,
@@ -117,5 +122,50 @@ describe('buildPhoenixAssistWithdraw', () => {
             { id: 560, amount: 25 },
             { id: 554, amount: 200 },
         ]);
+    });
+});
+
+describe('Phoenix helper pre-stage', () => {
+    // Mightyrod's kit after a Varrock withdraw (buildPhoenixAssistWithdraw on its bank): staff of fire worn, misc key,
+    // 200 air, 40 blood, 2 law runes.
+    const kit = { 1387: 1, 1586: 1, 556: 200, 565: 40, 563: 2, 385: 6 };
+
+    test('a full kit casts Fire Wave at Magic 75 and Fire Blast below it with death runes', () => {
+        expect(heroAssistSpell(kit, 99)).toBe('magic:fire_wave');
+        expect(heroAssistSpell({ ...kit, 565: 0, 560: 40 }, 70)).toBe('magic:fire_blast');
+        expect(heroAssistSpell(kit, 70)).toBeUndefined();
+    });
+
+    test('the casts count: air for every cast plus the exit teleport, fire runes without a staff', () => {
+        expect(heroAssistSpell({ ...kit, 565: HERO_ASSIST_CASTS - 1 }, 99)).toBeUndefined();
+        expect(heroAssistSpell({ ...kit, 556: HERO_ASSIST_CASTS * 5 + 3 }, 99)).toBe('magic:fire_wave');
+        expect(heroAssistSpell({ ...kit, 556: HERO_ASSIST_CASTS * 5 + 2 }, 99)).toBeUndefined();
+        const noStaff = { ...kit, 1387: 0 };
+        expect(heroAssistSpell(noStaff, 99)).toBeUndefined();
+        expect(heroAssistSpell({ ...noStaff, 554: HERO_ASSIST_CASTS * 7 + 1 }, 99)).toBe('magic:fire_wave');
+    });
+
+    test('the kit check names the key only when the side room needs it; law runes are optional', () => {
+        expect(heroAssistKitMissing(kit, 99, true)).toEqual([]);
+        expect(heroAssistKitMissing({ ...kit, 563: 0 }, 99, true)).toEqual([]);
+        expect(heroAssistKitMissing({ ...kit, 1586: 0 }, 99, true)).toEqual(['Miscellaneous key']);
+        expect(heroAssistKitMissing({ ...kit, 1586: 0 }, 99, false)).toEqual([]);
+        expect(heroAssistKitMissing({ ...kit, 565: 0 }, 99, false)).toEqual([`Fire Wave or Fire Blast runes for ${HERO_ASSIST_CASTS} casts`]);
+    });
+
+    test('the staged spot is the side room behind the side door, on the ground floor', () => {
+        expect(inHeroSideRoom({ worldX: 2780, worldZ: 3198, level: 0 })).toBe(true);
+        expect(inHeroSideRoom({ worldX: 2781, worldZ: 3196, level: 0 })).toBe(false);
+        expect(inHeroSideRoom({ worldX: 2779, worldZ: 3198, level: 0 })).toBe(false);
+        expect(inHeroSideRoom({ worldX: 2780, worldZ: 3198, level: 1 })).toBe(false);
+        expect(inHeroSideRoom(undefined)).toBe(false);
+    });
+
+    test('a started or finished Phoenix helper assists; a new one plays its side', () => {
+        expect(heroHelperAssists(false, 'started')).toBe(true);
+        expect(heroHelperAssists(false, 'complete')).toBe(true);
+        expect(heroHelperAssists(false, 'not started')).toBe(false);
+        expect(heroHelperAssists(false, undefined)).toBe(false);
+        expect(heroHelperAssists(true, undefined)).toBe(true);
     });
 });

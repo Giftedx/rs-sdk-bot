@@ -122,17 +122,19 @@ test('checkGlossary needs a _Source_ line with a resolving path or link on every
         mkdirSync(join(root, 'docs'), { recursive: true });
         writeFileSync(join(root, 'tools', 'real.ts'), '');
         writeFileSync(join(root, 'docs', 'guide.md'), '# Guide\n');
+        writeFileSync(join(root, 'docs', 'run(25x)guide.md'), '# Run guide\n');
         writeFileSync(join(root, 'GLOSSARY.md'), [
             '# Glossary', '',
             '**Good path**:', 'Text.', '_Source_: `tools/real.ts` (`symbol`)', '',
             '**Good link**:', 'Text.', '_Source_: [guide](docs/guide.md#guide)', '',
+            '**Encoded link**:', 'Text.', '_Source_: [run guide](docs/run%2825x%29guide.md)', '',
             '**No source**:', 'Text.', '',
             '## Section', '',
             '**Dead source**:', 'Text.', '_Source_: `tools/gone.ts`',
         ].join('\n'));
         expect(checkGlossary(root).map((i) => [i.line, i.target, i.detail])).toEqual([
-            [11, 'No source', 'entry has no _Source_ line'],
-            [18, 'Dead source', 'no _Source_ path or link resolves'],
+            [15, 'No source', 'entry has no _Source_ line'],
+            [22, 'Dead source', 'no _Source_ path or link resolves'],
         ]);
     } finally {
         rmSync(root, { recursive: true, force: true });
