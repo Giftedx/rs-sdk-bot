@@ -3,7 +3,7 @@
 // lundailLawTrip sizes the buy (the laws short, with a slash item and coins in the bank). A sweep with no law rune walks
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
-// Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank>
+// Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
 import {
     bankCounts,
     depositAllExcept,
@@ -60,6 +60,35 @@ export function lundailNaturesShort(
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
 }
 
+/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. */
+export function parseRunesHeld(v: string | undefined): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const part of (v ?? '').split(',').filter(Boolean)) {
+        const [id, count] = part.split(':').map(Number);
+        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
+            throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
+        }
+        out[id!] = count!;
+    }
+    return out;
+}
+
+/** The runes short of `held` in the bank, each a Lundail stock line; none without a slash item. */
+export function lundailHeldShort(
+    bank: Readonly<Record<number, number>>,
+    held: Readonly<Record<number, number>>,
+): { id: number; pattern: RegExp; short: number }[] {
+    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
+    return Object.entries(held).map(([id, n]) => ({ id: Number(id), pattern: LUNDAIL_RUNES[Number(id)]!, short: n - (bank[Number(id)] ?? 0) })).filter((r) => r.short > 0);
+}
+
+/** One stock line for each rune: the largest shortfall that any list gives it. */
+export function mergeRuneShort(...lists: { id: number; pattern: RegExp; short: number }[][]): { id: number; pattern: RegExp; short: number }[] {
+    const byId = new Map<number, { id: number; pattern: RegExp; short: number }>();
+    for (const r of lists.flat()) if ((byId.get(r.id)?.short ?? 0) < r.short) byId.set(r.id, r);
+    return [...byId.values()];
+}
+
 export function parseNaturesToLevel(v: string | undefined): number | undefined {
     if (v === undefined || v === '') return undefined;
     const n = Number(v);
@@ -77,9 +106,11 @@ export function parseLundailLawArgs(args: readonly string[]): { account: string;
 if (import.meta.main) {
     let parsed: ReturnType<typeof parseLundailLawArgs>;
     let naturesTo: number | undefined;
+    let held: Record<number, number>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
+        held = parseRunesHeld(process.env.RUNES_HELD);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [], name: parsed.account });
     try {
@@ -92,10 +123,11 @@ if (import.meta.main) {
         };
         let bank = await openBankChecked(handle, 'lundail laws start');
         const short = lundailLawTrip(bank, parsed.want);
-        const runes = [
-            ...lundailRunesShort(bank, PRESETS as any),
-            ...lundailNaturesShort(bank, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo),
-        ];
+        const runes = mergeRuneShort(
+            lundailRunesShort(bank, PRESETS as any),
+            lundailNaturesShort(bank, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo),
+            lundailHeldShort(bank, held),
+        );
         if (short > 0 || runes.length > 0) {
             await acquireCosmicRunes(handle, bank, 0, short, runes);
             bank = await openBankChecked(handle, 'lundail laws return', ARDOUGNE_NORTH_BANK);

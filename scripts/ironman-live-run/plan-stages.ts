@@ -52,8 +52,7 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
-    /** The step runs only when the account has this level: a step that opens a gate a few casts away (Magic 66 for the
-     *  Magic Guild) skips an account that would grind many levels to reach it. */
+    /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
@@ -106,26 +105,20 @@ export const FIREBOLT_COW_XP = 767.8;
 export const FIREBOLT_SHOP_CASTS = Math.ceil((xpForLevel(99) - xpForLevel(66)) / FIREBOLT_COW_XP);
 /** Coins for `units` bought from a full Magic Guild shelf (shop.rs2 calc_shop_value, delta 10), rounded up to 1,000. */
 export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(shelfCostSpan(unitCost, 0, units) / 1000) * 1000;
-// The teleport runes of the quest sweeps after shilo-village, bought at the Magic Guild on the row's Yanille visit
-// (bronze-wire.ts banks at 2612,3093). The route planner casts a teleport only with laws in the pack or the bank
-// (core/src/walk/goto.ts withoutSpells). An offline replay of 208 logged walks of rows 24-70 with and without these runes
-// (.practice/walk-ticks/teleport) saved 7,530 walked tiles on the median runs; the median runs cast 29 teleports for
-// 29 law, 107 air, 9 fire, 7 water and 3 earth runes. Earth needs no buy: the account keeps its banked earth.
-export const GUILD_FLOAT = { law: 30, air: 110, fire: 10, water: 8 } as const;
-const LAW_RUNE = 563, AIR_RUNE = 556, FIRE_RUNE = 554, WATER_RUNE = 555;
-const guildRuneBuy = (name: string, id: number, count: number, unitCost: number, shop: 'magic_guild' | 'magic_guild_elemental'): RowStep => ({
-    text: `scripts/aio-market.ts ITEMS=^${name}.rune$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=${magicGuildSpend(unitCost, count)} FLOAT=${magicGuildSpend(unitCost, count)} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy ${shop} 3000`,
-    skipIfOwnedIds: [id], skipIfOwnedMin: count, needsLevel: { skill: 'Magic', level: 66 },
-});
-// Magic 65 to 66 is 1,275 XP: one Curse and five Wind Strikes from banked runes on the cows north of Yanille
-// (combat/magic.ts SPLASH_SITES.yanille). The guild door needs Magic 66 (magic_guild.rs2:11).
-export const GUILD_RUNE_FLOAT_STEPS: readonly RowStep[] = [
-    { text: 'scripts/aio-skiller.ts magic splash 66 600 SPLASH_SITE=yanille', trains: { skill: 'Magic', level: 66 }, needsLevel: { skill: 'Magic', level: 65 } },
-    guildRuneBuy('Law', LAW_RUNE, GUILD_FLOAT.law, 40, 'magic_guild'),
-    guildRuneBuy('Air', AIR_RUNE, GUILD_FLOAT.air, 4, 'magic_guild'),
-    guildRuneBuy('Fire', FIRE_RUNE, GUILD_FLOAT.fire, 4, 'magic_guild'),
-    guildRuneBuy('Water', WATER_RUNE, GUILD_FLOAT.water, 4, 'magic_guild_elemental'),
-];
+// The teleport runes of the quest sweeps after shilo-village. The route planner casts a teleport only with laws in the
+// pack or the bank (core/src/walk/goto.ts withoutSpells). An offline replay of 208 logged walks of rows 24-70 with and
+// without the runes (.practice/walk-ticks/teleport) saved 7,530 walked tiles on the median runs; on HaggisIron's order
+// that is about 3,565 running ticks in rows 33-58, for 24 casts (Varrock, Camelot, Falador and Lumbridge Teleport):
+// 24 law, 107 air, 9 fire, 7 water and 3 earth runes. Lundail stocks 250 laws on every logged visit; the Magic Guild
+// store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever, 220
+// ticks from the lever and back to the Ardougne north bank) starts beside Ardougne after sea-slug. The spells need Magic
+// 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
+export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
+const LAW_RUNE = 563;
+export const LUNDAIL_FLOAT_STEP: RowStep = {
+    text: `scripts/route/lundail-laws.ts ${LUNDAIL_FLOAT.law} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },
+};
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
@@ -444,8 +437,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'shilo-village': {
         steps: [
+            LUNDAIL_FLOAT_STEP,
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
-            ...GUILD_RUNE_FLOAT_STEPS,
             sweep('junglepotion', 'Jungle Potion'),
             sweep('zombiequeen', 'Shilo Village'),
         ],

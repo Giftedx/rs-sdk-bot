@@ -566,18 +566,7 @@ test('the coop site casts from the starter pack: the best spell the pack pays fo
     expect(splashSite('coop')).toMatchObject({ bank: false, size: 1, hpFloor: 5 });
     expect(splashSite('coop').target({ id: 41, name: 'Chicken' })).toBe(true);
     expect(splashSite('coop').target({ id: 81, name: 'Cow' })).toBe(false);
-    expect(splashSite('yanille')).toMatchObject({ bank: false, size: SPLASH_SITES.ardougne!.size, hpFloor: 20 });
-    expect(splashSite('yanille').target({ id: 81, name: 'Cow' })).toBe(true);
-    expect(splashSite('yanille').target({ id: 41, name: 'Chicken' })).toBe(false);
     expect(() => splashSite('varrock')).toThrow('SPLASH_SITE');
-});
-
-test('the Yanille tile is open floor in cast reach of the cow spawns north of Yanille', () => {
-    initPathfinding();
-    const { tile } = SPLASH_SITES.yanille!;
-    expect(isTileWalkable(0, tile.x, tile.z)).toBe(true);
-    // npc 81 spawns at 2604,3114 (m40_48); the cows wander about it.
-    expect(castReaches(tile, { x: 2604, z: 3114 })).toBe(true);
 });
 
 test('pickSplashTarget falls back to Weaken and Confuse when Curse is on cooldown for all cows in reach', () => {

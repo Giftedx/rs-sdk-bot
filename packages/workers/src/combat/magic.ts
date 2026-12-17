@@ -668,9 +668,6 @@ export interface SplashSite {
 export const SPLASH_SITES: Readonly<Record<string, SplashSite>> = {
     ardougne: { tile: SPLASH_TILE, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: true },
     coop: { tile: { x: 3229, z: 3292 }, target: n => /^chicken$/i.test(n.name), size: 1, bank: false, hpFloor: 5 },
-    // The cows north of Yanille (npc 81 at 2604,3114 and 2580,3117), beside the bank and the Magic Guild: a few casts
-    // from banked runes lift Magic to the guild's 66 on a Yanille visit. The cows are not fenced and hit back for 1.
-    yanille: { tile: { x: 2603, z: 3113 }, target: n => (COWS as readonly number[]).includes(n.id), size: COW_SIZE, bank: false, hpFloor: 20 },
 };
 
 export function splashSite(name = 'ardougne'): SplashSite {
