@@ -121,17 +121,14 @@ test('with RUNES_HELD the trip buys that list and not the preset runes; without 
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, {})).some(([id]) => id === death)).toBe(true);
 });
 
-test('a Superheat top-up buys the natures short of its bars, up to the shelf the alch row leaves', () => {
+test('a Superheat top-up buys the natures short of its bars and leaves the alch row its count on the shelf', () => {
     const knife = { 946: 1 };
     expect(parseSuperheatTopUp({})).toBeUndefined();
-    expect(parseSuperheatTopUp({ NATURES_TOTAL: '685', NATURES_CAP: '163' })).toEqual({ total: 685, cap: 163 });
-    expect(() => parseSuperheatTopUp({ NATURES_TOTAL: '685' })).toThrow('NATURES_CAP');
-    // The guild shelf was empty: 163 of the 685.
-    expect(lundailSuperheatShort(knife, 685, 163).map(r => [r.id, r.short])).toEqual([[561, 163]]);
-    // The guild sold 600: the 85 short.
-    expect(lundailSuperheatShort({ ...knife, 561: 600 }, 685, 163).map(r => r.short)).toEqual([85]);
-    // Too few to pay for the trip, a cap of 0, or no slash item for the webs: no buy.
-    expect(lundailSuperheatShort({ ...knife, 561: 685 - LUNDAIL_TOPUP_MIN + 1 }, 685, 163)).toEqual([]);
-    expect(lundailSuperheatShort(knife, 685, 0)).toEqual([]);
-    expect(lundailSuperheatShort({}, 685, 163)).toEqual([]);
+    expect(parseSuperheatTopUp({ NATURES_TOTAL: '685', NATURES_LEAVE: '87' })).toEqual({ total: 685, leave: 87 });
+    expect(() => parseSuperheatTopUp({ NATURES_TOTAL: '685' })).toThrow('NATURES_LEAVE');
+    expect(lundailSuperheatShort(knife, 685, 87).map(r => [r.id, r.short, r.leave])).toEqual([[561, 685, 87]]);
+    expect(lundailSuperheatShort({ ...knife, 561: 600 }, 685, 87).map(r => r.short)).toEqual([85]);
+    // Too few to pay for the trip, or no slash item for the webs: no buy.
+    expect(lundailSuperheatShort({ ...knife, 561: 685 - LUNDAIL_TOPUP_MIN + 1 }, 685, 87)).toEqual([]);
+    expect(lundailSuperheatShort({}, 685, 87)).toEqual([]);
 });

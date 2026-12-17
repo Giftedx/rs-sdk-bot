@@ -568,17 +568,17 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The row does not use the Magic Guild:
     // its nature shelf read 0 on 34 of 37 live visits and never more than 27 (.practice/live/shop-seen/magic-guild-store.jsonl),
     // and its door needs Magic 66. The staff of fire comes from Zaff (varrock.inv staffshop: 2, read 2 on every visit;
-    // the step waits logged out for a restock, wait_offline=1000). The natures come from Lundail, up to the shelf the
-    // alch row leaves (plan-row-live.ts superheatNatureStep sets NATURES_TOTAL and NATURES_CAP from the bank and the
-    // plan; without a bank read the cap stays 0 and the step buys none). smith-iron-furnace SUPERHEAT=1 Superheats one
-    // bar a nature and smelts the rest at the furnace. The buys read the bank first (fundingBank), so the knight farm
-    // pays them (plan-row-live.ts purchaseCost). The smith step also makes the arrows-own tips, so smith-iron-furnace
-    // after it finds Smithing 99 and the tips made.
+    // the step waits logged out for a restock, wait_offline=1000). The natures come from Lundail. The buy reads the
+    // shelf it finds and leaves on it what the alch row needs beyond its restock (plan-row-live.ts superheatNatureStep
+    // sets NATURES_TOTAL and NATURES_LEAVE from the bank and the plan; without a bank read it leaves the whole shelf).
+    // smith-iron-furnace SUPERHEAT=1 Superheats one bar a nature and smelts the rest at the furnace. The buys read the
+    // bank first (fundingBank), so the knight farm pays them (plan-row-live.ts purchaseCost). The smith step also makes
+    // the arrows-own tips, so smith-iron-furnace after it finds Smithing 99 and the tips made.
     'smith-superheat-shop-99': {
         fundingBank: 'nearest',
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: FIRE_STAVES },
-            { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_CAP=0` },
+            { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_LEAVE=250` },
             { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, trains: { skill: 'Smithing', level: 99 } },
         ],
         evidence: 'Zaff staff of fire and Lundail nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, the rest smelted at the furnace, keeping 119 iron bars)',

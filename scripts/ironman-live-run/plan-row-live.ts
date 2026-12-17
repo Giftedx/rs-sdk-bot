@@ -206,37 +206,36 @@ export function superheatNatures(view: AccountView): number {
 export const LUNDAIL_NATURE_RESTOCK_TICKS = 300;
 
 /**
- * The Lundail natures the Superheat row may take: the shelf the alch row does not need. The alch row buys
- * lundailAlchCasts(Magic, its NATURES_TO_LEVEL) natures in one trip (at most the 250 of a full shelf). The shelf restocks
- * one a LUNDAIL_NATURE_RESTOCK_TICKS over the planned logged-in ticks of the rows between (planRowTicks: logged-out time
- * restocks too, so the count is a lower bound). Magic XP now is below Magic at the alch row, so the alch need is an upper
- * bound. With no alch row after this one, the whole shelf.
+ * The Lundail natures the Superheat row leaves on the shelf it finds: what the alch row needs beyond the restock before
+ * it. The alch row buys lundailAlchCasts(Magic, its NATURES_TO_LEVEL) natures in one trip (at most the 250 of a full
+ * shelf). The shelf restocks one a LUNDAIL_NATURE_RESTOCK_TICKS over the planned logged-in ticks of the rows between
+ * (planRowTicks: logged-out time restocks too, so the restock is a lower bound). Magic XP now is below Magic at the alch
+ * row (each Superheat gives 1,325), so the alch need is an upper bound. With no alch row after this one, none.
  */
-export function superheatLundailCap(magicXp: number, order: readonly string[], row: string, rowTicks: (id: string) => number | undefined): number {
-    const shelf = LUNDAIL_SHELF[NATURE_RUNE]!.base;
+export function superheatLundailLeave(magicXp: number, order: readonly string[], row: string, rowTicks: (id: string) => number | undefined): number {
     const at = order.indexOf(row), alch = order.indexOf('magic-alch-lundail');
-    if (at < 0 || alch < at) return shelf;
+    if (at < 0 || alch < at) return 0;
     let gap = 0;
     for (let i = at + 1; i < alch; i++) gap += rowTicks(order[i]!) ?? 0;
     const need = lundailAlchCasts(magicXp, alchLundailStep().toLevel);
-    return Math.max(0, Math.min(shelf, shelf - need + Math.floor(gap / LUNDAIL_NATURE_RESTOCK_TICKS)));
+    return Math.max(0, need - Math.floor(gap / LUNDAIL_NATURE_RESTOCK_TICKS));
 }
 
-/** superheatLundailCap on the account's plan order. */
-export function superheatLundailCapNow(view: AccountView): number {
-    return superheatLundailCap(view.skills.Magic ?? 0, planSchedule().order.map(s => s.id), 'smith-superheat-shop-99', planRowTicks);
+/** superheatLundailLeave on the account's plan order. */
+export function superheatLundailLeaveNow(view: AccountView): number {
+    return superheatLundailLeave(view.skills.Magic ?? 0, planSchedule().order.map(s => s.id), 'smith-superheat-shop-99', planRowTicks);
 }
 
 /**
- * The Superheat row's Lundail nature buy, sized from the bank (superheatNatures) and capped by the shelf the alch row
- * leaves (cap). Without a bank read the step keeps a cap of 0 and buys none.
+ * The Superheat row's Lundail nature buy, sized from the bank (superheatNatures). The buy leaves `leave` on the shelf it
+ * finds for the alch row. Without a bank read the step leaves the whole shelf and buys none.
  */
-export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, cap: (view: AccountView) => number = superheatLundailCapNow): RowStep {
+export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, leave: (view: AccountView) => number = superheatLundailLeaveNow): RowStep {
     if (row !== 'smith-superheat-shop-99' || !view?.bankObserved || !/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
     const n = superheatNatures(view);
     return {
         ...step,
-        text: step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_CAP=\d+/, `NATURES_CAP=${cap(view)}`),
+        text: step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leave(view)}`),
         skipIfOwnedIds: [NATURE_RUNE],
         skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
     };
@@ -341,11 +340,12 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return Math.max(cost, laws + runes);
     }
     if (row === 'smith-superheat-shop-99' && view?.bankObserved) {
-        // Zaff's staff of fire and the Lundail natures short, up to the cap, at the Lundail price (delta 30).
+        // Zaff's staff of fire and the Lundail natures short, up to a full shelf less what the alch row needs (delta 30).
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : ZAFF_FIRE_STAFF_PRICE;
         const short = Math.max(0, superheatNatures(view) - have(NATURE_RUNE));
-        return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, superheatLundailCapNow(view))));
+        const room = Math.max(0, LUNDAIL_SHELF[NATURE_RUNE]!.base - superheatLundailLeaveNow(view));
+        return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, room)));
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the

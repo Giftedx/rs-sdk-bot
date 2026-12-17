@@ -4,7 +4,7 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
-//   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_CAP=<natures the alch row leaves on the shelf>]
+//   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 import {
     bankCounts,
     depositAllExcept,
@@ -13,7 +13,7 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
-import { LUNDAIL_FOR_PRESETS, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
+import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { lundailLawTrip } from './regicide-prep';
@@ -74,26 +74,32 @@ export function lundailTripRunes(
     );
 }
 
-/** The Superheat row's Lundail natures: the bars still short of natures (NATURES_TOTAL less the bank), up to NATURES_CAP,
- *  the shelf that the alch row does not need (plan-row-live.ts superheatLundailCap). None below LUNDAIL_TOPUP_MIN. */
+/** The Superheat row's Lundail natures: the bars still short of natures (NATURES_TOTAL less the bank). The shop buy
+ *  leaves NATURES_LEAVE on the shelf it finds, the natures the alch row needs beyond its restock (plan-row-live.ts
+ *  superheatLundailLeave). None below LUNDAIL_TOPUP_MIN. */
 export function lundailSuperheatShort(
     bank: Readonly<Record<number, number>>,
     total: number,
-    cap: number,
-): { id: number; pattern: RegExp; short: number }[] {
+    leave: number,
+): { id: number; pattern: RegExp; short: number; leave: number }[] {
     if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    const short = Math.min(cap, total - (bank[NATURE] ?? 0));
-    return short >= LUNDAIL_TOPUP_MIN ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
+    const short = total - (bank[NATURE] ?? 0);
+    return short >= LUNDAIL_TOPUP_MIN ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short, leave }] : [];
 }
 
-/** NATURES_TOTAL and NATURES_CAP, or undefined when the step is not a Superheat top-up. */
-export function parseSuperheatTopUp(env: Readonly<Record<string, string | undefined>>): { total: number; cap: number } | undefined {
-    if (env.NATURES_TOTAL === undefined && env.NATURES_CAP === undefined) return undefined;
-    const total = Number(env.NATURES_TOTAL), cap = Number(env.NATURES_CAP);
-    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(cap) || cap < 0) {
-        throw Error(`NATURES_TOTAL=${env.NATURES_TOTAL} NATURES_CAP=${env.NATURES_CAP}: expected two counts of 0 or more`);
+/** Whether a full Lundail nature shelf less `leave` still pays for the trip. */
+export function lundailTopUpRoom(leave: number): boolean {
+    return LUNDAIL_SHELF[NATURE]!.base - leave >= LUNDAIL_TOPUP_MIN;
+}
+
+/** NATURES_TOTAL and NATURES_LEAVE, or undefined when the step is not a Superheat top-up. */
+export function parseSuperheatTopUp(env: Readonly<Record<string, string | undefined>>): { total: number; leave: number } | undefined {
+    if (env.NATURES_TOTAL === undefined && env.NATURES_LEAVE === undefined) return undefined;
+    const total = Number(env.NATURES_TOTAL), leave = Number(env.NATURES_LEAVE);
+    if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(leave) || leave < 0) {
+        throw Error(`NATURES_TOTAL=${env.NATURES_TOTAL} NATURES_LEAVE=${env.NATURES_LEAVE}: expected two counts of 0 or more`);
     }
-    return { total, cap };
+    return { total, leave };
 }
 
 export function parseNaturesToLevel(v: string | undefined): number | undefined {
@@ -121,9 +127,9 @@ if (import.meta.main) {
         held = parseRunesHeld(process.env.RUNES_HELD);
         topUp = parseSuperheatTopUp(process.env);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
-    // A top-up the alch row leaves no room for buys nothing: end before the bank walk.
-    if (topUp && topUp.cap < LUNDAIL_TOPUP_MIN && parsed.want === 0 && !Object.keys(held).length) {
-        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: 0, bought: 0, topUp, skipped: 'cap below LUNDAIL_TOPUP_MIN' })}`);
+    // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
+    if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
+        console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: 0, bought: 0, topUp, skipped: 'the alch row needs the shelf' })}`);
         console.log('RESULT ok lundail-laws top-up skipped');
         process.exit(0);
     }
@@ -146,7 +152,7 @@ if (import.meta.main) {
         const short = lundailLawTrip(bank, parsed.want);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         const runes = topUp
-            ? mergeRuneShort(lundailHeldShort(bank, held), lundailSuperheatShort(bank, topUp.total, topUp.cap))
+            ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
         if (short > 0 || runes.length > 0) {
             await acquireCosmicRunes(handle, bank, 0, short, runes);

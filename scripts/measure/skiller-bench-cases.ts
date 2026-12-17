@@ -2094,8 +2094,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // 119 bars kept, from about the state the plan reaches its Smithing row in (Smithing 83 = 329,063 XP against
     // IronHaggis's 328,860; Mining 61; Magic 66 for the guild door).
     // The row from HaggisIron's live state before it (Smithing 87, Magic 65): Zaff's staff of fire, the Lundail natures
-    // up to the cap of HaggisIron's plan order (plan-row-live.ts superheatLundailCap: 163), then Superheat on those 163
-    // bars and the other 522 at the furnace.
+    // less the 87 that HaggisIron's plan order leaves for the alch row (plan-row-live.ts superheatLundailLeave: 250 needed,
+    // 163 restocked), so 163 from a full shelf, then Superheat on those 163 bars and the other 522 at the furnace.
     {
       key: 'extra:smith-superheat-shop-99',
       engineEnv: { NODE_MEMBERS: 'true' },
@@ -2103,7 +2103,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       preset: 'fresh_lumbridge',
       scriptArgs: [
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500',
-        'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=685 NATURES_CAP=163',
+        'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=685 NATURES_LEAVE=87',
         'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=1578',
       ],
       timeoutMs: 3_600_000,
