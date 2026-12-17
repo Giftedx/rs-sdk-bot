@@ -10,7 +10,8 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
 import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
-import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv } from './live-runner';
+import { failedRunEnd } from '../../packages/practice/src/supervise';
+import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, runnerFailureResult } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import { liveHold, livePair, stageAlt } from './owner-hold';
 import {
@@ -793,6 +794,13 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
+    });
+
+    test('runnerFailureResult prints a release refusal as a RESULT line, so the supervisor ends it release-paused', () => {
+        const refusal = Error('no worker progress: active legacy/different release; wait offline for coordinated rollout');
+        expect(runnerFailureResult(refusal)).toBe(`RESULT fail ${refusal.message}`);
+        expect(failedRunEnd(runnerFailureResult(refusal)!, { died: false, hpFloor: false })).toBe('release-paused');
+        expect(runnerFailureResult(Error('PLAN_ROW_STEP_FAILED plan-22-dragon-slayer: x'))).toBeNull();
     });
 
     test('restoreInProcessEnv keeps WORKER_RELEASE/WORKER_ENTRY across carried sessions and restores them on close', () => {

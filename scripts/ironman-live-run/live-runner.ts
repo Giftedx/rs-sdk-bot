@@ -16,7 +16,7 @@ import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
     checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
-import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
+import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
 import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
@@ -877,9 +877,21 @@ async function main(): Promise<void> {
     console.log('\n[live-runner] ALL REQUESTED STAGES COMPLETED SUCCESSFULLY.');
 }
 
+/**
+ * The RESULT line a runner failure prints, or null. A release refusal ends the run as release-paused only through a
+ * RESULT line (packages/practice/src/supervise.ts failedRunEnd). Without one the run ends gave-up, which the swarm
+ * never restarts: live HaggisIron stayed offline after IronKilt's older release refused its start.
+ */
+export function runnerFailureResult(err: unknown): string | null {
+    const line = `RESULT fail ${err instanceof Error ? err.message : String(err)}`;
+    return isWorkerReleaseHold(line) ? line : null;
+}
+
 if (import.meta.main) {
     await main().catch((err: unknown) => {
         console.error('[live-runner]', err instanceof Error ? err.message : err);
+        const result = runnerFailureResult(err);
+        if (result) console.log(result);
         process.exit(err instanceof StageFailure && err.transient ? EXIT_TRANSIENT : 1);
     });
 }
