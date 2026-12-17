@@ -299,6 +299,16 @@ export const corridorRouteTarget = (point: PathPoint): { x: number; z: number; l
 
 // Past this many tiles, a routed walk to a point upstairs goes to the ground tile below it first.
 export const CORRIDOR_GROUND_FIRST_TILES = 64;
+// The ground walk stops on the surface this near the point: the tile below the Duke's door is in a room behind the
+// castle's east door (3213,3220), and bench run 50066362266 seed 9 lost 86 ticks on that door ("cant_reach" 3 times)
+// before it turned to the stairs at 3205,3209. From 24 tiles the search to the point's floor is short.
+export const CORRIDOR_GROUND_NEAR_TILES = 24;
+
+/** True when a ground walk toward an upstairs corridor point is near enough to hand over to the walk up the stairs. */
+export function nearCorridorGround(at: { x: number; z: number; level: number } | null, ground: { x: number; z: number; level: number }): boolean {
+    return !!at && at.level === ground.level && at.z < 6400
+        && Math.max(Math.abs(at.x - ground.x), Math.abs(at.z - ground.z)) <= CORRIDOR_GROUND_NEAR_TILES;
+}
 
 // The routed walks to a corridor point, in order. A far trip to a point upstairs searches much longer than the same
 // trip to the ground floor: the Troll Stronghold (2840,10049,1) to the Duke's door took 5.5 s, 15.2 s and over the 15 s
