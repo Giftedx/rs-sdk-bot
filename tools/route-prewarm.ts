@@ -210,14 +210,18 @@ export function collectPrewarmWalks(opts: {
     hours: number;
     minMs: number;
     ironman?: boolean;
+    /** Only these accounts' walks. A live login prewarms its own: a plan is searched for one account's skills and bank. */
+    bots?: readonly string[];
 }): SlowWalk[] {
     const best = new Map<string, SlowWalk>();
+    const only = opts.bots?.length ? new Set(opts.bots.map(b => b.toLowerCase())) : null;
     for (const dir of typeof opts.logsDir === 'string' ? [opts.logsDir] : opts.logsDir) {
         const files = logFiles(dir);
         const since = Math.max(0, ...files.map(f => f.mtimeMs)) - opts.hours * 3_600_000;
         for (const { path: p, name: f, mtimeMs } of files) {
             if (mtimeMs < since) continue;
             for (const w of logRuns(readFileSync(p, 'utf8'), f).flatMap(r => slowWalks(r.text, r.account, opts.minMs))) {
+                if (only && !only.has(w.bot.toLowerCase())) continue;
                 const key = walkKey(w.from, w.to);
                 const old = best.get(key);
                 if (!old || old.ms < w.ms) best.set(key, w);
@@ -282,7 +286,7 @@ export async function resolvePrewarmAccount(bot: string, dirs: readonly string[]
 
 if (import.meta.main) {
     if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
-        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--ironman] [--force] [--dry]');
+        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--bot <account>] [--ironman] [--force] [--dry]');
         process.exit(0);
     }
     const arg = (name: string, d: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] ?? d : d; };
@@ -293,14 +297,15 @@ if (import.meta.main) {
     const dry = process.argv.includes('--dry'), force = process.argv.includes('--force'), ironman = process.argv.includes('--ironman');
     const useService = !process.argv.includes('--store');
     const base = resolve(arg('--root', root)), statusDirs = statusReadDirs(base);
-    const stampDir = join(root, '.practice', 'route-prewarm'), stamp = join(stampDir, 'last.json');
+    const bot = process.argv.includes('--bot') ? arg('--bot', '') : '';
+    const stampDir = join(root, '.practice', 'route-prewarm'), stamp = join(stampDir, bot ? `last-${bot.toLowerCase()}.json` : 'last.json');
     const head = (() => { try { const h = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: root, windowsHide: true }); return h.exitCode === 0 ? h.stdout.toString().trim() : 'unknown'; } catch { return 'unknown'; } })();
     const lastRun = (() => { try { return JSON.parse(readFileSync(stamp, 'utf8')) as { head?: string; at?: number }; } catch { return null; } })();
     if (!force && prewarmCurrent(lastRun, head, newestLogMs(logs))) { console.log(`PREWARM skip: done for ${head.slice(0, 10)} after the newest log`); process.exit(0); }
     const freeGB = freemem() / 2 ** 30;
     if (freeGB < PREWARM_FREE_GB) { console.log(`PREWARM skip: ${freeGB.toFixed(1)} GB free, under ${PREWARM_FREE_GB} GB`); process.exit(0); }
     try { setPriority(process.pid, 19); } catch { /* lowest priority is a courtesy */ }
-    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman });
+    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman, bots: bot ? [bot] : undefined });
     console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs} walkBudgetMs=${walkBudgetMs} paceMs=${paceMs}${ironman ? ' ironman' : ''}${dry ? ' dry' : ''}`);
     if (dry) { for (const w of walks) console.log(`PREWARM walk ${w.bot} ${JSON.stringify(w.from)} -> ${JSON.stringify(w.to)} ${w.ms} ms`); process.exit(0); }
     const { bankStock } = await import('../packages/core/src/trip');

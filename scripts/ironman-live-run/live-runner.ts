@@ -16,7 +16,7 @@ import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
     checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
-import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync } from '../../packages/core/src/worker-release';
+import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
 import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
@@ -93,6 +93,8 @@ export interface RoutePrewarmStartupOptions {
     waitServiceMs?: number;
     deadline?: number;
     prewarmBudgetMs?: number;
+    /** The account that logs in next: the prewarm plans only its slow walks. */
+    account?: string;
     log?: (line: string) => void;
     deps?: {
         readServiceInfo?: typeof readServiceInfo;
@@ -165,7 +167,9 @@ export async function ensureLiveRouteServiceAndPrewarm(
     // run (15 to 45 s each in the route service), slowest first. --min-ms takes every WALK_PLAN_SLOW line (goto.ts
     // SLOW_PLAN_MS). The tool skips a run done on this HEAD after the newest log (route-prewarm.ts prewarmCurrent).
     const budgetMs = opts.prewarmBudgetMs ?? ROUTE_PREWARM_BUDGET_MS;
-    const prewarmArgs = [join(root, 'tools', 'route-prewarm.ts'), '--logs', chosenLogs, '--budget-ms', String(budgetMs), '--min-ms', '2000'];
+    // Only the account's own walks: live HaggisIron waited two 300 s prewarms of 240 walks, most of them IronKilt's.
+    const prewarmArgs = [join(root, 'tools', 'route-prewarm.ts'), '--logs', chosenLogs, '--budget-ms', String(budgetMs), '--min-ms', '2000',
+        ...(opts.account ? ['--bot', opts.account] : [])];
     const prewarmEnv = routeServiceEnv({ ...env, ROUTE_SERVICE: '1' });
     const runPrewarm = d.runPrewarm ?? (async (args, procEnv, timeoutMs) => {
         const proc = Bun.spawn(['bun', ...args], {
@@ -591,7 +595,7 @@ async function main(): Promise<void> {
     }
 
     await warmStaticBotTables();
-    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR });
+    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR, account });
 
     console.log(`[live-runner] Account=${account} Alt=${alt}${arravAlt ? ` ArravAlt=${arravAlt}` : ''} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));
@@ -873,9 +877,21 @@ async function main(): Promise<void> {
     console.log('\n[live-runner] ALL REQUESTED STAGES COMPLETED SUCCESSFULLY.');
 }
 
+/**
+ * The RESULT line a runner failure prints, or null. A release refusal ends the run as release-paused only through a
+ * RESULT line (packages/practice/src/supervise.ts failedRunEnd). Without one the run ends gave-up, which the swarm
+ * never restarts: live HaggisIron stayed offline after IronKilt's older release refused its start.
+ */
+export function runnerFailureResult(err: unknown): string | null {
+    const line = `RESULT fail ${err instanceof Error ? err.message : String(err)}`;
+    return isWorkerReleaseHold(line) ? line : null;
+}
+
 if (import.meta.main) {
     await main().catch((err: unknown) => {
         console.error('[live-runner]', err instanceof Error ? err.message : err);
+        const result = runnerFailureResult(err);
+        if (result) console.log(result);
         process.exit(err instanceof StageFailure && err.transient ? EXIT_TRANSIENT : 1);
     });
 }
