@@ -76,7 +76,8 @@
       "lundail-runes",
       "rune-pickaxe",
       "fire-talisman",
-      "rc-fire-yanille"
+      "rc-fire-yanille",
+      "smith-superheat-shop-99"
     ],
     "floor": [
       "restless-ghost",
@@ -148,7 +149,8 @@
       "herb-druids",
       "fire-talisman",
       "rune-pickaxe",
-      "rc-fire-yanille"
+      "rc-fire-yanille",
+      "smith-superheat-shop-99"
     ]
   },
   "accounts": {
@@ -192,6 +194,7 @@
       "qp-mid-skilling",
       "craft-flax",
       "heroes-quest",
+      "smith-superheat-shop-99",
       "smith-iron-furnace",
       "rune-axe",
       "arrows-own",
@@ -304,7 +307,8 @@
       "lundail-runes",
       "rune-pickaxe",
       "fire-talisman",
-      "rc-fire-yanille"
+      "rc-fire-yanille",
+      "smith-superheat-shop-99"
     ]
   },
   "next": [
@@ -382,6 +386,7 @@
     "lundail-runes",
     "fire-talisman",
     "rune-pickaxe",
-    "rc-fire-yanille"
+    "rc-fire-yanille",
+    "smith-superheat-shop-99"
   ]
 }
