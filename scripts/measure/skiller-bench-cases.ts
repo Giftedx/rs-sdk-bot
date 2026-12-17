@@ -1417,6 +1417,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       // A one-trip fire loop from Yanille essence: the walk out to the fire altar (the walk back is
       // extra:watchtower-tele-to-yanille-bank, or extra:walk-fire-altar-to-yanille-bank below).
       ['walk-yanille-bank-to-fire-altar', { x: 2613, z: 3092 }, { x: 3310, z: 3252 }],
+      // The start of the ironman rc-fire-yanille row with no law runes (row fire-talisman banks at Falador West); with 2
+      // laws and 2 earths the row casts Watchtower Teleport instead (extra:watchtower-tele-to-yanille-bank).
+      ['walk-falador-west-bank-to-yanille-bank', { x: 2946, z: 3368 }, { x: 2613, z: 3092 }],
       // Falador east bank to Nurmof's pickaxe shop in the Dwarven Mine and back (the ironman rune-pickaxe row buys there).
       ['walk-falador-bank-to-nurmof', { x: 3013, z: 3355 }, { x: 2998, z: 9843 }],
       ['walk-nurmof-to-falador-bank', { x: 2998, z: 9843 }, { x: 3013, z: 3355 }],
