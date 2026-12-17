@@ -60,6 +60,8 @@ const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { i
 // prayer potions, so these cases farm no ranarrs (ensurePrayerPots), except druid-ranarr.
 //   yanille-resume: a run that stopped in the north part of the Yanille agility dungeon walks out by hand: stairs up,
 //     monkey bars from the south end, the balancing ledge from 2580,9512, the exit stairs and the web.
+//   yanille-stairs-cell-resume: live IronKilt plan-61 logged in on 2600,9481, the Yanille town dungeon cell south of
+//     the druid room door, and found no route to the monkey bars. The way out climbs the town stairs (loc 1734).
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
 //   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
 //     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
@@ -82,6 +84,7 @@ function legendsPrepCases(): BenchCase[] {
   });
   return [
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
+    prepCase('yanille-stairs-cell-resume', { x: 2600, z: 9481 }, withPots, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
