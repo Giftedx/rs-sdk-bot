@@ -161,3 +161,11 @@ test('an in-place bury that reaches the target keeps the unneeded bones in the p
     try{const r=await runPrayer(f.s,{target:43,cap:5000,maximum:1000000,reserve:0,held:true,bankBones:0},async()=>{throw Error('no walk expected');});
         expect(r).toMatchObject({ok:true,targetMet:true,buried:1,heldBones:4,preserved:true,stop:'target-level',failure:'-'});}finally{f.dispose();}
 });
+test('keepFreeSlots leaves pack slots free at each withdrawal (the wait filler keeps one for the summons)',async()=>{
+    for(const keep of [0,1]){
+        const f=fixture({bones:60,rawXp:196875});let most=0;const withdraw=(f.s as any).bot.withdrawItem;
+        (f.s as any).bot.withdrawItem=async(item:any,n:number)=>{const r=await withdraw(item,n);most=Math.max(most,f.inventory.length);return r;};
+        try{const r=await runPrayer(f.s,{target:99,cap:5000,maximum:1000000,reserve:0,held:true,keepFreeSlots:keep});
+            expect(r).toMatchObject({ok:true,buried:60,heldBones:0});expect(most).toBe(28-keep);}finally{f.dispose();}
+    }
+});
