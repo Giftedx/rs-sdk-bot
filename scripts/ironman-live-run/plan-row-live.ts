@@ -6,7 +6,8 @@
 //
 // Before each step the module reads the account's status file (packages/core/src/status.ts, written by every login).
 // A step whose quest is complete, or whose trained skill is already at the step's level, is skipped: no stage trains a
-// skill past its planner target or past 99. A row that spends coins first farms only the shortfall, at the planner's
+// skill past its planner target or past 99. A row whose every step is skipped that way (or supplies only such rows,
+// skipAtLevel) skips with no bank pass and no coin farm. A row that spends coins first farms only the shortfall, at the planner's
 // knight rate, and only once Thieving is at 99 (thieve-knights). A gap row stops the run before any login.
 // The live watcher's graceful-abort flag stops a running step too: the module writes the account's stop file, which
 // every openBot login reads each 25 ticks and then settles and logs out (packages/core/src/bot/open.ts), and removes
@@ -242,6 +243,17 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
     };
 }
 
+/** A row that ran no step ends with no login, unless the caller needs a session after it (PlanRowRunOptions). */
+export const rowSkipsOffline = (ran: number, needSession = false): boolean => ran === 0 && !needSession;
+
+/**
+ * True when every step of the row trains a skill that is at the step's level, or supplies only such rows (skipAtLevel):
+ * the row then skips each step with no bank pass and no coin farm. With no status every step runs.
+ */
+export function rowLevelDone(steps: readonly RowStep[], view: AccountView | null): boolean {
+    return !!view && steps.length > 0 && steps.every(s => (s.trains || s.skipAtLevel) && !stepDecision(s, view).run);
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.legendsPick) {
@@ -259,6 +271,11 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const xp = view.skills[step.trains.skill] ?? 0;
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
         if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
+    }
+    if (step.skipAtLevel) {
+        const xp = view.skills[step.skipAtLevel.skill] ?? 0;
+        const need = Math.min(xpForLevel(step.skipAtLevel.level), XP_99);
+        if (xp >= need) return { run: false, why: `${step.skipAtLevel.skill} ${xp} XP >= level ${step.skipAtLevel.level} (${need}): nothing left to supply` };
     }
     if (step.needsLevel) {
         const xp = view.skills[step.needsLevel.skill] ?? 0;
@@ -422,8 +439,9 @@ const serverOf = (account: string): string | undefined => {
     try { return serverFromEnv(readFileSync(resolveBotEnvPath(account), 'utf8')); } catch { return undefined; }
 };
 
-export function statusFileFor(account: string): string {
-    return resolve(statusDirForServer(serverOf(account) ?? ''), `${account}.json`);
+/** The account's status file under `root` (default: this checkout). Tests give a temporary root. */
+export function statusFileFor(account: string, root?: string): string {
+    return resolve(statusDirForServer(serverOf(account) ?? '', root), `${account}.json`);
 }
 
 /** The stop files openBot reads for `account`: the practice or the live one, and both when no bot.env names a server. */
@@ -1286,11 +1304,17 @@ export interface PlanRowRunOptions {
     row?: string;
     session?: Session | null;
     onLine?: (line: string) => void;
+    /** The caller reads the session after the row (a practice save snapshot): a row that skips every step still logs in. */
+    needSession?: boolean;
+    /** The root of the status file (statusFileFor). Default: this checkout. */
+    statusRoot?: string;
 }
 
 export interface PlanRowRunResult {
     session: Session | null;
     usedQuest: boolean;
+    /** Every step skipped with no session open: the receipt reads the account's status file, and no login is made. */
+    offline?: boolean;
 }
 
 export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Promise<PlanRowRunResult> {
@@ -1303,7 +1327,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
 
     const emit = opts.onLine ?? ((line: string) => RAW_CONSOLE.log(line));
     const ABORT_FLAG = abortFlagPath(ctx.account);
-    const statusPath = statusFileFor(ctx.account);
+    const statusPath = statusFileFor(ctx.account, opts.statusRoot);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
     const view = (): AccountView | null => {
@@ -1503,6 +1527,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();
+    const levelDone = rowLevelDone(info.spec.steps, curView);
     const { prayerBank, stockBank } = info.spec;
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
@@ -1534,7 +1559,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         curView = observedView();
     }
-    const needBank = prayerBank
+    const needBank = levelDone ? false : prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
     if (checkBank && checkBank !== 'nearest' && !curView?.bankObserved && needBank) {
@@ -1561,7 +1586,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
-    let quote = price(curView);
+    let quote: ReturnType<typeof price> = levelDone ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         const inspected = await recoverTrip(async () => {
             abortIfFlagged();
@@ -1664,8 +1689,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     }
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
-    // Reuse the active session from the final worker to emit STAGE_STATE right before logout; only open a fresh
-    // session if every step in the row was skipped and no carried session exists yet.
+    // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every
+    // step with no session open logs in nothing: the skips read the status file, so the receipt reads it too
+    // (run-module.ts stageStateFromStatus). A login there cost a relog for 2 idle ticks (IronKilt rows 33-38).
+    if ((!activeSession || activeEnded) && rowSkipsOffline(ran, opts.needSession)) {
+        emit(`PLAN_ROW_OFFLINE ${JSON.stringify({ stage: stage.id, skipped })}`);
+        return { session: null, usedQuest, offline: true };
+    }
     if (!activeSession || activeEnded) {
         activeEnded = false;
         activeSession = await ctx.openBot(ctx.account);

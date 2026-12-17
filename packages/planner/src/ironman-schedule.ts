@@ -967,6 +967,19 @@ export function simCheckpoints(
     return trySimulate(order, byId, snapshot, mode, false, undefined, states).ok ? checkpointsOf(order, states) : undefined;
 }
 
+/**
+ * A live account's own state after its first `at` rows (liveStartFromStatus): its skill XP, coins and law runes. A
+ * run with it takes these in place of the simulated ones before row `at`, so the rows after it are priced from what the
+ * account holds, not from a new account that played the same rows. A skill at 99 keeps the simulated finish tick, or
+ * takes tick `at` when the simulation had not finished it.
+ */
+export interface LiveStart {
+    at: number;
+    xp: Partial<Record<Skill, number>>;
+    coins: number;
+    laws?: number;
+}
+
 export function trySimulate(
     orderedIds: readonly string[],
     byId: ReadonlyMap<string, IronmanActivity>,
@@ -975,6 +988,7 @@ export function trySimulate(
     annotate = false,
     from?: SimCheckpoints,
     record?: SimState[],
+    live?: LiveStart,
 ): { ok: true; result: IronmanScheduleResult } | { ok: false; reason: string } {
     const all = annotate ? [...byId.values()] : [];
     if (orderedIds.length !== byId.size) {
@@ -1038,8 +1052,19 @@ export function trySimulate(
         return sameMap(spare.units, b.spareUnits) && sameMap(coinState.sold, b.sold) && sameMap(coinState.trained, b.trained);
     };
     let joined: SimState | undefined;
+    const applyLive = (l: LiveStart) => {
+        for (const sk of SKILLS) {
+            const v = l.xp[sk];
+            if (v === undefined) continue;
+            xp[sk] = v;
+            skillFinish[sk] = v >= XP99 ? (skillFinish[sk] ?? t) : null;
+        }
+        coins = l.coins;
+        if (l.laws !== undefined) laws = l.laws;
+    };
 
     for (let k = k0; k < n; k++) {
+        if (live && k === live.at) applyLive(live);
         if (tail && k > kEnd && joins(tail.states[k]!)) { joined = tail.states[k]!; break; }
         if (record) record.push(save());
         const id = orderedIds[k]!;
@@ -1258,10 +1283,11 @@ export function simulateIronmanSchedule(
     activities: readonly IronmanActivity[],
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    live?: LiveStart,
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
-    const sim = trySimulate(orderedIds, byId, snapshot, mode, true);
+    const sim = trySimulate(orderedIds, byId, snapshot, mode, true, undefined, undefined, live);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;
 }
