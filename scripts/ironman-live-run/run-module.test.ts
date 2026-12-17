@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { openHooks } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { markRelogEnded } from '../../packages/core/src/relog-chain';
-import { rowSkipsOffline } from './plan-row-live';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { questJournalNames } from '../../packages/core/src/quest-status';
+import { rowSkipsOffline, statusFileFor } from './plan-row-live';
 import { planStageForRow } from './plan-stages';
 import { runStageModule, stageStateFromStatus } from './run-module';
 import { XP_99, evaluateStage } from './stage-receipt';
@@ -173,6 +176,50 @@ describe('runStageModule', () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+});
+
+describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => {
+    const SKILL_NAMES = ['Attack', 'Defence', 'Strength', 'Hitpoints', 'Ranged', 'Prayer', 'Magic', 'Cooking', 'Woodcutting', 'Fletching',
+        'Fishing', 'Firemaking', 'Crafting', 'Smithing', 'Mining', 'Herblore', 'Agility', 'Thieving', 'Runecraft'];
+
+    test('logs in nothing and passes its receipt from the status file under a temporary root', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'run-module-offline-'));
+        const account = `RunModOff${Date.now().toString(36)}`;
+        const statusPath = statusFileFor(account, root);
+        expect(statusPath.startsWith(root)).toBe(true);
+        mkdirSync(dirname(statusPath), { recursive: true });
+        // magic-66-curse trains Magic to 66: at Magic 99 its one step skips (stepDecision), and the row ends offline.
+        // The receipt needs the row's 99s, Magic 66 and 74 QP: every skill at 99 and every quest complete.
+        const quests = [...questJournalNames(join(import.meta.dir, '..', '..')).values()].map(name => ({ name, state: 'complete' }));
+        writeFileSync(statusPath, JSON.stringify({ name: account, skills: SKILL_NAMES.map(name => ({ name, xp: XP_99 })), quests, inventory: [], equipment: [], bank: [] }));
+        let logins = 0;
+        // A login (a mutant) gets a session whose journal is ready, so the row and the receipt end without a wait.
+        openHooks.set(account.toLowerCase(), async () => {
+            logins++;
+            return { name: account, onTick: () => () => {}, client: { ingame: true, ifType: () => ({ colour: 0x00f800 }) }, sdk: { getState: () => null, getSkillXp: () => XP_99, getInventory: () => [], getEquipment: () => [] } } as unknown as Session;
+        });
+        const lines: string[] = [];
+        const guard = process.env.OWN_KILL_LOOT_GUARD;
+        process.env.OWN_KILL_LOOT_GUARD = '0';
+        try {
+            const res = await runStageModule({
+                args: [account, '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-66-curse'],
+                keepSessionOpen: true, skipProcessHooks: true, statusRoot: root,
+                abortFlagPath: join(root, 'graceful-abort.flag'), onLine: line => lines.push(line),
+            });
+            expect(logins).toBe(0);
+            expect(res).toMatchObject({ ok: true, session: null });
+            expect(res.receipt?.pass).toBe(true);
+            expect(lines.some(l => l.startsWith('PLAN_ROW_OFFLINE '))).toBe(true);
+            const state = lines.find(l => l.startsWith('STAGE_STATE '));
+            expect(state && JSON.parse(state.slice('STAGE_STATE '.length))).toMatchObject({ from: 'status', account });
+        } finally {
+            openHooks.delete(account.toLowerCase());
+            if (guard === undefined) delete process.env.OWN_KILL_LOOT_GUARD;
+            else process.env.OWN_KILL_LOOT_GUARD = guard;
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
 });
 
 describe('the state of a row that logged in nothing', () => {

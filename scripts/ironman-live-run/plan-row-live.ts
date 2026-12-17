@@ -355,8 +355,9 @@ const serverOf = (account: string): string | undefined => {
     try { return serverFromEnv(readFileSync(resolveBotEnvPath(account), 'utf8')); } catch { return undefined; }
 };
 
-export function statusFileFor(account: string): string {
-    return resolve(statusDirForServer(serverOf(account) ?? ''), `${account}.json`);
+/** The account's status file under `root` (default: this checkout). Tests give a temporary root. */
+export function statusFileFor(account: string, root?: string): string {
+    return resolve(statusDirForServer(serverOf(account) ?? '', root), `${account}.json`);
 }
 
 /** The stop files openBot reads for `account`: the practice or the live one, and both when no bot.env names a server. */
@@ -1221,6 +1222,8 @@ export interface PlanRowRunOptions {
     onLine?: (line: string) => void;
     /** The caller reads the session after the row (a practice save snapshot): a row that skips every step still logs in. */
     needSession?: boolean;
+    /** The root of the status file (statusFileFor). Default: this checkout. */
+    statusRoot?: string;
 }
 
 export interface PlanRowRunResult {
@@ -1240,7 +1243,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
 
     const emit = opts.onLine ?? ((line: string) => RAW_CONSOLE.log(line));
     const ABORT_FLAG = abortFlagPath(ctx.account);
-    const statusPath = statusFileFor(ctx.account);
+    const statusPath = statusFileFor(ctx.account, opts.statusRoot);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
     const view = (): AccountView | null => {

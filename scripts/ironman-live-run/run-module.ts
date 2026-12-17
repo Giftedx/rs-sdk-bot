@@ -125,6 +125,8 @@ export interface RunStageModuleOptions {
     onSession?: (s: Session) => void;
     /** The graceful abort flag (default `.practice/ironman-live-run/graceful-abort.flag`). */
     abortFlagPath?: string;
+    /** The root of the status file a row reads (plan-row-live.ts statusFileFor). Default: this checkout. */
+    statusRoot?: string;
     /** Wall-clock poll of the abort flag, so the flag also works while the session sends no ticks (default 5 s). */
     abortPollMs?: number;
     /** Time the stage script gets to return after an abort settled its sessions before the stage ends without it (default 15 s). */
@@ -417,7 +419,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, qp: state.qp, completedQuests: state.completedQuests, skills, quests: quests.completed, items })}`);
         } else if (offline) {
             let raw: unknown = null;
-            try { raw = JSON.parse(readFileSync(statusFileFor(account), 'utf8')); } catch { /* no status: the receipt fails */ }
+            try { raw = JSON.parse(readFileSync(statusFileFor(account, opts.statusRoot), 'utf8')); } catch { /* no status: the receipt fails */ }
             state = stageStateFromStatus(raw, account);
             if (state) emit(`STAGE_STATE ${JSON.stringify({ stage: stage.id, account, from: 'status', qp: state.qp, completedQuests: state.completedQuests, skills: state.skills, quests: state.quests, items: state.items })}`);
         }
@@ -476,7 +478,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     try {
-        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, session: opts.session, onLine: emit, needSession: !!opts.beforeSettle }));
+        const runPromise = Promise.resolve().then(() => runFn(ctx, { row: rowArg, session: opts.session, onLine: emit, needSession: !!opts.beforeSettle, statusRoot: opts.statusRoot }));
         // A run that loses to runAbandoned can still reject later; that rejection has no reader.
         runPromise.catch(() => {});
         const rawOut = await Promise.race([runPromise, runAbandoned]);
