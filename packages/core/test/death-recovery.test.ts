@@ -180,6 +180,21 @@ test('death cause: the source that did the most damage in the last 20 ticks, eac
     expect(damageLog().cause()).toBe('by=unknown taken=0 hits=0');
 });
 
+test('death cause: every hit of one publication counts, and a repeated publication counts none again', () => {
+    const log = damageLog();
+    const npcs = [{ index: 7, id: 3, name: 'Guard' }, { index: 9, id: 1, name: 'Man' }];
+    // One publication (observationId 5) holds three hits: two of the Man and one of the Guard.
+    const pub = [
+        { type: 'damage_taken', tick: 10, damage: 2, sourceType: 'npc', sourceIndex: 7, observationId: 5, targetType: 'player', targetIndex: -1 },
+        { type: 'damage_taken', tick: 10, damage: 3, sourceType: 'npc', sourceIndex: 9, observationId: 5, targetType: 'player', targetIndex: -1 },
+        { type: 'damage_taken', tick: 11, damage: 3, sourceType: 'npc', sourceIndex: 9, observationId: 5, targetType: 'player', targetIndex: -1 },
+    ];
+    log.read({ tick: 11, nearbyNpcs: npcs, combatEvents: pub });
+    expect(log.cause()).toBe('by=Man#1 taken=8 hits=3');
+    log.read({ tick: 12, nearbyNpcs: npcs, combatEvents: [...pub] });
+    expect(log.cause()).toBe('by=Man#1 taken=8 hits=3');
+});
+
 test('death cause: a long fight never counts an event that the state still holds a second time', () => {
     const log = damageLog();
     const ev = (tick: number) => ({ type: 'damage_taken', tick, damage: 1, sourceType: 'npc', sourceIndex: 7, observationId: tick, targetType: 'player', targetIndex: 0 });

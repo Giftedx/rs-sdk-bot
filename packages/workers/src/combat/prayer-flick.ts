@@ -5,6 +5,7 @@ import type { BotActions as BotActionsType } from '../../../../vendor/rs-sdk/sdk
 import { PRAYER_LEVELS } from '../../../../vendor/rs-sdk/sdk/types';
 import { releasePrayerGuard } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
+import { combatEventCursor } from '../../../core/src/combat-event-cursor';
 import { componentId } from '../../../core/src/logout';
 import { waitUntil } from '../../../core/src/ticks';
 import { isPrayerWrappedAttack, registerPrayerWrappedAttack, type CombatSession } from './types';
@@ -87,7 +88,7 @@ export async function withCombatPrayer<T>(s: CombatSession, o: CombatPrayerOptio
     void s.ended.then(() => {
         ended = true;
     });
-    const seen = new Set<string>();
+    const seen = combatEventCursor();
     const alive = () => {
         const p = s.sdk.getState()?.player;
         return !ended && !!p && !p.isDead && p.lifeId === life && (p.respawnCount ?? 0) === respawns;
@@ -237,14 +238,12 @@ export async function withCombatPrayer<T>(s: CombatSession, o: CombatPrayerOptio
             failure = 'worker combat target changed';
             return;
         }
-        for (const event of state.combatEvents ?? []) {
+        // Each new event once; one publication can hold several hits (combat-event-cursor.ts). With no target the
+        // events stay new until a target shows.
+        for (const event of n ? seen.next(state.combatEvents) : []) {
             if (event.type !== 'damage_dealt' || event.sourceType !== 'player' || event.targetType !== 'npc' || event.tick < (bound?.started ?? start) || !n || event.targetIndex !== n.index) continue;
-            const key = event.observationId === undefined ? `${event.tick}:${event.targetIndex}:${event.damage}` : String(event.observationId);
-            if (!seen.has(key)) {
-                seen.add(key);
-                attacks++;
-                if (active()) covered++;
-            }
+            attacks++;
+            if (active()) covered++;
         }
         if (pending) return;
         const canSameTickFlick =
