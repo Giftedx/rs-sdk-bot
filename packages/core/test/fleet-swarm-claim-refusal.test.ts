@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { acquireFleetSwarmClaimAsync, fleetSwarmClaimRefusalAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
+import { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync, fleetSwarmClaimRefusalAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { lifecycleRootForServer } from '../src/practice-paths';
 import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
 
@@ -58,5 +58,52 @@ test('the partner check refuses a claim exactly when a login with no recovery is
         const next = await acquireFleetSwarmClaimAsync(a, target, dead);
         await next.abortBeforeNetwork();
         expect(await fleetSwarmClaimRefusalAsync(a, target, dead)).toBeUndefined();
+    });
+}, 30_000);
+
+// Live HaggisIron lost its session to the server (`[lite] HaggisIron: session ended (disconnected)`). Its claim stayed held
+// with the proof `ended disconnected`, and every next login of its own run was refused while the player stood in the
+// world. The same checkout and side now take the claim over at once; the claim of a session that is still open, a
+// failed connect, another checkout, another side and a trade login stay refused.
+test('a dropped session hands its claim to the next login of its own checkout and side only', async () => {
+    await withRepos(async (a, b) => {
+        const target = { account: 'Mainrun', server, side: 'local' };
+        const alive = { ownerAlive: async () => true };
+        const open = async () => {
+            const claim = await acquireFleetSwarmClaimAsync(a, target, alive);
+            const attempt = beginSessionAttempt(
+                { account: target.account, server, secret: 'fixture-pass' },
+                { root: lifecycleRootForServer(server, a), owner: { ...lifecycleOwner(), sharedClaimNonce: claim.nonce } },
+            );
+            claim.armNetwork();
+            return { claim, attempt };
+        };
+
+        const first = await open();
+        first.attempt.record('connected');
+        first.attempt.record('ready');
+        // The session is open: a live owner keeps the account.
+        expect(await fleetSwarmClaimRefusalAsync(a, target, alive)).toEndWith('; logout held)');
+        await expect(acquireFleetSwarmClaimAsync(a, target, alive)).rejects.toThrow('fleet account claim held by swarm');
+
+        // The server drops the session: the same checkout and side take the claim, though its owner process is alive.
+        first.attempt.record('ended', 'disconnected');
+        expect(await fleetSwarmClaimRefusalAsync(a, target, alive)).toBeUndefined();
+        expect(await fleetSwarmClaimRefusalAsync(b, target, alive)).toStartWith('fleet account claim held by swarm (mainrun ');
+        expect(await fleetSwarmClaimRefusalAsync(a, { ...target, side: 'cloud' }, alive)).toStartWith('fleet account claim held by swarm (mainrun ');
+        await expect(acquireFleetTradeClaimAsync(a, { ...target, orderId: 'order-1', role: 'from' })).rejects.toThrow('fleet account claim held by swarm');
+
+        // A takeover that stops before the network puts the dropped claim back, so a later login can still take it.
+        const aborted = await acquireFleetSwarmClaimAsync(a, target, alive);
+        await aborted.abortBeforeNetwork();
+        expect(readFleetAccountClaim(a, target)).toMatchObject({ phase: 'held', nonce: first.claim.nonce });
+
+        // The takeover login: a new claim and a new session. Its failed connect leaves the account held again.
+        const second = await open();
+        expect(second.claim.nonce).not.toBe(first.claim.nonce);
+        expect(readFleetAccountClaim(a, target)).toMatchObject({ phase: 'held', nonce: second.claim.nonce });
+        second.attempt.record('connect-failed', '[object WebSocket]');
+        expect(await fleetSwarmClaimRefusalAsync(a, target, alive)).toEndWith('; logout held)');
+        await expect(acquireFleetSwarmClaimAsync(a, target, alive)).rejects.toThrow('fleet account claim held by swarm');
     });
 }, 30_000);
