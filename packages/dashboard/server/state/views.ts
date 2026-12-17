@@ -11,7 +11,7 @@ import { died, results } from './results';
 import { coinsOf, flowRate, foodOf, practiceNames, runStartCoins } from './statuses';
 
 // ---------- alerts ----------
-type Alert = { at: number; name: string; kind: 'death' | 'failure' | 'blocked' | 'stuck' | 'idle' | 'logout' | 'efficiency'; text: string; practice?: boolean };
+type Alert = { at: number; name: string; kind: 'death' | 'failure' | 'blocked' | 'stuck' | 'idle' | 'logout' | 'efficiency' | 'ended'; text: string; practice?: boolean };
 const productionReviews = new Map<string, { at: number; texts: string[] }>();
 function alerts(bots: any[], now: number): Alert[] {
     const out: Alert[] = [];
