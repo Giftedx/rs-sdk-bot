@@ -2,12 +2,13 @@
 // the food that its quest sweeps take, against what the account holds, and the coins that the shop part costs at the
 // least. The needs are the quest sweep's own (packages/workers/src/quest/bank-needs.ts questSweepNeeds, and the
 // preset food of sweep-needs.ts needs()); a shelf that the shop memory (packages/core/src/shop-memory.ts) marks
-// drained at every seller is named, because the sweep then waits logged out for it.
+// drained at every seller is named, because the sweep then waits logged out for it. A rune that an owned elemental
+// staff stands in for counts as held (questSweepStaffRunes): the sweep packs the staff in its place.
 import { shopSellers } from '../../packages/core/src/shop-index';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
 import { levelForXp } from '../../packages/core/src/xp-curve';
 import type { Tile } from '../../packages/core/src/world';
-import { questSweepCoins, questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
+import { questSweepCoins, questSweepNeeds, questSweepRowMet, questSweepStaffRunes } from '../../packages/workers/src/quest/bank-needs';
 import {
     ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe,
 } from '../../packages/workers/src/quest/sweep-plan';
@@ -66,9 +67,10 @@ export function stageSupply(
     for (const quest of quests) {
         const n = questSweepNeeds(quest, level);
         presetCoins += n.coins;
+        const staff = questSweepStaffRunes(n, owned, level);
         for (const [rows, isSold] of [[n.bank, false], [n.shop, true]] as const) {
             for (const r of rows) {
-                if (r.for !== r.id && owned(r.for) >= r.forCount) continue;
+                if (questSweepRowMet(r, owned, staff)) continue;
                 if (SCARCE_SUPPLY_IDS.includes(r.id)) add(r.id, r.count, isSold);
             }
         }
@@ -82,14 +84,16 @@ export function stageSupply(
     const tools = [...Object.keys(PICKAXE_LEVEL), ...Object.keys(AXE_LEVEL)].map(Number)
         .map(id => ({ id, count: owned(id) })).filter(item => item.count > 0);
     for (const quest of quests) {
-        const shop = questSweepNeeds(quest, level).shop;
+        const n = questSweepNeeds(quest, level);
+        const shop = n.shop;
+        const staff = questSweepStaffRunes(n, owned, level);
         // Match the sweep's actual tool selection before charging the preset tool to the coin floor.
         const requested = new Map(shop.map(r => [r.id, r.count]));
         const picks = withOwnedPickaxe(requested, tools, level('Mining'));
         const actual = withOwnedAxe(picks, tools, level('Woodcutting'), quest);
         for (const r of shop) {
             if (!actual.has(r.id)) continue;
-            if (r.for !== r.id && owned(r.for) >= r.forCount) continue;
+            if (questSweepRowMet(r, owned, staff)) continue;
             shopNeed.set(r.id, (shopNeed.get(r.id) ?? 0) + r.count);
         }
     }

@@ -33,7 +33,15 @@ const ITEM = {
     anti: [2446, 175, 177, 179], avanPiece: 779, calebPiece: 780, johnPiece: 781, crest: 782, steel: 778, gold: 776,
 };
 const COM = { rings: 4233, necklaces: 4239 };            // crafting_jewelry:rings_inv / necklaces_inv, slot 3 = ruby
-const BLASTS = ['magic:wind_blast', 'magic:water_blast', 'magic:earth_blast', 'magic:fire_blast'];
+// Each blast with its elemental runes (magic_combat_spells.dbrow) and one death rune. A worn or packed elemental staff
+// stands in for its runes: the sweep packs an owned staff in their place (packages/workers/src/quest/cast-staff.ts).
+const BLASTS = [
+    { comp: 'magic:wind_blast', runes: [[556, 3]] },
+    { comp: 'magic:water_blast', runes: [[555, 3], [556, 3]] },
+    { comp: 'magic:earth_blast', runes: [[557, 4], [556, 3]] },
+    { comp: 'magic:fire_blast', runes: [[554, 5], [556, 4]] },
+] as const;
+const FIRE_BLAST = BLASTS[3];
 
 const q = await openQuest({ cap: 4000, eatAt: 65, food: [385, 379], lumbridgeOk: true, burst: true });
 try {
@@ -257,7 +265,8 @@ try {
                 const n = chz();
                 if (!n) { await q.waitTicks(1); continue; }
                 const w0 = lastMsg(/chronozon weakens/i);
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(BLASTS[b]!), reason: 'SDK' });
+                await q.wieldCastStaff(BLASTS[b]!.runes);
+                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(BLASTS[b]!.comp), reason: 'SDK' });
                 await q.waitUntil(() => lastMsg(/chronozon weakens/i) > w0 || lastMsg(/already under attack|do not have enough/i) > blocked, 8);
                 if (lastMsg(/do not have enough/i) > blocked) await q.fail(`blast ${b}: out of runes`);
                 ok = lastMsg(/chronozon weakens/i) > w0;
@@ -273,8 +282,11 @@ try {
         for (let t = 0; t < 300 && !pieceOnGround() && !q.has(ITEM.johnPiece); t++) {
             await q.guard('kill chronozon');
             const n = chz();
-            const fireLeft = q.cnt(554) >= 5 && q.cnt(556) >= 4 && q.cnt(560) >= 1;
-            if (n && t % 5 === 0) await (fireLeft ? q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId('magic:fire_blast'), reason: 'SDK' }) : attack(n));
+            const fireLeft = q.cnt(560) >= 1 && q.castsWith(FIRE_BLAST.runes);
+            if (n && t % 5 === 0) {
+                if (fireLeft && await q.wieldCastStaff(FIRE_BLAST.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(FIRE_BLAST.comp), reason: 'SDK' });
+                else { await q.wieldWeaponBack(); await attack(n); }
+            }
             await q.waitTicks(1);
             await clearAttackers();
             if (lastMsg(/chronozon regenerates/i) > regen0) await q.fail('chronozon regenerates');

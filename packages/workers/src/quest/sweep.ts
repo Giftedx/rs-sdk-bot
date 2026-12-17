@@ -198,6 +198,7 @@ import {
 import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
+import { staffWieldable, withCastStaff } from './cast-staff';
 
 export * from './sweep-plan';
 export * from './sweep-travel';
@@ -1008,7 +1009,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
-        let wornKit = wornKitPlan(quest, base, st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
+        // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
+        const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
+            const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
+            const worn = (id: number) => s.sdk.getEquipment().some((e: any) => e.id === id && e.count > 0);
+            const out = withCastStaff(quest, base, (id) => countItems(owned, id), worn, (id) => staffWieldable(id, baseLevel));
+            if (log && out.staff !== undefined) console.log(`QUEST_SWEEP_CAST_STAFF ${JSON.stringify({ quest, staff: out.staff, worn: worn(out.staff), runes: out.runes })}`);
+            return out.need;
+        };
+        let wornKit = wornKitPlan(quest, castStaff([]), st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
         let need = wornKit.need;
         const maxHp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints')?.baseLevel ?? 10;
         const sustain = startQuestSustain(
@@ -1453,7 +1462,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     coins: countItems(pack(), COINS) + countItems(rows(), COINS),
                 });
             }
-            wornKit = wornKitPlan(quest, base, pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
+            wornKit = wornKitPlan(quest, castStaff(rows(), true), pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
             need = wornKit.need;
             const p = plan(need, pack(), rows());
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);

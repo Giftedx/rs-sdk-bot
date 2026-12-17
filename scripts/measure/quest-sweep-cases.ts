@@ -478,6 +478,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 2 }, bank: [...(PRESETS.quest_crest!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^CREST_FROM 2$/m.test(s) && /^MILESTONE gauntlets /m.test(s)
         && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // Chronozon with a banked Staff of fire and no fire runes: the sweep packs the staff in place of the fire runes
+    // (cast-staff.ts) and buys none, and the script wields it for the Varrock Teleports and the fire blasts.
+    { key: 'extra:sweep-crest-staff-s10', script: 'scripts/aio-quester.ts', preset: 'quest_crest', scriptArgs: ['sweep', 'crest'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_crest!, position: { x: 3254, z: 3420, level: 0 }, inventory: [], varps: { ...PRESETS.quest_crest!.varps, 148: 10 },
+        bank: [...(PRESETS.quest_crest!.inventory ?? []).filter(i => i.id !== 554), { id: 1387, count: 1 }, { id: 779, count: 1 }, { id: 780, count: 1 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10/m.test(s) && /^QUEST_SWEEP_CAST_STAFF .*"staff":1387.*"runes":\[554\]/m.test(s)
+        && /^QUEST_CAST_STAFF .*"staff":1387/m.test(s) && !/^QUEST_SWEEP_SHOP_PLAN /m.test(s) && !/^QUEST_TELEPORT_WALK /m.test(s)
+        && /^MILESTONE blasts /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
     { key: 'extra:sweep-druid-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)

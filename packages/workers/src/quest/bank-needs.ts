@@ -7,6 +7,7 @@
 import { NPC_SOURCES } from '../../../core/src/gather';
 import { sellersByDistance } from '../../../core/src/shop-index';
 import type { Tile } from '../../../core/src/world';
+import { staffMetRunes, staffWieldable } from './cast-staff';
 import { QUEST_RESUME } from './resume';
 import {
     ANTIPOISONS,
@@ -175,6 +176,20 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
     return out;
 }
 
+// The runes of the sweep's need that an owned elemental staff stands in for (cast-staff.ts staffMetRunes): the sweep packs
+// the staff in their place and the quest script wields it for the cast. `level` gives the base level by skill name;
+// without it every owned staff counts as wieldable.
+export function questSweepStaffRunes(need: QuestSweepNeeds, owned: (id: number) => number, level?: (skill: string) => number): ReadonlySet<number> {
+    const runes = new Map<number, number>();
+    for (const r of [...need.bank, ...need.shop]) if (r.for === r.id) runes.set(r.id, (runes.get(r.id) ?? 0) + r.count);
+    return staffMetRunes(need.quest, runes, owned, level ? (id) => staffWieldable(id, level) : undefined);
+}
+
+// The account needs none of the row: it holds `forCount` of the preset item `for` that the row serves, or an owned staff
+// stands in for the rune (questSweepStaffRunes).
+export const questSweepRowMet = (row: QuestSweepItem, owned: (id: number) => number, staffRunes: ReadonlySet<number> = new Set()): boolean =>
+    (row.for !== row.id && owned(row.for) >= row.forCount) || (row.for === row.id && staffRunes.has(row.id));
+
 // The coins that the sweep takes from the bank (sweep.ts, the shop.coins sum): the preset's coins, the shop plan's price
 // (shopPlan) of the shop items that the account lacks, the fees of the lacking items, and the boat fares (fares,
 // eastOfPass) from `from` to the sellers, the fee NPCs and the start tile. `owned` counts an item in the pack, the bank
@@ -186,8 +201,10 @@ export function questSweepCoins(
     skills?: Readonly<Record<string, number>>,
 ): number {
     const lacking: Item[] = [];
+    const level = skills ? (skill: string) => skills[skill.toLowerCase()] ?? 1 : undefined;
+    const staff = questSweepStaffRunes(need, owned, level);
     for (const s of need.shop) {
-        if (s.for !== s.id && owned(s.for) >= s.forCount) continue;
+        if (questSweepRowMet(s, owned, staff)) continue;
         const lack = s.count - owned(s.id);
         if (lack > 0) lacking.push({ id: s.id, count: lack });
     }

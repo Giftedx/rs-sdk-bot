@@ -33,7 +33,7 @@ import {
     type WorkerTile,
     type WorkerWorldView,
 } from '../../workers/src/contracts';
-import { questSweepCoins, questSweepNeeds } from '../../workers/src/quest/bank-needs';
+import { questSweepCoins, questSweepNeeds, questSweepRowMet, questSweepStaffRunes } from '../../workers/src/quest/bank-needs';
 import { BOUGHT_SECONDARY, BREW_STOCK_IDS, RECIPES, brewShortfall, selectRecipe } from '../../workers/src/bank-artisan/herblore-recipes';
 import { isCooldownActive, marketCooldownKey, type NoRouteFact } from './contracts';
 import { ferryFallbackFare } from './ferry-fare';
@@ -1510,11 +1510,13 @@ export function questSweepRequirements(
 ): { readonly items: readonly RequiredItemSpec[]; readonly coins: number } | null {
     const state = cachedAccountQuestState(acct, quest.name, cache);
     if (state === 'complete') return null;
-    const need = questSweepNeeds(quest.slug, (skill) => cachedAccountSkillLevel(acct, skill, cache), state === 'started');
+    const level = (skill: string) => cachedAccountSkillLevel(acct, skill, cache);
+    const need = questSweepNeeds(quest.slug, level, state === 'started');
     const owned = (id: number) => accountOwnedItemCount(acct, id, { includeBank: true, requireTrustedBank: true });
+    const staff = questSweepStaffRunes(need, owned, level);
     const byId = new Map<number, { count: number; name?: string }>();
     for (const row of need.bank) {
-        if (row.for !== row.id && owned(row.for) >= row.forCount) continue;
+        if (questSweepRowMet(row, owned, staff)) continue;
         const prev = byId.get(row.id);
         byId.set(row.id, { count: (prev?.count ?? 0) + row.count, ...(row.name ? { name: row.name } : {}) });
     }

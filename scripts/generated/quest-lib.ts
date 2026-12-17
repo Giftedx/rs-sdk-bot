@@ -21,6 +21,7 @@ import { basename, join } from 'node:path';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { fireCast } from '../../packages/workers/src/quest/fire-spells';
+import { castsWithStaff, staffToWield, wornStaffRunes } from '../../packages/workers/src/quest/cast-staff';
 import { needs, reservedEdible } from '../../packages/workers/src/quest/sweep-needs';
 import { inWilderness, isMulti, wildernessLevel } from '../../packages/core/src/danger';
 import { loadOwners } from '../../packages/core/src/fleet';
@@ -1385,13 +1386,48 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             return opLoc(k, opIndex(k, re));
         }, arrived, 15, tries);
     };
+    // An elemental staff in the pack in place of a spell's runes: the sweep packs the staff and none of the runes it stands
+    // in for (packages/workers/src/quest/cast-staff.ts STAFF_CAST_QUESTS). `castsWith` says whether the pack and the worn
+    // or packed staff cast a spell of `runes` ([rune id, count] pairs); wieldCastStaff wields the staff when the pack lacks
+    // a rune that it stands in for, and returns whether the spell can be cast then. wieldWeaponBack wields the weapon that
+    // the staff replaced, before a melee blow.
+    const wornIds = (): number[] => s.sdk.getEquipment().filter((i: any) => i.count > 0).map((i: any) => i.id);
+    const packIds = (): number[] => inv().map((i: any) => i.id);
+    let staffReplaced: number | undefined;
+    const castsWith = (runes: readonly (readonly [number, number])[]): boolean => castsWithStaff(runes, cnt, wornIds(), packIds());
+    const staffRunes = (): Set<number> => wornStaffRunes(wornIds());
+    const wieldStaff = async (id: number): Promise<void> => {
+        const before = s.sdk.getEquipment().find((i: any) => i.slot === 3 && i.count > 0)?.id;
+        const item: any = inv().find((i: any) => i.id === id);
+        if (!item) return;
+        await s.bot.equipItem(item);
+        await waitUntil(s, () => wornIds().includes(id), { timeoutTicks: 5 });
+        if (before !== undefined && staffReplaced === undefined && !wornStaffRunes([before]).size) staffReplaced = before;
+        console.log(`QUEST_CAST_STAFF ${JSON.stringify({ staff: id, worn: wornIds().includes(id), replaced: staffReplaced ?? null })}`);
+    };
+    const wieldCastStaff = async (runes: readonly (readonly [number, number])[]): Promise<boolean> => {
+        const id = staffToWield(runes, cnt, wornIds(), packIds());
+        if (id !== undefined) await wieldStaff(id);
+        return castsWith(runes);
+    };
+    const wieldWeaponBack = async (): Promise<void> => {
+        const id = staffReplaced;
+        if (id === undefined || wornIds().includes(id)) return;
+        const item: any = inv().find((i: any) => i.id === id);
+        if (!item) return;
+        await s.bot.equipItem(item);
+        await waitUntil(s, () => wornIds().includes(id), { timeoutTicks: 5 });
+    };
     // Every rune the spell costs, or a worn staff for it, and the spell's Magic level (packages/workers/src/quest/teleport-runes.ts); short
     // of any, the bot walks to the same spot instead. Monk's Friend leaves 8 law runes beside 1 air: Lumbridge still
     // needs 3 air, and Magic 31, which UnderMyKilt and TrouserSnake (Magic 1) lack.
     const magic = (): number => s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
     let ardyScrollLocked = false;
+    // A staff in the pack that casts the spell when wielded, for a spell that the pack and the worn items do not cast.
+    const packCastStaff = (comp: string): number | undefined =>
+        castable(comp, cnt, wornIds(), magic()) ? undefined : packIds().find((id) => wornStaffRunes([id]).size > 0 && castable(comp, cnt, [id], magic()));
     const canCast = (comp: string): boolean => {
-        if (!castable(comp, cnt, s.sdk.getEquipment().map((i: any) => i.id), magic())) return false;
+        if (!castable(comp, cnt, wornIds(), magic()) && packCastStaff(comp) === undefined) return false;
         return comp !== 'magic:ardougne_teleport' || (!ardyScrollLocked && isArdougneTeleportUnlocked(questFlags(s.client)));
     };
     const teleport = async (label: string, comp: string, x: number, z: number, teleportOpts?: { walkTo?: { x: number; z: number }; noWalkFallback?: boolean }): Promise<void> => {
@@ -1431,6 +1467,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             await walkFallback();
             return;
         }
+        const staff = packCastStaff(comp);
+        if (staff !== undefined) await wieldStaff(staff);
         const xp0 = s.sdk.getState()?.skills?.find((k: any) => k.name === 'Magic')?.experience ?? 0;
         const unlearnt0 = comp === 'magic:ardougne_teleport' ? msgCount(/haven't learnt how to cast/i) : 0;
         if (comp === 'magic:ardougne_teleport') {
@@ -1580,6 +1618,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, converse, planFor, walk, travel, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
+        castsWith, staffRunes, wieldCastStaff, wieldWeaponBack,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };
