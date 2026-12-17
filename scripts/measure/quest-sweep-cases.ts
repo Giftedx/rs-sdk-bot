@@ -475,11 +475,11 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }, ...Array.from({ length: 5 }, () => ({ id: 1351, count: 1 }))],
         bank: [{ id: 995, count: 200 }, { id: 1351, count: 1 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
-    // Watch Tower with a seen bank, three tools it does not need, and no jangerberries (a ground spawn 33 tiles away, so
-    // the pass plans a gather and reaches the bank-view check). Its NPCs give 27 slots of items (questPickupSlots), so a
+    // Watch Tower with a seen bank, three tools it does not need, and no lit candle (a ground spawn 6 tiles away, so the
+    // pass plans a gather and reaches the bank-view check; the jangerberry spawns have no route). Its NPCs give 27 slots of items (questPickupSlots), so a
     // deposit that only makes room keeps the bank on every arm.
     { key: 'extra:sweep-watchtower-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['sweep', 'itwatchtower'], timeoutMs: 900_000, bankSeen: true,
-      presetConfig: { ...PRESETS.quest_itwatchtower!, inventory: [...(PRESETS.quest_itwatchtower!.inventory ?? []).filter(i => i.id !== 247), { id: 995, count: 200 },
+      presetConfig: { ...PRESETS.quest_itwatchtower!, inventory: [...(PRESETS.quest_itwatchtower!.inventory ?? []).filter(i => i.id !== 33), { id: 995, count: 200 },
         { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }],
         bank: [{ id: 995, count: 200 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
