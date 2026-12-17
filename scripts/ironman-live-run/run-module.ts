@@ -501,7 +501,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 async function practiceSession(account: string, start: string, end: string): Promise<void> {
     const { simStatusDir } = await import('../../packages/core/src/practice-paths');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
-    if (process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE ||
+    if (process.env.SIM_LOCKSTEP !== '1' ||
         !/^aiob[a-z0-9_]+$/.test(account) || statusFileFor(account) !== resolve(simStatusDir(), account + '.json') ||
         !Number.isInteger(port) || port < 1 || port > 65535) throw Error('Session rehearsal requires a local lockstep bench account');
     const { carriesSessionInto, inProcessStartLine, keepsSessionAfter, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } = await import('./session-plan');
@@ -518,7 +518,11 @@ async function practiceSession(account: string, start: string, end: string): Pro
     const active = new Set<Session>();
     installLiveStepArgvGetter();
     installSafeProcessHooks(() => [...active]);
-    const initial = readFileSync(process.env.BENCH_START_SAVE);
+    // The start save: a bench child gets it in BENCH_START_SAVE, and the warm segment pool of route-chain.ts writes it
+    // to the account's engine save before the login (bench-exec.ts prepare). No file is a new account.
+    const { playerSavePath } = await import('../../packages/practice/src/save-library');
+    const startFile = process.env.BENCH_START_SAVE || playerSavePath(account);
+    const initial = existsSync(startFile) ? readFileSync(startFile) : new Uint8Array();
     let before = initial.length ? parsePracticeSave(initial) : null;
     let session: Session | null = null;
     let prev: StageDef | null = null, sessionUsedQuest = false, logins = 0;
