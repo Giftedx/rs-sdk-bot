@@ -1212,6 +1212,28 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 70, Hitpoints: 99, Defence: 70, Prayer: 45 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 1000 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] },
     },
+    // The Ironman ranged-dragons row from Ranged 97 (live IronKilt plan-45): the row's own step to 99 from the Falador
+    // west bank with the kit and food that the account banks there. The output is the ticks of the whole step.
+    {
+      key: 'extra:ranged-dragons-97', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=97->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 43 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 600 }, { id: 1590, count: 1 }, { id: 373, count: 4 }, { id: 329, count: 60 }] },
+    },
+    // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
+    // stopped trip): it shoots at once and walks to the bank only at the end.
+    {
+      key: 'extra:ranged-dragons-safespot-start', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2904, z: 9808, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 43 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 400, slot: 13 }],
+        inventory: [{ id: 1540, count: 1 }, { id: 1590, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 373, count: 1 })), ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 }))],
+        bank: [{ id: 884, count: 200 }, { id: 329, count: 60 }] },
+    },
     // The Temple of Ikov limpwurt gather (frem-ikov-misc-prep.ts ikov, Ironman stage plan-44) from the Falador west bank
     // with the bow, the lit candle, the 35 Big bones and 8 of the 20 roots banked: Crafting Guild peninsula hobgoblins
     // until 20 roots. The skills are the live IronKilt's at this stage: melee boards done, so the kit is the bow and
