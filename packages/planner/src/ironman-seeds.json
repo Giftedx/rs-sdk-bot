@@ -76,6 +76,7 @@
       "lundail-runes",
       "rune-pickaxe",
       "fire-talisman",
+      "fletch-40-unlock",
       "rc-fire-yanille"
     ],
     "floor": [
@@ -184,19 +185,20 @@
       "fish-3t-shilo",
       "cook-catherby",
       "lundail-runes",
+      "herb-34-unlock",
       "flax-bowstrings",
       "qp-free-early",
       "qp-early-xp",
       "ranged-30-unlock",
-      "herb-34-unlock",
       "qp-mid-skilling",
-      "craft-flax",
       "heroes-quest",
-      "smith-iron-furnace",
+      "fletch-40-unlock",
       "rune-axe",
-      "arrows-own",
       "fletch-banked-willows",
       "fletch-willow",
+      "craft-flax",
+      "smith-iron-furnace",
+      "arrows-own",
       "qp-frem-ikov-misc",
       "ranged-dragons",
       "plague-city",
@@ -304,6 +306,7 @@
       "lundail-runes",
       "rune-pickaxe",
       "fire-talisman",
+      "fletch-40-unlock",
       "rc-fire-yanille"
     ]
   },
@@ -382,6 +385,7 @@
     "lundail-runes",
     "fire-talisman",
     "rune-pickaxe",
+    "fletch-40-unlock",
     "rc-fire-yanille"
   ]
 }

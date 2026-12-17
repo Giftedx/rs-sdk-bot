@@ -303,6 +303,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         }, MM_WOOL_STEP],
         evidence: 'extra:fletch-10-lumbridge-fresh, then scripts/route/strict-wool.ts 1 for Monkey Madness',
     },
+    // Fletching 40 for fletch-willow's gate, before arrows-own or the Heroes-gated quest bundle reach it. The trees east of
+    // Lumbridge castle: a normal tree falls after one log, and Draynor's few trees cost twice the ticks in walks.
+    'fletch-40-unlock': {
+        steps: [{
+            text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_BURY=0 WC_FLETCH=shafts FLETCH_TARGET=40 CAP=4000',
+            trains: { skill: 'Fletching', level: 40 },
+        }],
+        evidence: 'extra:fletch-40-unlock (hosted run 50010483259)',
+    },
     'dorics-quest': { steps: [noTollSweep('doric', "Doric's Quest")], evidence: 'route ironman-strict 04-doric' },
     // Not skipped at Smithing 15: the step also smelts the two iron bars that knights-sword takes from the bank.
     'smith-15-unlock': {
