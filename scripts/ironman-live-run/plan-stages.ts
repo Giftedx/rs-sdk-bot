@@ -578,8 +578,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
     // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The Magic Guild store
     // (magic_guild.inv: naturerune 1,000 restocked 1 each 300 ticks, staff_of_fire 2) needs Magic 66 for its door.
-    // Stock targets count the pack and bank, so a rerun buys only the rest; an empty shelf ends the buy with
-    // wait_offline=1000 (core/src/wait-offline.ts), and the runner waits logged out and reruns it.
+    // Stock targets count the pack and bank, so a rerun buys only the rest. The staff buy waits logged out for a
+    // restock (wait_offline=1000, core/src/wait-offline.ts). The nature buy takes what the shelf holds and stops after
+    // one tick without a buy (NO_BUY_TICKS=1, a stock-wait end that counts as ok): the live guild shelf read 0 on 34 of
+    // 37 visits (.practice/live/shop-seen), and smith-iron-furnace smelts the bars the natures do not pay for.
     // An account below Magic 66 first splashes Curses on the Ardougne cows (SUPERHEAT_CURSE_RUNES). The staff and nature
     // buys read the bank first (fundingBank), so the knight farm pays them (plan-row-live.ts purchaseCost), and
     // plan-row-live.ts superheatNatureStep sizes the nature buy to the bars the smith step still makes. The smith step
@@ -589,7 +591,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/aio-skiller.ts magic splash 66 600', trains: { skill: 'Magic', level: 66 } },
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
-            { text: `scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=${SUPERHEAT_SHOP_NATURES} STOP_AT_TARGET=1 MAX_ITEMS=${SUPERHEAT_SHOP_NATURES} MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000` },
+            { text: `scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=${SUPERHEAT_SHOP_NATURES} STOP_AT_TARGET=1 MAX_ITEMS=${SUPERHEAT_SHOP_NATURES} MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 NO_BUY_TICKS=1 -- shop-buy magic_guild 3000` },
             { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, trains: { skill: 'Smithing', level: 99 } },
         ],
         evidence: 'magic_guild staff of fire and nature runes, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, Varrock anvil, keeping 119 iron bars)',

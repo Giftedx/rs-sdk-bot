@@ -2072,6 +2072,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":205,/.test(s),
     },
+    // extra:smith-superheat-ab-iron with 80 nature runes for its 205 bars: Superheat the 80 the natures pay for, then mine
+    // and smelt the rest at the Al Kharid furnace (the live guild nature shelf is often empty).
+    {
+      key: 'extra:smith-superheat-short-natures',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/smith-iron-furnace.ts 99 0 iron SUPERHEAT=1'],
+      timeoutMs: 1_200_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 96, Magic: 66, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 1387, count: 1 }, { id: 561, count: 80 }, { id: 995, count: 1000 }],
+      },
+      pass: s => /ok=1 failed=0/.test(s) && /SMITH_SUPERHEAT_SHORT \{"natures":80,"bars":205,"furnaceBars":125\}/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":80,/.test(s),
+    },
     // The candidate row smith-superheat-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the
     // steps equal): Magic Guild staff of fire and 794 nature runes, then the zoo iron Superheat loop to Smithing 99 with
     // 119 bars kept, from about the state the plan reaches its Smithing row in (Smithing 83 = 329,063 XP against
@@ -2086,7 +2103,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: [
         'scripts/aio-skiller.ts magic splash 66 600',
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
-        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=795 STOP_AT_TARGET=1 MAX_ITEMS=795 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000',
+        'scripts/aio-market.ts ITEMS=^Nature.rune$ STOCK_TARGET=795 STOP_AT_TARGET=1 MAX_ITEMS=795 MAX_SPEND=71000 FLOAT=71000 COIN_RESERVE=0 BANK_AT=0 BANK_PACK=1 NO_BUY_TICKS=1 -- shop-buy magic_guild 3000',
         'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=1578',
       ],
       timeoutMs: 1_800_000,

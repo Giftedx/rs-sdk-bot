@@ -14,6 +14,7 @@ import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
+import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
@@ -133,7 +134,7 @@ describe('the optimized-order stage plan', () => {
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
     });
 
-    test('smith-superheat-shop-99 buys a staff of fire and a nature rune a bar, waits logged out on an empty shelf, and its bench case plays its steps', () => {
+    test('smith-superheat-shop-99 buys a staff of fire and a nature rune a bar, takes an empty nature shelf as ok, and its bench case plays its steps', () => {
         const plan = planSmithFurnaceLoop({ xpNow: SUPERHEAT_SHOP_FROM_XP, barsHave: 0, oresHave: 0, reserveIronBars: 119, superheat: true, ironArrowTarget: IRON_ARROW_GOAL });
         expect(SUPERHEAT_SHOP_NATURES).toBe(plan.ironBarsToSmelt);
         expect(plan.ironOresNeeded).toBe(plan.ironBarsToSmelt);
@@ -149,9 +150,14 @@ describe('the optimized-order stage plan', () => {
             const parsed = parseStep(step.text);
             expect(parsed.env.ITEMS).toBe(`^${item}$`);
             expect(parsed.env.STOCK_TARGET).toBe(String(n));
-            expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
             expect(parsed.args.slice(0, 2)).toEqual(['shop-buy', 'magic_guild']);
         }
+        // The staff waits logged out for a restock. The nature buy stops after one tick without a buy, a stock-wait end
+        // that shopFinishOk counts as ok, and smith-iron-furnace smelts the bars the natures do not pay for.
+        expect(Number(parseStep(staff!.text).env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
+        expect(parseStep(natures!.text).env.NO_BUY_TICKS).toBe('1');
+        expect(parseStep(natures!.text).env.OFFLINE_WAIT_TICKS).toBeUndefined();
+        expect(shopFinishOk(0, false, 'stock-wait')).toBe(true);
         expect(parseStep(smith!.text).env.SUPERHEAT).toBe('1');
         expect(smith!.trains).toEqual({ skill: 'Smithing', level: 99 });
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:smith-superheat-shop-99')!;
