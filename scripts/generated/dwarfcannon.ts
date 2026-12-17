@@ -73,6 +73,17 @@ export const railingCut = (baseHp: number): number => Math.min(3, Math.max(1, Ma
 export const railingRefusal = (hp: number, baseHp: number, meal: boolean): string | undefined =>
     !meal && hp <= railingCut(baseHp) + 1 ? `low hp ${hp} of ${baseHp}, no food` : undefined;
 
+// The commander's first talk is done when he gave railings: a railing came into the pack, or his "gives you six
+// railings" page showed. inv_add drops the railings that do not fit on the floor (InvOps.ts INV_ADD), so a pack with
+// fewer than 6 free slots never holds 6. A railing fix only reads the quest bits and its inv_del removes no railing
+// when none is held (railings.rs2), so the quest needs no railing in the pack. The worker never picks up the dropped
+// railings: an Iron Man account must not take a floor item it did not earn.
+// An account that took the railings in an earlier run gets "How are you doing with those railings?" instead
+// (lawgof2.rs2 lawgof2_how_goes_fixing_those_fences, with one more railing when it holds none): the quest is past
+// the first talk, so that page also ends it.
+export const railingsGiven = (railings0: number, railings: number, sawGive: boolean): boolean => sawGive || railings > railings0;
+export const GIVE_RAILINGS = /gives you six railings|replace them with these new ones|how are you doing with those railings/i;
+
 export async function runDwarfCannon(opts: DwarfCannonOptions = {}): Promise<{ ok: boolean; craftingXp: number; detail: string }> {
 const owned = !opts.session;
 const CAP = opts.cap ?? 3000;
@@ -288,7 +299,8 @@ try {
         }
     }
     // 1. Commander: "Yeah, I'd love to help." sets 1 and gives six railings (lawgof2.rs2:30-41).
-    await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => cnt(ITEM.railing) >= 6);
+    const railings0 = cnt(ITEM.railing);
+    await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => railingsGiven(railings0, cnt(ITEM.railing), sawText(GIVE_RAILINGS)));
     milestone(1);
 
     // 2. Six broken railings. Each try: two 2-tick searches, a choice, 2 ticks, then a Crafting roll (railings.rs2:66-91).

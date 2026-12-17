@@ -8,6 +8,7 @@ import { stageRow,
     IRONMAN_SEED_BOT,
     IRONMAN_SEED_HUBS,
     collectPrewarmWalks,
+    dropNearStarts,
     firstWalk,
     logRuns,
     defaultIronmanSeedAccount,
@@ -409,4 +410,35 @@ test('a prewarm on this HEAD is current only when it ran after the newest log', 
     expect(prewarmCurrent({ head: 'h0', at: 2000 }, 'h1', 1000)).toBe(false);
     expect(prewarmCurrent({ head: 'h1' }, 'h1', 0)).toBe(false);
     expect(prewarmCurrent(null, 'h1', 0)).toBe(false);
+});
+
+test('a prewarm drops a walk whose plan an earlier walk gives: the same account, goal and stock from a start 4 tiles away', () => {
+    const t = (x: number, z: number, level = 0): Tile => ({ x, z, level });
+    const goal = t(3263, 3405);
+    const walks = [
+        { bot: 'IronKilt', from: t(2934, 3219), to: goal, ms: 13160, stock: false as const },
+        { bot: 'IronKilt', from: t(2938, 3215), to: goal, ms: 9000, stock: false as const },
+        { bot: 'IronKilt', from: t(2939, 3219), to: goal, ms: 8000, stock: false as const },
+        { bot: 'IronKilt', from: t(2934, 3219, 1), to: goal, ms: 7000, stock: false as const },
+        { bot: 'IronKilt', from: t(2935, 3219), to: goal, ms: 6000 },
+        { bot: 'IronKilt', from: t(2935, 3219), to: t(3263, 3406), ms: 5000, stock: false as const },
+        { bot: 'HaggisIron', from: t(2935, 3219), to: goal, ms: 4000, stock: false as const },
+    ];
+    expect(dropNearStarts(walks).map(w => w.ms)).toEqual([13160, 8000, 7000, 6000, 5000, 4000]);
+});
+
+test('collectPrewarmWalks plans one walk for starts at most 4 tiles apart to one goal', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-near-'));
+    try {
+        const t = (x: number, z: number): Tile => ({ x, z, level: 0 });
+        writeFileSync(join(dir, 'IronKilt.log'), [
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: t(2934, 3219), to: t(3263, 3405), ms: 13_160 })}`,
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: t(2936, 3222), to: t(3263, 3405), ms: 9_000 })}`,
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: t(2940, 3219), to: t(3263, 3405), ms: 8_000 })}`,
+        ].join('\n'));
+        const walks = collectPrewarmWalks({ logsDir: dir, hours: 24, minMs: 5000, ironman: false });
+        expect(walks.map(w => w.ms)).toEqual([13_160, 8_000]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

@@ -10,6 +10,7 @@ import { onEntrana } from '../../../core/src/danger';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { gatherItems } from '../../../core/src/gather';
 import { componentId } from '../../../core/src/logout';
+import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -77,6 +78,24 @@ export function spinMenuStep(dialog: { isOpen: boolean; options: readonly { text
     if (dialog.options.some(o => o.componentId === 8875)) return 'select';
     if (direct && dialog.options.length === 1 && /continue/i.test(dialog.options[0]!.text)) return 'open';
     return 'clear';
+}
+
+// Glassblowing after a level-up banner. The pipe-on-glass OPHELDU closes the banner itself (OpHeldUHandler ->
+// Player.clearPendingAction -> closeModal) and starts the next batch in the same tick. A continue click ends the batch
+// too (Player.executeScript clears the weak queue when it resumes the banner script) and costs one more tick.
+// 'restart': send the fast restart with the banner open. 'stale': the banner of a restart already sent is still in
+// the state. 'click': click continue first. 'other': no continue page.
+export function glassLevelUpStep(
+    dialog: { isOpen: boolean; pageId?: unknown; options: readonly { text: string }[] } | null | undefined,
+    levelUp: boolean,
+    fast: boolean,
+    restartedPage: unknown,
+): 'none' | 'restart' | 'stale' | 'click' | 'other' {
+    if (!dialog?.isOpen) return 'none';
+    const page = dialog.pageId;
+    if (page !== undefined && page !== null && page === restartedPage) return 'stale';
+    if (dialog.options.length !== 1 || !/continue/i.test(dialog.options[0]!.text)) return 'other';
+    return levelUp && fast && page !== undefined && page !== null ? 'restart' : 'click';
 }
 
 export function spinLimits(maximum: number, reserve: number, cap: number, trips: number) {
@@ -2652,7 +2671,12 @@ const ENTRANA_RETURN_DOCK = { x: 2830, z: 3335 };
 const CATHERBY_ARHEIN = { x: 2804, z: 3430 };
 const PORT_SARIM_BUCKETS = [{ x: 3026, z: 3289 }, { x: 3020, z: 3291 }] as const;
 const ENTRANA_GLASS_PRODUCT_IDS = new Set([1919, 229, 567]);
-const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 567, 995]);
+const LAW_RUNE = 563;
+const AIR_RUNE = 556;
+const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 567, 995, LAW_RUNE, AIR_RUNE]);
+// Two of the ten tour spawns (2803,3382 and 2804,3385) lie on water tiles whose side neighbours are water too
+// (m43_52.jm2 flag f1), so no pickup reaches them. Telekinetic Grab (Magic 33, one law and one air rune) takes them.
+const TELEGRAB_MAGIC = 33;
 const ENTRANA_SHORE_STANDS = new Map<string, { x: number; z: number }>([
     ['2809,3388', { x: 2809, z: 3387 }],
     ['2807,3386', { x: 2807, z: 3385 }],
@@ -2666,7 +2690,27 @@ export type EntranaGlassOptions = {
     bucketCount: number;
     members: boolean;
     returnPort: boolean;
+    /** Telekinetic Grab the water spawns with banked law and air runes (TELEGRAB=1). Off by default: it spends laws a teleport float holds. */
+    telegrab: boolean;
+    /** Wait at the seaweed for respawns until the batch is full (SEAWEED_WAIT=1). */
+    waitRespawn: boolean;
 };
+
+/** How to take one tour seaweed: walk onto it, stand on its shore tile, cast Telekinetic Grab, or leave it. */
+export function entranaSeaweedTake(
+    item: { x: number; z: number; reachable?: boolean },
+    canTelegrab: boolean,
+): 'pickup' | 'shore' | 'telegrab' | 'skip' {
+    if (item.reachable !== false) return 'pickup';
+    if (ENTRANA_SHORE_STANDS.has(`${item.x},${item.z}`)) return 'shore';
+    return canTelegrab ? 'telegrab' : 'skip';
+}
+
+/** Law (and air) runes to take from the bank: two casts a cycle for the glass left, plus one spare cycle. */
+export function entranaTelegrabRunes(remaining: number, bucketCount: number, magicLevel: number, banked: number): number {
+    if (magicLevel < TELEGRAB_MAGIC || remaining <= 0 || bucketCount < 1) return 0;
+    return Math.min(banked, 2 * (Math.ceil(remaining / bucketCount) + 1));
+}
 
 export function entranaGlassOptions(env: Record<string, string | undefined>): EntranaGlassOptions {
     const maximum = env.MAX_MAKE !== undefined ? Number(env.MAX_MAKE) : undefined;
@@ -2692,6 +2736,8 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         bucketCount,
         members: env.MEMBERS === '1',
         returnPort: env.RETURN_MAINLAND !== '0',
+        telegrab: env.TELEGRAB === '1',
+        waitRespawn: env.SEAWEED_WAIT === '1',
     };
 }
 
@@ -2769,13 +2815,13 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         }
         await walkLocal(goal, tol);
     };
-    const closeModals = async () => {
+    const closeModals = async (keepDialog = false) => {
         check();
         if (s.sdk.getState()?.bank?.isOpen || s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.shop?.isOpen) {
             await s.sdk.sendCloseModal();
             await wait(() => !s.sdk.getState()?.bank?.isOpen && !s.sdk.getState()?.interface?.isOpen && !s.sdk.getState()?.shop?.isOpen, 8);
         }
-        if (s.sdk.getDialog()?.isOpen) {
+        if (!keepDialog && s.sdk.getDialog()?.isOpen) {
             await dismissDialogs(s, over);
         }
     };
@@ -2785,6 +2831,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     let filled = 0;
     let cooked = 0;
     let gatheredSeaweed = 0;
+    let telegrabbed = 0;
     let cycles = 0;
     let failure = '';
     const remainingTargetCount = () => {
@@ -2816,10 +2863,17 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             }
         }
     };
+    const fastLevelUp = () => hasDirectChannel(s) && canWriteHeldUse(s.client) && canSendCountNow(s.client);
+    const levelUpStep = (restartedPage: unknown) =>
+        glassLevelUpStep(s.sdk.getDialog(), isLevelUpDialog(s.sdk.getState()), fastLevelUp(), restartedPage);
     const blowHeld = async () => {
         let idle = 0;
+        let restartedPage: unknown;
         while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
-            await closeModals();
+            const banner = levelUpStep(restartedPage);
+            // A closeModal on a stale banner would clear the weak queue of the batch that the restart started.
+            await closeModals(banner === 'restart' || banner === 'stale');
+            const bannerPage = banner === 'restart' ? s.sdk.getDialog()?.pageId : undefined;
             const pipe = inv().find(i => i.id === 1785);
             const glass = inv().find(i => i.id === 1775);
             if (!pipe || !glass) throw Error('entrana glass pipe/molten missing during blow');
@@ -2836,7 +2890,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     writeHeldUse(s.client, { obj: glass.id, slot: glass.slot, useObj: pipe.id, useSlot: pipe.slot });
                     await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
                     if (opt.makeX) sendCountNow(s.client, opt.count);
-                    startedFast = await wait(() => held(1775) < glassBefore || craftingXp() > xpBefore || !!s.sdk.getDialog()?.isOpen, 4);
+                    if (bannerPage !== undefined) restartedPage = bannerPage;
+                    startedFast = await wait(
+                        () => held(1775) < glassBefore || craftingXp() > xpBefore || (levelUpStep(restartedPage) !== 'stale' && !!s.sdk.getDialog()?.isOpen),
+                        4,
+                    );
                     if (!startedFast && opt.makeX) clearCountFlag(s.client);
                 }
                 if (!startedFast && !over()) {
@@ -2856,8 +2914,10 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 let prevGlass = held(1775);
                 if (prevGlass < glassBefore) idle = 0;
                 while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
-                    const d = s.sdk.getDialog();
-                    if (d?.isOpen && d.options.length === 1 && /continue/i.test(d.options[0]!.text)) {
+                    const step = levelUpStep(restartedPage);
+                    if (step === 'restart') break;
+                    if (step === 'click') {
+                        const d = s.sdk.getDialog()!;
                         await s.sdk.sendClickDialog(d.options[0]!.index);
                         await wait(() => !s.sdk.getDialog()?.isOpen, 3);
                         break;
@@ -2923,9 +2983,20 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     if (!(await s.bot.openBank()).success) throw Error('entrana glass kit bank reopen failed');
                     await wait(() => s.sdk.isBankOpen(), 10);
                 }
-                await depositPack(s, i => [1925, 1783, 1785, 401, 1781, 1775].includes(i.id));
+                await depositPack(s, i => [1925, 1783, 1785, 401, 1781, 1775, LAW_RUNE, AIR_RUNE].includes(i.id));
                 const bankItems = s.sdk.getBankItems();
                 const withdrawList: { id: number; amount: number; name?: string }[] = [];
+                if (o.telegrab) {
+                    const magic = s.sdk.getSkill('Magic')?.baseLevel ?? s.sdk.getSkill('Magic')?.level ?? 1;
+                    const lawRow = bankItems.find(i => i.id === LAW_RUNE && i.count > 0);
+                    const airRow = bankItems.find(i => i.id === AIR_RUNE && i.count > 0);
+                    const casts = Math.min(
+                        entranaTelegrabRunes(remainingTargetCount(), o.bucketCount, magic, held(LAW_RUNE) + (lawRow?.count ?? 0)),
+                        held(AIR_RUNE) + (airRow?.count ?? 0),
+                    );
+                    if (lawRow && casts > held(LAW_RUNE)) withdrawList.push({ id: LAW_RUNE, amount: Math.min(lawRow.count, casts - held(LAW_RUNE)), name: lawRow.name });
+                    if (airRow && casts > held(AIR_RUNE)) withdrawList.push({ id: AIR_RUNE, amount: Math.min(airRow.count, casts - held(AIR_RUNE)), name: airRow.name });
+                }
                 let bucketsHave = held(1925) + held(1783);
                 if (held(1785) < 1) {
                     const pipeRow = bankItems.find(i => i.id === 1785 && i.count > 0);
@@ -3028,13 +3099,19 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             if (held(401) + held(1781) < wantBatch) {
                 await walkLocal(ENTRANA_SEAWEED_TOUR[7]!, 3);
                 const skipTiles = new Set<string>();
+                const canTelegrab = () =>
+                    o.telegrab
+                    && (s.sdk.getSkill('Magic')?.level ?? 1) >= TELEGRAB_MAGIC
+                    && held(LAW_RUNE) >= 1
+                    && held(AIR_RUNE) >= 1
+                    && inv().length < 28;
                 while (held(401) + held(1781) < wantBatch && !over()) {
                     const spot = () =>
                         (s.sdk.getState()?.groundItems ?? [])
                             .filter(
                                 i =>
                                     i.id === 401
-                                    && ((i as { reachable?: boolean }).reachable !== false || ENTRANA_SHORE_STANDS.has(`${i.x},${i.z}`))
+                                    && entranaSeaweedTake(i as { x: number; z: number; reachable?: boolean }, canTelegrab()) !== 'skip'
                                     && !skipTiles.has(`${i.x},${i.z}`)
                                     && ENTRANA_SEAWEED_TOUR.some(t => Math.max(Math.abs(i.x - t.x), Math.abs(i.z - t.z)) <= 2),
                             )
@@ -3042,18 +3119,31 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     let ground = spot();
                     if (!ground) {
                         const finishFinalCycle = wantBatch >= 9 && wantBatch <= o.bucketCount && remainingTargetCount() === wantBatch;
-                        if (!finishFinalCycle && held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
+                        if (!o.waitRespawn && !finishFinalCycle && held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
                     }
                     if (!ground) throw Error('entrana seaweed ground spawn timeout');
                     const key = `${ground.x},${ground.z}`;
-                    if ((ground as { reachable?: boolean }).reachable === false) {
-                        const stand = ENTRANA_SHORE_STANDS.get(key);
-                        if (!stand) {
-                            skipTiles.add(key);
-                            continue;
+                    const take = entranaSeaweedTake(ground as { x: number; z: number; reachable?: boolean }, canTelegrab());
+                    if (take === 'skip') {
+                        skipTiles.add(key);
+                        continue;
+                    }
+                    if (take === 'telegrab') {
+                        const beforeWeed = held(401);
+                        if (hasDirectChannel(s)) await reserveUserEvents(s, 1);
+                        await s.sdk.sendSpellOnGroundItem(ground.x, ground.z, 401, componentId('magic:telekinetic_grab')).catch(() => undefined);
+                        const timeout = Math.max(8, Math.min(24, Math.ceil((ground.distance ?? 4) / 2) + 6));
+                        if (!(await wait(() => held(401) > beforeWeed, timeout)) || held(401) <= beforeWeed) skipTiles.add(key);
+                        else {
+                            gatheredSeaweed += held(401) - beforeWeed;
+                            telegrabbed++;
                         }
+                        continue;
+                    }
+                    if (take === 'shore') {
+                        const stand = ENTRANA_SHORE_STANDS.get(key)!;
                         const p = s.sdk.getState()?.player;
                         if (!p || p.level !== 0 || Math.abs(p.worldX - ground.x) + Math.abs(p.worldZ - ground.z) !== 1) {
                             await walkLocal(stand, 0);
@@ -3183,6 +3273,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         filled,
         cooked,
         gatheredSeaweed,
+        telegrabbed,
         cycles,
         level: craftingLvl(),
         xpGain,

@@ -97,6 +97,7 @@ import {
     type EndRecord,
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
+import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairRecord, liveRepairSteps } from './live-repair';
 
 export {
     clearAccountAutoStops,
@@ -2046,6 +2047,9 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     let orphanScanAt = 0;
     const leaseRefusals = new Map<string, string>();
     const releasePauseStreaks = new Map<string, number>();
+    // The repair runs in a row of each live Ironman account (live-repair.ts); a run with game progress resets it.
+    const liveRepairAttempts = new Map<string, number>();
+    const liveRepairHoldsLogged = new Set<string>();
     const previousEnabled = new Map<string, boolean>();
     const pendingResume = new Set<string>();
     const deathsFile = join(prac, 'swarm-deaths.json');
@@ -2205,9 +2209,11 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
 
     const follow = (key: string, run: Run, child?: { on(e: 'exit', f: (code: number | null) => void): unknown }) => {
         let tail = '', currentEnd: string | undefined, diedNames: string[] | undefined, lastResultLine: string | undefined, exitCode: number | null | undefined, done = false;
-        let lastFullResult: string | undefined;
+        let lastFullResult: string | undefined, lastRunnerLine: string | undefined, progressed = false;
         const consume = (line: string) => {
             observeSwarmInfraFault(infraBreaker, line);
+            if (line.startsWith('[live-runner] ')) lastRunnerLine = line;
+            if (!progressed && liveProgressLine(line)) progressed = true;
             const resMatch = line.match(/(?:^|\s)(RESULT\s+(?:ok|fail)\s+.*)$/);
             if (resMatch) [lastResultLine, lastFullResult] = resultLineOf(line, resMatch[1]!, lastFullResult);
             if (!run.host) { currentEnd = supervisorEndLine(line) ?? currentEnd; diedNames = diedAccountsOf(line) ?? diedNames; return; }
@@ -2331,8 +2337,17 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         } else {
                             releasePauseStreaks.delete(acctLower);
                         }
-                        ended.set(account, { at: Date.now(), reason: endReason, revision: run.revision, ...(run.workerRelease ? { release: run.workerRelease } : {}), ...stockOutEnd(run, own, lastResultLine) });
+                        // An enabled live Ironman job that ended for good: retry a cause that clears by itself, else hold.
+                        if (progressed) liveRepairAttempts.delete(acctLower);
+                        const repair = liveRepairRecord({
+                            endReason, script: failedScript({ at: 0, reason: endReason, revision: run.revision }) ?? undefined,
+                            result: lastResultLine, runnerLine: lastRunnerLine, attempts: liveRepairAttempts.get(acctLower) ?? 0,
+                        });
+                        if (!repair) liveRepairAttempts.delete(acctLower);
+                        const repairRecord = repair ? { repair } : {};
+                        ended.set(account, { at: Date.now(), reason: endReason, revision: run.revision, ...(run.workerRelease ? { release: run.workerRelease } : {}), ...stockOutEnd(run, own, lastResultLine), ...repairRecord });
                         console.log(`SWARM end ${account} ${endReason}`);
+                        if (repair) console.log(`SWARM live repair ${account} ${repair.kind} ${repair.retry ? 'retry' : 'hold'}: ${repair.why}`);
                     } else {
                         releasePauseStreaks.delete(account.toLowerCase());
                         const existingKey = [...ended.keys()].find(n => n.toLowerCase() === account.toLowerCase());
@@ -3246,6 +3261,30 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         for (let i = holds.length - 1; i >= 0; i--) if (holds[i]!.account.toLowerCase() === a.toLowerCase()) holds.splice(i, 1);
                         persistEnded(deathsFile, ended); persistHolds(holdsFile, holds);
                         console.log(`SWARM standing retry ${a} after ${end.reason}`);
+                    }
+                }
+                if (!job.standing && isLiveIronmanScript(job.script)) {
+                    const steps = liveRepairSteps({
+                        accounts: p.accounts, end: a => endedByLower.get(a.toLowerCase())?.[1], now: Date.now(),
+                        stopFile: a => stopFlagsPresent.has(a.toLowerCase()) || hasStopFile(a, root),
+                        logout: a => { try { return readLogoutProof(a, LIVE_SERVER, { base: root }).state; } catch { return 'invalid'; } },
+                    });
+                    for (const { account: a, step } of steps) {
+                        const hit = endedByLower.get(a.toLowerCase()), key = hit![0], end = hit![1];
+                        if (step.act === 'hold') {
+                            const note = `${a.toLowerCase()}@${end.at}`;
+                            if (!liveRepairHoldsLogged.has(note)) {
+                                liveRepairHoldsLogged.add(note);
+                                console.log(`SWARM live repair hold ${a} after ${end.reason}: ${step.why}`);
+                            }
+                            continue;
+                        }
+                        if (step.act !== 'retry') continue;
+                        liveRepairAttempts.set(a.toLowerCase(), step.attempt);
+                        ended.delete(key);
+                        endedByLower.delete(a.toLowerCase());
+                        persistEnded(deathsFile, ended);
+                        console.log(`SWARM live repair retry ${a} ${end.repair!.kind} ${step.attempt}/${LIVE_REPAIR_MAX_ATTEMPTS} after ${end.reason}`);
                     }
                 }
                 if (!stopAll) {

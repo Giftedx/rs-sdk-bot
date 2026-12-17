@@ -496,6 +496,7 @@ export function serveRoutes(opts: {
         workerRecycles: pool.recycleCount() + queryPool.recycleCount(),
         planCount,
         planCacheHits: plans?.hits() ?? 0,
+        planCacheNearHits: plans?.nearHits() ?? 0,
         planJoins,
         queryCount,
         planLatencyMs: latencyStats(planLatencies),

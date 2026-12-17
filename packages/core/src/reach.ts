@@ -103,8 +103,34 @@ export function canReachLocal(flags: FlagsAt, from: LocalPoint, to: LocalPoint, 
     return false;
 }
 
+/** A tile that a player cannot stand on: ground that blocks walking, or a loc that blocks it (a table, a diagonal wall). */
+export const SQ_BLOCKED = 0x280100;
+
 const SIZE = 104;
 type SceneClient = { ensureCollision?(): void; collision?: ({ flags: Int32Array } | null)[]; minusedlevel?: number; mapBuildBaseX?: number; mapBuildBaseZ?: number };
+
+/**
+ * A step probe on the client's loaded scene: true when a player can stand on `from` and step to its neighbour `to`
+ * (no blocking loc on `from`, no wall between the two tiles). A melee stand beside an NPC must pass it. Null when the
+ * client exposes no collision map, a tile is outside the scene or on another level, or the tiles are not neighbours.
+ */
+export function clientStep(client: unknown, me: () => Tile | null): ((from: Tile, to: Tile) => boolean | null) | null {
+    const c = client as SceneClient | undefined;
+    if (!c || !Array.isArray(c.collision) || typeof c.mapBuildBaseX !== 'number' || typeof c.mapBuildBaseZ !== 'number') return null;
+    return (from, to) => {
+        const p = me();
+        const dx = to.x - from.x, dz = to.z - from.z;
+        if (!p || p.level !== from.level || p.level !== to.level || Math.max(Math.abs(dx), Math.abs(dz)) !== 1) return null;
+        c.ensureCollision?.();
+        const map = c.collision![c.minusedlevel ?? 0];
+        if (!map) return null;
+        const lx = from.x - c.mapBuildBaseX!, lz = from.z - c.mapBuildBaseZ!;
+        const inScene = (x: number, z: number) => x >= 0 && z >= 0 && x < SIZE && z < SIZE;
+        if (!inScene(lx, lz) || !inScene(lx + dx, lz + dz)) return null;
+        const flags: FlagsAt = (x, z) => inScene(x, z) ? map.flags[x * SIZE + z]! : null;
+        return (flags(lx, lz)! & SQ_BLOCKED) === 0 && canStepLocal(flags, lx, lz, dx, dz);
+    };
+}
 // A reach probe on the client's loaded scene, or null when the client exposes no collision map.
 // The answer is null when either tile is outside the scene or on another level.
 export function clientReach(client: unknown, me: () => Tile | null): ((to: Tile, opts?: { adjacentOk?: boolean; maxSteps?: number }) => boolean | null) | null {

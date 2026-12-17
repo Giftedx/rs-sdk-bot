@@ -1,6 +1,6 @@
 // A relog inside one worker run: log the account out and in again, and go on with the new session.
 // The pickpocket stun is a temporary varp that a relog clears (research/thieving-ladder.md "Other ways to skip the
-// stun"), and the boards count logged-in ticks only, so a relog costs about 1 board tick.
+// stun"). A relog costs each open board the 6-tick relog penalty plus the login's logged-in ticks (relog-cost.ts).
 //
 // Two hooks on the session object own the relog (symbol keys, so a session proxy forwards or overrides them):
 // - RELOG_REOPEN: how to log in again. openBot (open.ts) sets it to the same openBot call; a bot host that lends

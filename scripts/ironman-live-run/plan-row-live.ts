@@ -37,7 +37,8 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { gateRerunLogin } from '../../packages/core/src/site-census';
@@ -49,7 +50,10 @@ import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, IRON_ARROW_GOAL, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
+import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -250,6 +254,21 @@ function missingArrowFeathers(view: AccountView): number {
     return Math.max(0, batch - have(53) - have(314));
 }
 
+// The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
+// 1500; yanille.npc shop_sell_multiplier 1000, shop_delta 10).
+export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
+/** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and whether RUNES_HELD replaces the
+ *  preset runes (lundail-laws.ts lundailTripRunes). */
+export function alchLundailStep(): { laws: number; toLevel: number; presetRunes: boolean } {
+    const spec = PLAN_ROWS['magic-alch-lundail'];
+    const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('lundail-laws.ts')) : undefined;
+    const parsed = step ? parseStep(step.text) : undefined;
+    const toLevel = Number(parsed?.env.NATURES_TO_LEVEL ?? NaN);
+    if (!parsed || !Number.isSafeInteger(toLevel)) throw Error('magic-alch-lundail has no Lundail step with NATURES_TO_LEVEL');
+    return { laws: Number(parsed.args[0] ?? 0), toLevel, presetRunes: !parsed.env.RUNES_HELD };
+}
+export const alchToLevel = (): number => alchLundailStep().toLevel;
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
@@ -261,6 +280,23 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     }
     // arrows-own buys the feathers it still needs, at most 12 coins each: no farm when the feathers or arrows are owned.
     if (row === 'arrows-own' && view?.bankObserved) return 12 * missingArrowFeathers(view);
+    if (row === 'magic-alch-lundail' && view?.bankObserved) {
+        // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
+        // row's coin cost is 0 and no farm ran before it. HaggisIron reaches it with the rows before it farmed to their
+        // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
+        // third of the XP a tick (ironman-boards.json: 311 against 107).
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        // The Lundail step buys the same lines as lundail-laws.ts: natures, the Family Crest and Biohazard preset runes
+        // (hosted run 50020056635 bought 228 of 250 natures when only the natures were priced), the laws short and the
+        // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
+        const step = alchLundailStep();
+        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
+        const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, step.toLevel) - have(NATURE_RUNE));
+        const presets = step.presetRunes ? [...lundailPresetRunes(QUEST_PRESETS as any)].reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0) : 0;
+        const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
+        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
+    }
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
@@ -1211,6 +1247,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         });
     };
     if (activeSession) watchSessionEnd(activeSession);
+    // A session carried from a quest stage still has its eat guard held: a quest worker holds it with no release. A
+    // stage with no quest gets the guard back, as a new login would (session-plan.ts canShareLiveSession).
+    if (restoreGuardForStage(stage, activeSession?.sdk, restoreSessionEater)) {
+        emit(`PLAN_ROW_EAT_GUARD_RESTORED ${JSON.stringify({ stage: stage.id })}`);
+    }
 
     // The release this stage loaded. The runner checks it at each stage edge; each step and rerun checks it here, before
     // it loads its script, and logs out and holds when it moved (session-plan.ts stepReleaseHold).
