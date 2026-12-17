@@ -37,6 +37,15 @@ test('geometry climb walks exact operable face then dispatches without anchor pr
  const spy=stubApproach(async()=>endpoint);
  try{const r=await walkRoute(g as any,[leg],{maxRetriesPerLeg:1,legTimeoutTicks:10});expect(r.ok).toBe(true);expect(g.calls).toContain('walk 3062,3376');expect(direct).toBe(1);expect(legacy).toBe(0);}finally{spy?.mockRestore();g.stop();}
 });
+// Bench trace (Magic Guild stairstop): the server dropped the op sent from the face, and the player stood for the whole leg timeout.
+test('a dropped geometry dispatch ends as stalled and its retry climbs through bot.interactLoc',async()=>{
+ const g=fakeGame({...endpoint,nearbyLocs:[{id:1733,...at}]});g.quirks.climbTo=to;let direct=0;
+ (g.sdk as any).sendInteractLoc=async()=>{direct++;return{success:true};};const spy=stubApproach(async()=>endpoint);
+ try{
+  const r=await walkRoute(g as any,[leg],{maxRetriesPerLeg:2,legTimeoutTicks:150});
+  expect(r.ok).toBe(true);expect(r.ticks).toBeLessThan(60);expect(direct).toBe(1);expect(g.calls).toContain('interact 3059,3376 op1');
+ }finally{spy?.mockRestore();g.stop();}
+});
 test('missing geometry route cannot dispatch or fall back to anchor tolerance',async()=>{
  const g=fakeGame({x:3059,z:3375,level:0,nearbyLocs:[{id:1733,...at}]});let dispatched=0;g.bot.interactLoc=async()=>{dispatched++;return{success:true};};(g.sdk as any).sendInteractLoc=async()=>{dispatched++;return{success:true};};const spy=stubApproach(async()=>null);
  try{const r=await walkRoute(g as any,[leg],{maxRetriesPerLeg:1,legTimeoutTicks:3});expect(r).toMatchObject({ok:false,reason:'rejected'});expect(dispatched).toBe(0);}finally{spy?.mockRestore();g.stop();}

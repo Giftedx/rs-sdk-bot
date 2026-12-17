@@ -138,8 +138,11 @@ async function walkFar(s: Walker, to: Tile, opts: WalkOptions, tolerance: number
     return (await walkFarPoints(s, [{ x: to.x, z: to.z, tol: tolerance }], to.level, opts)).outcome;
 }
 
-// A climb whose player stands still this many ticks after the op ends at once (act.ts stallTicks), and the retry sends
-// the op through bot.interactLoc. Live and bench: the Magic Guild stairstop (2590,3090,1) op sent from the face at
+// A climb sent straight to the server (sdk.sendInteractLoc from the geometry face) whose player then stands still this
+// many ticks ends at once (act.ts stallTicks), and the retry sends the op through bot.interactLoc. Only that dispatch
+// gets the stall end: nothing waits on the server after it. bot.interactLoc replies after its own walk and idle wait,
+// and its stair transition can still come later (the pending replies below), so its climbs keep the leg timeout.
+// Live and bench: the Magic Guild stairstop (2590,3090,1) op sent from the face at
 // 2591,3092 was dropped by the server (engine trace `act target=Loc op=-1 kept=false at=2589,3092`). The player stood
 // on level 1 for the 150-tick leg timeout (LEDGER longestIdle=149@t6(2589,3092)), and bot.interactLoc then climbed
 // down in 2 ticks.
@@ -156,13 +159,14 @@ function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts
     const findLoc = (st: any) => (st?.nearbyLocs ?? []).find((l: any) => l.x === leg.at.x && l.z === leg.at.z && l.level === leg.at.level && (!leg.interaction || l.id === leg.interaction.id));
     const arrive = atTile(leg.to.x, leg.to.z, leg.to.level, leg.exact ? 0 : 3);
     const onLevel = levelIs(leg.to.level);
+    const direct = !!leg.interaction && !leg.entry && !viaBot;
     return checked(s, {
         name: `${leg.loc} ${leg.option} at ${leg.at.x},${leg.at.z},${leg.at.level}`,
         pre: st => leg.interaction && st?.player?.level !== leg.at.level ? 'transport is on another plane' : !transportAllowed(leg, accountForSdk(s.sdk)) ? 'transport prerequisites not observed' : leg.entry && (st?.player?.worldX !== leg.entry.x || st?.player?.worldZ !== leg.entry.z || st?.player?.level !== leg.entry.level) ? 'not at required transport entry' : (findLoc(st) ? null : `no loc at ${leg.at.x},${leg.at.z},${leg.at.level}`),
         send: wrap(async () => {
             const op = Number(leg.option.replace(/^op/, ''));
             let reply: unknown;
-            if (leg.interaction && !leg.entry && !viaBot) {
+            if (direct && leg.interaction) {
                 const endpoint = await interactionApproach(s.sdk, leg.at, leg.interaction);
                 if (opts.signal?.aborted) return { success: false, message: 'transport approach cancelled' };
                 if (!endpoint) return { success: false, message: 'no operable transport approach' };
@@ -194,7 +198,7 @@ function climbLegInner(s: Walker, leg: Extract<Leg, { kind: 'transport' }>, opts
         effect: (b, n) => leg.landing ? !!n?.player && n.player.level === leg.landing.level && n.player.worldX >= leg.landing.minX && n.player.worldX <= leg.landing.maxX && n.player.worldZ >= leg.landing.minZ && n.player.worldZ <= leg.landing.maxZ : onLevel(b, n) && arrive(b, n),
         // interactLoc first walks round to a usable side of the loc (24 ticks measured for a 2x2 staircase).
         timeoutTicks: opts.legTimeoutTicks ?? 60,
-        stallTicks: CLIMB_STALL_TICKS,
+        stallTicks: direct ? CLIMB_STALL_TICKS : undefined,
         signal: opts.signal,
     });
 }
