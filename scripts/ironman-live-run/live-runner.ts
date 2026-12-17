@@ -32,6 +32,8 @@ import {
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
 export const ROUTE_PREWARM_BUDGET_MS = 300_000;
+// The rows whose walks a login prewarms from any account's stage logs: one login runs several rows in one session.
+export const PREWARM_NEXT_ROWS = 5;
 const ROOT = resolve(import.meta.dir, '..', '..');
 const LIVE_DIR = join(ROOT, '.practice', 'ironman-live-run');
 const LOGS_DIR = join(LIVE_DIR, 'logs');
@@ -93,8 +95,10 @@ export interface RoutePrewarmStartupOptions {
     waitServiceMs?: number;
     deadline?: number;
     prewarmBudgetMs?: number;
-    /** The account that logs in next: the prewarm plans only its slow walks. */
+    /** The account that logs in next: the prewarm plans its walks with this account's skills and bank. */
     account?: string;
+    /** The planner rows the account runs next: their walks from any account's stage logs are prewarmed too. */
+    rows?: readonly string[];
     log?: (line: string) => void;
     deps?: {
         readServiceInfo?: typeof readServiceInfo;
@@ -167,9 +171,10 @@ export async function ensureLiveRouteServiceAndPrewarm(
     // run (15 to 45 s each in the route service), slowest first. --min-ms takes every WALK_PLAN_SLOW line (goto.ts
     // SLOW_PLAN_MS). The tool skips a run done on this HEAD after the newest log (route-prewarm.ts prewarmCurrent).
     const budgetMs = opts.prewarmBudgetMs ?? ROUTE_PREWARM_BUDGET_MS;
-    // Only the account's own walks: live HaggisIron waited two 300 s prewarms of 240 walks, most of them IronKilt's.
+    // The account's own walks and its next rows' walks: live HaggisIron waited two 300 s prewarms of 240 walks, most of
+    // them IronKilt's from rows it would not run.
     const prewarmArgs = [join(root, 'tools', 'route-prewarm.ts'), '--logs', chosenLogs, '--budget-ms', String(budgetMs), '--min-ms', '2000',
-        ...(opts.account ? ['--bot', opts.account] : [])];
+        ...(opts.account ? ['--bot', opts.account] : []), ...(opts.rows?.length ? ['--rows', opts.rows.join(',')] : [])];
     const prewarmEnv = routeServiceEnv({ ...env, ROUTE_SERVICE: '1' });
     const runPrewarm = d.runPrewarm ?? (async (args, procEnv, timeoutMs) => {
         const proc = Bun.spawn(['bun', ...args], {
@@ -595,7 +600,7 @@ async function main(): Promise<void> {
     }
 
     await warmStaticBotTables();
-    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR, account });
+    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR, account, rows: plan.slice(0, PREWARM_NEXT_ROWS).map(s => s.id.replace(/^plan-\d+-/, '')) });
 
     console.log(`[live-runner] Account=${account} Alt=${alt}${arravAlt ? ` ArravAlt=${arravAlt}` : ''} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));

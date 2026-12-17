@@ -173,15 +173,20 @@ export function ironmanSeedWalks(bot = IRONMAN_SEED_BOT): SlowWalk[] {
 // An Ironman stage log (.practice/ironman-live-run/logs/plan-*.log) is named for its stage, and each run of the stage
 // appends a START line that names its account, whose status gives the walk its skills, quests and bank. The walks of a
 // run belong to the account on the START line above them; a log with no START line (a fleet bot log) is named for its bot.
-const STAGE_ACCOUNT = /\bSTART \S+ account=([A-Za-z0-9_]+)/;
-export function logRuns(text: string, file: string): { account: string; text: string }[] {
-    const runs: { account: string; lines: string[] }[] = [{ account: basename(file, '.log'), lines: [] }];
+const STAGE_ACCOUNT = /\bSTART (\S+) account=([A-Za-z0-9_]+)/;
+export function logRuns(text: string, file: string): { account: string; stage?: string; text: string }[] {
+    const runs: { account: string; stage?: string; lines: string[] }[] = [{ account: basename(file, '.log'), lines: [] }];
     for (const line of text.split(/\r?\n/)) {
-        const account = line.match(STAGE_ACCOUNT)?.[1];
-        if (account) runs.push({ account, lines: [] });
+        const m = line.match(STAGE_ACCOUNT);
+        if (m) runs.push({ account: m[2]!, stage: m[1], lines: [] });
         else runs[runs.length - 1]!.lines.push(line);
     }
-    return runs.filter(r => r.lines.length > 0).map(r => ({ account: r.account, text: r.lines.join('\n') }));
+    return runs.filter(r => r.lines.length > 0).map(r => ({ account: r.account, ...(r.stage ? { stage: r.stage } : {}), text: r.lines.join('\n') }));
+}
+
+/** The planner row of an Ironman stage id: plan-22-dragon-slayer -> dragon-slayer. Stage numbers differ between runs. */
+export function stageRow(stage: string | undefined): string | undefined {
+    return stage?.replace(/^(?:plan|manual)-\d+[a-z]?-/, '');
 }
 
 // The fleet bot logs and the Ironman stage logs: the Ironman run walks only in the second.
@@ -210,21 +215,35 @@ export function collectPrewarmWalks(opts: {
     hours: number;
     minMs: number;
     ironman?: boolean;
-    /** Only these accounts' walks. A live login prewarms its own: a plan is searched for one account's skills and bank. */
+    /** Only these accounts' walks, plus the walks of `rows`. */
     bots?: readonly string[];
+    /**
+     * Planner rows the account runs next: their walks from any account's stage log, at any age. Live HaggisIron hit a 15 s
+     * plan wait on a Dragon Slayer walk IronKilt had logged in the same row.
+     */
+    rows?: readonly string[];
+    /** Plan every walk for this account: a plan is searched for one account's skills and bank. */
+    as?: string;
 }): SlowWalk[] {
     const best = new Map<string, SlowWalk>();
     const only = opts.bots?.length ? new Set(opts.bots.map(b => b.toLowerCase())) : null;
+    const rows = opts.rows?.length ? new Set(opts.rows) : null;
     for (const dir of typeof opts.logsDir === 'string' ? [opts.logsDir] : opts.logsDir) {
         const files = logFiles(dir);
         const since = Math.max(0, ...files.map(f => f.mtimeMs)) - opts.hours * 3_600_000;
         for (const { path: p, name: f, mtimeMs } of files) {
-            if (mtimeMs < since) continue;
-            for (const w of logRuns(readFileSync(p, 'utf8'), f).flatMap(r => slowWalks(r.text, r.account, opts.minMs))) {
-                if (only && !only.has(w.bot.toLowerCase())) continue;
-                const key = walkKey(w.from, w.to);
-                const old = best.get(key);
-                if (!old || old.ms < w.ms) best.set(key, w);
+            const recent = mtimeMs >= since;
+            if (!recent && !rows) continue;
+            for (const run of logRuns(readFileSync(p, 'utf8'), f)) {
+                const rowHit = !!rows && rows.has(stageRow(run.stage) ?? '');
+                if (!recent && !rowHit) continue;
+                for (const found of slowWalks(run.text, run.account, opts.minMs)) {
+                    if (only && !only.has(found.bot.toLowerCase()) && !rowHit) continue;
+                    const w = opts.as ? { ...found, bot: opts.as } : found;
+                    const key = walkKey(w.from, w.to);
+                    const old = best.get(key);
+                    if (!old || old.ms < w.ms) best.set(key, w);
+                }
             }
         }
     }
@@ -286,7 +305,7 @@ export async function resolvePrewarmAccount(bot: string, dirs: readonly string[]
 
 if (import.meta.main) {
     if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
-        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--bot <account>] [--ironman] [--force] [--dry]');
+        console.log('Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--walk-budget-ms 25000] [--pace-ms 500] [--store <file>] [--root <checkout>] [--bot <account>] [--rows <row,...>] [--ironman] [--force] [--dry]');
         process.exit(0);
     }
     const arg = (name: string, d: string) => { const i = process.argv.indexOf(name); return i >= 0 ? process.argv[i + 1] ?? d : d; };
@@ -305,7 +324,8 @@ if (import.meta.main) {
     const freeGB = freemem() / 2 ** 30;
     if (freeGB < PREWARM_FREE_GB) { console.log(`PREWARM skip: ${freeGB.toFixed(1)} GB free, under ${PREWARM_FREE_GB} GB`); process.exit(0); }
     try { setPriority(process.pid, 19); } catch { /* lowest priority is a courtesy */ }
-    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman, bots: bot ? [bot] : undefined });
+    const rows = arg('--rows', '').split(',').filter(Boolean);
+    const walks = collectPrewarmWalks({ logsDir: logs, hours, minMs, ironman, bots: bot ? [bot] : undefined, rows, as: bot || undefined });
     console.log(`PREWARM walks=${walks.length} minMs=${minMs} budgetMs=${budgetMs} walkBudgetMs=${walkBudgetMs} paceMs=${paceMs}${ironman ? ' ironman' : ''}${dry ? ' dry' : ''}`);
     if (dry) { for (const w of walks) console.log(`PREWARM walk ${w.bot} ${JSON.stringify(w.from)} -> ${JSON.stringify(w.to)} ${w.ms} ms`); process.exit(0); }
     const { bankStock } = await import('../packages/core/src/trip');
