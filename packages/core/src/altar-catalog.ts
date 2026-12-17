@@ -335,8 +335,12 @@ export async function pickBestAltarAsync(
         if (out.status === 'ok' && out.plan.cost < bestCost) {
             bestCost = out.plan.cost;
             best = { altar, plan: out.plan };
-        } else if (out.status === 'timeout' || out.status === 'unavailable') {
-            if (out.status === 'timeout') cold = { stand: altar.stand };
+        } else if (out.status === 'timeout') {
+            // A live wait that runs out gives way to the next altar while the pick has time: from 2527,3413 Lumbridge
+            // Church took the whole 5 s wait and East Ardougne Church (0.1 s) was never tried (route chain 50055993284).
+            // The first altar that timed out is the one handed to the runner when no altar is found.
+            cold ??= { stand: altar.stand };
+        } else if (out.status === 'unavailable') {
             break;
         }
     }
