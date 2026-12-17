@@ -19,7 +19,7 @@ import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LA
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
 import { exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
-import { CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
+import { CAMP_CONTEST_FAST_REFUSALS, CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
 import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
 import { parseSiteToken, RESOURCE_SITES } from '../../core/src/site-census';
@@ -40,8 +40,11 @@ describe('Legends ranarr druid sites', () => {
         expect(druidRefusalStep(refusal!, { stateTick: 10, lastDamageTick: -1 })).toEqual({ kind: 'block', ticks: 8 });
         // Kills keep the camp; 4 refusals in the 100-tick sample reach the druid worker's switch rate.
         expect(campLeaveReason({ now: 100, siteStartTick: 0, lastProgressTick: 95, refusals: 3 })).toBeNull();
-        expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS - 1, siteStartTick: 0, lastProgressTick: 95, refusals: 10 })).toBeNull();
+        expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS - 1, siteStartTick: 0, lastProgressTick: 95, refusals: CAMP_CONTEST_FAST_REFUSALS - 1 })).toBeNull();
         expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS, siteStartTick: 0, lastProgressTick: 95, refusals: 4 })).toBe('contested');
+        // Live IronKilt plan-61: 25 refusals at Yanille and 24 at Taverley in 100 site ticks; 8 come at about 33.
+        expect(CAMP_CONTEST_FAST_REFUSALS).toBe(8);
+        expect(campLeaveReason({ now: 33, siteStartTick: 0, lastProgressTick: 30, refusals: CAMP_CONTEST_FAST_REFUSALS })).toBe('contested');
         // No XP and no loot for a full druid respawn and more: idle, well before the 120-tick live watch abort.
         expect(campLeaveReason({ now: CAMP_IDLE_LEAVE_TICKS - 1, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBeNull();
         expect(campLeaveReason({ now: CAMP_IDLE_LEAVE_TICKS, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBe('idle');
@@ -79,6 +82,17 @@ test('a stale hit bar does not hold the druid camp after the kill', () => {
     expect(campFightActive({ player }, 11, 4)).toBe(true);
     expect(campFightActive({ player, nearbyNpcs: [{ index: 11, hp: 1 }] }, 11, 4)).toBe(true);
     expect(campFightActive({ player, nearbyNpcs: [{ index: 12, targetType: 'player', targetIndex: 4 }] }, 11, 4)).toBe(true);
+});
+
+test('a refused druid that another player keeps hitting is not the camp fight', () => {
+    // After the refusal the account still faces druid 11; the rival's hits keep inCombat true.
+    const player = { combat: { inCombat: true, targetType: 'npc', targetIndex: 11 } };
+    const rival = { player, nearbyNpcs: [{ index: 11, hp: 9, targetType: 'player', targetIndex: 7 }] };
+    expect(campFightActive(rival, undefined, 4)).toBe(true);
+    expect(campFightActive(rival, undefined, 4, 11)).toBe(false);
+    // A druid that hits the account is a fight, refused or not; another target is not the refused one.
+    expect(campFightActive({ player, nearbyNpcs: [{ index: 11, hp: 9, targetType: 'player', targetIndex: 4 }] }, undefined, 4, 11)).toBe(true);
+    expect(campFightActive(rival, undefined, 4, 12)).toBe(true);
 });
 
 test('Gujuo suppresses six three-tick restarts per fresh ritual, never extending on stale text', () => {
@@ -414,10 +428,12 @@ describe('ensurePrayerPots', () => {
     // gives XP. As on live IronKilt plan-61, the quest corridor (q.travel) finds no walk to or from a tile in the
     // Yanille dungeon; the scene walk (legendsDruidWalk.sceneGround) does.
     type FarmSite = 'yanille' | 'taverley' | 'ardougne';
-    const druidFarm = (contested: ReadonlySet<FarmSite>, levels = { thieving: 60, agility: 50 }) => {
+    // faceRefused: as on live, the account keeps facing the refused druid and the rival's hits keep inCombat true.
+    const druidFarm = (contested: ReadonlySet<FarmSite>, levels = { thieving: 60, agility: 50 }, faceRefused = false) => {
         let tick = 0;
         let xp = 0;
         let obs = 0;
+        let deadUntil = -1;
         const attacks = { yanille: 0, taverley: 0, ardougne: 0 };
         const moves: Array<{ label: string; x: number; z: number; tick: number }> = [];
         let bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
@@ -451,7 +467,8 @@ describe('ensurePrayerPots', () => {
             ardougne: { index: 11, x: 2562, z: 3356 },
         };
         Object.defineProperty(state, 'nearbyNpcs', {
-            get: () => [{ ...druidAt[site()], id: 181, name: 'Chaos druid', distance: 1, inCombat: false, reachable: true }],
+            // A killed druid shows hp 0 for its death ticks.
+            get: () => [{ ...druidAt[site()], id: 181, name: 'Chaos druid', distance: 1, inCombat: false, reachable: true, hp: tick < deadUntil ? 0 : 20 }],
         });
         const dungeonTravels: string[] = [];
         const sceneMoves: Array<{ x: number; z: number }> = [];
@@ -592,12 +609,16 @@ describe('ensurePrayerPots', () => {
                     throw new Error(`walk ${label}: quest corridor exhausted bounded retries`);
                 }
                 moves.push({ label, x: to.x, z: to.z, tick });
+                // The client drops the facing of a druid left behind.
+                state.player.combat = { inCombat: false, targetType: 'none', targetIndex: -1 };
                 state.player.worldX = to.x;
                 state.player.worldZ = to.z;
             },
             walk: async (label: string, pts: Array<{ x: number; z: number }>) => {
                 const to = pts.at(-1)!;
                 moves.push({ label, x: to.x, z: to.z, tick });
+                // The client drops the facing of a druid left behind.
+                state.player.combat = { inCombat: false, targetType: 'none', targetIndex: -1 };
                 state.player.worldX = to.x;
                 state.player.worldZ = to.z;
             },
@@ -607,14 +628,16 @@ describe('ensurePrayerPots', () => {
                 if (loc.id === 2554 && op === 2) state.player.worldX = 2564;
                 else if (loc.id === 2554 && op === 1) state.player.worldX = 2565;
             },
-            attackNpc: async () => {
+            attackNpc: async (npc: { index: number }) => {
                 const here = site();
                 attacks[here]++;
                 if (contested.has(here)) {
                     state.gameMessages.push({ text: 'Someone else is fighting that.', observationId: ++obs, tick });
+                    if (faceRefused) state.player.combat = { inCombat: true, targetType: 'npc', targetIndex: npc.index };
                     return { success: true };
                 }
                 xp += 40;
+                deadUntil = tick + 3;
                 state.groundItems.push({ id: 207, name: 'Herb', x: state.player.worldX, z: state.player.worldZ, distance: 1, count: 1 });
                 return { success: true };
             },
@@ -716,6 +739,30 @@ describe('ensurePrayerPots', () => {
         expect(h.sceneMoves[0]).toEqual({ x: 2602, z: 9478 });
     });
 
+    test('the camp logs each kill and drop with its site ticks split by loop branch', async () => {
+        const h = druidFarm(new Set());
+        const logs: string[] = [];
+        const log = console.log;
+        console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
+        try {
+            await ensurePrayerPots(h.q, FARM_BANK, 3);
+        } finally {
+            console.log = log;
+            h.listeners.clear();
+        }
+        const lines = (tag: string) => logs.filter((l) => l.startsWith(tag + ' ')).map((l) => JSON.parse(l.slice(tag.length + 1)));
+        const kills = lines('LEGENDS_CAMP_KILL');
+        const drops = lines('LEGENDS_CAMP_DROP');
+        const [end] = lines('LEGENDS_CAMP_END');
+        expect(kills.length).toBeGreaterThan(0);
+        expect(kills.map((k) => k.kills)).toEqual(kills.map((_, i) => i + 1));
+        expect(drops.length).toBeGreaterThan(0);
+        expect(drops.every((d) => d.id === 207)).toBe(true);
+        expect(end.kills).toBe(kills.length);
+        const spent = Object.values(end.spent as Record<string, number>).reduce((a, b) => a + b, 0);
+        expect(spent).toBe(end.siteTicks);
+    });
+
     test('a contested site blocks the refused druid, then the farm moves to the next site', async () => {
         const h = druidFarm(new Set(['taverley']));
         try {
@@ -731,6 +778,28 @@ describe('ensurePrayerPots', () => {
             expect(h.attacks.taverley).toBeLessThanOrEqual(Math.ceil(CAMP_IDLE_LEAVE_TICKS / 10) + 1);
             expect(outBank[139]).toBe(2);
         } finally {
+            h.listeners.clear();
+        }
+    });
+
+    test('facing a refused druid that a rival hits does not hold the camp', async () => {
+        const h = druidFarm(new Set(['taverley']), undefined, true);
+        const logs: string[] = [];
+        const log = console.log;
+        console.log = (...a: unknown[]) => { logs.push(a.join(' ')); };
+        try {
+            const outBank = await ensurePrayerPots(h.q, FARM_BANK, 3);
+            console.log = log;
+            const arrive = h.moves.find((m) => m.x === 2933 && m.z === 9849)!;
+            const door = h.moves.find((m) => m.x === 2566 && m.z === 3356)!;
+            expect(door.tick - arrive.tick).toBeLessThan(120);
+            const leave = JSON.parse(logs.find((l) => l.startsWith('LEGENDS_CAMP_LEAVE '))!.slice('LEGENDS_CAMP_LEAVE '.length));
+            // The one druid is clicked again each 8-tick block: no fake fight between the refusals.
+            expect(leave.camp).toBe('ranarr taverley druid');
+            expect(leave.refusals).toBeGreaterThanOrEqual(CAMP_IDLE_LEAVE_TICKS / 10);
+            expect(outBank[139]).toBe(2);
+        } finally {
+            console.log = log;
             h.listeners.clear();
         }
     });
