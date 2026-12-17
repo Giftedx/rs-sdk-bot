@@ -5,7 +5,7 @@ import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
 import { parseCliMode } from '../src/ironman-cli';
 import {
-    auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
+    auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, lawsAfter, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
     compareSchedule, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
@@ -561,20 +561,29 @@ test('travel between places comes from the world planner matrix, for every place
     expect(regionTravelTicks('nowhere', 'varrock', 'realistic')).toBe(32);
 });
 
-test('a move teleports only with law runes from kills: the chaos druid row drops them, no shop sells them', () => {
+test('a move teleports with law runes: chaos druid kills drop them, and the Lundail and Regicide visits top them up to 24', () => {
     // Falador to Varrock: 241 walked tiles; with runes held the Varrock Teleport and a 37-tile walk.
     const walk = regionTravel('falador', 'varrock', 'realistic');
     const tele = regionTravel('falador', 'varrock', 'realistic', true);
     expect(walk).toEqual({ ticks: 128, laws: 0 });
     expect(tele.laws).toBe(1);
     expect(tele.ticks).toBeLessThan(walk.ticks / 3);
-    // The Magic Guild law shelf reads empty live: only herb-druids (chaos_druid.rs2, 2 laws on 7 of 128 kills) gives laws.
-    const sources = loadIronmanActivities().filter(a => a.lawRunes).map(a => [a.id, a.lawRunes!.count]);
-    expect(sources).toEqual([['herb-druids', 140]]);
+    // Varrock Teleport needs no quest, so the early caster (no quest done) casts it too.
+    const early = regionTravel('falador', 'varrock', 'realistic', true, undefined, true);
+    expect(early.laws).toBe(1);
+    expect(early.ticks).toBeLessThan(walk.ticks / 3);
+    // The Magic Guild law shelf reads empty live. herb-druids (chaos_druid.rs2, 2 laws on 7 of 128 kills) adds laws;
+    // the Lundail visits of lundail-runes and regicide buy laws up to 24 (a float).
+    const sources = loadIronmanActivities().filter(a => a.lawRunes).map(a => [a.id, a.lawRunes!.count, !!a.lawRunes!.float]);
+    expect(sources).toEqual([['lundail-runes', 24, true], ['regicide', 24, true], ['herb-druids', 140, false]]);
+    expect(lawsAfter(5, { lawRunes: { count: 24, float: true, evidence: 'CODE-READ', source: '' } })).toBe(24);
+    expect(lawsAfter(30, { lawRunes: { count: 24, float: true, evidence: 'CODE-READ', source: '' } })).toBe(30);
+    expect(lawsAfter(5, { lawRunes: { count: 140, evidence: 'CODE-READ', source: '' } })).toBe(145);
+    expect(lawsAfter(5, {})).toBe(5);
     for (const mode of ['floor', 'realistic'] as const) {
         const opt = optimizedFrozen(mode);
         let place: string | undefined, farmPlace: string | undefined;
-        let laws = 0;
+        let laws = 0, qp = 0;
         const done = new Set<string>();
         for (const s of opt.order) {
             const a = loadIronmanActivities().find(x => x.id === s.id)!;
@@ -582,11 +591,12 @@ test('a move teleports only with law runes from kills: the chaos druid row drops
             if (s.coinFarmTicks > 0 && farmPlace) place = farmPlace;
             if (s.travelTicks > 0 && place && a.place) {
                 const walkTicks = regionTravelTicks(place, a.place, mode, done);
-                // Before the druid laws every move walks, at the walking level of the shortcut quests done so far;
-                // after them a move teleports only when that is faster, and spends its laws.
+                // With no laws every move walks, at the walking level of the shortcut quests done so far. With laws a
+                // move teleports only when that is faster, and spends its laws: while quests are open, with the
+                // teleports that need no quest (teleportEarly).
                 if (laws === 0) expect(s.travelTicks).toBe(walkTicks);
                 else if (s.travelTicks < walkTicks) {
-                    const cast = regionTravel(place, a.place, mode, true);
+                    const cast = regionTravel(place, a.place, mode, true, undefined, qp < MAX_QP);
                     expect(s.travelTicks).toBe(cast.ticks);
                     laws -= cast.laws;
                 } else expect(s.travelTicks).toBe(walkTicks);
@@ -594,7 +604,8 @@ test('a move teleports only with law runes from kills: the chaos druid row drops
             }
             if (a.place && (s.workTicks > 0 || (a.qp ?? 0) > 0)) place = a.endPlace ?? a.place;
             if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) farmPlace = a.place;
-            laws += a.lawRunes?.count ?? 0;
+            laws = lawsAfter(laws, a);
+            qp += a.qp ?? 0;
             done.add(s.id);
         }
     }
@@ -692,3 +703,17 @@ test('a stored seed fits the current rows, and the seeded optimizer is never wor
         if (searched.boardTickSum === alone.boardTickSum) expect(searched.rankSum).toBeLessThanOrEqual(alone.rankSum);
     }
 }, OPTIMIZER_TIMEOUT_MS);
+
+test('a row that takes items another row makes requires that row, so a search cannot move it ahead of them', () => {
+    const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
+    // smith-15-unlock smelts the two iron bars of The Knight's Sword and the five bronze bars of Tourist Trap
+    // (plan-stages.ts smith-15-unlock; the strict segments of both quests take them from the bank).
+    expect(byId.get('knights-sword')!.requires).toContain('smith-15-unlock');
+    expect(byId.get('tourist-trap')!.requires).toContain('smith-15-unlock');
+    // A row whose output feeds later rows names it: no row gives the plan nothing it can see.
+    const required = new Set([...byId.values()].flatMap(a => [...(a.requires ?? []), ...(a.suppliedBy ?? []).map(s => s.id)]));
+    const sparesFrom = new Set([...byId.values()].flatMap(a => (a.spare ? [a.spare.from] : [])));
+    const nothing = [...byId.values()].filter(a => !a.train && !a.xp && !a.qp && !a.lawRunes && !required.has(a.id) && !sparesFrom.has(a.id)
+        && !a.coins?.gain && !a.coins?.farm && !a.coins?.perTick).map(a => a.id);
+    expect(nothing).toEqual([]);
+});

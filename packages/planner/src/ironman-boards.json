@@ -546,7 +546,8 @@
         "smithing": 15
       },
       "requires": [
-        "dorics-quest"
+        "dorics-quest",
+        "smith-15-unlock"
       ],
       "xp": {
         "smithing": 318125
@@ -643,7 +644,8 @@
       "qp": 2,
       "requires": [
         "knights-sword",
-        "fletch-10-unlock"
+        "fletch-10-unlock",
+        "smith-15-unlock"
       ],
       "minLevel": {
         "fletching": 10,
@@ -1245,6 +1247,12 @@
         "floor": 302,
         "realistic": 362
       },
+      "lawRunes": {
+        "count": 24,
+        "float": true,
+        "evidence": "CODE-READ",
+        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to 24 (skipIfOwnedMin 24) and the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL): the planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
+      },
       "coins": {
         "cost": 2047,
         "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): 24 law 1,282, 83 air 701 (the account banks 24), 4 fire, 4 water. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
@@ -1647,6 +1655,12 @@
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 44-regicide hosted lockstep run 48184926601 (5645/5734/5487t, seeds 7/8/9) from a new account in plan order",
+      "lawRunes": {
+        "count": 24,
+        "float": true,
+        "evidence": "CODE-READ",
+        "source": "plan-stages.ts REGICIDE_FLOAT_ARGS: the regicide-prep.ts Lundail visit tops the laws up to 24 teleport laws (FLOAT_LAWS 26, less the 2 that legends-prep keeps in the bank), for an order with no lundail-runes row and for one whose Lundail laws were cast."
+      },
       "coins": {
         "gain": 15000,
         "source": "server quest scripts inv_add(inv, coins, N): quest_regicide 15,000"
