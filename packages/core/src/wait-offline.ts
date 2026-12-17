@@ -1,9 +1,11 @@
-// A wait spent logged out. The boards count logged-in ticks only (World.ts advancePlaytime runs in the player loop),
-// and a relog costs about 1 playtime tick (research/tick-tricks-web.md section 14). So a worker that must wait for a
-// shop restock or a respawn ends its run, with `wait_offline=<ticks>` in its RESULT line, instead of waiting in game.
+// A wait spent logged out. The boards count logged-in ticks only (World.ts advancePlaytime runs in the player loop).
+// A relog costs each open board the 6-tick relog penalty plus the login's logged-in ticks (relog-cost.ts). So a worker
+// that must wait longer than that for a shop restock or a respawn ends its run, with `wait_offline=<ticks>` in its
+// RESULT line, instead of waiting in game.
 // The runner that started it (scripts/ironman-live-run/plan-row-live.ts) waits that long with no login, then runs
 // the step again, at most OFFLINE_WAIT_MAX_RERUNS times, and stops when a rerun repeats the previous result.
 
+import { relogTicksPerBoard } from './relog-cost';
 import { LIVE_TICK_MS } from './websocket-proxy';
 
 export const OFFLINE_WAIT_MAX_RERUNS = 5;
@@ -84,7 +86,10 @@ export function respawnWatch(): RespawnWatch {
     };
 }
 
-/** Emit `wait_offline=<ticks>` only when incomplete and expected respawn wait exceeds rerun overhead. */
+/**
+ * Emit `wait_offline=<ticks>` only when incomplete and expected respawn wait exceeds rerun overhead. The rerun overhead
+ * is never below the price of its relog (relog-cost.ts relogTicksPerBoard): a shorter wait is cheaper in game.
+ */
 export function offlineRespawnAsk(o: {
     waitTicks: number;
     rerunCostTicks?: number;
@@ -93,7 +98,7 @@ export function offlineRespawnAsk(o: {
     if (o.targetMet) return null;
     const wait = Math.round(o.waitTicks);
     if (!(wait > 0)) return null;
-    const rerunCost = Math.max(1, Math.round(o.rerunCostTicks ?? OFFLINE_WAIT_RERUN_DEFAULT_TICKS));
+    const rerunCost = Math.max(relogTicksPerBoard(), Math.round(o.rerunCostTicks ?? OFFLINE_WAIT_RERUN_DEFAULT_TICKS));
     if (wait <= rerunCost) return null;
     return waitOfflineText(Math.min(wait, OFFLINE_WAIT_MAX_TICKS));
 }

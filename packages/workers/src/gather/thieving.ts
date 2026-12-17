@@ -28,6 +28,7 @@ import { foodTotalHeal, objIdByDebugName, questFoodDefinitions } from '../../../
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
+import { STUN_RELOG_LOGIN_TICKS, relogBeatsWait } from '../../../core/src/relog-cost';
 import { ownedAccounts } from '../../../core/src/tradeguard';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -2571,13 +2572,21 @@ export function stunRelogMode(raw: string | undefined): StunRelogMode {
     throw Error(`STUN_RELOG must be 0, 1 or auto, not ${raw}`);
 }
 
+/** The stand a relog skips when it starts at "You fail to pick": 2 ticks to the hit, then the 8-tick stun. */
+export const STUN_FAIL_SKIP_TICKS = 10;
+/** The stand a relog skips when it starts at the hit: the 8-tick stun at most. */
+export const STUN_HIT_SKIP_TICKS = 8;
+
 /**
- * Whether a pickpocket fail ends in a relog. The relog costs about 1 logged-in tick against the 8-tick stun; an XP
- * action inside the stun (planStunGuest) moves another board in those ticks, so auto keeps the stun for it.
+ * Whether a pickpocket fail ends in a relog. A relog costs each open board the 6-tick relog penalty plus the login's
+ * logged-in ticks (relog-cost.ts relogTicksPerBoard), so auto relogs only when the stand it skips (`skipTicks`) is
+ * longer. An XP action inside the stun (planStunGuest) moves another board in those ticks, so auto keeps the stun for
+ * it. `always` relogs at any price.
  */
-export function shouldStunRelog(o: { mode: StunRelogMode; canRelog: boolean; guestWork: boolean }): boolean {
+export function shouldStunRelog(o: { mode: StunRelogMode; canRelog: boolean; guestWork: boolean; skipTicks?: number }): boolean {
     if (!o.canRelog || o.mode === 'off') return false;
-    return o.mode === 'always' || !o.guestWork;
+    if (o.mode === 'always') return true;
+    return !o.guestWork && relogBeatsWait(o.skipTicks ?? STUN_FAIL_SKIP_TICKS, STUN_RELOG_LOGIN_TICKS);
 }
 
 export function parseGoldfarmTargetLevel(cfg: NormalizedGatherConfig): number | undefined {
@@ -3214,7 +3223,10 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         }
         // "You fail to pick" comes 2 ticks before the hit and the 8-tick stun (thieving.rs2 pickpocket fail): a relog
         // now skips both.
-        if ((outcome === 'failed' || outcome === 'stunned') && shouldStunRelog({ mode: relogMode, canRelog: canRelog(s), guestWork: stunGuestWork() })) {
+        if ((outcome === 'failed' || outcome === 'stunned') && shouldStunRelog({
+            mode: relogMode, canRelog: canRelog(s), guestWork: stunGuestWork(),
+            skipTicks: outcome === 'failed' ? STUN_FAIL_SKIP_TICKS : STUN_HIT_SKIP_TICKS,
+        })) {
             picks++;
             fails++;
             noopRun = 0;
