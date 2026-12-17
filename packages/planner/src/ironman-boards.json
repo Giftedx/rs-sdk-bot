@@ -2468,6 +2468,62 @@
       }
     },
     {
+      "id": "magic-alch-lundail",
+      "label": "High Alchemy on Lundail's 250 Nature Runes (Staff of Fire), the Smithing Loop's Iron Platebodies First -> Magic 99, at most 406,250 XP",
+      "guideOrder": 55.05,
+      "kind": "skill",
+      "place": "ardougne",
+      "qp": 0,
+      "requires": [
+        "smith-iron-furnace"
+      ],
+      "minLevel": {
+        "magic": 66
+      },
+      "train": {
+        "skill": "magic",
+        "toLevel": 99,
+        "xpPerTick": {
+          "floor": 316.64,
+          "realistic": 310.99,
+          "evidence": "MEASURED",
+          "source": "ironman-plan-stages 55-magic-alch-lundail, route-chain run 50004585234 (seed-7/8/9 segment logs, PLAN_ROW_STEP results): high alchs 149 / 142 / 144 (3 platebodies, then willow longbows) for 242,125 / 230,750 / 234,000 Magic XP in segments of 1,398 / 1,356 / 1,349 ticks. Rate = train XP / (segment ticks - setupTicks realistic 610), pooled for realistic (706,875 / 2,273); floor the best seed (seed 9, 234,000 / 739). The guessed start held 3,726 coins after the staff, so the trip bought about 146 natures, not the 250 of the shelf. A cast gives 1,625 Magic XP (magic_spells.dbrow magic_spell_high_alch experience 650 x 25)."
+        }
+      },
+      "setupTicks": {
+        "floor": 582,
+        "realistic": 610,
+        "evidence": "MEASURED",
+        "source": "Route-chain run 50004585234, segment 55-magic-alch-lundail: the staff of fire buy at the Magic Guild (aio-market shop-buy magic_guild) took 209 / 204 / 207 ticks and the Lundail trip (scripts/route/lundail-laws.ts: Ardougne lever, Mage Arena, back to the Ardougne north bank, 267-268 walk ticks) 401 / 393 / 375 ticks at seeds 7, 8, 9. Realistic the slowest seed (209 + 401), floor the fastest (207 + 375)."
+      },
+      "coins": {
+        "shelf": [
+          {
+            "id": "lundail-nature",
+            "cost": 20,
+            "unitXp": 1625,
+            "delta": 30,
+            "stock": 250
+          },
+          {
+            "id": "magic-guild-staff-of-fire",
+            "cost": 1500,
+            "unitXp": 1000000
+          }
+        ],
+        "back": {
+          "unitXp": 1625,
+          "each": 336,
+          "from": "smith-iron-furnace",
+          "fromUnitXp": 5075
+        },
+        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan does not count; the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted."
+      },
+      "evidence": "MEASURED",
+      "source": "High Alchemy option for Magic 66-99 on bought nature runes (research/smith-magic-strict.md 'Magic methods': 323.8 XP a tick against 107.47 for magic-curse-shop-99). The stage is scripts/ironman-live-run/plan-stages.ts magic-alch-lundail; no strict route chain proves it; the cast rate is a hosted bench and the Lundail trip one live run. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing. Camelot Teleport on Lundail law runes (347 XP a tick for the casts, tools/measure/floor-teleport.ts) is not priced: no hosted bench at this volume.",
+      "strict": { "segment": "ironman-plan-stages 55-magic-alch-lundail", "run": "50004585234", "ticks": [1398, 1356, 1349] }
+    },
+    {
       "id": "magic-curse-99",
       "label": "Splash Curse in an Iron Set over the Ardougne Cow Field Fence on Own Body and Water Runes (Distentor Essence) -> Magic 99",
       "guideOrder": 55,

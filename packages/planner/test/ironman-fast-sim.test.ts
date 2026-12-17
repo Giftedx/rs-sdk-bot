@@ -123,7 +123,7 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
     const main = loadIronmanActivities();
     const all = loadIronmanActivitiesWithCandidates();
     const candidates = all.filter(a => !main.some(m => m.id === a.id));
-    expect(candidates.map(a => a.id)).toEqual(['magic-alch-lundail', 'magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
     // No candidate has a stage or a strict proof, so none may enter the live seed.
     for (const a of candidates) expect(a.strict).toBeUndefined();
     const curse = all.find(a => a.id === 'magic-curse-shop-99')!;
@@ -137,8 +137,9 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
     // The Fire Bolt row pays for its staff of fire once, and nothing when Magic is already 99.
     const bolt = all.find(a => a.id === 'magic-firebolt-shop-99')!;
     expect(stepCoins(bolt, xp, sold).cost).toBe(1500 + shelfCostSpan(15, 0, Math.ceil(gain / 767.8)) + shelfCostSpan(4, 0, Math.ceil(gain / 255.93)));
-    // High Alchemy buys Lundail's whole nature shelf (250 at shop_delta 30) and the staff of fire: 406,250 XP at most.
-    const alch = all.find(a => a.id === 'magic-alch-lundail')!;
+    // High Alchemy (a main row with a stage) buys Lundail's whole nature shelf (250 at shop_delta 30) and the staff of
+    // fire: 406,250 XP at most.
+    const alch = main.find(a => a.id === 'magic-alch-lundail')!;
     expect(stepCoins(alch, xp, sold)).toMatchObject({ cost: shelfCostSpan(20, 0, 250, 30) + 1500, need: 250 * 1625 });
     xp.magic = XP_LEVELS[99]!;
     expect(stepCoins(bolt, xp, sold)).toEqual({ cost: 0, gain: 0, units: 0, need: 0 });

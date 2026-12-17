@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { lundailRunesShort, parseLundailLawArgs } from './lundail-laws';
+import { lundailNaturesShort, lundailRunesShort, parseLundailLawArgs, parseNaturesToLevel } from './lundail-laws';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
 import { lundailLawTrip } from './regicide-prep';
 
 test('lundail-laws takes an account and a law count of 1 to 250 (the Lundail shelf)', () => {
@@ -27,4 +29,32 @@ test('the trip also buys the Family Crest and Biohazard runes the bank lacks tha
     expect(lundailRunesShort({ ...bank, [death]: 20, [water]: 10 }, PRESETS as any).map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!)).toEqual([[water, 6], [death, 4]]);
     // No slash item: no web passage, no trip.
     expect(lundailRunesShort({ [fire]: 0 }, PRESETS as any)).toEqual([]);
+});
+
+test('NATURES_TO_LEVEL buys the natures for High Alchemy casts to the level, at most the 250 of the shelf', () => {
+    const axe = 1359, nature = 561;
+    // Live IronKilt after Watch Tower: Magic 660,297 XP, 0 natures, a rune axe banked: 209 casts of 1,625 XP to 99.
+    expect(lundailNaturesShort({ [axe]: 1 }, 660_297, 99).map((r) => [r.id, r.short])).toEqual([[nature, Math.ceil((xpForLevel(99) - 660_297) / 1625)]]);
+    expect(Math.ceil((xpForLevel(99) - 660_297) / 1625)).toBe(209);
+    expect(lundailNaturesShort({ [axe]: 1, [nature]: 200 }, 660_297, 99).map((r) => r.short)).toEqual([9]);
+    expect(lundailNaturesShort({ [axe]: 1, [nature]: 209 }, 660_297, 99)).toEqual([]);
+    // Magic 99,500: more casts than the shelf holds.
+    expect(lundailNaturesShort({ [axe]: 1 }, 99_500, 99).map((r) => r.short)).toEqual([250]);
+    expect(lundailNaturesShort({ [axe]: 1 }, xpForLevel(99), 99)).toEqual([]);
+    // No level or no slash item: no natures.
+    expect(lundailNaturesShort({ [axe]: 1 }, 660_297, undefined)).toEqual([]);
+    expect(lundailNaturesShort({}, 660_297, 99)).toEqual([]);
+    expect(parseNaturesToLevel(undefined)).toBeUndefined();
+    expect(parseNaturesToLevel('99')).toBe(99);
+    expect(() => parseNaturesToLevel('40')).toThrow();
+});
+
+test('the nature buy takes every banked coin: IronKilt banks 14,456 of 19,682 for 209 natures (16,630 coins)', () => {
+    // 1,500 + 100 x 209 = 22,400 asks for more than the bank holds, so the trip withdraws the whole stack. The 5,226 pack
+    // coins stay in the pack (openBankChecked deposits nothing), so the trip carries all 19,682.
+    expect(lundailCoinTake(14_456, [{ short: 209 }])).toBe(14_456);
+    expect(lundailCoinTake(14_456, [{ short: 209 }]) + 5_226).toBe(19_682);
+    expect(lundailCoinTake(50_000, [{ short: 209 }])).toBe(22_400);
+    expect(lundailCoinTake(50_000, [])).toBe(1_500);
+    expect(lundailCoinTake(0, [{ short: 209 }])).toBe(0);
 });

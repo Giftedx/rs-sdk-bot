@@ -597,7 +597,9 @@ export function artisanPreflight(acct: WorkerAccountView, rawCfg: ArtisanConfig,
                     const recipe = itemMagicRecipe('high-alch', itemName);
                     if (target !== null) {
                         const casts = alchCasts(skillXp(acct, 'Magic'), target);
-                        if (casts.low + casts.high > 0) {
+                        // ALCH_ALLOW_EMPTY=1: a run with no supplies is a no-op (runAlch alchOutcome), so an old bank view
+                        // that misses the runes a row bought just before must not block it.
+                        if (casts.low + casts.high > 0 && resolveArtisanSetting(cfg, 'ALCH_ALLOW_EMPTY') !== '1') {
                             checkSupply(acct, world, 561, 1, 'Nature rune', blockers, missingItems);
                             checkSupply(acct, world, recipe.target, 1, itemName, blockers, missingItems);
                         }
