@@ -77,7 +77,22 @@ function legendsPrepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
         bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
           { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
-      pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,})\}$/m.test(s) },
+      pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,}),/m.test(s) },
+    // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS) from live IronKilt's bank before plan-59:
+    // 1 law, 100 air, 49,317 coins. It holds 29 laws and 107 air after Lundail and keeps the 32,000 pickaxe coins.
+    { key: 'extra:regicide-prep-lundail-float', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', timeoutMs: 900_000,
+      scriptArgs: ['FLOAT_LAWS=24', 'RUNES_HELD=556:107,554:9,555:7,557:3', 'FLOAT_COIN_RESERVE=32000'],
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
+          { id: 1759, count: 4 }, { id: 1329, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 },
+          { id: 563, count: 1 }, { id: 556, count: 100 }, { id: 554, count: 79 }, { id: 555, count: 77 }, { id: 557, count: 71 }, { id: 995, count: 49_317 }] },
+      pass: s => {
+        const line = s.match(/^REGICIDE_PREP_LUNDAIL (.+)$/m)?.[1];
+        if (!ok(s) || !line) return false;
+        const r = JSON.parse(line);
+        return r.laws >= 29 && r.float?.laws === 24 && r.float.runes.some((x: { id: number; banked: number }) => x.id === 556 && x.banked >= 107)
+          && r.coinsAfter >= 32_000;
+      } },
   ];
 }
 

@@ -84,3 +84,10 @@ test('with RUNES_HELD the trip buys that list and not the preset runes; without 
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, held))).toEqual([[fire, 4], [water, 4], [air, 83]]);
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, {})).some(([id]) => id === death)).toBe(true);
 });
+
+test('a Lundail trip with no cosmic carries twice the value of the runes it buys, laws included', () => {
+    // 24 laws (value 40) and 7 air (value 4), no cosmic: 1,920 + 56, not 1,500 + 700.
+    expect(lundailCoinTake(50_000, [{ id: 556, short: 7 }], 24, 0)).toBe(1_976);
+    // The cosmic budget stays when cosmic runes are bought.
+    expect(lundailCoinTake(50_000, [], 2, 4)).toBe(1_660);
+});

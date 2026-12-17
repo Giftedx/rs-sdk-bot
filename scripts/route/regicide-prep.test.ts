@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
@@ -125,4 +125,24 @@ test('5+ laws banked, under 2 unlit arrows and another shortage: no Koftik trip,
     expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.spade)).toBe(true);
     expect(inv.some(i => i.id === REGICIDE_PREP_ITEMS.unlitArrow)).toBe(false);
     expect(inv.filter(i => i.id === REGICIDE_PREP_ITEMS.ironArrow).reduce((n, i) => n + i.count, 0)).toBe(2);
+});
+
+test('the Regicide Lundail visit also buys the teleport float, and keeps the rune pickaxe coins', () => {
+    const { law, coins } = REGICIDE_PREP_ITEMS;
+    // Live IronKilt before plan-59: 1 law, 49,317 coins after the pack deposit, 100 air, mithril scimitar for the webs.
+    const bank: Record<number, number> = { [law]: 1, [coins]: 49_317, 556: 100, 554: 79, 555: 77, 557: 71, 1329: 1 };
+    const float = regicideFloatFromEnv({ FLOAT_LAWS: '24', RUNES_HELD: '556:107,554:9,555:7,557:3', FLOAT_COIN_RESERVE: '32000' })!;
+    const buy = regicideFloatBuy(bank, lundailLawTrip(bank, REGICIDE_LAWS), float)!;
+    // 1 held + 4 for Regicide + 24 float = 29 laws; only air is short of RUNES_HELD.
+    expect(buy.laws).toBe(24);
+    expect(buy.runes.map((r) => [r.id, r.short])).toEqual([[556, 7]]);
+    // Twice the rune value: 80 x 28 laws + 8 x 7 air.
+    expect(buy.coins).toBe(80 * 28 + 8 * 7);
+    expect(bank[coins]! - buy.coins).toBeGreaterThanOrEqual(32_000);
+    // The float adds no trip, and never spends the reserve.
+    expect(regicideFloatBuy(bank, 0, float)).toBeUndefined();
+    expect(regicideFloatBuy({ ...bank, [coins]: 33_000 }, 4, float)).toBeUndefined();
+    expect(regicideFloatBuy(bank, 4, undefined)).toBeUndefined();
+    expect(regicideFloatFromEnv({ EADGAR_GRAIN: '10' })).toBeUndefined();
+    expect(() => regicideFloatFromEnv({ FLOAT_LAWS: 'x' })).toThrow();
 });

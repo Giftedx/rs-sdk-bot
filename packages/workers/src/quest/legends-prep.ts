@@ -420,10 +420,24 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
 }
-/** The coins the Lundail trip takes from the bank: 1,500 for the cosmic runes and 100 for each other rune short, at most
- *  the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and add to it. */
-export function lundailCoinTake(bankCoins: number, extraShort: readonly { short: number }[]): number {
-    return Math.min(1500 + 100 * extraShort.reduce((n, e) => n + Math.max(0, e.short), 0), bankCoins);
+/** The value of each rune Lundail sells (skill_magic/configs/runes.obj cost). */
+export const LUNDAIL_RUNE_VALUE: Readonly<Record<number, number>> = {
+    554: 4, 555: 4, 556: 4, 557: 4, 558: 3, 559: 3, 560: 30, 561: 20, 562: 15, 563: 40, 564: 15,
+};
+/** The coins the Lundail trip takes from the bank, at most the bank's stack (withdrawBatchFast then withdraws it all):
+ *  1,500 for the cosmic runes, and twice the value of each other rune bought. A shelf sells at its value plus 1% for
+ *  each unit sold below full stock (shop.rs2 calc_shop_value, delta 10), so twice the value covers the first 100 sold.
+ *  A line with no id counts 100 coins a unit. The trip goes into the Wilderness, so it carries no more than the buy.
+ *  Pack coins stay in the pack and add to it. */
+export function lundailCoinTake(
+    bankCoins: number,
+    extraShort: readonly { id?: number; short: number }[],
+    needLaw = 0,
+    needCosmic = 1,
+): number {
+    const unit = (id: number | undefined) => (id !== undefined && LUNDAIL_RUNE_VALUE[id] !== undefined ? 2 * LUNDAIL_RUNE_VALUE[id]! : 100);
+    const runes = extraShort.reduce((n, e) => n + unit(e.id) * Math.max(0, e.short), 0) + unit(LEGENDS_ITEMS.law) * Math.max(0, needLaw);
+    return Math.min((needCosmic > 0 ? 1500 : 0) + runes, bankCoins);
 }
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
@@ -451,7 +465,7 @@ export async function acquireCosmicRunes(
     const useArdyTele = lundailTravelLaws(bank) > 0;
     await withdrawIdsChecked(q, [
         // A rune's shop price is at most about twice its value; 100 coins each covers any Lundail rune but the cosmic.
-        { id: LEGENDS_ITEMS.coins, amount: lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, extraShort) },
+        { id: LEGENDS_ITEMS.coins, amount: lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, extraShort, needLaw + (useArdyTele ? 2 : 0), needCosmic) },
         { id: slashId!, amount: 1 },
         ...wantFood,
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
