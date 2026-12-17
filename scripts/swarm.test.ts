@@ -713,6 +713,34 @@ test('an orphaned end clears once a logout after the orphaned attempt is confirm
     // An unreadable proof proves nothing.
     expect(resolvedOrphanEnds(new Map([['KnightRider', orphan]]), [], () => { throw Error('unreadable'); }, now)).toEqual([]);
 });
+test('a dropped session of an enabled live Ironman job gets no orphan end, and its orphan end clears, so the swarm starts the job again', async () => {
+    const { orphanedSessionEnds, resolvedOrphanEnds, droppedSessionRetries, swarmStartAdmission } = await import('../packages/fleet/src/swarm');
+    const live = 'scripts/ironman-live-run/live-runner.ts', attempt = '1797532883095-0000011076-0000000001';
+    const job = (account: string, over: Partial<Job> = {}) => ({ key: account, accounts: [account], host: false, job: { account, script: live, enabled: true, ...over } as Job });
+    const retries = droppedSessionRetries([job('IronKilt'), job('Paused', { enabled: false }), job('Standing', { standing: true }), job('Quester', { script: 'scripts/quest-chain.ts' })]);
+    expect([...retries]).toEqual(['ironkilt']);
+    const retriesDropped = (a: string) => retries.has(a.toLowerCase());
+    const proof = (a: string, reason = 'ended disconnected') =>
+        ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: a === 'IronKilt' ? attempt : 'id-' + a, reason });
+    const producer = () => ({ pid: 11076, createdAt: 1, updatedAt: 2 });
+    // The scan runs while the start waits (memory floor, maxBots, stagger, drain): it records no end that holds the job.
+    expect(orphanedSessionEnds(['IronKilt', 'Paused', 'Quester'], new Map(), [], a => proof(a), producer, () => false, () => null, retriesDropped))
+        .toEqual([['Paused', 'exit orphaned: attempt id-Paused owner 11076 gone'], ['Quester', 'exit orphaned: attempt id-Quester owner 11076 gone']]);
+    // An open session or an unknown end of the live job still gets an orphan end for the session recovery.
+    expect(orphanedSessionEnds(['IronKilt'], new Map(), [], a => proof(a, 'session active or outcome unknown'), producer, () => false, () => null, retriesDropped))
+        .toEqual([['IronKilt', `exit orphaned: attempt ${attempt} owner 11076 gone`]]);
+    // The orphan end that the scan wrote before this repair clears on the same dropped attempt only.
+    const orphan = { at: 1_797_546_095_302, reason: `exit orphaned: attempt ${attempt} owner 11076 gone` };
+    const ended = new Map([['IronKilt', orphan], ['Quester', { at: 1, reason: 'exit orphaned: attempt id-Quester owner 11076 gone' }]]);
+    expect(resolvedOrphanEnds(ended, [], a => proof(a), orphan.at + 1, retriesDropped))
+        .toEqual([{ account: 'IronKilt', reason: orphan.reason, confirmed: attempt, dropped: true }]);
+    expect(resolvedOrphanEnds(ended, [], a => ({ ...proof(a), attemptId: 'newer' }), orphan.at + 1, retriesDropped)).toEqual([]);
+    expect(resolvedOrphanEnds(ended, ['ironkilt'], a => proof(a), orphan.at + 1, retriesDropped)).toEqual([]);
+    expect(resolvedOrphanEnds(ended, [], a => proof(a), orphan.at + 1)).toEqual([]);
+    // Only the start of a live Ironman job admits a dropped session.
+    expect(swarmStartAdmission({ script: './scripts\\ironman-live-run\\live-runner.ts' })).toEqual({ dropped: true });
+    expect(swarmStartAdmission({ script: 'scripts/quest-chain.ts' })).toEqual({ dropped: false });
+});
 test('a held session whose owner pid a later process holds gets an end record, from one read of the process table', async () => {
     const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const held = (a: string) => ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: 'id-' + a, reason: 'session active or outcome unknown' });
