@@ -1457,6 +1457,17 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
+    // With no view yet (a fresh session and no status row), look in the pack before a walk to the nearest bank: coins
+    // that the pack already holds need no bank read.
+    if (checkBank === 'nearest' && !curView) {
+        abortIfFlagged();
+        if (!activeSession || activeEnded) {
+            activeEnded = false;
+            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            watchSessionEnd(activeSession);
+        }
+        curView = observedView();
+    }
     const needBank = prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);

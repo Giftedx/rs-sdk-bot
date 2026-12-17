@@ -697,10 +697,11 @@ describe('the row runner rules', () => {
     // chain 50040810155 seed 9: heroes-quest bought no armour with 1,795 of 6,850 coins and no farm).
     test('a row with a coin cost and no funding bank reads the nearest bank', () => {
         const info = (row: string) => planRowInfo(planStageForRow(row)!.id)!;
+        const bank = (row: string) => { const i = info(row); return 'steps' in i.spec ? rowFundingBank(i.spec, i.coinCost) : 'no steps'; };
         expect(info('heroes-quest').coinCost).toBeGreaterThan(0);
         expect('fundingBank' in info('heroes-quest').spec).toBe(false);
-        expect(rowFundingBank(info('heroes-quest').spec, info('heroes-quest').coinCost)).toBe('nearest');
-        expect(rowFundingBank(info('curse-kit').spec, info('curse-kit').coinCost)).toEqual([3185, 3436]);
+        expect(bank('heroes-quest')).toBe('nearest');
+        expect(bank('curse-kit')).toEqual([3185, 3436]);
         expect(rowFundingBank({}, 0)).toBeUndefined();
         for (const id of Object.keys(PLAN_ROWS)) {
             const stage = planStageForRow(id);
