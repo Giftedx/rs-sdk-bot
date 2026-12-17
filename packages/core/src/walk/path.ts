@@ -38,6 +38,8 @@ export interface PathDeps {
     eat?(): Promise<unknown>;
     // Whether the client can walk from the bot's tile to `to` in its loaded scene (reach.ts); null when unknown.
     reach?(to: { x: number; z: number; level: number }, opts?: { adjacentOk?: boolean }): boolean | null;
+    // Whether a player can stand on the tile in the client's loaded scene (reach.ts clientStand); null when unknown.
+    standable?(tile: { x: number; z: number; level: number }): boolean | null;
     // A paid crossing at this door tile (travel.ts fareCrossings): its Open starts a dialogue that takes the fare.
     // With `dialog` and `answer` the walk answers its choices; `coins` is the pack's coins, null when unknown.
     fare?(level: number, loc: PathTile): { coins: number; choices: readonly string[]; label: string; waived?: boolean } | null;
@@ -303,6 +305,28 @@ function selectClickIndex(
     return top;
 }
 
+// A goal tile that holds a blocking loc (a table, a diagonal wall) is never arrived on: the client routes a click on it
+// to the nearest tile it can reach, often the bot's own tile, and the server accepts each click without a step. Live:
+// a respawn stand on the diagonal wall 3107,3159 in the Wizards' Tower held fighter:wizard at 3107,3160 for two
+// 500-tick budgets with one walk click each tick (hosted route run 50010793872 seed 11). The bot at `p`, at most
+// BLOCKED_GOAL_RING tiles from such a goal, is as near as it can get when no tile nearer the goal is standable and
+// reachable. An unknown tile counts as standable and reachable.
+const BLOCKED_GOAL_RING = 3;
+export function nearestToBlockedGoal(deps: Pick<PathDeps, 'standable' | 'reach'>, level: number, goal: PathTile, p: PathTile): boolean {
+    const d = d8(p, goal);
+    if (!deps.standable || d < 1 || d > BLOCKED_GOAL_RING) return false;
+    for (let r = 1; r < d; r++) {
+        for (let x = goal.x - r; x <= goal.x + r; x++) {
+            for (let z = goal.z - r; z <= goal.z + r; z++) {
+                if (Math.max(Math.abs(x - goal.x), Math.abs(z - goal.z)) !== r) continue;
+                const t = { x, z, level };
+                if (deps.standable(t) !== false && deps.reach?.(t) !== false) return false;
+            }
+        }
+    }
+    return true;
+}
+
 /** Walks through waypoints the way a player clicks ahead on the minimap. */
 // Resolves after `n` ticks of deps.onTick.
 function waitDepsTicks(deps: PathDeps, n: number): Promise<void> {
@@ -440,6 +464,7 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         let movementEpoch = 0, rejectedWalks = 0, movementRepaths = 0;
         let rejectionReplan = false, rejectionReplanned = false;
         let dodged = '', dodges = 0;
+        let goalStandable: boolean | null = null;   // deps.standable of the goal tile, asked again while unknown
         let bestGoalDist = d8(start, points[0] ?? goal), maxSeg = 0, progressTick = 0, progressDoors = 0;
         let boxMinX = start.x, boxMaxX = start.x, boxMinZ = start.z, boxMaxZ = start.z, boxRepaths = 0;
         const boxVisited = new Set<number>([tileKey(start.x, start.z)]);
@@ -758,7 +783,19 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                 if (p.level !== level) return finish(false, `left level ${level}`);
                 // Near the goal is arrival, unless the goal is out of reach and a closed door lies on the path: then
                 // the door is opened first (a bot two tiles from an NPC, behind its house wall, cannot talk to it).
-                if (d8(p, goal) <= goalTol && !(deps.reach?.({ x: goal.x, z: goal.z, level }, { adjacentOk: true }) === false && shutDoorAt(Math.max(0, idx), tiles.length - 1))) return finish(true);
+                const goalDist = d8(p, goal);
+                let blockedNear = false;
+                if (goalDist > goalTol && goalDist <= BLOCKED_GOAL_RING) {
+                    goalStandable ??= deps.standable?.({ x: goal.x, z: goal.z, level }) ?? null;
+                    blockedNear = goalStandable === false && nearestToBlockedGoal(deps, level, goal, p);
+                }
+                if ((goalDist <= goalTol || blockedNear) && !(deps.reach?.({ x: goal.x, z: goal.z, level }, { adjacentOk: true }) === false && shutDoorAt(Math.max(0, idx), tiles.length - 1))) {
+                    if (!blockedNear) return finish(true);
+                    const detail = `goal ${goal.x},${goal.z},${level} blocked: nearest stand ${p.x},${p.z} at ${goalDist} tiles`;
+                    console.log(`WALK_GOAL_BLOCKED ${JSON.stringify({ goal: { x: goal.x, z: goal.z, level }, tol: goalTol, at: { x: p.x, z: p.z }, dist: goalDist, ticks })}`);
+                    log(detail);
+                    return finish(true, detail);
+                }
                 if (opts.stop?.()) return finish(false, 'stopped');
                 if (ticks > maxTicks) return finish(false, `budget ${maxTicks} ticks at ${p.x},${p.z}`);
                 const moved = p.x !== last.x || p.z !== last.z;

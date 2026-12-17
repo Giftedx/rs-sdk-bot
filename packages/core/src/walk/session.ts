@@ -35,7 +35,7 @@ export async function sessionWalker(s: {
     ended?: Promise<unknown>;
     bot?: { eatFood?(target?: unknown): Promise<unknown> };
 }, walkOpts: { noFareFloat?: boolean } = {}): Promise<PathDeps> {
-    const [{ dangerSummary, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach }] = await Promise.all([
+    const [{ dangerSummary, guardWalk, harmlessHunter, huntersNear, liveHunters, npcReach, planAroundHarm, protectedFromMelee, stateWalkProfile, walkExposure, walkVerdict, withDanger }, { clientReach, clientStand }] = await Promise.all([
         import('../danger'),
         import('../reach'),
     ]);
@@ -55,7 +55,7 @@ export async function sessionWalker(s: {
     const noExposure = { tiles: 0, damage: 0, maxHit: 0, burst: 0, zones: [] };
     await installDoorPolicy(s.sdk, s.client);
     const pos = () => { const p = s.sdk.getState()?.player; return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
-    const reach = clientReach(s.client, pos);
+    const reach = clientReach(s.client, pos), standable = clientStand(s.client, pos);
     // Harm ground (danger/exposure.ts) is priced with the Hitpoints, food, prayer and run energy of each plan's moment.
     const profile = () => { const st = s.sdk.getState(); return stateWalkProfile(accountForSdk(s.sdk), st?.player, st?.prayers); };
     const planLocal: PathDeps['plan'] = (level, from, to, avoid) => {
@@ -77,6 +77,7 @@ export async function sessionWalker(s: {
         tick: () => s.sdk.getState()?.tick,
         pos,
         ...(reach ? { reach } : {}),
+        ...(standable ? { standable } : {}),
         onTick: cb => s.onTick(cb),
         ended: s.ended,
         walk: (x, z) => s.direct({ type: 'walkTo', x, z, running: true, reason: 'SDK' }),

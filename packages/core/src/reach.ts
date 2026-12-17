@@ -131,6 +131,24 @@ export function clientStep(client: unknown, me: () => Tile | null): ((from: Tile
         return (flags(lx, lz)! & SQ_BLOCKED) === 0 && canStepLocal(flags, lx, lz, dx, dz);
     };
 }
+/**
+ * A stand probe on the client's loaded scene: true when a player can stand on the tile (no SQ_BLOCKED flag). Null when
+ * the client exposes no collision map, or the tile is outside the scene or on another level than the player.
+ */
+export function clientStand(client: unknown, me: () => Tile | null): ((tile: Tile) => boolean | null) | null {
+    const c = client as SceneClient | undefined;
+    if (!c || !Array.isArray(c.collision) || typeof c.mapBuildBaseX !== 'number' || typeof c.mapBuildBaseZ !== 'number') return null;
+    return tile => {
+        const p = me();
+        if (!p || p.level !== tile.level) return null;
+        c.ensureCollision?.();
+        const map = c.collision![c.minusedlevel ?? 0];
+        if (!map) return null;
+        const lx = tile.x - c.mapBuildBaseX!, lz = tile.z - c.mapBuildBaseZ!;
+        if (lx < 0 || lz < 0 || lx >= SIZE || lz >= SIZE) return null;
+        return (map.flags[lx * SIZE + lz]! & SQ_BLOCKED) === 0;
+    };
+}
 // A reach probe on the client's loaded scene, or null when the client exposes no collision map.
 // The answer is null when either tile is outside the scene or on another level.
 export function clientReach(client: unknown, me: () => Tile | null): ((to: Tile, opts?: { adjacentOk?: boolean; maxSteps?: number }) => boolean | null) | null {
