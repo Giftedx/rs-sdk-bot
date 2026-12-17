@@ -145,3 +145,22 @@ test('a walk after a pickup sent through the SDK counts as loot', () => {
     w.dispose();
     expect(sdk.send).toBe(send);
 });
+
+test('a swing published with the NPC hit on the player under one observationId counts', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    let events: any[] = [];
+    const s: any = {
+        sdk: { getState: () => ({ tick: t, player: { worldX: 1, worldZ: 1, combat: { targetType: 'npc', targetIndex: 1 } }, nearbyNpcs: [{ index: 1, id: 32, hp: 9, distance: 1 }], combatEvents: events, inventory: [] }) },
+        tick: () => t,
+        onTick: (cb: () => void) => { cbs.push(cb); return () => {}; },
+    };
+    const w = watchFightTicks(s, { ids: new Set([32]), speed: () => 4 });
+    t++;
+    events = [
+        { type: 'damage_taken', sourceType: 'npc', targetType: 'player', targetIndex: -1, tick: t, observationId: 7 },
+        { type: 'damage_dealt', sourceType: 'player', targetType: 'npc', targetIndex: 1, tick: t, observationId: 7 },
+    ];
+    for (const cb of cbs) cb();
+    expect(w.tally().counts.swing).toBe(1);
+});

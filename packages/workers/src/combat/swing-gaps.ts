@@ -164,10 +164,13 @@ export function watchFightTicks(
         if (!st || !p) return;
         const now = s.tick();
         let swung = false;
+        // One publication can carry several events under one observationId (the NPC's hit and the player's): read every
+        // event newer than the last publication seen, then move the cursor.
+        const seen = cursor;
         for (const e of st.combatEvents ?? []) {
             const c = e.observationId ?? e.tick ?? -1;
-            if (c <= cursor) continue;
-            cursor = c;
+            if (c <= seen) continue;
+            if (c > cursor) cursor = c;
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.targetType === 'npc') {
                 swung = true;
                 lastHit = e.targetIndex;
