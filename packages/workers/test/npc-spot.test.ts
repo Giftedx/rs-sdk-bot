@@ -63,7 +63,7 @@ function world(script: (tick: number, w: { npcs: any[]; rivalClick(): void }) =>
         name: 'npc-spot', client: { selfSlot: 1, npc: {} }, tick: () => tick, ended: new Promise(() => {}),
         onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
         sdk: {
-            getState: () => ({ player, inventory, equipment: [], nearbyNpcs: npcs, nearbyLocs: [], nearbyPlayers: [], groundItems: [], bank: { isOpen: false } }),
+            getState: () => ({ player, inventory, equipment: [{ id: 1333, count: 1, slot: 3, name: 'Rune scimitar' }], nearbyNpcs: npcs, nearbyLocs: [], nearbyPlayers: [], groundItems: [], bank: { isOpen: false } }),
             getInventory: () => inventory,
             getSkill: (name: string) => (name === 'Hitpoints' ? { name, level: 50, baseLevel: 50, experience: 0 } : undefined),
             getStateAge: () => 0,
