@@ -564,6 +564,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'research/quest-points-board.md Digsite',
     },
     'heroes-quest': {
+        // The black armour costs 6,850 coins (ironman-boards.json heroes-quest coins). A fresh session has seen only the
+        // pack, so read the nearest bank first and the knight farm pays the shortfall (route chain 50040810155 seed 9:
+        // 1,795 coins banked, hero-prep "bank withdraw short on item 1125", no farm).
+        fundingBank: 'nearest',
         steps: [
             { text: 'scripts/route/hero-prep.ts', quest: "Hero's Quest" },
             quester('hero', "Hero's Quest"),

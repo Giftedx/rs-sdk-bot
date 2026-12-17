@@ -716,6 +716,8 @@ describe('the row runner rules', () => {
         expect(PLAN_ROWS['qp-frem-ikov-misc']).toMatchObject({ fundingBank: [3092, 3243] });
         expect(PLAN_ROWS['rune-pickaxe']).toMatchObject({ fundingBank: 'nearest' });
         expect(PLAN_ROWS['lundail-runes']).toMatchObject({ fundingBank: 'nearest' });
+        // 6,850 coins of black armour: route chain 50040810155 seed 9 reached hero-prep with 1,795 and no farm.
+        expect(PLAN_ROWS['heroes-quest']).toMatchObject({ fundingBank: 'nearest' });
         const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
