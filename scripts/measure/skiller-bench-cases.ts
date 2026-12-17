@@ -2333,10 +2333,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s),
     })),
-    // A restart of the prep in Morytania from IronKilt's state at the plan-70 restart. 'stay': the held kit and meals
-    // cover Haunted Mine, so the prep reads the Canifis bank and stays. 'leave': without the chisel the prep leaves through
-    // Paterdomus (the walker has no link west of the Salve) and buys it in Varrock.
-    ...(['stay', 'leave'] as const).map(mode => ({
+    // A restart of the prep from IronKilt's state at the plan-70 restart. 'stay': the held kit and meals cover Haunted
+    // Mine, so the prep reads the Canifis bank and stays. 'leave': without the chisel the prep leaves through Paterdomus
+    // (the walker has no link west of the Salve) and buys it in Varrock. 'yanille': the same kit from the Magic Guild
+    // upstairs in Yanille (IronKilt's restart after its Haunted Mine sweep waited for blood runes) reads the Yanille bank
+    // and stays.
+    ...(['stay', 'leave', 'yanille'] as const).map(mode => ({
       key: `extra:morytania-prep-resume-${mode}`,
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/route/morytania-prep.ts',
@@ -2346,11 +2348,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"ticks":(\d+)/,
       presetConfig: (() => {
         const st = IRONKILT_MORYTANIA_RESUME();
+        if (mode === 'yanille') return { ...st, position: { x: 2595, z: 3088, level: 1 } };
         return mode === 'stay' ? st : { ...st, bank: st.bank.filter(i => i.id !== 1755) };
       })(),
-      pass: (s: string) => ok(s) && (mode === 'stay'
-        ? /^MORYTANIA_PREP_FROM_MORYTANIA \{"work":\[\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)
-        : /^MORYTANIA_PREP_FROM_MORYTANIA \{"work":\["chisel"\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s)),
+      pass: (s: string) => ok(s) && (mode === 'leave'
+        ? /^MORYTANIA_PREP_CHECK \{"bank":\{"x":3512,"z":3480,"level":0\},"work":\["chisel"\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s)
+        : new RegExp(`^MORYTANIA_PREP_CHECK \\{"bank":\\{"x":${mode === 'stay' ? '3512,"z":3480' : '2613,"z":3092'},"level":0\\},"work":\\[\\],`, 'm').test(s)
+          && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)),
     })),
     // The rest of the plan-70 qp-morytania-chain row from IronKilt's restart state: the prep stays, the 4 complete quests
     // skip, Haunted Mine runs with 19 sharks, and the exit step leaves Morytania to the Varrock east bank.
