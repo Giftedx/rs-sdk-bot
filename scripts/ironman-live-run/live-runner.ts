@@ -21,6 +21,7 @@ import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveW
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planStages, stageTable } from './plan-stages';
 import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
+import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, stageAlt } from './owner-hold';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
@@ -37,8 +38,6 @@ const LOGS_DIR = join(LIVE_DIR, 'logs');
 const RECEIPTS_DIR = join(LIVE_DIR, 'receipts');
 const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
-const ABORT_FLAG_PATH = join(LIVE_DIR, 'graceful-abort.flag');
-const PLANNED_LOW_HP_PATH = join(LIVE_DIR, 'planned-low-hp.flag');
 const SHOP_MEMORY_PATH = join(LIVE_DIR, 'shop-drained.json');
 
 class StageFailure extends Error {
@@ -444,7 +443,7 @@ function startAnomalyWatch(
                 const line = `[live-runner][${stageId}] ${report.summaryLine}`;
                 process.stdout.write(line + '\n');
                 appendFileSync(logPath, line + '\n');
-                if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(PLANNED_LOW_HP_PATH) || anyPlannedLowHp() })) {
+                if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(plannedLowHpPath(account)) || anyPlannedLowHp() })) {
                     abortWritten = true;
                     const snap = report.snapshot;
                     const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';
@@ -457,8 +456,8 @@ function startAnomalyWatch(
                     const detailLine = `[live-runner][${stageId}] ANOMALY_ABORT_SUMMARY anomalies=[${anomaliesStr}] tick=${snap.tick} hp=${hpStr} pos=${posStr} progressTick=${snap.progressTick} combos=[${combosStr}]`;
                     process.stdout.write(detailLine + '\n');
                     appendFileSync(logPath, detailLine + '\n');
-                    writeFileSync(ABORT_FLAG_PATH, report.summaryLine + '\n');
-                    const msg = `[live-runner][${stageId}] Wrote graceful-abort.flag: ${report.summaryLine}`;
+                    writeFileSync(abortFlagPath(account), report.summaryLine + '\n');
+                    const msg = `[live-runner][${stageId}] Wrote ${abortFlagPath(account)}: ${report.summaryLine}`;
                     process.stdout.write(msg + '\n');
                     appendFileSync(logPath, msg + '\n');
                 }
@@ -726,8 +725,8 @@ async function main(): Promise<void> {
                 nextHasStopFile: !!nextStop,
             });
 
-            rmSync(ABORT_FLAG_PATH, { force: true });
-            rmSync(PLANNED_LOW_HP_PATH, { force: true });
+            rmSync(abortFlagPath(account), { force: true });
+            rmSync(plannedLowHpPath(account), { force: true });
 
             const watchTimer = startAnomalyWatch(stage.id, account, logPath, startMs);
             let code: number;
@@ -765,8 +764,8 @@ async function main(): Promise<void> {
                 }
             } finally {
                 clearInterval(watchTimer);
-                rmSync(ABORT_FLAG_PATH, { force: true });
-                rmSync(PLANNED_LOW_HP_PATH, { force: true });
+                rmSync(abortFlagPath(account), { force: true });
+                rmSync(plannedLowHpPath(account), { force: true });
             }
 
             prevStage = stage;
