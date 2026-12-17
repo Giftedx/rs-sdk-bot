@@ -40,6 +40,8 @@ import { lastResult } from '../../packages/core/src/run-child';
 import { stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
+import { gateRerunLogin } from '../../packages/core/src/site-census';
+import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
@@ -1329,8 +1331,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             } else {
                 // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
                 const runite = isContestedWait(result) && /\brunite\b/.test(result);
-                await sleepOffline(offlineWaitMs(wait), () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now())));
+                const stop = () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now()));
+                await sleepOffline(offlineWaitMs(wait), stop);
                 if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: spotterWake(Date.now()) })}`);
+                // A site that another player still stands at keeps the rerun logged out (core/src/site-census.ts).
+                const gate = await gateRerunLogin({
+                    result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
+                });
+                if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
             }
             previous = result;
             result = await execute();

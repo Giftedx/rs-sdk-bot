@@ -18,6 +18,7 @@ import {LEASE_MAX_AGE_MS,SIDE_NAME} from '../packages/core/src/fleet';
 import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
+import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
 
 type BrainChain = { account: string; goal?: string; step?: string };
 type Bot={name:string;job?:{enabled?:boolean;state?:string}|null};
@@ -57,7 +58,7 @@ export type LoopStallSummary={count:number;accounts:string[]};
 export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
 export type DeadSummary={total:number;helpers:number;protectedCount:number;lumbridgeHelpers:string[];otherHelpers:string[]};
 // `ironmanBoards`: the Iron Man hiscore lines and alerts (tools/ironman-boards.ts); null when they could not be read.
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;ironmanBoards?:{lines:string[];alerts:string[]}|null};
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;ironmanBoards?:{lines:string[];alerts:string[]}|null;audits?:StageAuditSummary[]|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -174,7 +175,9 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
         add('alerts',()=>{
             const alerts=(state.alerts??[]).filter(a=>!a.practice).map(a=>({key:a.kind,name:a.name}));
-            const parts=[...(alerts.length?[tally(alerts)]:[]),...(local.ironmanBoards?.alerts??[])];
+            // tools/ironman-stage-audit.ts saves one summary for each account it audits.
+            const audit=stageAuditAlert(local.audits??[],now);
+            const parts=[alerts.length?tally(alerts):null,audit,...(local.ironmanBoards?.alerts??[])].filter(Boolean);
             return parts.length?'alerts  '+parts.join('; '):null;
         });
         add('ticks',()=>{
@@ -220,7 +223,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
     }else{
         out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
-        add('alerts',()=>local.ironmanBoards?.alerts.length?'alerts  '+local.ironmanBoards.alerts.join('; '):null);
+        add('alerts',()=>{const parts=[stageAuditAlert(local.audits??[],now),...(local.ironmanBoards?.alerts??[])].filter(Boolean);return parts.length?'alerts  '+parts.join('; '):null;});
     }
     add('ironman-boards',()=>local.ironmanBoards===undefined?null:local.ironmanBoards===null?'ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read'
         :local.ironmanBoards.lines.length?local.ironmanBoards.lines:null);
@@ -470,11 +473,13 @@ if(import.meta.main){
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
     const dead=readDeadSummary(fleetStateFile(main));
+    let audits:StageAuditSummary[]|null=null;
+    try{audits=readStageAudits(stageAuditDir(main));}catch{/* unreadable audits hide only that part of the alerts line */}
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
     // A dynamic import: tools/ci-gate.ts imports this file, and the board lines load the planner.
     const boardsPromise=import('./ironman-boards').then(m=>m.readIronmanBoards(main,Date.now())).catch(()=>null);
     const [state,procs,hereCheckout,mainCheckout,progress,ironmanBoards]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise,boardsPromise]);
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironmanBoards},Date.now()))console.log(line);
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironmanBoards,audits},Date.now()))console.log(line);
 }

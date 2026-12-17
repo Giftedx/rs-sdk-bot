@@ -65,6 +65,11 @@ export type RowSpec =
         needsAlt?: boolean;
         /** The Shield of Arrav helper must not have done the quest, so the run can name a fresh one (--arrav-alt). */
         altRole?: 'arrav';
+        /**
+         * With needsAlt: a script and flags that stage the partner alone (its kit, its spot, logged out). The live runner
+         * runs it with the partner's name while the main account plays the stages before (live-runner.ts PARTNER_PRESTAGE).
+         */
+        altPrep?: string;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number] | 'nearest';
         /** Inspect the supplies of an earlier stage when the status has no bank. */
@@ -451,7 +456,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/route/hero-prep.ts', quest: "Hero's Quest" },
             quester('hero', "Hero's Quest"),
-        ], needsAlt: true,
+        ], needsAlt: true, altPrep: 'scripts/generated/quest-hero.ts --prepare-helper',
         evidence: 'extra:hero-strict-melee with the co-op Phoenix partner',
     },
     'smith-iron-furnace': {
@@ -843,6 +848,7 @@ export function planStages(): readonly StageDef[] {
             id, kind: 'module', script: PLAN_ROW_SCRIPT, args: ['--row', row], outputs,
             ...('steps' in spec && spec.needsAlt ? { needsAlt: true } : {}),
             ...('steps' in spec && spec.needsAlt && spec.altRole ? { altRole: spec.altRole } : {}),
+            ...('steps' in spec && spec.needsAlt && spec.altPrep ? { altPrep: spec.altPrep } : {}),
         });
         info.set(id, { index, row, spec, ...(train ? { train } : {}), coinCost });
     };
