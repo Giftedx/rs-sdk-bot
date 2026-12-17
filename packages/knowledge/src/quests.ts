@@ -18,10 +18,36 @@ export interface Quest {
     // coins left out, sorted. The quest uses these up: an account that runs it holds fewer after it. Present when the
     // build passes the item ids; a quest with no folder has none.
     takes?: number[];
+    // Pack slots that the quest folder's gives (`inv_add(inv, <item>, <count>)`) can fill, coins left out: one slot
+    // for a stackable item, the largest count for any other. An upper bound: it counts every give as held at once.
+    // Present when the build passes the stackable item names.
+    giveSlots?: number;
 }
 
 const COINS_NAME = 'coins';
 const INV_DEL = /\binv_del\(\s*inv\s*,\s*([a-z_][a-z0-9_]*)\s*,/g;
+const INV_ADD = /\binv_add\(\s*inv\s*,\s*([a-z_][a-z0-9_]*)\s*,\s*([^)]*)\)/g;
+
+/**
+ * The pack slots that `files` can fill with `inv_add(inv, <name>, <count>)`, coins left out: one slot for a stackable
+ * item, the largest literal count for any other. A count that is not a literal (`$count`, `min(30, %x)`) can fill the
+ * pack, so it counts 28.
+ */
+export function questGiveSlots(files: readonly { text: string }[], itemIds: ReadonlyMap<string, number>, stackable: ReadonlySet<string>): number {
+    const most = new Map<string, number>();
+    for (const f of files) {
+        for (const line of cleanLines(f.text)) {
+            for (const m of line.matchAll(INV_ADD)) {
+                const name = m[1]!;
+                if (name === COINS_NAME || !itemIds.has(name)) continue;
+                const count = m[2]!.trim();
+                const slots = stackable.has(name) ? 1 : /^\d+$/.test(count) ? Math.min(28, Number(count)) : 28;
+                most.set(name, Math.max(most.get(name) ?? 0, slots));
+            }
+        }
+    }
+    return Math.min(28, [...most.values()].reduce((a, b) => a + b, 0));
+}
 
 /** The item ids that `files` take from the pack with `inv_del(inv, <name>, ...)`, coins left out, sorted. */
 export function questTakes(files: readonly { text: string }[], itemIds: ReadonlyMap<string, number>): number[] {
@@ -77,6 +103,8 @@ export function buildQuests(input: {
     folderScripts: Map<string, { text: string; file: string }[]>;
     // Item ids by debugname, for each quest's `takes`.
     itemIds?: ReadonlyMap<string, number>;
+    // Debugnames of the stackable items, for each quest's `giveSlots`.
+    stackable?: ReadonlySet<string>;
 }): { quests: Quest[]; skipped: { line: string; text: string }[] } {
     const quests: Quest[] = [];
     const skipped: { line: string; text: string }[] = [];
@@ -140,6 +168,7 @@ export function buildQuests(input: {
             xp,
             src: `${input.proc.file}:${i + 1}`,
             ...(input.itemIds ? { takes: questTakes(folderFiles, input.itemIds) } : {}),
+            ...(input.itemIds && input.stackable ? { giveSlots: questGiveSlots(folderFiles, input.itemIds, input.stackable) } : {}),
         });
     });
     return { quests, skipped };
