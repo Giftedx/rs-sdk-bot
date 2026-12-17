@@ -17,6 +17,43 @@ import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
+import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE } from '../src/quest/legends-prep';
+import { CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
+import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
+import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
+import { parseSiteToken, RESOURCE_SITES } from '../../core/src/site-census';
+import { isContestedWait, parseWaitOffline } from '../../core/src/wait-offline';
+
+describe('Legends ranarr druid sites', () => {
+    test('the site order follows the druid worker: fastest empty site first, with its door needs', () => {
+        // Live HaggisIron and IronKilt: Thieving 99, Agility 82 and 99, a banked lockpick.
+        expect(legendsDruidSiteOrder({ agility: 82, thieving: 99, lockpick: true })).toEqual(['yanille', 'taverley', 'ardougne']);
+        expect(legendsDruidSiteOrder({ agility: 82, thieving: 99, lockpick: false })).toEqual(['taverley', 'ardougne']);
+        expect(legendsDruidSiteOrder({ agility: 56, thieving: 99, lockpick: true })).toEqual(['taverley', 'ardougne']);
+        expect(legendsDruidSiteOrder({ agility: 99, thieving: 45, lockpick: true })).toEqual(['taverley']);
+    });
+
+    test('contested messages block the druid, then the camp leaves', () => {
+        const refusal = classifyDruidRefusal('Someone else is fighting that.');
+        expect(refusal).toBe('contested');
+        expect(druidRefusalStep(refusal!, { stateTick: 10, lastDamageTick: -1 })).toEqual({ kind: 'block', ticks: 8 });
+        // Kills keep the camp; 4 refusals in the 100-tick sample reach the druid worker's switch rate.
+        expect(campLeaveReason({ now: 100, siteStartTick: 0, lastProgressTick: 95, refusals: 3 })).toBeNull();
+        expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS - 1, siteStartTick: 0, lastProgressTick: 95, refusals: 10 })).toBeNull();
+        expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS, siteStartTick: 0, lastProgressTick: 95, refusals: 4 })).toBe('contested');
+        // No XP and no loot for a full druid respawn and more: idle, well before the 120-tick live watch abort.
+        expect(campLeaveReason({ now: 59, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBeNull();
+        expect(campLeaveReason({ now: CAMP_IDLE_LEAVE_TICKS, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBe('idle');
+    });
+
+    test('each druid site has a census box equal to the druid worker census', () => {
+        for (const [site, key] of Object.entries(LEGENDS_DRUID_RESOURCE_SITE)) {
+            const { druids: _druids, ...box } = DRUID_CENSUS_SITES[site as keyof typeof DRUID_CENSUS_SITES];
+            expect(RESOURCE_SITES[key] as object).toEqual(box);
+            expect(parseSiteToken(druidSitesTakenError('ranarr', [site as keyof typeof LEGENDS_DRUID_RESOURCE_SITE]))).toBe(key);
+        }
+    });
+});
 
 test('a pickup interrupts only the outgoing camp attack and permits a bounded retry', () => {
     const box = { x0: 2560, x1: 2564, z0: 3354, z1: 3359 };
@@ -370,12 +407,15 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
 });
 
 describe('ensurePrayerPots', () => {
-    test('returns immediately when bank already has wantPots and farms Ardy druids when Ranarrs are missing', async () => {
-        const fast = await ensurePrayerPots({} as any, { 2434: 1, 139: 1 }, 2);
-        expect(fast).toEqual({ 2434: 1, 139: 1 });
-
+    // A fake account at the Ardougne south bank. Thieving 60 and Agility 50 leave out the Yanille room, so the farm
+    // tries Taverley, then Ardougne. At a site in `contested` each attack gets "Someone else is fighting that." and
+    // no XP; elsewhere each attack drops a grimy ranarr and gives XP.
+    const druidFarm = (contested: ReadonlySet<'taverley' | 'ardougne'>) => {
         let tick = 0;
-        const moves: Array<{ label: string; x: number; z: number }> = [];
+        let xp = 0;
+        let obs = 0;
+        const attacks = { taverley: 0, ardougne: 0 };
+        const moves: Array<{ label: string; x: number; z: number; tick: number }> = [];
         let bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
             { id: 1523, name: 'Lockpick', count: 1, slot: 0 },
             { id: 385, name: 'Shark', count: 10, slot: 1 },
@@ -391,12 +431,18 @@ describe('ensurePrayerPots', () => {
             nearbyLocs: [
                 { id: 2213, name: 'Bank booth', x: 2616, z: 3332, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
                 { id: 2554, name: 'Door', x: 2565, z: 3356, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }, { text: 'Picklock', opIndex: 2 }] },
-            ],
-            nearbyNpcs: [
-                { index: 11, id: 181, name: 'Chaos druid', x: 2562, z: 3356, distance: 1, inCombat: false, reachable: true },
+                { id: 1759, name: 'Ladder', x: 2884, z: 3397, distance: 1, optionsWithIndex: [{ text: 'Climb-down', opIndex: 1 }] },
+                { id: 1755, name: 'Ladder', x: 2884, z: 9797, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
             ],
             groundItems: [] as Array<{ id: number; name: string; x: number; z: number; distance: number; count: number }>,
+            gameMessages: [] as Array<{ text: string; observationId: number; tick: number }>,
         };
+        const site = () => (state.player.worldZ > 9700 ? 'taverley' : 'ardougne') as 'taverley' | 'ardougne';
+        Object.defineProperty(state, 'nearbyNpcs', {
+            get: () => [site() === 'taverley'
+                ? { index: 21, id: 181, name: 'Chaos druid', x: 2933, z: 9849, distance: 1, inCombat: false, reachable: true }
+                : { index: 11, id: 181, name: 'Chaos druid', x: 2562, z: 3356, distance: 1, inCombat: false, reachable: true }],
+        });
         const reindex = () => {
             state.inventory = state.inventory.map((it: any, idx: number) => ({ ...it, slot: idx }));
             state.bank.items = bankItems.filter((b) => b.count > 0);
@@ -448,6 +494,7 @@ describe('ensurePrayerPots', () => {
                     getInventory: () => state.inventory,
                     getEquipment: () => state.equipment,
                     getNearbyLocs: () => state.nearbyLocs,
+                    getSkill: (name: string) => ({ baseLevel: name === 'Thieving' ? 60 : name === 'Prayer' ? 47 : 50 }),
                     sendUseEquipmentItem: async (slot: number) => {
                         const eq = state.equipment.find((e: any) => e.slot === slot);
                         if (eq) {
@@ -473,6 +520,11 @@ describe('ensurePrayerPots', () => {
                     pickupItem: async (g: any) => {
                         state.groundItems = state.groundItems.filter((it: any) => it !== g);
                         addInv(g.id, 1, g.name);
+                        return { success: true };
+                    },
+                    interactLoc: async (loc: any) => {
+                        if (loc.id === 1759) Object.assign(state.player, { worldX: 2884, worldZ: 9797 });
+                        else if (loc.id === 1755) Object.assign(state.player, { worldX: 2884, worldZ: 3397 });
                         return { success: true };
                     },
                 },
@@ -515,14 +567,15 @@ describe('ensurePrayerPots', () => {
             lvl: () => 0,
             dialogOpen: () => false,
             guard: async () => undefined,
+            xp: () => xp,
             travel: async (label: string, to: { x: number; z: number }) => {
-                moves.push({ label, x: to.x, z: to.z });
+                moves.push({ label, x: to.x, z: to.z, tick });
                 state.player.worldX = to.x;
                 state.player.worldZ = to.z;
             },
             walk: async (label: string, pts: Array<{ x: number; z: number }>) => {
                 const to = pts.at(-1)!;
-                moves.push({ label, x: to.x, z: to.z });
+                moves.push({ label, x: to.x, z: to.z, tick });
                 state.player.worldX = to.x;
                 state.player.worldZ = to.z;
             },
@@ -533,7 +586,14 @@ describe('ensurePrayerPots', () => {
                 else if (loc.id === 2554 && op === 1) state.player.worldX = 2565;
             },
             attackNpc: async () => {
-                state.groundItems.push({ id: 207, name: 'Herb', x: 2562, z: 3356, distance: 1, count: 1 });
+                const here = site();
+                attacks[here]++;
+                if (contested.has(here)) {
+                    state.gameMessages.push({ text: 'Someone else is fighting that.', observationId: ++obs, tick });
+                    return { success: true };
+                }
+                xp += 40;
+                state.groundItems.push({ id: 207, name: 'Herb', x: state.player.worldX, z: state.player.worldZ, distance: 1, count: 1 });
                 return { success: true };
             },
             useOnItem: async (a: number, b: number) => {
@@ -548,14 +608,59 @@ describe('ensurePrayerPots', () => {
             fail: async (msg: string) => { throw new Error(msg); },
         };
 
+        return { q, moves, attacks, listeners };
+    };
+    const FARM_BANK = { 1523: 1, 385: 10, 1333: 1, 227: 2, 231: 2 };
+
+    test('returns immediately when bank already has wantPots and farms druids when Ranarrs are missing', async () => {
+        const fast = await ensurePrayerPots({} as any, { 2434: 1, 139: 1 }, 2);
+        expect(fast).toEqual({ 2434: 1, 139: 1 });
+
+        const h = druidFarm(new Set());
         try {
-            const outBank = await ensurePrayerPots(q, { 1523: 1, 385: 10, 1333: 1, 227: 2, 231: 2 }, 3);
-            expect(moves.some((m) => m.x === 2566 && m.z === 3356)).toBe(true);
+            const outBank = await ensurePrayerPots(h.q, FARM_BANK, 3);
+            // Taverley comes first (58 ticks a herb against Ardougne's 70) and gives both ranarrs.
+            expect(h.moves.some((m) => m.x === 2933 && m.z === 9849)).toBe(true);
+            expect(h.moves.some((m) => m.x === 2566 && m.z === 3356)).toBe(false);
             expect(outBank[139]).toBe(2);
             // The two banked snape grass cover the batch: no walk to the Rimmington snape grass.
-            expect(moves.some((m) => m.x >= 2900 && m.x <= 2925 && m.z >= 3270 && m.z <= 3300)).toBe(false);
+            expect(h.moves.some((m) => m.x >= 2900 && m.x <= 2925 && m.z >= 3270 && m.z <= 3300)).toBe(false);
         } finally {
-            listeners.clear();
+            h.listeners.clear();
+        }
+    });
+
+    test('a contested site blocks the refused druid, then the farm moves to the next site', async () => {
+        const h = druidFarm(new Set(['taverley']));
+        try {
+            const outBank = await ensurePrayerPots(h.q, FARM_BANK, 3);
+            const arrive = h.moves.find((m) => m.x === 2933 && m.z === 9849)!;
+            const door = h.moves.find((m) => m.x === 2566 && m.z === 3356)!;
+            expect(arrive).toBeDefined();
+            expect(door).toBeDefined();
+            // The camp leaves before the live watch's 120-tick no-progress abort (RUBBER_BAND).
+            expect(door.tick - arrive.tick).toBeLessThan(120);
+            // Each refusal blocks the druid for the 8-tick combat window: at most one click each 10 ticks.
+            expect(h.attacks.taverley).toBeGreaterThan(0);
+            expect(h.attacks.taverley).toBeLessThanOrEqual(Math.ceil(CAMP_IDLE_LEAVE_TICKS / 10) + 1);
+            expect(outBank[139]).toBe(2);
+        } finally {
+            h.listeners.clear();
+        }
+    });
+
+    test('with every site contested the step fails with a logged-out wait and the census token', async () => {
+        const h = druidFarm(new Set(['taverley', 'ardougne']));
+        try {
+            const err = await ensurePrayerPots(h.q, FARM_BANK, 3).then(() => '', (e: Error) => e.message);
+            expect(err).toBe(druidSitesTakenError('ranarr', ['taverley', 'ardougne']));
+            expect(parseSiteToken(err)).toBe('taverley-druids');
+            expect(isContestedWait(err)).toBe(true);
+            expect(parseWaitOffline(err)).toBe(LEGENDS_DRUID_OFFLINE_TICKS);
+            // The fail comes after the account left the tower.
+            expect(h.q.pos().worldX).toBeGreaterThanOrEqual(2565);
+        } finally {
+            h.listeners.clear();
         }
     });
 
