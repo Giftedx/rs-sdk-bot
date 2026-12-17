@@ -758,6 +758,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
                 env: {},
                 logsDir,
                 account: 'HaggisIron',
+                rows: ['dragon-slayer', 'fm-30-unlock'],
                 log: () => {},
                 deps: {
                     readServiceInfo: () => (pollCount > 0 ? { pid: 1, port: 4999, rev: 'rev1', dataKey: 'key1', workers: 1, started: 1 } : null),
@@ -791,6 +792,7 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             expect(prewarmCalledEnv.ROUTE_SERVICE).toBe('1');
             // Only the account that logs in: live HaggisIron waited two 300 s prewarms of 240 walks, most of them IronKilt's.
             expect(prewarmCalledArgs.slice(prewarmCalledArgs.indexOf('--bot'), prewarmCalledArgs.indexOf('--bot') + 2)).toEqual(['--bot', 'HaggisIron']);
+            expect(prewarmCalledArgs.slice(prewarmCalledArgs.indexOf('--rows'), prewarmCalledArgs.indexOf('--rows') + 2)).toEqual(['--rows', 'dragon-slayer,fm-30-unlock']);
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }

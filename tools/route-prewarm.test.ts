@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PLACE_HUBS } from './ironman-travel';
-import {
+import { stageRow,
     IRONMAN_SEED_BOT,
     IRONMAN_SEED_HUBS,
     collectPrewarmWalks,
@@ -201,6 +201,12 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
         // A live login prewarms only its own walks, by account name in any case.
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['ironhaggis'] })).toEqual([{ bot: 'IronHaggis', from, to, ms: 15164 }]);
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'] })).toEqual(ironmanSeedWalks());
+        // Another account's walk in a row this account runs next counts at any age, planned for this account.
+        expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'], rows: ['regicide'], as: 'IronKilt' }))
+            .toEqual([{ bot: 'IronKilt', from, to, ms: 15164 }]);
+        expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'], rows: ['dragon-slayer'], as: 'IronKilt' })).toEqual(ironmanSeedWalks());
+        expect(stageRow('plan-53-regicide')).toBe('regicide');
+        expect(stageRow('manual-69b-fire-talisman')).toBe('fire-talisman');
         expect(logRuns('no header', 'Abracadickra.log')).toEqual([{ account: 'Abracadickra', text: 'no header' }]);
         // A later run of the same stage by another account: each walk takes the account of its own run.
         const other = { x: 3029, z: 3217, level: 0 };
