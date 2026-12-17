@@ -4,6 +4,8 @@ import {
     ENTRANA_SEAWEED_TOUR,
     entranaGlassOptions,
     entranaGlassProduct,
+    entranaSeaweedTake,
+    entranaTelegrabRunes,
     inventoryRecipes,
     parseProductionCli,
     runEntranaGlass,
@@ -60,6 +62,28 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
+    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: true, waitRespawn: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '0', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: false, waitRespawn: true });
+});
+
+test('the two water seaweed spawns take Telekinetic Grab, and only with runes', () => {
+    // 2803,3382 and 2804,3385 sit on water tiles with water on every side: no pickup or shore stand reaches them.
+    for (const water of [{ x: 2803, z: 3382 }, { x: 2804, z: 3385 }]) {
+        expect(entranaSeaweedTake({ ...water, reachable: false }, true)).toBe('telegrab');
+        expect(entranaSeaweedTake({ ...water, reachable: false }, false)).toBe('skip');
+    }
+    expect(entranaSeaweedTake({ x: 2809, z: 3388, reachable: false }, true)).toBe('shore');
+    expect(entranaSeaweedTake({ x: 2807, z: 3384, reachable: true }, true)).toBe('pickup');
+    expect(entranaSeaweedTake({ x: 2807, z: 3384 }, false)).toBe('pickup');
+});
+
+test('entranaTelegrabRunes takes two casts a cycle plus one spare cycle, capped by the bank', () => {
+    // 530 glass at 10 a cycle: 53 cycles + 1 spare = 108 casts.
+    expect(entranaTelegrabRunes(530, 10, 33, 500)).toBe(108);
+    expect(entranaTelegrabRunes(530, 10, 33, 24)).toBe(24);
+    expect(entranaTelegrabRunes(530, 10, 32, 500)).toBe(0);
+    expect(entranaTelegrabRunes(0, 10, 99, 500)).toBe(0);
+    expect(entranaTelegrabRunes(5, 10, 99, 500)).toBe(4);
 });
 
 test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {
