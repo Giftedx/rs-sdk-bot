@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { auditStart, cacheKey, checkSegmentIronman, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, probeDeadline, probeStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { auditStart, cacheKey, checkSegmentIronman, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
 
 test('probe deadline covers setup and drains a timed out replay before returning', async () => {
   expect(probeDeadline(100, '89000')).toBe(89100);
@@ -474,4 +474,11 @@ describe('ROUTE_IRONMAN: a route segment must keep Iron Man status', () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+});
+
+test('a probe accepts the Iron Man guards and a live plan latency, and no other case setting', () => {
+  for (const ok of ['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500']) expect(PROBE_SETS.test(ok)).toBe(true);
+  for (const bad of ['ROUTE_SERVICE=1', 'IRONMAN_ELIGIBLE=0', 'ROUTE_PLAN_DELAY_MS=', 'ROUTE_PLAN_DELAY_MS=123456', 'X=1 ROUTE_PLAN_DELAY_MS=5']) expect(PROBE_SETS.test(bad)).toBe(false);
+  expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_PLAN_DELAY_MS=2500'])).toBe(true);
+  expect(probeSetsOk(['IRONMAN_ELIGIBLE=1', 'ROUTE_SERVICE=1'])).toBe(false);
 });

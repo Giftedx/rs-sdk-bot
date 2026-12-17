@@ -14,6 +14,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
+import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
 import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
@@ -65,7 +66,15 @@ const SEERS_FLAX = { x: 2744, z: 3445, level: 0 };
 const SEERS_WHEEL_HOUSE = { x: 2711, z: 3471, level: 1 };
 const CANDLE_MAKER = { x: 2800, z: 3439, level: 0 };
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
-const DOMMIK_SHOP = { x: 3320, z: 3321, level: 0 };
+// The furnace's jewellery menu (crafting_jewelry:rings_inv; the rev 289 pack has no crafting_gold interface): Make 1
+// on the gold ring slot.
+export function goldRingMenu() {
+    const ring = jewelleryRecipes().find(r => r.name === 'gold_ring');
+    if (!ring) throw Error('no gold_ring jewellery recipe');
+    return jewelleryMenu(ring, {}, true);
+}
+// Dommik's crafting shop in Al Kharid: his spawn is 3322,3194 (maps/m51_49.jm2 npc 545 at 58 58).
+export const DOMMIK_SHOP = { x: 3322, z: 3193, level: 0 };
 const AL_KHARID_GOLD = { x: 3294, z: 3287, level: 0 };
 const AL_KHARID_FURNACE = { x: 3274, z: 3186, level: 0 };
 
@@ -461,7 +470,8 @@ async function prepMisc(s: Session, deadlineTick: number) {
         if (!furnace) throw Error('Al Kharid furnace not found');
         await s.sdk.sendUseItemOnLoc(bar.slot, furnace.x, furnace.z, furnace.id);
         await waitUntil(s, () => !!s.sdk.getState()?.interface?.isOpen, { timeoutTicks: 8 });
-        await s.direct({ type: 'clickComponent', componentId: componentId('crafting_gold:ring_make1'), reason: 'SDK' });
+        const menu = goldRingMenu();
+        await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option!, menu.slot!);
         await waitUntil(s, () => held(s, GOLD_RING) > 0, { timeoutTicks: 8 });
     }
     if (held(s, GOLD_RING) < 1) throw Error('failed to obtain gold ring');

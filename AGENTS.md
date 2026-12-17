@@ -24,7 +24,7 @@ A failure starts repair work within the authorized scope. The responsible agent 
 
 ## Work loop
 
-1. Run `bun tools/now.ts` and read each line: free memory, stop files, controllers, heavy jobs, job states, Fleet Brain chains and defects, and this checkout and the main checkout against `origin/master`. A stop file with owner text is a pause, not a fault. A merged fix is live only when the main checkout holds it. Preserve others' edits. One owner per account, server and generated output.
+1. Run `bun tools/now.ts` and read each line: free memory, stop files, controllers, heavy jobs, job states, Fleet Brain chains and defects, the live Ironman runs (stage, ticks against plan, idle share, hold), and this checkout and the main checkout against `origin/master`. A stop file with owner text is a pause, not a fault. A merged fix is live only when the main checkout holds it. Preserve others' edits. One owner per account, server and generated output.
 2. Pick the task that moves a scoreboard most per hour (the plan's scoreboards and `packages/brain/` demand priorities). Name its useful game outcome and consumer. Every build needs a finite live consumer.
 3. Do the [look-before-you-build gate](#look-before-you-build). Then read the exact code path before changing it. Fix bugs once in the owning shared primitive in `packages/core/` or `packages/workers/` with a regression unit test rather than cloning or rewriting parallel route scripts (`bun tools/check-architecture.ts` blocks: safety-guard disables outside `scripts/measure/` and its allowlist; a service window check hand-rolled outside `packages/core/src/windows.ts`; a `scripts/route/*.ts` script that no code line names by path; slow single-item bank calls above the per-file ratchets of `scripts/route/` and `packages/workers/src/`; inline item-count sums above the per-area caps of `INLINE_COUNT_SUM_RATCHET` (count with `packages/core/src/inventory-count.ts`); and imports of `scripts/*.ts` shims). After two similar failures, change the method or get a new observation.
 4. Use the fastest check tier that proves the change:
@@ -73,7 +73,8 @@ Several agents work at once: local sessions on this PC (Claude Code, Codex, Anti
 
 Most of the game has a script, a bench case and a measured route. Before changing a script, bench case, route or tool, check the sources below and reuse unchanged task results (document-only changes skip gameplay checks):
 
-1. `bun tools/script-index.ts <word ...>` and `rg -l -i <game word> scripts packages` for NPC, item, place and skill names.
+1. Map the owner's words to the repo's terms first: the [Owner words](GLOSSARY.md#owner-words) table, or `bun tools/script-index.ts --capability <word ...>`, which prints its rows and the task map rows.
+   `bun tools/script-index.ts <word ...>` and `rg -l -i <game word> scripts packages` for NPC, item, place and skill names.
    For a capability (entry point, home files, coupled state, cheapest check), read the task map in [Choose and reuse](docs/script-contract.md#choose-and-reuse) or run `bun tools/script-index.ts --capability <word>`.
 2. `bun scripts/aio.ts --list` and `scripts/aio-quester.ts` for routes and quest mappings (including rs-stun-toolkit ports). The canonical Ironman Route is `ironman-plan-stages` (`scripts/ironman-live-run/plan-stages.ts` -> `scripts/measure/route-cases.ts`).
 3. `bun run bench --coverage`, `scripts/measure/aio-bench-cases.ts` and `bun run bench <pattern>` for bench cases, baselines and rival ticks.

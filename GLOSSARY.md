@@ -2,6 +2,56 @@
 
 Canonical domain language for the OSRS bot fleet, route planner, practice bench, and cross-side operations. Each entry names its authoritative source on a `_Source_:` line. `bun tools/check-doc-links.ts` checks that every entry has a source and that each source path exists. Keep commit history out of definitions.
 
+## Owner words
+
+The owner asks in plain words. Each row maps those words to the glossary term and to the command or file to start from. Read the row, then the entry, then extend the code it names. Do not build a second copy. `bun tools/script-index.ts --capability <word ...>` prints the rows of this table and of the [task map](docs/script-contract.md#choose-and-reuse) that hold every word. `tools/task-map.test.ts` checks that each term has an entry and that each start exists.
+
+| Owner says | Glossary term | Start here |
+|---|---|---|
+| "the end to end run", "the ironman run", "the runner", "launch IronKilt" | Live runner, Ironman Route | `bun scripts/ironman-live-run/live-runner.ts --account <name> --resume` |
+| "plan-32", "stage", "row", "every line of the run" | Plan stage, Plan row | `scripts/ironman-live-run/plan-stages.ts` |
+| "segment", "leg", "block" (of the route) | Route segment, Walk leg | `scripts/measure/ironman-plan-route.ts` |
+| "wasted ticks", "idle ticks", "no tick should be wasted" | Board-ticks, Tick waste | `bun scripts/ironman-live-run/stage-table.ts --account <name>` |
+| "keep watching both", "is it moving", "how's it going", "how far did it get" | Status check, Stage overrun | `bun tools/now.ts`, `bun scripts/ironman-live-run/live-watch.ts --account <name>` |
+| "plan walks before login", "prewarm", "route timeouts" | Route prewarm | `bun tools/route-prewarm.ts --ironman` |
+| "relog", "the log out thing", "6 extra ticks per log out" | Relog | `packages/workers/src/gather/thieving.ts` (`STUN_RELOG`) |
+| "snipe the ore", "watch the respawn", "gem rock timing", "NPC respawns" | Respawn spotter | `packages/workers/src/gather/runite-spot.ts`, `packages/workers/src/combat/npc-spot.ts` |
+| "co-op quest accounts", "the other account in the right spot" | Alt | `scripts/ironman-live-run/owner-hold.ts` (`stageAlt`) |
+| "prayer flicking", "tick manipulation", "tick tricks" | Prayer flick, Tick trick | `research/tick-tricks-web.md` |
+| "the planner", "the 21-board planner", "the order" | Ironman planner | `bun packages/planner/src/ironman-cli.ts --mode=realistic --order` |
+| "master guide", "times to beat" | Master Guide, Multi-hiscore speedrun | [Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md) |
+| "lessons list", "lost IrnBru wins", "learn from the runs" | Run lessons | `research/ironman-run-lessons.md` |
+| "hiscores", "boards", "rank" | Hiscore board | `bun packages/planner/src/scout-cli.ts` |
+| "practice", "run the practice", "practice run" | Practice, Rehearsal | `bun packages/practice/src/rehearse.ts` |
+| "bench", "smoke bench", "re-bench" | Bench | `bun run bench <case> --parallel 1` |
+| "hosted run", "hosted bench", "CI runners" | Bench, Ironman Route | `bun tools/hosted-route.ts ironman-plan-stages --seeds 7,8,9`, `bun tools/hosted-bench.ts <pattern> --seeds 7,8,9 --ref <branch>` |
+| "hill climb" | Hill climb | `bun scripts/measure/pk-spar-climb.ts` |
+| "gate", "run gate", "force gate", "gate and merge" | Local gate | `bun tools/ci-gate.ts --post` |
+| "is Haggis ready to launch" | Launch gate | `bun scripts/haggis-gate.ts --check` |
+| "hold", "held", "hold test" | Hold | `packages/core/src/session-admission.ts` |
+| "recover the accounts", "recovery" | Session recovery | `bun packages/fleet/src/session-recovery.ts --dry` |
+| "slot", "max_bots limit" | Bot slot | `packages/fleet/src/swarm.ts` (`admissionDecision`) |
+| "merge when green", "release both", "make it live" | Live update, Worker release | `bun packages/fleet/src/live-update.ts --dry` |
+| "standing rules", "you know what I will approve" | Standing rule | `AGENTS.md` |
+| "stop it", "pause it", "turn it off" | Owner stop file | `packages/fleet/src/swarm-stop.ts` |
+| "chat vapor", "open requests", "is everything done" | Owner request | `research/owner-requests.md` |
+| "kit", "cheapest kit", "army kits" | PK kit | `bun tools/gear.ts kit <kit>` |
+| "gear it", "loadout", "smartest weapon", "attack styles" | Loadout | `scripts/gear-reconcile.ts` |
+| "BiS", "best in slot", "best gear" | Best-in-slot | `bun tools/gear.ts best <slot>` |
+| "supply", "make the items ourselves", "helpers stage supplies" | Supply bill, Helper | `bun packages/planner/src/supply-bill.ts` |
+| "shop stock", "check the shop" | Shop stock | `packages/core/src/shop-shelf.ts` |
+| "bank management", "invent management", "bank trip" | Bank trip | `packages/core/src/bank-trip.ts` |
+| "transport", "teleports", "travel", "minimise walking" | Trip plan | `packages/core/src/trip.ts` |
+| "pk army", "pking", "spar", "champion" | PK army, Champion | `bun scripts/aio-pvp.ts <account> <mode>` |
+| "the gang", "Goondelf, Ligma, Sugma" | Gang | `research/gang-clones.md` |
+| "the pker", "multizone", "get past the wilderness" | Wilderness escape | `packages/workers/src/combat/survivability.ts` (`planWildernessEscape`) |
+| "every quest", "Quest Points", "quest sweep" | Quest sweep | `bun scripts/aio-quester.ts <account> sweep` |
+| "baker stall", "steal food", "the best tile" | Baker tuck | `packages/workers/src/gather/baker-tuck.ts` |
+| "goldfarm", "knight thieving" | Goldfarm | `packages/workers/src/gather/thieving.ts` (`runGoldfarmKnights`) |
+| "dashboard", "plugins", "minimap", "3d world viewer" | Dashboard | `bun packages/dashboard/server.ts` |
+| "specialist", "board account" | Specialist | `packages/core/src/specialist-boards.ts` |
+| "mock run", "block" (of the WeeQuickie run) | Mock run | `scripts/route-stage.ts` |
+
 ## Language
 
 ### Accounts and goals
@@ -283,6 +333,230 @@ A declarative multi-account operation manifest (such as a PK army squad) specify
 _Avoid_: squad config, ad-hoc group
 _Source_: `packages/brain/src/missions.ts`
 
+**Standing rule**:
+An owner rule that holds for every task, so the owner does not repeat it. The work rules are in `AGENTS.md`. The goals are in the plan. A standing rule is not a standing job.
+_Avoid_: standing order, standing job (for a rule)
+_Source_: [AGENTS.md](AGENTS.md#project-working-guide), [Scoreboards](docs/plans/joined-plan.md#scoreboards)
+
+**Owner request**:
+One numbered owner ask, with its status, evidence and next action. An ask that the chat named and no work closed (chat vapor) gets a row here.
+_Avoid_: todo, chat vapor (as a file name)
+_Source_: `research/owner-requests.md`
+
+**Status check**:
+`bun tools/now.ts`: free memory, stop files, controllers, heavy jobs, Fleet Brain chains, alerts and the checkouts against `origin/master`. For one live Ironman account, read the status file with `scripts/ironman-live-run/live-watch.ts` and the stage table with `scripts/ironman-live-run/stage-table.ts`. The dashboard shows the same status files.
+_Avoid_: monitor (for this tool: `scripts/monitor.ts` is the swarm watchdog)
+_Source_: `tools/now.ts`, `scripts/ironman-live-run/live-watch.ts`
+
+**Session recovery**:
+The pass that brings a live account with no confirmed logout, or in a bad place, back to a logged-out and known state. It proves account access and logout. It does not qualify the gameplay path that failed.
+_Avoid_: recovery (without a qualifier: `packages/workers/src/logistics/recover.ts` and `packages/core/src/death-recovery.ts` are other things)
+_Source_: `packages/fleet/src/session-recovery.ts`, `packages/core/src/session-recovery.ts`, `scripts/cloud-recover.ts`
+
+**Bot slot**:
+One live session that the swarm admits. `maxBots` in `swarm.json` sets the count. `admissionDecision` refuses a start for `maxBots` or for memory under the free floor. The Brain scheduler gives out the slots that trades do not hold.
+_Avoid_: seat, worker slot
+_Source_: `packages/fleet/src/swarm.ts` (`admissionDecision`), `packages/brain/src/scheduler.ts`
+
+**Live update**:
+The step that brings a merged change to the live fleet. The main checkout pulls `master`, and the controllers reload the changed workers. A merged PR is live only when the main checkout holds it.
+_Avoid_: deploy (without the tool name), release (for this step)
+_Source_: `packages/fleet/src/live-update.ts`, [Work loop](AGENTS.md#work-loop)
+
+**Hold**:
+A word with five senses. Always qualify it.
+(1) A held live start: no confirmed logout proof (`held`), or a peer that runs a stale worker release.
+(2) An account hold: a reservation or a hand job keeps the account from recovery, trades and Brain planning. `scripts/ironman-live-run/owner-hold.ts` checks it before an Ironman stage.
+(3) A delivery hold: a live update waits for the release build lock, a publish request, a running campaign or a trade.
+(4) A held account claim.
+(5) A PvP hold: a squad keeps a post (`ESCORT_HOLD`, `SQUAD_DAGGER_HOLD`). The bench cases `extra:clone-run1-dagger-hold*` are the hold test.
+_Avoid_: hold (without a qualifier)
+_Source_: `packages/core/src/session-admission.ts`, `packages/core/src/worker-release/peers.ts`, `packages/fleet/src/live-update/plan.ts`, `packages/core/src/fleet-trade-claim.ts`, `packages/workers/src/pvp/squad-dagger.ts`
+
+**Practice**:
+The isolated game engine on this PC that runs a bot with no effect on the live server. The bench, rehearsals, proof harnesses and route chains all run on it. `bun packages/practice/src/cli.ts up|down|status|bot|prove` drives it.
+_Avoid_: test server, sim (without the engine mode)
+_Source_: `packages/practice/src/cli.ts`, `packages/practice/src/stack.ts`
+
+**Hill climb**:
+A loop that changes one option, measures it against the best result so far, and keeps the better one. Each subject has its own climber: PvP fight options (`scripts/measure/pk-spar-climb.ts`, which writes `scripts/pk-champion.json`), the gang squad (`scripts/measure/pk-gang-climb.ts`) and the Ironman Route (the `ironman-hill-climb` skill, scored by the Ironman planner and the hosted route run). No shared climber code exists.
+_Avoid_: tuning, optimise (without the measured loop)
+_Source_: `scripts/measure/pk-spar-climb.ts`, `scripts/measure/pk-gang-climb.ts`, `.claude/skills/ironman-hill-climb/SKILL.md`
+
+### Ironman live run
+
+**Live runner**:
+The command that plays the Ironman Route on the live server for one strict Ironman account, one plan stage at a time. `--resume` continues from the last stage that passed. `scripts/ironman-live-run/chain.ts` runs it to the end and retries a stage only after a claim or network fault. The route chain `ironman-plan-stages` is its practice twin.
+_Avoid_: the end to end run (for the code), ironman-live-test
+_Source_: `scripts/ironman-live-run/live-runner.ts`, `scripts/ironman-live-run/chain.ts`, `scripts/ironman-live-run/run-module.ts`
+
+**Plan row**:
+One activity of the Ironman planner, such as `heroes-quest`, keyed in `PLAN_ROWS`. The planner order of the rows is in `packages/planner/src/ironman-seeds.json`.
+_Avoid_: step, line
+_Source_: `scripts/ironman-live-run/plan-stages.ts` (`PLAN_ROWS`), `packages/planner/src/ironman-seeds.json`
+
+**Plan stage**:
+The live runner unit for one plan row (`StageDef`). Its id is `plan-NN-<row>` (`stageIdFor`), where NN is the row's place in the current order. After a reorder, `plan-32` names another row, so name the row too.
+_Avoid_: stage (without the row), block, leg
+_Source_: `scripts/ironman-live-run/plan-stages.ts` (`planStages`, `stageIdFor`), `scripts/ironman-live-run/stage-receipt.ts`
+
+**Route segment**:
+One bench segment of a route chain. The Ironman Route has one segment for each plan row, with an id such as `07-knight-coins` (no `plan-` prefix). A later segment starts from the end save of the segment before it.
+_Avoid_: stage (for a practice segment)
+_Source_: `scripts/measure/ironman-plan-route.ts`, `scripts/measure/route-cases.ts`
+
+**Walk leg**:
+One walk from a start tile to an end tile. The shared leg store keeps the measured length of each leg. Route prewarm fills it.
+_Avoid_: leg (for a plan stage)
+_Source_: `packages/core/src/leg-cache.ts`, `packages/core/src/walk-leg.ts`
+
+**Board-ticks**:
+The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 21 board-ticks.
+_Avoid_: ticks (when the board count matters)
+_Source_: [AGENTS.md](AGENTS.md#project-working-guide), `scripts/ironman-live-run/stage-table.ts`
+
+**Iron Man boards**:
+The server's hiscore boards with the Iron Man filter: Overall, the 19 skills and Quest Points, each listing only the accounts that the server holds as Iron Man. A row's time is the account's board time when it reached its level. `tools/now.ts` prints the ranks in its `ironman-boards` lines.
+_Avoid_: hiscores (when the all-players boards are meant)
+_Source_: `packages/planner/src/ironman-hiscores.ts`, `tools/ironman-boards.ts`
+
+**Lost board**:
+An Iron Man board where a rival reached the board's highest level at a board time that our account already passed. Our account cannot be rank 1 there. Its board time still counts in the score.
+_Avoid_: lost (for an account that lost its Iron Man status)
+_Source_: `packages/planner/src/ironman-hiscores.ts`
+
+**Legacy account**:
+An account whose save is older than Iron Man tracking. The server loads it as not Iron Man with the reason `legacy`, so the Iron Man boards do not list it. `markLegacyIronman` turns the Iron Man guards off for it.
+_Avoid_: lost Iron Man
+_Source_: `packages/core/src/ironman-status.ts`
+
+**Tick waste**:
+The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. Three reports read it. `scripts/ironman-live-run/stage-table.ts` reads Ironman live logs, `tools/route-ledger.ts` reads hosted practice route runs, and `tools/tick-waste.ts` reads swarm logs.
+_Avoid_: lag, downtime
+_Source_: `packages/core/src/ledger.ts`, `tools/tick-waste.ts`, `tools/route-ledger.ts`
+
+**Stage overrun**:
+A plan stage that runs past twice its planner ticks (`STAGE_OVERRUN_FACTOR`). The live runner prints `STAGE_OVERRUN` once for it.
+_Avoid_: slow stage
+_Source_: `scripts/ironman-live-run/live-runner.ts` (`stageOverrunLine`)
+
+**Route prewarm**:
+The pass that plans slow walks before a bot walks them and saves the legs in the shared leg store. The live runner calls it before the first login. A live update calls it after a change to route code. `--ironman` plans the walks of the Ironman plan.
+_Avoid_: pre-plan, warm cache
+_Source_: `tools/route-prewarm.ts`, `packages/fleet/src/live-update/prewarm.ts`, `packages/core/src/route-plan.ts`
+
+**Relog**:
+A login after the first login of an account. Each relog adds `RELOG_PENALTY_TICKS` (6) to every open board. A takeover and a reconnect are not relogs. A stun relog logs out during a pickpocket stun. `STUN_RELOG` in the thieving worker sets when it does that. The planner counts the charge. No worker reads the constant.
+_Avoid_: log out thing, reconnect (for a relog)
+_Source_: `vendor/rs-sdk/server/engine/src/util/Playtime.ts`, `packages/planner/src/haggis/model.ts`, `packages/workers/src/gather/thieving.ts`, `packages/core/src/bot/relog.ts`
+
+**Respawn spotter**:
+An account that stands near a contested spawn and records when each rock or NPC goes and comes back. A runner reads the record and waits logged out until just before the respawn. Two spotters exist: one for runite rocks and one for NPCs. `respawnTicks` in the mining rotation holds the rock rates.
+_Avoid_: watcher, sniper
+_Source_: `packages/workers/src/gather/runite-spot.ts`, `packages/workers/src/combat/npc-spot.ts`, `packages/core/src/wait-offline.ts`
+
+**Alt**:
+The partner account that a plan row with `needsAlt` uses for a quest that needs two players, such as Shield of Arrav (`altRole: 'arrav'`). `stageAlt` picks it from the `--alt` and `--arrav-alt` flags of the live runner. No code moves the alt into place before its stage.
+_Avoid_: co-op account, helper (a Helper supplies items)
+_Source_: `scripts/ironman-live-run/owner-hold.ts` (`stageAlt`), `scripts/ironman-live-run/plan-stages.ts` (`needsAlt`)
+
+**Prayer flick**:
+Prayer that is on only on the ticks it helps, so it costs no points. Two homes exist. The prayer guard turns protection and attack prayers on in a fight. The `prayer-flick` worker trains with flicks.
+_Avoid_: flicking (without the home)
+_Source_: `packages/core/src/prayer-guard.ts`, `packages/workers/src/combat/prayer-flick.ts`
+
+**Tick trick**:
+A game mechanic that gives more actions or XP per tick. The planner prices `loginWine`, `stunRelog` and `sacredOil` (`TRICKS`) and the gap-closer levers (`LEVERS`). Workers that use tick tricks include the 3-tick knife reset and the baker tuck.
+_Avoid_: tick manipulation (without the trick name)
+_Source_: `packages/planner/src/haggis/model.ts` (`TRICKS`, `LEVERS`), `packages/workers/src/gather/knife-reset.ts`, `research/tick-tricks-web.md`
+
+**Ironman planner**:
+The planner that orders the plan rows to minimize the sum of the 21 board times (`ironman-cli.ts --mode=realistic --order`). Other planners plan other things: `haggis-cli.ts` the 24-board Haggis schedule, `cairn-cli.ts` the Cairn comparison, `rank-cli.ts` the specialist ranks, `scout-cli.ts` the hiscore snapshot, and the Fleet Brain the fleet jobs. Name the planner.
+_Avoid_: the planner (without a name)
+_Source_: `packages/planner/src/ironman-cli.ts`, `packages/planner/src/ironman-model.ts`, `packages/planner/src/ironman-schedule.ts`
+
+**Master Guide**:
+The document of the strict Ironman route: the board times to beat and where the IrnBru live run lost ticks.
+_Avoid_: guide (without the name)
+_Source_: [Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)
+
+**Run lessons**:
+The board-ticks that the Ironman live runs lost, by cause, and the fixes for the next run in order of board-ticks saved. The Master Guide also lists the IrnBru losses. Put a new loss in the run lessons.
+_Avoid_: lessons list, lost wins
+_Source_: `research/ironman-run-lessons.md`
+
+### Gear, combat and supply
+
+**PK kit**:
+A named set of worn items and inventory for a PvP build, with its cost. `bun tools/gear.ts kit <kit>` prints one. The Brain mission default (`DEFAULT_PK_KIT_TARGETS`) and the hunt kits (`PK_KIT`, `PK_TRIP`) are separate item lists.
+_Avoid_: kit (without PK), gear set
+_Source_: `packages/core/src/pk-kits/kits.ts`, `packages/planner/src/pk-kits.ts`, `tools/gear.ts`
+
+**Loadout**:
+The worn items that an account should have for a skill or fight, chosen from what it owns and its levels. `scripts/gear-reconcile.ts` wears it. The open-board style picks the attack style that trains a board that is still open.
+_Avoid_: kit (for a training loadout)
+_Source_: `scripts/gear-reconcile.ts`, `packages/planner/src/gear-progression.ts`, `packages/core/src/open-board-style.ts`
+
+**Best-in-slot**:
+The best item for one equipment slot under given levels and stat weights. `bun tools/gear.ts best <slot>` queries `knowledge/gear.json`. No full best-in-slot target table exists.
+_Avoid_: BiS (in new text)
+_Source_: `packages/knowledge/src/gear-query.ts`, `tools/gear.ts`
+
+**Supply bill**:
+The list of items that a route needs, what the accounts hold, and the shortfall to make or buy.
+_Avoid_: shopping list, requirements (for the bill)
+_Source_: `packages/planner/src/supply-bill.ts`, `packages/planner/src/supply-route.ts`
+
+**Shop stock**:
+The live count of an item on a shop shelf. Three stores keep it. `shop-shelf.ts` holds the last count per item and shop, `shop-seen.ts` holds each shop open and the chance that a shop has an item, and `shop-memory.ts` holds the cooldown of a drained shop.
+_Avoid_: shop cache
+_Source_: `packages/core/src/shop-shelf.ts`, `packages/core/src/shop-seen.ts`, `packages/core/src/shop-memory.ts`
+
+**Bank trip**:
+A walk to a bank, the deposit and withdraw, and the walk back. `planBankTripSchedule` plans the trips before a run, and `fittingBankBatch` finds the batch size that fits the pack.
+_Avoid_: banking run
+_Source_: `packages/core/src/bank-trip.ts`, `packages/core/src/bank-fast.ts`
+
+**Trip plan**:
+The live plan of a journey: walks, teleports, transports and quest-gated passages, from the route tables. The planner has a second travel model, priced from precomputed travel tables.
+_Avoid_: path (for a multi-modal trip)
+_Source_: `packages/core/src/trip.ts`, `packages/core/src/travel.ts`, `packages/planner/src/travel.ts`
+
+**Champion**:
+The best PvP fight profile that the spar hill climb has found. The spar worker reads it.
+_Avoid_: best build
+_Source_: `scripts/pk-champion.json`, `packages/workers/src/pvp/pk-spar.ts`
+
+**Gang**:
+The rival dagger gang: Goondelf, Ligma and Sugma. Our own party that hunts it is the gang squad.
+_Avoid_: gang (for our squad)
+_Source_: `research/gang-clones.md`, `packages/workers/src/pvp/pk-gang.ts`
+
+**Wilderness escape**:
+The plan that takes an account out of the Wilderness away from a player killer: a glory, a teleport, a lever, a ladder, or a run through the gates and webs on the way out. `planWildernessEscape` is the main home. The PvP fight and squad workers have their own escape checks.
+_Avoid_: danger (that word is for NPC danger)
+_Source_: `packages/workers/src/combat/survivability.ts`, `packages/core/src/danger/exposure.ts`
+
+**Quest sweep**:
+A run of every quest that an account can do in order, with its items. `bun scripts/aio-quester.ts <account> sweep` starts it.
+_Avoid_: quest order (a quest order is one finite quest run)
+_Source_: `scripts/aio-quester.ts`, `packages/workers/src/quest/sweep.ts`
+
+**Baker tuck**:
+The baker stall steal from the tile east of the east stall that the crates hide. Every bakery steal calls `stealAtBakerTuck`.
+_Avoid_: cake stall (for the method)
+_Source_: `packages/workers/src/gather/baker-tuck.ts`
+
+**Goldfarm**:
+Coins from knight pickpockets. The aio-skiller names `goldfarm` and `goldfarm-stable` are aliases of `thieving:knights` and `thieving:knights-stable`. Both loops are in the thieving worker.
+_Avoid_: goldfarm script (no goldfarm script file exists)
+_Source_: `packages/workers/src/gather/thieving.ts`, `scripts/aio-skiller.ts`, `research/goldfarm.md`
+
+**Dashboard**:
+The local fleet web page (port 3100): live accounts, maps, the 3D world viewer and RuneLite-style plugins. A plugin is a panel in `client-shell.js`, not a separate folder. `packages/dashboard/publish.ts` publishes the hosted copy.
+_Avoid_: UI, client
+_Source_: `packages/dashboard/server.ts`, `packages/dashboard/publish.ts`
+
 ## Unresolved terms
 
 These names appear in code or notes, but no source defines them. Do not rely on a meaning until a source does.
@@ -290,3 +564,7 @@ These names appear in code or notes, but no source defines them. Do not rely on 
 **jobs.json**:
 UNRESOLVED. Notes call it an override file for `swarm.json`; only two tools name it.
 _Source_: `scripts/cloud-recover.ts`, `tools/practice-hygiene.ts`
+
+**Mock run**:
+UNRESOLVED. A live practice of the Haggis route on another account (the WeeQuickie run), one block at a time. Its runner and block list are in the main checkout's `.practice/mock-run/`, outside git. Tracked code names it only in comments. It is not a Rehearsal: a rehearsal runs on the practice engine.
+_Source_: `scripts/route-stage.ts`, `scripts/eat-to-full.ts`

@@ -54,6 +54,12 @@ export const GANG_PRESETS: Record<string, SaveConfig> = {
         bank: [{id:1387,count:1}, {id:1586,count:1}, {id:556,count:200}, {id:555,count:20},
             {id:563,count:5}, {id:995,count:300}, {id:385,count:6}, {id:565,count:40}],
     },
+    // The same helper after `quest-hero.ts <helper> --prepare-helper`: at the arrow slit of the side room, staff of fire
+    // worn, the misc key and the Fire Wave runes in the pack, logged out there.
+    quest_hero_assist_staged: {
+        ...hero({146:10, 188:4}), position:{x:2780,z:3198,level:0}, coins:0, equipment:[{id:1387,count:1,slot:3}],
+        inventory: [[1586,1], [556,200], [565,40], [563,2], [385,6]].map(([id,count]) => ({id:id!,count:count!})),
+    },
     // Black Arm side, with a black full helm, platebody and platelegs for Garv (quest_hero.rs2:21-25).
     quest_hero: hero({ 145: 4 }, [1165, 1125, 1077]),
     // Phoenix side.

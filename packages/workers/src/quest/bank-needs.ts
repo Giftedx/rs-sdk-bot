@@ -57,6 +57,11 @@ export type QuestSweepItem = {
 // (gather.coins, NPC_SOURCES) and Heckel's chocolate dust (HECKEL_DUST). `tiles` are the NPCs the trip visits, for the fares.
 export type QuestSweepFee = { readonly for: number; readonly forCount: number; readonly coins: number; readonly tiles: readonly Tile[] };
 
+// One item that the sweep's gather plan takes from the ground for a preset item it lacks: a ground spawn, a loc that
+// hands it out (Morgan's garlic cupboard) or a picked plant, the three ways `foraging spawn` takes an item.
+export type QuestSweepGround = QuestSweepItem & { readonly how: 'spawn' | 'loc' | 'pick' };
+const GROUND_HOW: ReadonlySet<string> = new Set(['spawn', 'loc', 'pick']);
+
 export type QuestSweepNeeds = {
     readonly quest: string;
     // The quest's start tile (the preset position), where the sweep walks after the bank.
@@ -66,11 +71,13 @@ export type QuestSweepNeeds = {
     // A shop sells it: the sweep buys it with banked coins.
     readonly shop: readonly QuestSweepItem[];
     readonly fees: readonly QuestSweepFee[];
+    // The gather plan's ground items, planned from the start tile for an account that lacks the preset item `for`.
+    readonly ground: readonly QuestSweepGround[];
     // The preset's coins, which the sweep withdraws with the pack.
     readonly coins: number;
 };
 
-const EMPTY = (quest: string): QuestSweepNeeds => ({ quest, start: { x: 0, z: 0, level: 0 }, bank: [], shop: [], fees: [], coins: 0 });
+const EMPTY = (quest: string): QuestSweepNeeds => ({ quest, start: { x: 0, z: 0, level: 0 }, bank: [], shop: [], fees: [], ground: [], coins: 0 });
 const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Prayer', 'Magic', 'Ranged', 'Cooking'] as const;
 const MAX_MEMO = 128;
 const memo = new Map<string, QuestSweepNeeds>();
@@ -138,6 +145,7 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
     const bank: QuestSweepItem[] = [];
     const shop: QuestSweepItem[] = [];
     const fees: QuestSweepFee[] = [];
+    const ground: QuestSweepGround[] = [];
     for (const [id, count] of base) {
         const one = [{ id, count }];
         // The sweep picks the Draynor Manor fish food and poison on the way (manorFoodNeed, manorPoisonNeed) and buys the
@@ -151,13 +159,18 @@ export function questSweepNeeds(quest: string, level: (skill: string) => number,
         const gather = questGatherPlan(quest, one, at, sellerAt, undefined, lv('Attack'), 1, undefined, 1, lv('Strength'), lv);
         const tiles = gather.gathers.flatMap((g) => (g.how === 'npc' && NPC_SOURCES[g.id] ? [NPC_SOURCES[g.id]!.tile] : []));
         if (gather.coins > 0 || tiles.length > 0) fees.push({ for: id, forCount: count, coins: gather.coins, tiles });
+        for (const g of gather.gathers) {
+            if (!GROUND_HOW.has(g.how)) continue;
+            const name = catalogItem(g.id)?.name;
+            ground.push({ id: g.id, count: g.count, for: id, forCount: count, how: g.how as QuestSweepGround['how'], ...(name ? { name } : {}) });
+        }
         for (const m of [...gather.still, ...gather.tools]) {
             const name = catalogItem(m.id)?.name;
             const row = { id: m.id, count: m.count, for: id, forCount: count, ...(name ? { name } : {}) };
             (sellerAt(m.id) === Infinity ? bank : shop).push(row);
         }
     }
-    const out = { quest, start: at, bank, shop, fees, coins };
+    const out = { quest, start: at, bank, shop, fees, ground, coins };
     setMemo(key, out);
     return out;
 }

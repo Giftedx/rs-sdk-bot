@@ -30,6 +30,7 @@ import { isStopFilePresent } from '../stop';
 import * as os from 'node:os';
 import { FREE_FLOOR_GB, HOST_DEFERRED_EXIT } from '../../../core/src/memory';
 import { isGameText } from '../../../core/src/game-messages';
+import { combatEventCursor } from '../../../core/src/combat-event-cursor';
 import { isLocalServer } from '../../../core/src/localserver';
 import type { Session } from '../../../core/src/inprocess';
 import { closeWithin } from '../../../core/src/bot';
@@ -325,7 +326,9 @@ export function createWildSurvival(
         canEat?: () => boolean;
     } = {},
 ): { step: (now: number) => boolean; prayStep: (now: number) => boolean; protectNow: (style: CombatStyle, now: number) => boolean; tryEat: (now: number) => boolean; foodWait: (now: number) => number; didEat: (now: number) => boolean; holdGuard: () => void; release: () => void } {
-    let foodReady = -10, karamReady = -10, prayAt = -10, itemAt = -10, seenEvent = 0, hitStyle: CombatStyle | null = null, hitAt = -100, ateAt = -10;
+    // One publication can hold several hits (combat-event-cursor.ts).
+    const seenEvents = combatEventCursor();
+    let foodReady = -10, karamReady = -10, prayAt = -10, itemAt = -10, hitStyle: CombatStyle | null = null, hitAt = -100, ateAt = -10;
     // The helper and the session's prayer guard both send prayer inputs. A flick of the guard with three prayers on
     // turns the last ones on in its second tick; the helper sees one of them off in that tick and turns it on too, and
     // the two toggles leave it off (packages/workers/test/pvp-survival-prayer.test.ts). From the helper's first prayer
@@ -379,10 +382,7 @@ export function createWildSurvival(
         if (!cur) return false;
         const { st } = cur;
         let acted = false;
-        for (const e of st.combatEvents ?? []) {
-            const id = e.observationId ?? e.tick;
-            if (id <= seenEvent) continue;
-            seenEvent = id;
+        for (const e of seenEvents.next(st.combatEvents)) {
             if (e.type === 'damage_taken' && e.sourceType === 'other_player') {
                 hitAt = now;
                 const players = (s.client as { players?: ({ primaryAnim?: number } | null)[] } | undefined)?.players;
@@ -1859,7 +1859,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
     const recentHitters = new Map<number, number>();
     // Each loss of HP from one tick to the next in the last VOLLEY_TICKS ticks (volleyOf).
     const hpDrops: { tick: number; hp: number }[] = [];
-    let seenCombatEv = 0;
+    const seenCombatEv = combatEventCursor();
     const fallbackAction = () => {
         const pos = me();
         if (!pos) return { plan: 'out' as const, enemyCount: 0, allyCount: 0, foodCount: 0, volley: 0 };
@@ -2050,10 +2050,7 @@ export async function hold(s: Session, o: { targets: ReadonlySet<string>; post: 
         }
         const combatEvents = stTick?.combatEvents;
         if (combatEvents?.length) {
-            for (const e of combatEvents) {
-                const id = e.observationId ?? e.tick;
-                if (id <= seenCombatEv) continue;
-                seenCombatEv = id;
+            for (const e of seenCombatEv.next(combatEvents)) {
                 if (e.type === 'damage_taken' && e.sourceType === 'other_player' && typeof e.sourceIndex === 'number' && e.sourceIndex >= 0) {
                     recentHitters.set(e.sourceIndex, tickNow);
                 }

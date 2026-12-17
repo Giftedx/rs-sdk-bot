@@ -36,6 +36,7 @@ import {
 import type { Session } from './inprocess';
 import { isLocalServer } from './localserver';
 import { createLiveLagSink, startLoopWatchdog } from './loop-watchdog';
+import { ensureLiveProcessPriority } from './process-priority';
 import { hasStopFile } from './practice-paths';
 import { clearStatusLine, noteStatusLine } from './status';
 import { shareLocIndex } from './loc-index-share';
@@ -492,6 +493,7 @@ export async function runHostedBot(bot: HostedBot, opts: RunHostedBotOpts = {}):
 
     const env = { ...stripSensitiveEnv(BASE_ENV), ...(bot.env ?? {}) };
     if (env.SERVER && !isLocalServer(env.SERVER)) {
+        ensureLiveProcessPriority();
         startLoopWatchdog({ onLag: createLiveLagSink({ server: env.SERVER }) });
     }
     const stamp = opts.stamp ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

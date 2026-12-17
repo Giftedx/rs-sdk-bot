@@ -26,6 +26,7 @@ import { canUseFastBankDirect, depositFastOrBot, ensureBankOpenFast, withdrawFas
 import { loadAltarOps, loadGangCollectTap, loadGangFidelityOps } from './runtime';
 import { REPO_ROOT } from './types';
 import { countById, countWhere } from '../../../core/src/inventory-count';
+import { combatEventCursor } from '../../../core/src/combat-event-cursor';
 
 // The attack animations of a dragon dagger (content pack/seq.pack): the lunge, the hack and the special.
 const DAGGER_ATTACKS = new Set(['human_ddagger_lunge', 'human_ddagger_hack', 'puncture']);
@@ -307,7 +308,9 @@ export async function gang(a: Session, others: readonly Session[], optionsA: Fig
     const reap = () => { for (const [g, first] of lives) if (respawned(g) || (first !== undefined && life(g) !== undefined && life(g) !== first)) alive.delete(g.name.toLowerCase()); };
     // Where each gang account stood at the start: it waits there while our account is outside the Wilderness.
     const homes = new Map(others.map(o => { const p = o.sdk.getState()?.player; return [o, p ? { x: p.worldX, z: p.worldZ } : null] as const; }));
-    let prayerOut = -1, over = false, taken = 0, lastHp = self()?.hp ?? 0, lastHitBy: number | null = null, lastHitAt = -100, seenEvent = 0, seenMessage = 0, refusals = 0, refusedAt = -100, seenAnim = false;
+    // One publication can hold several hits (combat-event-cursor.ts).
+    const seenEvents = combatEventCursor();
+    let prayerOut = -1, over = false, taken = 0, lastHp = self()?.hp ?? 0, lastHitBy: number | null = null, lastHitAt = -100, seenMessage = 0, refusals = 0, refusedAt = -100, seenAnim = false;
     const refusedBy = new Set<string>();
     const skullGuard = optionsA.neverSkull ? createNeverSkullGuard({ selfName: a.name }) : null;
     const startAState = a.sdk.getState();
@@ -332,7 +335,7 @@ export async function gang(a: Session, others: readonly Session[], optionsA: Fig
         const stTick = a.sdk.getState();
         for (const p of stTick?.nearbyPlayers ?? []) if (alive.has(p.name.toLowerCase()) && p.distance <= 2 && startsAttack(players?.[p.index])) { lastHitBy = p.index; lastHitAt = a.tick(); seenAnim = true; }
         // The source of a splat is the player that our account faces (StateCollector): a guess, used only where no animation shows.
-        for (const e of stTick?.combatEvents ?? []) { const id = e.observationId ?? e.tick; if (id > seenEvent) { seenEvent = id; if (hitByPlayer(e) && !seenAnim) { lastHitBy = e.sourceIndex; lastHitAt = a.tick(); } } }
+        for (const e of seenEvents.next(stTick?.combatEvents)) if (hitByPlayer(e) && !seenAnim) { lastHitBy = e.sourceIndex; lastHitAt = a.tick(); }
         if (skullGuard && stTick) {
             skullSeenEvent = observeProvocations({
                 guard: skullGuard,
