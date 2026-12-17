@@ -18,6 +18,7 @@ import {LEASE_MAX_AGE_MS,SIDE_NAME} from '../packages/core/src/fleet';
 import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
+import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
 
 type BrainChain = { account: string; goal?: string; step?: string };
 type Bot={name:string;job?:{enabled?:boolean;state?:string}|null};
@@ -56,7 +57,7 @@ export type SyncedLease={side:string;pid:number|null;at:number|null};
 export type LoopStallSummary={count:number;accounts:string[]};
 export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
 export type DeadSummary={total:number;helpers:number;protectedCount:number;lumbridgeHelpers:string[];otherHelpers:string[]};
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null};
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;audits?:StageAuditSummary[]|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -173,7 +174,10 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
         add('alerts',()=>{
             const alerts=(state.alerts??[]).filter(a=>!a.practice).map(a=>({key:a.kind,name:a.name}));
-            return alerts.length?'alerts  '+tally(alerts):null;
+            // tools/ironman-stage-audit.ts saves one summary for each account it audits.
+            const audit=stageAuditAlert(local.audits??[],now);
+            const parts=[alerts.length?tally(alerts):null,audit].filter(Boolean);
+            return parts.length?'alerts  '+parts.join('; '):null;
         });
         add('ticks',()=>{
             const th=state.tickHealth;
@@ -216,7 +220,10 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
             const prs=(state.prs??[]).filter(p=>p.state==='OPEN');
             return `prs     ${prs.length} open`+(prs.length?': '+prs.map(p=>`${p.number} ${p.branch}${p.draft?' (draft)':''}`).join(', '):'');
         });
-    }else out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
+    }else{
+        out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
+        add('alerts',()=>{const audit=stageAuditAlert(local.audits??[],now);return audit?'alerts  '+audit:null;});
+    }
     add('progress',()=>local.progress===undefined?null:local.progress===null?'progress not known: tools/progress.ts did not finish':progressLine(local.progress));
     // One blocker that idles many accounts is a fault of shared code or a fleet-wide hold, not of one account.
     add('idle',()=>{
@@ -463,9 +470,11 @@ if(import.meta.main){
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
     const dead=readDeadSummary(fleetStateFile(main));
+    let audits:StageAuditSummary[]|null=null;
+    try{audits=readStageAudits(stageAuditDir(main));}catch{/* unreadable audits hide only that part of the alerts line */}
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
     const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead},Date.now()))console.log(line);
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,audits},Date.now()))console.log(line);
 }
