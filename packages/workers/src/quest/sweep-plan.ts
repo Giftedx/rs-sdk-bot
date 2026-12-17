@@ -1280,6 +1280,11 @@ export type Buy = {
     tile: Tile;
     alts?: { npc: string; npcId: number; tile: Tile }[];
     atLeast?: number;
+    // The part of `count` for later plan stages (later-supply.ts): bought from a seller already reached, never walked to
+    // another seller or waited for.
+    extra?: number;
+    // Bought only while this seller's shop is open (later-supply.ts); never walked to.
+    onlyOpen?: boolean;
 };
 
 export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'npcId' | 'tile'>): 'sarim' | 'ardougne' | null {

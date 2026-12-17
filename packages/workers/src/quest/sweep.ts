@@ -14,6 +14,7 @@ import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { sellersByDistance } from '../../../core/src/shop-index';
+import { isShopItemDrained } from '../../../core/src/shop-memory';
 import { holdSessionEater, questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
 import { USER_EVENT_CAP } from '../../../core/src/tick-burst';
 import { waitUntil } from '../../../core/src/ticks';
@@ -93,6 +94,7 @@ import {
     gatherSeller,
     shopStockChance,
     shopKnownEmpty,
+    shelfCamped,
     START_SHOP_REACH,
     noTollBank,
     sweepCarry,
@@ -187,6 +189,7 @@ import {
     walkFar,
 } from './sweep-travel';
 import type { SweepApiOptions } from './types';
+import { laterShelfBuys, laterShelfDemand, laterSupplyEnv } from './later-supply';
 import { withOwnedBridgeBow } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
 
@@ -1575,6 +1578,27 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_ROUTE_PRESTAGE ${JSON.stringify({ quest, next: upcomingQuests[0], buys: routeShop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })) })}`);
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
+            }
+            const laterEnv = laterSupplyEnv();
+            if (laterEnv.later.length && shop.buys.length && !BARE.has(quest)) {
+                const later = laterShelfBuys({
+                    demand: laterShelfDemand([...upcomingQuests, ...laterEnv.later], quest, skill, (id) => countItems(pack(), id) + countItems(rows(), id)),
+                    buys: shop.buys,
+                    currentNeed: need,
+                    pack: pack(),
+                    bank: rows(),
+                    freeSlots: 28 - pack().length - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
+                    coins: Math.min(laterEnv.coins, Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0))),
+                    contested: (id) => {
+                        const it = catalogItem(id);
+                        return !!it && ranked(it.debugname, here()).some((n) => isShopItemDrained(n.npcId, id) || shelfCamped(account, n.title, id));
+                    },
+                });
+                if (later.added.length) {
+                    console.log(`QUEST_SWEEP_LATER_SUPPLY ${JSON.stringify({ quest, later: laterEnv.later.length, coins: later.extraCoins, added: later.added })}`);
+                    shop.buys = later.buys;
+                    shop.coins += later.extraCoins;
+                }
             }
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;

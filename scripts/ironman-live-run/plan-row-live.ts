@@ -46,10 +46,12 @@ import { workerExecution } from '../../packages/core/src/worker-execution';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, IRON_ARROW_GOAL, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, IRON_ARROW_GOAL, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, planStages, type RowStep } from './plan-stages';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
+import { LATER_COINS_ENV, LATER_QUESTS_ENV } from '../../packages/workers/src/quest/later-supply';
+const CHAIN_NEXT_ENV = 'QUEST_CHAIN_NEXT';
 
 /** The account as its status file last saw it. */
 export interface AccountView {
@@ -1105,6 +1107,26 @@ export function upcomingChainSweeps(steps: readonly { text: string }[], index: n
     return out;
 }
 
+/**
+ * The quest sweeps of the plan stages after `stageId` that still run for this account view (openRowSweeps), each once
+ * in plan order. A quest sweep buys their stackable shop items on the shelves it visits (QUEST_PLAN_LATER,
+ * packages/workers/src/quest/later-supply.ts), so a later stage does not walk back or relog for them.
+ */
+export function laterPlanSweeps(stageId: string, view: AccountView | null, stages: readonly { id: string }[] = planStages()): string[] {
+    const at = stages.findIndex(s => s.id === stageId);
+    if (at < 0) return [];
+    const out = new Set<string>();
+    for (const s of stages.slice(at + 1)) {
+        const spec = planRowInfo(s.id)?.spec;
+        if (spec && 'steps' in spec) for (const q of openRowSweeps(spec.steps, view)) out.add(q);
+    }
+    return [...out];
+}
+
+/** The coins that a quest sweep may spend for later stages: what the account holds beyond the stage's own cost and supply floor. */
+export const laterSupplyCoins = (view: AccountView | null, cost: number, supplyFloor: number): number =>
+    Math.max(0, (view?.coins ?? 0) - Math.max(cost, supplyFloor));
+
 const isQuestStep = (step: Step) =>
     step.script === 'scripts/aio-quester.ts' || /^scripts\/generated\/(?:quest-|dwarfcannon\.ts|waterfall\.ts)/.test(step.script);
 
@@ -1430,6 +1452,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         await runStep(farm.text);
     }
     let ran = 0, skipped = 0;
+    let laterSweeps: string[] | undefined;
     if (itemOnlySatisfied) {
         const ownedReason = `items already owned: ${info.spec.items!.join(', ')}`;
         for (const step of info.spec.steps) {
@@ -1465,17 +1488,28 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 }
             }
             ran++;
-            const prevChainNext = process.env.QUEST_CHAIN_NEXT;
+            const prevEnv = { [CHAIN_NEXT_ENV]: process.env[CHAIN_NEXT_ENV], [LATER_QUESTS_ENV]: process.env[LATER_QUESTS_ENV], [LATER_COINS_ENV]: process.env[LATER_COINS_ENV] };
             if (sweepQuestName(step.text)) {
                 const nextSweeps = upcomingChainSweeps(info.spec.steps, i);
-                if (nextSweeps.length) process.env.QUEST_CHAIN_NEXT = nextSweeps.join(',');
-                else delete process.env.QUEST_CHAIN_NEXT;
+                if (nextSweeps.length) process.env[CHAIN_NEXT_ENV] = nextSweeps.join(',');
+                else delete process.env[CHAIN_NEXT_ENV];
+                laterSweeps ??= laterPlanSweeps(stage.id, stepView);
+                const spare = laterSupplyCoins(stepView, cost, supply?.coins.floor ?? 0);
+                if (laterSweeps.length && spare > 0) {
+                    process.env[LATER_QUESTS_ENV] = laterSweeps.join(',');
+                    process.env[LATER_COINS_ENV] = String(spare);
+                } else {
+                    delete process.env[LATER_QUESTS_ENV];
+                    delete process.env[LATER_COINS_ENV];
+                }
             }
             try {
                 await runStep(step.text, step);
             } finally {
-                if (prevChainNext === undefined) delete process.env.QUEST_CHAIN_NEXT;
-                else process.env.QUEST_CHAIN_NEXT = prevChainNext;
+                for (const [k, v] of Object.entries(prevEnv)) {
+                    if (v === undefined) delete process.env[k];
+                    else process.env[k] = v;
+                }
             }
             if (provisioning) {
                 const held = provisionGain(stepView?.ownedCounts, view()?.ownedCounts);

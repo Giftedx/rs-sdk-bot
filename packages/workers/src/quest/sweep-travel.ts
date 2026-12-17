@@ -2440,9 +2440,15 @@ export async function buyFromShops(
                     !emptyAt.get(openNpcId!)?.has(x.id)
                     && (x.npcId === openNpcId || (x.alts ?? []).some(a => a.npcId === openNpcId)))
                 : -1;
+            // A buy for later plan stages at a shop that is not open is dropped: it is never a walk (later-supply.ts).
+            const walkable = left.filter(x => !x.onlyOpen);
+            if (nextIdx < 0 && !walkable.length) {
+                console.log(`QUEST_SWEEP_LATER_SKIP ${JSON.stringify(left.map(x => ({ item: x.id, count: x.count, npc: x.npc })))}`);
+                break;
+            }
             const b: Buy = nextIdx >= 0
                 ? left.splice(nextIdx, 1)[0]!
-                : left.splice(nextBuyIndex(here(), left.map(x => x.tile), dest), 1)[0]!;
+                : left.splice(left.indexOf(walkable[nextBuyIndex(here(), walkable.map(x => x.tile), dest)]!), 1)[0]!;
             const before = held(b.id);
             const target = before + b.count;
             const rawSellers = [b, ...(b.alts ?? [])];
@@ -2484,6 +2490,8 @@ export async function buyFromShops(
             for (const [k, c] of sellers.entries()) {
                 if (held(b.id) >= target) break;
                 const reuseOpen = openNpcId === c.npcId && !!st()?.shop?.isOpen;
+                // The count for later plan stages takes no walk to another seller.
+                if (b.extra && tried > 0 && !reuseOpen && held(b.id) - before >= (b.atLeast ?? b.count)) break;
                 if (!reuseOpen) {
                     // A shelf marked drained within the cooldown is not walked to; the other sellers come first.
                     if (isEmptyHere(c.npcId, b.id)) {
@@ -2630,7 +2638,7 @@ export async function buyFromShops(
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);
                 const broke = outOfCoinsText(held(b.id) - before, b, tried, held(COINS), catalogItem(b.id)?.cost ?? 0);
                 if (broke) return broke;
-                const moreAtSameShop = held(b.id) >= target && left.some(x =>
+                const moreAtSameShop = held(b.id) - before >= (b.extra ? (b.atLeast ?? b.count) : b.count) && left.some(x =>
                     !emptyAt.get(c.npcId)?.has(x.id)
                     && (x.npcId === c.npcId || (x.alts ?? []).some(a => a.npcId === c.npcId)));
                 if (!moreAtSameShop) {
