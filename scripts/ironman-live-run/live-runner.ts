@@ -19,11 +19,12 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
 import { liveHold, livePair, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
+import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
@@ -714,7 +715,7 @@ async function main(): Promise<void> {
             }
 
             // The same failure twice in a row stops the stage before another login (repeat-failure.ts).
-            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args);
+            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args, await cachedReleaseForAsync([], ROOT));
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);
@@ -752,9 +753,12 @@ async function main(): Promise<void> {
             initialRelease ??= release;
 
             const useInProcess = runsInProcess(stage, release, initialRelease);
-            const canCarry = !!carriedSession && !!prevStage && useInProcess && canShareLiveSession(prevStage, stage, {
+            const canCarry = carriesSessionInto(prevStage, stage, {
+                carried: !!carriedSession,
+                inProcess: useInProcess,
                 releaseMatches: release === initialRelease,
                 sessionUsedQuest,
+                eatGuardRestorable: !!carriedSession && canRestoreSessionEater(carriedSession.sdk),
             });
             if (carriedSession && !canCarry) {
                 await settleCarried(true, `session boundary before ${stage.id}`);
@@ -799,10 +803,11 @@ async function main(): Promise<void> {
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
-            const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
-            const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {
-                releaseMatches: true,
-                sessionUsedQuest: willUseQuest,
+            // The session to keep is checked again at the next stage edge (canCarry), once it exists.
+            const keepOpenAfter: boolean = keepsSessionAfter(stage, nextStage, {
+                inProcess: useInProcess,
+                releaseMatches: release === initialRelease,
+                sessionUsedQuest,
                 nextHasGap: nextGap,
                 nextHasStopFile: !!nextStop,
             });
@@ -815,13 +820,13 @@ async function main(): Promise<void> {
             let text: string;
             try {
                 if (useInProcess) {
-                    console.log(`\n[live-runner] >>> Starting ${stage.id} in-process (${carriedSession ? 'reusing session' : 'fresh session'}${keepOpenAfter ? ', keeping session open' : ''})`);
+                    console.log(`\n[live-runner] ${inProcessStartLine(stage.id, !!carriedSession, keepOpenAfter)}`);
                     const res = await runInProcessStage(stage, account, altOf(stage) ?? alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
                         .finally(() => stageSessions.clear());
                     code = res.code;
                     text = res.text;
                     carriedSession = res.session;
-                    sessionUsedQuest = keepOpenAfter ? (sessionUsedQuest || res.usedQuest) : false;
+                    sessionUsedQuest = sessionQuestAfter(sessionUsedQuest, keepOpenAfter, res.usedQuest);
                 } else {
                     const cmd = stage.kind === 'standalone'
                         ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [altOf(stage)!] : []), ...(stage.args ?? [])]
@@ -918,7 +923,7 @@ async function main(): Promise<void> {
                 const prevStreak = state.failures?.[stage.id];
                 const streak = transient ? prevStreak : nextFailureStreak(
                     prevStreak, stageFailureText(text, why), release, finishedAt,
-                    attemptProgress(text, receipt.state, prevStreak?.state), receipt.state,
+                    attemptProgress(text, receipt.state, prevStreak?.state, prevStreak?.steps), receipt.state,
                 );
                 if (streak) (state.failures ??= {})[stage.id] = streak;
                 saveState(state);

@@ -82,12 +82,12 @@ _Avoid_: status board, KPI
 _Source_: [Scoreboards](docs/plans/joined-plan.md#scoreboards)
 
 **Hiscore board**:
-A board is one hiscore table (a skill, Overall or Quest Points). The IronKilt speedrun races the 21 boards of the strict Ironman model (Overall, 19 skills, Quest Points; see Multi-hiscore speedrun). The code uses two counts: the main account gate states one playtime clock for all 24 boards (the Haggis planner and the dashboard count 24 too), and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
+A board is one hiscore table (a skill, Overall or Quest Points). The Ironman speedrun (HaggisIron and IronKilt) races the 21 boards of the strict Ironman model (Overall, 19 skills, Quest Points; see Multi-hiscore speedrun). The code uses two counts: the main account gate states one playtime clock for all 24 boards (the Haggis planner and the dashboard count 24 too), and the strict Ironman model counts 21 boards. The goal text `24 boards` in `swarm.json` is also a reservation match (see Reservation). Name the model when you give a count.
 _Avoid_: board (without a count context)
 _Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards.json`, `packages/planner/src/ironman-model.ts`
 
 **Multi-hiscore speedrun**:
-The Ironman goal (owner decision OD-1): one strict solo Ironman account (IronKilt) races all 21 boards at once. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), so each logged-in tick counts on every open board and logged-out time counts on none. The board times of the finished runs IronHaggis and IrnBru are the times to beat.
+The Ironman goal (owner decision OD-1): two strict solo Ironman runs each race all 21 boards at once. HaggisIron is the official Iron Man run (it holds Iron Man status and appears on the Iron Man hiscores) and is priority 1. IronKilt is the unofficial run: the server marks it legacy (`markLegacyIronman` in `packages/core/src/ironman-status.ts`), so it appears only on the all-players boards. IronKilt must finish, and each failure it shows on a row HaggisIron has not reached is fixed in shared code before HaggisIron gets there. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), so each logged-in tick counts on every open board and logged-out time counts on none. The board times of the finished runs IronHaggis and IrnBru are the times to beat.
 Prefer fewer unfinished boards, then a lower sum of the 21 board times. For ties, compare the rank sum, then the combined Overall and Quest Points times, then the last tick. Lower wins at each step.
 _Avoid_: speedrun (for one stage or one skill), finishing time (without naming the board)
 _Source_: [AGENTS.md](AGENTS.md#project-working-guide), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
@@ -401,7 +401,7 @@ _Avoid_: stage (without the row), block, leg
 _Source_: `scripts/ironman-live-run/plan-stages.ts` (`planStages`, `stageIdFor`), `scripts/ironman-live-run/stage-receipt.ts`
 
 **Route segment**:
-One bench segment of a route chain. The Ironman Route has one segment for each plan row, with an id such as `07-knight-coins` (no `plan-` prefix). A later segment starts from the end save of the segment before it.
+One bench segment of a route chain. The Ironman Route has one segment for each login of the live runner: the plan rows that the live runner plays with one login, played in one session (`sessionGroups` in `scripts/ironman-live-run/session-plan.ts`). The segment id is its first row, such as `03-thieve-knights` (no `plan-` prefix). A later segment starts from the end save of the segment before it.
 _Avoid_: stage (for a practice segment)
 _Source_: `scripts/measure/ironman-plan-route.ts`, `scripts/measure/route-cases.ts`
 

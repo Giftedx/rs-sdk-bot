@@ -20,7 +20,8 @@ import {
     type QuestPrepHandle,
     prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { LUNDAIL_SLASH, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { LUNDAIL_SLASH, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { openQuest } from '../generated/quest-lib';
 
 export const REGICIDE_PREP_ITEMS = {
@@ -94,22 +95,89 @@ export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: num
     return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
 }
 
+/** The laws Regicide keeps in the bank: 1 Falador and 2 Ardougne Teleports (quest-regicide.ts). */
+export const REGICIDE_LAWS = 5;
+
+// The Lundail trip starts at the Ardougne lever, and the Wilderness lever brings the player back to Ardougne
+// (wilderness_lever.rs2 wildoutlever: wilderness_to_ardougne_coord). So the prep buys the laws from the Ardougne South
+// Bank before its other legs. From the Falador bank of the druid branch, the trip walked Falador -> Ardougne lever and
+// Ardougne -> Falador bank: two crossings of about 390 tiles each.
+export function lundailLawsFirst(plan: Pick<RegicidePrepPlan, 'needDruidLaws'>, bank: Readonly<Record<number, number>>): number {
+    return plan.needDruidLaws ? lundailLawTrip(bank, REGICIDE_LAWS) : 0;
+}
+
+type BankTile = { readonly x: number; readonly z: number; readonly level: number };
+
+/** The teleport runes a later row walks without (plan-stages.ts LUNDAIL_FLOAT): laws to hold beyond Regicide's own, the
+ *  bank count of each other rune, and the coins the bank keeps after the buy for later rows (the rune pickaxe). */
+export type RegicideFloat = { laws: number; held: Readonly<Record<number, number>>; coinReserve: number };
+
+/** FLOAT_LAWS=<laws> RUNES_HELD=<id>:<count>,... FLOAT_COIN_RESERVE=<coins>; no float without FLOAT_LAWS. */
+export function regicideFloatFromEnv(env: Readonly<Record<string, string | undefined>>): RegicideFloat | undefined {
+    if (!env.FLOAT_LAWS) return undefined;
+    const laws = Number(env.FLOAT_LAWS);
+    const coinReserve = Number(env.FLOAT_COIN_RESERVE ?? 0);
+    if (!Number.isSafeInteger(laws) || laws < 0 || laws > 200 || !Number.isSafeInteger(coinReserve) || coinReserve < 0) {
+        throw Error(`FLOAT_LAWS=${env.FLOAT_LAWS} FLOAT_COIN_RESERVE=${env.FLOAT_COIN_RESERVE}: expected whole numbers`);
+    }
+    return { laws, held: parseRunesHeld(env.RUNES_HELD), coinReserve };
+}
+
+/**
+ * The float runes that ride on Regicide's own Lundail visit (`regicideShort` laws short), after its laws: the laws to
+ * hold beyond REGICIDE_LAWS and the other runes short of `held`. The coins the trip carries (lundailCoinTake) must leave
+ * `coinReserve` in the bank, or the visit buys only Regicide's laws. No visit, no float: the float adds no trip.
+ */
+export function regicideFloatBuy(
+    bank: Readonly<Record<number, number>>,
+    regicideShort: number,
+    float: RegicideFloat | undefined,
+): { laws: number; runes: { id: number; pattern: RegExp; short: number }[]; coins: number } | undefined {
+    if (!float || regicideShort <= 0) return undefined;
+    const laws = Math.max(0, REGICIDE_LAWS + float.laws - (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - regicideShort);
+    const runes = lundailHeldShort(bank, float.held);
+    if (laws === 0 && runes.length === 0) return undefined;
+    const bankCoins = bank[REGICIDE_PREP_ITEMS.coins] ?? 0;
+    // The same lines as the buy in acquireCosmicRunes: every law short plus the travel laws they replace, and the runes.
+    const coins = lundailCoinTake(bankCoins, [{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
+    if (bankCoins - coins < float.coinReserve) return undefined;
+    return { laws, runes, coins };
+}
+
+async function buyLundailLaws(
+    q: QuestPrepHandle,
+    bank: Record<number, number>,
+    want: number,
+    returnBank: BankTile,
+    float?: RegicideFloat,
+): Promise<Record<number, number>> {
+    const lundail = lundailLawTrip(bank, want);
+    if (lundail <= 0) return bank;
+    const extra = regicideFloatBuy(bank, lundail, float);
+    await acquireCosmicRunes(q, bank, 0, lundail + (extra?.laws ?? 0), extra?.runes ?? []);
+    await openBankChecked(q, 'post lundail law bank', returnBank);
+    await unequipAll(q);
+    await depositAllExcept(q, new Set());
+    const after = bankCounts(q.s);
+    console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({
+        want, short: lundail, laws: after[REGICIDE_PREP_ITEMS.law] ?? 0,
+        float: extra ? { laws: extra.laws, runes: extra.runes.map((r) => ({ id: r.id, short: r.short, banked: after[r.id] ?? 0 })), coinsCarried: extra.coins } : null,
+        coinsBefore: bank[REGICIDE_PREP_ITEMS.coins] ?? 0, coinsAfter: after[REGICIDE_PREP_ITEMS.coins] ?? 0,
+    })}`);
+    return after;
+}
+
 async function ensureBankLaws(
     q: QuestPrepHandle,
     initialBank: Record<number, number>,
     want: number,
-    returnBank: { readonly x: number; readonly z: number; readonly level: number },
+    returnBank: BankTile,
+    lundail = true,
 ): Promise<Record<number, number>> {
     let bank = initialBank;
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
-    const lundail = lundailLawTrip(bank, want);
-    if (lundail > 0) {
-        await acquireCosmicRunes(q, bank, 0, lundail);
-        bank = await openBankChecked(q, 'post lundail law bank', returnBank);
-        await unequipAll(q);
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
-        console.log(`REGICIDE_PREP_LUNDAIL ${JSON.stringify({ want, short: lundail, laws: bank[REGICIDE_PREP_ITEMS.law] ?? 0 })}`);
+    if (lundail) {
+        bank = await buyLundailLaws(q, bank, want, returnBank);
         if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
     }
     const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
@@ -300,7 +368,14 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
 
     const varp328 = q.st()?.varps?.[328] ?? 0;
-    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = buildRegicidePrepPlan(bank, varp328);
+    let plan = buildRegicidePrepPlan(bank, varp328);
+    // One Lundail visit at most: an empty law shelf leaves the rest to the druids, as before.
+    const lundailFirst = lundailLawsFirst(plan, bank) > 0;
+    if (lundailFirst) {
+        bank = await buyLundailLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, regicideFloatFromEnv(process.env));
+        plan = buildRegicidePrepPlan(bank, varp328);
+    }
+    const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = plan;
 
     if (!needSummons && needIronArrows === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
         await closeBankChecked(q);
@@ -338,7 +413,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
         // Reserve 5 laws in bank for quest-regicide (1 Falador + 2x Ardougne).
-        bank = await ensureBankLaws(q, bank, 5, FALADOR_WEST_BANK);
+        bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, FALADOR_WEST_BANK, !lundailFirst);
 
         const falPickId = PICKS.find((id) => (bank[id] ?? 0) > 0);
         const remShortbow = (bank[REGICIDE_PREP_ITEMS.shortbow] ?? 0) === 0 && !q.has(REGICIDE_PREP_ITEMS.shortbow);
@@ -463,8 +538,8 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
-    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5) {
-        bank = await ensureBankLaws(q, bank, 5, ARDY_SOUTH_BANK);
+    if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < REGICIDE_LAWS) {
+        bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, !lundailFirst);
     }
     await closeBankChecked(q);
 
@@ -508,7 +583,13 @@ export async function runRegicidePrep(account?: string, existingSession?: Sessio
 }
 
 if (import.meta.main) {
-    const [account] = process.argv.slice(2);
+    const [account, ...rest] = process.argv.slice(2);
+    // KEY=VAL arguments (EADGAR_GRAIN, FLOAT_LAWS, RUNES_HELD, FLOAT_COIN_RESERVE) set the env when a runner passes them
+    // as arguments; a value the env already holds wins.
+    for (const a of rest) {
+        const m = /^([A-Z_][A-Z0-9_]*)=(.*)$/.exec(a);
+        if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!;
+    }
     if (!account) {
         console.error('RESULT fail usage: bun scripts/route/regicide-prep.ts <account>');
         process.exit(2);

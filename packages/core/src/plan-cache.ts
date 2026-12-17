@@ -14,6 +14,13 @@
 // A kept plan depends only on its key and on the service's data, which the service's rev and data key fix
 // (route-service.ts). PLAN_CACHE_TTL_MS covers a stage loop that walks the same trip once a round: the IronHaggis Curse
 // rounds walk Ardougne North to Yanille and Yanille to Edgeville once a round, 885 to 940 s apart.
+//
+// A trip with no plan under its own start takes a kept plan to the same goal, under the same key otherwise, from a start
+// on the same level at most PLAN_CACHE_NEAR_TILES away: the walker walks the plan's first leg from where it stands, and
+// the cost counts the tiles between the two starts. A quest walk starts from a new tile in each run, so a prewarm
+// (tools/route-prewarm.ts) seldom plans its exact start: of the 286 live-wait plans in the IronKilt and HaggisIron
+// swarm logs, an earlier plan of the same account had the exact start for 16 and a start at most 4 tiles away for 33.
+// An empty answer is kept for its own start only: a start a few tiles off can be past the wall that closed the route.
 import { routeDangerAccountKey } from './danger';
 import { BANK_ITEM_CAP, TRIP_COINS, type BankStock, type TripPlan } from './trip';
 import type { Travel } from './travel';
@@ -22,9 +29,11 @@ import type { Account, Tile } from './world-types';
 
 export const PLAN_CACHE_LIMIT = 256;
 export const PLAN_CACHE_TTL_MS = 60 * 60_000;
+export const PLAN_CACHE_NEAR_TILES = 4;
 
 export type PlanCacheRequest = { from: Tile; to: Tile; acct: Account; stock?: BankStock };
-export type PlanCacheValue = { plan: TripPlan | null; reason?: 'no_route' | 'budget'; truncated?: boolean };
+// near: the start of the kept plan and its distance, when the plan was made from a start near the trip's own.
+export type PlanCacheValue = { plan: TripPlan | null; reason?: 'no_route' | 'budget'; truncated?: boolean; near?: { from: Tile; tiles: number } };
 
 export function routeItemNames(graph: RouteRightsGraph): Set<string> {
     const out = new Set<string>();
@@ -72,15 +81,30 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
     ]);
 }
 
+// A kept plan as the route service saves it to disk (route-service.ts PLAN_CACHE_FILE): its key, its key without the
+// start, its start, when it was kept and the answer.
+export type PlanCacheEntry = { key: string; rest: string; from: Tile; at: number; value: PlanCacheValue };
+
 export type PlanCache = {
     get(req: PlanCacheRequest): PlanCacheValue | undefined;
     put(req: PlanCacheRequest, value: PlanCacheValue): void;
+    /** The kept plans, the least recently used first. */
+    dump(): PlanCacheEntry[];
+    /** Keeps the entries that are in their TTL and not kept already, up to the limit; the number kept. */
+    load(entries: unknown): number;
+    /** The number of plans kept since the cache was made: a save is due when it changes. */
+    changes(): number;
     size(): number;
     hits(): number;
+    /** The hits served by a plan from a near start (PLAN_CACHE_NEAR_TILES). */
+    nearHits(): number;
 };
 
-export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number; ttlMs?: number; now?: () => number } = {}): PlanCache {
+const NO_START = { x: -1, z: -1, level: -1 };
+
+export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number; ttlMs?: number; now?: () => number; nearTiles?: number } = {}): PlanCache {
     const limit = opts.limit ?? PLAN_CACHE_LIMIT, ttlMs = opts.ttlMs ?? PLAN_CACHE_TTL_MS, now = opts.now ?? Date.now;
+    const nearTiles = opts.nearTiles ?? PLAN_CACHE_NEAR_TILES;
     let graph = opts.graph, items: Set<string> | undefined;
     const keyOf = (req: PlanCacheRequest): string => {
         graph ??= (() => {
@@ -90,29 +114,92 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
         items ??= routeItemNames(graph);
         return planCacheKey(graph, items, req);
     };
-    const entries = new Map<string, { at: number; value: PlanCacheValue }>();
-    let hits = 0;
+    type Entry = { at: number; value: PlanCacheValue; rest: string; from: Tile };
+    const entries = new Map<string, Entry>();
+    // The keys of the kept plans by their key without the start (`rest`), for a trip from a near start.
+    const byRest = new Map<string, Set<string>>();
+    const drop = (key: string): void => {
+        const e = entries.get(key);
+        if (!e) return;
+        entries.delete(key);
+        const group = byRest.get(e.rest);
+        group?.delete(key);
+        if (group?.size === 0) byRest.delete(e.rest);
+    };
+    const touch = (key: string, e: Entry): void => { entries.delete(key); entries.set(key, e); };
+    let hits = 0, nearHits = 0, changes = 0;
+    const tile = (t: unknown): t is Tile => !!t && typeof t === 'object' && ['x', 'z', 'level'].every(k => Number.isInteger((t as Record<string, unknown>)[k]));
+    const answer = (v: unknown): v is PlanCacheValue => {
+        if (!v || typeof v !== 'object') return false;
+        const plan = (v as { plan?: unknown }).plan;
+        return plan === null ? (v as { reason?: unknown }).reason === 'no_route'
+            : !!plan && typeof plan === 'object' && typeof (plan as TripPlan).cost === 'number' && Array.isArray((plan as TripPlan).legs);
+    };
+    const keep = (key: string, e: Entry): void => {
+        entries.set(key, e);
+        (byRest.get(e.rest) ?? byRest.set(e.rest, new Set()).get(e.rest)!).add(key);
+    };
+    const room = (): void => {
+        while (entries.size >= limit) {
+            const oldest = entries.keys().next().value;
+            if (oldest === undefined) return;
+            drop(oldest);
+        }
+    };
     return {
         get(req) {
             const key = keyOf(req), e = entries.get(key);
-            if (!e) return undefined;
-            if (now() - e.at >= ttlMs) { entries.delete(key); return undefined; }
-            entries.delete(key);
-            entries.set(key, e);
+            if (e && now() - e.at >= ttlMs) drop(key);
+            else if (e) {
+                touch(key, e);
+                hits++;
+                return structuredClone(e.value);
+            }
+            if (nearTiles <= 0) return undefined;
+            const group = byRest.get(keyOf({ ...req, from: NO_START }));
+            let best: { key: string; e: Entry; tiles: number } | null = null;
+            for (const k of [...(group ?? [])]) {
+                const n = entries.get(k);
+                if (!n) continue;
+                if (now() - n.at >= ttlMs) { drop(k); continue; }
+                if (!n.value.plan || n.from.level !== req.from.level) continue;
+                const tiles = Math.max(Math.abs(n.from.x - req.from.x), Math.abs(n.from.z - req.from.z));
+                if (tiles <= nearTiles && (!best || tiles < best.tiles)) best = { key: k, e: n, tiles };
+            }
+            if (!best) return undefined;
+            touch(best.key, best.e);
             hits++;
-            return structuredClone(e.value);
+            nearHits++;
+            const value = structuredClone(best.e.value);
+            value.plan!.cost += best.tiles;
+            return { ...value, near: { from: { ...best.e.from }, tiles: best.tiles } };
         },
         put(req, value) {
             if (value.truncated || (!value.plan && value.reason === 'budget')) return;
-            const key = keyOf(req);
-            entries.delete(key);
-            if (entries.size >= limit) {
-                const oldest = entries.keys().next().value;
-                if (oldest !== undefined) entries.delete(oldest);
-            }
-            entries.set(key, { at: now(), value: structuredClone(value) });
+            const key = keyOf(req), rest = keyOf({ ...req, from: NO_START });
+            drop(key);
+            room();
+            const { near: _near, ...kept } = value;
+            keep(key, { at: now(), value: structuredClone(kept), rest, from: { x: req.from.x, z: req.from.z, level: req.from.level } });
+            changes++;
         },
+        dump: () => [...entries].map(([key, e]) => structuredClone({ key, rest: e.rest, from: e.from, at: e.at, value: e.value })),
+        load(list) {
+            if (!Array.isArray(list)) return 0;
+            let kept = 0;
+            for (const e of list as Partial<PlanCacheEntry>[]) {
+                if (!e || typeof e.key !== 'string' || typeof e.rest !== 'string' || !tile(e.from) || typeof e.at !== 'number' || !answer(e.value)) continue;
+                if (now() - e.at >= ttlMs || entries.has(e.key)) continue;
+                room();
+                const { near: _near, ...value } = e.value;
+                keep(e.key, { at: e.at, value: structuredClone(value), rest: e.rest, from: { x: e.from.x, z: e.from.z, level: e.from.level } });
+                kept++;
+            }
+            return kept;
+        },
+        changes: () => changes,
         size: () => entries.size,
         hits: () => hits,
+        nearHits: () => nearHits,
     };
 }

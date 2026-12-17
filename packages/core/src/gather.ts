@@ -37,12 +37,15 @@ export {
 export {
     arrowsFor,
     castsFor,
+    castsForKills,
     castsPerKill,
     killAttempts,
+    killCastMoments,
     killStyle,
     magicKit,
     rangedKit,
     sharedDrops,
+    strikeHitChance,
     type KillStyle,
     type MagicKit,
 } from './gather/combat';

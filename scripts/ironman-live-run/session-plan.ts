@@ -1,4 +1,5 @@
-// Chooses Ironman session handoffs and scopes the current worker arguments in live and practice.
+// Chooses Ironman session handoffs and scopes the current worker arguments in live and practice. The live runner
+// (live-runner.ts) and the practice route chain (run-module.ts practiceSession) make the same edge decisions here.
 import { PLAN_ROW_SCRIPT, planRowInfo } from './plan-stages';
 import type { StageDef } from './stage-receipt';
 
@@ -74,13 +75,16 @@ function stageSpawnsChild(stage: StageDef): boolean {
 
 /**
  * True when consecutive stages can safely reuse one continuous in-process session without logging out between them.
- * Quest-to-non-quest boundaries and child-spawning stages break the session so `openQuest`'s `holdSessionEater`
- * never disables `eatGuard` and subprocess steps never collide with an open parent login.
+ * Child-spawning stages break the session so subprocess steps never collide with an open parent login. A quest worker
+ * holds the session's eat guard with no release (`holdSessionEater`), so a session that used a quest goes on into a
+ * stage with no quest only when its guard can be restored (`eatGuardRestorable`: plan-row-live.ts restores it at the
+ * stage start, sustain.ts restoreSessionEater); else that edge logs out, and the next login starts a new guard. Each
+ * such logout cost every open board a relog (6 ticks plus the login): 15 of the 20 group edges of the optimized plan.
  */
 export function canShareLiveSession(
     prevStage: StageDef,
     nextStage: StageDef,
-    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
+    opts: { releaseMatches: boolean; sessionUsedQuest: boolean; eatGuardRestorable?: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
 ): boolean {
     if (!opts.releaseMatches || opts.nextHasGap || opts.nextHasStopFile) return false;
     if (prevStage.kind !== 'module' || nextStage.kind !== 'module') return false;
@@ -88,24 +92,102 @@ export function canShareLiveSession(
     if (prevStage.needsAlt || nextStage.needsAlt) return false;
     if (stageSpawnsChild(nextStage)) return false;
     if (JSON.stringify(prevStage.extraEnv ?? {}) !== JSON.stringify(nextStage.extraEnv ?? {})) return false;
-    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage)) return false;
+    if (opts.sessionUsedQuest && !stageUsesQuest(nextStage) && !opts.eatGuardRestorable) return false;
     return true;
 }
 
-// Group the optimized plan by the same handoff decisions the live loop makes for an unchanged release.
-export function sessionGroups(stages: readonly StageDef[]): StageDef[][] {
+/**
+ * Gives a carried session its eat guard back when it enters a stage with no quest: a quest worker holds the guard with
+ * no release, and canShareLiveSession keeps such a login only on this promise. True when it restored the guard.
+ */
+export function restoreGuardForStage(stage: StageDef, sdk: object | undefined, restore: (sdk: object) => boolean): boolean {
+    return !!sdk && !stageUsesQuest(stage) && restore(sdk);
+}
+
+/**
+ * The stage-start edge of a runner loop (live-runner.ts, and run-module.ts practiceSession for the practice route chain):
+ * true when the session that the stage before kept open goes on into `stage`. Else the loop logs it out before `stage`.
+ * `eatGuardRestorable` is the runtime check of the carried session (sustain.ts canRestoreSessionEater).
+ */
+export function carriesSessionInto(
+    prevStage: StageDef | null,
+    stage: StageDef,
+    opts: { carried: boolean; inProcess: boolean; releaseMatches: boolean; sessionUsedQuest: boolean; eatGuardRestorable: boolean },
+): boolean {
+    return opts.carried && !!prevStage && opts.inProcess && canShareLiveSession(prevStage, stage, {
+        releaseMatches: opts.releaseMatches,
+        sessionUsedQuest: opts.sessionUsedQuest,
+        eatGuardRestorable: opts.carried && opts.eatGuardRestorable,
+    });
+}
+
+/**
+ * The stage-end edge of a runner loop, decided before `stage` runs: true when the stage keeps its session open for
+ * `next`. No next stage (the end of the run's --to span), a gap row or a stop file ends the session at the stage end.
+ * The stage-start edge (carriesSessionInto) checks the kept session again once it exists.
+ */
+export function keepsSessionAfter(
+    stage: StageDef,
+    next: StageDef | undefined,
+    opts: { inProcess: boolean; releaseMatches: boolean; sessionUsedQuest: boolean; nextHasGap?: boolean; nextHasStopFile?: boolean },
+): boolean {
+    return opts.inProcess && !!next && opts.releaseMatches && canShareLiveSession(stage, next, {
+        releaseMatches: true,
+        sessionUsedQuest: opts.sessionUsedQuest || stageUsesQuest(stage),
+        eatGuardRestorable: true,
+        nextHasGap: opts.nextHasGap,
+        nextHasStopFile: opts.nextHasStopFile,
+    });
+}
+
+/** The quest mark of the session after a stage ran: only a session kept open takes its quest use on. */
+export const sessionQuestAfter = (used: boolean, keptOpen: boolean, stageUsedQuest: boolean): boolean =>
+    keptOpen ? used || stageUsedQuest : false;
+
+/** The line a runner loop prints at the start of an in-process stage. */
+export const inProcessStartLine = (stageId: string, carried: boolean, keepOpen: boolean): string =>
+    `>>> Starting ${stageId} in-process (${carried ? 'reusing session' : 'fresh session'}${keepOpen ? ', keeping session open' : ''})`;
+
+/**
+ * The logins of one runner invocation over `stages` (live-runner.ts --from <first> --to <last>) for an unchanged
+ * release with no gap row and no stop file: the edges of keepsSessionAfter and carriesSessionInto. A live session has
+ * the eat guard of openBot, which the next stage restores. The runner logs out after the last stage.
+ */
+export function liveSessionGroups(stages: readonly StageDef[]): StageDef[][] {
     const groups: StageDef[][] = [];
-    let group: StageDef[] = [], quest = false;
+    let group: StageDef[] = [], prev: StageDef | null = null, carried = false, quest = false;
     for (const [i, stage] of stages.entries()) {
-        group.push(stage);
-        quest ||= stageUsesQuest(stage);
-        const next = stages[i + 1];
-        // The bounded opening pilot logs out at Cook's Assistant.
-        if (!next || stage.id === 'plan-01-cooks-assistant' || !canShareLiveSession(stage, next, { releaseMatches: true, sessionUsedQuest: quest })) {
+        const inProcess = runsInProcess(stage, 'release', 'release');
+        if (carried && !carriesSessionInto(prev, stage, { carried, inProcess, releaseMatches: true, sessionUsedQuest: quest, eatGuardRestorable: true })) {
             groups.push(group);
             group = [];
             quest = false;
         }
+        const keep = keepsSessionAfter(stage, stages[i + 1], { inProcess, releaseMatches: true, sessionUsedQuest: quest });
+        group.push(stage);
+        quest = sessionQuestAfter(quest, keep, stageUsesQuest(stage));
+        carried = keep;
+        prev = stage;
+        if (!keep) {
+            groups.push(group);
+            group = [];
+        }
     }
     return groups;
+}
+
+/** The bounded opening pilot is its own runner invocation: live-runner.ts --to plan-01-cooks-assistant. */
+export const OPENING_PILOT_END = 'plan-01-cooks-assistant';
+
+/**
+ * The logins of the plan: one runner invocation for the opening pilot, a new invocation at each stage of `starts`
+ * (a --from stage), and liveSessionGroups within each invocation.
+ */
+export function sessionGroups(stages: readonly StageDef[], starts: readonly string[] = []): StageDef[][] {
+    const runs: StageDef[][] = [];
+    for (const stage of stages) {
+        if (!runs.length || starts.includes(stage.id) || runs.at(-1)!.at(-1)!.id === OPENING_PILOT_END) runs.push([]);
+        runs.at(-1)!.push(stage);
+    }
+    return runs.flatMap(run => liveSessionGroups(run));
 }

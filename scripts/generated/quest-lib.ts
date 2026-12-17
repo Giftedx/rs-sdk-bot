@@ -12,7 +12,7 @@ import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/s
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { arenaContactTick, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
-import { sessionWalker, walkPath, goTo, type PathPoint } from '../../packages/core/src/walk';
+import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -30,6 +30,7 @@ import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
 import { countById } from '../../packages/core/src/inventory-count';
+import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -788,6 +789,8 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
     }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
+    // A give into a full pack drops the rest on the player's tile; talk() and step() take it back (overflow-pickup.ts).
+    const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow() });
     let lastHp = hp();
     const wildyWatch = opts.wildernessThreat ? createWildernessThreatWatch(s, { friends: opts.threatFriends }) : null;
     let wildyThreat: ThreatClass | null = null;
@@ -861,7 +864,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     };
     const gains = (): string => SKILLS.map(k => [k, xp(k) - xp0[k]!] as const).filter(([, g]) => g > 0).map(([k, g]) => `${k.toLowerCase()}=${g}`).join(',');
     const all = (): Session[] => [s, ...(opts.others?.() ?? []).filter(o => o !== s)];
-    const dispose = async () => { lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const dispose = async () => { overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if(opts.session||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -992,6 +995,14 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     const useOnNpc = (item: number, n: any) => s.direct({ type: 'useItemOnNpc', itemSlot: slot(item)!, npcIndex: n.index, reason: 'SDK' });
     const useOnItem = (a: number, b: number) => s.direct({ type: 'useItemOnItem', sourceSlot: slot(a)!, targetSlot: slot(b)!, reason: 'SDK' });
 
+    // The overflow of a give into a full pack, taken back before the step or talk checks its result or tries again: a
+    // giver that gives again while the pack holds none (Nulodion) would drop each new copy too. An open dialog waits: an
+    // eat or a pickup would shut it, and the next step or talk takes the piles.
+    const takeOverflow = async (label: string): Promise<void> => {
+        if (!overflow.pending().length || dialogOpen()) return;
+        await overflow.recover(label, { stopped: () => stats.died || retreating || !!sustain.failure() });
+        await guard(label);
+    };
     // Sends, then waits up to `ticks` for `ok`; retries. A stray dialog page is clicked through between tries.
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
         for (let i = 0; i < tries; i++) {
@@ -1007,6 +1018,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             const rejected = () => (s.sdk.getState() as any)?.opFeedback?.opRejectedCount ?? 0;
             const until = () => ok() || stats.died || retreating || !!sustain.failure();
             const sentAt = s.tick();
+            overflow.arm(ticks + 5);
             for (let quick = 0; ; quick++) {
                 const r0 = rejected();
                 await send();
@@ -1016,6 +1028,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                 if (until()) break;
             }
             await guard(label);
+            await takeOverflow(label);
             if (ok()) return;
             const d: any = s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) await s.sdk.sendClickDialog(0);
@@ -1126,38 +1139,14 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         // An underground start (z >= 6400) to a surface target also asks the router: it knows the ladders out of a
         // dungeon, which the straight corridor walk cannot climb (the Ice Queen's lair to Draynor routes over 5 ladders).
         const underground = !!pNow && pNow.worldZ >= 6400;
-        // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
-        // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget. The planner
-        // compares its travel routes with the walk-only route, so a plan with a travel leg is the faster one: the straight
-        // line to an island (395 tiles to Shilo Village, plan cost 385 ticks) is not a walk.
-        if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
-            const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
-            if (straight >= 55) {
-                try {
-                    const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
-                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500);
-                    const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
-                    if (!(plan && (underground || hasFastEdge))) console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, to: { x: single.x, z: single.z }, planned: !!plan, fast: !!hasFastEdge, cost: plan?.cost ?? null, straight })}`);
-                    if (plan && (underground || hasFastEdge)) {
-                        const t1 = T(), ac = new AbortController();
-                        routing = true;
-                        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
-                        let routed: { ok: boolean; reason?: string };
-                        try { routed = await walkFar(s, world, { x: single.x, z: single.z, level: 0 }, 150, { signal: ac.signal }); }
-                        catch (e) { routed = { ok: false, reason: String(e) }; }
-                        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
-                        console.log(`QUEST_WALK_MULTIMODAL ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: routed.ok, cost: plan.cost, straight })}`);
-                        await guard(label);
-                        if (routed.ok && lvl() === 0 && near(single.x, single.z, Math.max(4, single.tol ?? 2))) {
-                            corridorArrived = true;
-                            return;
-                        }
-                    }
-                } catch (e) { console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, error: String(e).slice(0, 160) })}`); }
-            }
-        }
-        const result=await walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure(),
-            near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,log?{...options,log}:options),
+        const arrived = async (r: { ok: boolean; detail?: string }): Promise<void> => {
+            await guard(label);
+            if(!r.ok)await fail(`walk ${label}: ${r.detail}`);
+            corridorArrived = true;
+        };
+        // The corridor walk; `signal` stops it when a plan with a travel leg comes while it walks (early-walk.ts).
+        const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure()||!!signal?.aborted,
+            near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge
             // during this walk is not a respawn, and the quest guards abort it between and inside its legs.
@@ -1174,9 +1163,72 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                 return routed.ok&&lvl()===0&&near(to.x,to.z,Math.max(4,to.tol??2));
             } : undefined,
         },pts,t0+CAP);
-        await guard(label);
-        if(!result.ok)await fail(`walk ${label}: ${result.detail}`);
-        corridorArrived = true;
+        // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
+        // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget. The planner
+        // compares its travel routes with the walk-only route, so a plan with a travel leg is the faster one: the straight
+        // line to an island (395 tiles to Shilo Village, plan cost 385 ticks) is not a walk.
+        let walkedEarly: { ok: boolean; detail?: string } | null = null;
+        if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
+            const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
+            if (straight >= 55) {
+                try {
+                    const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
+                    const start = { x: pNow.worldX, z: pNow.worldZ, level: 0 };
+                    const fast = (p: Awaited<ReturnType<typeof sweepPlan>>) => !!p && (underground || p.legs.some(l => l.kind === 'travel'));
+                    const planning = settle(sweepPlan(world, start, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500));
+                    // A plan that does not come in the grace: the corridor walk starts while the search goes on. A plan
+                    // with a travel leg stops it near the plan's start, or farther on when the plan still costs less than
+                    // the straight line that is left (a corridor walk is never shorter): walkFar then searches again from
+                    // there, and goTo walks while it searches. Live IronKilt and HaggisIron stood through 37 such searches
+                    // (79.2 s) and then walked the corridor all 37 times. An underground start waits: the corridor walk
+                    // cannot climb out.
+                    const early = underground
+                        ? { kind: 'plan' as const, plan: await planning }
+                        : await walkWhilePlanning({
+                            planned: planning,
+                            graceMs: EARLY_WALK_GRACE_MS,
+                            wants: (p) => {
+                                const at = pos();
+                                if (!fast(p) || !at) return false;
+                                const here = { x: at.worldX, z: at.worldZ, level: at.level };
+                                if (nearPlanStart(here, start)) return true;
+                                const left = Math.max(Math.abs(here.x - single.x), Math.abs(here.z - single.z));
+                                const gone = Math.max(Math.abs(here.x - start.x), Math.abs(here.z - start.z));
+                                return spliceWorth(p, gone + left, start, here);
+                            },
+                            walk: (signal) => {
+                                console.log(`QUEST_WALK_EARLY ${JSON.stringify({ label, to: { x: single.x, z: single.z }, straight })}`);
+                                return corridor(signal);
+                            },
+                        });
+                    if (early.kind === 'walked') {
+                        const at = pos();
+                        console.log(`QUEST_WALK_EARLY_END ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: early.walked.ok, at: at && { x: at.worldX, z: at.worldZ, level: at.level } })}`);
+                        walkedEarly = early.walked;
+                    }
+                    const plan = early.kind === 'walked' ? null : early.kind === 'splice' ? early.plan : unwrap(early.plan);
+                    if (!walkedEarly && !fast(plan)) console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, to: { x: single.x, z: single.z }, planned: !!plan, fast: !!plan?.legs.some(l => l.kind === 'travel'), cost: plan?.cost ?? null, straight })}`);
+                    if (plan && fast(plan)) {
+                        const t1 = T(), ac = new AbortController();
+                        routing = true;
+                        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+                        let routed: { ok: boolean; reason?: string };
+                        try { routed = await walkFar(s, world, { x: single.x, z: single.z, level: 0 }, 150, { signal: ac.signal }); }
+                        catch (e) { routed = { ok: false, reason: String(e) }; }
+                        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
+                        console.log(`QUEST_WALK_MULTIMODAL ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: routed.ok, cost: plan.cost, straight, ...(early.kind === 'splice' ? { spliced: true } : {}) })}`);
+                        await guard(label);
+                        if (routed.ok && lvl() === 0 && near(single.x, single.z, Math.max(4, single.tol ?? 2))) {
+                            corridorArrived = true;
+                            return;
+                        }
+                    }
+                } catch (e) { console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, error: String(e).slice(0, 160) })}`); }
+            }
+        }
+        // A corridor walk that ran while the plan searched ends the walk here: outside the try, so a failed walk fails
+        // the quest and is not walked again.
+        return arrived(walkedEarly ?? await corridor());
     };
     // reserve: item ids and counts the router may not spend on a teleport (a law-rune farm keeps the runes it farms).
     const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts: { reserve?: ReadonlyMap<number, number> } = {}): Promise<void> => {
@@ -1222,6 +1274,10 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     };
     const planFor = (label: string): readonly PlanToken[] | undefined => process.env.TALK_PLANS === 'off' ? undefined : getTalkPlans()[questId()]?.[label];
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
+        await talkTurns(label, re, pats, ok, home, maxTicks, stopOpen, plan, startedMessage);
+        await takeOverflow(label);
+    };
+    const talkTurns = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks: number, stopOpen: boolean, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
         const done = (): boolean => ok() && (stopOpen || !dialogOpen());
         for (let i = 0; i < 3; i++) {
             await guard(label);
@@ -1235,6 +1291,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             }
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
+            overflow.arm(8 * 25 + maxTicks);
             for (let k = 0; k < 8 && !dialogOpen() && !done() && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
@@ -1291,6 +1348,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             } else {
                 activePlanTail = undefined;
             }
+            await takeOverflow(label);
             if (ok()) { if (recording?.length) recordedPlans[label] = recording; recording = null; return; }
             recording = null;
         }
@@ -1499,7 +1557,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
+        step, converse, planFor, walk, travel, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

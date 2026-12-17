@@ -12,6 +12,7 @@
 //   ready     the weapon is ready, a target is engaged and the player stands still: a swing that the loop did not get
 //   away      bank open or the caller's away() (bank trip, travel): not a fight tick
 // The `+prayer` counts are the retarget and ready ticks after a tick that sent a prayer toggle.
+import { unwrapGuarded } from '../../../core/src/worker-execution';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from './tick-combat';
 import type { CombatSession } from './types';
 
@@ -139,9 +140,11 @@ export function watchFightTicks(
     const wrap = (obj: any, key: string, see: (arg: any) => void) => {
         const orig = obj?.[key];
         if (typeof orig !== 'function') return;
+        const own = Object.prototype.hasOwnProperty.call(obj, key);
         const bound = orig.bind(obj);
+        let disposed = false;
         const wrapper = (arg: any, ...rest: any[]) => {
-            see(arg);
+            if (!disposed) see(arg);
             return bound(arg, ...rest);
         };
         try {
@@ -151,14 +154,23 @@ export function watchFightTicks(
             return;
         }
         restore.push(() => {
-            if (obj[key] === wrapper) obj[key] = orig;
+            disposed = true;
+            if (obj[key] !== wrapper) return;
+            if (own) obj[key] = orig;
+            else delete obj[key];
         });
     };
     // FIGHT_TICKS_TRACE=1 prints one FIGHT_TICK line for each tick that is not a cooldown (bench diagnosis).
     const trace = process.env.FIGHT_TICKS_TRACE === '1';
     const sender = (o.sender ?? s) as { direct?: (a: any) => unknown; sdk?: unknown };
     wrap(sender, 'direct', note);
-    wrap(sender.sdk, 'send', msg => {
+    // Wrap the SDK object itself. A plan row's SDK is an execution-context proxy (plan-row-live.ts wrapAsyncObj): each
+    // read gives a new function bound to the store of the read, and a write goes to the SDK under it. Through the proxy
+    // the restore does not find its own wrapper: the wrapper stays after the fight, and the next script of the same
+    // session (quest-hero after hero-prep's fight) sends its SDK actions through the fight's stale function. No action
+    // gets to the game (route chain run 50019079316, plan-39-heroes-quest: 1,225 ticks in Achietties' dialog).
+    const sdk = sender.sdk && typeof sender.sdk === 'object' ? unwrapGuarded(sender.sdk) : sender.sdk;
+    wrap(sdk, 'send', msg => {
         if (msg?.type === 'sdk_action') note(msg.action);
     });
     const observe = () => {
