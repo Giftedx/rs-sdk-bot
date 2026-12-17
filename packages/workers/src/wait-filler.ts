@@ -104,10 +104,14 @@ export interface FillerControl {
 
 export type FillerRunner = (s: Session, c: FillerChoice, ctl: FillerControl) => Promise<{ ok: boolean; detail: string }>;
 
-/** prayer-bury: runPrayer at the bank where the account stands, with no bank travel. */
+/**
+ * prayer-bury: runPrayer at the bank where the account stands, with no bank travel. The reserve, not MAX_BURY, holds the
+ * kept bones: a held run is ok only when the bones above the reserve run out (stop input-insufficient), as in the
+ * pray-finish BURY_HELD steps.
+ */
 export const buryRunner: FillerRunner = async (s, c, ctl) => {
     const r = await runPrayer(s, {
-        target: BOARD_CLOSED_LEVEL, cap: Math.max(1, ctl.cap), maximum: Math.max(1, c.count), reserve: c.keep,
+        target: BOARD_CLOSED_LEVEL, cap: Math.max(1, ctl.cap), maximum: 1_000_000, reserve: c.keep,
         bone: c.id, held: true, keepFreeSlots: ctl.freeSlots, stop: ctl.stop,
     }, async () => false);
     return { ok: r.ok, detail: `${r.stop} buried=${r.buried} ${r.failure}` };
