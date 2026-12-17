@@ -1,6 +1,6 @@
 // Hosted native recovery qualification for live session recovery.
-// Live recovery needs a qualification for the current launch source (session-recovery.ts
-// findCurrentNativeRecoveryQualification), and a merge that changes a launch file makes it stale. The PC runs no
+// Live recovery needs a qualification for the recovery code it runs now (session-recovery.ts
+// currentRecoveryQualification), and a merge that changes that code makes it stale. The PC runs no
 // multi-minute practice proof beside the live fleet (AGENTS.md), so when the recovery pass defers an account for that
 // reason, the watchdog dispatches scripts/measure/session-recovery-qualify.ts to the CI `measure` job on master. A later
 // pass imports the delivery folders that the job keeps (its artifact holds .practice/hosted-rehearse/session-recovery)
@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 import { atomicJson } from '../../core/src/plan-lock';
 import { liveRoot } from '../../core/src/practice-paths';
 import { cachedLaunchRevision } from '../../core/src/worker-release';
-import { findCurrentNativeRecoveryQualification } from './session-recovery';
+import { currentRecoveryQualification } from './session-recovery';
 
 export const QUALIFY_SCRIPT = 'scripts/measure/session-recovery-qualify.ts';
 export const QUALIFY_RETRY_MS = 30 * 60_000;
@@ -23,7 +23,14 @@ export const QUALIFY_RUN_MAX_MS = 2 * 3600_000;
 export type QualifyRun = { run: string; sha: string; source: string; at: number; state: 'dispatched' | 'imported' | 'failed'; faults?: number };
 export const qualifyStateFile = (base: string): string => join(liveRoot(base), 'session-recovery', 'qualify.json');
 export type Exec = (cmd: readonly string[], cwd: string) => { ok: boolean; out: string };
-export type QualifyDeps = { exec?: Exec; source?: () => string; qualified?: (base: string, source: string) => boolean; scratch?: () => string };
+export type QualifyDeps = { exec?: Exec; source?: () => string; qualified?: (base: string) => { ok: boolean; rev?: string }; scratch?: () => string };
+
+// The recovery pass's own check (session-recovery.ts currentRecoveryQualification): the proof is for the recovery code's
+// revision. The launch source only times a dispatch, since a merge that moves it can move the recovery code.
+export const recoveryQualified = (base: string): { ok: boolean; rev?: string } => {
+    const { rev, ref } = currentRecoveryQualification(base);
+    return { ok: ref !== null, rev };
+};
 // The folders that session-recovery-qualify.ts writes and copies for retention.
 const DELIVERY = /^(?:session-recovery-only|owned-bank-observation)-\d{13}$/;
 
@@ -122,8 +129,9 @@ export function ensureHostedQualification(base: string, clock: () => number, log
             catch (e) { if (!fault(`not imported: ${String(e).slice(0, 200)}`)) return; }
             if (copied) {
                 atomicJson(file, { run: run.run, sha: run.sha, source: run.source, at: run.at, state: 'imported' } satisfies QualifyRun);
-                const ok = (deps.qualified ?? ((b, s) => findCurrentNativeRecoveryQualification(b, s) !== null))(base, source);
-                say(`run ${run.run} imported ${copied.length ? copied.join(', ') : 'nothing new'}; ${ok ? 'it qualifies' : 'it does not qualify'} for source ${source.slice(0, 12)}`);
+                const { ok, rev } = (deps.qualified ?? recoveryQualified)(base);
+                say(`run ${run.run} imported ${copied.length ? copied.join(', ') : 'nothing new'}; ${ok ? 'it qualifies' : 'it does not qualify'} `
+                    + `for recovery code ${rev?.slice(0, 12) ?? 'unreadable'} (source ${source.slice(0, 12)})`);
                 return;
             }
         } else {
