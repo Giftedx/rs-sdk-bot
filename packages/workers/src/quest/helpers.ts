@@ -297,6 +297,21 @@ export function atCorridorPoint(at: { x: number; z: number; level: number } | nu
 /** The tile a routed walk to a corridor point goes to: the point's floor, else the ground floor. */
 export const corridorRouteTarget = (point: PathPoint): { x: number; z: number; level: number } => ({ x: point.x, z: point.z, level: point.level ?? 0 });
 
+// Past this many tiles, a routed walk to a point upstairs goes to the ground tile below it first.
+export const CORRIDOR_GROUND_FIRST_TILES = 64;
+
+// The routed walks to a corridor point, in order. A far trip to a point upstairs searches much longer than the same
+// trip to the ground floor: the Troll Stronghold (2840,10049,1) to the Duke's door took 5.5 s, 15.2 s and over the 15 s
+// budget to 3207,3221,1 (route chain 50059665101 seeds 8, 9 and 7; seed 7 "no route (search over 15000 ms)"), and 2.7 s
+// to 3207,3221,0. So a far walk goes to the ground tile, then up the stairs on a short search. If the ground walk fails,
+// the walk to the point's floor still runs.
+export function corridorRouteTargets(point: PathPoint, at: { x: number; z: number; level: number } | null): { x: number; z: number; level: number }[] {
+    const target = corridorRouteTarget(point);
+    if (target.level === 0) return [target];
+    const far = !at || Math.max(Math.abs(at.x - target.x), Math.abs(at.z - target.z)) > CORRIDOR_GROUND_FIRST_TILES;
+    return far ? [{ ...target, level: 0 }, target] : [target];
+}
+
 // A quest job that restarts after a failure starts where the last run stopped: underground, upstairs or away from the
 // corridor's first leg. walkPath keeps to one floor and its local plan, so from there the corridor gets no further.
 // Then one routed walk (the world router knows the ladders, stairs and doors) takes the account to the corridor's
