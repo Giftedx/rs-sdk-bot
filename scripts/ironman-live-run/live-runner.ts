@@ -6,7 +6,7 @@ import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, ty
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { freemem } from 'node:os';
+import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
@@ -965,7 +965,22 @@ export function runnerFailureResult(err: unknown): string | null {
     return isWorkerReleaseHold(line) ? line : null;
 }
 
+/**
+ * Raises the live runner above normal CPU priority. The fleet watchdog is a scheduled task at Windows priority 7
+ * (below normal), and every child inherits it, so a live HaggisIron runner ran below agents' test runs: 3-tick
+ * fishing logged LOOP_LAG severe stalls of 2.5-3.2 s at 79% CPU. Stage processes the runner starts inherit the class.
+ */
+export function raiseLivePriority(set: (pid: number, priority: number) => void = setPriority, pid = process.pid): string {
+    try {
+        set(pid, osConstants.priority.PRIORITY_ABOVE_NORMAL);
+        return 'LIVE_PRIORITY above-normal';
+    } catch (err) {
+        return `LIVE_PRIORITY unchanged: ${err instanceof Error ? err.message : String(err)}`;
+    }
+}
+
 if (import.meta.main) {
+    console.log(raiseLivePriority());
     await main().catch((err: unknown) => {
         console.error('[live-runner]', err instanceof Error ? err.message : err);
         const result = runnerFailureResult(err);

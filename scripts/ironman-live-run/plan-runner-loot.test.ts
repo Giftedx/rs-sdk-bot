@@ -11,7 +11,7 @@ import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end
 import { logout } from '../../packages/core/src/logout';
 import { unwrapGuarded, workerExecution } from '../../packages/core/src/worker-execution';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
-import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
+import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
     liveHold, livePair, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageVerdict, stageAlt,
@@ -820,6 +820,13 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }
+    });
+
+    test('the live runner raises itself above normal priority, and reports a refusal', () => {
+        const calls: [number, number][] = [];
+        expect(raiseLivePriority((pid, pr) => { calls.push([pid, pr]); }, 4242)).toBe('LIVE_PRIORITY above-normal');
+        expect(calls).toEqual([[4242, -7]]);
+        expect(raiseLivePriority(() => { throw new Error('EACCES'); }, 1)).toBe('LIVE_PRIORITY unchanged: EACCES');
     });
 
     test('a stage past twice its planner ticks prints STAGE_OVERRUN; the tick counter adds up across a relog', () => {
