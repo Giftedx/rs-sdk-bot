@@ -266,6 +266,39 @@ test('live cohort refuses a fresh peer on another release unless a standing job 
  expect(()=>assertCompatibleWorkers(pin,base.server,[{...base,workRevision:other}],101,()=>false,standing,()=>other)).not.toThrow();
 });
 
+test('an Ironman run session on another release holds no live start; its partner, a run peer and other jobs still do',async()=>{
+ const root=fixture(),server='rs-sdk-demo.fly.dev';
+ try{
+  const pin=capabilityRevision(['scripts/worker.ts'],root),env={WORKER_RELEASE:pin,WORKER_ENTRY:'scripts/worker.ts'};
+  const runner='scripts/ironman-live-run/live-runner.ts';
+  const swarm=(jobs:object[])=>{writeFileSync(join(root,'swarm.json'),JSON.stringify({jobs}));forgetReleaseMemory();};
+  // An Ironman stage runs the launch release with no WORKER_ENTRY (live-runner.ts liveStageEnv); a merge moved it.
+  const peer=(name:string,extra:object={})=>writeFileSync(join(root,'.practice/live/status/peer.json'),
+   JSON.stringify({name,server,at:Date.now(),result:'',workRevision:'b'.repeat(64),workEntry:null,coordinatorRunId:null,...extra}));
+  const holds=async()=>{
+   let sync=false,async_=false;
+   try{assertLiveWorkerRelease(server,env,root);}catch(e){expect(String(e)).toContain('coordinated rollout');sync=true;}
+   try{await assertLiveWorkerReleaseAsync(server,env,root);}catch(e){expect(String(e)).toContain('coordinated rollout');async_=true;}
+   expect(async_).toBe(sync);
+   return sync;
+  };
+  // With no Ironman runner job the peer is an ordinary unmanaged session: the live fault this exemption removes.
+  swarm([]);peer('IronKilt');
+  expect(await holds()).toBe(true);
+  swarm([
+   {account:'IronKilt',script:runner,enabled:true,args:['--account','IronKilt','--alt','Mightyrod']},
+   {account:'HaggisIron',script:runner.replaceAll('/','\\'),enabled:false},
+   {account:'Fisher',script:'scripts/x.ts',enabled:true,args:['--account','Fisher']},
+  ]);
+  // Each Ironman run, on or off, passes the other run's login.
+  for(const name of ['IronKilt','ironkilt','HaggisIron']){peer(name);expect(await holds()).toBe(false);}
+  // The partner account, a run with a run id, a peer with no revision and a non-Ironman job still hold.
+  for(const [name,extra] of [['Mightyrod',{}],['IronKilt',{coordinatorRunId:'task-1'}],['IronKilt',{workRevision:undefined}],['Fisher',{}]] as const){
+   peer(name,extra);expect(await holds()).toBe(true);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});forgetReleaseMemory();}
+});
+
 test('missing, future or stale heartbeats cannot prove an unfinished peer has left',()=>{
  const pin='a'.repeat(64);
  for(const at of [undefined,NaN,0,31002,1001,1])expect(()=>assertCompatibleWorkers(pin,'live',[{server:'live',at,result:'',workRevision:pin}],31001)).toThrow('peer state unknown');
