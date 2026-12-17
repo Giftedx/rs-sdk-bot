@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { atGlassStop } from '../src/bank-artisan/crafting';
+import { atGlassStop, glassLevelUpStep } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
     entranaGlassOptions,
@@ -46,6 +46,23 @@ test('glass takes the upstairs Gnome bank handoff but requires ground level for 
     expect(atGlassStop(tile, pipe, 0)).toBe(true);
     expect(atGlassStop({ ...tile, level: 1 }, pipe, 0)).toBe(false);
     expect(atGlassStop(undefined, pipe, 2)).toBe(false);
+});
+
+test('a level-up banner during glassblowing restarts the batch with no continue click', () => {
+    const banner = { isOpen: true, pageId: 'p7', options: [{ text: 'Click here to continue' }] };
+    // OPHELDU closes the banner (OpHeldUHandler -> clearPendingAction), so the fast path sends the restart at once.
+    expect(glassLevelUpStep(banner, true, true, undefined)).toBe('restart');
+    // The banner that the restart closed stays in the state for a tick: never click or close it (that would clear
+    // the new batch's weak queue), and a later banner is a new page.
+    expect(glassLevelUpStep(banner, true, true, 'p7')).toBe('stale');
+    expect(glassLevelUpStep({ ...banner, pageId: 'p8' }, true, true, 'p7')).toBe('restart');
+    // No fast restart, no page id or no level-up text: click continue as before.
+    expect(glassLevelUpStep(banner, true, false, undefined)).toBe('click');
+    expect(glassLevelUpStep({ ...banner, pageId: undefined }, true, true, undefined)).toBe('click');
+    expect(glassLevelUpStep(banner, false, true, undefined)).toBe('click');
+    expect(glassLevelUpStep({ isOpen: true, pageId: 'p9', options: [{ text: 'Vial' }, { text: 'Orb' }] }, false, true, undefined)).toBe('other');
+    expect(glassLevelUpStep({ isOpen: false, options: [] }, true, true, undefined)).toBe('none');
+    expect(glassLevelUpStep(null, true, true, undefined)).toBe('none');
 });
 
 test('entranaGlassOptions and entranaGlassProduct validate bounds and select highest unlocked glass product', () => {
