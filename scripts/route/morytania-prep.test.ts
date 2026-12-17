@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip, prepCheckBank } from './morytania-prep';
 
 test('two gems in the second steel batch keep the 18-bar job at three trips without losing ore', () => {
     expect(steelOreBatch(18, 25, 0, 0)).toEqual({ ready: 0, bars: 8, ironNeeded: 8, coalNeeded: 16 });
@@ -320,4 +320,13 @@ test('the Canifis restart reads the surface only; the cellar and the Haunted Min
     expect(inMorytania(at(2788, 4429))).toBe(true);
     expect(inMorytania(at(3253, 3420))).toBe(false);
     expect(inMorytania(at(3405, 3507))).toBe(false);
+});
+
+test('a prep restart anywhere reads the nearest bank first, so the held IronKilt kit stays outside Morytania too', () => {
+    const at = (worldX: number, worldZ: number, level = 0) => ({ worldX, worldZ, level });
+    // IronKilt's restart after its Haunted Mine sweep waited for blood runes: the Magic Guild upstairs in Yanille.
+    expect(prepCheckBank(at(2595, 3088, 1))).toEqual({ x: 2613, z: 3092, level: 0 });
+    expect(prepCheckBank(at(3502, 3477))).toEqual({ x: 3512, z: 3480, level: 0 });
+    expect(prepCheckBank(at(3253, 3420))).toEqual({ x: 3254, z: 3420, level: 0 });
+    expect(prepCheckBank(at(3437, 9896))).toBeNull();
 });
