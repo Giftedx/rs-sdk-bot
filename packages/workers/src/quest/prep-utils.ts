@@ -173,6 +173,13 @@ export interface ShopBuySpec {
     id: number;
     pattern: RegExp;
     wantTotal: number;
+    /** Stock to leave on the shelf for a later buyer (a later row of the same account). */
+    leave?: number;
+}
+
+/** The units to buy: the need, up to the shelf less what must stay on it. */
+export function shopBuyAmount(need: number, shelf: number, leave = 0): number {
+    return Math.max(0, Math.min(need, shelf - leave));
 }
 
 export function findNearestNpc(q: QuestPrepHandle, pred: (n: any) => boolean): any {
@@ -212,7 +219,11 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
             }
-            const buyAmt = Math.min(need, match.count);
+            const buyAmt = shopBuyAmount(need, match.count, spec.leave);
+            if (buyAmt <= 0) {
+                console.log(`SHOP_BUY_LEAVE ${JSON.stringify({ id: spec.id, shelf: match.count, leave: spec.leave ?? 0 })}`);
+                continue;
+            }
             const before = q.cnt(spec.id);
             await q.s.bot.buyFromShop(spec.pattern, buyAmt);
             const bought = await q.waitUntil(() => q.cnt(spec.id) > before, 6);

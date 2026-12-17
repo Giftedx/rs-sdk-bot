@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { buildQuests, parseConstants, questTakes } from '../src/quests';
+import { buildQuests, parseConstants, questGiveSlots, questTakes } from '../src/quests';
 
 const CONST = '^cook_complete = 2\n^dragon_complete = 10\n^cook_questpoints = 1\n^dragon_questpoints = 2\n';
 const PROC = `[proc,count_questpoints]()(int)
@@ -135,4 +135,30 @@ test('buildQuests adds takes only when it has item ids', () => {
     };
     expect(buildQuests(input).quests[0]!.takes).toBeUndefined();
     expect(buildQuests({ ...input, itemIds: new Map([['egg', 1944]]) }).quests[0]!.takes).toEqual([1944]);
+});
+
+test('questGiveSlots counts one slot for a stackable give, the largest count for any other, and 28 for a count it cannot read', () => {
+    const ids = new Map([['nulodions_notes', 3], ['ammo_mould', 4], ['mcannonball', 2], ['coins', 995], ['railing', 10], ['bones', 526]]);
+    const stack = new Set(['mcannonball', 'coins']);
+    const files = [
+        { text: 'inv_add(inv, nulodions_notes, 1);\ninv_add(inv, ammo_mould, 1);\ninv_add(inv, ammo_mould, 1);\ninv_add(inv, coins, 500);\n' },
+        { text: 'inv_add(inv, mcannonball, min(30, %rockthrower));\ninv_add( inv , railing, 6);\ninv_add(inv, railing, 1);\n// inv_add(inv, bones, 9);\ninv_add(bank, bones, 9);\ninv_add(inv, unknown_item, 5);\n' },
+    ];
+    // notes 1 + mould 1 + cannonballs 1 (stackable) + railings 6; coins, the comment, the bank and the unknown name add none.
+    expect(questGiveSlots(files, ids, stack)).toBe(9);
+    // A count that is not a literal can fill the pack.
+    expect(questGiveSlots([{ text: 'inv_add(inv, bones, $count);\n' }], ids, stack)).toBe(28);
+    expect(questGiveSlots([{ text: 'inv_add(inv, bones, 20);\ninv_add(inv, railing, 20);\n' }], ids, stack)).toBe(28);
+});
+
+test('buildQuests adds giveSlots only when it has item ids and stackable names', () => {
+    const input = {
+        constants: parseConstants('^cook_complete = 2\n^cook_questpoints = 1\n', 'c'),
+        proc: { text: 'if (%cookquest = ^cook_complete) {\n    $questpoints = add($questpoints, ^cook_questpoints);\n}\n', file: 'q' },
+        varpFolders: new Map([['cookquest', 'quest_cook']]),
+        folderScripts: new Map([['quest_cook', [{ text: 'inv_add(inv, egg, 2);\n', file: 'f.rs2' }]]]),
+        itemIds: new Map([['egg', 1944]]),
+    };
+    expect(buildQuests(input).quests[0]!.giveSlots).toBeUndefined();
+    expect(buildQuests({ ...input, stackable: new Set<string>() }).quests[0]!.giveSlots).toBe(2);
 });

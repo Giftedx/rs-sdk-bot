@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailSuperheatShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
@@ -8,10 +8,11 @@ import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
 
-test('lundail-laws takes an account and a law count of 1 to 250 (the Lundail shelf)', () => {
+test('lundail-laws takes an account and a law count of 0 to 250 (the Lundail shelf)', () => {
     expect(parseLundailLawArgs(['Acct', '10'])).toEqual({ account: 'Acct', want: 10 });
     expect(() => parseLundailLawArgs(['Acct'])).toThrow();
-    expect(() => parseLundailLawArgs(['Acct', '0'])).toThrow();
+    expect(parseLundailLawArgs(['Acct', '0'])).toEqual({ account: 'Acct', want: 0 });
+    expect(() => parseLundailLawArgs(['Acct', '-1'])).toThrow();
     expect(() => parseLundailLawArgs(['Acct', '251'])).toThrow();
 });
 
@@ -118,4 +119,16 @@ test('with RUNES_HELD the trip buys that list and not the preset runes; without 
     const ids = (rs: { id: number; short: number }[]) => rs.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!);
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, held))).toEqual([[fire, 4], [water, 4], [air, 83]]);
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, {})).some(([id]) => id === death)).toBe(true);
+});
+
+test('a Superheat top-up buys the natures short of its bars and leaves the alch row its count on the shelf', () => {
+    const knife = { 946: 1 };
+    expect(parseSuperheatTopUp({})).toBeUndefined();
+    expect(parseSuperheatTopUp({ NATURES_TOTAL: '685', NATURES_LEAVE: '87' })).toEqual({ total: 685, leave: 87 });
+    expect(() => parseSuperheatTopUp({ NATURES_TOTAL: '685' })).toThrow('NATURES_LEAVE');
+    expect(lundailSuperheatShort(knife, 685, 87).map(r => [r.id, r.short, r.leave])).toEqual([[561, 685, 87]]);
+    expect(lundailSuperheatShort({ ...knife, 561: 600 }, 685, 87).map(r => r.short)).toEqual([85]);
+    // Too few to pay for the trip, or no slash item for the webs: no buy.
+    expect(lundailSuperheatShort({ ...knife, 561: 685 - LUNDAIL_TOPUP_MIN + 1 }, 685, 87)).toEqual([]);
+    expect(lundailSuperheatShort({}, 685, 87)).toEqual([]);
 });
