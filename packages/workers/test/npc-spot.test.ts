@@ -1,0 +1,129 @@
+import { expect, test } from 'bun:test';
+import { genericCombatNpcIds, runGenericCombatSession } from '../src/combat/melee-gather';
+import { npcSpotter, respawnStand, strikeOnSight } from '../src/combat/npc-spot';
+
+const WIZARD = [...genericCombatNpcIds('wizard')][0]!;
+const ATTACK = [{ text: 'Attack', opIndex: 2 }];
+const npcAt = (index: number, x: number, z: number, extra: Record<string, unknown> = {}) =>
+    ({ kind: 'npc', index, id: WIZARD, name: 'Wizard', x, z, tileX: x, tileZ: z, size: 1, distance: 3, hp: null, maxHp: null, inCombat: false, targetIndex: -1, reachable: true, optionsWithIndex: ATTACK, ...extra });
+
+test('the spotter measures a respawn from the tick an NPC leaves the view near it to the tick it comes back', () => {
+    const sp = npcSpotter({ ids: new Set([WIZARD]) });
+    const me = { x: 3110, z: 3162 };
+    for (let t = 1; t <= 5; t++) sp.observe([npcAt(7, 3115, 3166)], me, t);
+    for (let t = 6; t <= 25; t++) sp.observe([], me, t);
+    // A death with no respawn seen yet gives no spawn tile, so nothing is due.
+    expect(sp.next(25)).toBeNull();
+    sp.observe([npcAt(7, 3114, 3165)], me, 26);
+    expect(sp.get(7)).toMatchObject({ up: true, spawn: { x: 3114, z: 3165 }, respawnTicks: 20 });
+    sp.observe([npcAt(7, 3114, 3165)], me, 27);
+    sp.observe([], me, 28);
+    expect(sp.next(30)).toEqual({ index: 7, spawn: { x: 3114, z: 3165 }, size: 1, dueTicks: 18 });
+    // A spawn more than NPC_RESPAWN_LATE_TICKS past its due came back out of sight: it is not due any more.
+    expect(sp.next(48 + 6)).toBeNull();
+});
+
+test('a skipped tick or a spawn out of view gives no measurement and no due spawn', () => {
+    const me = { x: 3110, z: 3162 };
+    const gap = npcSpotter({ ids: new Set([WIZARD]) });
+    gap.observe([npcAt(7, 3114, 3165)], me, 1);
+    gap.observe([], me, 3);
+    gap.observe([npcAt(7, 3114, 3165)], me, 4);
+    expect(gap.get(7)?.respawnTicks).toBeUndefined();
+    const far = npcSpotter({ ids: new Set([WIZARD]) });
+    far.observe([npcAt(7, 3114, 3165)], me, 1);
+    far.observe([], me, 2);
+    // The watcher walks to the bank: the spawn tile leaves its view, so the death tick is lost.
+    far.observe([], { x: 3092, z: 3243 }, 3);
+    far.observe([npcAt(7, 3114, 3165)], me, 50);
+    expect(far.get(7)?.respawnTicks).toBeUndefined();
+    expect(far.get(7)?.spawn).toBeUndefined();
+});
+
+test('the stand tile is the side neighbour of the spawn footprint nearest the watcher, never a corner', () => {
+    const due = { index: 7, spawn: { x: 3114, z: 3165 }, size: 1, dueTicks: 4 };
+    expect(respawnStand(due, { x: 3110, z: 3162 })).toEqual({ x: 3113, z: 3165 });
+    expect(respawnStand(due, { x: 3110, z: 3162 }, new Set(['3113,3165']))).toEqual({ x: 3114, z: 3164 });
+    // A size-2 NPC: its spawn tile is the south-west tile of the footprint.
+    expect(respawnStand({ ...due, size: 2 }, { x: 3120, z: 3165 })).toEqual({ x: 3116, z: 3165 });
+    expect(respawnStand(null, { x: 0, z: 0 })).toBeUndefined();
+});
+
+// A fake world: each step is one server tick. A click sent in tick t is processed in tick t+1 (processClientsIn), in
+// send order; the first processed attack owns the NPC (single-way combat: player_in_combat_check).
+function world(script: (tick: number, w: { npcs: any[]; rivalClick(): void }) => void) {
+    let tick = 0, dispatching = false;
+    const listeners = new Set<() => void>();
+    const clicks: { who: 'us' | 'rival'; tick: number; inCallback: boolean }[] = [];
+    const npcs: any[] = [];
+    let owner: 'us' | 'rival' | undefined;
+    const player: any = { worldX: 3110, worldZ: 3162, level: 0, lifeId: 1, respawnCount: 0, isDead: false, combat: { inCombat: false, targetType: 'none', targetIndex: -1 } };
+    const inventory = Array.from({ length: 20 }, (_, slot) => ({ id: 385, name: 'Shark', count: 1, slot }));
+    const s: any = {
+        name: 'npc-spot', client: { selfSlot: 1, npc: {} }, tick: () => tick, ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({ player, inventory, equipment: [], nearbyNpcs: npcs, nearbyLocs: [], nearbyPlayers: [], groundItems: [], bank: { isOpen: false } }),
+            getInventory: () => inventory,
+            getSkill: (name: string) => (name === 'Hitpoints' ? { name, level: 50, baseLevel: 50, experience: 0 } : undefined),
+            getStateAge: () => 0,
+        },
+        bot: {}, bankObservation: () => null,
+        direct: async (a: any) => { if (a.type === 'interactNpc') clicks.push({ who: 'us', tick, inCallback: dispatching }); return { success: true }; },
+    };
+    const step = () => {
+        tick++;
+        for (const c of clicks) if (c.tick === tick - 1) owner ??= c.who;
+        npcs.length = 0;
+        script(tick, { npcs, rivalClick: () => clicks.push({ who: 'rival', tick, inCallback: true }) });
+        dispatching = true;
+        for (const f of [...listeners]) f();
+        dispatching = false;
+    };
+    const pump = async (done: () => boolean, max = 400) => {
+        for (let i = 0; i < max && !done(); i++) {
+            step();
+            await new Promise(r => setTimeout(r, 0));
+        }
+    };
+    return { s, player, clicks, owner: () => owner, pump, setTick: (n: number) => { tick = n; } };
+}
+
+test('strikeOnSight sends the attack inside the tick callback of the first state that shows the target', async () => {
+    const w = world((t, x) => { if (t >= 3) x.npcs.push(npcAt(7, 3111, 3162)); if (t === 4) x.rivalClick(); });
+    let result: any;
+    const run = strikeOnSight(w.s, st => st?.nearbyNpcs?.[0], { ticks: 10 }).then(r => (result = r));
+    await w.pump(() => result !== undefined);
+    await run;
+    expect(result?.index).toBe(7);
+    expect(w.clicks[0]).toEqual({ who: 'us', tick: 3, inCallback: true });
+    await w.pump(() => w.owner() !== undefined, 3);
+    expect(w.owner()).toBe('us');
+});
+
+// The generic combat loop at the Wizards' Tower. A rival kills wizard 7 twice; the loop learns its spawn tile and its
+// 20-tick respawn, waits beside the spawn, and attacks on the first tick the wizard shows. The rival clicks 1 tick later.
+test('the generic combat loop waits beside the spawn due soonest and wins the respawn on its first visible tick', async () => {
+    const SPAWN = { x: 3114, z: 3165 }, rivalOn = { inCombat: true, targetIndex: 32768 + 5 };
+    let stopAt = Infinity;
+    const w = world((t, x) => {
+        if (t <= 5) x.npcs.push(npcAt(7, 3115, 3166, rivalOn));
+        else if (t >= 26 && t <= 29) x.npcs.push(npcAt(7, SPAWN.x, SPAWN.z, rivalOn));
+        else if (t === 50) x.npcs.push(npcAt(7, SPAWN.x, SPAWN.z));
+        else if (t === 51) { x.npcs.push(npcAt(7, SPAWN.x, SPAWN.z, { inCombat: true, targetIndex: 32768 + 1 })); x.rivalClick(); }
+        if (t === 52) stopAt = t;
+    });
+    const walks: { x: number; z: number; tol: number }[] = [];
+    let result: any;
+    const run = runGenericCombatSession(w.s, {
+        target: 'wizard', cap: 1000, env: {}, stop: () => false,
+        walk: async (x, z, tol) => { walks.push({ x, z, tol }); w.player.worldX = x; w.player.worldZ = z; return true; },
+    }).then(r => (result = r));
+    await w.pump(() => w.s.tick() >= stopAt);
+    w.setTick(100_000);
+    await w.pump(() => result !== undefined, 20);
+    await run;
+    expect(walks).toEqual([{ x: 3113, z: 3165, tol: 0 }]);
+    expect(w.clicks.filter(c => c.who === 'us')[0]).toEqual({ who: 'us', tick: 50, inCallback: true });
+    expect(w.owner()).toBe('us');
+});

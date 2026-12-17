@@ -45,6 +45,7 @@ import {
     weaveCooldownTick,
     withdrawFastOrBot,
 } from './tick-combat';
+import { awaitRespawn, watchNpcRespawns } from './npc-spot';
 import {
     ELEMENTAL_STAFF_RUNES,
     gearLevelWatch,
@@ -2937,10 +2938,12 @@ async function engageGenericCombatTarget(
         includeGlobalLoot: boolean;
         ignoreLootIds?: ReadonlySet<number>;
         onlyLootId?: number;
+        /** strikeOnSight sent the attack already, in the tick callback that showed the target. */
+        sent?: boolean;
     },
 ): Promise<{ dead: boolean; leaveFight: boolean }> {
     const startXp = combatTotalXp(s);
-    const a = await attackNpcNonBlocking(s, monster, {
+    const a = ctx.sent ? { success: true, engaged: false } : await attackNpcNonBlocking(s, monster, {
         xp: () => combatTotalXp(s),
         stop: () => ctx.over() || ctx.stopCheck() || ctx.lifeDied(),
     });
@@ -3166,6 +3169,9 @@ export async function runGenericCombatSession(
             return false;
         };
         const swingTracker = createCombatSwingTracker(s);
+        // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
+        const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
+        const failedStands = new Set<string>();
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
             style: 'melee',
@@ -3397,7 +3403,8 @@ export async function runGenericCombatSession(
             if (maximum !== undefined && kills >= maximum) break;
             if (prayerGoalMet(s, prayerGoal)) break;
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
-            const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
+            let monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
+            let sent = false;
             if (!monster) {
                 const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
                 if (behind) {
@@ -3405,8 +3412,19 @@ export async function runGenericCombatSession(
                     await walk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
                     continue;
                 }
-                await waitTicks(s, 1);
-                continue;
+                const idle = admissionGuard?.check(1);
+                const struck = await awaitRespawn(s, {
+                    spotter: respawns.spotter,
+                    failedStands,
+                    site: conf.spot,
+                    step: (x, z) => (opts.walk ? opts.walk(x, z, 0, travelStop) : ground(x, z, 0)),
+                    pick: st => genericCombatNpc(TARGET_KEY, st?.nearbyNpcs ?? [], resolveSelfSlot(st, s.client), st),
+                    strike: !idle || idle.verdict === 'admit',
+                    stop: () => over() || stopCheck() || lifeDied(),
+                });
+                if (!struck) continue;
+                monster = struck;
+                sent = true;
             }
             const admit = admissionGuard?.beforeAttack(justBanked, monster);
             if (admit?.kind === 'refuse') throw Error(admit.detail);
@@ -3436,6 +3454,7 @@ export async function runGenericCombatSession(
                 includeGlobalLoot,
                 ignoreLootIds,
                 onlyLootId: opts.onlyLootId,
+                sent,
             });
             if (res.dead) kills++;
             if (res.leaveFight) await bankUntil();
@@ -3443,6 +3462,7 @@ export async function runGenericCombatSession(
         } finally {
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
+            respawns.dispose();
         }
         const preRecoveryIds = until.packIds();
         if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
@@ -3756,6 +3776,9 @@ export async function runMeleeGatherCli(
         };
 
         const swingTracker = createCombatSwingTracker(s);
+        // Each tick's NPCs, for the respawn wait of a loop with no target (npc-spot.ts).
+        const respawns = watchNpcRespawns(s, genericCombatNpcIds(TARGET_KEY));
+        const failedStands = new Set<string>();
         const prayerFlicker = createPvmPrayerFlicker(s, {
             protectIndex: targetConf.prayer ? 14 : undefined,
             style: 'melee',
@@ -3990,7 +4013,8 @@ export async function runMeleeGatherCli(
             if (prayerGoalMet(s, prayerGoal)) break;
 
             const selfSlot = resolveSelfSlot(s.sdk.getState(), s.client);
-            const monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
+            let monster = genericCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], selfSlot, s.sdk.getState());
+            let sent = false;
             if (!monster) {
                 const behind = doorBlockedCombatNpc(TARGET_KEY, s.sdk.getState()?.nearbyNpcs ?? [], conf.spot, approachUntil, s.tick(), selfSlot, s.sdk.getState());
                 if (behind) {
@@ -3998,8 +4022,19 @@ export async function runMeleeGatherCli(
                     await walk(behind.tileX ?? behind.x, behind.tileZ ?? behind.z, 1);
                     continue;
                 }
-                await waitTicks(s, 1);
-                continue;
+                const idle = admissionGuard?.check(1);
+                const struck = await awaitRespawn(s, {
+                    spotter: respawns.spotter,
+                    failedStands,
+                    site: conf.spot,
+                    step: (x, z) => ground(x, z, 0),
+                    pick: st => genericCombatNpc(TARGET_KEY, st?.nearbyNpcs ?? [], resolveSelfSlot(st, s.client), st),
+                    strike: !idle || idle.verdict === 'admit',
+                    stop: () => over() || cowStop.stop() || lifeDied(),
+                });
+                if (!struck) continue;
+                monster = struck;
+                sent = true;
             }
             const admit = admissionGuard?.beforeAttack(justBanked, monster);
             if (admit?.kind === 'refuse') throw Error(admit.detail);
@@ -4028,6 +4063,7 @@ export async function runMeleeGatherCli(
                 drops: lootDrops,
                 includeGlobalLoot,
                 ignoreLootIds,
+                sent,
             });
             if (res.dead) kills++;
             if (res.leaveFight) await bankUntil();
@@ -4035,6 +4071,7 @@ export async function runMeleeGatherCli(
         } finally {
             await prayerFlicker.stop().catch(() => undefined);
             swingTracker.dispose();
+            respawns.dispose();
         }
         const preRecoveryIds = until.packIds();
         if (!alreadyUntilHeld && combatRecovery && (!targetConf.gatherOnly || potions || alch || s.sdk.getInventory().some(i => conf.drops.test(i.name)))) await combatRecovery();
