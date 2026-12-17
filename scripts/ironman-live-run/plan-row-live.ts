@@ -37,7 +37,7 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
@@ -1260,9 +1260,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         emit(`PLAN_ROW_EAT_GUARD_RESTORED ${JSON.stringify({ stage: stage.id })}`);
     }
 
-    // The release this stage loaded. The runner checks it at each stage edge; each step and rerun checks it here, before
-    // it loads its script, and logs out and holds when it moved (session-plan.ts stepReleaseHold).
-    const stageRelease = await cachedReleaseForAsync([], ROOT);
+    // The release this process loaded (session-plan.ts loadedRelease), or in a stage child process the release at its
+    // start. The runner checks it at each stage edge; each step and rerun checks it here, before it loads its script, and
+    // logs out and holds when it moved (session-plan.ts stepReleaseHold).
+    const stageRelease = loadedRelease() ?? await cachedReleaseForAsync([], ROOT);
     const holdIfReleaseMoved = async () => {
         const release = await cachedReleaseForAsync([], ROOT);
         const hold = stepReleaseHold(stageRelease, release);
@@ -1407,6 +1408,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
+        // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
+        if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 
