@@ -96,7 +96,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99', 'lundail-runes']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -111,7 +111,7 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // that is about 3,565 running ticks in rows 33-58, for 24 casts (Varrock, Camelot, Falador and Lumbridge Teleport):
 // 24 law, 107 air, 9 fire, 7 water and 3 earth runes. Lundail stocks 250 laws on every logged visit; the Magic Guild
 // store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever, 220
-// ticks from the lever and back to the Ardougne north bank) starts beside Ardougne after sea-slug. The spells need Magic
+// ticks from the lever and back to the Ardougne north bank) starts beside Ardougne after sea-slug (row lundail-runes). The spells need Magic
 // 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
 const LAW_RUNE = 563;
@@ -435,9 +435,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
+    // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof.
+    'lundail-runes': {
+        steps: [LUNDAIL_FLOAT_STEP],
+        evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
+    },
     'shilo-village': {
         steps: [
-            LUNDAIL_FLOAT_STEP,
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
             sweep('junglepotion', 'Jungle Potion'),
             sweep('zombiequeen', 'Shilo Village'),

@@ -382,10 +382,9 @@ describe('the row runner rules', () => {
         expect(stepDecision(ghost, view()).run).toBe(true);
     });
 
-    test('shilo-village first buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
-        const steps = (PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps;
-        expect(steps[0]).toEqual(LUNDAIL_FLOAT_STEP);
-        expect(steps[1]!.text).toContain('bronze-wire.ts');
+    test('the lundail-runes row buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
+        expect((PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps).toEqual([LUNDAIL_FLOAT_STEP]);
+        expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
         expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3');
         const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
         // HaggisIron: Magic 65, no laws.
