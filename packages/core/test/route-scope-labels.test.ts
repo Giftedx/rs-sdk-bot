@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { combatLevel, escapeTiles, routeHarmKeep } from '../src/danger';
 import { legCache, type LegCache } from '../src/leg-cache';
 import { loadPathfinding } from '../src/pathcache';
 import { mapLabelSource } from '../src/components';
-import { createWorld, pathWork, pruneScopeLabelFiles, ROUTE_BUDGET_MS, rsPathLength, SCOPE_LABEL_FILES, SCOPE_LABELS_VERSION, scopeLabelSource, type Account, type PathLength, type Tile, type World } from '../src/world';
+import { createWorld, pathWork, pruneScopeLabelFiles, scopeLabelFile, scopeOfLabelFile, ROUTE_BUDGET_MS, rsPathLength, SCOPE_LABEL_FILES, SCOPE_LABELS_VERSION, scopeLabelSource, type Account, type PathLength, type Tile, type World } from '../src/world';
 
 // A 10 HP account: the danger rule closes White Wolf Mountain, so Burthorpe and Ardougne share one map area
 // (components.ts) but no walk joins them.
@@ -87,6 +87,65 @@ test('a second pathfinder loads the saved labels of a scope at its first null in
         // A load marks the file as in use, so pruning keeps it.
         expect(statSync(join(dir, 'scope', saved[0]!)).mtimeMs).toBeGreaterThan(old.getTime());
     } finally { fresh.close(); }
+}, 120_000);
+
+// A worker that starts loads the newest saved scope labels with its world: the first leg of the scope is refused without
+// a measure, so no live plan waits for a build or a load (cold live workers built a scope for 9 to 15 s).
+test('a pathfinder preloads the newest saved scope labels before its first leg', async () => {
+    const saved = readdirSync(join(dir, 'scope')).filter(n => n.endsWith('.bin') && !n.startsWith('old'));
+    expect(saved.length).toBe(1);
+    expect(typeof scopeOfLabelFile(join(dir, 'scope', saved[0]!))).toBe('string');
+    // The 15 files of junk ('x') that are still there have no scope key and are not loaded.
+    expect(scopeOfLabelFile(join(dir, 'scope', 'old15.bin'))).toBeNull();
+    const fresh = legCache(join(dir, 'legs3.sqlite'), 'scope-label-test-3');
+    let measured3 = 0;
+    const counted: LegCache = { ...fresh, set: (k, v) => { if (!k.endsWith('|h')) measured3++; fresh.set(k, v); } };
+    const pl3 = await rsPathLength({ legs: counted, scopeLabelDir: join(dir, 'scope') });
+    const before = { ...pathWork };
+    try {
+        expect(pl3.preloadScopeLabels!()).toBe(1);
+        expect(pathWork.labelLoads - before.labelLoads).toBe(1);
+        // A second call finds the scope already kept.
+        expect(pl3.preloadScopeLabels!()).toBe(0);
+        const blocked = w.blockedDoors(weak), area = pl3.areaOf!(BURTHORPE), ardougne: Tile[] = [];
+        for (let x = 2600; x < 2640 && ardougne.length < 8; x++) for (let z = 3318; z < 3340 && ardougne.length < 8; z += 2) {
+            const t = { x, z, level: 0 };
+            if (pl3.walkable!(t) && pl3.areaOf!(t) === area) ardougne.push(t);
+        }
+        pl3.withDanger!(weak, BURTHORPE, ARDOUGNE, () => pl3.withPolicy!(blocked, () => {
+            for (const t of ardougne) expect(pl3(BURTHORPE, t, blocked, 1)).toBeNull();
+        }));
+        expect(measured3).toBe(0);
+        expect(pathWork.labelLoads - before.labelLoads).toBe(1);
+        expect(pathWork.labelBuilds - before.labelBuilds).toBe(0);
+    } finally { fresh.close(); }
+    // No folder: nothing to load.
+    expect((await rsPathLength({ legs: fresh, scopeLabelDir: null })).preloadScopeLabels!()).toBe(0);
+    // A copy under another name, and a copy of another labelling version, are not loaded. Of 6 scopes, the newest 4 load.
+    const other = join(dir, 'scope-other'), bytes = readFileSync(join(dir, 'scope', saved[0]!));
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'renamed.bin'), bytes);
+    const n = bytes.readUInt32LE(0), header = JSON.parse(bytes.subarray(4, 4 + n).toString());
+    const source = JSON.parse(header.source);
+    const oldHeader = Buffer.from(JSON.stringify({ ...header, source: JSON.stringify({ ...source, v: SCOPE_LABELS_VERSION + 1 }) })), len = Buffer.alloc(4);
+    len.writeUInt32LE(oldHeader.length);
+    writeFileSync(join(other, saved[0]!), Buffer.concat([len, oldHeader, bytes.subarray(4 + n)]));
+    expect((await rsPathLength({ legs: fresh, scopeLabelDir: other })).preloadScopeLabels!()).toBe(0);
+    const many = join(dir, 'scope-many');
+    mkdirSync(many, { recursive: true });
+    for (let i = 0; i < 6; i++) {
+        const scope = `test-scope-${i}`, h = Buffer.from(JSON.stringify({ ...header, source: scopeLabelSource(scope) })), l = Buffer.alloc(4);
+        l.writeUInt32LE(h.length);
+        const file = scopeLabelFile(many, scope), at = new Date(1_700_000_000_000 + i * 60_000);
+        writeFileSync(file, Buffer.concat([l, h, bytes.subarray(4 + n)]));
+        utimesSync(file, at, at);
+    }
+    const loads = pathWork.labelLoads;
+    expect((await rsPathLength({ legs: fresh, scopeLabelDir: many })).preloadScopeLabels!()).toBe(4);
+    expect(pathWork.labelLoads - loads).toBe(4);
+    // The newest 4 loaded (a load refreshes the file's time); the oldest 2 did not.
+    const loadedNow = [0, 1, 2, 3, 4, 5].map(i => statSync(scopeLabelFile(many, `test-scope-${i}`)).mtimeMs > 1_750_000_000_000);
+    expect(loadedNow).toEqual([false, false, true, true, true, true]);
 }, 120_000);
 
 test('saved scope labels are keyed on the map data, the scope and the labelling version', () => {

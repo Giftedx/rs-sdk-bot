@@ -204,7 +204,9 @@ test('world facade preserves the public runtime export surface', async () => {
         'routeFares',
         'routeRightsKey',
         'rsPathLength',
+        'scopeLabelFile',
         'scopeLabelSource',
+        'scopeOfLabelFile',
         'transportAllowed',
         'withNpcBlocks',
     ]);

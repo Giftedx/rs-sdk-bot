@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, statSync, unlinkSync, utimesSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readSync, statSync, unlinkSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InteractionTarget } from '../../../knowledge/src/transports';
 import { accountForSdk, directionalMasks, registerRouteActor, withDoorPolicy } from '../door-policy';
@@ -34,6 +34,25 @@ export const pathWork = { measured: 0, measureMs: 0, labelBuilds: 0, labelMs: 0,
 export const SCOPE_LABELS_VERSION = 1, SCOPE_LABEL_FILES = 16;
 export const scopeLabelSource = (prefix: string): string => JSON.stringify({ map: mapLabelSource(), scope: prefix, v: SCOPE_LABELS_VERSION });
 export const scopeLabelFile = (dir: string, prefix: string): string => join(dir, `${createHash('sha1').update(prefix).digest('hex').slice(0, 16)}.bin`);
+// The scope key in the header of a saved scope labels file, or null. Loading it (readLabels) checks the map and version.
+export function scopeOfLabelFile(file: string): string | null {
+    let fd: number | undefined;
+    try {
+        fd = openSync(file, 'r');
+        const head = Buffer.alloc(4);
+        if (readSync(fd, head, 0, 4, 0) !== 4) return null;
+        const n = head.readUInt32LE(0);
+        if (n > 1 << 16) return null;
+        const bytes = Buffer.alloc(n);
+        if (readSync(fd, bytes, 0, n, 4) !== n) return null;
+        const scope = (JSON.parse(JSON.parse(bytes.toString()).source) as { scope?: unknown }).scope;
+        return typeof scope === 'string' ? scope : null;
+    } catch {
+        return null;
+    } finally {
+        if (fd !== undefined) closeSync(fd);
+    }
+}
 export function pruneScopeLabelFiles(dir: string, keep = SCOPE_LABEL_FILES): void {
     try {
         const files = readdirSync(dir).filter(n => n.endsWith('.bin')).map(n => ({ n, t: statSync(join(dir, n)).mtimeMs }));
@@ -250,6 +269,24 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         try { const now = new Date(); utimesSync(file, now, now); } catch { /* read only */ }
         keepScopeLabels(prefix, saved);
         return true;
+    };
+    // The newest saved scope labels (at most SCOPE_LABEL_KEEP), loaded before the first plan: a worker that starts
+    // then has the labels of the scopes in use, so no live plan waits for the first null of its scope.
+    const preloadScopeLabels = (): number => {
+        if (scopeLabelDir === null) return 0;
+        let names: string[];
+        try {
+            names = readdirSync(scopeLabelDir).filter(n => n.endsWith('.bin'))
+                .map(n => ({ n, t: statSync(join(scopeLabelDir, n)).mtimeMs })).sort((a, b) => b.t - a.t).map(f => f.n);
+        } catch { return 0; }
+        let loaded = 0;
+        for (const name of names) {
+            if (loaded >= SCOPE_LABEL_KEEP) break;
+            const prefix = scopeOfLabelFile(join(scopeLabelDir, name));
+            if (prefix === null || scopeLabels.has(prefix)) continue;
+            if (loadScopeLabels(prefix)) loaded++;
+        }
+        return loaded;
     };
     const keepScopeLabels = (prefix: string, labels: Labels) => {
         if (scopeLabels.size >= SCOPE_LABEL_KEEP) scopeLabels.delete(scopeLabels.keys().next().value!);
@@ -952,6 +989,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     measure.areaOf = t => areasOf().area(t.level, t.x, t.z);
     measure.addTargets = addTargets;
     measure.floodCount = () => floodsBuilt;
+    measure.preloadScopeLabels = preloadScopeLabels;
     // Labels that exist: the map labels of a plain scope, or the labels that SCOPE_LABEL_NULLS measured nulls built.
     // None are built here, so a search that can still finish does not pay a label flood inside its budget.
     measure.scopeAreas = blocked => {
