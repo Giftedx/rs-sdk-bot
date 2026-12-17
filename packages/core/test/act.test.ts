@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { checked, xpGained, atTile, levelIs, invGained } from '../src/act';
+import { checked, xpGained, atTile, levelIs, invGained, standingStill } from '../src/act';
 import { fakeSession, at } from './fake';
 
 const wc = (xp: number) => [{ name: 'Woodcutting', level: 1, baseLevel: 1, experience: xp }];
@@ -103,4 +103,35 @@ test('an observation read failure rejects its action and releases the tick watch
     expect(() => { for (const listener of listeners) listener(); }).not.toThrow();
     expect(await pending).toMatchObject({ ok: false, reason: 'rejected', detail: expect.stringContaining('state unavailable') });
     expect(listeners.size).toBe(0);
+});
+
+test('a dropped climb op ends as stalled once the player stands still, not at the timeout', async () => {
+    // Bench trace: the server dropped the Magic Guild stairstop op (act op=-1 kept=false) and the player stood at
+    // 2589,3092 on level 1 for the 150-tick leg timeout.
+    const stuck = at(2589, 3092, 1);
+    const s = fakeSession([at(2591, 3092, 1), stuck]);
+    const p = checked(s as any, { name: 'stairstop op1', send: async () => {}, effect: levelIs(0), timeoutTicks: 150, stallTicks: 8, rejectOnFeedback: false });
+    await s.run(12);
+    const r = await p;
+    expect(r).toMatchObject({ ok: false, reason: 'rejected' });
+    if (!r.ok) {
+        expect(r.detail).toContain('stalled 8 ticks');
+        expect(r.ticks).toBeLessThanOrEqual(10);
+    }
+});
+
+test('a climb animation, a dialog or a walk does not count as standing still', async () => {
+    const anim = at(2590, 3092, 1, { player: { worldX: 2590, worldZ: 3092, level: 1, animId: 828 } } as any);
+    const s = fakeSession([...Array(12).fill(anim), at(2590, 3088, 0)]);
+    const p = checked(s as any, { name: 'stairstop op1', send: async () => {}, effect: levelIs(0), timeoutTicks: 150, stallTicks: 8 });
+    await s.run(14);
+    expect(await p).toMatchObject({ ok: true });
+    expect(standingStill(at(1, 1), at(1, 1, 0, { dialog: { isOpen: true } } as any))).toBe(false);
+    expect(standingStill(at(1, 1), at(1, 2))).toBe(false);
+    expect(standingStill(at(1, 1), at(1, 1))).toBe(true);
+    // Without stallTicks the action keeps its old end: the timeout.
+    const t = fakeSession([at(2589, 3092, 1)]);
+    const q = checked(t as any, { name: 'stairstop op1', send: async () => {}, effect: levelIs(0), timeoutTicks: 20 });
+    await t.run(21);
+    expect(await q).toMatchObject({ ok: false, reason: 'timeout' });
 });
