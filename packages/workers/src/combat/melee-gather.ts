@@ -2949,7 +2949,7 @@ function combatTotalXp(s: CombatSession): number {
  * (Player.canAccess, processInteraction) until it closes, so no swing lands while it shows. The prayer flicker and the
  * cooldown weave skip a tick with an open dialog. The input must be free (no p_delay) for the attack to go through.
  */
-export function levelUpHoldsFight(s: Pick<CombatSession, 'direct' | 'tick'>, st: unknown): boolean {
+export function levelUpHoldsFight(s: { tick: () => number; direct?: unknown }, st: unknown): boolean {
     return typeof s.direct === 'function' && isLevelUpDialog(st) && !isInputDelayed(s);
 }
 
