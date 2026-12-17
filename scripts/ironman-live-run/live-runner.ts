@@ -19,7 +19,7 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -670,6 +670,7 @@ async function main(): Promise<void> {
     let initialRelease: string | null = null;
     // The release of the modules this process loaded (loadedRelease). settleCarried resets initialRelease: this one never changes.
     const startRelease = await loadedRelease;
+    setLoadedRelease(startRelease);
     let prevStage: StageDef | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;

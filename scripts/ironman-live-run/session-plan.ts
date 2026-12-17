@@ -51,6 +51,19 @@ export function releaseMovedSinceStart(release: string, startRelease: string | n
     return startRelease !== null && release !== startRelease;
 }
 
+// The release of the modules this process loaded, which the runner hashes when it starts (live-runner.ts main). A step
+// compares against it, not against a hash at its own stage start: the release peer retries and the partner pre-stage wait
+// run between the runner's edge check and the stage, and a pull in that window left the stage hash on the new files.
+let processRelease: string | null = null;
+export function setLoadedRelease(release: string): void {
+    processRelease = release;
+}
+/** The release this process loaded, or null in a process that the runner did not start (a stage child process). */
+export const loadedRelease = (): string | null => processRelease;
+
+/** A step that loaded a module of another release beside the ones the process holds fails on a missing export. */
+export const isMixedReleaseError = (text: string): boolean => /Export named '[^']+' not found in module/.test(text);
+
 /** The error a step throws when the release moved: the supervisor ends the run as release-paused (isWorkerReleaseHold). */
 export const STEP_RELEASE_HOLD = 'no worker progress: release source changed; live starts paused';
 

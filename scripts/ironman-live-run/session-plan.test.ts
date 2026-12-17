@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLAN_ROW_SCRIPT, planStageForRow, planStages } from './plan-stages';
-import { canShareLiveSession, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
+import { canShareLiveSession, isMixedReleaseError, loadedRelease, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, setLoadedRelease, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import type { StageDef } from './stage-receipt';
 
@@ -77,4 +77,26 @@ test('the runner hashes its loaded release before the route prewarm', () => {
         expect(main.indexOf(later)).toBeGreaterThan(hash);
     }
     expect(main).toContain('const startRelease = await loadedRelease;');
+});
+
+test('the runner records its loaded release, and a stage step compares against it', () => {
+    expect(loadedRelease()).toBeNull();
+    setLoadedRelease('old');
+    expect(loadedRelease()).toBe('old');
+    // A pull between the runner's edge check and the stage start: the step still sees the move.
+    expect(stepReleaseHold(loadedRelease()!, 'new')).toBe(STEP_RELEASE_HOLD);
+    const runner = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
+    expect(runner).toContain('const startRelease = await loadedRelease;\n    setLoadedRelease(startRelease);');
+    const row = readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8');
+    expect(row).toContain('const stageRelease = loadedRelease() ?? await cachedReleaseForAsync([], ROOT);');
+});
+
+test('a missing export holds for the release before the step fails', () => {
+    // Live IronKilt plan-60 at 11:18 UTC.
+    expect(isMixedReleaseError("RESULT fail script threw: SyntaxError: Export named 'netBankPass' not found in module 'F:\\x\\sweep-plan.ts'.")).toBe(true);
+    expect(isMixedReleaseError('RESULT fail quest-sweep eadgar shop walk to Heckel Funch at 2493,3488 failed: route-service timeout (6122 ms)')).toBe(false);
+    const row = readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8');
+    const recheck = row.indexOf('if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();');
+    expect(recheck).toBeGreaterThan(0);
+    expect(row.indexOf('if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED')).toBeGreaterThan(recheck);
 });
