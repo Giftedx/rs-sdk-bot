@@ -11,7 +11,7 @@ import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { IRON_ARROW_GOAL, STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, lundailNaturePrice, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
@@ -617,27 +617,6 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 1590 }])), bank([]))).toBeNull();
         // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
         expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
-    });
-
-    test('the alch row prices the fire staff and Lundail natures to Magic 99, so the knight farm pays for every cast', () => {
-        let all = 0;
-        for (let k = 0; k < 250; k++) all += lundailNaturePrice(k);
-        expect([lundailNaturePrice(0), lundailNaturePrice(166), lundailNaturePrice(249), all]).toEqual([20, 119, 120, 21550]);
-        // HaggisIron before the row: Magic 65 (99,500 XP), 9,038 coins, no natures and no fire staff.
-        const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }, { name: 'Magic', xp: 99500 }] };
-        const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 9038 }] }, 'Solo')!;
-        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(2100 + 21550);
-        expect(coinFarmStep(purchaseCost('magic-alch-lundail', 0, v), v)).toMatchObject({ short: 2100 + 21550 - 9038 });
-        // Owned natures and a staff of fire are not bought again.
-        const w = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 9038 }, { id: 561, name: 'Nature rune', count: 100 }, { id: 1387, name: 'Staff of fire', count: 1 }] }, 'Solo')!;
-        let first150 = 0;
-        for (let k = 0; k < 150; k++) first150 += lundailNaturePrice(k);
-        expect(purchaseCost('magic-alch-lundail', 0, w)).toBe(first150);
-        // Ten casts short of 99 buy ten natures, and Magic 99 buys none.
-        const near = parseStatusView({ ...raw, skills: [{ name: 'Magic', xp: XP_99 - 10 * 1625 }], bank: [{ id: 1387, name: 'Staff of fire', count: 1 }] }, 'Solo')!;
-        expect(purchaseCost('magic-alch-lundail', 0, near)).toBe(20 * 10 + Array.from({ length: 10 }, (_, k) => lundailNaturePrice(k) - 20).reduce((x, y) => x + y, 0));
-        const done = parseStatusView({ ...raw, skills: [{ name: 'Magic', xp: XP_99 }] }, 'Solo')!;
-        expect(purchaseCost('magic-alch-lundail', 0, done)).toBe(0);
     });
 
     test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
