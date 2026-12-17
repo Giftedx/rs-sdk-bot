@@ -27,6 +27,7 @@ import {
 // The merchant skip reads the live shop record: the tests read an empty temp root, not this checkout's .practice.
 ardougneRubySeen.base = mkdtempSync(join(tmpdir(), 'crest-root-'));
 import { SNIPE_LEAD_TICKS, SNIPE_ONLINE_MAX_TICKS, rockSpotter, type RuniteSpot } from '../../packages/workers/src/gather/runite-spot';
+import { parseSiteToken } from '../../packages/core/src/site-census';
 import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
 
@@ -858,6 +859,7 @@ test('the Shilo gem rocks empty text asks for a contested logged-out wait', () =
     const text = `RESULT fail script threw: Error: ${shiloGemsEmptyText(7, 175)}`;
     expect(parseWaitOffline(text)).toBe(175);
     expect(isContestedWait(text)).toBe(true);
+    expect(parseSiteToken(text)).toBe('shilo-gems');
     // The same text after a rerun (7 more gems, no ruby) still waits: the rocks come back by themselves.
     expect(shouldWaitOffline(text, 3, text)).toBe(175);
 });
