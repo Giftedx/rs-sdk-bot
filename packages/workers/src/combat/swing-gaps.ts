@@ -4,7 +4,7 @@
 // the same state each tick and gives each fight tick one cause:
 //   swing     the player hit or missed this tick (a damage_dealt splat on the NPC it faces, StateCollector.ts)
 //   cooldown  the weapon is not ready yet (last swing + weapon speed): no swing is possible, so not waste
-//   loot      the weapon is ready and the pack gained items (a pickup)
+//   loot      the weapon is ready and the pack gained items, or the player walks after a pickup input
 //   eat       the weapon is ready and the pack lost items (food, bones, potions)
 //   respawn   the weapon is ready and no target NPC is alive and free within 15 tiles
 //   walk      the weapon is ready, a target exists, and the player moved (walking to the next target)
@@ -28,6 +28,8 @@ export interface FightTickView {
     packGained: boolean;
     packLost: boolean;
     moved: boolean;
+    /** The last input sent was a pickup. */
+    looting?: boolean;
     /** `engaged`: the player targets a live NPC or one targets it; `free`: a free target is in reach; else `none`. */
     target: 'engaged' | 'free' | 'none';
 }
@@ -38,6 +40,7 @@ export function classifyFightTick(v: FightTickView): FightTickKind {
     if (v.cooldownLeft > 0) return 'cooldown';
     if (v.packGained) return 'loot';
     if (v.packLost) return 'eat';
+    if (v.moved && v.looting) return 'loot';
     if (v.target === 'none') return 'respawn';
     if (v.moved) return 'walk';
     return v.target === 'free' ? 'retarget' : 'ready';
@@ -104,11 +107,12 @@ export function formatFightTicks(t: FightTickTally): string {
 
 /**
  * Classifies every tick of `s` from now until dispose(). `speed` gives the weapon speed in ticks, `away` marks the
- * ticks outside the fight (bank trips, travel).
+ * ticks outside the fight (bank trips, travel). `sender` is the session whose direct() sends the inputs: the owned
+ * session under a combat cleanup scope, whose own direct is read-only (survivability.ts combatPotionSession).
  */
 export function watchFightTicks(
     s: Pick<CombatSession, 'tick' | 'sdk' | 'onTick'> & { direct?: (a: any) => unknown; client?: unknown },
-    o: { ids: ReadonlySet<number>; speed: () => number; away?: () => boolean },
+    o: { ids: ReadonlySet<number>; speed: () => number; away?: () => boolean; sender?: { direct?: (a: any) => unknown } },
 ) {
     const counts = Object.fromEntries(FIGHT_TICK_KINDS.map(k => [k, 0])) as Record<FightTickKind, number>;
     const tally: FightTickTally = { counts, ticks: 0, kills: 0, killGaps: [], prayerTicks: 0, speed: 4 };
@@ -121,17 +125,37 @@ export function watchFightTicks(
     let lastX: number | undefined, lastZ: number | undefined;
     let lastPack: Map<number, number> | undefined;
     let prayerSent = false, prayerSentBefore = false;
-    const sess = s as { direct?: (a: any) => unknown };
-    const orig = sess.direct;
-    let wrapper: ((a: any) => unknown) | undefined;
-    if (typeof orig === 'function') {
-        const bound = orig.bind(s);
-        wrapper = (a: any) => {
-            if (a?.type === 'togglePrayer') prayerSent = true;
-            return bound(a);
+    let lastInput: string | undefined;
+    // The inputs the loop sends, through direct() and through the SDK's action messages (BotActions.pickupItem), as the
+    // ledger reads them (ledger.ts startLedger).
+    const note = (a: any) => {
+        if (a?.type === 'togglePrayer') prayerSent = true;
+        else if (typeof a?.type === 'string') lastInput = a.type;
+    };
+    const restore: (() => void)[] = [];
+    const wrap = (obj: any, key: string, see: (arg: any) => void) => {
+        const orig = obj?.[key];
+        if (typeof orig !== 'function') return;
+        const bound = orig.bind(obj);
+        const wrapper = (arg: any, ...rest: any[]) => {
+            see(arg);
+            return bound(arg, ...rest);
         };
-        sess.direct = wrapper;
-    }
+        try {
+            obj[key] = wrapper;
+        } catch {
+            // A read-only input path: the line does not see its inputs.
+            return;
+        }
+        restore.push(() => {
+            if (obj[key] === wrapper) obj[key] = orig;
+        });
+    };
+    const sender = (o.sender ?? s) as { direct?: (a: any) => unknown; sdk?: unknown };
+    wrap(sender, 'direct', note);
+    wrap(sender.sdk, 'send', msg => {
+        if (msg?.type === 'sdk_action') note(msg.action);
+    });
     const observe = () => {
         const st = s.sdk.getState();
         const p = st?.player;
@@ -183,6 +207,7 @@ export function watchFightTicks(
             packGained: gained,
             packLost: lost,
             moved,
+            looting: lastInput === 'pickupItem',
             target: fightTargetOf(st, o.ids, resolveSelfSlot(st, s.client)),
         });
         tally.ticks++;
@@ -198,7 +223,7 @@ export function watchFightTicks(
         line: () => formatFightTicks(tally),
         dispose: () => {
             off();
-            if (wrapper && sess.direct === wrapper) sess.direct = orig;
+            for (const r of restore.splice(0)) r();
         },
     };
 }

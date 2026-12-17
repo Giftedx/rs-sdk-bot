@@ -3191,6 +3191,7 @@ export async function runGenericCombatSession(
         const fightTicks = watchFightTicks(s, {
             ids: genericCombatNpcIds(TARGET_KEY),
             speed: () => swingTracker.weaponSpeed(),
+            sender: ownedSession,
             away: () => {
                 const p = pos();
                 return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;
@@ -3812,6 +3813,7 @@ export async function runMeleeGatherCli(
         const fightTicks = watchFightTicks(s, {
             ids: genericCombatNpcIds(TARGET_KEY),
             speed: () => swingTracker.weaponSpeed(),
+            sender: ownedSession,
             away: () => {
                 const p = pos();
                 return !p || Math.max(Math.abs(p.worldX - conf.spot.x), Math.abs(p.worldZ - conf.spot.z)) > 15;

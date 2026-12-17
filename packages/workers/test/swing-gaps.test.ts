@@ -11,6 +11,8 @@ test('a fight tick takes the first cause in order: away, swing, cooldown, loot, 
     expect(classifyFightTick(view({ cooldownLeft: 1, moved: true, packGained: true }))).toBe('cooldown');
     expect(classifyFightTick(view({ packGained: true, packLost: true }))).toBe('loot');
     expect(classifyFightTick(view({ packLost: true, target: 'none' }))).toBe('eat');
+    expect(classifyFightTick(view({ moved: true, looting: true, target: 'none' }))).toBe('loot');
+    expect(classifyFightTick(view({ looting: true, target: 'free' }))).toBe('retarget');
     expect(classifyFightTick(view({ target: 'none', moved: true }))).toBe('respawn');
     expect(classifyFightTick(view({ target: 'free', moved: true }))).toBe('walk');
     expect(classifyFightTick(view({ target: 'free' }))).toBe('retarget');
@@ -84,4 +86,62 @@ test('the FIGHT_TICKS line of an empty fight has no waste share', () => {
     const counts = { swing: 0, cooldown: 0, loot: 0, eat: 0, respawn: 0, walk: 0, retarget: 0, ready: 0, away: 5 };
     expect(formatFightTicks({ counts, ticks: 5, kills: 0, killGaps: [], prayerTicks: 0, speed: 4 }))
         .toBe('FIGHT_TICKS {"swing":0,"cooldown":0,"loot":0,"eat":0,"respawn":0,"walk":0,"retarget":0,"ready":0,"away":5,"fight":0,"waste":0,"wastePct":0,"kills":0,"killGapSum":0,"killGapMedian":0,"killGapMax":0,"prayer":0,"speed":4}');
+});
+
+test('a read-only direct is not wrapped: the watch still counts the fight ticks', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    const state = { tick: 0, player: { worldX: 1, worldZ: 1, combat: {} }, nearbyNpcs: [], combatEvents: [], inventory: [] };
+    const direct = () => ({ success: true });
+    const s: any = Object.defineProperties({}, {
+        sdk: { value: { getState: () => state } },
+        tick: { value: () => t },
+        onTick: { value: (cb: () => void) => { cbs.push(cb); return () => {}; } },
+        direct: { value: direct },
+    });
+    const w = watchFightTicks(s, { ids: new Set([32]), speed: () => 4 });
+    t++;
+    for (const cb of cbs) cb();
+    expect(w.tally().counts.respawn).toBe(1);
+    w.dispose();
+    expect(s.direct).toBe(direct);
+});
+
+test('the sender session is wrapped for the prayer count and restored at dispose', () => {
+    const owned: any = { direct: (a: any) => a.type };
+    const original = owned.direct;
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    const state = { tick: 0, player: { worldX: 1, worldZ: 1, combat: {} }, nearbyNpcs: [{ index: 1, id: 32, hp: 22, distance: 1, inCombat: false, targetIndex: -1 }], combatEvents: [], inventory: [] };
+    const scope: any = Object.defineProperties({}, {
+        sdk: { value: { getState: () => state } },
+        tick: { value: () => t },
+        onTick: { value: (cb: () => void) => { cbs.push(cb); return () => {}; } },
+        direct: { value: (a: any) => owned.direct(a) },
+    });
+    const w = watchFightTicks(scope, { ids: new Set([32]), speed: () => 4, sender: owned });
+    expect(scope.direct({ type: 'togglePrayer' })).toBe('togglePrayer');
+    for (let i = 0; i < 2; i++) { t++; for (const cb of cbs) cb(); }
+    expect(w.tally().prayerTicks).toBe(1);
+    w.dispose();
+    expect(owned.direct).toBe(original);
+});
+
+test('a walk after a pickup sent through the SDK counts as loot', () => {
+    let t = 0;
+    const cbs: (() => void)[] = [];
+    let x = 1;
+    const send = () => undefined;
+    const sdk: any = { getState: () => ({ tick: t, player: { worldX: x, worldZ: 1, combat: {} }, nearbyNpcs: [{ index: 1, id: 32, hp: 22, distance: 3, inCombat: false, targetIndex: -1 }], combatEvents: [], inventory: [] }), send };
+    const s: any = { sdk, tick: () => t, onTick: (cb: () => void) => { cbs.push(cb); return () => {}; } };
+    const w = watchFightTicks(s, { ids: new Set([32]), speed: () => 4 });
+    const step = () => { t++; for (const cb of cbs) cb(); };
+    step();
+    sdk.send({ type: 'sdk_action', action: { type: 'pickupItem' } });
+    x = 2; step();
+    sdk.send({ type: 'sdk_action', action: { type: 'interactNpc' } });
+    x = 3; step();
+    expect(w.tally().counts).toMatchObject({ retarget: 1, loot: 1, walk: 1 });
+    w.dispose();
+    expect(sdk.send).toBe(send);
 });
