@@ -1212,15 +1212,25 @@
         "sea-slug"
       ],
       "ticks": {
-        "floor": 196,
-        "realistic": 214
+        "floor": 302,
+        "realistic": 362
       },
       "coins": {
         "cost": 2047,
         "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): 24 law 1,282, 83 air 701 (the account banks 24), 4 fire, 4 water. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
       },
       "evidence": "MEASURED",
-      "source": "lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet."
+      "source": "ironman-plan-stages 31-lundail-runes on HaggisIron's order (plan_account HaggisIron, hosted run 50009473118): 412/412/472 ticks at seeds 7/8/9 from the cook-catherby end to the Ardougne north bank, less the planner's 110-tick Catherby to Ardougne walk. lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet.",
+      "strict": {
+        "segment": "ironman-plan-stages 31-lundail-runes",
+        "run": "50009473118",
+        "ticks": [
+          412,
+          412,
+          472
+        ],
+        "travel": 110
+      }
     },
     {
       "id": "dragon-slayer",
