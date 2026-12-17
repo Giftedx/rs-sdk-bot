@@ -73,3 +73,16 @@ test('Haunted Mine stages 40 Fire Wave casts and 50 Fire Blast casts', () => {
     // The death floor keeps the live margin: 29 casts used, 50 staged.
     expect(HAUNTED_CASTS[560]!.casts).toBeGreaterThan(29 * 1.5);
 });
+
+test('Haunted Mine buys a cast rune only from a shelf that can supply it', () => {
+    const owned = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+    // IronKilt: Magic 99, about 49k coins, 24 death and 31 chaos runes, no blood. The guild's blood shelf and every
+    // death shelf in reach are camped: chaos, which the guild stocks, in place of a logged-out wait for blood.
+    const ironKilt = owned({ 560: 24, 562: 31, 556: 100 });
+    expect(hauntedMineCastRunes(40, 99, ironKilt, 49_000).rune).toBe(565);
+    expect(hauntedMineCastRunes(40, 99, ironKilt, 49_000, (id) => id === 565 || id === 560)).toEqual({ rune: 562, count: 75, air: 225 });
+    // Blood with no shelf, death in stock: Fire Blast.
+    expect(hauntedMineCastRunes(40, 99, ironKilt, 49_000, (id) => id === 565).rune).toBe(560);
+    // Owned runes need no shelf.
+    expect(hauntedMineCastRunes(40, 99, owned({ 565: 40 }), 0, () => true)).toEqual({ rune: 565, count: 40, air: 200 });
+});
