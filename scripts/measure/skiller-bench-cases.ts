@@ -9,6 +9,16 @@ import { planProgressiveSkiller } from '../aio-skiller';
 import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
+/** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
+const ERRAND_PROOFS: readonly (readonly [string, number, number, number, number])[] = [
+    ['cabbage-from-qp-free-early', 1965, 1, 3209, 3390],
+    ['jug-water-from-qp-free-early', 1937, 1, 3301, 3163],
+    ['lit-candle-from-qp-early-xp', 33, 1, 2605, 3209],
+    ['doogle-leaves-from-qp-early-xp', 1573, 1, 3150, 3410],
+    ['bucket-sand-from-qp-early-xp', 1783, 1, 2439, 3187],
+    ['swamp-tar-from-qp-mid-skilling', 1939, 2, 3144, 3203],
+];
+
 /** Varps that complete quests worth at least `minQp` quest points, largest first: each quest's varp (pack/varp.pack)
  *  at its complete value (knowledge/quests.json). Quests that share a varp stay out. Empty when a file is missing. */
 export function questPointVarps(minQp: number): Record<number, number> {
@@ -835,6 +845,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // that row: at 10 Hitpoints the route harm check refuses the walk past the Draynor Manor tree.
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1550', '1', 'TICKS=400'], { presetConfig: { position: { x: 3109, z: 3353, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 40, Hitpoints: 60 } } }), key: 'extra:garlic-from-draynor-manor' },
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '3', 'TICKS=800'], { presetConfig: { position: { x: 2945, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Ranged: 99, Prayer: 70, Magic: 81 } } }), key: 'extra:snape-grass-from-falador' },
+    // The stacked errand steps (scripts/ironman-live-run/errand-stack.ts errandStep) that HaggisIron's plan rows 33, 34
+    // and 36 host, each from the host step's start tile with the account's combat levels. The case ticks are the errand
+    // cost: walk to the source, take the item, bank it.
+    ...ERRAND_PROOFS.map(([key, id, count, x, z]) => ({ ...skiller('foraging', 'spawn', 'fresh_lumbridge', [String(id), String(count), 'TICKS=400'],
+        { presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }), key: `extra:errand-${key}` })),
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
@@ -1211,6 +1226,28 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 900_000, output: /ranged-dragons ranged=70->\d+ .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 70, Hitpoints: 99, Defence: 70, Prayer: 45 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 1000 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] },
+    },
+    // The Ironman ranged-dragons row from Ranged 97 (live IronKilt plan-45): the row's own step to 99 from the Falador
+    // west bank with the kit and food that the account banks there. The output is the ticks of the whole step.
+    {
+      key: 'extra:ranged-dragons-97', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=97->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 43 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 600 }, { id: 1590, count: 1 }, { id: 373, count: 4 }, { id: 329, count: 60 }] },
+    },
+    // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
+    // stopped trip): it shoots at once and walks to the bank only at the end.
+    {
+      key: 'extra:ranged-dragons-safespot-start', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2904, z: 9808, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 43 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 400, slot: 13 }],
+        inventory: [{ id: 1540, count: 1 }, { id: 1590, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 373, count: 1 })), ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 }))],
+        bank: [{ id: 884, count: 200 }, { id: 329, count: 60 }] },
     },
     // The Temple of Ikov limpwurt gather (frem-ikov-misc-prep.ts ikov, Ironman stage plan-44) from the Falador west bank
     // with the bow, the lit candle, the 35 Big bones and 8 of the 20 roots banked: Crafting Guild peninsula hobgoblins
