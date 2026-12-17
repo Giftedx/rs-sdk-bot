@@ -81,9 +81,19 @@ export function planCacheKey(graph: RouteRightsGraph, items: ReadonlySet<string>
     ]);
 }
 
+// A kept plan as the route service saves it to disk (route-service.ts PLAN_CACHE_FILE): its key, its key without the
+// start, its start, when it was kept and the answer.
+export type PlanCacheEntry = { key: string; rest: string; from: Tile; at: number; value: PlanCacheValue };
+
 export type PlanCache = {
     get(req: PlanCacheRequest): PlanCacheValue | undefined;
     put(req: PlanCacheRequest, value: PlanCacheValue): void;
+    /** The kept plans, the least recently used first. */
+    dump(): PlanCacheEntry[];
+    /** Keeps the entries that are in their TTL and not kept already, up to the limit; the number kept. */
+    load(entries: unknown): number;
+    /** The number of plans kept since the cache was made: a save is due when it changes. */
+    changes(): number;
     size(): number;
     hits(): number;
     /** The hits served by a plan from a near start (PLAN_CACHE_NEAR_TILES). */
@@ -117,7 +127,25 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
         if (group?.size === 0) byRest.delete(e.rest);
     };
     const touch = (key: string, e: Entry): void => { entries.delete(key); entries.set(key, e); };
-    let hits = 0, nearHits = 0;
+    let hits = 0, nearHits = 0, changes = 0;
+    const tile = (t: unknown): t is Tile => !!t && typeof t === 'object' && ['x', 'z', 'level'].every(k => Number.isInteger((t as Record<string, unknown>)[k]));
+    const answer = (v: unknown): v is PlanCacheValue => {
+        if (!v || typeof v !== 'object') return false;
+        const plan = (v as { plan?: unknown }).plan;
+        return plan === null ? (v as { reason?: unknown }).reason === 'no_route'
+            : !!plan && typeof plan === 'object' && typeof (plan as TripPlan).cost === 'number' && Array.isArray((plan as TripPlan).legs);
+    };
+    const keep = (key: string, e: Entry): void => {
+        entries.set(key, e);
+        (byRest.get(e.rest) ?? byRest.set(e.rest, new Set()).get(e.rest)!).add(key);
+    };
+    const room = (): void => {
+        while (entries.size >= limit) {
+            const oldest = entries.keys().next().value;
+            if (oldest === undefined) return;
+            drop(oldest);
+        }
+    };
     return {
         get(req) {
             const key = keyOf(req), e = entries.get(key);
@@ -150,14 +178,26 @@ export function createPlanCache(opts: { graph?: RouteRightsGraph; limit?: number
             if (value.truncated || (!value.plan && value.reason === 'budget')) return;
             const key = keyOf(req), rest = keyOf({ ...req, from: NO_START });
             drop(key);
-            if (entries.size >= limit) {
-                const oldest = entries.keys().next().value;
-                if (oldest !== undefined) drop(oldest);
-            }
+            room();
             const { near: _near, ...kept } = value;
-            entries.set(key, { at: now(), value: structuredClone(kept), rest, from: { x: req.from.x, z: req.from.z, level: req.from.level } });
-            (byRest.get(rest) ?? byRest.set(rest, new Set()).get(rest)!).add(key);
+            keep(key, { at: now(), value: structuredClone(kept), rest, from: { x: req.from.x, z: req.from.z, level: req.from.level } });
+            changes++;
         },
+        dump: () => [...entries].map(([key, e]) => structuredClone({ key, rest: e.rest, from: e.from, at: e.at, value: e.value })),
+        load(list) {
+            if (!Array.isArray(list)) return 0;
+            let kept = 0;
+            for (const e of list as Partial<PlanCacheEntry>[]) {
+                if (!e || typeof e.key !== 'string' || typeof e.rest !== 'string' || !tile(e.from) || typeof e.at !== 'number' || !answer(e.value)) continue;
+                if (now() - e.at >= ttlMs || entries.has(e.key)) continue;
+                room();
+                const { near: _near, ...value } = e.value;
+                keep(e.key, { at: e.at, value: structuredClone(value), rest: e.rest, from: { x: e.from.x, z: e.from.z, level: e.from.level } });
+                kept++;
+            }
+            return kept;
+        },
+        changes: () => changes,
         size: () => entries.size,
         hits: () => hits,
         nearHits: () => nearHits,
