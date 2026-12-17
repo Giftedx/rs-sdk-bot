@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EARLY_WALK_GRACE_MS, settle, spliceWorth, SPLICE_MARGIN, unwrap, walkWhilePlanning } from '../src/walk/early-walk';
+import { EARLY_WALK_GRACE_MS, settle, spliceWorth, SPLICE_MARGIN, unwrap, walkWhilePlanning } from '../src/walk';
 
 // A plan promise that the test resolves by hand.
 function later<T>() {

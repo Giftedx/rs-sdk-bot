@@ -19,6 +19,8 @@ export {
     DETOUR_MARGIN, TELEPORT_JEWELRY_RE, clearRouteHarmCache, fareDetour, goTo, unreadJournalQuests, walkerServer, withoutJewelry, withoutSpells,
     withoutTeleports, surfaceRecovery,
 } from './walk/goto';
+export { EARLY_WALK_GRACE_MS, SPLICE_MARGIN, SPLICE_NEAR_TILES, settle, spliceWorth, unwrap, walkWhilePlanning } from './walk/early-walk';
+export type { EarlyWalk, Settled } from './walk/early-walk';
 export { FLOAT_BANK_TILES, FLOAT_WALK_TILES, fareFloatNeed, topUpFareFloat, unpaidFaresNear } from './walk/fare-float';
 export type {
     PathDeps, PathLoc, PathOptions, PathPoint, PathResult, PathTile,
