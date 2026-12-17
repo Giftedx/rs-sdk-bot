@@ -1,4 +1,5 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { executionWait } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { pendingRouteWork } from '../route-plan';
@@ -67,6 +68,8 @@ export function createLockstepClock(client: ClientLike, listeners: Set<() => voi
     // the next one.
     const routeHoldMs = routeHold(routeMs);
     const ackFile = process.env.SIM_ACK_FILE;
+    // A route-chain --set SIM_ACK_FILE names a path in a folder that no step makes.
+    if (ackFile) mkdirSync(dirname(ackFile), { recursive: true });
     // pumpMs: the packet reads of the client; stateMs: the state of a tick; scriptMs: the tick listeners (the script).
     const ackStat = { ticks: 0, held: 0, heldMs: 0, capped: 0, pumpMs: 0, stateMs: 0, scriptMs: 0, scriptTicks: 0, listenersLow: 0 };
     const flush = client.flush, write = client.writeOpcode;

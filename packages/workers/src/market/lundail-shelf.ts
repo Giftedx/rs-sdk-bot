@@ -40,6 +40,13 @@ export function lundailPresetRunes(
 // High Alchemy XP a cast (magic_spells.dbrow magic_spell_high_alch experience 650 x 25).
 export const HIGH_ALCH_XP = 1625;
 
+/**
+ * The least Superheat top-up that pays for its Lundail trip. A bar Superheated in place of a furnace smelt saves about
+ * 17.3 ticks (795 XP a bar: 26.9 ticks at the furnace's 29.5 XP a tick, 9.6 at Superheat's 82.4, stage audit run
+ * 50026817027). The trip takes 196 to 241 ticks (#2521), and the coins about 5 farm ticks a rune.
+ */
+export const LUNDAIL_TOPUP_MIN = 20;
+
 /** The High Alchemy casts from `magicXp` to `toLevel`, at most the natures one Lundail shelf holds. */
 export function lundailAlchCasts(magicXp: number, toLevel: number): number {
     return Math.min(LUNDAIL_SHELF[NATURE_RUNE]!.base, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));

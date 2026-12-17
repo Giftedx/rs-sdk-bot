@@ -1,8 +1,8 @@
 import {expect,test} from 'bun:test';
-import {gatherItems} from '../src/gather';
+import {gatherItems,gemToDrop} from '../src/gather';
 import type {Session} from '../src/inprocess';
 
-const CLAY=434,BRONZE_PICKAXE=1265;
+const CLAY=434,BRONZE_PICKAXE=1265,EMERALD=1621,SAPPHIRE=1623;
 
 // A rock that the client cannot path to: in sight from the walk's end, with no route (Rimmington clay rocks).
 function mineSession(rock:{reachable?:boolean},reply:{success:boolean;reason?:string;message?:string}){
@@ -25,27 +25,37 @@ function mineSession(rock:{reachable?:boolean},reply:{success:boolean;reason?:st
 
 const near=(a:{x:number;z:number},b:{x:number;z:number})=>Math.max(Math.abs(a.x-b.x),Math.abs(a.z-b.z))<=20;
 
-test('a full pack stops mining before another click, including gems gained mid-cycle', async () => {
- for (const mode of ['full','knife','knife deadline','ordinary','last ore']) {
+test('a full pack stops mining before another click; a gem gained mid-cycle is dropped and the mining goes on', async () => {
+ for (const mode of ['full','knife','knife deadline','ordinary','last ore','gem held at start']) {
   const f=mineSession({}, {success:true});
-  const ids:number[]=[BRONZE_PICKAXE,...(mode.startsWith('knife')?[946,1511]:[])];
+  const ids:number[]=[BRONZE_PICKAXE,...(mode.startsWith('knife')?[946,1511]:[]),...(mode==='gem held at start'?[SAPPHIRE]:[])];
   while(ids.length<(mode==='full'?28:27))ids.push(453);
   const state=f.session.sdk.getState.bind(f.session.sdk);
   const s:any=f.session;
   s.sdk.getState=()=>({...state(),inventory:ids.map((id,slot)=>({id,slot,count:1}))});
   let swings=0;
+  const drops:number[]=[];
   if(mode==='knife deadline'){
    const clock=s.tick;
    s.tick=()=>clock()+30*swings;
   }
-  const swing=async()=>{ swings++;ids.push(mode==='last ore'?CLAY:1621);return {success:true}; };
+  // The first swing at a 27-slot pack gives a gem (or the last ore); the next gives the clay.
+  const gem=mode==='gem held at start'?SAPPHIRE:EMERALD;
+  const swing=async()=>{ swings++;ids.push(mode==='last ore'||swings>1?CLAY:gem);return {success:true}; };
   s.direct=async(a:any)=>a.type==='interactLoc'?swing():{success:true};
   s.bot.interactLoc=swing;
-  const result=await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk);
-  if(mode==='last ore')expect(result).toBeNull();
-  else expect(result).toContain('inventory full mining');
-  expect(swings).toBe(mode==='full'?0:1);
-  if(mode==='knife deadline')expect(s.tick()).toBe(30);
+  s.bot.dropItem=async(item:{id:number;slot:number})=>{drops.push(item.id);ids.splice(item.slot,1);return {success:true};};
+  const run=await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk);
+  if(mode==='full'){expect(run).toContain('inventory full mining');expect(swings).toBe(0);}
+  else if(mode==='last ore'){expect(run).toBeNull();expect(swings).toBe(1);}
+  else {
+   // Only the gem that came during the run is dropped; a gem held at the start stays.
+   expect(run).toBeNull();
+   expect(swings).toBe(2);
+   expect(drops).toEqual([gem]);
+   expect(ids.filter(id=>id===gem)).toHaveLength(mode==='gem held at start'?1:0);
+  }
+  if(mode==='knife deadline')expect(s.tick()).toBe(60);
  }
 });
 
@@ -71,4 +81,18 @@ test('a cant_reach reply ends the series at that rock',async()=>{
  expect(walks.length).toBeGreaterThan(1);
  expect(walks.length).toBeLessThanOrEqual(6);
  expect(interacts).toBe(walks.length);
+});
+
+test('gemToDrop picks the cheapest gem that came during the run and that no gather asks for',()=>{
+ const pack=(...ids:number[])=>ids.map((id,slot)=>({id,slot,count:1}));
+ const none=new Map<number,number>();
+ expect(gemToDrop(pack(BRONZE_PICKAXE,EMERALD,SAPPHIRE),none,new Map([[CLAY,1]]))?.id).toBe(SAPPHIRE);
+ // A gem held when the run started stays: only a count above the start counts.
+ expect(gemToDrop(pack(BRONZE_PICKAXE,SAPPHIRE),new Map([[SAPPHIRE,1]]),none)).toBeUndefined();
+ expect(gemToDrop(pack(SAPPHIRE,SAPPHIRE,EMERALD),new Map([[SAPPHIRE,1]]),none)?.id).toBe(SAPPHIRE);
+ // A gem that a gather of the run asks for stays.
+ expect(gemToDrop(pack(EMERALD),none,new Map([[EMERALD,2]]))).toBeUndefined();
+ expect(gemToDrop(pack(EMERALD,SAPPHIRE),none,new Map([[SAPPHIRE,2]]))?.id).toBe(EMERALD);
+ // Items other than the mining gems are never chosen.
+ expect(gemToDrop(pack(BRONZE_PICKAXE,453,CLAY),none,none)).toBeUndefined();
 });

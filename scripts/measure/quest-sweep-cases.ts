@@ -59,18 +59,23 @@ const PRAYER_POTION_4 = 2434;
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
 //   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
 //     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
+//   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
+//     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
+//     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
 function legendsPrepCases(): BenchCase[] {
   const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
   const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
-  const prepCase = (name: string, position: { x: number; z: number }, bank: ReadonlyArray<{ id: number; count: number }>): BenchCase => ({
+  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {}): BenchCase => ({
     key: `extra:legends-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
     scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], pass: atGate, timeoutMs: 480_000,
-    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank] },
+    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank],
+      varps: { ...PRESETS.quest_legends!.varps, ...varps } },
   });
   return [
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+    prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
@@ -208,6 +213,11 @@ export function buildQuestSweepCases(): BenchCase[] {
   };
 
   return [
+    // A live quest sweep buy at an empty shelf: the Ardougne gem stall keeps 1 ruby and restocks it each 60,000 ticks
+    // (ardougne_east.inv). The bot buys it, then asks for one more as a live stage; output is the ticks of that buy.
+    { key: 'extra:sweep-shop-empty-ruby', script: 'scripts/measure/shop-empty-wait.ts', preset: 'fresh_lumbridge', scriptArgs: [],
+      timeoutMs: 300_000, presetConfig: { position: { x: 2668, z: 3306, level: 0 }, coins: 10_000 }, output: /^SHOP_EMPTY_WAIT .*"ticks":(\d+)/m,
+      pass: s => ok(s) && /^SHOP_EMPTY_WAIT .*"held0":1,"held":1,.*"result":"bought 0 of 1 Ruby from 1 sellers wait_offline=\d+"/m.test(s) },
     { key: 'extra:ironman-sheep-sweep-bank-stage', script: 'scripts/aio-quester.ts', preset: 'quest_sheep_bank_stage',
       scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       // The hosted traversal needs food when the harm check prices the Highwayman approach.
@@ -485,6 +495,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3222, z: 3218, level: 0 }, inventory: [], equipment: [{ id: 1333, count: 1, slot: 3 }],
         bank: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => ![2347, 314, 1823].includes(i.id)), { id: 995, count: 2000 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_GATHER_WALK [\s\S]*^QUEST_SWEEP_BUY \{"item":1823,/m.test(s) },
+    // HaggisIron's Tree Gnome Village pass (swarm-logs L712): south of Ardougne with a seen bank, 19 items in the pack,
+    // its coins, no logs, and 2 gold bars, gloves, a pickaxe and a dagger it does not need. Without questPickupSlots the
+    // pass walks about 90 tiles east to Ardougne South Bank to deposit them; with 9 free slots, 6 for the logs and 3 for
+    // the quest's gives, it starts the quest from where it stands. 30 Hitpoints pass the wolves on the warlord walk.
+    { key: 'extra:sweep-tree-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], timeoutMs: 600_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_tree!, position: { x: 2565, z: 3198, level: 0 }, skills: { ...PRESETS.quest_tree!.skills, Hitpoints: 30, Magic: 59, Prayer: 99 },
+        inventory: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 1511), { id: 995, count: 200 }, { id: 2357, count: 1 }, { id: 2357, count: 1 },
+          { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }, ...Array.from({ length: 5 }, () => ({ id: 1351, count: 1 }))],
+        bank: [{ id: 995, count: 200 }, { id: 1351, count: 1 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
+    // Watch Tower with a seen bank, three tools it does not need, and no lit candle (a ground spawn 6 tiles away, so the
+    // pass plans a gather and reaches the bank-view check; the jangerberry spawns have no route). Its NPCs give 27 slots of items (questPickupSlots), so a
+    // deposit that only makes room keeps the bank on every arm.
+    { key: 'extra:sweep-watchtower-bank-seen-tools', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['sweep', 'itwatchtower'], timeoutMs: 900_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_itwatchtower!, inventory: [...(PRESETS.quest_itwatchtower!.inventory ?? []).filter(i => i.id !== 33), { id: 995, count: 200 },
+        { id: 1059, count: 1 }, { id: 1265, count: 1 }, { id: 1205, count: 1 }],
+        bank: [{ id: 995, count: 200 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":true/m.test(s) },
     { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
         bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },

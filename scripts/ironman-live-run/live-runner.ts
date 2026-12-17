@@ -19,7 +19,7 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -27,7 +27,7 @@ import { liveHold, livePair, partnerPrestages, prestageVerdict, stageAlt, type P
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -420,14 +420,16 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
     const toArg = flagValue(args, '--to');
 
     let startIdx = 0;
+    let resumed: Set<string> | null = null;
     if (resume) {
         const pair = livePair(args);
-        const idx = resumeIndex(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined);
-        if (idx < 0) {
+        const ids = resumeStages(stages, state, state.account, state.alt, 'arravAlt' in pair ? pair.arravAlt : undefined).map(s => s.id);
+        if (ids.length === 0) {
             console.log('[live-runner] Every stage has a passing receipt for this account.');
             return [];
         }
-        startIdx = idx;
+        resumed = new Set(ids);
+        startIdx = stages.findIndex(s => s.id === ids[0]);
     } else if (fromArg) {
         startIdx = stages.findIndex(s => s.id === fromArg);
         if (startIdx < 0) throw new Error(`Unknown --from stage: ${fromArg}`);
@@ -439,7 +441,8 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
         if (endIdx < 0) throw new Error(`Unknown --to stage: ${toArg}`);
     }
     if (endIdx < startIdx) throw new Error(`Invalid stage range ${startIdx}..${endIdx}`);
-    return stages.slice(startIdx, endIdx + 1);
+    // --resume leaves out a later stage whose row passed under another stage number.
+    return stages.slice(startIdx, endIdx + 1).filter(s => !resumed || resumed.has(s.id));
 }
 
 // A stage past this many times its planner ticks prints STAGE_OVERRUN once: live IronKilt's body talisman stage took about
@@ -612,6 +615,12 @@ async function runInProcessStage(
 }
 
 async function main(): Promise<void> {
+    // The release of the modules this process loaded: the static imports above loaded them before main() ran. Hash it
+    // now, before the route prewarm (up to minutes). A hash taken after the prewarm missed a deploy that landed during
+    // it: live IronKilt plan-60 then loaded the new sweep.ts beside the old sweep-plan.ts and threw
+    // "Export named 'netBankPass' not found".
+    const loadedRelease = cachedReleaseForAsync([], ROOT);
+    loadedRelease.catch(() => {}); // --help returns before the await below; the await still sees a failure
     const args = process.argv.slice(2);
     // --plan optimized (default): one stage for each row of the planner's optimized order (plan-stages.ts).
     const stagePlan = parseStagePlan(args);
@@ -662,8 +671,9 @@ async function main(): Promise<void> {
     let carriedSession: Session | null = null;
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
-    // The release of the modules this process loaded. settleCarried resets initialRelease: this one never changes.
-    const startRelease = await cachedReleaseForAsync([], ROOT);
+    // The release of the modules this process loaded (loadedRelease). settleCarried resets initialRelease: this one never changes.
+    const startRelease = await loadedRelease;
+    setLoadedRelease(startRelease);
     let prevStage: StageDef | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;

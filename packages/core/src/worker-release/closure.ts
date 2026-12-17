@@ -182,7 +182,8 @@ const OFFLINE_KNOWLEDGE_FILES = new Set([
     'knowledge/ladders.json',
 ]);
 
-export function releaseFiles(entries: readonly string[], base = root, memo: ReleaseMemo = new Map()): string[] {
+// A file in `stops` is in the release, but the files that it names are not added through it.
+export function releaseFiles(entries: readonly string[], base = root, memo: ReleaseMemo = new Map(), stops: ReadonlySet<string> = new Set()): string[] {
     const files = new Set<string>(releaseRootFiles), queue: string[] = [];
     const add = (p: string) => { if (!files.has(p)) { files.add(p); queue.push(p); } };
     for (const t of runtimeTrees) for (const p of treeFiles(base, t, memo)) files.add(p);
@@ -194,7 +195,7 @@ export function releaseFiles(entries: readonly string[], base = root, memo: Rele
     }
     while (queue.length) {
         const file = queue.pop()!;
-        if (!codeFile.test(file) || inRuntimeTree(file)) continue;
+        if (!codeFile.test(file) || inRuntimeTree(file) || stops.has(file)) continue;
         const links = fileLinks(base, file, memo);
         links.files.forEach(add);
         for (const dir of links.dirs) {

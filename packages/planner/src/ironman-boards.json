@@ -1342,8 +1342,8 @@
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 34-heroes-quest hosted lockstep run 48184926601 (4146/4449/4299t, seeds 7/8/9) from a new account in plan order",
       "coins": {
-        "cost": 7851,
-        "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -7,851 / -7,849 on seeds 7 / 9: the black armour, the Brimhaven ship fare and the rest of the quest kit"
+        "cost": 7934,
+        "source": "hero-prep's coin budget (scripts/route/hero-prep.ts planHeroArmourCoins): the black armour at base cost (black_full_helm 1,056, black_platebody 3,840, black_platelegs 1,920; stock 1 each) times the 1.12 price margin, plus the 300-coin reserve for Gerrant's rod and bait, the Jatix vial and the two 30-coin ships. Route chain 50044053458 seed 9 logged HERO_PREP_COINS estimatedCost 7934."
       },
       "strict": {
         "segment": "ironman-plan-stages 34-heroes-quest",

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { ironOreTopUp, planSmithFurnaceLoop, smithFurnaceBank, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { ironOreTopUp, planSmithFurnaceLoop, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -165,4 +165,11 @@ test('the furnace RESULT splits its ticks into walk, bank, mine, smelt and smith
         walkTicks: 2_300, bankTicks: 2_500, mineTicks: 7_000, smeltTicks: 8_040, smithTicks: 1_200, otherTicks: 1_367,
         idleBy: { 'after:interactLoc': 900, bank: 300 },
     });
+});
+
+test('a short nature shelf Superheats the bars it pays for and leaves the rest to the furnace', () => {
+    expect(superheatBarsFor(535, 535)).toBe(535);
+    expect(superheatBarsFor(800, 535)).toBe(535);
+    expect(superheatBarsFor(250, 535)).toBe(250);
+    expect(superheatBarsFor(0, 535)).toBe(0);
 });

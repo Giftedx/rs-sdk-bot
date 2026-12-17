@@ -3,8 +3,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -74,6 +75,30 @@ describe('stage receipts', () => {
         expect(evaluateStage(stage('plan-01-coop'), { qp: 13, completedQuests: 0, skills: {}, source: 'CHECKPOINT' }).missing).toEqual(['qp 13 < 14']);
     });
 
+    // HaggisIron passed rows 1-31 of master's order (plan-31-flax-bowstrings, plan-32-qp-free-early). The new order puts
+    // lundail-runes at 31 and renumbers the rows after it: resume runs lundail-runes and none of the passed rows.
+    test('resume maps passed rows to a renumbered plan by row id', () => {
+        const row = (id: string): StageDef => ({ id, kind: 'module', script: 'scripts/ironman-live-run/plan-row-live.ts', args: ['--row', id.replace(/^plan-\d+-/, '')], outputs: { qpAtLeast: 0 } });
+        const pass = (id: string, account = 'A') => ({
+            status: 'passed' as const,
+            receipt: buildReceipt({ stage: row(id), account, alt: null, source, exitCode: 0, state: { qp: 0, completedQuests: 0, skills: {}, source: 'STAGE_STATE' as const } }),
+        });
+        const masterDone = ['plan-30-cook-catherby', 'plan-31-flax-bowstrings', 'plan-32-qp-free-early'];
+        const state: KeyedState = { account: 'A', alt: 'P', stages: Object.fromEntries(masterDone.map(id => [id, pass(id)])) };
+        const next = ['plan-30-cook-catherby', 'plan-31-lundail-runes', 'plan-32-flax-bowstrings', 'plan-33-qp-free-early', 'plan-34-qp-early-xp'].map(row);
+        expect(resumeIndex(next, state, 'A', 'P')).toBe(1);
+        expect(resumeStages(next, state, 'A', 'P').map(s => s.id)).toEqual(['plan-31-lundail-runes', 'plan-34-qp-early-xp']);
+        // lundail-runes passed too: resume starts at the first row that never passed.
+        const lundail = { ...state, stages: { ...state.stages, 'plan-31-lundail-runes': pass('plan-31-lundail-runes') } };
+        expect(resumeStages(next, lundail, 'A', 'P').map(s => s.id)).toEqual(['plan-34-qp-early-xp']);
+        // The same plan as the receipts: unchanged.
+        const same = ['plan-30-cook-catherby', 'plan-31-flax-bowstrings', 'plan-32-qp-free-early', 'plan-33-qp-early-xp'].map(row);
+        expect(resumeStages(same, state, 'A', 'P').map(s => s.id)).toEqual(['plan-33-qp-early-xp']);
+        // Another account's pass of the row does not count, and a failed record of the row does not count.
+        const other: KeyedState = { account: 'A', alt: 'P', stages: { 'plan-31-flax-bowstrings': pass('plan-31-flax-bowstrings', 'B'), 'plan-29-qp-free-early': { status: 'failed' } } };
+        expect(resumeStages(next.slice(2, 4), other, 'A', 'P').map(s => s.id)).toEqual(['plan-32-flax-bowstrings', 'plan-33-qp-free-early']);
+    });
+
     test('resume skips only stages with a passing receipt for this account and partner', () => {
         const pass = (id: string, account: string, alt: string | null) => ({
             status: 'passed' as const,
@@ -128,6 +153,31 @@ describe('stage receipts', () => {
         expect(isTransientStageFailure(1, 'LOOP_D_BODY_FALADOR_TRIP {}\nECONNRESET')).toBe(false);
         expect(isTransientStageFailure(1, 'LIVE_ANOMALY_ABORT: ZERO_PROGRESS_LOOP')).toBe(false);
         expect(isTransientStageFailure(1, 'Error: no path to the bank')).toBe(false);
+    });
+
+    test('a step hold for a moved release is safe to retry, and the swarm restarts the run', () => {
+        // Live IronKilt plan-60: a deploy landed during an offline wait, the next step logged out and held, and the
+        // runner called the stage a gameplay failure, so the swarm held the run (live-repair.ts stage-failure).
+        const text = [
+            'LOOP_LAG {"ms":2600}',
+            'LEDGER ticks=3533 xp=45',
+            'RESULT ok wait-offline logout (plan-60-qp-troll-chain)',
+            'PLAN_ROW_RELEASE_MOVED {"stage":"plan-60-qp-troll-chain","from":"f41b5174c43d","to":"e6d071b065ab","online":false}',
+            '[run-module] Stage failed: no worker progress: release source changed; live starts paused',
+        ].join('\n');
+        expect(isReleaseHoldStageEnd(1, text)).toBe(true);
+        expect(isTransientStageFailure(1, text)).toBe(true);
+        expect(isTransientStageFailure(0, text)).toBe(false);
+        // The hold text alone, or a move marker that a later failure followed, is not a release hold.
+        expect(isTransientStageFailure(1, 'LOOP_LAG {}\n[run-module] Stage failed: no worker progress: release source changed; live starts paused')).toBe(false);
+        expect(isTransientStageFailure(1, 'LOOP_LAG {}\nPLAN_ROW_RELEASE_MOVED {}\n[run-module] Stage failed: logout not confirmed')).toBe(false);
+        // The runner's StageFailure message for a transient stage is the one the swarm retries.
+        const end = classifyLiveEnd({
+            reason: 'gave-up after 1 runs',
+            result: 'RESULT ok wait-offline logout (plan-60-qp-troll-chain)',
+            runnerLine: '[live-runner] Stage plan-60-qp-troll-chain failed (exited with code 1); transient launch failure, safe to retry.',
+        });
+        expect(end).toMatchObject({ kind: 'transient-stage', retry: true });
     });
 
     test('the source revision is the full commit plus the changed tracked files', () => {

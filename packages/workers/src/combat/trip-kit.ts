@@ -345,11 +345,27 @@ export function tripMeals(read: () => { inventory: readonly { id: number; name: 
     return { observe, delta };
 }
 
+// A blue trip resumes in the camp when the account already stands on (or beside) the safespot inside Taverley Dungeon:
+// a walk out to the bank and back to restock a kit it carries costs about 450 ticks (live IronKilt plan-45 rerun).
+export function blueTripResumes(
+    kind: 'blue' | 'kbd' | 'black',
+    o: { resumeAtSafe?: boolean; safe?: { x: number; z: number } },
+    p: { worldX: number; worldZ: number; level: number },
+): boolean {
+    const safe = o.safe ?? { x: 2895, z: 9792 };
+    return kind === 'blue' && !!o.resumeAtSafe && p.level === 0 && p.worldZ > 4000
+        && Math.max(Math.abs(p.worldX - safe.x), Math.abs(p.worldZ - safe.z)) <= 3;
+}
+
 export async function combatTrip(
     s: CombatSession,
     kind: 'blue' | 'kbd' | 'black',
     fight: (stopped: () => boolean) => Promise<{ ok: boolean; failure: string }>,
-    o: { cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number } },
+    o: {
+        cap: number; stop: () => boolean; kit?: readonly CombatKit[]; home?: TripHome; returnBy?: 'teleport' | 'walk'; safe?: { x: number; z: number };
+        /** A blue trip that starts on its safespot fights at once and banks only on the way out (blueTripResumes). */
+        resumeAtSafe?: boolean;
+    },
 ) {
     const home = TRIP_HOMES[o.home ?? 'varrock'];
     // returnBy 'walk': the blue trip walks back out (blueDungeonExit) and reads no teleport runes, for an account that
@@ -361,7 +377,8 @@ export async function combatTrip(
     const start = s.tick();
     const state = () => s.sdk.getState();
     const p0 = state()?.player;
-    if (!p0 || p0.level !== 0 || p0.worldZ > 4000) throw Error('combat trip needs a surface bank');
+    const resumed = !!p0 && blueTripResumes(kind, o, p0);
+    if (!p0 || p0.level !== 0 || (p0.worldZ > 4000 && !resumed)) throw Error('combat trip needs a surface bank');
     const initialRetaliate = state()?.autoRetaliateEnabled;
     if (typeof initialRetaliate !== 'boolean') throw Error('combat trip auto-retaliate state unknown');
     let ended = false;
@@ -501,155 +518,163 @@ export async function combatTrip(
         await open();
     };
     try {
-        if (over()) throw Error('combat trip stopped at bank');
-        await open();
-        await healForStaging(70);
-        initial = totals();
-        const kit = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
-        const needs = combatKitTotals(kit);
-        const requirements = validateCombatKit(kit);
-        for (const r of requirements) {
-            if ((s.sdk.getSkill(r.skill)?.level ?? 0) < r.level) throw Error('combat native wield requirement ' + r.skill + r.level);
-        }
-        for (const [id, n] of Object.entries(needs)) {
-            if ((initial[Number(id)] ?? 0) < n) throw Error('combat OWN stock missing ' + id + ':' + n);
-        }
-        if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 70) throw Error('combat needs HP70 staging');
-        if (!walkHome && (s.sdk.getSkill('Magic')?.level ?? 0) < home.magic) throw Error('combat needs Magic' + home.magic + ' escape');
-        if (kind === 'kbd' && ((state()?.prayers.prayerLevel ?? 0) < 43 || (state()?.prayers.prayerPoints ?? 0) < 30)) {
-            throw Error('combat needs Prayer43 and 30 points');
-        }
-        if (kind === 'blue' && (s.sdk.getSkill('Ranged')?.level ?? 0) < 40) throw Error('combat needs Ranged40');
-        const wornKit = kit.filter(i => i.slot !== undefined);
-        const unwantedGear = s.sdk.getEquipment().filter(
-            e => !wornKit.some(w => w.slot === e.slot && w.id === e.id && e.count >= w.count),
-        );
-        await deposit();
-        await close();
-        await setRetaliate(false);
-        if (unwantedGear.length > 0) {
-            const okUnequip = await unequipBatchFastOrBot(s, unwantedGear, { timeoutTicks: 8, stop: over });
-            if (!okUnequip) throw Error('combat unequip unknown');
-        }
-        await deposit();
-        const alreadyWornCount = (id: number) =>
-            countById(s.sdk.getEquipment(), id);
-        const withdrawReqs: { id: number; amount: number }[] = [];
-        for (const [idStr, n] of Object.entries(needs)) {
-            const id = Number(idStr);
-            const remaining = Math.max(0, n - alreadyWornCount(id));
-            if (remaining > 0) withdrawReqs.push({ id, amount: remaining });
-        }
-        if (over()) throw Error('combat staging stopped');
-        if (withdrawReqs.length > 0) {
-            if (canUseFastBankDirect(s)) {
-                const wRes = await withdrawFastOrBot(s, withdrawReqs, { timeoutTicks: 8 });
-                if (!wRes.ok) throw Error('combat batch withdraw failed ' + (wRes.missing ?? 'unknown'));
-            } else {
-                for (const req of withdrawReqs) {
-                    if (over()) throw Error('combat staging stopped');
-                    await withdrawFireOwned(s, req.id, req.amount);
-                }
-            }
-        }
-        await close();
-        const toEquip = wornKit.filter(
-            item => !s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count),
-        );
-        if (toEquip.length > 0) {
-            const stackIds = new Set(toEquip.filter(i => i.slot === 13 || i.count > 1).map(i => i.id));
-            for (const item of toEquip) {
-                if (!s.sdk.getInventory().some(i => i.id === item.id)) throw Error('combat kit disappeared');
-            }
-            const eRes = await equipBatchFastOrBot(s, toEquip.map(i => i.id), { timeoutTicks: 8, stop: over, stackIds });
-            if (!eRes.ok) throw Error('combat equip unknown ' + (eRes.missing[0] ?? ''));
-            for (const item of toEquip) {
-                if (!s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count)) {
-                    throw Error('combat equip unknown ' + item.id);
-                }
-            }
-        }
-        mark('staged');
-        meals = tripMeals(() => ({ inventory: s.sdk.getInventory(), gameMessages: state()?.gameMessages }));
-        stopMeals = s.onTick(meals.observe);
-        if (kind === 'blue') {
-            if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
-                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'blue-dragon-trip' });
-            }
-            await blueDungeonEntry({ walk, interact, position: () => state()?.player, settle: () => waitTicks(s, 3), ...(o.safe ? { safe: o.safe } : {}) });
-        } else if (kind === 'black') {
-            const points = () => state()?.prayers.prayerPoints ?? 0;
-            const level = () => state()?.prayers.prayerLevel ?? 0;
-            if (!over() && level() >= 10 && !blackPrayerShort(points(), level())) {
-                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'black-dragon-trip' });
-            }
-            if (blackPrayerShort(points(), level())) {
-                await walk(BLACK_ALTAR.x, BLACK_ALTAR.z - 1);
-                await interact(BLACK_ALTAR.id, BLACK_ALTAR.x, BLACK_ALTAR.z, () => !blackPrayerShort(points(), level()));
-                mark('prayed ' + points());
-            }
-            const pray = async (on: boolean) => {
-                if (!!state()?.prayers.activePrayers[14] === on || (on && ((state()?.prayers.prayerLevel ?? 0) < 43 || (state()?.prayers.prayerPoints ?? 0) <= 0))) return;
-                await s.sdk.sendTogglePrayer(14);
-                await waitUntil(s, () => !!state()?.prayers.activePrayers[14] === on, { timeoutTicks: 5 });
-            };
-            await blackDragonEntry({
-                walk,
-                interact,
-                position: () => state()?.player,
-                settle: async () => {
-                    await waitTicks(s, 3);
-                    await pray(true);
-                },
-            });
-            await pray(false);
+        if (resumed) {
+            // No bank in reach: no asset snapshot, so this trip has no asset audit; the fight checks its own kit.
+            await setRetaliate(false);
+            mark('resumed');
+            meals = tripMeals(() => ({ inventory: s.sdk.getInventory(), gameMessages: state()?.gameMessages }));
+            stopMeals = s.onTick(meals.observe);
         } else {
-            if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
-                await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'kbd-trip' });
+            if (over()) throw Error('combat trip stopped at bank');
+            await open();
+            await healForStaging(70);
+            initial = totals();
+            const kit = o.kit ?? (kind === 'blue' ? BLUE_KIT : kind === 'black' ? BLACK_KIT : KBD_KIT);
+            const needs = combatKitTotals(kit);
+            const requirements = validateCombatKit(kit);
+            for (const r of requirements) {
+                if ((s.sdk.getSkill(r.skill)?.level ?? 0) < r.level) throw Error('combat native wield requirement ' + r.skill + r.level);
             }
-            for (const [x, z] of [
-                [3094, 3535],
-                [3080, 3580],
-                [3055, 3625],
-                [3025, 3670],
-                [3000, 3715],
-                [3000, 3760],
-                [3000, 3805],
-                [3017, 3849],
-            ]) {
-                await walk(x!, z!);
+            for (const [id, n] of Object.entries(needs)) {
+                if ((initial[Number(id)] ?? 0) < n) throw Error('combat OWN stock missing ' + id + ':' + n);
             }
-            if (!state()!.prayers.activePrayers[14]) {
-                if (!(await s.sdk.sendTogglePrayer(14)).success || !(await waitUntil(s, () => !!state()?.prayers.activePrayers[14], { timeoutTicks: 5 }))) {
-                    throw Error('KBD route melee protection unobserved');
+            if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 70) throw Error('combat needs HP70 staging');
+            if (!walkHome && (s.sdk.getSkill('Magic')?.level ?? 0) < home.magic) throw Error('combat needs Magic' + home.magic + ' escape');
+            if (kind === 'kbd' && ((state()?.prayers.prayerLevel ?? 0) < 43 || (state()?.prayers.prayerPoints ?? 0) < 30)) {
+                throw Error('combat needs Prayer43 and 30 points');
+            }
+            if (kind === 'blue' && (s.sdk.getSkill('Ranged')?.level ?? 0) < 40) throw Error('combat needs Ranged40');
+            const wornKit = kit.filter(i => i.slot !== undefined);
+            const unwantedGear = s.sdk.getEquipment().filter(
+                e => !wornKit.some(w => w.slot === e.slot && w.id === e.id && e.count >= w.count),
+            );
+            await deposit();
+            await close();
+            await setRetaliate(false);
+            if (unwantedGear.length > 0) {
+                const okUnequip = await unequipBatchFastOrBot(s, unwantedGear, { timeoutTicks: 8, stop: over });
+                if (!okUnequip) throw Error('combat unequip unknown');
+            }
+            await deposit();
+            const alreadyWornCount = (id: number) =>
+                countById(s.sdk.getEquipment(), id);
+            const withdrawReqs: { id: number; amount: number }[] = [];
+            for (const [idStr, n] of Object.entries(needs)) {
+                const id = Number(idStr);
+                const remaining = Math.max(0, n - alreadyWornCount(id));
+                if (remaining > 0) withdrawReqs.push({ id, amount: remaining });
+            }
+            if (over()) throw Error('combat staging stopped');
+            if (withdrawReqs.length > 0) {
+                if (canUseFastBankDirect(s)) {
+                    const wRes = await withdrawFastOrBot(s, withdrawReqs, { timeoutTicks: 8 });
+                    if (!wRes.ok) throw Error('combat batch withdraw failed ' + (wRes.missing ?? 'unknown'));
+                } else {
+                    for (const req of withdrawReqs) {
+                        if (over()) throw Error('combat staging stopped');
+                        await withdrawFireOwned(s, req.id, req.amount);
+                    }
                 }
             }
-            await interact(1765, 3017, 3849, () => near(3069, 10255));
-            await walk(3067, 10253);
-            await interact(1816, 3067, 10253, () => near(2717, 9802));
-            const seen = () => !!state()?.nearbyNpcs.some(n => n.id === 50);
-            for (const [x, z] of [
-                [2717, 9812],
-                [2717, 9826],
-                [2705, 9836],
-                [2735, 9836],
-                [2735, 9807],
-                [2701, 9807],
-            ]) {
-                if (seen()) break;
-                if (over()) throw Error('KBD search stopped');
-                const at = state()?.player;
-                if (!at) throw Error('KBD search player missing');
-                const path = (await sessionWalker(sess)).plan(at.level, { x: at.worldX, z: at.worldZ }, { x: x!, z: z! });
-                const end = path.at(-1);
-                if (!end || Math.max(Math.abs(end.x - x!), Math.abs(end.z - z!)) > 1) {
-                    if (at && Math.max(Math.abs(at.worldX - x!), Math.abs(at.worldZ - z!)) <= 1) await waitTicks(s, 2);
-                    continue;
+            await close();
+            const toEquip = wornKit.filter(
+                item => !s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count),
+            );
+            if (toEquip.length > 0) {
+                const stackIds = new Set(toEquip.filter(i => i.slot === 13 || i.count > 1).map(i => i.id));
+                for (const item of toEquip) {
+                    if (!s.sdk.getInventory().some(i => i.id === item.id)) throw Error('combat kit disappeared');
                 }
-                await walk(x!, z!, false, seen);
+                const eRes = await equipBatchFastOrBot(s, toEquip.map(i => i.id), { timeoutTicks: 8, stop: over, stackIds });
+                if (!eRes.ok) throw Error('combat equip unknown ' + (eRes.missing[0] ?? ''));
+                for (const item of toEquip) {
+                    if (!s.sdk.getEquipment().some(i => i.slot === item.slot && i.id === item.id && i.count >= item.count)) {
+                        throw Error('combat equip unknown ' + item.id);
+                    }
+                }
             }
-            if ((!seen() && !(await waitUntil(s, () => seen() || over(), { timeoutTicks: 15 }))) || !seen()) {
-                throw Error('KBD native target not visible after bounded search');
+            mark('staged');
+            meals = tripMeals(() => ({ inventory: s.sdk.getInventory(), gameMessages: state()?.gameMessages }));
+            stopMeals = s.onTick(meals.observe);
+            if (kind === 'blue') {
+                if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
+                    await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'blue-dragon-trip' });
+                }
+                await blueDungeonEntry({ walk, interact, position: () => state()?.player, settle: () => waitTicks(s, 3), ...(o.safe ? { safe: o.safe } : {}) });
+            } else if (kind === 'black') {
+                const points = () => state()?.prayers.prayerPoints ?? 0;
+                const level = () => state()?.prayers.prayerLevel ?? 0;
+                if (!over() && level() >= 10 && !blackPrayerShort(points(), level())) {
+                    await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'black-dragon-trip' });
+                }
+                if (blackPrayerShort(points(), level())) {
+                    await walk(BLACK_ALTAR.x, BLACK_ALTAR.z - 1);
+                    await interact(BLACK_ALTAR.id, BLACK_ALTAR.x, BLACK_ALTAR.z, () => !blackPrayerShort(points(), level()));
+                    mark('prayed ' + points());
+                }
+                const pray = async (on: boolean) => {
+                    if (!!state()?.prayers.activePrayers[14] === on || (on && ((state()?.prayers.prayerLevel ?? 0) < 43 || (state()?.prayers.prayerPoints ?? 0) <= 0))) return;
+                    await s.sdk.sendTogglePrayer(14);
+                    await waitUntil(s, () => !!state()?.prayers.activePrayers[14] === on, { timeoutTicks: 5 });
+                };
+                await blackDragonEntry({
+                    walk,
+                    interact,
+                    position: () => state()?.player,
+                    settle: async () => {
+                        await waitTicks(s, 3);
+                        await pray(true);
+                    },
+                });
+                await pray(false);
+            } else {
+                if (!over() && (state()?.prayers.prayerLevel ?? 0) >= 10) {
+                    await rechargeCombatAltarIfLow(s, { threshold: 0.7, stop: over, label: 'kbd-trip' });
+                }
+                for (const [x, z] of [
+                    [3094, 3535],
+                    [3080, 3580],
+                    [3055, 3625],
+                    [3025, 3670],
+                    [3000, 3715],
+                    [3000, 3760],
+                    [3000, 3805],
+                    [3017, 3849],
+                ]) {
+                    await walk(x!, z!);
+                }
+                if (!state()!.prayers.activePrayers[14]) {
+                    if (!(await s.sdk.sendTogglePrayer(14)).success || !(await waitUntil(s, () => !!state()?.prayers.activePrayers[14], { timeoutTicks: 5 }))) {
+                        throw Error('KBD route melee protection unobserved');
+                    }
+                }
+                await interact(1765, 3017, 3849, () => near(3069, 10255));
+                await walk(3067, 10253);
+                await interact(1816, 3067, 10253, () => near(2717, 9802));
+                const seen = () => !!state()?.nearbyNpcs.some(n => n.id === 50);
+                for (const [x, z] of [
+                    [2717, 9812],
+                    [2717, 9826],
+                    [2705, 9836],
+                    [2735, 9836],
+                    [2735, 9807],
+                    [2701, 9807],
+                ]) {
+                    if (seen()) break;
+                    if (over()) throw Error('KBD search stopped');
+                    const at = state()?.player;
+                    if (!at) throw Error('KBD search player missing');
+                    const path = (await sessionWalker(sess)).plan(at.level, { x: at.worldX, z: at.worldZ }, { x: x!, z: z! });
+                    const end = path.at(-1);
+                    if (!end || Math.max(Math.abs(end.x - x!), Math.abs(end.z - z!)) > 1) {
+                        if (at && Math.max(Math.abs(at.worldX - x!), Math.abs(at.worldZ - z!)) <= 1) await waitTicks(s, 2);
+                        continue;
+                    }
+                    await walk(x!, z!, false, seen);
+                }
+                if ((!seen() && !(await waitUntil(s, () => seen() || over(), { timeoutTicks: 15 }))) || !seen()) {
+                    throw Error('KBD native target not visible after bounded search');
+                }
             }
         }
         if (over()) throw Error('combat trip stopped after entry');
