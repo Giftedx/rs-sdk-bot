@@ -498,7 +498,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
  * live-runner invocation over those rows plays them: the same stage edges (session-plan.ts carriesSessionInto and
  * keepsSessionAfter) keep one login across rows, and the last row logs out.
  */
-async function practiceSession(account: string, start: string, end: string): Promise<void> {
+async function practiceSession(account: string, start: string, end: string, partners: ReadonlyMap<string, string> = new Map()): Promise<void> {
     const { simStatusDir } = await import('../../packages/core/src/practice-paths');
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
     if (process.env.SIM_LOCKSTEP !== '1' ||
@@ -511,10 +511,11 @@ async function practiceSession(account: string, start: string, end: string): Pro
     const { planRowInfo } = await import('./plan-stages');
     const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
     const { installSafeProcessHooks, safeSettleSessions } = await import('./session-safety');
-    const stages = planStages();
-    const first = stages.findIndex(s => s.args?.[1] === start), last = stages.findIndex(s => s.args?.[1] === end);
-    const group = first >= 0 && last >= first ? stages.slice(first, last + 1) : [];
-    if (!group.length || group.some(s => s.needsAlt)) throw Error('Invalid session boundaries');
+    const group = sessionSpan(planStages(), start, end);
+    // Each partner row names its partner (ironman-plan-route.ts PARTNER_SUFFIXES), as the live runner passes --alt.
+    if (!group.length || group.some(s => s.needsAlt !== partners.has(s.args![1]!))) throw Error('Invalid session boundaries');
+    // The live runner sets each stage's gameplay env (live-runner.ts liveStageEnv): a partner stage has its own stall limit.
+    const base = { ...process.env };
     const active = new Set<Session>();
     installLiveStepArgvGetter();
     installSafeProcessHooks(() => [...active]);
@@ -543,8 +544,13 @@ async function practiceSession(account: string, start: string, end: string): Pro
         const carried = !!session;
         if (!carried) logins++;
         console.log(`[run-module] ${inProcessStartLine(stage.id, carried, keepOpen)}`);
+        for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base))) {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        }
+        const partner = partners.get(stage.args![1]!);
         const result: RunStageModuleResult = await runStageModule({
-            args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!],
+            args: [account, '--script', PLAN_ROW_SCRIPT, ...stage.args!, ...(partner ? ['--alt', account + partner] : [])],
             session, keepSessionOpen: keepOpen,
             skipProcessHooks: true, onSession: s => { active.add(s); bindGrid(s); },
             beforeSettle: async s => {
@@ -579,6 +585,29 @@ async function practiceSession(account: string, start: string, end: string): Pro
     }
 }
 
+/** The plan stages from row `start` to row `end` (or `start` alone), or none when the rows are out of order. */
+export function sessionSpan(stages: readonly StageDef[], start: string, end?: string): StageDef[] {
+    const first = stages.findIndex(s => s.args?.[1] === start), last = stages.findIndex(s => s.args?.[1] === (end ?? start));
+    return first >= 0 && last >= first ? stages.slice(first, last + 1) : [];
+}
+
+const STAGED_HELPER: Readonly<Record<string, string>> = { 'qp-free-early': 'quest_arrav_staged', 'heroes-quest': 'quest_hero_assist' };
+
+/** Each staged partner preset belongs to a partner row of the span, once. */
+export function stagedHelpersValid(span: readonly StageDef[], helpers: readonly string[]): boolean {
+    const allowed = span.filter(s => s.needsAlt).map(s => STAGED_HELPER[s.args![1]!]);
+    return new Set(helpers).size === helpers.length && helpers.every(h => allowed.includes(h));
+}
+
+/** `qp-free-early=p,heroes-quest=q` (ironman-plan-route.ts --partners) as row -> partner name suffix. */
+export function partnerSuffixes(text: string | undefined): Map<string, string> {
+    return new Map((text ? text.split(',') : []).map(pair => {
+        const [row, suffix] = pair.split('=');
+        if (!row || !suffix || !/^[a-z]$/.test(suffix)) throw Error('Invalid --partners ' + text);
+        return [row, suffix] as [string, string];
+    }));
+}
+
 let replayShops = false;
 function finishPracticeShops() {
     if (replayShops) console.log('IRONMAN_SHOPS ' + JSON.stringify(practiceShopSnapshot()));
@@ -591,16 +620,16 @@ if (import.meta.main) {
             if (args[0] && !args[0].startsWith('--')) {
                 const stage = planStages().find(s => s.args?.[1] === flagValue(args, '--row'));
                 if (!stage) throw new Error('Unknown practice plan row');
-                const helper = flagValue(args, '--staged-helper');
-                const expected = stage.args?.[1] === 'qp-free-early' ? 'quest_arrav_staged' : stage.args?.[1] === 'heroes-quest' ? 'quest_hero_assist' : undefined;
-                if (helper && (!stage.needsAlt || helper !== expected || process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE)) {
+                const helpers = flagValue(args, '--staged-helper')?.split(',') ?? [];
+                const span = sessionSpan(planStages(), stage.args![1]!, flagValue(args, '--session-end'));
+                if (helpers.length && (!stagedHelpersValid(span, helpers) || process.env.SIM_LOCKSTEP !== '1' || !process.env.BENCH_START_SAVE)) {
                     throw Error('Invalid staged practice partner');
                 }
                 const gameplay = {
                     ...stageGameplay(!!stage.needsAlt, process.env),
-                    ...(helper ? {
-                        ARRAV_HELPER_READY: helper === 'quest_arrav_staged' ? '1' : '0',
-                        HERO_HELPER_ASSIST: helper === 'quest_hero_assist' ? '1' : '0',
+                    ...(helpers.length ? {
+                        ARRAV_HELPER_READY: helpers.includes('quest_arrav_staged') ? '1' : '0',
+                        HERO_HELPER_ASSIST: helpers.includes('quest_hero_assist') ? '1' : '0',
                     } : {}),
                 };
                 for (const [k, v] of Object.entries(gameplay)) {
@@ -629,7 +658,7 @@ if (import.meta.main) {
         }
         const end = flagValue(args, '--session-end');
         if (end) {
-            await practiceSession(args[0]!, flagValue(args, '--row')!, end);
+            await practiceSession(args[0]!, flagValue(args, '--row')!, end, partnerSuffixes(flagValue(args, '--partners')));
             finishPracticeShops();
             process.exit(0);
         }
