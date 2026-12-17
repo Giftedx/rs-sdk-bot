@@ -1492,6 +1492,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:walk-off-hudon-island', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2522', '3494', '0'], pass: ok, presetConfig: { position: { x: 2512, z: 3477, level: 0 } } },
     { key: 'extra:walk-out-of-witch-basement', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2900', '3480', '0'], pass: ok, timeoutMs: 300_000, presetConfig: { position: { x: 2907, z: 9873, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-ikov-pocket', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
+    // Troll Romance ends on floor 1 of the Troll Stronghold (route-chain 50032824594 s7: no route from 2840,10049,1).
+    // The way out is the stronghold stairs and a top exit (UNGATED_QUEST_PASSAGES), then Trollheim to the target.
+    ...([['varrock', '3212', '3424'], ['legends-guild', '2728', '3348']] as const).map(([to, x, z]) => ({
+        key: `extra:walk-out-of-troll-stronghold-${to}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', x, z, '0'], pass: ok,
+        timeoutMs: 600_000,
+        presetConfig: { position: { x: 2840, z: 10049, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 50 }, varps: { 317: 50 } },
+    })),
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
