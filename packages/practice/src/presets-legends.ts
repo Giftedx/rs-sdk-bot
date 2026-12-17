@@ -50,6 +50,9 @@ export const LEGENDS_PRESETS: Record<string, SaveConfig> = {
     quest_legends_c2: legends({ x: 2815, z: 2933 }, [...TOOLS, 716, 722, [736, 3], 727, 1523, 1275, 2434, [563, 3], [556, 5], ...SHARKS(4)], 14, BITS_B),
     // D: stage 20, beside the boulder in the south cave.
     quest_legends_d: legends({ x: 2388, z: 4690 }, [...TOOLS, 746, 722, [736, 3], 1523, 1275, 2434, 2434, 2436, 2440, [563, 3], [556, 5], ...SHARKS(8)], 20, BITS_C),
+    // D2: stage 30 (the totem carved), Viyeldi killed (bit 29), the hero bits 4-6 clear as the totem pickup leaves them
+    // (quest_legends.rs2 oploc kharazi totem), beside the evil pole with the totem: the final fight (LEG_D2=1).
+    quest_legends_d2: legends({ x: 2792, z: 2910 }, [...TOOLS, 749, 2434, 2434, 2434, 2436, 2440, [563, 3], [556, 5], ...SHARKS(12)], 30, (BITS_C & ~0b1110000) | (1 << 29)),
     // E: stage 45, beside the replaced totem.
     quest_legends_e: legends({ x: 2792, z: 2909 }, [750, 715, 975, 1359, [563, 1], [556, 5], ...SHARKS(2)], 45, BITS_C),
 };

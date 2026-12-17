@@ -12,6 +12,7 @@
 //  D 20->45  Viyeldi stabbed, Nezikchened again, sacred water, out, yommi tree, totem, heroes, final Nezikchened, gilded totem.
 //  E 45->end Camelot teleport, Radimus, the training, quest complete.
 import { openQuest } from './quest-lib';
+import { inferWeaponSpeedTicks } from '../../packages/core/src/weapon-speed';
 import { settle } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -28,6 +29,7 @@ import {
     watchGujuoMeditation,
     legendsGateLanding,
     shouldBurnLegendsBlessPrayer,
+    legendsFightLog,
 } from '../../packages/workers/src/quest/legends-helpers';
 
 const MAIN = process.argv[2]!;
@@ -55,6 +57,7 @@ const NPC = { guards: [398, 399], radimus: 400, foresters: [401, 402], barnaby: 
 const ANIMALS = [48, 143, 931];
 const JUNGLE = [2887, 2889, 2890, 2892, 2893];
 const PFM = 14;
+const FIGHT_NAMES: Record<number, string> = { [NPC.nez]: 'nez', [NPC.san]: 'san', [NPC.irvig]: 'irvig', [NPC.ranalph]: 'ranalph', [NPC.viyeldi]: 'viyeldi' };
 type Tile = { x: number; z: number };
 type L = { id: number; x: number; z: number };
 const loc = (id: number, x: number, z: number): L => ({ id, x, z });
@@ -214,10 +217,15 @@ try {
         try { return await fn(); } finally { h?.release(); }
     };
     // Melee until done(): nearest of ids, or one locked instance; Protect from Melee, prayer and boost upkeep.
+    // Each NPC instance prints a LEGENDS_FIGHT_PHASE line when it leaves the view, and the fight a LEGENDS_FIGHT_END line.
     const fight = async (label: string, ids: number[], done: () => boolean, ticks: number, o: { home?: Tile; boost?: boolean } = {}) => withPfm(async () => {
             if (q.st()?.combatStyle?.currentStyle !== 1 && typeof q.s.sdk.sendSetCombatStyle === 'function') {
                 await q.s.sdk.sendSetCombatStyle(1);
             }
+            const weapon: any = (q.st()?.equipment ?? []).find((e: any) => e?.slot === 3);
+            const phases = legendsFightLog(label, FIGHT_NAMES, tick(), inferWeaponSpeedTicks(weapon?.id, weapon?.name));
+            const offPhases = q.s.onTick(() => { for (const l of phases.observe(tick(), npcsOf(ids), q.st()?.combatEvents ?? [])) console.log(l); });
+            try {
             let target = -1, last = -100, sip = -100;
             for (let t = 0; t < ticks && !done(); t++) {
                 await q.guard(label);
@@ -235,8 +243,16 @@ try {
                 if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
-                if (tick() - last >= (n.distance > 1 ? 4 : alreadyEngaged ? 25 : 10)) { last = tick(); await attack(n); }
+                // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped
+                // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
+                // final fight up to 23 ticks before its first hit.
+                const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
+                if (tick() - last >= every) { last = tick(); await attack(n); }
                 await q.waitTicks(1);
+            }
+            } finally {
+                (offPhases as any)?.();
+                for (const l of phases.end()) console.log(l);
             }
             await pfm(false);
             if (!done()) await q.fail(`${label}: fight not done`);
@@ -725,6 +741,7 @@ try {
         await traverse(toLanding, 'A');
     };
     const segD = async () => {
+        if (process.env.LEG_D2 === '1') { await segDFinal(); return; }
         const boulderAt = [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
         const pushStand = { x: boulderAt.x + 2, z: boulderAt.z };
         await toRope();
@@ -811,6 +828,10 @@ try {
         if (!free()) await dropIds([ITEM.seedsGerm]);
         await must('totem', drive('totem', [], () => q.has(ITEM.totem), 40, () => { const l = q.findLoc((k: any) => k.id === 2954); return l ? q.opLoc(l, 1) : undefined; }, 5));
         q.milestone('totem');
+        await segDFinal();
+    };
+    // LEG_D2=1 (with LEG_FROM=D): a run that holds the totem (stage 30, Viyeldi killed) starts here, at the final fight.
+    const segDFinal = async () => {
         if (![1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359].some(id => worn(id)) && q.has(ITEM.axe)) {
             await must('equip axe', drive('equip axe', [], () => worn(ITEM.axe), 12, () => {
                 const it = q.inv().find((e: any) => e.id === ITEM.axe);
@@ -830,10 +851,15 @@ try {
             await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
             await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
         });
-        await q.waitTicks(8);
-        await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 40, 8);
+        // The demon's death holds the player in p_delay for about 18 ticks after "final killing blow" (nezikchened.rs2
+        // nezikchened_defeat), and a use sent inside it is dropped (OpLocUHandler). Sent every 2 ticks, the first use
+        // after the delay lands.
+        const won = tick();
+        await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 60, 2);
+        const placed = tick() - won;
         await must('gift', drive('gift', [], () => q.has(ITEM.gift), 150, () => { const n = npcsOf([NPC.gujuo])[0]; return n ? talkTo(n) : undefined; }, 10));
         await shut();
+        console.log(`LEGENDS_FINAL_TAIL ${JSON.stringify({ placed, gift: tick() - won })}`);
         q.milestone('D');
     };
 
