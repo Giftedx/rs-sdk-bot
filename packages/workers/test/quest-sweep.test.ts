@@ -181,7 +181,7 @@ test('a completed Scorpion journal refuses before staging while client varp 76 s
  for(const journal of ['not started','started'])expect(scorpionEntryRefusal(journal,0)).toBeNull();
  expect(scorpionEntryRefusal('started',100)).toBeNull();
  const source=readFileSync(new URL('../src/quest/sweep.ts',import.meta.url),'utf8');
- const refused=source.indexOf('if (refusal) return fail(refusal);'),staged=source.indexOf('base = scorpionBarcrawlNeeds(base, state);');
+ const refused=source.indexOf('if (refusal) return fail(refusal);'),staged=source.indexOf('base = scorpionBarcrawlNeeds(base, state, signed);');
  expect(refused).toBeGreaterThan(0);expect(staged).toBeGreaterThan(refused);
  expect(source).not.toContain('var?.[76]===100');
 });

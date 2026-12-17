@@ -22,6 +22,8 @@ import { loadTravel } from '../../../core/src/travel';
 import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
+import { BARCRAWL_CARD, readBarcrawlCard } from './barcrawl';
+import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, type QuestJournalState, type QuestResume } from './resume';
 import {
@@ -832,8 +834,20 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (refusal) return fail(refusal);
             const observed = (s.client as any).var?.[77];
             const state = Number.isSafeInteger(observed) ? Number(observed) : undefined;
-            base = scorpionBarcrawlNeeds(base, state);
-            console.log(`QUEST_SWEEP_SCORPION_ENTRY ${JSON.stringify({ journal, barcrawl: state ?? 'unknown', stagesBarcrawl: state !== 2 })}`);
+            // A card in the pack: the Barcrawl is in progress, and the bars that the card names as signed cost no coins.
+            const c = s.client as any;
+            const signed = await readBarcrawlCard({
+                cardSlot: () => st()?.inventory?.find((i: any) => i.id === BARCRAWL_CARD && i.count > 0)?.slot,
+                read: (slot) => s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' } as any),
+                modal: () => c?.mainModalId ?? -1,
+                text: (component) => c?.ifType?.(component)?.text,
+                closeModal: () => s.direct({ type: 'closeModal', reason: 'SDK' } as any),
+                messages: (re) => (st()?.gameMessages ?? []).filter((m: any) => re.test(String(m?.text ?? ''))).length,
+                wait: (ok, ticks) => waitUntil(s, ok, { timeoutTicks: ticks }),
+            });
+            base = scorpionBarcrawlNeeds(base, state, signed);
+            const coins = base.get(COINS) ?? 0;
+            console.log(`QUEST_SWEEP_SCORPION_ENTRY ${JSON.stringify({ journal, barcrawl: state ?? 'unknown', stagesBarcrawl: state !== 2, signed: signed ? [...signed] : 'no card', barcrawlCoins: coins })}`);
         }
         const questName = QUEST_NAMES[quest];
         if (questName) {
@@ -942,7 +956,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             food.clear();
             for (const [id, n] of exit.food) food.set(id, n);
         }
-        if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
         let wornKit = wornKitPlan(quest, base, st()?.inventory ?? [], [], s.sdk.getEquipment(), fireKit([]));
         let need = wornKit.need;
@@ -1333,7 +1347,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (jungle) upcomingQuests.shift();
             const reserveLaws = sweepReserveLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
-            if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'scorpion') {
+                base = scorpionAntipoisonNeeds(base, pack(), rows(), baseLevel('Hitpoints'));
+                // A banked card is a Barcrawl in progress, which quest-barcrawl.ts goes on with from the pack.
+                if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
+            }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food);
             const lawBuyable = lawShopCanSupply(
@@ -1428,7 +1446,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
                           .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)))
                           .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock }));
-            const shops = (items: readonly Item[]) => shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked);
+            const shops = (items: readonly Item[]) =>
+                shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked, (d, seller, cost) => keeperUnitPrice(seller.npc, seller.tile, d, cost));
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
                 const n = it && id !== COINS ? ranked(it.debugname, here())[0] : null;
@@ -1619,6 +1638,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const it = catalogItem(id);
                     return it ? ranked(it.debugname, at) : [];
                 },
+                hitpoints: baseLevel('Hitpoints'),
             });
             if (routeShop.buys.length) {
                 console.log(`QUEST_SWEEP_ROUTE_PRESTAGE ${JSON.stringify({ quest, next: upcomingQuests[0], buys: routeShop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })) })}`);

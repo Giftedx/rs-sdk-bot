@@ -338,6 +338,26 @@ export function buildQuestSweepCases(): BenchCase[] {
         for (const [id, count] of extra) if (!inventory.some(i => i.id === id)) inventory.push({ id, count });
         return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
       })() },
+    // Live HaggisIron's Scorpion Catcher resume (plan-37): journal stage 2 after the Seer, the empty cage (456), the
+    // Barcrawl card (455) with 8 of 10 bars signed (%barcrawl 77 = 1 plus bits 3-5, 7 and 9-12: the Dragon Inn and the
+    // Foresters Arms left), the Antipoison(3) it bought, at its login tile in Falador. The pack holds 268 coins, as the
+    // row runner's knight farm leaves it (#2519); the bank holds none. Its levels, its worn Ogre bow and its bank stock.
+    { key: 'extra:sweep-scorpion-resume-haggis', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500'],
+      presetConfig: {
+        ...PRESETS.quest_scorpion!, position: { x: 2965, z: 3376, level: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Ranged: 47, Prayer: 81, Magic: 67, Fletching: 33, Crafting: 87, Smithing: 90, Herblore: 61, Agility: 82, Runecraft: 1 },
+        varps: { ...PRESETS.quest_scorpion!.varps, 76: 2, 77: 7865 },
+        equipment: [{ id: 2883, count: 1, slot: 3 }, { id: 2866, count: 1, slot: 13 }],
+        inventory: [[563, 3], [2888, 1], [1965, 1], [556, 14], [2871, 1], [555, 2], [361, 1], [361, 1], [361, 1], [329, 1], [1329, 1], [995, 268],
+          [1351, 1], [175, 1], [314, 90], [456, 1], [455, 1], [2886, 1], [2887, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[563, 116], [556, 162], [555, 2], [554, 8], [557, 8], [558, 15], [333, 318], [329, 192], [1891, 15], [2309, 1], [361, 0],
+          [1355, 1], [1353, 1], [2402, 1], [35, 1], [1277, 1], [841, 1], [882, 14], [1540, 1], [552, 1], [1478, 1], [590, 1], [946, 1],
+          [2347, 1], [1265, 1], [1755, 1], [952, 1], [1519, 145], [1777, 348], [1601, 5], [2357, 4], [526, 20]]
+          .filter(([, count]) => count! > 0).map(([id, count]) => ({ id: id!, count: count! })),
+      },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"quest":"scorpion","stage":2/m.test(s) && /^BARCRAWL_PLAN .*"resume":true.*"cost":30/m.test(s)
+        && !/^QUEST_SWEEP_BUY .*"item":175/m.test(s) } as BenchCase,
     // The strict Tourist Trap sweep from the Draynor bank at Fletching 13, as the live stage starts it: the hammer from
     // Shantay (gatherSeller), the dart's feathers by expected cost (rollQuestPack).
     { key: 'extra:sweep-desertrescue-strict', script: 'scripts/aio-quester.ts', preset: 'quest_desertrescue', timeoutMs: 1_200_000,

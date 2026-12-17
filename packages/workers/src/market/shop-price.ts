@@ -176,6 +176,16 @@ export function shopRules(name: RegExp, spot: { x: number; z: number; level?: nu
     return rules;
 }
 
+// The price of one unit of `debugname` from the keeper named `npc` near `spot`, at the shop's base stock: the value
+// times the keeper's sell multiplier (shopUnitPrice with no stock change). Undefined when no rule of the keeper stocks it.
+export function keeperUnitPrice(npc: string, spot: { x: number; z: number; level?: number }, debugname: string, cost: number, root = REPO_ROOT): number | undefined {
+    const name = new RegExp(`^${npc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+    const rule = shopRules(name, spot, root).find((r) => r.stock.has(debugname));
+    if (!rule) return undefined;
+    const base = rule.stock.get(debugname)!;
+    return shopUnitPrice(cost, rule.sell, rule.delta, base, base);
+}
+
 export function contentUnitBound(rules: readonly ShopRule[], itemName: string, root = REPO_ROOT): number | null {
     const rows = load(root).items.get(itemName.toLowerCase()) ?? [];
     if (!rules.length || !rows.length) return null;

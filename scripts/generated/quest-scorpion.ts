@@ -11,6 +11,9 @@
 import { openQuest, fightForDrop } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { establishBarcrawlGate, runBarcrawl } from './quest-barcrawl';
+import { BARCRAWL_CARD } from '../../packages/workers/src/quest/barcrawl';
+// At Hitpoints 90 or more the cure is optional: the sweep takes an owned dose and buys none (scorpionAntipoisonNeeds).
+import { antipoisonRequired } from '../../packages/workers/src/quest/scorpion-poison';
 import { waitUntil } from '../../packages/core/src/ticks';
 
 const THORMAC = { x: 2702, z: 3405 };
@@ -42,11 +45,15 @@ type PoisonIO = {
     use(slot:number):Promise<unknown>;
     wait(ok:()=>boolean,ticks:number):Promise<boolean>;
     log(row:{item:number;next:number;slot:number;observed:boolean}):void;
+    // No dose is a failure only for a required cure (antipoisonRequired); otherwise the watcher logs it once and goes on.
+    optional?:boolean;
 };
+
 export function watchScorpionPoison(io:PoisonIO) {
-    let seen=0,stopped=false,failure:string|undefined,pending:Promise<void>|undefined;
+    let seen=0,stopped=false,bare=false,failure:string|undefined,pending:Promise<void>|undefined;
     const cure=async()=>{
         const pot=io.inventory().find(i=>i.count>0&&ANTIPOISON_NEXT[i.id]!==undefined);
+        if(!pot&&io.optional){if(!bare){bare=true;console.log('SCORP_ANTIPOISON_NONE {"optional":true}');}return;}
         if(!pot)throw Error('Scorpion missing usable antipoison dose');
         const next=ANTIPOISON_NEXT[pot.id]!;
         const changed=()=>io.inventory().some(i=>i.slot===pot.slot&&i.id===next&&i.count===pot.count);
@@ -113,15 +120,19 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
 // The eater handles wounds. Antipoison cures the dungeon's poison, which Protect from Melee cannot prevent.
 let poison:ReturnType<typeof watchScorpionPoison>|undefined;
 const q = await openQuest({ cap: Number(process.env.CAP ?? 4500), eatAt: 50, lumbridgeOk: false, stop:()=>!!poison?.failure(), burst: true });
+const cureRequired=antipoisonRequired(q.st()?.skills?.find((k:any)=>k.name==='Hitpoints')?.baseLevel ?? 1);
 poison=watchScorpionPoison({
+    optional:!cureRequired,
     onTick:cb=>q.s.onTick(cb),poisoned:()=>q.msgCount(/you have been poisoned/i),inventory:()=>q.st()?.inventory??[],
     use:slot=>q.s.direct({type:'useInventoryItem',slot,optionIndex:1,reason:'SDK'}),
     wait:(ok,ticks)=>waitUntil(q.s,ok,{timeoutTicks:ticks}),log:row=>console.log(`SCORP_ANTIPOISON ${JSON.stringify(row)}`),
 });
 void q.s.ended.then(()=>poison!.stop());
 try {
-    if(!q.st()?.inventory?.some((i:any)=>i.count>0&&ANTIPOISON_NEXT[i.id]!==undefined))throw Error('Scorpion missing usable antipoison dose');
-    const FROM = Number(process.env.SC_FROM ?? 0);   // 2: debug preset quest_scorpion_s2 (outside the outpost, stage 2, empty cage); 3: quest_scorpion_s3 (Taverley dungeon ladder, cage with B)
+    if(cureRequired&&!q.st()?.inventory?.some((i:any)=>i.count>0&&ANTIPOISON_NEXT[i.id]!==undefined))throw Error('Scorpion missing usable antipoison dose');
+    // 2: after the Seer (the sweep's resume of journal stages 2 and 3, packages/workers/src/quest/resume.ts scorpion;
+    // debug preset quest_scorpion_s2, outside the outpost, empty cage); 3: quest_scorpion_s3 (Taverley dungeon ladder, cage with B)
+    const FROM = q.stageFrom('SC_FROM');
     let questDone = false;
     const offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+scorpion catcher/i) > 0) questDone = true; });
     const npcId = (id: number): any => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -167,6 +178,9 @@ try {
     // The yard between the gate and the hut door 2551,3569-3570. The land east of the hut is also x >= 2546, and it has no way in.
     const inOutpost = () => { const x = q.pos()?.worldX ?? 0; return x >= 2546 && x <= 2552; };
     if (FROM < 3) {
+        // A card in the pack is a Barcrawl in progress: the bars left come first, from where the account stands, and the
+        // Barcrawl ends with the guard at the gate (quest-barcrawl.ts runBarcrawl).
+        if (!inOutpost() && q.has(BARCRAWL_CARD)) await runBarcrawl(q);
         if (!inOutpost()) {
             await q.walk('to outpost gate', [{ x: 2544, z: 3569, tol: 1 }]);
             // The gate takes the player through, or the guard talks (Barcrawl not done). The guard's talk stays open

@@ -10,6 +10,7 @@
 // Port Sarim, the ship to Musa Point, Brimhaven, the ship to Ardougne, Yanille, Varrock Teleport, Camelot Teleport
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
+import { BARCRAWL_CARD, KARAMJA_BARS, barcrawlCost, readBarcrawlCard, type BarcrawlBar } from '../../packages/workers/src/quest/barcrawl';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
 
@@ -23,7 +24,7 @@ export async function establishBarcrawlGate(tryGate: () => Promise<boolean>, run
     if (!(await tryGate())) throw Error('Barcrawl gate shut after the Barcrawl');
 }
 
-const CARD = 455;
+const CARD = BARCRAWL_CARD;
 const GUARD = { x: 2544, z: 3569 };
 const SIGN = /sign(s|ing)? (your|2) (barcrawl )?cards?|scrawls his signature/i;
 const BUY = /^(you buy|the bartender (hands|serves|gives) you)/i;
@@ -56,8 +57,42 @@ export const BARCRAWL_TELEPORTS = ['magic:falador_teleport', 'magic:varrock_tele
 export const barcrawlTeleportOrder = (canCast: (comp: string) => boolean, laws: number): boolean =>
     laws >= BARCRAWL_TELEPORTS.length && BARCRAWL_TELEPORTS.every((c) => canCast(c));
 
+// The bar order of a Barcrawl that goes on from a card: Varrock, Falador and Port Sarim, Karamja, Ardougne and Yanille,
+// Seers' Village, the Gnome Stronghold, then the guard. The walks between them are multimodal (teleports and transports).
+export const BARCRAWL_RESUME_ORDER: readonly BarcrawlBar[] = [
+    'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse', 'dragoninn', 'foresters', 'blurberry',
+];
+
+// The reason that a Barcrawl cannot start: fewer coins than the bars left and their ships cost.
+export function barcrawlCoinRefusal(coins: number, signed: ReadonlySet<BarcrawlBar>): string | null {
+    const cost = barcrawlCost(signed);
+    return coins < cost ? `barcrawl short of coins: held ${coins}, the ${10 - signed.size} bars left and their ships cost ${cost}` : null;
+}
+
 export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: number }> {
-    let signed = 0;
+    // A card in the pack is a Barcrawl in progress: the card names the bars that signed it, and the guard's start talk
+    // would only ask how it goes (barbarian_outpost_guard.rs2 outpost_guard_progress).
+    const resume = q.has(CARD);
+    let signedAtStart = new Set<BarcrawlBar>();
+    if (resume) {
+        if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 20);
+        const c = (q.s as any).client;
+        const read = await readBarcrawlCard({
+            cardSlot: () => q.st()?.inventory?.find((i: any) => i.id === CARD && i.count > 0)?.slot,
+            read: (slot) => q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 1, reason: 'SDK' }),
+            modal: () => c?.mainModalId ?? -1,
+            text: (component) => c?.ifType(component)?.text,
+            closeModal: () => q.s.direct({ type: 'closeModal', reason: 'SDK' }),
+            messages: (re) => q.msgCount(re),
+            wait: (ok, ticks) => q.waitUntil(ok, ticks),
+        });
+        if (!read) await q.fail('barcrawl card unread');
+        signedAtStart = read!;
+    }
+    const coinRefusal = barcrawlCoinRefusal(q.cnt(995), signedAtStart);
+    console.log(`BARCRAWL_PLAN ${JSON.stringify({ resume, signed: [...signedAtStart], cost: barcrawlCost(signedAtStart), coins: q.cnt(995) })}`);
+    if (coinRefusal) await q.fail(coinRefusal);
+    let signed = signedAtStart.size;
     const levelIs = (l: number) => () => q.lvl() === l;
     const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
     const sail = async (label: string, re: RegExp, pats: RegExp[], at: { x: number; z: number }, deck: { x: number; z: number }): Promise<void> => {
@@ -66,6 +101,7 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (q.lvl() === 1) await q.climb(`${label} disembark`, gangplank, /cross|walk|disembark/i, levelIs(0), 4);
     };
     const bar = async (name: keyof typeof BAR): Promise<void> => {
+        if (signedAtStart.has(name)) return;
         const b = BAR[name];
         const before = q.msgCount(SIGN);
         const door = (b as any).door as { x: number; z: number } | undefined;
@@ -107,13 +143,6 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (!through()) await q.fail(label);
     };
 
-    // The guard: the card.
-    await q.talk('guard start', /^barbarian guard$/i, [/i want to come through this gate/i, /looks can be deceiving/i], () => q.has(CARD), GUARD, 40);
-    await q.converse([], () => !q.dialogOpen(), 20);
-    q.milestone('card');
-
-    // Blurberry: the Stronghold gate, the Grand Tree ladder, upstairs (2480,3490,1), and out again.
-    await gate('gnome gate in', true);
     // The Grand Tree doors (treedoorl 1967 / treedoorr 1968 at 2464-2466,3492) move the bot 2 tiles through
     // (gnome_gate.rs2:63-77).
     const treeDoor = async (label: string, inside: boolean): Promise<void> => {
@@ -121,40 +150,74 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (!through()) await q.walk(`${label} approach`, [{ x: 2465, z: inside ? 3490 : 3494, tol: 1 }]);
         await q.step(label, () => { const d = q.findLoc(l => (l.id === 1967 || l.id === 1968) && l.z === 3492); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, through, 8, 4);
     };
-    await treeDoor('tree door in', true);
-    await q.walk('to blurberry ladder', [{ x: BLUR_LADDER.x, z: BLUR_LADDER.z - 1, tol: 1 }]);
-    await q.climb('blurberry ladder', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, levelIs(1));
-    await bar('blurberry');
-    const teleports = barcrawlTeleportOrder(q.canCast, q.cnt(563));
-    q.milestone(teleports ? 'order teleports' : 'order walk');
-    if (teleports && q.canCast('magic:falador_teleport')) {
-        await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
-    } else {
+    // Blurberry: the Stronghold gate, the Grand Tree ladder, upstairs (2480,3490,1), and out again.
+    const blurberryIn = async (): Promise<void> => {
+        await gate('gnome gate in', true);
+        await treeDoor('tree door in', true);
+        await q.walk('to blurberry ladder', [{ x: BLUR_LADDER.x, z: BLUR_LADDER.z - 1, tol: 1 }]);
+        await q.climb('blurberry ladder', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, levelIs(1));
+    };
+    const blurberryOut = async (): Promise<void> => {
         await q.walk('to ladder top', [{ x: BLUR_LADDER.x + 1, z: BLUR_LADDER.z - 1, tol: 2 }]);
         await q.climb('blurberry ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, levelIs(0));
         await treeDoor('tree door out', false);
         await gate('gnome gate out', false);
-        if (!teleports) {
-            await bar('jollyboar');
-            await bar('bluemoon');
+    };
+    const toKaramja = () => sail('to karamja', /^(seaman lorris|seaman thresnor|captain tobias)$/i, [/^yes please/i], SARIM_SAILOR, MUSA_DECK);
+    const toArdougne = () => sail('to ardougne', /^customs officer$/i, [/can i journey on this ship/i, /search away/i, /^ok\.?$/i], BRIM_CUSTOMS, ARDY_DECK);
+
+    if (resume) {
+        // The bars that the card does not name as signed, in BARCRAWL_RESUME_ORDER from where the account stands.
+        q.milestone(`card resume ${signed}`);
+        const karamja = KARAMJA_BARS.filter(b => !signedAtStart.has(b));
+        for (const name of BARCRAWL_RESUME_ORDER) {
+            if (signedAtStart.has(name)) continue;
+            if (name === 'blurberry') {
+                await blurberryIn();
+                await bar('blurberry');
+                await blurberryOut();
+                continue;
+            }
+            if (name === karamja[0]) await toKaramja();
+            await bar(name);
+            if (name === karamja.at(-1)) await toArdougne();
         }
-        await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+    } else {
+        // The guard: the card.
+        await q.talk('guard start', /^barbarian guard$/i, [/i want to come through this gate/i, /looks can be deceiving/i], () => q.has(CARD), GUARD, 40);
+        await q.converse([], () => !q.dialogOpen(), 20);
+        q.milestone('card');
+
+        await blurberryIn();
+        await bar('blurberry');
+        const teleports = barcrawlTeleportOrder(q.canCast, q.cnt(563));
+        q.milestone(teleports ? 'order teleports' : 'order walk');
+        if (teleports && q.canCast('magic:falador_teleport')) {
+            await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        } else {
+            await blurberryOut();
+            if (!teleports) {
+                await bar('jollyboar');
+                await bar('bluemoon');
+            }
+            await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        }
+        await bar('risingsun');
+        await bar('rustyanchor');
+        await toKaramja();
+        await bar('zambo');
+        await bar('deadman');
+        await toArdougne();
+        await bar('flyinghorse');
+        await bar('dragoninn');
+        if (teleports) {
+            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await bar('bluemoon');
+            await bar('jollyboar');
+        }
+        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+        await bar('foresters');
     }
-    await bar('risingsun');
-    await bar('rustyanchor');
-    await sail('to karamja', /^(seaman lorris|seaman thresnor|captain tobias)$/i, [/^yes please/i], SARIM_SAILOR, MUSA_DECK);
-    await bar('zambo');
-    await bar('deadman');
-    await sail('to ardougne', /^customs officer$/i, [/can i journey on this ship/i, /search away/i, /^ok\.?$/i], BRIM_CUSTOMS, ARDY_DECK);
-    await bar('flyinghorse');
-    await bar('dragoninn');
-    if (teleports) {
-        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-        await bar('bluemoon');
-        await bar('jollyboar');
-    }
-    await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
-    await bar('foresters');
 
     // The guard with all ten signatures.
     await q.talk('guard end', /^barbarian guard$/i, [], () => q.sawText(/you can come in now/i), GUARD, 40);

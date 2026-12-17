@@ -18,6 +18,8 @@ import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
+import { BARCRAWL_FULL_COST, barcrawlCost, type BarcrawlBar } from './barcrawl';
+import { antipoisonRequired } from './scorpion-poison';
 
 export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 
@@ -77,17 +79,26 @@ export {
 };
 
 const SCORPION_BARCRAWL = new Map([
-    [COINS, 268],
+    [COINS, BARCRAWL_FULL_COST],
     [563, 3],
     [556, 11],
     [555, 1],
     [554, 1],
 ]);
 
-export function scorpionBarcrawlNeeds(base: ReadonlyMap<number, number>, barcrawlState: number | undefined): Map<number, number> {
+// The Barcrawl's coins and teleport runes. `signed`: the bars that the card in the pack names as signed
+// (barcrawl.ts readBarcrawlCard); the coins are then the drinks and ships of the bars left (barcrawlCost).
+export function scorpionBarcrawlNeeds(
+    base: ReadonlyMap<number, number>,
+    barcrawlState: number | undefined,
+    signed?: ReadonlySet<BarcrawlBar>,
+): Map<number, number> {
     const staged = new Map(base);
     if (barcrawlState === 2) return staged;
-    for (const [id, n] of SCORPION_BARCRAWL) staged.set(id, (staged.get(id) ?? 0) + n);
+    for (const [id, n] of SCORPION_BARCRAWL) {
+        const count = id === COINS && signed ? barcrawlCost(signed) : n;
+        if (count > 0) staged.set(id, (staged.get(id) ?? 0) + count);
+    }
     return staged;
 }
 
@@ -434,16 +445,23 @@ export const PRAYER_POTIONS = [2434, 139, 141, 143];
 export const ANTIPOISONS = [2448, 181, 183, 185, 175, 177, 179];
 export const CREST_ANTIPOISONS = [2446, 175, 177, 179] as const;
 
+// Scorpion Catcher's antipoison. quest-scorpion.ts requires a dose below Hitpoints 90 (antipoisonRequired): the sweep then
+// takes an owned dose or buys Antipoison(3) at Jiminua (432 coins and a Karamja round trip). At Hitpoints 90 or more the
+// dose is optional: an owned dose goes in the pack and none is bought (live HaggisIron, Hitpoints 99, paid 432 coins
+// and both Karamja fares for a dose and then ran out of coins at the Dragon Inn).
 export function scorpionAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
     pack: readonly Item[],
     bank: readonly Item[],
+    hitpoints = 1,
 ): Map<number, number> {
     const need = new Map(base);
     const doses = [...ANTIPOISONS, 2446];
     for (const id of doses) need.delete(id);
     const owned = (rows: readonly Item[]) => doses.find((id) => countItems(rows, id) > 0);
-    need.set(owned(pack) ?? owned(bank) ?? 175, 1);
+    const dose = owned(pack) ?? owned(bank);
+    if (dose !== undefined) need.set(dose, 1);
+    else if (antipoisonRequired(hitpoints)) need.set(175, 1);
     return need;
 }
 
@@ -1408,6 +1426,8 @@ export function shopPlan(
     item: (id: number) => { debugname: string; name: string; cost: number } | undefined,
     seller: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile; stock?: number } | null,
     alts: (debugname: string, at: Tile) => { npc: string; npcId: number; tile: Tile; stock?: number }[] = () => [],
+    // The seller's price of one unit at its base stock (its sell multiplier, shop.rs2 calc_shop_value), or undefined.
+    unit: (debugname: string, seller: { npc: string; npcId: number; tile: Tile }, cost: number) => number | undefined = () => undefined,
 ) {
     const buys: Buy[] = [];
     const unsold: Item[] = [];
@@ -1442,8 +1462,9 @@ export function shopPlan(
             else coverByKey.set(k, [idx]);
         }
     });
-    // `coins` takes three times each item's value and 100 more, for stock that has run down; `floor` is the values
-    // alone, below which a full shop cannot sell the order (shop.rs2 calc_shop_value sells at value or more).
+    // `coins` takes three times each item's value and 100 more, for stock that has run down; `floor` is the seller's
+    // price at its base stock, below which a full shop cannot sell the order (shop.rs2 calc_shop_value). The price is the
+    // value times the keeper's sell multiplier: Jiminua (1500) sells Antipoison(3), value 288, at 432.
     let coins = 0, floor = 0;
     for (let idx = 0; idx < entries.length; idx++) {
         const { m, it, primary, cands } = entries[idx]!;
@@ -1475,8 +1496,9 @@ export function shopPlan(
         // shop.rs2 calc_shop_value caps depleted-stock markup at +500% (-5000 / 1000) above shop_sell_multiplier (1000..1500),
         // so high-stock shared shops (stock >= 200, e.g. rune shops) can sell up to 6.5x base cost on live.
         const mult = (chosen.stock ?? 0) >= 200 ? 7 : 3;
-        coins += mult * Math.max(1, it.cost) * m.count;
-        floor += Math.max(1, it.cost) * m.count;
+        const full = Math.max(1, it.cost, unit(it.debugname, chosen, it.cost) ?? 0);
+        coins += Math.max(mult * Math.max(1, it.cost), full) * m.count;
+        floor += full * m.count;
     }
     return { buys, unsold, coins: buys.length ? coins + 100 : 0, floor };
 }
@@ -2113,7 +2135,7 @@ export function jungleChainNeeds(quest: string, next?: string) {
 
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
 // Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
-export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[], hitpoints?: number): Map<number, number> {
     let preset: ReturnType<typeof presetFor>;
     try {
         preset = presetFor(quest);
@@ -2121,7 +2143,7 @@ export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: r
         return new Map();
     }
     const base = needs(preset, false, quest);
-    if (quest === 'scorpion') return scorpionAntipoisonNeeds(base, pack, bank);
+    if (quest === 'scorpion') return scorpionAntipoisonNeeds(base, pack, bank, hitpoints);
     if (quest === 'crest') return crestAntipoisonNeeds(base, pack, bank);
     return base;
 }
@@ -2188,6 +2210,8 @@ export function prestageRouteBuys(o: {
     coins: number;
     sellers: (id: number, at: Tile) => readonly PrestageSeller[];
     item?: (id: number) => { name: string; cost: number } | undefined;
+    // The account's Hitpoints level: the next quest's optional antipoison (scorpionAntipoisonNeeds) is not bought.
+    hitpoints?: number;
 }): { buys: Buy[]; extraCoins: number } {
     const item = o.item ?? catalogItem;
     if (!o.next || o.next === o.currentQuest || BARE.has(o.currentQuest)) return { buys: [], extraCoins: 0 };
@@ -2202,7 +2226,7 @@ export function prestageRouteBuys(o: {
     const owned = (id: number) => Math.max(0, countItems(o.pack, id) + countItems(o.bank, id) - (o.currentNeed.get(id) ?? 0));
     const out: Buy[] = [];
     let slots = o.freeSlots - PRESTAGE_SPARE_SLOTS, coins = o.coins, extraCoins = 0;
-    for (const [id, want] of upcomingQuestNeeds(o.next, o.pack, o.bank)) {
+    for (const [id, want] of upcomingQuestNeeds(o.next, o.pack, o.bank, o.hitpoints)) {
         const count = want - owned(id);
         if (id === COINS || count <= 0 || bought.has(id)) continue;
         const it = item(id);
