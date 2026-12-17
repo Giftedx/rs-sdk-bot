@@ -34,3 +34,18 @@ describe('legendsFightLog', () => {
         expect(JSON.parse(out[0]!.replace('LEGENDS_FIGHT_PHASE ', ''))).toMatchObject({ hits: 2, dmg: 10, firstHit: 2, late: 0 });
     });
 });
+
+describe('legendsFightLog struck', () => {
+    test('an instance counts as struck from its first hit of the player, also after it left the view', () => {
+        const log = legendsFightLog('final', { 936: 'san' }, 0, 4);
+        const events: LegendsFightHit[] = [];
+        log.observe(0, [{ index: 3, id: 936, hp: 120 }], events);
+        expect(log.struck(3)).toBe(false);
+        events.push(hit(1, 3));
+        log.observe(1, [{ index: 3, id: 936, hp: 115 }], events);
+        expect(log.struck(3)).toBe(true);
+        log.observe(2, [], events);
+        expect(log.struck(3)).toBe(true);
+        expect(log.struck(4)).toBe(false);
+    });
+});

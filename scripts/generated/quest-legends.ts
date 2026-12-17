@@ -243,7 +243,11 @@ try {
                 if (!n) { n = all[0]; if (n) { target = n.index; last = -100; } }
                 if (!n) { if (o.home && !q.near(o.home.x, o.home.z, 3) && t % 10 === 0) await walk(`${label} home`, o.home, 2); await q.waitTicks(1); continue; }
                 const alreadyEngaged = Boolean((q.st() as any)?.player?.combat?.inCombat) && n.distance <= 1;
-                if (tick() - last >= (n.distance > 1 ? 4 : alreadyEngaged ? 25 : 10)) { last = tick(); await attack(n); }
+                // Until the first hit lands, every 2 ticks: an attack sent inside a summon's p_delay is dropped
+                // (OpNpcHandler: no input while delayed), and the 10 or 25 tick wait after it cost each new NPC of the
+                // final fight up to 23 ticks before its first hit.
+                const every = n.distance > 1 ? 4 : !phases.struck(n.index) ? 2 : alreadyEngaged ? 25 : 10;
+                if (tick() - last >= every) { last = tick(); await attack(n); }
                 await q.waitTicks(1);
             }
             } finally {
@@ -847,10 +851,15 @@ try {
             await useUntil('evil pole', ITEM.totem, LOC.pole, () => seen(/defile my sanctuary/i, m5), [], 120, 8);
             await fight('final', [NPC.nez, NPC.san, NPC.irvig, NPC.ranalph], () => seen(/Heard it all before|final killing blow/i, m5), 1500, { boost: true });
         });
-        await q.waitTicks(8);
-        await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 40, 8);
+        // The demon's death holds the player in p_delay for about 18 ticks after "final killing blow" (nezikchened.rs2
+        // nezikchened_defeat), and a use sent inside it is dropped (OpLocUHandler). Sent every 2 ticks, the first use
+        // after the delay lands.
+        const won = tick();
+        await useUntil('pole', ITEM.totem, LOC.pole, () => !q.has(ITEM.totem), [], 60, 2);
+        const placed = tick() - won;
         await must('gift', drive('gift', [], () => q.has(ITEM.gift), 150, () => { const n = npcsOf([NPC.gujuo])[0]; return n ? talkTo(n) : undefined; }, 10));
         await shut();
+        console.log(`LEGENDS_FINAL_TAIL ${JSON.stringify({ placed, gift: tick() - won })}`);
         q.milestone('D');
     };
 

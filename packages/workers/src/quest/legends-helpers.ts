@@ -631,5 +631,7 @@ export function legendsFightLog(label: string, names: Readonly<Record<number, st
         out.push(`LEGENDS_FIGHT_END ${JSON.stringify({ fight: label, ticks: t, phases: done.length, noTarget, hits: sum('hits'), dmg: sum('dmg'), late: sum('late'), weaponTicks })}`);
         return out;
     };
-    return { observe, end, phases: () => done as readonly LegendsFightPhase[] };
+    // True once a hit of the player landed on the instance: the fight has taken the target.
+    const struck = (index: number): boolean => (open.get(index)?.firstHit ?? null) !== null || done.some(p => p.index === index && p.firstHit !== null);
+    return { observe, end, struck, phases: () => done as readonly LegendsFightPhase[] };
 }
