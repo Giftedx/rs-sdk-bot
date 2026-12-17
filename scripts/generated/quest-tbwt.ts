@@ -487,8 +487,10 @@ try {
         const skipH = new Set<number>();
         let curH = -1, hCasts = 0, hXp = q.xp('Magic'), hLast = -100;
         const skipReach = new Map<number, number>();
+        // A kill-rate bench (aio-bench case extra:tbwt-hob-rate) fights a fixed number of ticks and takes no spear.
+        const hobWindow = Number(process.env.TBWT_HOB_WINDOW ?? 0);
         const spearStart = q.T();
-        const spearEnd = spearStart + 9000;
+        const spearEnd = spearStart + (hobWindow || 9000);
         const meleeXp0 = q.xp('Attack') + q.xp('Strength') + q.xp('Defence');
         let clicks = 0, kills = 0, lastTgt = -1;
         const deadAt = new Map<number, number>();
@@ -503,7 +505,7 @@ try {
                     }
                 }
             }
-            const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25 && canLootDrop(g))).find(Boolean);
+            const gSpear = hobWindow ? undefined : SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25 && canLootDrop(g))).find(Boolean);
             if (gSpear && await tryPickup(gSpear, () => !!heldSpear(), 14)) {
                 break;
             }
@@ -568,8 +570,8 @@ try {
         }
         const meleeXp = q.xp('Attack') + q.xp('Strength') + q.xp('Defence') - meleeXp0;
         console.log(`TBWT_SPEAR ${JSON.stringify({ ticks: q.T() - spearStart, kills, clicks, meleeXp, spear: heldSpear() ?? null })}`);
-        if (!heldSpear()) await q.fail('hobgoblins missing non-bronze spear');
-        // A bench of the spear loop alone (aio-bench case extra:tbwt-spear-peninsula) ends here.
+        if (!heldSpear() && !hobWindow) await q.fail('hobgoblins missing non-bronze spear');
+        // A bench of the spear loop alone (aio-bench cases extra:tbwt-spear-peninsula and extra:tbwt-hob-rate) ends here.
         if (process.env.TBWT_UNTIL === 'spear') {
             off();
             await q.end(true, 'spear');

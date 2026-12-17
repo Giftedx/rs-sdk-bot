@@ -315,6 +315,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },
+    // The same loop for 800 ticks with no spear pickup: the hobgoblin kill rate without the drop luck.
+    { key: 'extra:tbwt-hob-rate', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear', 'TBWT_HOB_WINDOW=800'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
+      pass: s => ok(s) && /^TBWT_SPEAR \{"ticks":8\d\d,"kills":\d+/m.test(s) },
     { key: 'quester:mode:tbwt-owned',script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['tbwt-owned', '6000'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2781, z: 3086, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99, Prayer: 99, Agility: 99, Cooking: 99, Fishing: 99 }, varps: { 175: 12 },
         equipment: [{ id: 579, count: 1, slot: 0 }, { id: 1381, count: 1, slot: 3 }, { id: 577, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1011, count: 1, slot: 7 }],
