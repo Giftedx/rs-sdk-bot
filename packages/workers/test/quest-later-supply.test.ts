@@ -216,3 +216,12 @@ test('buyFromShops keeps the shop open for a later-stage item when only the late
         f.stop();
     }
 });
+
+test('the scarce runes take the coins before a plentiful rune (practice plan-44 spent them all on air runes)', () => {
+    const unit = laterUnitCoins(30);
+    const r = laterShelfBuys({ ...base, demand: new Map([[556, 88], [560, 24]]), buys: [fire(1)], coins: 24 * unit, item: (id: number) => (id === 556 ? { name: 'Air rune', cost: 4 } : item(id)), sellsAt: () => true });
+    expect(r.added.map((a) => [a.id, a.count])).toEqual([[560, 24]]);
+    // A contested plentiful rune still comes first.
+    const c = laterShelfBuys({ ...base, demand: new Map([[560, 24], [556, 88]]), buys: [fire(1)], coins: 88 * laterUnitCoins(4), item: (id: number) => (id === 556 ? { name: 'Air rune', cost: 4 } : item(id)), sellsAt: () => true, contested: (id: number) => id === 556 });
+    expect(c.added.map((a) => a.id)).toEqual([556]);
+});

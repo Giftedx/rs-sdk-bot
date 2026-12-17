@@ -10,8 +10,8 @@ import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, withOwnedAxe, withOwnedPickaxe } from '../../packages/workers/src/quest/sweep-plan';
 import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
 
-/** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
-export const SCARCE_SUPPLY_IDS: readonly number[] = [563, 560, 554, 562, 227, 229];
+import { SCARCE_SUPPLY_IDS } from '../../packages/workers/src/quest/later-supply';
+export { SCARCE_SUPPLY_IDS };
 
 const isRune = (id: number) => id >= 554 && id <= 566;
 

@@ -21,8 +21,11 @@ export const LATER_QUESTS_ENV = 'QUEST_PLAN_LATER';
 export const LATER_COINS_ENV = 'QUEST_PLAN_SPARE_COINS';
 // The bank's slots (interface_bank/configs/bank.constant ^bank_total_slots = 576).
 export const BANK_SLOTS = 576;
+/** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
+export const SCARCE_SUPPLY_IDS: readonly number[] = [563, 560, 554, 562, 227, 229];
 // The coins that the sweep plans for each added item: three times its value, as prestageRouteBuys and
-// prestageSharedHubItems plan for a shelf that has run down.
+// prestageSharedHubItems plan for a shelf that has run down. A bulk buy pays about that: practice plan-44 (hosted run
+// 50000321400, seed 7) paid 1,026 more coins at Betty for 88 more air runes (value 4).
 export const laterUnitCoins = (cost: number): number => 3 * Math.max(1, cost);
 
 const list = (v: string | undefined) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
@@ -69,7 +72,7 @@ export type LaterSupplyAdd = { id: number; count: number; npc: string; contested
  * the current quest's count. For an item that the primary seller of a buy also stocks, a new buy with `onlyOpen` and
  * `atLeast: 0` goes to that seller. The count is what the account lacks after the current quest takes `currentNeed` from
  * the pack, the bank and the planned buys. Contested items (a seller's shelf drained or camped in the shop memory) come
- * first for the coins. Each added item costs laterUnitCoins out of `coins`, a new stack one slot out of `freeSlots` less
+ * first for the coins, then SCARCE_SUPPLY_IDS, then the rest in demand order. Each added item costs laterUnitCoins out of `coins`, a new stack one slot out of `freeSlots` less
  * PRESTAGE_SPARE_SLOTS, and an item the bank does not hold one bank slot out of `bankSlots`.
  */
 export function laterShelfBuys(o: {
@@ -96,9 +99,12 @@ export function laterShelfBuys(o: {
     let slots = o.freeSlots - PRESTAGE_SPARE_SLOTS;
     let bankFree = (o.bankSlots ?? BANK_SLOTS) - new Set(o.bank.filter((i) => i.count > 0).map((i) => i.id)).size;
     const planned = (id: number) => buys.reduce((n, b) => n + (b.id === id ? b.count : 0), 0);
+    // Practice plan-44 (hosted run 50000321400, seed 7) spent its 1,056 spare coins on air runes, which every rune shop
+    // stocks in thousands, and bought none of Family Crest's 24 death runes.
+    const rank = (id: number, contested: boolean) => (contested ? 0 : SCARCE_SUPPLY_IDS.includes(id) ? 1 : 2);
     const order = [...o.demand].filter(([, n]) => n > 0)
         .map(([id, n]) => ({ id, n, contested: o.contested(id) }))
-        .sort((a, z) => Number(z.contested) - Number(a.contested));
+        .sort((a, z) => rank(a.id, a.contested) - rank(z.id, z.contested));
     for (const { id, n, contested } of order) {
         const it = item(id);
         if (!it) continue;
