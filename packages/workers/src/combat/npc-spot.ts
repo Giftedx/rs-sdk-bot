@@ -1,0 +1,198 @@
+// Contested NPC respawns. A dead NPC comes back on its spawn tile (engine World.addNpc sets x/z to startX/startZ) when
+// its lifecycle timer ends in processNpcs. World.removeNpc starts that timer at the respawn rate scaled by the player
+// count, so the spotter measures each spawn's delay from the tick the NPC left the view to the tick it came back, as
+// rockSpotter (packages/workers/src/gather/runite-spot.ts) does for rocks. OpNpcHandler refuses a click on an NPC that
+// is not on the player's client, so the first click any player can send is in the tick callback of the first state
+// that shows the NPC. In single-way combat the first swing owns the NPC for 8 ticks
+// (skill_combat/scripts/player/player_combat.rs2 player_in_combat_check, npc_combat.rs2 npc_retaliate): the bot
+// stands beside the spawn due soonest and sends its attack inside that callback (strikeOnSight).
+import { executionContext, executionWait } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import { isInputDelayed } from '../../../core/src/sustain';
+import { watchTickStream } from '../../../core/src/tick-stream';
+import { ENDED_WAIT_MS, onSessionEnd, waitTicks } from '../../../core/src/ticks';
+import { findAttackOp } from './tick-combat';
+import { isPrayerWrappedAttack, type CombatSession } from './types';
+
+/** The longest respawn delay that counts as a measurement. */
+export const NPC_RESPAWN_MAX_TICKS = 1000;
+/** An NPC that leaves the view this close to the watcher died: the NPC view reaches 15 tiles, an NPC walks 1 a tick. */
+export const NPC_DEATH_VIEW_TILES = 12;
+/** Ticks after a predicted respawn that the spawn still counts as due. */
+export const NPC_RESPAWN_LATE_TICKS = 5;
+
+export interface SpotNpcView { index: number; id: number; x: number; z: number; tileX?: number; tileZ?: number; size?: number }
+export interface NpcSpawn {
+    index: number;
+    id: number;
+    size: number;
+    up: boolean;
+    /** The last tile seen. */
+    at: { x: number; z: number };
+    /** The tile the NPC came back on. Unknown until one respawn is seen. */
+    spawn?: { x: number; z: number };
+    /** The tick it left the view near the watcher, seen on consecutive ticks. */
+    diedAt?: number;
+    respawnTicks?: number;
+}
+export interface DueSpawn { index: number; spawn: { x: number; z: number }; size: number; dueTicks: number }
+
+const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+/** Tracks the spawns of NPC types `ids` from one watcher's frames, one call to observe each tick. */
+export function npcSpotter(o: { ids: ReadonlySet<number>; viewTiles?: number; maxRespawnTicks?: number }) {
+    const view = o.viewTiles ?? NPC_DEATH_VIEW_TILES;
+    const max = o.maxRespawnTicks ?? NPC_RESPAWN_MAX_TICKS;
+    const spawns = new Map<number, NpcSpawn>();
+    // The last delay measured for each NPC type: a spawn with no measurement of its own uses it.
+    const byType = new Map<number, number>();
+    let lastTick: number | undefined;
+    return {
+        observe(npcs: readonly SpotNpcView[], me: { x: number; z: number }, tick: number): void {
+            if (tick === lastTick) return;
+            const steady = lastTick !== undefined && tick - lastTick === 1;
+            lastTick = tick;
+            const seen = new Set<number>();
+            for (const n of npcs) {
+                if (!o.ids.has(n.id)) continue;
+                seen.add(n.index);
+                const at = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
+                const prev = spawns.get(n.index);
+                if (!prev || prev.id !== n.id) {
+                    spawns.set(n.index, { index: n.index, id: n.id, size: n.size ?? 1, up: true, at });
+                    continue;
+                }
+                if (!prev.up && prev.diedAt !== undefined && steady) {
+                    prev.spawn = at;
+                    const measured = tick - prev.diedAt;
+                    if (measured >= 1 && measured <= max) {
+                        prev.respawnTicks = measured;
+                        byType.set(prev.id, measured);
+                    }
+                }
+                prev.up = true;
+                prev.at = at;
+                prev.diedAt = undefined;
+            }
+            for (const sp of spawns.values()) {
+                if (seen.has(sp.index)) continue;
+                // A spawn tile out of the watcher's view, or a skipped tick, can hide a respawn: the death tick is lost.
+                const watched = steady && cheb(sp.spawn ?? sp.at, me) <= view;
+                if (sp.up) {
+                    sp.up = false;
+                    sp.diedAt = watched ? tick : undefined;
+                } else if (!watched) sp.diedAt = undefined;
+            }
+        },
+        /** The dead spawn with a known tile and delay that is back soonest, or null. */
+        next(tick: number): DueSpawn | null {
+            let best: DueSpawn | null = null;
+            for (const sp of spawns.values()) {
+                const respawn = sp.respawnTicks ?? byType.get(sp.id);
+                if (sp.up || sp.diedAt === undefined || !sp.spawn || respawn === undefined) continue;
+                const dueTicks = sp.diedAt + respawn - tick;
+                if (dueTicks < -NPC_RESPAWN_LATE_TICKS) continue;
+                if (!best || dueTicks < best.dueTicks) best = { index: sp.index, spawn: sp.spawn, size: sp.size, dueTicks };
+            }
+            return best;
+        },
+        get: (index: number): NpcSpawn | undefined => spawns.get(index),
+    };
+}
+export type NpcSpotter = ReturnType<typeof npcSpotter>;
+
+/** Observes every tick of a session for its whole life. Call dispose when the fight loop ends. */
+export function watchNpcRespawns(s: Pick<CombatSession, 'tick' | 'sdk' | 'onTick'>, ids: ReadonlySet<number>) {
+    const spotter = npcSpotter({ ids });
+    const observe = () => {
+        const st = s.sdk.getState();
+        const p = st?.player;
+        if (p) spotter.observe(st?.nearbyNpcs ?? [], { x: p.worldX, z: p.worldZ }, s.tick());
+    };
+    const off = typeof s.onTick === 'function' ? s.onTick(observe) : () => {};
+    return { spotter, observe, dispose: off };
+}
+
+/**
+ * The tile to wait on for a spawn: a side neighbour of its footprint (melee reach has no diagonal), the one nearest
+ * the watcher and not in `skip` ("x,z" keys of tiles the walker could not reach).
+ */
+export function respawnStand(due: DueSpawn | null, me: { x: number; z: number }, skip: ReadonlySet<string> = new Set()): { x: number; z: number } | undefined {
+    if (!due) return undefined;
+    const { x, z } = due.spawn, size = Math.max(1, due.size);
+    return [{ x: x - 1, z }, { x: x + size, z }, { x, z: z - 1 }, { x, z: z + size }]
+        .filter(t => !skip.has(`${t.x},${t.z}`))
+        .sort((a, b) => cheb(a, me) - cheb(b, me))[0];
+}
+
+/** True when strikeOnSight can send the attack itself (attackNpcNonBlocking's direct path). */
+export function canStrikeInTick(s: CombatSession): boolean {
+    return typeof s.direct === 'function' && typeof s.onTick === 'function' && typeof s.tick === 'function'
+        && !isPrayerWrappedAttack(s.bot?.attack)
+        && !(s.sdk && Object.prototype.hasOwnProperty.call(s.sdk, 'sendInteractNpc'));
+}
+
+type StrikeNpc = { index: number; optionsWithIndex?: readonly { text: string; opIndex: number }[] };
+
+/**
+ * Waits up to `ticks` tick callbacks. In the first one whose state gives a target from `pick`, it sends the attack
+ * inside that callback, with no await between the state and the packet, and resolves with the target. Null when no
+ * target came, the input delay held every tick, or `stop` ended the wait.
+ */
+export function strikeOnSight<T extends StrikeNpc>(
+    s: CombatSession,
+    pick: (st: ReturnType<CombatSession['sdk']['getState']>) => T | undefined,
+    o: { ticks: number; stop?: () => boolean },
+): Promise<T | null> {
+    if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
+    return executionWait<T | null>((resolve, reject) => {
+        let left = Math.max(1, o.ticks);
+        let off = () => {}, offEnd = () => {}, timer: ReturnType<typeof setTimeout> | undefined;
+        off = watchTickStream(s, () => {
+            if (o.stop?.()) return resolve(null);
+            if (!isInputDelayed(s)) {
+                const npc = pick(s.sdk.getState());
+                const optionIndex = npc ? findAttackOp(npc) : undefined;
+                if (npc && optionIndex !== undefined) {
+                    void Promise.resolve(s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex, reason: 'SDK' })).catch(() => undefined);
+                    return resolve(npc);
+                }
+            }
+            if (--left <= 0) resolve(null);
+        }, reject);
+        // As waitTicks: an ended session resolves on a timer, so a loop of strikes does not spin on resolved promises.
+        offEnd = onSessionEnd(s, () => { timer = setTimeout(() => resolve(null), ENDED_WAIT_MS); });
+        return () => { off(); offEnd(); clearTimeout(timer); };
+    });
+}
+
+/**
+ * One step of a fight loop that has no target: walk to the stand tile of the spawn due soonest (inside `leash` tiles
+ * of the site), else wait one tick with the attack armed (strikeOnSight). Resolves with a target that the attack
+ * already went out to, or null. With `strike` false (an admission that would bank first) the step only waits.
+ */
+export async function awaitRespawn<T extends StrikeNpc>(
+    s: CombatSession,
+    o: {
+        spotter: NpcSpotter;
+        failedStands: Set<string>;
+        site: { x: number; z: number };
+        leash?: number;
+        step: (x: number, z: number) => Promise<boolean>;
+        pick: (st: ReturnType<CombatSession['sdk']['getState']>) => T | undefined;
+        strike: boolean;
+        stop: () => boolean;
+    },
+): Promise<T | null> {
+    const p = s.sdk.getState()?.player;
+    const here = p ? { x: p.worldX, z: p.worldZ } : undefined;
+    const stand = here ? respawnStand(o.spotter.next(s.tick()), here, o.failedStands) : undefined;
+    if (here && stand && cheb(stand, o.site) <= (o.leash ?? 14) && cheb(stand, here) > 0) {
+        if (!(await o.step(stand.x, stand.z))) o.failedStands.add(`${stand.x},${stand.z}`);
+        return null;
+    }
+    if (!o.strike || !canStrikeInTick(s)) {
+        await waitTicks(s, 1);
+        return null;
+    }
+    return strikeOnSight(s, o.pick, { ticks: 1, stop: o.stop });
+}

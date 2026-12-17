@@ -1500,3 +1500,28 @@ ticks (runs 47423733171 and 47424074784) or stopped at its HP floor (21-24 of 99
 **Gap:** a walker that times the 8 patrols. Each take still costs the knock-out and a 29-tile walk, so a goutweed
 cannot cost less than about 20 ticks; at that cost and the measured trip overhead (about 360 ticks for 25 goutweed)
 a herb would cost about 35 ticks against the druids' 58.4-63.4.
+
+### Contested respawns
+
+**Claim:** at a contested NPC spawn the first attack wins only from beside the spawn tile and only when it goes out
+in the tick callback of the first state that shows the NPC. The generic combat loop (`melee-gather.ts`
+`runGenericCombatSession` and `runMeleeGatherCli`) does both through `packages/workers/src/combat/npc-spot.ts`: a
+spotter that measures each spawn's respawn delay and tile, a stand tile beside the spawn due soonest, and
+`strikeOnSight`.
+**Conditions:** engine paths under `vendor/rs-sdk/server/`. World.ts runs processClientsIn before processNpcs and
+processClientsOut last in a tick; Npc.ts `turn` calls `World.addNpc(this, -1, false)` when `lifecycleTick` reaches 0,
+and `addNpc` puts the NPC on `startX`,`startZ`; `World.removeNpc` sets the delay to the respawn rate scaled by
+`(4000 - players) / 4000`. OpNpcHandler refuses a click on an NPC that is not on the player's client
+(`rsbuf.hasNpc`), so the first possible click is in the callback of the respawn tick's state, processed one tick
+later. In single-way combat `player_in_combat_check` (`skill_combat/scripts/player/player_combat.rs2`) refuses an
+attack with "Someone else is fighting that." for 8 ticks after another player's swing; `npc_retaliate`
+(`npc/npc_combat.rs2`) records that swing, and the melee script records it only when `%action_delay` has passed
+(`player/player_melee.rs2`). A respawn resets the NPC's vars (`Npc.resetEntity`), so no claim outlasts a death.
+**Evidence:** `packages/workers/test/npc-spot.test.ts`: in a fake world where a rival clicks 1 tick after the
+respawn shows, the loop walks to the stand tile, clicks in the respawn tick's callback and owns the NPC; the old wait
+(`waitTicks(s, 1)` and a later `attackNpcNonBlocking`) clicks in the same tick but outside the callback, and the
+test fails. `extra:druid-herbs-taverley`, local lockstep seed 7, 2,000 ticks: 84 kills, 229,855 XP, 729 walk ticks on
+master and on the change; the loop had no target on 3 ticks of 2,000 and no spawn was due, so the change did not act.
+**Gap:** no bench puts a rival account beside a spawn against the change; `extra:druid-contest-taverley` runs two
+accounts with the same code. The win against a live rival who stands on the same tile depends on the server's player
+order, which the bot does not control.
