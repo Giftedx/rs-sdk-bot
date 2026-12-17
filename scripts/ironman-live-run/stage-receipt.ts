@@ -275,8 +275,9 @@ function legacyReceipt(stageId: string, account: string, _alt: string): StageRec
 export const EXIT_TRANSIENT = 75;
 
 /**
- * A failure is transient only when the stage never reached play: the child printed a claim or network error and no
- * checkpoint, stage state or anomaly abort. Any other failure needs a trace and a practice repair before a retry.
+ * A failure is transient when a step held for a moved release (isReleaseHoldStageEnd), or when the stage never reached
+ * play: the child printed a claim or network error and no checkpoint, stage state or anomaly abort. Any other failure
+ * needs a trace and a practice repair before a retry.
  */
 /**
  * A failure in play from the server: a tick stall (tick-stream.ts TickStallError). No repair applies, so the stage runs
@@ -289,8 +290,20 @@ export function isServerStall(exitCode: number, text: string): boolean {
     return exitCode !== 0 && /\bTickStallError\b|tick stream stalled/.test(text);
 }
 
+/**
+ * True when a plan-row step stopped the stage because a pull moved the release (plan-row-live.ts holdIfReleaseMoved,
+ * session-plan.ts STEP_RELEASE_HOLD). The step logged out before it threw and loaded no new script, so the stage is
+ * safe to run again in a new runner process, which loads the new release. Live IronKilt plan-60 ended this way after a
+ * deploy, and the swarm held the run as a stage failure.
+ */
+export function isReleaseHoldStageEnd(exitCode: number, text: string): boolean {
+    return exitCode !== 0 && /PLAN_ROW_RELEASE_MOVED [\s\S]*no worker progress: release source changed; live starts paused/.test(text);
+}
+
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
     if (exitCode === 0) return false;
+    // A release hold can come after play, so the play markers below do not make it a gameplay failure.
+    if (isReleaseHoldStageEnd(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
     return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager/i.test(text);
 }
