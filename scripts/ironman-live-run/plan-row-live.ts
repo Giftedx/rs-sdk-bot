@@ -18,7 +18,7 @@ import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
 import { stripSensitiveEnv } from '../../packages/core/src/base-env';
 import { openBankOrChest, tryOpenBankerNpc } from '../../packages/core/src/bank-trip';
 import {
-    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, relogLogout, serverFromEnv,
+    RELOG_LOGOUT, RELOG_REOPEN, accountOf, getWorld, bindHostedScope, currentHostedScope, finishHooks, openBot, openHooks, rawConsole, relogLogout, serverFromEnv,
     BORROWED_FROM, borrowedFrom, setRelogHook, settle, settleTargets, type OpenBotOptions,
 } from '../../packages/core/src/bot';
 import { parseStep, type Step } from '../../packages/core/src/chain-step';
@@ -874,12 +874,8 @@ interface StepHostInstance {
 
 const fmtStep = (args: unknown[]) => args.map(a => (typeof a === 'string' ? a : inspect(a, { depth: 4 }))).join(' ');
 const RAW_PROCESS_ENV = process.env;
-const RAW_CONSOLE = {
-    log: console.log.bind(console),
-    info: console.info.bind(console),
-    warn: console.warn.bind(console),
-    error: console.error.bind(console),
-};
+// The console before any host patched it (host-scope.ts rawConsole), even when host.ts patched it before this module loaded.
+const RAW_CONSOLE = rawConsole;
 let stepHostInstalled = false;
 let activeStepInst: StepHostInstance | undefined;
 

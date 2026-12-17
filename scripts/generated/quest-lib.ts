@@ -31,6 +31,7 @@ import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting,
 import { objPack } from '../../packages/core/src/obj-pack';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
+import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -995,6 +996,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const useOnLoc = (item: number, l: Loc) => s.direct({ type: 'useItemOnLoc', itemSlot: slot(item)!, x: l.x, z: l.z, locId: l.id, reason: 'SDK' });
     const useOnNpc = (item: number, n: any) => s.direct({ type: 'useItemOnNpc', itemSlot: slot(item)!, npcIndex: n.index, reason: 'SDK' });
     const useOnItem = (a: number, b: number) => s.direct({ type: 'useItemOnItem', sourceSlot: slot(a)!, targetSlot: slot(b)!, reason: 'SDK' });
+    // An item on a ground item (packages/core/src/op-obj-u.ts): sent only while the pack holds the item and the obj is in
+    // this player's state on that tile, since the engine drops any other OPOBJU with no message. Otherwise waits a tick.
+    const useOnObj = (item: number, o: { x: number; z: number; id: number }): unknown => {
+        const at = slot(item);
+        const seen = (st()?.groundItems ?? []).some((g: any) => g.id === o.id && g.x === o.x && g.z === o.z);
+        const sent = at !== undefined && seen && writeOpObjU(s.client as OpObjUClient | undefined, { x: o.x, z: o.z, obj: o.id, useObj: item, useSlot: at });
+        console.log(`QUEST_USE_OBJ ${JSON.stringify({ item, slot: at ?? null, obj: o.id, at: [o.x, o.z], seen, sent, tick: T() })}`);
+        return sent ? undefined : waitTicks(s, 1);
+    };
 
     // The overflow of a give into a full pack, taken back before the step or talk checks its result or tries again: a
     // giver that gives again while the pack holds none (Nulodion) would drop each new copy too. An open dialog waits: an
@@ -1568,7 +1578,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         stageFrom, stageName,
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
-        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
+        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, converse, planFor, walk, travel, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},

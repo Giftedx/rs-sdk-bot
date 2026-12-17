@@ -98,7 +98,8 @@ import {
     type EndRecord,
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
-import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairRecord, liveRepairSteps } from './live-repair';
+import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
+import { accountServer } from '../../core/src/ironman-status';
 
 export {
     clearAccountAutoStops,
@@ -3270,7 +3271,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     const steps = liveRepairSteps({
                         accounts: p.accounts, end: a => endedByLower.get(a.toLowerCase())?.[1], now: Date.now(),
                         stopFile: a => stopFlagsPresent.has(a.toLowerCase()) || hasStopFile(a, root),
-                        logout: a => { try { return readLogoutProof(a, LIVE_SERVER, { base: root }).state; } catch { return 'invalid'; } },
+                        logout: a => liveRepairLogoutOf(a, { serverOf: accountServer, fallback: LIVE_SERVER, read: (acc, server) => readLogoutProof(acc, server, { base: root }) }),
                     });
                     for (const { account: a, step } of steps) {
                         const hit = endedByLower.get(a.toLowerCase()), key = hit![0], end = hit![1];
