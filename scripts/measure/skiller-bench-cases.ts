@@ -2278,6 +2278,48 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => loggedOutOnce(s) && /^RESULT ok morytania-steel bars=7 iron=1 coal=1 gems=2 hp=[1-9]\d* ticks=[1-9]\d*$/m.test(s),
     },
+    // The qp-morytania-chain prep (scripts/route/morytania-prep.ts) of a maxed strict account at the Varrock east bank
+    // with the IronKilt and HaggisIron bank shape: no sharks, 167 salmon and 306 trout, 50 iron ore, a bronze pickaxe.
+    // 'meals': every other input is banked, so the case is the Treus food trip. 'steel': 30 sharks are banked, so the
+    // case is the 15 nail bars and the 3 warhammer bars (Doric's Quest complete for his anvil).
+    ...(['meals', 'steel'] as const).map(mode => ({
+      key: `extra:morytania-prep-${mode}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/morytania-prep.ts',
+      preset: 'fresh_lumbridge' as const,
+      scriptArgs: [],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Mining: 99, Smithing: 99, Fishing: 99, Cooking: 99, Herblore: 99 },
+        varps: { 31: 100 },
+        equipment: [{ id: 1265, count: 1, slot: 3 }],
+        bank: [
+          [995, 60000], [2961, 1], [1295, 1], [1281, 2], [1207, 1], [1424, 1], [1387, 1], [1755, 1], [590, 2], [556, 260],
+          [560, 70], [1511, 3], [946, 1], [2347, 1], [311, 1], [329, 167], [333, 306], [440, 50], [227, 2],
+          ...(mode === 'meals' ? [[1539, 30], [1339, 1]] : [[385, 30]]),
+        ].map(([id, count]) => ({ id: id!, count: count! })),
+      },
+      pass: (s: string) => ok(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":30,"ticks":\d+\}$/m.test(s),
+    })),
+    // A live Ironman coal gather from the Varrock east bank toward the Elemental Workshop (HaggisIron's sweep): 6 coal,
+    // more than the 4 Barbarian Village rocks hold before they respawn.
+    {
+      key: 'extra:coal-gather-elemental',
+      script: 'scripts/measure/coal-gather.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['6', '2715', '3481'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3253, z: 3420, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Mining: 99 },
+        equipment: [{ id: 1265, count: 1, slot: 3 }],
+        inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }],
+      },
+      pass: (s: string) => /^RESULT (?:ok|fail) coal-gather \{"held":\d+,/m.test(s),
+    },
     ...([['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']]] as const).map(([name, extra]) => ({
       key: `extra:${name}`,
       script: 'scripts/route/steel-nails.ts',
