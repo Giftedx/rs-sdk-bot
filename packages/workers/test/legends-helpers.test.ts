@@ -18,6 +18,7 @@ import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LA
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
+import { exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
 import { CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
 import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
@@ -410,8 +411,8 @@ describe('ensurePrayerPots', () => {
     // A fake account at the Ardougne south bank. Thieving 60 and Agility 50 leave out the Yanille room, so the farm
     // tries Taverley, then Ardougne; Thieving 99 and Agility 99 try the Yanille room first. At a site in `contested`
     // each attack gets "Someone else is fighting that." and no XP; elsewhere each attack drops a grimy ranarr and
-    // gives XP. As on live IronKilt plan-61, the quest corridor (q.travel) finds no walk to a tile in the Yanille
-    // dungeon; the scene walk (legendsDruidWalk.sceneGround) does.
+    // gives XP. As on live IronKilt plan-61, the quest corridor (q.travel) finds no walk to or from a tile in the
+    // Yanille dungeon; the scene walk (legendsDruidWalk.sceneGround) does.
     type FarmSite = 'yanille' | 'taverley' | 'ardougne';
     const druidFarm = (contested: ReadonlySet<FarmSite>, levels = { thieving: 60, agility: 50 }) => {
         let tick = 0;
@@ -586,7 +587,7 @@ describe('ensurePrayerPots', () => {
             guard: async () => undefined,
             xp: () => xp,
             travel: async (label: string, to: { x: number; z: number }) => {
-                if (to.z > 9400 && to.z < 9600) {
+                if ((to.z > 9400 && to.z < 9600) || (state.player.worldZ > 9400 && state.player.worldZ < 9600)) {
                     dungeonTravels.push(label);
                     throw new Error(`walk ${label}: quest corridor exhausted bounded retries`);
                 }
@@ -675,6 +676,44 @@ describe('ensurePrayerPots', () => {
             legendsDruidWalk.sceneGround = real;
             h.listeners.clear();
         }
+    });
+
+    // Live IronKilt plan-61 logged in on 2600,9481 and walked "to monkeybars back": "no route to 2599,9489,0".
+    const leaveTownDungeon = async (start: { x: number; z: number }, run: (q: any) => Promise<void>) => {
+        const h = druidFarm(new Set());
+        Object.assign(h.q.st().player, { worldX: start.x, worldZ: start.z });
+        const real = legendsDruidWalk.sceneGround;
+        legendsDruidWalk.sceneGround = h.sceneGround as typeof real;
+        try {
+            await run(h.q);
+        } finally {
+            legendsDruidWalk.sceneGround = real;
+            h.listeners.clear();
+        }
+        return h;
+    };
+
+    test('from the stairs cell the exit climbs loc 1734, not the monkey bars', async () => {
+        const h = await leaveTownDungeon({ x: 2600, z: 9481 }, q => exitYanilleAgilityDungeon(q));
+        expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
+        expect(h.sceneMoves[0]).toEqual({ x: 2602, z: 9478 });
+        expect(h.q.pos()).toMatchObject({ worldX: 2612, worldZ: 3093 });
+    });
+
+    test('from the druid room the exit opens the door, then climbs the stairs', async () => {
+        const h = await leaveTownDungeon({ x: 2611, z: 9481 }, q => exitYanilleAgilityDungeon(q));
+        expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
+        expect(h.sceneMoves.slice(0, 2)).toEqual([{ x: 2601, z: 9482 }, { x: 2602, z: 9478 }]);
+        expect(h.q.pos()).toMatchObject({ worldX: 2612, worldZ: 3093 });
+    });
+
+    test('the solo start leaves the stairs cell before its first bank walk', async () => {
+        const h = await leaveTownDungeon({ x: 2600, z: 9481 }, async q => {
+            await prepSoloSegA(q).catch(() => undefined);
+        });
+        expect(h.dungeonTravels).toEqual([]);
+        expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
+        expect(h.sceneMoves[0]).toEqual({ x: 2602, z: 9478 });
     });
 
     test('a contested site blocks the refused druid, then the farm moves to the next site', async () => {
@@ -768,9 +807,21 @@ describe('pickYanilleBars', () => {
 });
 
 describe('inYanilleAgilityDungeon', () => {
-    test('the live stop tile south of the monkey bars is inside; Yanille town and other dungeons are not', () => {
-        expect(inYanilleAgilityDungeon({ worldX: 2611, worldZ: 9481, level: 0 })).toBe(true);
-        expect(inYanilleAgilityDungeon({ worldX: 2598, worldZ: 9489, level: 0 })).toBe(true);
+    test('the town dungeon cell and druid room are not in it; the far side of the bars and the ledge are', () => {
+        // maps/m40_148.jm2 with door loc_2559 shut: the cell is x 2599-2604, z 9476-9481; the room holds the bars' south end.
+        for (const [px, pz] of [[2600, 9481], [2603, 9479], [2599, 9477], [2604, 9476]]) {
+            expect(inYanilleStairsCell({ worldX: px, worldZ: pz, level: 0 })).toBe(true);
+            expect(inYanilleAgilityDungeon({ worldX: px, worldZ: pz, level: 0 })).toBe(false);
+        }
+        for (const [px, pz] of [[2611, 9481], [2613, 9485], [2601, 9482], [2598, 9489], [2621, 9496]]) {
+            expect(inYanilleDruidRoom({ worldX: px, worldZ: pz, level: 0 })).toBe(true);
+            expect(inYanilleAgilityDungeon({ worldX: px, worldZ: pz, level: 0 })).toBe(false);
+        }
+        expect(inYanilleTownDungeon({ worldX: 2600, worldZ: 9481, level: 1 })).toBe(false);
+        expect(inYanilleDruidRoom({ worldX: 2600, worldZ: 9481, level: 0 })).toBe(false);
+        expect(inYanilleAgilityDungeon({ worldX: 2599, worldZ: 9494, level: 0 })).toBe(true);
+        expect(inYanilleAgilityDungeon({ worldX: 2580, worldZ: 9512, level: 0 })).toBe(true);
+        expect(inYanilleAgilityDungeon({ worldX: 2615, worldZ: 9571, level: 0 })).toBe(true);
         expect(inYanilleAgilityDungeon({ worldX: 2606, worldZ: 3093, level: 0 })).toBe(false);
         expect(inYanilleAgilityDungeon({ worldX: 2534, worldZ: 4714, level: 0 })).toBe(false);
     });

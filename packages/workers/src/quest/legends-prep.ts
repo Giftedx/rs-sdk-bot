@@ -157,10 +157,38 @@ export function pickYanilleBars<L extends { id: number; z: number; name?: string
     return locs.find(l => l.z === endZ && (l.id === 2321 || /monkeybars/i.test(l.name ?? '')));
 }
 
-// The Yanille agility dungeon (x 2560-2630, z 9470-9600) has no walker route out of its south part: the monkey bars and
-// the balancing ledge are not in the route tables. A run that stopped there walks out over them by hand.
-export function inYanilleAgilityDungeon(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
-    return !!p && p.level === 0 && p.worldX >= 2560 && p.worldX <= 2630 && p.worldZ >= 9470 && p.worldZ <= 9600;
+type LevelPos = { worldX: number; worldZ: number; level: number } | null | undefined;
+
+// The Yanille town dungeon, under the stairs at 2603,3078 (maps/m40_148.jm2, with door loc_2559 shut): the stairs land
+// in a cell at x 2599-2604, z 9476-9481. The druid room behind the door covers x 2597-2621, z 9481-9489 and a corridor
+// at x 2620-2621 up to z 9496; it holds the south end of the monkey bars. Both areas are in the agility dungeon box, but
+// they leave by the door and the town stairs (createYanilleTravel). The walker has no route from the cell to the bars
+// (live: "no route to 2599,9489,0" from 2600,9481).
+export function inYanilleStairsCell(p: LevelPos): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2599 && p.worldX <= 2604 && p.worldZ >= 9476 && p.worldZ <= 9481;
+}
+
+export function inYanilleDruidRoom(p: LevelPos): boolean {
+    if (!p || p.level !== 0 || inYanilleStairsCell(p)) return false;
+    const { worldX: px, worldZ: pz } = p;
+    return (px >= 2597 && px <= 2621 && pz >= 9481 && pz <= 9489) || (px >= 2620 && px <= 2621 && pz >= 9490 && pz <= 9496);
+}
+
+export function inYanilleTownDungeon(p: LevelPos): boolean {
+    return inYanilleStairsCell(p) || inYanilleDruidRoom(p);
+}
+
+// From the cell the travel climbs loc 1734 at 2603,9478; from the room it opens the door first.
+export async function exitYanilleTownDungeon(q: QuestPrepHandle): Promise<void> {
+    const ok = await createYanilleTravel().walk(q.s as any, 'yanille_druid', YANILLE_BANK, await legendsDruidWalk.sceneGround(q), () => false, 3);
+    if (!ok || z(q) > 9000) await q.fail(`failed leaving the Yanille town dungeon at ${x(q)},${z(q)}`);
+}
+
+// The Yanille agility dungeon (x 2560-2630, z 9470-9600, less the town dungeon) has no walker route out of its south
+// part: the monkey bars and the balancing ledge are not in the route tables. A run that stopped there walks out over
+// them by hand.
+export function inYanilleAgilityDungeon(p: LevelPos): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2560 && p.worldX <= 2630 && p.worldZ >= 9470 && p.worldZ <= 9600 && !inYanilleTownDungeon(p);
 }
 
 // The dungeon stairs come up north of the web at 2569,3118 (loc 733); the walker cannot pass a web, so the way out
@@ -186,6 +214,7 @@ async function slashYanilleWebSouth(q: QuestPrepHandle): Promise<void> {
 }
 
 export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<void> {
+    if (inYanilleTownDungeon(q.pos())) return exitYanilleTownDungeon(q);
     if (behindYanilleWeb(q.pos())) return slashYanilleWebSouth(q);
     if (z(q) > 9550) {
         await q.walk('to yanille dungeon stairs up', [{ x: 2620, z: 9564, tol: 1 }]);
@@ -1419,6 +1448,7 @@ async function topUpLegendsCoins(
 }
 
 export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
+    if (inYanilleTownDungeon(q.pos())) await exitYanilleTownDungeon(q);
     if (inYanilleAgilityDungeon(q.pos()) || behindYanilleWeb(q.pos())) await exitYanilleAgilityDungeon(q);
     if (inArdyDruidTower(q.pos())) await exitArdyDruidTower(q);
     let bank = await openBankChecked(q, 'legends solo start bank');
