@@ -116,6 +116,15 @@ export function inHeroSideRoom(pos: { worldX: number; worldZ: number; level?: nu
     return !!pos && (pos.level ?? 0) === 0 && pos.worldZ >= 3197 && pos.worldZ <= 3200 && pos.worldX >= 2780 && pos.worldX <= 2782;
 }
 
+// Runs each call's function after the one before it ends, failed or not: one at a time, in call order.
+export function turnLock(): <T>(f: () => Promise<T>) => Promise<T> {
+    let tail: Promise<unknown> = Promise.resolve();
+    return <T>(f: () => Promise<T>) => {
+        const run = tail.then(f, f);
+        tail = run.catch(() => undefined);
+        return run;
+    };
+}
 // The Grip casts a staged kit holds. Live IronKilt's assist cast 2 Fire Waves (plan-38-heroes-quest DEPOSIT_RECEIPT:
 // 40 blood runes out, 38 back).
 export const HERO_ASSIST_CASTS = 10;
@@ -436,7 +445,14 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
 }
 
 // ---- Phases shared by both accounts ----
+// Both accounts start at Achietties from the same tile at the same time. In route chain run 50014695422 (seeds 7, 8, 9)
+// only one 'start' milestone came, the other account held one dialog for about 1,200 ticks and the run stopped at 900
+// ticks without progress; run 50011059952 logged starts at ticks 10 and 11. One account talks at a time.
+const achiettiesTurn = turnLock();
 async function start(q: Q): Promise<void> {
+    await achiettiesTurn(() => startTalk(q));
+}
+async function startTalk(q: Q): Promise<void> {
     await q.talk('achietties', /^achietties$/i, [/i'm a hero, may i apply/i, /start looking for all those/i], () => q.sawText(/good luck with that/i) && !q.dialogOpen(), AT.achietties, 60);
     q.milestone('start');
 }
