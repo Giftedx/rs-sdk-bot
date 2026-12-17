@@ -382,6 +382,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 560, count: 70 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^MILESTONE 11 /m.test(s)
           && /^QUEST_SWEEP_WITHDRAW .*"id":385,.*"after":20,/m.test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(385|2958),/m.test(s) },
+    // Magic 99 with chaos runes and no death or blood runes owned, as IronKilt when the blood and death shelves are
+    // empty (sweep.ts hauntedMineCastRunes noShelf): Fire Bolt wins the Treus fight.
+    { key: 'extra:ironman-hauntedmine-bolt', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 90_000,
+      presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3254, z: 3420, level: 0 }, coins: 0,
+        equipment: [{ id: 1153, slot: 0 }, { id: 1287, slot: 3 }, { id: 1115, slot: 4 }, { id: 1191, slot: 5 }, { id: 1067, slot: 7 }].map(i => ({ ...i, count: 1 })),
+        inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 562, count: 80 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s) && /^RESULT ok qp=2 /m.test(s) },
     // No teleport runes: collect both whistles, descend the spiral and the north-facing manor stairs, finish both voyages and return the Grail.
     { key: 'extra:ironman-grail-manor', script: 'scripts/aio-quester.ts', preset: 'quest_grail_s4', scriptArgs: ['grail', 'HG_FROM=4'], timeoutMs: 60_000,
       presetConfig: { ...PRESETS.quest_grail_s4!, coins: 120, inventory: PRESETS.quest_grail_s4!.inventory!.filter(i => ![563, 556, 555].includes(i.id)) },
