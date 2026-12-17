@@ -344,7 +344,7 @@ _Avoid_: todo, chat vapor (as a file name)
 _Source_: `research/owner-requests.md`
 
 **Status check**:
-`bun tools/now.ts`: free memory, stop files, controllers, heavy jobs, Fleet Brain chains, alerts and the checkouts against `origin/master`. It has no Ironman section. For one live Ironman account, read the status file with `scripts/ironman-live-run/live-watch.ts` and the stage table with `scripts/ironman-live-run/stage-table.ts`. The dashboard shows the same status files.
+`bun tools/now.ts`: free memory, stop files, controllers, heavy jobs, Fleet Brain chains, alerts and the checkouts against `origin/master`. For one live Ironman account, read the status file with `scripts/ironman-live-run/live-watch.ts` and the stage table with `scripts/ironman-live-run/stage-table.ts`. The dashboard shows the same status files.
 _Avoid_: monitor (for this tool: `scripts/monitor.ts` is the swarm watchdog)
 _Source_: `tools/now.ts`, `scripts/ironman-live-run/live-watch.ts`
 
