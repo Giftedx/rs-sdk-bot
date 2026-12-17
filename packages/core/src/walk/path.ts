@@ -5,7 +5,9 @@ import { passingAltarPrayOp, PRAYER_ALTARS } from '../altar-catalog';
 import { watchTickStream } from '../tick-stream';
 
 export interface PathTile { x: number; z: number }
-export interface PathPoint extends PathTile { tol?: number }
+// `level`: the floor a quest corridor point is on. A point with no level is on the ground floor for a routed walk, and
+// its arrival does not check the floor.
+export interface PathPoint extends PathTile { tol?: number; level?: number }
 export interface PathLoc { x: number; z: number; id: number; name?: string; options?: readonly string[]; optionsWithIndex?: { text: string; opIndex: number }[] }
 export interface PathDeps {
     tick?(): number | undefined;

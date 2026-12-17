@@ -199,6 +199,15 @@ export function questCases(): BenchCase[] {
     }));
 }
 
+// Rune Mysteries from the Troll Stronghold upstairs (2840,10049 level 1), where HaggisIron's plan-53 row ends: the walk to
+// the Duke's door must reach level 1 of Lumbridge Castle (route chain 50051113099 seed 8, "duke: no npc" at 3207,3221,0).
+export const RUNE_MYSTERIES_FROM_STRONGHOLD: BenchCase = {
+  key: 'extra:runemysteries-from-troll-stronghold', script: 'scripts/aio-quester.ts', preset: 'quest_runemysteries', scriptArgs: ['runemysteries'],
+  pass: s => ok(s) && /^MILESTONE 1 /m.test(s), timeoutMs: 900_000,
+  presetConfig: { ...PRESETS.quest_runemysteries!, position: { x: 2840, z: 10049, level: 1 },
+    skills: { ...PRESETS.quest_runemysteries!.skills, Agility: 50 }, varps: { ...PRESETS.quest_runemysteries!.varps, 317: 50 } },
+};
+
 export function buildQuestSweepCases(): BenchCase[] {
   const sheepBankStage = PRESETS.quest_sheep_bank_stage!;
   const EARLY_DRAGON_CASE: BenchCase = {
@@ -213,6 +222,7 @@ export function buildQuestSweepCases(): BenchCase[] {
   };
 
   return [
+    RUNE_MYSTERIES_FROM_STRONGHOLD,
     // A live quest sweep buy at an empty shelf: the Ardougne gem stall keeps 1 ruby and restocks it each 60,000 ticks
     // (ardougne_east.inv). The bot buys it, then asks for one more as a live stage; output is the ticks of that buy.
     { key: 'extra:sweep-shop-empty-ruby', script: 'scripts/measure/shop-empty-wait.ts', preset: 'fresh_lumbridge', scriptArgs: [],
