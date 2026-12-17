@@ -454,22 +454,22 @@ test('a game socket that fails before the session throws an Error and keeps the 
     const { join } = await import('node:path');
     const { tmpdir } = await import('node:os');
     const { listAttempts } = await import('../src/session-lifecycle');
-    const { connectFailure } = await import('../src/inprocess/connect');
     const dir = mkdtempSync(join(tmpdir(), 'socket-fail-'));
+    const connectWith = (thrown: unknown) => startInProcessSession({ name: 'fixture', password: 'x' }, {
+        startSession: async () => { throw thrown; }, cacheDir: dir, lifecycle: { root: dir }, recordOwned: () => {}, Actions: class {} as any,
+        sdk: new BotSDK({ botUsername: 'fixture', password: 'x', autoLaunchBrowser: false, autoReconnect: false } as any),
+    }).then(() => undefined, (error: unknown) => error);
     try {
         const socket = { [Symbol.toStringTag]: 'WebSocket' };
-        const sdk = new BotSDK({ botUsername: 'fixture', password: 'x', autoLaunchBrowser: false, autoReconnect: false } as any);
-        const failed = await startInProcessSession({ name: 'fixture', password: 'x' }, {
-            startSession: async () => { throw socket; }, sdk, Actions: class {} as any, cacheDir: dir, lifecycle: { root: dir }, recordOwned: () => {},
-        }).then(() => undefined, (error: unknown) => error);
+        const failed = await connectWith(socket);
         expect(failed).toBeInstanceOf(Error);
         expect((failed as Error).message).toBe('login: the game socket failed before the session opened ([object WebSocket])');
         expect((failed as Error).cause).toBe(socket);
         const events = listAttempts('fixture', 'localhost:8888', { root: dir })[0]!.receipt!.events;
         expect(events.find(e => e.kind === 'connect-failed')?.detail).toStartWith('[object WebSocket]');
         const plain = Error('connect ECONNREFUSED 127.0.0.1:8888');
-        expect(connectFailure(plain)).toBe(plain);
-        expect(connectFailure('boom').message).toBe('login: connect failed with a non-Error value (boom)');
+        expect(await connectWith(plain)).toBe(plain);
+        expect(((await connectWith('boom')) as Error).message).toBe('login: connect failed with a non-Error value (boom)');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

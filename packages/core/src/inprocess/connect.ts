@@ -140,7 +140,7 @@ type SwarmClaimFn = (
 // The error of a failed connect. The lite client rejects with the WebSocket itself when its game socket fails to open
 // (live IronKilt: `ERROR script threw: WebSocket {}`, `RESULT fail script threw: [object WebSocket]`), and the stage
 // verdict could not read that as a network failure. An Error passes through unchanged.
-export function connectFailure(error: unknown): Error {
+function connectFailure(error: unknown): Error {
     if (error instanceof Error) return error;
     const text = String(error);
     return new Error(text === '[object WebSocket]'
