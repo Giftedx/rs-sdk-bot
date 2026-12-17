@@ -1081,6 +1081,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"telegrabbed":[1-9]\d*,.*"level":99\b/.test(s),
     }),
+    // The planner row craft-flax (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the arguments equal)
+    // from the state HaggisIron's order reaches it in: Crafting 66, Magic 65, 10 buckets, and the Lundail trip's laws
+    // and airs banked (the 24-law teleport float plus the 102 of the Telekinetic Grab).
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'TELEGRAB=1'], {
+      key: 'extra:craft-flax-row', timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: {
+        position: { x: 2808, z: 3441, level: 0 },
+        skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
+        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }, { id: 563, count: 126 }, { id: 556, count: 209 }],
+      },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
+    }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
