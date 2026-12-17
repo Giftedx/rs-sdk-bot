@@ -1191,7 +1191,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Attack: 69, Strength: 61, Defence: 62, Hitpoints: 62, Ranged: 1, Prayer: 43 }, bank: [{ id: 841, count: 1 }, { id: 884, count: 600 }, { id: 385, count: 30 }] } },
     { key: 'extra:trooper-end-under-attack', script: 'scripts/measure/combat-end-case.ts', preset: 'fresh_lumbridge', scriptArgs: ['260'], pass: combatEndLeft,
       presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Attack: 1, Strength: 1, Defence: 60, Hitpoints: 60 }, bank: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }, { id: 333, count: 30 }] } },
-    // A walk that starts beside a door locked on one side (walk/start-doors.ts): pick the Yanille druid room lock, wait
+    // A walk that starts beside a door locked on one side (walk-start-doors.ts): pick the Yanille druid room lock, wait
     // 4 ticks as a live walk does, walk into the room. The SDK walker must not open the door and go back out. 99 melee
     // keeps the room's chaos druids from attacking, so the logout completes.
     { key: 'extra:door-pick-walk-yanille', script: 'scripts/measure/door-pick-walk.ts', preset: 'fresh_lumbridge', scriptArgs: ['4'], timeoutMs: 180_000,

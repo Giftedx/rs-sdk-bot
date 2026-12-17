@@ -2,7 +2,7 @@ import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { atTile, checked, type Outcome } from './act';
 import type { TickSource } from './ticks';
 import type { TripPlan } from './trip';
-import { blockUncrossedStartDoors } from './walk/start-doors';
+import { blockUncrossedStartDoors } from './walk-start-doors';
 import type { Account, Tile } from './world-types';
 
 /** Subtract reserved item counts from a routing Account snapshot so planning/travel ignore reserved stock. */

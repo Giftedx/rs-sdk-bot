@@ -1,4 +1,4 @@
-// Bench worker for a walk that starts beside a door locked on one side (packages/core/src/walk/start-doors.ts): the
+// Bench worker for a walk that starts beside a door locked on one side (packages/core/src/walk-start-doors.ts): the
 // Yanille druid room door loc_2559 at 2601,9482, which opens freely from inside the room and is locked from outside.
 // The account picks the lock from outside, waits WAIT ticks, then walks into the room with walkLeg, the shared walk of
 // the quest corridor. After a pick the door is an invisible wall for 3 ticks; live, the walk starts after they end, and

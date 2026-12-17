@@ -7,8 +7,8 @@
 // inside them, so practice did not see it.
 // This blocks such doors in the SDK session for the start of the walk, and walkTo does not open a blocked door. It can
 // go when the pinned SDK holds Giftedx/rs-sdk PR 27, in which findDoorsAlongPath keeps only the doors a path needs.
-import type { DoorInfo } from '../../../../vendor/rs-sdk/sdk/pathfinding';
-import type { Tile } from '../world-types';
+import type { DoorInfo } from '../../../vendor/rs-sdk/sdk/pathfinding';
+import type { Tile } from './world-types';
 
 export type StartDoorPathfinder = {
     getDoorAt(level: number, x: number, z: number): DoorInfo | undefined;
@@ -50,7 +50,7 @@ type DoorBlockingSdk = {
 };
 
 let sdkPathfinder: StartDoorPathfinder | null = null;
-const loadSdkPathfinder = (): StartDoorPathfinder => sdkPathfinder ??= require('../../../../vendor/rs-sdk/sdk/pathfinding') as StartDoorPathfinder;
+const loadSdkPathfinder = (): StartDoorPathfinder => sdkPathfinder ??= require('../../../vendor/rs-sdk/sdk/pathfinding') as StartDoorPathfinder;
 
 // Blocks the uncrossed start doors of a walk to `to` in the SDK session. Returns the doors it blocked.
 export function blockUncrossedStartDoors(sdk: DoorBlockingSdk, to: Tile, pf: StartDoorPathfinder = loadSdkPathfinder()): DoorInfo[] {

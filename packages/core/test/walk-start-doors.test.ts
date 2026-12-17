@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from 'bun:test';
 import * as pf from '../../../vendor/rs-sdk/sdk/pathfinding';
-import { blockUncrossedStartDoors, START_DOOR_BLOCK_MS, uncrossedStartDoors } from '../src/walk/start-doors';
+import { blockUncrossedStartDoors, START_DOOR_BLOCK_MS, uncrossedStartDoors } from '../src/walk-start-doors';
 
 // The Yanille druid room door loc_2559 at 2601,9482 (a wall on the south edge of its tile, locked from outside). Inside
 // the room, at 2601,9482, the walk to 2613,9485 goes north and does not go through it; from outside, at 2601,9481, it does.
