@@ -656,6 +656,38 @@
       "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
     },
     {
+      "id": "fletch-40-unlock",
+      "label": "Fletching 40 Unlock for fletch-willow (Lumbridge Normal-Log Arrow Shafts and Held Feathers)",
+      "guideOrder": 19.6,
+      "kind": "prep",
+      "place": "lumbridge",
+      "qp": 0,
+      "requires": [
+        "fletch-10-unlock"
+      ],
+      "train": {
+        "skill": "fletching",
+        "toLevel": 40,
+        "xpPerTick": {
+          "floor": 10.94,
+          "realistic": 10.74,
+          "evidence": "MEASURED",
+          "source": "extra:fletch-40-unlock hosted run 50010483259 (seeds 7, 8, 9): Fletching 12 -> 40 at the trees east of Lumbridge castle with a mithril axe, a knife and 105 feathers: 14,625 Fletching XP in 1,337 / 1,345 / 1,402 ticks (64 normal logs cut into 15 arrow shafts each, 105 headless arrows). Realistic pooled (43,875 / 4,084), floor the best seed. A normal tree falls after one log, so walks and empty-tree waits (noTreeTicks 315-399) are most of the ticks; Draynor's few trees took 2,748 ticks in a local run."
+        }
+      },
+      "evidence": "MEASURED",
+      "strict": {
+        "segment": "ironman-plan-stages 39-fletch-40-unlock",
+        "run": "50012270084",
+        "ticks": [
+          981,
+          887,
+          860
+        ]
+      },
+      "source": "Fletching 40 is the minLevel of fletch-banked-willows and fletch-willow. Without this row only arrows-own (after smith-iron-furnace) or qp-frem-ikov-misc (after heroes-quest) reach it, which holds Fletching 99 late. Step: scripts/aio-skiller.ts woodcutting fresh45 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=40 (scripts/ironman-live-run/plan-stages.ts)."
+    },
+    {
       "id": "tourist-trap",
       "label": "The Tourist Trap (1x Agility, 1x Smithing)",
       "guideOrder": 20,

@@ -234,6 +234,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, inventory: [{ id: 1351, count: 1 }] },
       pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=(?:1\d|[2-9]\d) /.test(s) && / died=false /.test(s),
     }),
+    // The ironman row fletch-40-unlock: Fletching 12 -> 40 for fletch-willow's gate, from HaggisIron's own kit (mithril
+    // axe, knife, 105 feathers). Normal logs into 15 shafts, and the held feathers make headless arrows until they run
+    // out. The trees east of Lumbridge castle: a normal tree falls after one log, and Draynor's few trees cost about 43
+    // ticks a log in walks (2,748 ticks to 40 in a local run) against about 20 here (750 ticks to 35).
+    skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=lumbridge', 'WC_TREE=tree', 'WC_BURY=0', 'WC_FLETCH=shafts', 'FLETCH_TARGET=40', 'CAP=4000'], {
+      key: 'extra:fletch-40-unlock', timeoutMs: 600_000, output: /^RESULT ok .*? ticks=(\d+)/m,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Woodcutting: 99, Fletching: 12, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 65 }, inventory: [{ id: 1355, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 314, count: 105 }] },
+      pass: s => ok(s) && /FLETCH_RESULT mode=shafts fletching=40 /.test(s) && / died=false /.test(s),
+    }),
     // The same longbow loop with the bows banked at the Draynor bank (WC_FLETCH_BANK=1), for the flax bow strings
     // (ironman row fletch-willow).
     skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_TARGET=85', 'CAP=4000'], {

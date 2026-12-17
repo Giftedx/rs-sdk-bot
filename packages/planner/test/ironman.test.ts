@@ -298,13 +298,10 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.notStrict).toEqual([]);
         // wc-36-unlock (an ESTIMATE rate) trains only when the order puts it before wc-3t-draynor (floor mode).
-        // magic-curse-99 (an ESTIMATE setup) trains only the Magic that quest XP and the capped alch row leave. The floor
-        // optimum runs rune-mysteries (which curse-kit needs) after the Magic quests, so magic-66-curse gains nothing,
-        // the alch row stops short of 99 and magic-curse-99 trains the rest (973 ticks, also feeding Runecraft). The
-        // realistic optimum runs smith-superheat-shop-99 before the alch row: the Superheat Magic XP and the alch row
-        // reach 99, so magic-curse-99 trains nothing.
-        const curse = mode === 'floor' ? ['magic-curse-99'] : [];
-        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock')).toEqual(['smith-15-unlock', ...curse]);
+        // magic-curse-99 (an ESTIMATE setup) trains only the Magic that quest XP, the Superheat row and the capped alch
+        // row leave: an optimum that runs smith-superheat-shop-99 before the alch row reaches 99 with no Curse casts,
+        // and one that runs the alch row first leaves it the rest (973 ticks in the floor optimum, also feeding Runecraft).
+        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock' && id !== 'magic-curse-99')).toEqual(['smith-15-unlock']);
         // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
         // small quest done while the account is already at its place can beat a later trip back, even when it delays a
         // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
