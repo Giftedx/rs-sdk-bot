@@ -2774,14 +2774,20 @@ export async function runRangedCamp(
                     tracked = { index: n.index, hp: n.hp, xp: xp() };
                     excessTicks = 0;
                 } else if (campForeignDamage({ hpAtTarget: tracked.hp, hpNow: n.hp, xpAtTarget: tracked.xp, xpNow: xp() })) {
-                    if (++excessTicks >= 2) foreign = true;
+                    if (++excessTicks >= 2) {
+                        if (!foreign) console.log('RANGED_CAMP_FOREIGN ' + JSON.stringify({ why: 'damage', tick: s.tick(), index: n.index, tracked, hp: n.hp, xp: xp() }));
+                        foreign = true;
+                    }
                 } else excessTicks = 0;
             }
             if (n) {
                 // A dragon that cannot reach the safespot drops its target while still in combat (inCombat,
                 // targetIndex -1) and takes it up again: that is no other player's claim. Another player near the
                 // camp is caught by otherPlayers(), or with shareCamp by campForeignDamage.
-                if (campOwnershipConflict(n, own!) && n.targetIndex !== -1) foreign = true;
+                if (campOwnershipConflict(n, own!) && n.targetIndex !== -1) {
+                    if (!foreign) console.log('RANGED_CAMP_FOREIGN ' + JSON.stringify({ why: 'target', tick: s.tick(), index: n.index, hp: n.hp, targetIndex: n.targetIndex, own }));
+                    foreign = true;
+                }
                 if (n.hp === 0 || n.animId === p.deathAnim) {
                     witness = true;
                     death = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
