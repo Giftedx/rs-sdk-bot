@@ -920,9 +920,16 @@ async function farmCampDrops(
     let refusals = 0;
     let underAttackUntil = 0;
     let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
+    // The longest gap with no progress: the margin of CAMP_IDLE_LEAVE_TICKS at a site with no other player.
+    let maxIdleTicks = 0;
+    const end = (e: CampEnd): CampEnd => {
+        console.log('LEGENDS_CAMP_END ' + JSON.stringify({ camp: camp.label, end: e, siteTicks: q.s.tick() - siteStartTick, refusals, maxIdleTicks, held: heldDrops() }));
+        return e;
+    };
     for (;;) {
-        if (heldDrops() >= wantCount) return 'done';
-        if (q.s.tick() >= deadline) return 'deadline';
+        maxIdleTicks = Math.max(maxIdleTicks, q.s.tick() - lastProgressTick);
+        if (heldDrops() >= wantCount) return end('done');
+        if (q.s.tick() >= deadline) return end('deadline');
         await q.guard(`${camp.label} camp`);
         if (q.dialogOpen()) await shutDialog(q);
         const xpNow = q.xp('Hitpoints');
@@ -963,7 +970,7 @@ async function farmCampDrops(
                 drops: (ls?.groundItems ?? []).filter((g: any) => dropSet.has(g.id)).map((g: any) => ({ id: g.id, x: g.x, z: g.z,
                     retry: (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) - q.s.tick() })),
                 combat: ls?.player?.combat }));
-            return reason;
+            return end(reason);
         }
         const before = heldDrops();
         const curTick = q.s.tick();
