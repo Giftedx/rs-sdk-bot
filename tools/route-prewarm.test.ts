@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PLACE_HUBS } from './ironman-travel';
+import type { Tile } from '../packages/core/src/world';
 import { stageRow,
     IRONMAN_SEED_BOT,
     IRONMAN_SEED_HUBS,
@@ -203,7 +204,7 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'] })).toEqual(ironmanSeedWalks());
         // Another account's walk in a row this account runs next counts at any age, planned for this account.
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'], rows: ['regicide'], as: 'IronKilt' }))
-            .toEqual([{ bot: 'IronKilt', from, to, ms: 15164 }]);
+            .toEqual([{ bot: 'IronKilt', from, to, ms: 15164, row: 0 }]);
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'], rows: ['dragon-slayer'], as: 'IronKilt' })).toEqual(ironmanSeedWalks());
         expect(stageRow('plan-53-regicide')).toBe('regicide');
         expect(stageRow('manual-69b-fire-talisman')).toBe('fire-talisman');
@@ -223,6 +224,52 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('with next rows, a prewarm takes no walk of a stage row the account has passed, and plans the first row first', () => {
+    // HaggisIron before plan-24: 25 of its 31 prewarm walks came from its own Dragon Slayer, Dig Site and Knight's Sword
+    // runs, and the last Shilo Village walk got no budget.
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-rows-'));
+    try {
+        const t = (x: number, z: number) => ({ x, z, level: 0 });
+        const slow = (from: Tile, to: Tile, ms: number) => `WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms, budgetMs: 15000, reason: 'live wait limit' })}`;
+        writeFileSync(join(dir, 'plan-22-dragon-slayer.log'), [
+            '=== [2026-12-16T10:00:00.000Z] START plan-22-dragon-slayer account=HaggisIron release=aaaaaaaaaaaa freeGB=14 ===',
+            slow(t(2823, 3449), t(3087, 3409), 10560),
+        ].join('\n'));
+        writeFileSync(join(dir, 'plan-28-shilo-village.log'), [
+            '=== [2026-12-15T10:00:00.000Z] START plan-28-shilo-village account=IronKilt release=aaaaaaaaaaaa freeGB=14 ===',
+            slow(t(2574, 3331), t(2598, 3211), 9000),
+        ].join('\n'));
+        writeFileSync(join(dir, 'plan-27-sea-slug.log'), [
+            '=== [2026-12-15T09:00:00.000Z] START plan-27-sea-slug account=IronKilt release=aaaaaaaaaaaa freeGB=14 ===',
+            slow(t(2639, 3172), t(2717, 3302), 5000),
+        ].join('\n'));
+        writeFileSync(join(dir, 'plan-24-wc-3t-draynor.log'), [
+            '=== [2026-12-16T11:00:00.000Z] START plan-24-wc-3t-draynor account=HaggisIron release=aaaaaaaaaaaa freeGB=14 ===',
+            slow(t(3092, 3244), t(3080, 3237), 2500),
+        ].join('\n'));
+        const walks = collectPrewarmWalks({ logsDir: dir, hours: 24, minMs: 2000, bots: ['HaggisIron'], rows: ['wc-3t-draynor', 'sea-slug', 'shilo-village'], as: 'HaggisIron' });
+        expect(walks.map(w => [w.from.x, w.row])).toEqual([[3092, 0], [2639, 1], [2574, 2]]);
+        // With no rows, the account's own recent walks count as before.
+        expect(collectPrewarmWalks({ logsDir: dir, hours: 24, minMs: 2000, bots: ['HaggisIron'] }).map(w => w.from.x).sort()).toEqual([2823, 3092]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a live wait for a quest-sweep search is a search with no bank stock, and the prewarm plans it so', () => {
+    const from = { x: 2823, z: 3449, level: 0 }, to = { x: 3087, z: 3409, level: 0 };
+    const wait = (extra: object = {}) => `WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: 10560, budgetMs: 15000, reason: 'live wait limit', ...extra })}`;
+    const sweep = `QUEST_SWEEP_SPELL ${JSON.stringify({ from, to, planned: false, travel: false })}`;
+    expect(slowWalks([wait(), sweep].join('\n'), 'HaggisIron', 2000)).toEqual([{ bot: 'HaggisIron', from, to, ms: 10560, stock: false }]);
+    expect(slowWalks(wait({ stock: false }), 'HaggisIron', 2000)).toEqual([{ bot: 'HaggisIron', from, to, ms: 10560, stock: false }]);
+    expect(slowWalks([wait({ stock: true }), sweep].join('\n'), 'HaggisIron', 2000)).toEqual([{ bot: 'HaggisIron', from, to, ms: 10560 }]);
+    // A goTo wait (WALK_ROUTE_INFRA after it) keeps the bank stock.
+    expect(slowWalks([wait(), `WALK_ROUTE_INFRA ${JSON.stringify({ reason: 'timeout', from, to })}`].join('\n'), 'HaggisIron', 2000))
+        .toEqual([{ bot: 'HaggisIron', from, to, ms: 10560 }]);
+    // A sweep line for another goal says nothing about this wait.
+    expect(slowWalks([wait(), sweep.replace('3087', '3088')].join('\n'), 'HaggisIron', 2000)).toEqual([{ bot: 'HaggisIron', from, to, ms: 10560 }]);
 });
 
 test('route-prewarm CLI --dry --ironman with empty logs never emits PREWARM walks=0', async () => {
