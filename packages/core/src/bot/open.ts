@@ -1,5 +1,5 @@
 // Bot session login, world/account binding, monitor attachment, tick loop, and death recovery.
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { DeathSnapshot } from '../death-recovery';
@@ -249,6 +249,8 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     const stallLimit = stallTicksNow();
     const trace = localServer && process.env.BENCH_TRACE && process.env.IRONMAN_LIVE_STAGE === '1'
         ? join(process.env.BENCH_TRACE, `${basename(name)}-${Date.now()}-${process.pid}.ticks`) : null;
+    // A route-chain --set BENCH_TRACE names a folder that no step makes.
+    if (trace) mkdirSync(process.env.BENCH_TRACE!, { recursive: true });
     const led = startLedger(
         s as any,
         () => randomEvents.get(s)?.lastAction() ?? null,

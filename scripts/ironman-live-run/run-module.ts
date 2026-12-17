@@ -2,7 +2,7 @@
 // OwnKillLootGuard, and prints STAGE_STATE and STAGE_RECEIPT right before logout.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { OpenBotOptions } from '../../packages/core/src/bot';
@@ -561,6 +561,7 @@ async function practiceSession(account: string, start: string, end: string): Pro
                 const trace = process.env.BENCH_TRACE;
                 let sha256: string | undefined;
                 if (trace && stage !== group.at(-1)) {
+                    mkdirSync(trace, { recursive: true });
                     writeFileSync(join(trace, stage.id + '.sav'), bytes);
                     if (replayShops) writePracticeShops(join(trace, stage.id + '.sav'), practiceShopSnapshot());
                     sha256 = createHash('sha256').update(bytes).digest('hex');

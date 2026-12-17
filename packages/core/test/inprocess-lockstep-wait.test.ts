@@ -1,5 +1,5 @@
 import {test,expect,afterEach} from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {BotSDK} from '../../../vendor/rs-sdk/sdk/index';
@@ -64,6 +64,25 @@ for (const inherited of [false, true]) test(`one lockstep acknowledgement per ti
  expect(Object.hasOwn(c,'flush')).toBe(!inherited);
  c.writeOpcode(heartbeat);c.flush();
  expect(writes).toHaveLength(3);
+});
+
+// route-chain --set SIM_ACK_FILE names a file in a folder that no step makes (run 50034895718: ENOENT on the first held tick).
+test('ack tracing makes the folder of SIM_ACK_FILE',()=>{
+ const previous=process.env.SIM_ACK_FILE;
+ process.env.SIM_LOCKSTEP='1';
+ const dir=mkdtempSync(join(tmpdir(),'ack-fixture-'));
+ const sub=join(dir,'seed-8','warmtrace');
+ process.env.SIM_ACK_FILE=join(sub,'chain.ack');
+ const {client,sdk}=tickClient();
+ const shim=createShim(client,sdk);
+ try{
+  shim.start();
+  expect(existsSync(sub)).toBe(true);
+ }finally{
+  shim.stop('fixture-ended');
+  if(previous===undefined)delete process.env.SIM_ACK_FILE;else process.env.SIM_ACK_FILE=previous;
+  rmSync(dir,{recursive:true,force:true});
+ }
 });
 
 test('ack tracing keeps inherited SDK actions distinct from explicit overrides',()=>{
