@@ -135,7 +135,7 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
-const FIRE_STAVES = [1387, 1393, 1401];
+export const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
@@ -714,6 +714,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // status view can miss the natures the trip bought). Own-curse trains any Magic XP the natures leave, as in
     // magic-firebolt-shop-99, so the row ends at Magic 99.
     'magic-alch-lundail': {
+        // A status with no bank read prices the staff and natures at 0 (plan-row-live.ts purchaseCost): read the nearest
+        // bank first, so the knight farm covers them.
+        fundingBank: 'nearest',
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
             { text: 'scripts/route/lundail-laws.ts 1 NATURES_TO_LEVEL=99' },
