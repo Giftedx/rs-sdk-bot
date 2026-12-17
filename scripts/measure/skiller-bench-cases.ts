@@ -850,6 +850,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // cost: walk to the source, take the item, bank it.
     ...ERRAND_PROOFS.map(([key, id, count, x, z]) => ({ ...skiller('foraging', 'spawn', 'fresh_lumbridge', [String(id), String(count), 'TICKS=400'],
         { presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }), key: `extra:errand-${key}` })),
+    // HaggisIron plan-33's doogle leaves errand from where the step before it ended (Sheep Herder, 2617,3299), not from
+    // the host's place. `far-held` has no NEAR: the nearest spawn is the Feldip one at 2562,2973, and the bank walk ends
+    // past TICKS with the item held. `far-near` is the errand step as errand-stack.ts errandStep writes it. A pass banks
+    // the item with no logged-out wait.
+    ...([['far-held', []], ['far-near', ['NEAR=3152,3401,0']]] as const).map(([tag, more]) => ({
+        ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1573', '1', 'TICKS=400', ...more],
+            { presetConfig: { position: { x: 2617, z: 3299, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }),
+        key: `extra:errand-doogle-leaves-${tag}`, pass: (s: string) => ok(s) && !/wait_offline=/.test(s),
+    })),
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
