@@ -277,6 +277,7 @@ export function planErrandRows(stageId: string, view: {
         if (!info || !('steps' in info.spec)) continue;
         const steps = info.spec.steps.map((step: RowStep): PlanStep => {
             if ([step.quest, step.skipIfQuest].some(q => q && view?.completeQuests.has(q.toLowerCase()))) return { anchors: [] };
+            if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view?.completeQuests.has(q.toLowerCase()))) return { anchors: [] };
             const forage = step.text.match(/foraging spawn (\d+) (\d+)\b/);
             if (forage) {
                 const id = Number(forage[1]);

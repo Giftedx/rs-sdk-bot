@@ -18,6 +18,7 @@ import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
+import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -41,6 +42,9 @@ export interface RowStep {
     /** Quest journal name: the step is skipped when the quest is complete. Unlike `quest`, the stage does not need
      *  the quest complete: the step is an errand that a later quest makes unnecessary. */
     skipIfQuest?: string;
+    /** Quest journal names: the step gathers an item that only these quests use (itemConsumerQuests), so it is skipped
+     *  when every one is complete. */
+    skipIfQuestsDone?: readonly string[];
     /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
     trains?: { skill: string; level: number };
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
@@ -204,7 +208,16 @@ export const MM_WOOL_STEP: RowStep = { text: 'scripts/route/strict-wool.ts 1', s
 // Ned 319); the sweep carries the Edgeville gloves on its walk from the earth runes to Port Sarim (396 tiles, 393 direct).
 // The cheese is banked because quest sustain eats any food in the pack; the gloves stay in the pack.
 export const CHEESE = 1985, LEATHER_GLOVES = 1059;
-export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE] };
+/** The quests that use an item: those whose own quest preset (presets-data.json quest_<script name>, chain.ts
+ *  QUEST_NAMES) holds it in the pack, the bank or the gear. Partner and helper presets are not quests. */
+export function itemConsumerQuests(id: number): string[] {
+    const presets = QUEST_PRESETS as Record<string, { inventory?: { id: number }[]; bank?: { id: number }[]; equipment?: { id: number }[] }>;
+    return Object.entries(QUEST_NAMES)
+        .filter(([key]) => [...(presets[`quest_${key}`]?.inventory ?? []), ...(presets[`quest_${key}`]?.bank ?? []), ...(presets[`quest_${key}`]?.equipment ?? [])].some(i => i.id === id))
+        .map(([, name]) => name)
+        .sort();
+}
+export const WITCH_CHEESE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${CHEESE} 1 TICKS=800`, skipIfOwnedIds: [CHEESE], skipIfQuestsDone: itemConsumerQuests(CHEESE) };
 export const WITCH_GLOVES_CARRY = `QUEST_SWEEP_CARRY=${LEATHER_GLOVES}:1`;
 
 // Snape grass grows only at 2906,3297, 2907,3295 and 2917,3274 (knowledge/item-sources.json), about 80 tiles from the
@@ -274,7 +287,7 @@ export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
 // back costs about 590 ticks. qp-free-early ends Ernest the Chicken in Draynor Manor and then walks south past Morgan's
 // house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
 export const GARLIC = 1550;
-export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC] };
+export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC], skipIfQuestsDone: itemConsumerQuests(GARLIC) };
 // Digsite takes 2 ropes (presets-data.json quest_dig). Its row comes after Tourist Trap, and with no rope banked the
 // sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne

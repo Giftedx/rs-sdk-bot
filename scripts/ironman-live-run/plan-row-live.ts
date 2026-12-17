@@ -251,6 +251,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (!view) return { run: true, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
+    if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view.completeQuests.has(q.toLowerCase()))) {
+        return { run: false, why: `every quest that uses the item is complete (${step.skipIfQuestsDone.join(', ')})` };
+    }
     if (step.prayerBones) {
         const short = prayerBonesShort(view);
         return short > 0 ? { run: true, why: `Prayer 99 needs ${short} more dragon bones` } : { run: false, why: 'Prayer 99 dragon bones owned' };
