@@ -975,6 +975,37 @@ export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readon
     return null;
 }
 
+/**
+ * A bank pass that deposits an item and withdraws the same item ends with the same pack as a pass that does neither:
+ * the deposit only made room for the withdrawal. The bank-view check nets the two before it decides to walk to a bank
+ * (a gobdip rerun after a shop wait deposited 5 salmon, withdrew 5 salmon, and walked 217 ticks to Draynor Bank for
+ * it). A deposit of all (count -1) counts what the pack holds.
+ */
+export function netBankPass(deposits: readonly Item[], withdraw: readonly Item[], pack: readonly Item[]): { deposits: Item[]; withdraw: Item[] } {
+    const want = new Map<number, number>();
+    for (const w of withdraw) want.set(w.id, (want.get(w.id) ?? 0) + w.count);
+    const outDeposits: Item[] = [];
+    for (const d of deposits) {
+        const wanted = want.get(d.id) ?? 0;
+        if (wanted <= 0) {
+            outDeposits.push({ id: d.id, count: d.count });
+            continue;
+        }
+        const deposit = d.count < 0 ? countItems(pack, d.id) : d.count;
+        const both = Math.min(deposit, wanted);
+        want.set(d.id, wanted - both);
+        if (deposit > both) outDeposits.push({ id: d.id, count: deposit - both });
+    }
+    const outWithdraw: Item[] = [];
+    for (const w of withdraw) {
+        const left = want.get(w.id) ?? 0;
+        if (left <= 0) continue;
+        outWithdraw.push({ id: w.id, count: left });
+        want.set(w.id, 0);
+    }
+    return { deposits: outDeposits, withdraw: outWithdraw };
+}
+
 export const MAX_HOP = 180;
 export const HOP_GAIN = 50;
 export const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
