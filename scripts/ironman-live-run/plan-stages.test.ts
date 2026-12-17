@@ -16,7 +16,7 @@ import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/sm
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, CURSE_KIT_THREAD } from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -380,6 +380,21 @@ describe('the row runner rules', () => {
         const ghost = { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' };
         expect(stepDecision(ghost, view({ completeQuests: new Set(['the restless ghost']) })).run).toBe(false);
         expect(stepDecision(ghost, view()).run).toBe(true);
+    });
+
+    test('the lundail-runes row buys the teleport runes at Lundail, for an account that can cast the teleports', () => {
+        expect((PLAN_ROWS['lundail-runes'] as { steps: RowStep[] }).steps).toEqual([LUNDAIL_FLOAT_STEP]);
+        expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
+        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3');
+        const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
+        // HaggisIron: Magic 65, no laws.
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500)).run).toBe(true);
+        // Below Camelot Teleport's Magic 45 the runes are no use.
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(45) - 1))).toEqual({ run: false, why: `Magic ${xpForLevel(45) - 1} XP < level 45 (${xpForLevel(45)})` });
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(45))).run).toBe(true);
+        // A rerun after the trip holds the laws.
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_FLOAT.law - 1)).run).toBe(true);
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_FLOAT.law)).run).toBe(false);
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
