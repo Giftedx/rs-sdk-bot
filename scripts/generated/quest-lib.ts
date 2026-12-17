@@ -12,7 +12,7 @@ import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/s
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { arenaContactTick, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
-import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
+import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -1163,10 +1163,12 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                     const start = { x: pNow.worldX, z: pNow.worldZ, level: 0 };
                     const fast = (p: Awaited<ReturnType<typeof sweepPlan>>) => !!p && (underground || p.legs.some(l => l.kind === 'travel'));
                     const planning = settle(sweepPlan(world, start, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500));
-                    // A plan that does not come in the grace: the corridor walk starts while the search goes on, and a plan
-                    // with a travel leg stops it while the account is still near the plan's start. Live IronKilt and
-                    // HaggisIron stood through 37 such searches (79.2 s) and then walked the corridor all 37 times. An
-                    // underground start waits: the corridor walk cannot climb out.
+                    // A plan that does not come in the grace: the corridor walk starts while the search goes on. A plan
+                    // with a travel leg stops it near the plan's start, or farther on when the plan still costs less than
+                    // the straight line that is left (a corridor walk is never shorter): walkFar then searches again from
+                    // there, and goTo walks while it searches. Live IronKilt and HaggisIron stood through 37 such searches
+                    // (79.2 s) and then walked the corridor all 37 times. An underground start waits: the corridor walk
+                    // cannot climb out.
                     const early = underground
                         ? { kind: 'plan' as const, plan: await planning }
                         : await walkWhilePlanning({
@@ -1174,7 +1176,12 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                             graceMs: EARLY_WALK_GRACE_MS,
                             wants: (p) => {
                                 const at = pos();
-                                return fast(p) && !!at && nearPlanStart({ x: at.worldX, z: at.worldZ, level: at.level }, start);
+                                if (!fast(p) || !at) return false;
+                                const here = { x: at.worldX, z: at.worldZ, level: at.level };
+                                if (nearPlanStart(here, start)) return true;
+                                const left = Math.max(Math.abs(here.x - single.x), Math.abs(here.z - single.z));
+                                const gone = Math.max(Math.abs(here.x - start.x), Math.abs(here.z - start.z));
+                                return spliceWorth(p, gone + left, start, here);
                             },
                             walk: (signal) => {
                                 console.log(`QUEST_WALK_EARLY ${JSON.stringify({ label, to: { x: single.x, z: single.z }, straight })}`);
