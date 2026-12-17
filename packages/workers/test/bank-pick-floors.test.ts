@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { knownBankRecords } from '../../core/src/trip';
-import { BANK_FLOOR_TILES, bankRetryTarget, nearestBankRecord, openableBankRecords } from '../src/quest/prep-utils';
+import { BANK_FLOOR_TILES, UNDERGROUND_Z, bankRetryTarget, nearestBankRecord, openableBankRecords } from '../src/quest/prep-utils';
 
 const banks = () => knownBankRecords().filter(b => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
 
@@ -32,4 +32,22 @@ test('an open with no target that fails walks to the nearest openable bank once'
     expect(bankRetryTarget({ x: 2618, z: 3332 }, banks, at)).toBeUndefined();
     expect(bankRetryTarget(undefined, banks, undefined)).toBeUndefined();
     expect(openableBankRecords(banks).map(b => b.site)).toEqual(['bank:ardougne-south', 'bank:ardougne-north']);
+});
+
+test('the Troll Stronghold underground banks on the surface near it, not in the Mage Arena cellar', () => {
+    // Live IronKilt plan-61 stood at 2827,10065 level 1 and walked to the cellar bank at 2534,4714 with no route.
+    const pick = nearestBankRecord(openableBankRecords(knownBankRecords()), { worldX: 2827, worldZ: 10065, level: 1 });
+    expect(pick?.site).toBe('bank:seers-village-bank:0');
+});
+
+test('an underground tile counts at its surface z against surface banks', () => {
+    const list = [{ x: 0, z: 3700, level: 0 }, { x: 0, z: 4700, level: 0 }];
+    expect(nearestBankRecord(list, { worldX: 0, worldZ: 3600 + UNDERGROUND_Z, level: 0 })).toBe(list[0]);
+    expect(nearestBankRecord(list, { worldX: 0, worldZ: 4600, level: 0 })).toBe(list[1]);
+});
+
+test('a bank off the walker map is not openable', () => {
+    const list = [{ site: 'bank:mage-arena-bank:0', x: 2534, z: 4714, level: 0 }, { site: 'bank:seers-village-bank:0', x: 2727, z: 3493, level: 0 }];
+    expect(openableBankRecords(list).map(b => b.site)).toEqual(['bank:seers-village-bank:0']);
+    expect(openableBankRecords(knownBankRecords()).some(b => b.x === 2534 && b.z === 4714)).toBe(false);
 });

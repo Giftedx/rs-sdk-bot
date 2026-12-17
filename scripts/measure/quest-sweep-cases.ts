@@ -59,18 +59,23 @@ const PRAYER_POTION_4 = 2434;
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
 //   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
 //     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
+//   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
+//     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
+//     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
 function legendsPrepCases(): BenchCase[] {
   const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
   const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
-  const prepCase = (name: string, position: { x: number; z: number }, bank: ReadonlyArray<{ id: number; count: number }>): BenchCase => ({
+  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {}): BenchCase => ({
     key: `extra:legends-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
     scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], pass: atGate, timeoutMs: 480_000,
-    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank] },
+    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank],
+      varps: { ...PRESETS.quest_legends!.varps, ...varps } },
   });
   return [
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+    prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
