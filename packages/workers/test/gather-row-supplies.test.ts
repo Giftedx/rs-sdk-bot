@@ -14,6 +14,12 @@ describe('foraging:spawn source kind', () => {
         expect(spawnGatherHow(1957)).toBe('pick');
         expect(spawnGatherHow(1985)).toBe('spawn');
     });
+
+    test('goblin mail has no ground spawn and comes from kills; bones keep their spawns', () => {
+        expect(spawnGatherHow(288)).toBe('kill');
+        expect(spawnGatherHow(526)).toBe('spawn');
+        expect(spawnGatherHow(526, new Map())).toBe('kill');
+    });
 });
 
 describe('a no-fight quest walks to no bank for optional meals alone', () => {
