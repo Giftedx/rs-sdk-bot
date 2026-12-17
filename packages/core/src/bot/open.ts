@@ -380,7 +380,9 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
             died, stopTicks, stallTicks: stallLimit,
             stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
             leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
-            stalled: () => stalled(led.rows, stallLimit),
+            // Read at each check: a session that the live runner carries into the next stage takes that stage's limit
+            // (plan-stages.ts stageGameplay; a partner stage waits on its partner longer than a solo stage may stand).
+            stalled: () => stalled(led.rows, stallTicksNow()),
         });
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;

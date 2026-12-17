@@ -218,8 +218,17 @@ let planCount = 0;
 
 // The world and its route graph (about 405 MB, seconds to build) are built once per worker.
 function ensureWorld(trace: (phase: string) => void = () => {}): Promise<World> {
-    world ??= (async () => { await loadPathfinding(); trace('pathfinding-ready'); const pathLength = await rsPathLength(); trace('path-length-ready'); return createWorld({ pathLength }); })().catch(error => { world = null; throw error; });
+    world ??= (async () => { await loadPathfinding(); trace('pathfinding-ready'); const pathLength = await rsPathLength(); trace('path-length-ready'); preloadScopeLabels(pathLength); return createWorld({ pathLength }); })().catch(error => { world = null; throw error; });
     return world;
+}
+
+// The saved scope labels of the scopes in use load with the world, before the first plan of this worker: a cold live
+// worker built a scope's labels for 9 to 15 s on its first plan (service.log ROUTE_PLAN_SLOW labelMs 9,154 to 14,997).
+export function preloadScopeLabels(pathLength: { preloadScopeLabels?(): number }): number {
+    const started = performance.now();
+    const loaded = pathLength.preloadScopeLabels?.() ?? 0;
+    if (loaded > 0) console.log('ROUTE_WORKER_SCOPE_LABELS ' + JSON.stringify({ loaded, ms: Math.round(performance.now() - started) }));
+    return loaded;
 }
 
 // A 'warm' message (route-service.ts workerPool, slot 0) builds the world and its route graph before the first plan.
@@ -231,17 +240,28 @@ async function warmWorld(): Promise<void> {
     try { (await ensureWorld()).route(WARM_TILE, WARM_TILE, WARM_ACCOUNT, {}); } catch { /* the first plan builds it again and reports the error */ }
 }
 
-// The pathfinder work of one plan (world/pathfinding.ts pathWork): legs measured and their milliseconds, and scope label
-// builds and their milliseconds. A slow live plan logs it (route-service.ts ROUTE_PLAN_SLOW).
+// The pathfinder work of one plan (world/pathfinding.ts pathWork): legs measured and their milliseconds, scope label
+// builds and their milliseconds, and scope labels loaded from disk (their milliseconds count in labelMs). A slow live
+// plan logs it (route-service.ts ROUTE_PLAN_SLOW).
 export function workOf(before: typeof pathWork, after: typeof pathWork = pathWork): PlanWork {
     return {
         legsMeasured: after.measured - before.measured,
         measureMs: Math.round(after.measureMs - before.measureMs),
         labelBuilds: after.labelBuilds - before.labelBuilds,
         labelMs: Math.round(after.labelMs - before.labelMs),
+        labelLoads: after.labelLoads - before.labelLoads,
     };
 }
-export type PlanWork = { legsMeasured: number; measureMs: number; labelBuilds: number; labelMs: number };
+export type PlanWork = { legsMeasured: number; measureMs: number; labelBuilds: number; labelMs: number; labelLoads: number };
+
+// The CPU milliseconds and page faults of this process during a plan (every thread: the other workers too). A plan whose
+// cpuMs is far below its searchMs waited for the CPU or for memory pages; one near it did work. On Windows the page
+// faults count soft faults too.
+export const cpuMark = (): { cpu: NodeJS.CpuUsage; faults: number } => ({ cpu: process.cpuUsage(), faults: process.resourceUsage().majorPageFault });
+export function cpuSince(mark: { cpu: NodeJS.CpuUsage; faults: number }): { cpuMs: number; faults: number } {
+    const d = process.cpuUsage(mark.cpu);
+    return { cpuMs: Math.round((d.user + d.system) / 1000), faults: process.resourceUsage().majorPageFault - mark.faults };
+}
 
 self.onmessage = async e => {
     const req = e.data;
@@ -272,7 +292,7 @@ self.onmessage = async e => {
         // The budget counts from the request, so a world build inside it does not lengthen the walk's wait.
         const deadline = budgetMs === undefined ? undefined : started + budgetMs;
         const w = await ensureWorld(trace), worldMs = Math.round(performance.now() - started);
-        const searchStart = performance.now(), work0 = { ...pathWork };
+        const searchStart = performance.now(), work0 = { ...pathWork }, cpu0 = cpuMark();
         trace('world-ready');
         const outcome = typeof tripMod.planTripOutcome === 'function'
             ? tripMod.planTripOutcome(w, from, to, acct, stock, undefined, undefined, { deadline })
@@ -284,7 +304,7 @@ self.onmessage = async e => {
             plan: outcome.plan,
             ...('reason' in outcome && outcome.reason ? { reason: outcome.reason } : {}),
             ...('truncated' in outcome && outcome.truncated ? { truncated: true } : {}),
-            timing: { worldMs, searchMs: Math.round(performance.now() - searchStart), ...workOf(work0) },
+            timing: { worldMs, searchMs: Math.round(performance.now() - searchStart), ...workOf(work0), ...cpuSince(cpu0) },
             ...(sqliteBusyErrors > 0 ? { sqliteBusyErrors } : {}),
         });
         if (++planCount % PLAN_GC_INTERVAL === 0 || process.memoryUsage().heapUsed > PLAN_GC_HEAP_BYTES) {

@@ -31,6 +31,10 @@ export const PLAN_ROW_COMPANIONS: Readonly<Record<string, { suffix: string; pres
     'heroes-quest': [{ suffix: 'p', preset: 'quest_hero_helper' }],
 };
 
+// The partner names of a session's partner rows, in order: <account>p, then <account>q.
+export const PARTNER_SUFFIXES = ['p', 'q'] as const;
+const flagValue = (args: readonly string[], flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : undefined; };
+
 /** The STAGE_RECEIPT line run-module.ts printed for `stage` passed. Each child login logs out on its own line. */
 export function planReceiptPassed(stdout: string, stage: string, expected?: readonly string[]): boolean {
     const profile = /^IRONMAN_STAGE_GUARDS (\{.+\})\r?$/m.exec(stdout)?.[1];
@@ -110,9 +114,22 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
         const first = rows[0]!;
         if (rows.length === 1) return first;
         const ids = group.map(s => s.id);
+        // A session that carries the main through partner rows (session-plan.ts canShareLiveSession) brings a partner
+        // for each, with its own name: run-module.ts practiceSession passes it as the row's --alt, as the live runner does.
+        const partners = rows.filter(r => r.companions?.length);
+        if (partners.length > PARTNER_SUFFIXES.length) throw new Error(`session ${first.id} has more partner rows than names`);
+        const companions = partners.flatMap((r, i) => {
+            if (r.companions!.length !== 1) throw new Error(`plan row ${r.id} needs one partner`);
+            return [{ ...r.companions![0]!, suffix: PARTNER_SUFFIXES[i]! }];
+        });
+        const helpers = partners.map(r => flagValue(r.args, '--staged-helper')).filter((h): h is string => !!h);
         // Intermediate save checks run against the engine's /save snapshot at each receipt.
         return {
-            id: first.id, rows: rows.map(r => r.id), script: first.script, args: [...first.args, '--session-end', rows.at(-1)!.id],
+            id: first.id, rows: rows.map(r => r.id), script: first.script,
+            args: [...first.args.slice(0, 4), '--session-end', rows.at(-1)!.id,
+                ...(partners.length ? ['--partners', partners.map((r, i) => `${r.id}=${PARTNER_SUFFIXES[i]}`).join(',')] : []),
+                ...(helpers.length ? ['--staged-helper', helpers.join(',')] : [])],
+            ...(companions.length ? { companions } : {}),
             pass: stdout => planReceiptPassed(stdout, ids.at(-1)!, ids),
             goal: rows.map(r => r.goal).join(' / '),
             timeoutMs: rows.reduce((n, r) => n + r.timeoutMs, 0),

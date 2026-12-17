@@ -800,6 +800,21 @@ export function findCurrentNativeRecoveryQualification(
     return best?.ref ?? null;
 }
 
+/**
+ * The qualification of the recovery code that this checkout runs now: a native recovery proof made for the revision of
+ * session-check.ts and RECOVERY_SCRIPT (recoveryClosureDigest), not the whole launch revision. A merge that does not
+ * change that code keeps the proof. The recovery pass and the hosted qualification (recovery-qualify.ts) both use it.
+ */
+export function currentRecoveryQualification(
+    root: string,
+    endedAt = 0,
+    now = Date.now(),
+    deps: { rev?: (root: string) => string | undefined; find?: typeof findCurrentNativeRecoveryQualification } = {},
+): { rev: string | undefined; ref: RecoveryQualificationRef | null } {
+    const rev = (deps.rev ?? recoveryClosureDigest)(root);
+    return { rev, ref: rev ? (deps.find ?? findCurrentNativeRecoveryQualification)(root, rev, endedAt, now, rev) : null };
+}
+
 export const REPAIR_LEASE_MAX_MS = 900_000;
 
 export function acquireRepairLease(
@@ -1158,13 +1173,13 @@ export async function executeControlledLiveRecovery(
         return { ok: false, deferred: true, detail: 'swarm controller unavailable or source mismatch for controlled recovery' };
     }
 
-    const recoveryProofRev = recoveryClosureDigest(resolvedRoot);
-    const qualification = findCurrentNativeRecoveryQualification(resolvedRoot, recoveryProofRev, target.endedAt, nowFn(), recoveryProofRev);
+    const { rev: recoveryProofRev, ref: qualification } = currentRecoveryQualification(resolvedRoot, target.endedAt, nowFn());
     if (!qualification) {
         return {
             ok: false,
             deferred: true,
-            detail: `${QUALIFICATION_MISSING} for source ${source.slice(0, 12)}; the watchdog runs scripts/measure/session-recovery-qualify.ts on the CI measure job`,
+            detail: `${QUALIFICATION_MISSING} for recovery code ${recoveryProofRev?.slice(0, 12) ?? 'unreadable'} (source ${source.slice(0, 12)}); `
+                + 'the watchdog runs scripts/measure/session-recovery-qualify.ts on the CI measure job',
         };
     }
 

@@ -1081,6 +1081,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"telegrabbed":[1-9]\d*,.*"level":99\b/.test(s),
     }),
+    // The planner row craft-flax (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the arguments equal)
+    // from the state HaggisIron's order reaches it in: Crafting 66, Magic 65, 10 buckets, and the Lundail trip's laws
+    // and airs banked (the 24-law teleport float plus the 102 of the Telekinetic Grab).
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'TELEGRAB=1'], {
+      key: 'extra:craft-flax-row', timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: {
+        position: { x: 2808, z: 3441, level: 0 },
+        skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
+        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }, { id: 563, count: 126 }, { id: 556, count: 209 }],
+      },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
+    }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
@@ -1178,6 +1191,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Attack: 69, Strength: 61, Defence: 62, Hitpoints: 62, Ranged: 1, Prayer: 43 }, bank: [{ id: 841, count: 1 }, { id: 884, count: 600 }, { id: 385, count: 30 }] } },
     { key: 'extra:trooper-end-under-attack', script: 'scripts/measure/combat-end-case.ts', preset: 'fresh_lumbridge', scriptArgs: ['260'], pass: combatEndLeft,
       presetConfig: { position: { x: 2619, z: 3332, level: 0 }, skills: { Attack: 1, Strength: 1, Defence: 60, Hitpoints: 60 }, bank: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }, { id: 333, count: 30 }] } },
+    // A walk that starts beside a door locked on one side (walk-start-doors.ts): pick the Yanille druid room lock, wait
+    // 4 ticks as a live walk does, walk into the room. The SDK walker must not open the door and go back out. 99 melee
+    // keeps the room's chaos druids from attacking, so the logout completes.
+    { key: 'extra:door-pick-walk-yanille', script: 'scripts/measure/door-pick-walk.ts', preset: 'fresh_lumbridge', scriptArgs: ['4'], timeoutMs: 180_000,
+      pass: s => ok(s) && /DOOR_PICK_WALK .*"reached":true/.test(s),
+      presetConfig: { position: { x: 2601, z: 9481, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Thieving: 99, Hitpoints: 99 }, inventory: [{ id: 1523, count: 1 }] } },
     { key: 'fighter:chompy', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['chompy', '1', '1', '1500'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2614, z: 3093, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99 }, varps: { 293: 65 },
         equipment: [{ id: 1718, count: 1, slot: 2 }, { id: 544, count: 1, slot: 4 }, { id: 542, count: 1, slot: 7 }], bank: [{ id: 2883, count: 1 }, { id: 2866, count: 32 }, { id: 2434, count: 1 }, { id: 2872, count: 1 }] } },

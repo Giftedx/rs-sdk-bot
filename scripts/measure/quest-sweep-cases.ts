@@ -50,32 +50,50 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
   { id: LEGENDS_ITEMS.shark, count: 30 },
 ];
 const PRAYER_POTION_4 = 2434;
+const SNAPE_GRASS = 231;
+// The pack of live IronKilt at the plan-61 start bank (its DEPOSIT_RECEIPT lines), less the lockpick, which the case
+// keeps in the bank: 4 salmon, a rune axe, a mithril scimitar and an anti-dragon shield.
+const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }];
 
 // The solo Legends prep (legends-prep.ts prepSoloSegA) alone, from the places where live runs stopped, so a prep fix
 // proves on practice before a live retry. LEG_PREP_ONLY=1 ends the quest script at the guild gate. The bank holds 3
-// prayer potions, so no case farms the Ardougne druids for ranarrs (ensurePrayerPots).
+// prayer potions, so these cases farm no ranarrs (ensurePrayerPots), except druid-ranarr.
 //   yanille-resume: a run that stopped in the north part of the Yanille agility dungeon walks out by hand: stairs up,
 //     monkey bars from the south end, the balancing ledge from 2580,9512, the exit stairs and the web.
+//   yanille-stairs-cell-resume: live IronKilt plan-61 logged in on 2600,9481, the Yanille town dungeon cell south of
+//     the druid room door, and found no route to the monkey bars. The way out climbs the town stairs (loc 1734).
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
 //   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
 //     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
 //   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
 //     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
 //     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
+//   druid-ranarr: no prayer potion and no ranarr, from the Ardougne north bank with IronKilt's plan-61 pack and the
+//     lockpick in the bank, as live IronKilt started its Yanille druid trip: the chaos druid farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
+//     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
+//     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
+//   druid-ranarr-taverley: druid-ranarr with Agility 56, below the Yanille room's 57, so the farm starts at the Taverley
+//     druids. With no other player the camp counts no refusal and leaves only when done (LEGENDS_CAMP_KILL lines).
 function legendsPrepCases(): BenchCase[] {
   const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
   const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
-  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {}): BenchCase => ({
+  const druidRanarrBank = [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.vialWater),
+    { id: LEGENDS_ITEMS.vialWater, count: 3 }, { id: SNAPE_GRASS, count: 2 }];
+  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {},
+    inventory: ReadonlyArray<{ id: number; count: number }> = [], skills: Readonly<Record<string, number>> = {}): BenchCase => ({
     key: `extra:legends-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
     scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], pass: atGate, timeoutMs: 480_000,
-    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank],
+    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS, ...skills }, inventory: [...inventory], bank: [...bank],
       varps: { ...PRESETS.quest_legends!.varps, ...varps } },
   });
   return [
     prepCase('yanille-resume', { x: 2615, z: 9571 }, withPots),
+    prepCase('yanille-stairs-cell-resume', { x: 2600, z: 9481 }, withPots, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
+    prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
+    prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
@@ -413,6 +431,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // Clock Tower started (%cogquest 10 = 1, Kojo done, no cog placed) at the black cog with a bucket of water, as live
+    // HaggisIron stopped at "water on cog" (2612,9639): the sweep hands over in place and the script reads the journal.
+    { key: 'extra:sweep-cog-resume-cellar', script: 'scripts/aio-quester.ts', preset: 'quest_cog', scriptArgs: ['sweep', 'cog'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_cog!, position: { x: 2612, z: 9639, level: 0 }, varps: { ...PRESETS.quest_cog!.varps, 10: 1 } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":1.*"inPlace":true/m.test(s) && /^COG_RESUME .*"placed":\[\]/m.test(s)
+        && /^QUEST_USE_OBJ .*"sent":true/m.test(s) && /^MILESTONE black /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE 1 /m.test(s) },
+    // Black and red on their spindles (%cogquest 3, %cog_bits 35 bits 2 and 4), at the start tile: white and blue only.
+    { key: 'extra:sweep-cog-resume-s3', script: 'scripts/aio-quester.ts', preset: 'quest_cog', scriptArgs: ['sweep', 'cog'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_cog!, varps: { ...PRESETS.quest_cog!.varps, 10: 3, 35: (1 << 2) | (1 << 4) } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^COG_RESUME .*"placed":\["black","red"\]/m.test(s)
+        && /^MILESTONE white /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE (?:1|black|red) /m.test(s) },
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
