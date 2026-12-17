@@ -333,6 +333,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
       pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
+    // Dwarf Cannon from the Camelot Teleport landing with 2 law and 8 air runes and no water rune, as live IronKilt began
+    // it after Legends: the Falador Teleport needs a water rune, which the bank holds.
+    { key: 'extra:dwarfcannon-camelot-no-water', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dwarfcannon!, position: { x: 2757, z: 3478, level: 0 },
+        inventory: (PRESETS.quest_dwarfcannon!.inventory ?? []).filter(i => i.id !== 555), bank: [{ id: 555, count: 38 }, { id: 563, count: 5 }, { id: 556, count: 57 }] },
+      pass: ok },
     // Dwarf Cannon from the repaired cannon (%mcannon 8, FROM=8) with a full pack: Nulodion's notes and mould both drop
     // on the floor (nulodion.rs2:22-23) and his next talk gives the notes again. 2 water runes keep the Falador
     // Teleport from freeing a slot. The overflow step takes both back (packages/workers/src/quest/overflow-pickup.ts).
