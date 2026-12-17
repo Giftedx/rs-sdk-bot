@@ -6,6 +6,7 @@ import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
 import { arenaFrom, arenaJournalStage, ballJournalStage, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
+import { UPASS_STAGES } from '../src/quest/upass-resume';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
 
@@ -996,12 +997,13 @@ describe('underground pass resume', () => {
         expect(upassJournalStage(render(10))).toBe(10);
     });
 
-    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse', () => {
+    test('stage 0 starts at the STAGES index of koftik, stage 1 at cave; stage 2 and later refuse from the start tile', () => {
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
-        const stages = JSON.parse(/const STAGES = (\[[^\]]*\]);/.exec(src)![1]!.replace(/'/g, '"')) as string[];
+        const stages: readonly string[] = UPASS_STAGES;
         expect(upassFrom(0)).toBe(stages.indexOf('koftik'));
         expect(upassFrom(1)).toBe(stages.indexOf('cave'));
         expect(stages.slice(0, 4)).toEqual(['start', 'koftik', 'cave', 'bridge']);
+        expect(src).toContain('UPASS_STAGES as STAGES');
         expect(src).toContain("const FROM = q.stageName('UP_FROM', STAGES);");
         expect([2, 3, 9, 10].map(upassFrom)).toEqual([undefined, undefined, undefined, undefined]);
         const r = QUEST_RESUME.upass!;
