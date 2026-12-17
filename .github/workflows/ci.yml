@@ -89,8 +89,11 @@ on:
 # A master push run has its own group (its commit): a cancelled push run can hold its group for up to 300 s while a
 # stepless Windows job ends, and the next push run must not queue behind it. Pull request runs still cancel older runs
 # of the same branch.
+# A bench run has its own group (its run id), not its pattern list: a group name of about 400 characters (11 patterns)
+# made GitHub refuse the run before any job (run 50026828664), and two runs of one pattern with other seeds or
+# arguments are separate measurements.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ (github.event_name == 'push' && format('push-{0}', github.sha)) || inputs.bench_pattern || (inputs.route_chain && format('route-{0}-{1}', inputs.route_chain, github.run_id)) || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
+  group: ${{ github.workflow }}-${{ github.head_ref || inputs.bench_ref || github.ref_name }}-${{ (github.event_name == 'push' && format('push-{0}', github.sha)) || (inputs.bench_pattern && format('bench-{0}', github.run_id)) || (inputs.route_chain && format('route-{0}-{1}', inputs.route_chain, github.run_id)) || inputs.measure_script || (inputs.pvp_practice && 'pvp') || (inputs.preparation_practice && 'prep') || (inputs.native_practice && 'native') || 'ci' }}
   cancel-in-progress: true
 permissions:
   contents: read

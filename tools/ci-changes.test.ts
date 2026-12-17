@@ -100,6 +100,10 @@ test('ci.yml gives each master push run its own concurrency group and has the ci
   const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
   expect(yml).toMatch(/^  group: [^\n]*\(github\.event_name == 'push' && format\('push-\{0\}', github\.sha\)\)/m);
   expect(yml).toMatch(/^  cancel-in-progress: true$/m);
+  // The bench pattern list stays out of the group name: a long list made GitHub refuse the run (run 50026828664).
+  const group = /^  group: ([^\n]*)$/m.exec(yml)?.[1] ?? '';
+  expect(group).toContain("(inputs.bench_pattern && format('bench-{0}', github.run_id))");
+  expect(group.replace("(inputs.bench_pattern && format('bench-{0}', github.run_id))", '')).not.toContain('inputs.bench_pattern');
   const gate = /\n  ci-ok:\n([\s\S]*?)\n  [a-z][a-z0-9-]*:\n/.exec(yml)?.[1] ?? '';
   expect(gate).toContain('needs: [changes, doc-checks, linux, windows, route-key-parity]');
   expect(gate).toContain('if: always()');
