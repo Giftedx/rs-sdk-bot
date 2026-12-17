@@ -546,7 +546,7 @@ export async function checkUntilBankedBeforeFight(
 }
 
 // The Edgeville dungeon giants of a finite giant job. giant.rs2's body talisman is no rare-table drop, so it drops here too.
-const DUNGEON_GIANT_DROPS = /(big bones|limpwurt root|iron arrow|nature rune|body talisman)/i;
+export const DUNGEON_GIANT_DROPS = /(big bones|limpwurt root|iron arrow|nature rune|body talisman)/i;
 
 export function conf0Drops(target: string): RegExp {
     return CONFIGS[target]?.drops ?? /$^/;

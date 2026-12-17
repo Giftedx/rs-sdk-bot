@@ -18,6 +18,7 @@ import {LEASE_MAX_AGE_MS,SIDE_NAME} from '../packages/core/src/fleet';
 import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
+import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
 
 type BrainChain = { account: string; goal?: string; step?: string };
 type Bot={name:string;job?:{enabled?:boolean;state?:string}|null};
@@ -58,7 +59,7 @@ export type LoopStallSummary={count:number;accounts:string[]};
 export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
 export type DeadSummary={total:number;helpers:number;protectedCount:number;lumbridgeHelpers:string[];otherHelpers:string[]};
 // `ironman`: the lines and alerts of the live Ironman runs (tools/ironman-now.ts); null when they could not be read.
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;ironman?:{lines:string[];alerts:string[]}|null};
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;ironman?:{lines:string[];alerts:string[]}|null;audits?:StageAuditSummary[]|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -175,7 +176,9 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
         add('alerts',()=>{
             const alerts=(state.alerts??[]).filter(a=>!a.practice).map(a=>({key:a.kind,name:a.name}));
-            const parts=[...(alerts.length?[tally(alerts)]:[]),...(local.ironman?.alerts??[])];
+            // tools/ironman-stage-audit.ts saves one summary for each account it audits.
+            const audit=stageAuditAlert(local.audits??[],now);
+            const parts=[alerts.length?tally(alerts):null,audit,...(local.ironman?.alerts??[])].filter(Boolean);
             return parts.length?'alerts  '+parts.join('; '):null;
         });
         add('ticks',()=>{
@@ -221,7 +224,7 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
     }else{
         out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
-        add('alerts',()=>local.ironman?.alerts.length?'alerts  '+local.ironman.alerts.join('; '):null);
+        add('alerts',()=>{const parts=[stageAuditAlert(local.audits??[],now),...(local.ironman?.alerts??[])].filter(Boolean);return parts.length?'alerts  '+parts.join('; '):null;});
     }
     add('ironman',()=>local.ironman===undefined?null:local.ironman===null?'ironman not known: the live runs could not be read'
         :local.ironman.lines.length?local.ironman.lines:'ironman no enabled live runner job');
@@ -476,6 +479,8 @@ if(import.meta.main){
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
     const dead=readDeadSummary(fleetStateFile(main));
+    let audits:StageAuditSummary[]|null=null;
+    try{audits=readStageAudits(stageAuditDir(main));}catch{/* unreadable audits hide only that part of the alerts line */}
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
@@ -489,5 +494,5 @@ if(import.meta.main){
             ironman=ironmanMod.ironmanLines(ironmanMod.readIronmanRows(main,runners,Date.now()));
         }
     }catch{/* unreadable runs print as not known */}
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironman},Date.now()))console.log(line);
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironman,audits},Date.now()))console.log(line);
 }

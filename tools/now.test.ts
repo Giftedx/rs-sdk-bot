@@ -97,6 +97,16 @@ test('every fact of the state gets a line',()=>{
     expect(text).toContain('here    master @ abc1234, 0 changed files, 0 behind, 0 ahead of origin/master (fetched 2 min ago), SDK patch applied');
 });
 
+test('a saved stage audit with waste joins the alerts line, with or without the dashboard',()=>{
+    const audits=[{account:'HaggisIron',at:NOW-3_600_000,from:'plan-24-wc-3t-draynor',stages:47,waste:4,lever:7,info:55,line:'x'},
+        {account:'IronKilt',at:NOW,from:'plan-55-x',stages:16,waste:0,lever:1,info:0,line:'y'}];
+    const audit='stage audit HaggisIron waste 4, lever 7 from plan-24-wc-3t-draynor (1.0 h old)';
+    expect(nowLines(state(),local({audits}),NOW)).toContain(`alerts  stuck 1 (A); ${audit}`);
+    expect(nowLines(null,local({audits}),NOW)).toContain(`alerts  ${audit}`);
+    expect(nowLines({...state(),alerts:[]},local({audits}),NOW)).toContain(`alerts  ${audit}`);
+    expect(nowLines(null,local({audits:audits.slice(1)}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+});
+
 test('snapshot age stays separate from synced controller renewals and remote health',()=>{
     const lines=nowLines(state(),local({syncedLeases:[{side:'cloud',pid:33,at:NOW-2*MIN},{side:'local',pid:22,at:NOW-20*MIN}]}),NOW);
     expect(lines).toContain('sides   snapshots: local 5 min, cloud 5.0 d LATE');
