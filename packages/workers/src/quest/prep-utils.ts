@@ -43,6 +43,18 @@ export function bankCounts(s: Session): Record<number, number> {
     return out;
 }
 
+// The tiles a change of floor costs in the bank choice: a stair or ladder is a few steps.
+export const BANK_FLOOR_TILES = 10;
+/**
+ * The bank nearest to `p` by Chebyshev tiles plus BANK_FLOOR_TILES for each floor between them. A choice among banks on
+ * the same floor alone sent live IronKilt from the Yanille Magic Guild upper floor to the Gnome Stronghold bank (level
+ * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor.
+ */
+export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], p: { worldX: number; worldZ: number; level: number }): B | undefined {
+    const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
+    return [...banks].sort((a, b) => cost(a) - cost(b))[0];
+}
+
 export async function openBankChecked(q: QuestPrepHandle, label: string, targetBank?: BankTargetPoint, reserve?: ReadonlyMap<number, number>): Promise<Record<number, number>> {
     await q.guard(`open bank: ${label}`);
     let resolvedTarget = targetBank;
@@ -54,12 +66,7 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
             const p = q.pos();
             if (p) {
                 const { knownBankRecords } = await import('../../../core/src/trip');
-                const banks = knownBankRecords().filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
-                const sameLevel = banks.filter((b) => b.level === p.level);
-                const pool = sameLevel.length ? sameLevel : banks;
-                resolvedTarget = [...pool].sort(
-                    (a, b) => Math.max(Math.abs(a.x - p.worldX), Math.abs(a.z - p.worldZ)) - Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)),
-                )[0];
+                resolvedTarget = nearestBankRecord(knownBankRecords().filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? '')), p);
             }
         }
     }
