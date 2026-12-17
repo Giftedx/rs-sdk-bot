@@ -135,14 +135,24 @@
       "qp": 1,
       "lump": true,
       "ticks": {
-        "floor": 228,
-        "realistic": 300
+        "floor": 392,
+        "realistic": 395
       },
-      "evidence": "ESTIMATE",
-      "source": "Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late.",
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late.",
       "coins": {
         "gain": 600,
         "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 33-qp-free-early",
+        "run": "50011059952",
+        "ticks": [
+          586,
+          589,
+          586
+        ],
+        "travel": 194
       }
     },
     {
@@ -435,14 +445,24 @@
       },
       "lump": true,
       "ticks": {
-        "floor": 3342,
-        "realistic": 3869
+        "floor": 3310,
+        "realistic": 3663
       },
-      "evidence": "ESTIMATE",
-      "source": "0.31 of ironman-plan-stages 15-qp-early-xp (hosted run 48184926601, 11372/10781/12479t for the nine quests). Crafting XP: quest_murder 14,060, quest_itgronigen 22,500, quest_gobdip 2,000 tenths (x2.5 at 25x). The other six quests give no XP or XP in skills the plan has at 99 by then: row qp-early-late.",
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 34-qp-early-xp on HaggisIron's order (hosted chained run 50011059952): 3,895/3,639/3,542 ticks at seeds 7/8/9, less the planner's 232-tick walk in. 0.31 of ironman-plan-stages 15-qp-early-xp (hosted run 48184926601, 11372/10781/12479t for the nine quests). Crafting XP: quest_murder 14,060, quest_itgronigen 22,500, quest_gobdip 2,000 tenths (x2.5 at 25x). The other six quests give no XP or XP in skills the plan has at 99 by then: row qp-early-late.",
       "coins": {
         "gain": 2000,
         "source": "server quest scripts inv_add(inv, coins, N): quest_murder 2,000"
+      },
+      "strict": {
+        "segment": "ironman-plan-stages 34-qp-early-xp",
+        "run": "50011059952",
+        "ticks": [
+          3895,
+          3639,
+          3542
+        ],
+        "travel": 232
       }
     },
     {
@@ -1119,11 +1139,21 @@
       },
       "lump": true,
       "ticks": {
-        "floor": 9889,
-        "realistic": 12108
+        "floor": 5635,
+        "realistic": 6375
       },
-      "evidence": "ESTIMATE",
-      "source": "Half of ironman-plan-stages 28-qp-mid-skilling (hosted run 48184926601, 14977/18215/18123t for the six quests) plus 3,000t for Scorpion Catcher with Alfred Grimhand's Barcrawl (kit benches 910-942t and 1,466-1,486t, research/quest-points-board.md). XP: quest_elemental_workshop Crafting 50,000 and Smithing 50,000; quest_chompybird Fletching 2,620, Cooking 14,700, Ranged 7,350; quest_scorpcatcher Strength 66,250 tenths (x2.5 at 25x); quest_zanaris has no stat_advance. Hero's Quest needs Lost City (quest_hero.rs2:2); Horror from the Deep (qp-frem-ikov-misc, after Hero's Quest) needs the Barcrawl that Scorpion Catcher does (modes.ts QUEST_PREREQUISITES horror). Elemental Workshop takes the thread qp-free-early buys; Lost City's tree spirit fight uses Protect from Melee (sweep-plan.ts prayer guard 43). Big Chompy Bird Hunting stays here: its Fletching XP gives arrows-own its Fletching 15 in the orders the live accounts played, and it needs Ranged 30 (chompybird_journal.rs2:10-28). The other quests of the old row: qp-mid-late."
+      "evidence": "MEASURED",
+      "source": "ironman-plan-stages 37-qp-mid-skilling on HaggisIron's order (hosted chained run 50011059952): 6,566/5,826/5,894 ticks at seeds 7/8/9, less the planner's 191-tick walk in. Half of ironman-plan-stages 28-qp-mid-skilling (hosted run 48184926601, 14977/18215/18123t for the six quests) plus 3,000t for Scorpion Catcher with Alfred Grimhand's Barcrawl (kit benches 910-942t and 1,466-1,486t, research/quest-points-board.md). XP: quest_elemental_workshop Crafting 50,000 and Smithing 50,000; quest_chompybird Fletching 2,620, Cooking 14,700, Ranged 7,350; quest_scorpcatcher Strength 66,250 tenths (x2.5 at 25x); quest_zanaris has no stat_advance. Hero's Quest needs Lost City (quest_hero.rs2:2); Horror from the Deep (qp-frem-ikov-misc, after Hero's Quest) needs the Barcrawl that Scorpion Catcher does (modes.ts QUEST_PREREQUISITES horror). Elemental Workshop takes the thread qp-free-early buys; Lost City's tree spirit fight uses Protect from Melee (sweep-plan.ts prayer guard 43). Big Chompy Bird Hunting stays here: its Fletching XP gives arrows-own its Fletching 15 in the orders the live accounts played, and it needs Ranged 30 (chompybird_journal.rs2:10-28). The other quests of the old row: qp-mid-late.",
+      "strict": {
+        "segment": "ironman-plan-stages 37-qp-mid-skilling",
+        "run": "50011059952",
+        "ticks": [
+          6566,
+          5826,
+          5894
+        ],
+        "travel": 191
+      }
     },
     {
       "id": "qp-mid-late",
