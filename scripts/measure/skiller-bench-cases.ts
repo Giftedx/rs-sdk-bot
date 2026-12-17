@@ -941,6 +941,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
+    // The fire-talisman row of the Ironman route for an account with maxed melee: HaggisIron's levels and kit at that
+    // row (Prayer 81, Magic 65, Excalibur, Dragonfire shield, Beads of the dead) and its trout and salmon.
+    { key: 'extra:dark_wizard-maxed-melee', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 }, equipment: [{ id: 616, count: 1, slot: 2 }, { id: 35, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }], bank: [{ id: 333, count: 300 }, { id: 329, count: 190 }] } },
     // A run that starts in the Yanille town dungeon walks out by the world router: the stairs cell west of the druid room
     // (2604,9476) and inside the room (2613,9485), out through the room door that opens from the room side only. The one
     // kill is at the Dark Wizards' Tower on the surface. An empty UNTIL_ITEM clears the profile's talisman target.
