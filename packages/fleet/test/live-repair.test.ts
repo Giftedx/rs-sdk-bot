@@ -38,6 +38,14 @@ describe('a live Ironman end that needs a person holds, with its reason', () => 
         expect(r.why.length).toBeGreaterThan(0);
     });
 
+    test('a partner that needs a session recovery holds, even after an offline wait or a held claim', () => {
+        const runnerLine = '[live-runner] Stopped before plan-32-qp-free-early: partner Billionaire needs a session recovery: '
+            + 'its account claim is held by swarm (billionaire by pid 30696 since 2026-12-16T22:32:10.932Z; logout held)';
+        for (const result of [undefined, 'RESULT ok wait-offline logout (plan-31-flax-bowstrings)', 'RESULT fail login: Error: fleet account claim held by swarm']) {
+            expect(classifyLiveEnd({ reason: GAVE_UP, result, runnerLine })).toMatchObject({ kind: 'partner-recovery', retry: false });
+        }
+    });
+
     test('an owner stop wins over a login refusal in the same run', () => {
         expect(classifyLiveEnd({
             reason: GAVE_UP, result: 'RESULT fail login: Error: connect ECONNREFUSED',
