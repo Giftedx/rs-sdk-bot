@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { PLAN_ROW_SCRIPT } from './plan-stages';
 import { releaseMovedSinceStart, runsInProcess, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
-import { isWorkerReleaseHold } from '../../packages/core/src/worker-release/peers';
+import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import type { StageDef } from './stage-receipt';
 
 const planRow = { id: 'plan-16-dig-site', kind: 'module', script: PLAN_ROW_SCRIPT } as StageDef;
