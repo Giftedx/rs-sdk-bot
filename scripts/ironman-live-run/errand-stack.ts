@@ -34,7 +34,8 @@ import { planRowInfo, planStages, type RowStep } from './plan-stages';
 export const ERRAND_REACH = 24;
 export const ERRAND_MIN_SAVE = 48;
 export const ERRAND_CLUSTER = 16;
-// The tick cap of an errand step: a walk of up to ERRAND_REACH tiles each way, the pick, and the bank.
+// The tick cap of an errand step's gathering (runSpawn TICKS). It does not stop the first trip or the deposit of a held
+// item, so it bounds only a second trip when the pack has no room for all the units at once.
 export const ERRAND_FORAGE_TICKS = 400;
 
 type How = QuestSweepGround['how'];
@@ -299,9 +300,16 @@ export function planErrandRows(stageId: string, view: {
     return rows;
 }
 
-/** The errand step that plan-row-live.ts runs before the host step. */
+/**
+ * The errand step that plan-row-live.ts runs before the host step. The account stands where the step before ended, not
+ * at the host's place, so NEAR names the planned source: the gather takes the source on the way to the host, and not
+ * the source nearest the account. Live HaggisIron plan-33 planned doogle leaves at 3152,3401 (9 tiles from the host
+ * place), but from 2617,3299 the gather took the Feldip spawn at 2562,2973: a 183-tick walk and a bank walk to Castle
+ * Wars, away from the host.
+ */
 export function errandStep(e: StackedErrand): RowStep {
-    return { text: `scripts/aio-skiller.ts foraging spawn ${e.id} ${e.gather} TICKS=${ERRAND_FORAGE_TICKS}`, skipIfOwnedIds: [e.id], skipIfOwnedMin: e.holdAfter };
+    const near = `${e.source.x},${e.source.z},${e.source.level}`;
+    return { text: `scripts/aio-skiller.ts foraging spawn ${e.id} ${e.gather} TICKS=${ERRAND_FORAGE_TICKS} NEAR=${near}`, skipIfOwnedIds: [e.id], skipIfOwnedMin: e.holdAfter };
 }
 
 /** Set PLAN_ROW_ERRANDS=0 to run the plan rows without stacked errands. */

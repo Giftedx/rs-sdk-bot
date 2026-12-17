@@ -161,7 +161,9 @@ describe('quest keys', () => {
 
 test('errandStep gathers the units and skips once the account holds them', () => {
     const e = stack(rows([place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]), { owned: id => (id === TAR ? 0 : 5) })[0]!;
-    expect(errandStep(e)).toEqual({ text: `scripts/aio-skiller.ts foraging spawn ${TAR} 1 TICKS=${ERRAND_FORAGE_TICKS}`, skipIfOwnedIds: [TAR], skipIfOwnedMin: 1 });
+    // NEAR is the planned source: the account starts at the step before, not at the host's place (live HaggisIron plan-33).
+    const near = `${e.source.x},${e.source.z},${e.source.level}`;
+    expect(errandStep(e)).toEqual({ text: `scripts/aio-skiller.ts foraging spawn ${TAR} 1 TICKS=${ERRAND_FORAGE_TICKS} NEAR=${near}`, skipIfOwnedIds: [TAR], skipIfOwnedMin: 1 });
 });
 
 test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on the Lost City sweep', () => {

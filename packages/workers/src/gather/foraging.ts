@@ -1291,9 +1291,38 @@ export function nonWildernessBanks<T extends { x: number; z: number }>(
     return banks.filter(b => allowWilderness || wildernessLevel(b.x, b.z) === 0);
 }
 
+/** A tile argument `x,z[,level]` (as NEAR=3152,3401,0), or undefined when the text is not one. */
+export function parseTileArg(text: string | undefined): Tile | undefined {
+    const m = text?.trim().match(/^(\d+),(\d+)(?:,(\d))?$/);
+    return m ? { x: Number(m[1]), z: Number(m[2]), level: Number(m[3] ?? 0) } : undefined;
+}
+
+/**
+ * Why a spawn trip that holds the item did not bank it. The tick budget is not a cause: the deposit of a held item
+ * runs past it (runSpawn).
+ */
+export function spawnDepositMiss(o: { stopped: boolean; reachedBank: boolean }): string {
+    return o.stopped ? 'stopped before the deposit' : o.reachedBank ? 'no bank took the item' : 'no bank in reach';
+}
+
+/**
+ * The logged-out wait that a spawn run that ends short asks for. Only a spawn that was not there needs time to come
+ * back. An item that the pack holds needs no respawn: the rerun only banks it, so a wait and a relog cost each open
+ * board the relog ticks for nothing (live HaggisIron plan-33: doogle leaves held, `wait_offline=100 no bank in reach`,
+ * then a relog to deposit at tick 3).
+ */
+export function spawnWaitOffline(o: { failed: boolean; targetMet: boolean; held: number }): string | null {
+    if (o.failed || o.targetMet || o.held > 0) return null;
+    return offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet: false });
+}
+
 export async function runSpawn(
     s: Session,
-    opts: { id: number; target?: number; ticks?: number; allowWilderness?: boolean; stop?: () => boolean; deps?: GatherExternalDeps },
+    opts: {
+        id: number; target?: number; ticks?: number; allowWilderness?: boolean; stop?: () => boolean; deps?: GatherExternalDeps;
+        /** Where the run goes next (a stacked errand's planned source): the gather takes the source on the way there. */
+        near?: Tile;
+    },
 ) {
     const id = opts.id;
     const target = opts.target ?? 27;
@@ -1328,13 +1357,20 @@ export async function runSpawn(
                 || /rune$/i.test(stack?.name ?? '')
                 || [554, 555, 556, 557, 558, 559, 560, 561, 562, 563, 564, 565, 566].includes(id);
             const n = tripSize(target - banked - held(), stackable, 28 - inv().length);
-            if (n > 0) last = (await gatherItems(s, world, [{ id, count: n, how: spawnGatherHow(id) }], walkSpawn)) ?? '';
+            if (n > 0) {
+                const gathers = [{ id, count: n, how: spawnGatherHow(id) }];
+                last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near } : {})) ?? '';
+            }
             const got = held();
             if (!got) break;
+            // TICKS bounds the gathering. The deposit of a held item runs past it: a stop there left the item in the
+            // pack and asked for a relog (live HaggisIron plan-33, ticks=445 of TICKS=400 on the bank walk).
+            const stopped = () => !!opts.stop?.();
             let deposited = false;
+            let reachedBank = false;
             for (const bank of nonWildernessBanks(defaultNearestBanks(here(), opts.deps), allowWilderness).slice(0, 4)) {
                 if (!(await goTo(s, world, bank, accountOf(s), { legTimeoutTicks: 100 })).ok) continue;
-                const stopped = () => !!opts.stop?.() || s.tick() - start >= TICKS;
+                reachedBank = true;
                 if (stopped()) break;
                 const generation = s.bankObservation?.()?.generation ?? -1;
                 if (!(await openBankOrChest(s)).success || !(await waitUntil(s, () => stopped() ||
@@ -1351,7 +1387,7 @@ export async function runSpawn(
                 break;
             }
             if (!deposited) {
-                last = 'no bank in reach';
+                last = spawnDepositMiss({ stopped: stopped(), reachedBank });
                 break;
             }
             console.log(`GATHER_SPAWN trip=${trips} banked=${banked}/${target} t=${s.tick() - start} ${last}`);
@@ -1360,9 +1396,7 @@ export async function runSpawn(
         failed = String(e);
     }
     const targetMet = banked >= target;
-    const waitOffline = !failed && !targetMet
-        ? offlineRespawnAsk({ waitTicks: 100, rerunCostTicks: 25, targetMet })
-        : null;
+    const waitOffline = spawnWaitOffline({ failed: !!failed, targetMet, held: failed ? 0 : held() });
     return {
         ok: !failed && targetMet,
         item: id,
@@ -1789,7 +1823,8 @@ export async function runForagingSession(s: Session, cfg: NormalizedGatherConfig
             const target = cfg.target?.count ?? Number(posArgs[1] ?? env.TARGET ?? 27);
             const ticks = cfg.target?.capTicks ?? Number(env.TICKS ?? env.CAP ?? 6000);
             const allowWilderness = env.ALLOW_WILDERNESS === '1';
-            const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps });
+            const near = parseTileArg(env.NEAR);
+            const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps, ...(near ? { near } : {}) });
             const line = `item=${r.item} banked=${r.banked} target=${r.target} targetMet=${r.targetMet} remaining=${r.remaining} trips=${r.trips} ticks=${r.ticks}${r.waitOffline ? ` ${r.waitOffline}` : ''} ${r.last}`;
             return {
                 ok: r.ok,
