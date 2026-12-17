@@ -1,0 +1,103 @@
+import { expect, test } from 'bun:test';
+import { componentId } from '../../core/src/logout';
+import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, SCROLL, barcrawlCost, barcrawlSigned, readBarcrawlCard, type BarcrawlBar } from '../src/quest/barcrawl';
+import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_OUTPOST_WEST } from '../src/quest/resume';
+import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
+import { keeperUnitPrice } from '../src/market/shop-price';
+import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal } from '../../../scripts/generated/quest-barcrawl';
+
+// Live HaggisIron after plan-37: bars 1-8 signed, the Dragon Inn and the Foresters Arms left, 9 coins in the pack.
+const HAGGIS_SIGNED = new Set<BarcrawlBar>(['blurberry', 'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse']);
+const scrollLines = (signed: ReadonlySet<BarcrawlBar>) => {
+    const name: Record<BarcrawlBar, string> = {
+        bluemoon: 'BlueMoon Inn', blurberry: "Blurberry's Bar", deadman: "Dead Man's Chest", dragoninn: 'Dragon Inn',
+        flyinghorse: 'Flying Horse Inn', foresters: 'Foresters Arms', jollyboar: 'Jolly Boar Inn', zambo: 'Karamja Spirits Bar',
+        risingsun: 'Rising Sun Inn', rustyanchor: 'Rusty Anchor Inn',
+    };
+    // scroll.rs2 scroll_barcrawl_card: com_4 to com_13 in this order.
+    return (['bluemoon', 'blurberry', 'deadman', 'dragoninn', 'flyinghorse', 'foresters', 'jollyboar', 'zambo', 'risingsun', 'rustyanchor'] as BarcrawlBar[])
+        .map((b) => (signed.has(b) ? `@gre@${name[b]} - Completed!` : `@red@${name[b]} - Not Completed...`));
+};
+
+test('the card prices the bars left: HaggisIron owes 30 coins, a Karamja bar adds both ships', () => {
+    expect(BARCRAWL_FULL_COST).toBe(268);
+    expect(barcrawlSigned(scrollLines(HAGGIS_SIGNED))).toEqual(HAGGIS_SIGNED);
+    expect(barcrawlCost(HAGGIS_SIGNED)).toBe(30);
+    const noZambo = new Set(HAGGIS_SIGNED);
+    noZambo.delete('zambo');
+    expect(barcrawlCost(noZambo)).toBe(30 + 7 + 60);
+    expect(barcrawlSigned(scrollLines(HAGGIS_SIGNED).slice(1))).toBeUndefined();
+    expect(barcrawlCoinRefusal(9, HAGGIS_SIGNED)).toBe('barcrawl short of coins: held 9, the 2 bars left and their ships cost 30');
+    expect(barcrawlCoinRefusal(30, HAGGIS_SIGNED)).toBeNull();
+    expect(barcrawlCoinRefusal(267, new Set())).toContain('cost 268');
+    expect([...BARCRAWL_RESUME_ORDER].sort()).toEqual([...BARCRAWL_BAR_KEYS].sort());
+});
+
+test('the card is read from the scroll interface, or the too-drunk message means every bar', async () => {
+    expect(SCROLL.modal).toBe(componentId('scroll'));
+    expect(SCROLL.lines).toEqual(Array.from({ length: 10 }, (_, i) => componentId(`scroll:com_${i + 4}`)));
+    let modal = -1, drunk = 0, reads: number[] = [];
+    const lines = scrollLines(HAGGIS_SIGNED);
+    const io = (slot: number | undefined, tooDrunk = false) => ({
+        cardSlot: () => slot,
+        read: async (s: number) => { reads.push(s); if (tooDrunk) drunk++; else modal = SCROLL.modal; },
+        modal: () => modal,
+        text: (c: number) => (modal === SCROLL.modal ? lines[c - SCROLL.lines[0]!] : undefined),
+        closeModal: async () => { modal = -1; },
+        messages: () => drunk,
+        wait: async (ok: () => boolean, ticks: number) => { for (let i = 0; i < ticks; i++) if (ok()) return true; return false; },
+    });
+    expect(await readBarcrawlCard(io(15))).toEqual(HAGGIS_SIGNED);
+    expect(modal).toBe(-1);
+    expect(await readBarcrawlCard(io(15, true))).toEqual(new Set(BARCRAWL_BAR_KEYS));
+    reads = [];
+    expect(await readBarcrawlCard(io(undefined))).toBeUndefined();
+    expect(reads).toEqual([]);
+});
+
+test('the sweep stages the coins of the bars left, not of the whole Barcrawl', () => {
+    const base = needs(presetFor('scorpion'), false, 'scorpion');
+    expect(scorpionBarcrawlNeeds(base, 0, HAGGIS_SIGNED).get(COINS)).toBe((base.get(COINS) ?? 0) + 30);
+    expect(scorpionBarcrawlNeeds(base, 0).get(COINS)).toBe((base.get(COINS) ?? 0) + 268);
+    expect(scorpionBarcrawlNeeds(base, 2, HAGGIS_SIGNED).get(COINS)).toBe(base.get(COINS));
+});
+
+test('Hitpoints 99 takes an owned antipoison and buys none; Hitpoints 50 still needs one', () => {
+    const base = scorpionBarcrawlNeeds(needs(presetFor('scorpion'), false, 'scorpion'), 0);
+    const doses = [2448, 181, 183, 185, 175, 177, 179, 2446];
+    expect(doses.some((id) => scorpionAntipoisonNeeds(base, [], [], 99).has(id))).toBe(false);
+    expect(scorpionAntipoisonNeeds(base, [{ id: 175, count: 1 }], [], 99).get(175)).toBe(1);
+    expect(scorpionAntipoisonNeeds(base, [], [{ id: 177, count: 1 }], 99).get(177)).toBe(1);
+    expect(scorpionAntipoisonNeeds(base, [], [], 50).get(175)).toBe(1);
+    expect(upcomingQuestNeeds('scorpion', [], [], 99).has(175)).toBe(false);
+    expect(upcomingQuestNeeds('scorpion', [], []).get(175)).toBe(1);
+});
+
+test("the shop floor is the keeper's price: Jiminua sells Antipoison(3) at 432, and 739 coins cannot pay it beside the Barcrawl", () => {
+    const jiminua = { x: 2767, z: 3122, level: 0 };
+    const seller = () => ({ npc: 'Jiminua', npcId: 560, tile: jiminua });
+    const unit = (d: string, s: { npc: string; tile: typeof jiminua }, cost: number) => keeperUnitPrice(s.npc, s.tile, d, cost);
+    const plan = shopPlan([{ id: 175, count: 1 }], { x: 2613, z: 3092, level: 0 }, catalogItem, seller, () => [], unit);
+    expect(plan.floor).toBe(432);
+    // Live plan-37: 739 coins after the bank, 268 for the Barcrawl and 60 for the Karamja fares of the cure.
+    expect(739 - 268 - 60 >= plan.floor).toBe(false);
+    // Without a keeper price the floor is the value: 288, which let the sweep leave the bank 21 coins short.
+    expect(shopPlan([{ id: 175, count: 1 }], { x: 2613, z: 3092, level: 0 }, catalogItem, seller).floor).toBe(288);
+});
+
+test('Scorpion Catcher resumes after the Seer, in place with the card and at the outpost without it', () => {
+    const r = QUEST_RESUME.scorpion!;
+    const journal = (lines: string[]) => lines.join('|');
+    expect(scorpionJournalStage(journal(["@str@I've spoken to Thormac in the Sorcerer's Tower south-west", "@dbl@I need to go to the @dre@Seers' Village@dbl@ and talk to the @dre@Seers@dbl@ about the lost @dre@Kharid Scorpions@dbl@."]))).toBe(1);
+    expect(scorpionJournalStage(journal(["@str@I've spoken to a Seer and been given the location of one", '@dbl@The first @dre@Kharid Scorpion@dbl@ is in a secret room']))).toBe(2);
+    expect(scorpionJournalStage(journal(['@str@been given the location of one', '@dbl@The second @dre@Kharid Scorpion@dbl@ has been in a']))).toBe(3);
+    expect(scorpionJournalStage('@red@QUEST COMPLETE!')).toBe(6);
+    expect(questEntry('scorpion', 'Scorpion Catcher', 'started')).toEqual({ kind: 'resume', resume: r });
+    expect(resumeStart(r, 'Scorpion Catcher', 2)).toMatchObject({ kind: 'resume', from: 2, spent: [], held: [] });
+    expect(resumeStart(r, 'Scorpion Catcher', 3)).toMatchObject({ kind: 'resume', from: 2 });
+    expect(resumeStart(r, 'Scorpion Catcher', 1).kind).toBe('refuse');
+    expect(resumeStart(r, 'Scorpion Catcher', 6).kind).toBe('refuse');
+    const falador = { x: 2965, z: 3376, level: 0 };
+    expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);
+    expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_OUTPOST_WEST);
+});
