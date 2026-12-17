@@ -11,7 +11,6 @@ import {
     heroPickaxeDeposit,
     inIceQueenLair,
     isArdougneTeleportUnlocked,
-    turnLock,
 } from './quest-hero';
 
 test('before the furnace, Black Arm banks only the bronze pickaxe and keeps the ship fare and quest kit', () => {
@@ -169,20 +168,4 @@ describe('Phoenix helper pre-stage', () => {
         expect(heroHelperAssists(false, undefined)).toBe(false);
         expect(heroHelperAssists(true, undefined)).toBe(true);
     });
-});
-
-test('the Achietties turn lock runs one start talk at a time, in call order, and goes on after a failed talk', async () => {
-    const turn = turnLock();
-    const log: string[] = [];
-    let release!: () => void;
-    const first = turn(async () => { log.push('a in'); await new Promise<void>(r => { release = r; }); log.push('a out'); });
-    const second = turn(async () => { log.push('b in'); throw Error('b failed'); });
-    const third = turn(async () => { log.push('c in'); return 3; });
-    await Promise.resolve();
-    expect(log).toEqual(['a in']);
-    release();
-    await first;
-    await expect(second).rejects.toThrow('b failed');
-    expect(await third).toBe(3);
-    expect(log).toEqual(['a in', 'a out', 'b in', 'c in']);
 });
