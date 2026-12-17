@@ -1,0 +1,104 @@
+import { expect, spyOn, test } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { liveIronmanJob, serveRoutes } from '../src/route-service';
+
+class FakeWorker {
+    static made: FakeWorker[] = [];
+    requests: any[] = [];
+    onmessage: ((e: { data: unknown }) => void) | null = null; onerror: ((e: { message: string }) => void) | null = null; onmessageerror: (() => void) | null = null;
+    constructor() { FakeWorker.made.push(this); }
+    postMessage(r: any) { this.requests.push(r); }
+    terminate() {}
+    reply(id: number, data: object) { this.onmessage!({ data: { id, ...data } }); }
+}
+const make = () => new FakeWorker() as unknown as Worker;
+const trip = { from: { x: 3253, z: 3420, level: 0 }, to: { x: 2946, z: 3368, level: 0 }, acct: { skills: {}, varps: {}, items: ['bones'], counts: { bones: 1 }, coins: 0 } };
+const plan = { cost: 332, legs: [{ kind: 'walk', to: trip.to }] };
+const post = (port: number, body: object) => fetch(`http://127.0.0.1:${port}/plan`, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+
+test('a live Ironman job is an enabled swarm job of the live runner', () => {
+    const runner = 'scripts/ironman-live-run/live-runner.ts';
+    expect(liveIronmanJob({ jobs: [{ account: 'Balls', script: 'scripts/aio.ts', enabled: true }, { account: 'IronKilt', script: runner, enabled: true }] })).toBe('IronKilt');
+    expect(liveIronmanJob({ jobs: [{ account: 'IronKilt', script: runner.replaceAll('/', '\\'), enabled: true }] })).toBe('IronKilt');
+    expect(liveIronmanJob({ jobs: [{ account: 'IronKilt', script: runner, enabled: false }, { account: 'IronKilt', script: runner }] })).toBeNull();
+    expect(liveIronmanJob({ jobs: [null, { script: 'scripts/aio.ts', enabled: true }] })).toBeNull();
+    expect(liveIronmanJob({ jobs: 'x' })).toBeNull();
+    expect(liveIronmanJob(null)).toBeNull();
+});
+
+test('a service saves its plan cache when it stops and the next service of the same key loads it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-cache-'));
+    const file = join(dir, 'route-service.json'), planCacheFile = join(dir, 'plan-cache.json');
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    const serve = (planCacheKey: string) => serveRoutes({ workers: 1, file, makeWorker: make, planCache: true, planCacheFile, planCacheKey });
+    try {
+        FakeWorker.made = [];
+        const one = serve('k1');
+        const first = post(one.info.port, trip);
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[0].id, { plan });
+        expect(await first).toMatchObject({ plan });
+        one.stop('signal');
+        expect(existsSync(planCacheFile)).toBe(true);
+
+        // The same key: the trip and a start 3 tiles off come from the loaded cache, with no worker search.
+        FakeWorker.made = [];
+        const two = serve('k1');
+        expect(await (await fetch(`http://127.0.0.1:${two.info.port}/health`)).json()).toMatchObject({ planCacheLoaded: 1 });
+        expect(await post(two.info.port, trip)).toEqual({ plan, timing: { cached: true } });
+        expect(await post(two.info.port, { ...trip, from: { x: 3256, z: 3420, level: 0 } })).toMatchObject({ plan: { cost: 335 }, near: { tiles: 3 } });
+        expect(FakeWorker.made.every(w => w.requests.length === 0)).toBe(true);
+        // A stop for a code change leaves the file as it is, with the plan it kept since: a newer service owns it.
+        const other = post(two.info.port, { ...trip, to: { x: 2947, z: 3368, level: 0 } });
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[0].id, { plan });
+        await other;
+        two.stop('route worker compatibility revision changed');
+        expect(JSON.parse(readFileSync(planCacheFile, 'utf8')).entries.length).toBe(1);
+
+        // Another key (new code or data): nothing loads, and the trip is searched again.
+        FakeWorker.made = [];
+        const three = serve('k2');
+        expect(await (await fetch(`http://127.0.0.1:${three.info.port}/health`)).json()).toMatchObject({ planCacheLoaded: 0 });
+        const again = post(three.info.port, trip);
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[0].id, { plan: { cost: 1, legs: [] } });
+        expect(await again).toMatchObject({ plan: { cost: 1 } });
+        three.stop('idle');
+        const four = serve('k2');
+        expect(await post(four.info.port, trip)).toEqual({ plan: { cost: 1, legs: [] }, timing: { cached: true } });
+        four.stop('signal');
+        expect(log.mock.calls.some(c => String(c[0]).startsWith('ROUTE_PLAN_CACHE_LOAD {'))).toBe(true);
+    } finally {
+        log.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('a service holds on past its idle time while a live Ironman job is enabled, and stops once it is not', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'route-service-hold-'));
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    let live: string | null = 'IronKilt', stopped = 0;
+    const s = serveRoutes({ workers: 1, file: join(dir, 'route-service.json'), makeWorker: make, idleMs: 40, holdIdle: () => live, onStop: () => stopped++ });
+    try {
+        const holds = () => log.mock.calls.filter(c => String(c[0]).startsWith('ROUTE_SERVICE_IDLE_HOLD {"pid"')).length;
+        // A poll can take seconds on a cold checkout (the release hash): wait for the polls, not for a fixed time.
+        for (let i = 0; i < 1000 && holds() === 0; i++) await Bun.sleep(10);
+        const ticks = () => log.mock.calls.length;
+        const before = ticks();
+        await Bun.sleep(200);
+        expect(stopped).toBe(0);
+        expect(holds()).toBe(1);
+        expect(ticks()).toBe(before);
+        live = null;
+        for (let i = 0; i < 1000 && !stopped; i++) await Bun.sleep(10);
+        expect(stopped).toBe(1);
+        expect(log.mock.calls.some(c => String(c[0]).startsWith('ROUTE_SERVICE_STOP') && String(c[0]).includes('"why":"idle"'))).toBe(true);
+    } finally {
+        s.stop('test');
+        log.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

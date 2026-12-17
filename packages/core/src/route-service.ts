@@ -12,7 +12,9 @@ import { renameRetry } from './atomic-file';
 import { cachedMapAreas, restoreBuiltAreas, shareLabels, type SharedLabels } from './components';
 import { legCacheStats } from './leg-cache';
 import { pathfindingDataKey } from './pathcache';
-import { createPlanCache } from './plan-cache';
+import { createPlanCache, type PlanCache } from './plan-cache';
+import { ownerPlanPath } from './plan-lock';
+import { cachedReleaseFor } from './worker-release';
 import { routeRequestKey } from './route-request-key';
 import type { TripPlan } from './trip';
 import {
@@ -26,6 +28,56 @@ export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, ro
 export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service.log');
 // The requests of slow live plans (serveRoutes slowDir), at most SLOW_PLAN_KEEP files.
 export const SLOW_PLAN_DIR = join(repoRoot, '.practice', 'route-service', 'slow');
+// The plan cache as the service saves it on stop and at each poll after a change, and loads it on start. A service
+// that stopped empty-handed lost every kept plan: service.log held 190 services, 69 of them stopped idle, and 3,105
+// of their 18,650 plans came from the cache (tools/route-service-report.ts).
+export const PLAN_CACHE_FILE = join(repoRoot, '.practice', 'route-service', 'plan-cache.json');
+// The live runner of an Ironman run (scripts/ironman-live-run/live-runner.ts; planner ironman-hiscores.ts RUNNER_SCRIPT).
+const IRONMAN_RUNNER_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
+
+/**
+ * The account of an enabled swarm.json job that runs the Ironman live runner, or null. A live run walks after a wait
+ * with no route request (a logged-out wait, a long skill block), so the service holds on past its idle time while such
+ * a job is enabled: its plan cache is kept, and its workers still close on their own idle times.
+ */
+export function liveIronmanJob(swarm: unknown): string | null {
+    const jobs = (swarm as { jobs?: unknown } | null)?.jobs;
+    if (!Array.isArray(jobs)) return null;
+    for (const j of jobs as { account?: unknown; script?: unknown; enabled?: unknown }[]) {
+        if (j?.enabled === true && typeof j.script === 'string' && j.script.replace(/\\/g, '/').endsWith(IRONMAN_RUNNER_SCRIPT)) return typeof j.account === 'string' ? j.account : '?';
+    }
+    return null;
+}
+
+function swarmLiveJob(): string | null {
+    try { return liveIronmanJob(JSON.parse(readFileSync(ownerPlanPath(repoRoot), 'utf8'))); } catch { return null; }
+}
+
+/** What a saved plan cache depends on: the route worker and plan cache code (their release hash) and the route data. */
+export function planCacheFileKey(dataKey: string): string {
+    let code: string;
+    try { code = cachedReleaseFor(['packages/core/src/route-worker.ts', 'packages/core/src/plan-cache.ts'], repoRoot); } catch { code = routeServiceRev(); }
+    return JSON.stringify({ v: 1, code, dataKey });
+}
+
+/** Writes the cache's plans under `key`; false when the write failed. */
+export function savePlanCache(plans: PlanCache, file: string, key: string): boolean {
+    try {
+        mkdirSync(dirname(file), { recursive: true });
+        const tmp = `${file}.${process.pid}.tmp`;
+        writeFileSync(tmp, JSON.stringify({ key, saved: Date.now(), entries: plans.dump() }));
+        renameRetry(tmp, file);
+        return true;
+    } catch { return false; }
+}
+
+/** Loads the plans saved under `key` into the cache; the number kept (0 for another key, no file or a bad file). */
+export function loadPlanCache(plans: PlanCache, file: string, key: string): number {
+    try {
+        const saved = JSON.parse(readFileSync(file, 'utf8')) as { key?: unknown; entries?: unknown };
+        return saved?.key === key ? plans.load(saved.entries) : 0;
+    } catch { return 0; }
+}
 export const SLOW_PLAN_KEEP = 32;
 // Two workers: one cold search (up to about a minute) does not hold every other bot's plan or walk query.
 // Overflow workers (slot >= 1) open only when work waits past DEFAULT_OVERFLOW_DELAY_MS and close after
@@ -420,6 +472,12 @@ export function serveRoutes(opts: {
     // Where a slow live plan also writes its whole request, to replay it on practice (default with real workers:
     // SLOW_PLAN_DIR). The last SLOW_PLAN_KEEP requests are kept.
     slowDir?: string;
+    // Where the plan cache is saved and loaded (default with real workers: PLAN_CACHE_FILE), and under what key
+    // (default: planCacheFileKey).
+    planCacheFile?: string;
+    planCacheKey?: string;
+    // Why the service holds on past its idle time, or null to stop (default with real workers: liveIronmanJob of swarm.json).
+    holdIdle?: () => string | null;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const slowPlanMs = opts.slowPlanMs ?? SLOW_LIVE_PLAN_MS;
@@ -475,6 +533,7 @@ export function serveRoutes(opts: {
         onBusyErrors,
     });
     let last = Date.now(), served = 0, planCount = 0, queryCount = 0;
+    let planCacheLoaded = 0;
     const plans = (opts.planCache ?? !opts.makeWorker) ? createPlanCache() : null;
     // A client's two-second deadline does not stop the worker. Share that search with an
     // identical retry, but never let a queued prewarm hold up a foreground request.
@@ -497,6 +556,7 @@ export function serveRoutes(opts: {
         planCount,
         planCacheHits: plans?.hits() ?? 0,
         planCacheNearHits: plans?.nearHits() ?? 0,
+        planCacheLoaded,
         planJoins,
         queryCount,
         planLatencyMs: latencyStats(planLatencies),
@@ -587,12 +647,27 @@ export function serveRoutes(opts: {
     // The record is there: the next launcher finds this service, so the launch lock is released.
     try { unlinkSync(`${file}.lock`); } catch { /* none */ }
     console.log(`ROUTE_SERVICE_START ${JSON.stringify(info)}`);
+    const cacheFile = opts.planCacheFile ?? (opts.makeWorker ? undefined : PLAN_CACHE_FILE);
+    const cacheKey = plans && cacheFile ? opts.planCacheKey ?? planCacheFileKey(info.dataKey) : '';
+    if (plans && cacheFile) {
+        planCacheLoaded = loadPlanCache(plans, cacheFile, cacheKey);
+        console.log(`ROUTE_PLAN_CACHE_LOAD ${JSON.stringify({ pid: process.pid, loaded: planCacheLoaded })}`);
+    }
+    let savedChanges = plans?.changes() ?? 0;
+    const save = () => {
+        if (!plans || !cacheFile || plans.changes() === savedChanges) return;
+        if (savePlanCache(plans, cacheFile, cacheKey)) savedChanges = plans.changes();
+    };
+    const holdIdle = opts.holdIdle ?? (opts.makeWorker ? () => null : swarmLiveJob);
+    let held: string | null = null;
     let stopped = false;
     const stop = (why: string) => {
         if (stopped) return;
         stopped = true;
         console.log(`ROUTE_SERVICE_STOP ${JSON.stringify({ pid: process.pid, why, ...metrics() })}`);
         clearInterval(timer);
+        // A service whose code or data changed, or that another service took over from, leaves the file to the newer one.
+        if (why === 'idle' || why === 'signal') save();
         pool.stop();
         queryPool.stop();
         if (!opts.makeWorker) restoreBuiltAreas(undefined);
@@ -603,7 +678,12 @@ export function serveRoutes(opts: {
     };
     const timer = setInterval(() => {
         if (readServiceInfo(file)?.pid !== process.pid) return stop('another service owns the record');
-        if (pool.inFlight() === 0 && queryPool.inFlight() === 0 && Date.now() - last > idleMs) return stop('idle');
+        if (pool.inFlight() === 0 && queryPool.inFlight() === 0 && Date.now() - last > idleMs) {
+            const why = holdIdle();
+            if (!why) return stop('idle');
+            if (why !== held) console.log(`ROUTE_SERVICE_IDLE_HOLD ${JSON.stringify({ pid: process.pid, liveJob: why })}`);
+            held = why;
+        } else held = null;
         const snap = metrics();
         if (snap.served > lastLoggedServed || snap.workerRecycles > lastLoggedRecycles) {
             lastLoggedServed = snap.served;
@@ -613,6 +693,8 @@ export function serveRoutes(opts: {
         clearCheckoutRevMemo();
         if (routeServiceRev(undefined, { refresh: true }) !== info.rev) return stop('route worker compatibility revision changed');
         if (pathfindingDataKey() !== info.dataKey) return stop('pathfinding data changed');
+        // A kill or a power cut skips stop(): each poll after a change saves the cache.
+        save();
     }, Math.min(REV_POLL_MS, idleMs));
     return { info, stop, pool, queryPool };
 }
