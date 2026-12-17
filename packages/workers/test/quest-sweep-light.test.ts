@@ -734,3 +734,33 @@ test('a buy whose sellers in reach are all camped sails to the Karamja seller', 
         resetDrainedShopsForTest();
     }
 });
+
+// Live HaggisIron plan-16-dig-site: the camped-shelf buy chose Jiminua, and the live walk plan hit its 2 s limit
+// ("route-service timeout (2002 ms)"). The buy then tried Obli, whose walk timed out too, and the stage failed "bought 0
+// of 1 Vial from 1 sellers": no route-service text, so the runner planned no leg offline and gave up.
+test('a seller walk that hits the live route-plan limit ends the short buy with that timeout and its own leg', async () => {
+    const { coldTripScope } = await import('../../core/src/route-plan');
+    resetDrainedShopsForTest();
+    const shop = campedJatix();
+    const leg = (key: string) => ({ key, prepare: async () => 'ok' as const });
+    shop.world.route = (_from: unknown, to: { x: number; z: number }) => {
+        shop.routed.push({ x: to.x, z: to.z });
+        if (to.x === JATIX.x && to.z === JATIX.z) return { ok: true, cost: 0, legs: [] };
+        coldTripScope.getStore()!.trip = leg(`${to.x},${to.z}`) as any;
+        return { ok: false, reason: 'timeout', detail: 'route-service timeout (2002 ms)' };
+    };
+    const scope: { trip?: any } = {};
+    try {
+        const err = await coldTripScope.run(scope, () => buyFromShops(shop.s, shop.world, [
+            { id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: JATIX, alts: [
+                { npc: 'Jiminua', npcId: 560, tile: JIMINUA },
+                { npc: 'Obli', npcId: 516, tile: OBLI },
+            ] },
+        ], false, undefined, undefined, { x: 3360, z: 3402, level: 0 }, (npcId: number) => npcId === 587));
+        expect(err).toMatch(/^shop walk to Jiminua at 2767,3122 failed: route-service timeout \(\d+ ms\)$/);
+        expect(scope.trip?.key).toBe(`${JIMINUA.x},${JIMINUA.z}`);
+    } finally {
+        shop.stop();
+        resetDrainedShopsForTest();
+    }
+});

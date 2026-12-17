@@ -12,7 +12,7 @@ import { climbDownToGround, TINDERBOX } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { questFlags } from '../../../core/src/quest-status';
-import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type PlanTripOutcome } from '../../../core/src/route-plan';
+import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type ColdTrip, type PlanTripOutcome } from '../../../core/src/route-plan';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import type { TripPlan } from '../../../core/src/trip';
@@ -1444,6 +1444,8 @@ async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: Readonl
     return leaveStronghold(s);
 }
 
+/** A walk that stopped at the live route-plan time limit: the runner plans its leg offline (plan-row-live.ts). */
+export const routeTimedOut = (w: Walked): boolean => !w.ok && w.reason === 'timeout' && !!w.detail?.startsWith('route-service timeout');
 export async function walkFar(
     s: Session,
     world: World,
@@ -2470,6 +2472,8 @@ export async function buyFromShops(
             let tried = 0;
             let slowWait = 0;
             let requeued = false;
+            // The first seller walk that hit the live route-plan limit, with the leg the runner plans offline.
+            let timedOut: { text: string; trip: ColdTrip | undefined } | null = null;
             for (const [k, c] of sellers.entries()) {
                 if (held(b.id) >= target) break;
                 const reuseOpen = openNpcId === c.npcId && !!st()?.shop?.isOpen;
@@ -2519,7 +2523,12 @@ export async function buyFromShops(
                     } else {
                         walked = await walkFar(s, world, c.tile, 100, { reserve });
                     }
-                    if (!walked.ok) continue;
+                    if (!walked.ok) {
+                        if (!timedOut && routeTimedOut(walked)) {
+                            timedOut = { text: `shop walk to ${c.npc} at ${c.tile.x},${c.tile.z} failed: ${walked.detail}`, trip: coldTripScope.getStore()?.trip };
+                        }
+                        continue;
+                    }
                     if (observeScorpionTravel && b.id === 175) {
                         console.log(`QUEST_SWEEP_TRAVEL_COST ${JSON.stringify({ phase: 'shop', item: b.id, coinsBefore: coinsBeforeTravel, coins: held(COINS), from, at: here(), observed: true })}`);
                     }
@@ -2628,6 +2637,13 @@ export async function buyFromShops(
                 if (st()?.shop?.isOpen) await s.bot.closeShop();
                 openNpcId = null;
                 continue;
+            }
+            if (timedOut && held(b.id) - before < (b.atLeast ?? b.count)) {
+                // A later walk can replace the remembered leg: live HaggisIron plan-16 timed out to Jiminua, then to
+                // Obli, which has no route.
+                const scope = coldTripScope.getStore();
+                if (scope) scope.trip = timedOut.trip;
+                return timedOut.text;
             }
             if (held(b.id) - before < (b.atLeast ?? b.count)) {
                 const usableNow = usable();
