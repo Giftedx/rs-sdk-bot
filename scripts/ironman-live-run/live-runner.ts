@@ -5,6 +5,7 @@
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
+import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -27,7 +28,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageVerdict
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
 
@@ -100,6 +101,8 @@ export interface RoutePrewarmStartupOptions {
     account?: string;
     /** The planner rows the account runs next: their walks from any account's stage logs are prewarmed too. */
     rows?: readonly string[];
+    /** The logout proof state of the account's last session (session-lifecycle.ts readLogoutProof). */
+    lastLogout?: () => 'confirmed' | 'held' | 'none' | 'invalid';
     log?: (line: string) => void;
     deps?: {
         readServiceInfo?: typeof readServiceInfo;
@@ -157,6 +160,14 @@ export async function ensureLiveRouteServiceAndPrewarm(
     const serviceReady = !!info;
 
     if (env.ROUTE_PREWARM === '0') return { serviceReady, prewarmed: false, skipped: 'ROUTE_PREWARM=0' };
+    // The prewarm is free only while the account is offline. A last session with no confirmed logout (the server dropped
+    // it) can leave the player in the world for 500 ticks: live HaggisIron ran 300 s prewarms there after a disconnect.
+    // The login then comes at once and takes the player over.
+    const lastLogout = opts.lastLogout?.();
+    if (lastLogout === 'held' || lastLogout === 'invalid') {
+        log(`[live-runner] Skipping route-prewarm: the last session has no confirmed logout (${lastLogout}), so the account can be in the world`);
+        return { serviceReady, prewarmed: false, skipped: 'in-world' };
+    }
     const gb = freeGB();
     if (gb < ROUTE_PREWARM_FREE_GB) {
         log(`[live-runner] Skipping route-prewarm: free RAM ${gb.toFixed(1)} GiB < ${ROUTE_PREWARM_FREE_GB} GiB`);
@@ -168,7 +179,7 @@ export async function ensureLiveRouteServiceAndPrewarm(
     const chosenLogs = hasAnyLogFile(liveLogs) ? liveLogs : (hasAnyLogFile(swarmLogs) ? swarmLogs : null);
     if (!chosenLogs) return { serviceReady, prewarmed: false, skipped: 'no-logs' };
 
-    // The account is offline here, so the prewarm costs no board ticks: the budget covers the slow walks of the last
+    // The account is offline here (a confirmed logout or no session), so the prewarm costs no board ticks: the budget covers the slow walks of the last
     // run (15 to 45 s each in the route service), slowest first. --min-ms takes every WALK_PLAN_SLOW line (goto.ts
     // SLOW_PLAN_MS). The tool skips a run done on this HEAD after the newest log (route-prewarm.ts prewarmCurrent).
     const budgetMs = opts.prewarmBudgetMs ?? ROUTE_PREWARM_BUDGET_MS;
@@ -660,7 +671,10 @@ async function main(): Promise<void> {
     }
 
     await warmStaticBotTables();
-    await prepareIronmanRoutes({ root: ROOT, logsDir: LOGS_DIR, account, rows: plan.slice(0, PREWARM_NEXT_ROWS).map(s => s.id.replace(/^plan-\d+-/, '')) });
+    await prepareIronmanRoutes({
+        root: ROOT, logsDir: LOGS_DIR, account, rows: plan.slice(0, PREWARM_NEXT_ROWS).map(s => s.id.replace(/^plan-\d+-/, '')),
+        lastLogout: () => readLogoutProof(account, ironServer ?? LIVE_SERVER).state,
+    });
 
     console.log(`[live-runner] Account=${account} Alt=${alt}${arravAlt ? ` ArravAlt=${arravAlt}` : ''} Plan=${stagePlan} Stages=${plan.map(s => s.id).join(' -> ')}`);
     const gaps = new Map(planGaps().map(g => [g.stage, g.reason]));
@@ -928,7 +942,7 @@ async function main(): Promise<void> {
                 const transient = isTransientStageFailure(code, text);
                 // A server stall has no repair: the stage runs again at once, and its finished steps are skipped.
                 const reruns = stallReruns.get(stage.id) ?? 0;
-                if (!transient && isServerStall(code, text) && reruns < STALL_RERUNS) {
+                if (!transient && (isServerStall(code, text) || isDroppedSession(code, text)) && reruns < STALL_RERUNS) {
                     stallReruns.set(stage.id, reruns + 1);
                     saveState(state);
                     const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall or a dropped session, not a stage fault`;

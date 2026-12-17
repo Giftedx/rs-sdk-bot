@@ -137,6 +137,17 @@ type SwarmClaimFn = (
     options?: Parameters<typeof acquireFleetSwarmClaimAsync>[2],
 ) => SwarmClaimHandle | Promise<SwarmClaimHandle>;
 
+// The error of a failed connect. The lite client rejects with the WebSocket itself when its game socket fails to open
+// (live IronKilt: `ERROR script threw: WebSocket {}`, `RESULT fail script threw: [object WebSocket]`), and the stage
+// verdict could not read that as a network failure. An Error passes through unchanged.
+export function connectFailure(error: unknown): Error {
+    if (error instanceof Error) return error;
+    const text = String(error);
+    return new Error(text === '[object WebSocket]'
+        ? `login: the game socket failed before the session opened (${text})`
+        : `login: connect failed with a non-Error value (${text.slice(0, 200)})`, { cause: error });
+}
+
 // The network part of connectInProcess. The lifecycle intent is written first; if it cannot be written, no
 // connection starts. Every later event comes from this session's own callbacks. Tests pass a fake startSession.
 export async function startInProcessSession(
@@ -254,10 +265,11 @@ export async function startInProcessSession(
         });
     } catch (e) {
         (shim as Shim | null)?.stop('connect-failed');
+        // The receipt keeps the raw text (session-admission.ts NO_GAME_SOCKET reads `[object WebSocket]`).
         attempt.record('connect-failed', connectFailedDetail(e, http.rows));
         await releaseConfirmed();
         leave();
-        throw e;
+        throw connectFailure(e);
     } finally { http.restore(); }
     // The bootstrap callback runs before startSession returns.
     const sh = shim as Shim | null;
