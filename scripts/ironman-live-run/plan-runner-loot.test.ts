@@ -823,6 +823,40 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         }
     });
 
+    // Live HaggisIron after `session ended (disconnected)`: each restart ran a 300 s prewarm while the player stood in the
+    // world. A last session with no confirmed logout logs in at once; a confirmed logout or no session prewarms.
+    test('ensureLiveRouteServiceAndPrewarm skips the prewarm while the account can be in the world', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'prewarm-in-world-'));
+        const logsDir = join(tmpRoot, 'logs');
+        mkdirSync(logsDir, { recursive: true });
+        writeFileSync(join(logsDir, 'sample.log'), 'WALK\n');
+        try {
+            const run = async (lastLogout: 'confirmed' | 'held' | 'none' | 'invalid') => {
+                let prewarms = 0;
+                const lines: string[] = [];
+                const result = await ensureLiveRouteServiceAndPrewarm({
+                    root: tmpRoot, env: {}, logsDir, account: 'HaggisIron', lastLogout: () => lastLogout, log: line => lines.push(line),
+                    deps: {
+                        readServiceInfo: () => ({ pid: 1, port: 4999, rev: 'rev1', dataKey: 'key1', workers: 1, started: 1 }),
+                        usableService: info => info, routeServiceRev: () => 'rev1', pathfindingDataKey: () => 'key1', launchService: () => true,
+                        healthCheck: async () => true, checkoutRev: () => 'head1', freeGB: () => 16, sleep: async () => {},
+                        runPrewarm: async () => { prewarms++; return 0; },
+                    },
+                });
+                return { result, prewarms, lines };
+            };
+            const held = await run('held');
+            expect(held.result).toEqual({ serviceReady: true, prewarmed: false, skipped: 'in-world' });
+            expect(held.prewarms).toBe(0);
+            expect(held.lines.join('\n')).toContain('Skipping route-prewarm: the last session has no confirmed logout (held)');
+            expect((await run('invalid')).prewarms).toBe(0);
+            expect(await run('confirmed')).toMatchObject({ result: { prewarmed: true }, prewarms: 1 });
+            expect(await run('none')).toMatchObject({ result: { prewarmed: true }, prewarms: 1 });
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+
     test('the live runner raises itself above normal priority, and reports a refusal', () => {
         const calls: [number, number][] = [];
         expect(raiseLivePriority((pid, pr) => { calls.push([pid, pr]); }, 4242)).toBe('LIVE_PRIORITY above-normal');

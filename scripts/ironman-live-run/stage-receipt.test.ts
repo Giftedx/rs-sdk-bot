@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -211,4 +211,28 @@ test('a server tick stall in play is a rerun, not a stage fault', () => {
     expect(isServerStall(1, 'RESULT fail Error: Seers bank walk: route-service timeout (2001 ms)')).toBe(false);
     expect(isServerStall(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isServerStall(0, 'tick stream stalled')).toBe(false);
+});
+
+// Live HaggisIron, plan-32 (.practice/swarm-logs/HaggisIron.log): the server dropped the session in play, the runner held
+// the stage for a practice repair, and the player stood in the world.
+test('a session that the server dropped in play is a rerun at once, not a stage fault', () => {
+    const dropped = '[lite] HaggisIron: session ended (disconnected) \nLOGOUT disconnected\nWARN logout did not complete: disconnected\n'
+        + 'RESULT fail session ended: disconnected\nPLAN_ROW_STEP {"stage":"plan-32-qp-free-early","step":"scripts/aio-quester.ts sweep cog"}\n'
+        + 'RESULT fail step water on cog  xp= at=2612,9639,0 ticks=107';
+    expect(isDroppedSession(1, dropped)).toBe(true);
+    expect(isDroppedSession(0, dropped)).toBe(false);
+    expect(isDroppedSession(1, 'RESULT fail session ended: logged-out')).toBe(false);
+    expect(isDroppedSession(1, 'RESULT fail session ended: fled at low hitpoints: hp=3 max=40')).toBe(false);
+    expect(isDroppedSession(1, 'RESULT fail script threw: Error: fleet account claim held by swarm (haggisiron by pid 824; logout held)')).toBe(false);
+});
+
+// Live IronKilt, plan-61 (.practice/swarm-logs/IronKilt.log): `ERROR script threw: WebSocket {}` and
+// `RESULT fail script threw: [object WebSocket]` before any session; the swarm held it as a stage failure.
+test('a game socket that failed before the session opened is a transient launch failure', () => {
+    const text = 'PLAN_ROW_SKIP {"stage":"plan-61-legends-quest"}\n'
+        + 'RESULT fail script threw: Error: login: the game socket failed before the session opened ([object WebSocket])';
+    expect(isTransientStageFailure(1, text)).toBe(true);
+    expect(isTransientStageFailure(1, `STAGE_STATE {}\n${text}`)).toBe(false);
+    expect(classifyLiveEnd({ reason: 'gave-up after 1 runs', result: 'RESULT fail script threw: Error: login: the game socket failed before the session opened ([object WebSocket])' }))
+        .toMatchObject({ retry: true });
 });
