@@ -12,7 +12,7 @@ import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/s
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { arenaContactTick, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
-import { sessionWalker, walkPath, goTo, type PathPoint } from '../../packages/core/src/walk';
+import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -1126,38 +1126,14 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         // An underground start (z >= 6400) to a surface target also asks the router: it knows the ladders out of a
         // dungeon, which the straight corridor walk cannot climb (the Ice Queen's lair to Draynor routes over 5 ladders).
         const underground = !!pNow && pNow.worldZ >= 6400;
-        // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
-        // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget. The planner
-        // compares its travel routes with the walk-only route, so a plan with a travel leg is the faster one: the straight
-        // line to an island (395 tiles to Shilo Village, plan cost 385 ticks) is not a walk.
-        if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
-            const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
-            if (straight >= 55) {
-                try {
-                    const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
-                    const plan = await sweepPlan(world, { x: pNow.worldX, z: pNow.worldZ, level: 0 }, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500);
-                    const hasFastEdge = plan?.legs.some(l => l.kind === 'travel');
-                    if (!(plan && (underground || hasFastEdge))) console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, to: { x: single.x, z: single.z }, planned: !!plan, fast: !!hasFastEdge, cost: plan?.cost ?? null, straight })}`);
-                    if (plan && (underground || hasFastEdge)) {
-                        const t1 = T(), ac = new AbortController();
-                        routing = true;
-                        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
-                        let routed: { ok: boolean; reason?: string };
-                        try { routed = await walkFar(s, world, { x: single.x, z: single.z, level: 0 }, 150, { signal: ac.signal }); }
-                        catch (e) { routed = { ok: false, reason: String(e) }; }
-                        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
-                        console.log(`QUEST_WALK_MULTIMODAL ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: routed.ok, cost: plan.cost, straight })}`);
-                        await guard(label);
-                        if (routed.ok && lvl() === 0 && near(single.x, single.z, Math.max(4, single.tol ?? 2))) {
-                            corridorArrived = true;
-                            return;
-                        }
-                    }
-                } catch (e) { console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, error: String(e).slice(0, 160) })}`); }
-            }
-        }
-        const result=await walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure(),
-            near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,log?{...options,log}:options),
+        const arrived = async (r: { ok: boolean; detail?: string }): Promise<void> => {
+            await guard(label);
+            if(!r.ok)await fail(`walk ${label}: ${r.detail}`);
+            corridorArrived = true;
+        };
+        // The corridor walk; `signal` stops it when a plan with a travel leg comes while it walks (early-walk.ts).
+        const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure()||!!signal?.aborted,
+            near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge
             // during this walk is not a respawn, and the quest guards abort it between and inside its legs.
@@ -1174,9 +1150,65 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                 return routed.ok&&lvl()===0&&near(to.x,to.z,Math.max(4,to.tol??2));
             } : undefined,
         },pts,t0+CAP);
-        await guard(label);
-        if(!result.ok)await fail(`walk ${label}: ${result.detail}`);
-        corridorArrived = true;
+        // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
+        // Legends' Guild) gets only to the shore. A walk of 150 tiles or more gets the full plan budget. The planner
+        // compares its travel routes with the walk-only route, so a plan with a travel leg is the faster one: the straight
+        // line to an island (395 tiles to Shilo Village, plan cost 385 ticks) is not a walk.
+        let walkedEarly: { ok: boolean; detail?: string } | null = null;
+        if (single && pNow && pNow.level === 0 && single.z < 6400 && !inWilderness(pNow.worldX, pNow.worldZ) && !inWilderness(single.x, single.z)) {
+            const straight = Math.max(Math.abs(pNow.worldX - single.x), Math.abs(pNow.worldZ - single.z));
+            if (straight >= 55) {
+                try {
+                    const [world, { sweepPlan, walkFar }] = await Promise.all([getWorld(), loadSweepTravel()]);
+                    const start = { x: pNow.worldX, z: pNow.worldZ, level: 0 };
+                    const fast = (p: Awaited<ReturnType<typeof sweepPlan>>) => !!p && (underground || p.legs.some(l => l.kind === 'travel'));
+                    const planning = settle(sweepPlan(world, start, { x: single.x, z: single.z, level: 0 }, accountOf(s), underground || straight >= 150 ? 15000 : 1500));
+                    // A plan that does not come in the grace: the corridor walk starts while the search goes on, and a plan
+                    // with a travel leg stops it while the account is still near the plan's start. Live IronKilt and
+                    // HaggisIron stood through 37 such searches (79.2 s) and then walked the corridor all 37 times. An
+                    // underground start waits: the corridor walk cannot climb out.
+                    const early = underground
+                        ? { kind: 'plan' as const, plan: await planning }
+                        : await walkWhilePlanning({
+                            planned: planning,
+                            graceMs: EARLY_WALK_GRACE_MS,
+                            wants: (p) => {
+                                const at = pos();
+                                return fast(p) && !!at && nearPlanStart({ x: at.worldX, z: at.worldZ, level: at.level }, start);
+                            },
+                            walk: (signal) => {
+                                console.log(`QUEST_WALK_EARLY ${JSON.stringify({ label, to: { x: single.x, z: single.z }, straight })}`);
+                                return corridor(signal);
+                            },
+                        });
+                    if (early.kind === 'walked') {
+                        const at = pos();
+                        console.log(`QUEST_WALK_EARLY_END ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: early.walked.ok, at: at && { x: at.worldX, z: at.worldZ, level: at.level } })}`);
+                        walkedEarly = early.walked;
+                    }
+                    const plan = early.kind === 'walked' ? null : early.kind === 'splice' ? early.plan : unwrap(early.plan);
+                    if (!walkedEarly && !fast(plan)) console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, to: { x: single.x, z: single.z }, planned: !!plan, fast: !!plan?.legs.some(l => l.kind === 'travel'), cost: plan?.cost ?? null, straight })}`);
+                    if (plan && fast(plan)) {
+                        const t1 = T(), ac = new AbortController();
+                        routing = true;
+                        const stopOff = s.onTick(() => { if (stats.died || retreating || sustain.failure() || T() > CAP) ac.abort('quest guard'); });
+                        let routed: { ok: boolean; reason?: string };
+                        try { routed = await walkFar(s, world, { x: single.x, z: single.z, level: 0 }, 150, { signal: ac.signal }); }
+                        catch (e) { routed = { ok: false, reason: String(e) }; }
+                        finally { stopOff(); routing = false; lastCastAt = T(); stats.walkTicks += T() - t1; }
+                        console.log(`QUEST_WALK_MULTIMODAL ${JSON.stringify({ label, to: { x: single.x, z: single.z }, ok: routed.ok, cost: plan.cost, straight, ...(early.kind === 'splice' ? { spliced: true } : {}) })}`);
+                        await guard(label);
+                        if (routed.ok && lvl() === 0 && near(single.x, single.z, Math.max(4, single.tol ?? 2))) {
+                            corridorArrived = true;
+                            return;
+                        }
+                    }
+                } catch (e) { console.log(`QUEST_WALK_MULTIMODAL_SKIP ${JSON.stringify({ label, error: String(e).slice(0, 160) })}`); }
+            }
+        }
+        // A corridor walk that ran while the plan searched ends the walk here: outside the try, so a failed walk fails
+        // the quest and is not walked again.
+        return arrived(walkedEarly ?? await corridor());
     };
     // reserve: item ids and counts the router may not spend on a teleport (a law-rune farm keeps the runes it farms).
     const travel = async (label: string, to: { x: number; z: number; level?: number; tol?: number }, opts: { reserve?: ReadonlyMap<number, number> } = {}): Promise<void> => {
