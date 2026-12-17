@@ -46,6 +46,14 @@ export function selectUncontestedTbwtNpc<T extends { index: number; distance?: n
 }
 
 /**
+ * The log line for a spear first seen on the ground at the hobgoblins. `own` is the loot guard's verdict on that tick:
+ * false means no own kill or own drop covers the pile, so the run leaves it (another player's drop).
+ */
+export function tbwtDropLine(g: { id: number; x: number; z: number; distance?: number }, tick: number, own: boolean, at: { x: number; z: number }): string {
+    return `[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${tick} dist=${g.distance ?? -1} me=${at.x},${at.z} own=${own}`;
+}
+
+/**
  * The Holy Lake karambwanji the pack must hold after the jogre bones are pasted, and how many of them it has no slot
  * for. With no empty vessel the pack keeps the 20 that Lubufu takes; the one for the paste is caught on top of them.
  * With the vessel only the paste needs one.
@@ -477,7 +485,7 @@ try {
                     const dk = `${g.id}:${g.x},${g.z}`;
                     if (!loggedDrops.has(dk)) {
                         loggedDrops.add(dk);
-                        console.log(`[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${q.T()}`);
+                        console.log(tbwtDropLine(g, q.T(), canLootDrop(g), { x: x(), z: z() }));
                     }
                 }
             }

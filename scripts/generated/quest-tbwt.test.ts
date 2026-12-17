@@ -218,3 +218,12 @@ test('both Tamayu hunts stop talking on entry and wait through the locked scene 
         expect([talks, scenes]).toEqual([1, 1]);
     }
 });
+
+test('a hobgoblin spear log line names the loot guard verdict, the distance and the account tile', async () => {
+    const { tbwtDropLine } = await import('./quest-tbwt');
+    const g = { id: 1241, x: 2908, z: 3287, distance: 3 };
+    expect(tbwtDropLine(g, 629, false, { x: 2906, z: 3289 })).toBe('[TBWT_DROP] id=1241 at=2908,3287 tick=629 dist=3 me=2906,3289 own=false');
+    expect(tbwtDropLine(g, 1907, true, { x: 2909, z: 3293 })).toBe('[TBWT_DROP] id=1241 at=2908,3287 tick=1907 dist=3 me=2909,3293 own=true');
+    const source = readFileSync(new URL('./quest-tbwt.ts', import.meta.url), 'utf8');
+    expect(source).toContain('console.log(tbwtDropLine(g, q.T(), canLootDrop(g), { x: x(), z: z() }));');
+});
