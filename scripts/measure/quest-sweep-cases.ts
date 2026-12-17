@@ -306,6 +306,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2945, z: 3368, level: 0 }, equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         inventory: mode === 'owned' ? [{ id: 1059, count: 1 }] : [], bank: [{ id: 379, count: 4 }, ...(mode === 'owned' ? [{ id: 1985, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
+    // HaggisIron plan-33's Gertrude's Cat sweep from the Sheep Herder end (2617,3299), with the doogle leaves errand of Big
+    // Chompy Bird Hunting carried (errand-stack.ts carryStep) or not: the sweep gathers its own leaves at 3152,3401 for the
+    // seasoned sardine, and 'carry' takes one more there. The carry's cost is the tick difference of the two cases.
+    ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:sweep-fluffs-from-sheepherder-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_fluffs', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'fluffs', ...(mode === 'carry' ? ['QUEST_SWEEP_CARRY=1573:1'] : [])],
+      presetConfig: { ...PRESETS.quest_fluffs!, position: { x: 2617, z: 3299, level: 0 }, coins: 1000,
+        inventory: [...(PRESETS.quest_fluffs!.inventory ?? []).filter(i => i.id !== 1552), { id: 327, count: 1 }] },
+      pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1573/m.test(s) } as BenchCase)),
     // The Waterfall sweep from the Draynor bank (where the cheese step leaves the account), with 4 of its 6 earth runes:
     // 'carry' also takes the Witch's House gloves after the rune spawn (QUEST_SWEEP_CARRY). 12 lobsters leave the pack
     // 14 free slots as the live stage-04 pack had (18 filled it, and the carry kept the quest's pickup room); Hitpoints 40
