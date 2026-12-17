@@ -12,6 +12,7 @@ import { wildernessLevel } from './prayer-guard';
 import { targetsMe } from './randomevents';
 import { waitUntil, type TickSource } from './ticks';
 import { countWhere } from './inventory-count';
+import { combatEventCursor } from './combat-event-cursor';
 
 export type Tile = { x: number; z: number; level: number };
 export type DeathSnapshot = { tick: number; at: Tile; lifeId?: number; pack: { id: number; count: number }[]; worn: number[] };
@@ -140,9 +141,6 @@ export { FLEE_HP } from './hp-floor';
 // window `by` names the last NPC that attacked the player in ATTACKER_TICKS ticks.
 export const CAUSE_TICKS = 20;
 export const ATTACKER_TICKS = 100;
-// A seen event key is kept this many ticks, above the state's combat event expiry (50 ticks), so an event that the
-// state still holds is never counted again.
-const SEEN_TICKS = 60;
 export type Hit = { tick: number; damage: number; source: string };
 
 // The name of a damage source: an NPC as `name#id`, a player as `player:name`. The client names the source by the
@@ -164,7 +162,7 @@ export function attackingPlayer(st: any): any | undefined {
 
 export function damageLog() {
     const hits: Hit[] = [];
-    const seen = new Map<string, number>();
+    const events = combatEventCursor();
     // Hitpoints lost per tick, from the player's hp; the last hp read; the last NPC that attacked the player.
     const drops: { tick: number; damage: number }[] = [];
     let lastHp: number | undefined;
@@ -186,12 +184,10 @@ export function damageLog() {
             // A player that attacks this player is the attacker before an NPC: in the Wilderness the player kills.
             if (foe) attacker = { tick, source: `player:${foe.name ?? foe.index}` };
             else if (near) attacker = { tick, source: sourceName(st, 'npc', near.index) };
-            for (const e of st?.combatEvents ?? []) {
+            // Each new event once; one publication can hold several hits (combat-event-cursor.ts).
+            for (const e of events.next<any>(st?.combatEvents)) {
                 // A hit of another player on an NPC is `damage_taken` too, with an NPC as its target.
                 if (e?.type !== 'damage_taken' || (e.targetType !== undefined && e.targetType !== 'player')) continue;
-                const key = e.observationId !== undefined ? `o${e.observationId}` : `${e.tick}:${e.sourceType}:${e.sourceIndex}:${e.damage}`;
-                if (seen.has(key)) continue;
-                seen.set(key, e.tick ?? st?.tick ?? 0);
                 const named = sourceName(st, e.sourceType, e.sourceIndex);
                 // A hit with no faced source counts for the attacker of the last ATTACKER_TICKS ticks.
                 const hitTick = e.tick ?? st.tick ?? 0;
@@ -203,7 +199,6 @@ export function damageLog() {
             const now = tick;
             while (hits.length && now - hits[0]!.tick > CAUSE_TICKS) hits.shift();
             while (drops.length && now - drops[0]!.tick > CAUSE_TICKS) drops.shift();
-            for (const [key, tick] of seen) if (Math.abs(now - tick) > SEEN_TICKS) seen.delete(key);
         },
         // The death line's cause fields.
         cause(): string {
