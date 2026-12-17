@@ -344,6 +344,18 @@ describe('the row runner rules', () => {
         expect(stepDecision(chop, view()).run).toBe(true);
     });
 
+    test('the body-talisman supplier in the planner matches the pray-finish giant steps, and an owned talisman skips the row', () => {
+        const giants = (planRowInfo(planStageForRow('pray-finish')!.id)!.spec as { steps: RowStep[] }).steps
+            .filter(st => st.text.startsWith('scripts/aio-fighter.ts giant '));
+        const kills = giants.reduce((n, st) => n + Number(/MAX_KILLS=(\d+)/.exec(st.text)![1]), 0);
+        const supplier = loadIronmanActivities().find(a => a.id === 'body-talisman')!.suppliedBy!.find(s => s.id === 'pray-finish')!;
+        expect(supplier.maxTries).toBe(kills);
+        // plan-row-live.ts itemOnlySatisfied: a row of items only, with no quest or train step, skips when they are owned.
+        const body = planRowInfo(planStageForRow('body-talisman')!.id)!.spec as { steps: RowStep[]; items: string[] };
+        expect(body.items).toEqual(['Body talisman']);
+        expect(body.steps.every(st => !st.quest && !st.trains)).toBe(true);
+    });
+
     test('pray-finish buries the owned bones, then giant big bones to Prayer 99, and skips each step at 99', () => {
         const steps = (planRowInfo(planStageForRow('pray-finish')!.id)!.spec as { steps: any[] }).steps;
         expect(steps[0].text).toContain('prayer bury BONE_ID=536 BURY_HELD=1');

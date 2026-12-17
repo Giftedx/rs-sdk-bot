@@ -1687,6 +1687,16 @@
         "defence": 60,
         "hitpoints": 60
       },
+      "suppliedBy": [
+        {
+          "id": "pray-finish",
+          "chance": 0.015625,
+          "unitXp": 375,
+          "ownedXp": 42675,
+          "maxTries": 2700,
+          "source": "The pray-finish giant steps (plan-stages.ts: 3 x aio-fighter.ts giant MAX_KILLS=900) kill Edgeville dungeon hill giants. giant.rs2 drops a body talisman at $random 93-94 of 128 (2 of 128 a kill), and DUNGEON_GIANT_DROPS (packages/workers/src/combat/melee-gather.ts) picks it up and banks it. Each kill drops one big bone, buried for 375 Prayer XP (bones.obj big_bones bone_exp 150 = 15 XP, WorldConfig xpRate 25). The row first buries the owned dragon and big bones: 42,675 Prayer XP at the IronHaggis live stage plan-52-pray-finish (16 dragon and 37 big bones, plan-stages.ts GIANT_PRAYER_XP_PER_TICK). PRAYER_TARGET=99 ends the giant steps at Prayer 99, so the kills follow the Prayer XP that the row trains."
+        }
+      ],
       "ticks": {
         "floor": 47,
         "realistic": 1264

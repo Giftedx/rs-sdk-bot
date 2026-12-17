@@ -114,6 +114,12 @@ export interface IronmanActivity {
     relogs?: { count?: Range; xpPerRelog?: number; evidence: Evidence; source: string };
     /** Law runes this step's kills drop. Later moves may teleport (ironman-travel.json `teleport`) while they last. */
     lawRunes?: { count: number; evidence: Evidence; source: string };
+    /** Other `train` rows whose kills can also drop this row's item. The live runner skips a row whose `items` are
+     *  owned (plan-row-live.ts itemOnlySatisfied). Each supplier that ran earlier makes one try for each `unitXp` of
+     *  its train XP after its first `ownedXp` (XP from owned supplies, no kill), at most `maxTries`; each try drops the
+     *  item at `chance`. This row's own ticks are paid only when every try misses: ticks x (1 - chance)^tries
+     *  (supplyMissChance). `requires` edges stay hard: a row that requires this one still waits for it. */
+    suppliedBy?: SupplyAlternative[];
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
@@ -175,6 +181,39 @@ export function coinShelves(a: IronmanActivity): readonly CoinShelf[] {
     const s = a.coins?.shelf;
     return s === undefined ? [] : Array.isArray(s) ? s : [s];
 }
+
+/** A `train` row whose kills can also drop a row's item (IronmanActivity.suppliedBy). */
+export interface SupplyAlternative {
+    id: string;
+    /** The drop chance of one try (one kill). */
+    chance: number;
+    /** Train XP of the supplier for each try. */
+    unitXp: number;
+    /** Train XP the supplier gains before its first try. */
+    ownedXp?: number;
+    /** The most tries the supplier makes. */
+    maxTries?: number;
+    source: string;
+}
+
+/** The tries a supplier makes when it trained `trainedXp` (SupplyAlternative). */
+export function supplyTries(s: SupplyAlternative, trainedXp: number): number {
+    return Math.min(s.maxTries ?? Number.POSITIVE_INFINITY, Math.max(0, Math.floor((trainedXp - (s.ownedXp ?? 0)) / s.unitXp)));
+}
+
+/** The chance that no supplier of `a` that already ran dropped its item; 1 with none. `trained(id)` is the train XP
+ *  the supplier gained, or undefined while it has not run. */
+export function supplyMissChance(a: IronmanActivity, trained: (id: string) => number | undefined): number {
+    let miss = 1;
+    for (const s of a.suppliedBy ?? []) {
+        const xp = trained(s.id);
+        if (xp !== undefined) miss *= (1 - s.chance) ** supplyTries(s, xp);
+    }
+    return miss;
+}
+
+/** A row's own ticks after its suppliers' tries: its ticks x the miss chance, rounded to whole ticks. */
+export const suppliedWork = (rawWork: number, miss: number): number => (miss >= 1 ? rawWork : Math.round(rawWork * miss));
 
 export interface StrictProof {
     /** `<route> <nn>-<segment>` in scripts/measure/route-cases.ts. */
@@ -443,6 +482,20 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         }
     }
     for (const a of list) {
+        if (!a.suppliedBy) continue;
+        // Only the row's own ticks follow the miss chance, so a supply row gains nothing else.
+        if (a.train || a.spare || a.xp || a.qp || a.coins || !a.ticks) {
+            throw new Error(`Activity ${a.id} has suppliedBy but is not a fixed-ticks row with no train, spare, xp, qp or coins`);
+        }
+        for (const s of a.suppliedBy) {
+            if (s.id === a.id || !byId.get(s.id)?.train) throw new Error(`Activity ${a.id} suppliedBy names ${s.id}, which is not another train step`);
+            if (!(s.chance > 0 && s.chance < 1) || !(s.unitXp > 0) || !(Number.isFinite(s.ownedXp ?? 0) && (s.ownedXp ?? 0) >= 0)
+                || (s.maxTries !== undefined && !(Number.isInteger(s.maxTries) && s.maxTries > 0)) || !s.source) {
+                throw new Error(`Activity ${a.id} has an invalid suppliedBy ${JSON.stringify(s)}`);
+            }
+        }
+    }
+    for (const a of list) {
         for (const req of a.requires ?? []) {
             if (!ids.has(req)) throw new Error(`Activity ${a.id} references unknown prerequisite ${req}`);
         }
@@ -686,8 +739,11 @@ export function stepDemandAndGain(
     mode: Mode,
     spare?: SpareState,
     trainXp?: number,
+    trainedBy?: ReadonlyMap<string, number>,
 ): { rawWork: number; setup: number; gained: Partial<Record<Skill, number>>; spareOut: [string, number][]; trainXp: number } {
     let rawWork = a.ticks?.[mode] ?? 0;
+    // `trainedBy`: each train step that ran and its train XP (CoinState.trained), for the row's suppliers.
+    if (a.suppliedBy && trainedBy) rawWork = suppliedWork(rawWork, supplyMissChance(a, id => trainedBy.get(id)));
     let trained = 0;
     let setup = 0;
     const gained: Partial<Record<Skill, number>> = {};
@@ -975,7 +1031,7 @@ export function trySimulate(
         }
         coins -= stepCoin.cost;
 
-        const { rawWork, setup, gained, spareOut, trainXp } = stepDemandAndGain(a, xp, mode, spare, stepCoin.need);
+        const { rawWork, setup, gained, spareOut, trainXp } = stepDemandAndGain(a, xp, mode, spare, stepCoin.need, coinState.trained);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
 
         // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window, and only when the

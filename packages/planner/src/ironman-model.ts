@@ -47,8 +47,11 @@ import {
     stepCoins,
     stepDemandAndGain,
     stepRelogs,
+    suppliedWork,
+    supplyTries,
     farmRelogTicks,
     farmRelogs,
+    type SupplyAlternative,
     travelIn,
     trySimulate,
     validateIronmanActivities,
@@ -88,8 +91,9 @@ function smithScore(
     mode: Mode,
     spare: SpareState,
     trainXp?: number,
+    trained?: ReadonlyMap<string, number>,
 ): number {
-    const demand = stepDemandAndGain(a, xp, mode, spare, trainXp);
+    const demand = stepDemandAndGain(a, xp, mode, spare, trainXp, trained);
     const { rawWork, setup, gained } = demand;
     let effectiveTicks = rawWork + setup;
     if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
@@ -128,13 +132,13 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
             throw new Error(`No eligible activity left in greedy construction after ${out.length} steps`);
         }
 
-        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode, spare, stepCoins(a, xp, coinState).need) }));
+        const scored = eligible.map(a => ({ a, score: smithScore(a, xp, qp, prevId, dependents, mode, spare, stepCoins(a, xp, coinState).need, coinState.trained) }));
         scored.sort((x, y) => x.score - y.score || x.a.guideOrder - y.a.guideOrder);
 
         const chosen = scored[0]!.a;
         const chosenCoin = stepCoins(chosen, xp, coinState);
         recordCoins(chosen, xp, coinState, chosenCoin.units);
-        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare, chosenCoin.need);
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare, chosenCoin.need, coinState.trained);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
@@ -165,7 +169,7 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
         const chosen = pending.splice(i, 1)[0]!;
         const chosenCoin = stepCoins(chosen, xp, coinState);
         recordCoins(chosen, xp, coinState, chosenCoin.units);
-        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare, chosenCoin.need);
+        const { gained, rawWork, setup, spareOut } = stepDemandAndGain(chosen, xp, mode, spare, chosenCoin.need, coinState.trained);
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
         done.add(chosen.id);
         out.push(chosen.id);
@@ -699,6 +703,14 @@ function compileFastSim(
             backFromUnitXp[i] = b.fromUnitXp;
         }
     }
+    // Activity.suppliedBy: the train slot of each supplier, in list order (supplyMissChance).
+    const supplierSlots: Int32Array[] = new Array(N);
+    const supplierDefs: (readonly SupplyAlternative[])[] = new Array(N);
+    for (let i = 0; i < N; i++) {
+        const sup = activities[i]!.suppliedBy ?? [];
+        supplierDefs[i] = sup;
+        supplierSlots[i] = Int32Array.from(sup.map(s => trainSlot[idToIdx.get(s.id)!]!));
+    }
 
     type SpareConsumer = {
         slot: number;
@@ -1017,6 +1029,15 @@ function compileFastSim(
 
             // stepDemandAndGain
             let rawWork = fixedRawWork[u]!;
+            const supSlots = supplierSlots[u]!;
+            if (supSlots.length > 0) {
+                let miss = 1;
+                for (let j = 0; j < supSlots.length; j++) {
+                    const tr = workTrained[supSlots[j]!]!;
+                    if (tr >= 0) miss *= (1 - supplierDefs[u]![j]!.chance) ** supplyTries(supplierDefs[u]![j]!, tr);
+                }
+                rawWork = suppliedWork(rawWork, miss);
+            }
             let setup = 0;
             let gainedLen = 0;
             const addGain = (sk: number, amt: number) => {
