@@ -30,6 +30,7 @@ import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
 import { countById } from '../../packages/core/src/inventory-count';
+import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -643,8 +644,9 @@ export function createWildernessThreatWatch(s: Session, opts: WildernessThreatWa
 
 // lumbridgeOk: the script teleports to Lumbridge, so a jump there is not a death (respawn and life id still count).
 // name: the account (default process.argv[2]). others: more sessions of a two-account quest (quest-arrav.ts); fail()
-// and end() log them out too.
-export async function openQuest(opts: { session?: Session; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
+// and end() log them out too. ownsSession: the caller opened `session` for this run, so fail() ends it as end() does
+// instead of throwing.
+export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
     const BURST = process.env.Q_BURST !== '0' && (opts.burst ?? process.env.Q_BURST === '1');
     if (BURST) noteBursts();
@@ -788,6 +790,8 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         return{success:reply.success,message:'message' in reply?String(reply.message):undefined};
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
     }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
+    // A give into a full pack drops the rest on the player's tile; talk() and step() take it back (overflow-pickup.ts).
+    const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow() });
     let lastHp = hp();
     const wildyWatch = opts.wildernessThreat ? createWildernessThreatWatch(s, { friends: opts.threatFriends }) : null;
     let wildyThreat: ThreatClass | null = null;
@@ -861,8 +865,8 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     };
     const gains = (): string => SKILLS.map(k => [k, xp(k) - xp0[k]!] as const).filter(([, g]) => g > 0).map(([k, g]) => `${k.toLowerCase()}=${g}`).join(',');
     const all = (): Session[] => [s, ...(opts.others?.() ?? []).filter(o => o !== s)];
-    const dispose = async () => { lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
-    const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if(opts.session||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
+    const dispose = async () => { overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
     // whatever hits it (retreat below), waits for the server's 16 ticks after combat (logout.rs2 p_preventlogout), and
@@ -992,6 +996,14 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     const useOnNpc = (item: number, n: any) => s.direct({ type: 'useItemOnNpc', itemSlot: slot(item)!, npcIndex: n.index, reason: 'SDK' });
     const useOnItem = (a: number, b: number) => s.direct({ type: 'useItemOnItem', sourceSlot: slot(a)!, targetSlot: slot(b)!, reason: 'SDK' });
 
+    // The overflow of a give into a full pack, taken back before the step or talk checks its result or tries again: a
+    // giver that gives again while the pack holds none (Nulodion) would drop each new copy too. An open dialog waits: an
+    // eat or a pickup would shut it, and the next step or talk takes the piles.
+    const takeOverflow = async (label: string): Promise<void> => {
+        if (!overflow.pending().length || dialogOpen()) return;
+        await overflow.recover(label, { stopped: () => stats.died || retreating || !!sustain.failure() });
+        await guard(label);
+    };
     // Sends, then waits up to `ticks` for `ok`; retries. A stray dialog page is clicked through between tries.
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
         for (let i = 0; i < tries; i++) {
@@ -1007,6 +1019,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             const rejected = () => (s.sdk.getState() as any)?.opFeedback?.opRejectedCount ?? 0;
             const until = () => ok() || stats.died || retreating || !!sustain.failure();
             const sentAt = s.tick();
+            overflow.arm(ticks + 5);
             for (let quick = 0; ; quick++) {
                 const r0 = rejected();
                 await send();
@@ -1016,6 +1029,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
                 if (until()) break;
             }
             await guard(label);
+            await takeOverflow(label);
             if (ok()) return;
             const d: any = s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) await s.sdk.sendClickDialog(0);
@@ -1261,6 +1275,10 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     };
     const planFor = (label: string): readonly PlanToken[] | undefined => process.env.TALK_PLANS === 'off' ? undefined : getTalkPlans()[questId()]?.[label];
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 60, stopOpen = false, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
+        await talkTurns(label, re, pats, ok, home, maxTicks, stopOpen, plan, startedMessage);
+        await takeOverflow(label);
+    };
+    const talkTurns = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks: number, stopOpen: boolean, plan?: readonly PlanToken[], startedMessage?: RegExp): Promise<void> => {
         const done = (): boolean => ok() && (stopOpen || !dialogOpen());
         for (let i = 0; i < 3; i++) {
             await guard(label);
@@ -1274,6 +1292,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             }
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
+            overflow.arm(8 * 25 + maxTicks);
             for (let k = 0; k < 8 && !dialogOpen() && !done() && !stats.died; k++) {
                 await guard(label);
                 const blocked0 = msgCount(/can't reach that/i);
@@ -1330,6 +1349,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
             } else {
                 activePlanTail = undefined;
             }
+            await takeOverflow(label);
             if (ok()) { if (recording?.length) recordedPlans[label] = recording; recording = null; return; }
             recording = null;
         }
@@ -1538,7 +1558,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
-        step, converse, planFor, walk, travel, talk, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
+        step, converse, planFor, walk, travel, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };

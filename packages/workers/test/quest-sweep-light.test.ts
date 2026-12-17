@@ -401,6 +401,13 @@ test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and 
     expect(script).toContain("await q.useOnLoc(VIAL_EMPTY, sink);");
 });
 
+test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {
+    const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
+    // Held serums from the preset or the bank left stage 5, and Razmire turned for one tick only: "razmire kept the remains".
+    expect(script).toContain('(brewed === 0 || q.cnt(3410) < 2)');
+    expect(script).toMatch(/brewed\+\+;\s*\}\s*q\.milestone\(10\);/);
+});
+
 test('Troll Romance needs no law rune: its Trollheim Teleport runes are optional, and trollheimTo walks without them', async () => {
     const { needs, presetFor } = await import('../src/quest/sweep-plan');
     const need = needs(presetFor('trolllove'), false, 'trolllove');

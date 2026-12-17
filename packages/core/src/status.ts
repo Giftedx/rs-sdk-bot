@@ -15,6 +15,7 @@ import {statusDirForServer} from './practice-paths';
 import { clearLoopBotPhase, createLiveLagSink, isLoopWatchdogRunning, noteLoopPhase, startLoopWatchdog, stopLoopWatchdog, watchStatusFile } from './loop-watchdog';
 import { ensureLiveProcessPriority } from './process-priority';
 import type { LedgerLiveSnapshot } from './ledger';
+import { PLANNED_WAIT_MAX_TICKS, type PlannedWait } from './planned-wait';
 
 // Live status for the dashboard (packages/dashboard): live bots write .practice/live/status/<name>.json
 // and practice bots write .practice/sim/status/<name>.json every few ticks.
@@ -47,11 +48,11 @@ export function roleOf(name: string, env: Readonly<Record<string, string | undef
 }
 
 let patched = false;
-type StatusLines = { line: string; result: string; counters: Record<string, number>; attributed: boolean };
+type StatusLines = { line: string; result: string; counters: Record<string, number>; attributed: boolean; wait: PlannedWait | null; tick?: () => number };
 // Each login owns its lines. Hosted actors use attributed logs; standalone actors receive console.log while active.
 const perBot = new Map<string, StatusLines>();
 const activeLines = new Set<StatusLines>();
-const emptyLines = (attributed: boolean): StatusLines => ({ line: '', result: '', counters: {}, attributed });
+const emptyLines = (attributed: boolean): StatusLines => ({ line: '', result: '', counters: {}, attributed, wait: null });
 
 // Read only complete top-level scalar tokens. Diagnostic JSON and quoted text
 // may contain key=value strings; those are not worker counters. Keep parsing
@@ -86,6 +87,31 @@ export function noteStatusLine(name: string, line: string): void {
     noteLoopPhase(`[${name}] ${line}`, name);
     updateLines(e, line);
     perBot.set(key, e);
+}
+/**
+ * Declares a planned wait of at most `maxTicks` ticks (planned-wait.ts) on the account's status row and logs
+ * `PLANNED_WAIT {...}`. The returned function ends it and logs `PLANNED_WAIT_END {...}` with the outcome.
+ */
+export function declarePlannedWait(
+    s: { name: string; tick(): number },
+    reason: string,
+    maxTicks: number,
+    log: (line: string) => void = l => console.log(l),
+): (outcome: string) => void {
+    const e = perBot.get(s.name.toLowerCase());
+    const now = () => e?.tick?.() ?? s.tick();
+    const ticks = Math.max(1, Math.min(PLANNED_WAIT_MAX_TICKS, Math.round(maxTicks)));
+    const from = now();
+    const wait: PlannedWait = { reason, from, until: from + ticks };
+    if (e) e.wait = wait;
+    log(`PLANNED_WAIT ${JSON.stringify({ reason, maxTicks: ticks, from, until: wait.until, status: Boolean(e) })}`);
+    let ended = false;
+    return outcome => {
+        if (ended) return;
+        ended = true;
+        if (e && e.wait === wait) e.wait = null;
+        log(`PLANNED_WAIT_END ${JSON.stringify({ reason, outcome, ticks: now() - from })}`);
+    };
 }
 export function clearStatusLine(name: string): void {
     const key = name.toLowerCase(), e = perBot.get(key);
@@ -183,6 +209,7 @@ export function recordInputs(s: { tick(): number; onTick(cb: () => void): () => 
 export function startStatus(s: { name: string; client?: unknown; sdk: { getState(): any }; onTick(cb: () => void): () => void; tick(): number; bankObservation?(): BankObservation | null; progression?:{decision():any;method?():string|null;binding?():{boundMethod:string|null;source:string|null;consumer:unknown}} }, server: string, ledgerCounts?: () => Record<string, number>, timeline?: () => string, opts: { dir?: string; lifecycleRoot?: string; tickStats?: () => LedgerLiveSnapshot | null; env?: Readonly<Record<string, string | undefined>> } = {}) {
     captureMilestones();
     const key = s.name.toLowerCase(), lines = emptyLines(perBot.get(key)?.attributed ?? false);
+    lines.tick = () => s.tick();
     perBot.set(key, lines);
     const statusDir = opts.dir ?? statusDirForServer(server);
     mkdirSync(statusDir, { recursive: true });
@@ -346,6 +373,8 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
             inputs: inputs.summary(),
             // Every key=value counter from the last RESULT line (shopTicks, walkTicks, stuns, eaten, ...).
             counters: lines.counters,
+            // A wait the script declared (planned-wait.ts): the live stall guard does not count its idle ticks.
+            plannedWait: lines.wait,
             progression:(()=>{const d=s.progression?.decision(),executing=s.progression?.method?.(),binding=s.progression?.binding?.();return d?{...binding,state:d.state,selected:d.selected,executing:executing??null,expectedTicks:d.expectedTicks,basis:d.basis,reason:d.reason,followUps:d.followUps,stateFingerprint:d.stateFingerprint}:executing?{...binding,executing}:null;})(),
             progressionCrowding:st?.nearbyPlayers?.length??0,
             progressionContext:{style:st?.combatStyle??null,prayers:st?.prayers?.activePrayers??null},
@@ -376,6 +405,7 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
     let n = 0;
     let lastWrittenPhase = lines.line;
     let lastWrittenResult = lines.result;
+    let lastWrittenWait = lines.wait;
     let lastWrittenBankAt = bankAt;
     let lastWrittenHp = (s.sdk.getState()?.skills ?? []).find((k: any) => k.name === 'Hitpoints')?.level as number | undefined;
     // A lockstep practice world runs ticks as fast as its bots answer, and no dashboard follows a bench account tick
@@ -392,11 +422,13 @@ export function startStatus(s: { name: string; client?: unknown; sdk: { getState
         const delta = bankChanged || (!localServer && (
             lines.line !== lastWrittenPhase
             || lines.result !== lastWrittenResult
+            || lines.wait !== lastWrittenWait
             || (hpNow !== undefined && lastWrittenHp !== undefined && hpNow < lastWrittenHp)
         ));
         if (n % every === 0 || delta) {
             lastWrittenPhase = lines.line;
             lastWrittenResult = lines.result;
+            lastWrittenWait = lines.wait;
             lastWrittenBankAt = bankAt;
             lastWrittenHp = hpNow;
             write(bankChanged);

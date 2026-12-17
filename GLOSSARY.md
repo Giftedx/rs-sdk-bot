@@ -401,7 +401,7 @@ _Avoid_: stage (without the row), block, leg
 _Source_: `scripts/ironman-live-run/plan-stages.ts` (`planStages`, `stageIdFor`), `scripts/ironman-live-run/stage-receipt.ts`
 
 **Route segment**:
-One bench segment of a route chain. The Ironman Route has one segment for each plan row, with an id such as `07-knight-coins` (no `plan-` prefix). A later segment starts from the end save of the segment before it.
+One bench segment of a route chain. The Ironman Route has one segment for each login of the live runner: the plan rows that the live runner plays with one login, played in one session (`sessionGroups` in `scripts/ironman-live-run/session-plan.ts`). The segment id is its first row, such as `03-thieve-knights` (no `plan-` prefix). A later segment starts from the end save of the segment before it.
 _Avoid_: stage (for a practice segment)
 _Source_: `scripts/measure/ironman-plan-route.ts`, `scripts/measure/route-cases.ts`
 

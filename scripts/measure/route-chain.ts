@@ -14,8 +14,10 @@
 //          [--no-cache] [--verify] [--trace] [--no-speculate] [--fast-sim] [--guess-slice i/n] [--set KEY=value]...
 // --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
 // keeps the engine's per-tick world hash and action log of each segment it runs (trace-diff.ts compares two).
-// Prints ROUTE_CHAIN_SEGMENT and ROUTE_CHAIN_RESULT lines, which hosted job logs keep, and writes
-// .practice/route-chain/<route>/seed-<n>/report.json.
+// A segment of the Ironman plan route plays the rows of one live-runner login in one session (ironman-plan-route.ts);
+// --to and --from bound that span as they bound a live-runner invocation.
+// Prints ROUTE_CHAIN_SEGMENT, ROUTE_CHAIN_ROW (the ticks of each plan row) and ROUTE_CHAIN_RESULT lines, which hosted
+// job logs keep, and writes .practice/route-chain/<route>/seed-<n>/report.json.
 // ROUTE_CHAIN_SPECULATE=n (one seed at a time, with the cache) first runs the segments the cache misses n at a time,
 // each from the start state the cache guesses for it (speculate below), then walks the chain as above. Engines side by
 // side can change a result: a route plan with a wall-clock budget can give up under the load, so CI runs one engine a
@@ -32,7 +34,7 @@ import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
 import { planStages } from '../ironman-live-run/plan-stages';
-import { ROUTES, routeCases, routeForSessions, segmentKey, type Route } from './route-cases';
+import { chainRoute, ROUTES, routeCases, segmentKey, segmentOfRow, type Route } from './route-cases';
 import { buildRouteManifest, canHydrateSegment, normalizeSets, ROUTE_MANIFEST_FILE, segmentSignature, type RouteManifest, type SegmentManifest } from './route-manifest';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -65,7 +67,36 @@ export type SegmentRow = {
   // The files the cached result depends on: the files the run loaded, or the static closure when the record was
   // incomplete (dep-cache.ts segmentDeps).
   deps?: { source: DepSource; files: number };
+  // The logged-in ticks of each plan row the segment played (sessionRowTicks).
+  rows?: RowTicks[];
 };
+
+export type RowTicks = { row: string; ticks: number; carried: boolean; logins: number };
+
+/**
+ * The logged-in ticks of each row of a passed segment. A segment that plays several rows in one login prints a
+ * SESSION_CHECKPOINT line at each row receipt (run-module.ts practiceSession) with the engine's playtime: a row runs
+ * from the checkpoint before it (the segment start for the first row) to its own, and the last row to the segment's
+ * end save, past its logout. Null when a row has no checkpoint.
+ */
+export function sessionRowTicks(log: string, rows: readonly string[], startPlaytime: number, endPlaytime: number): RowTicks[] | null {
+  if (rows.length === 1) return [{ row: rows[0]!, ticks: endPlaytime - startPlaytime, carried: false, logins: 1 }];
+  const marks = new Map<string, { playtime: number; carried: boolean; logins: number }>();
+  for (const m of log.matchAll(/^SESSION_CHECKPOINT (\{.*\})\r?$/gm)) {
+    const c = JSON.parse(m[1]!) as { stage?: string; playtime?: number; carried?: boolean; logins?: number };
+    if (c.stage && typeof c.playtime === 'number') marks.set(c.stage.replace(/^plan-\d+-/, ''), { playtime: c.playtime, carried: c.carried === true, logins: c.logins ?? 0 });
+  }
+  const out: RowTicks[] = [];
+  let at = startPlaytime;
+  for (const [i, row] of rows.entries()) {
+    const mark = marks.get(row);
+    if (!mark) return null;
+    const end = i === rows.length - 1 ? endPlaytime : mark.playtime;
+    out.push({ row, ticks: end - at, carried: mark.carried, logins: mark.logins });
+    at = end;
+  }
+  return out;
+}
 
 // Sum every LEDGER line of a worker log: a worker that logs in more than once prints one per session.
 export function parseLedgers(log: string): Ledger | null {
@@ -688,8 +719,8 @@ async function speculate(route: Route, seed: number, opts: ChainOpts, jobs: numb
   const dir = join(OUT_ROOT, route.name, `seed-${seed}`, 'speculate');
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
-  const first = opts.from ? route.segments.findIndex(s => s.id === opts.from) : 0;
-  const last = opts.to ? route.segments.findIndex(s => s.id === opts.to) : route.segments.length - 1;
+  const first = opts.from ? segmentOfRow(route, opts.from, true) : 0;
+  const last = opts.to ? segmentOfRow(route, opts.to) : route.segments.length - 1;
   let start = join(dir, 'start.sav');
   writeFileSync(start, new Uint8Array());
   type Step = { i: number; start: string; entryDir: string; caseHash: string; valid: string | undefined; stale: string | undefined };
@@ -811,11 +842,12 @@ export function auditStart(dir: string, route: Route, seed: number, i: number): 
 // A probe replays just one stage, even from an interrupted rehearsal. It never contributes a chain row.
 export function probeStart(dir: string, seed: number, id: string): string {
   const base = ROUTES['ironman-plan-stages']!;
-  const stages = base.segments.map(s => s.id);
+  const stages = chainRoute(base, {}, { IRONMAN_AUDIT_SAVES: '1' }).segments.map(s => s.id);
   const index = stages.indexOf(id);
   if (index < 0) throw Error('Unknown practice stage: ' + id);
   const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
-  const groups = routeForSessions(base, true).segments;
+  // The logins of the traced session rehearsal (IRONMAN_SESSION_CHAIN=1) over the whole plan.
+  const groups = chainRoute(base, {}, { IRONMAN_SESSION_CHAIN: '1' }).segments;
   const g = groups.findLastIndex(s => stages.indexOf(s.id) <= index);
   const row = report.rows?.[g];
   if (report.route !== base.name || report.seed !== seed || report.of !== groups.length ||
@@ -875,10 +907,10 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
   writeFileSync(start, new Uint8Array());
   const rows: SegmentRow[] = [];
   const segManifests: SegmentManifest[] = [];
-  const last = opts.to ? route.segments.findIndex(s => s.id === opts.to) : route.segments.length - 1;
+  const last = opts.to ? segmentOfRow(route, opts.to) : route.segments.length - 1;
   if (last < 0) throw new Error(`route ${route.name} has no segment ${opts.to}`);
-  const first = opts.from ? route.segments.findIndex(s => s.id === opts.from) : 0;
-  if (first < 0) throw new Error(`route ${route.name} has no segment ${opts.from}`);
+  const first = opts.from ? segmentOfRow(route, opts.from, true) : 0;
+  if (first < 0) throw new Error(`route ${route.name} has no segment that starts at ${opts.from}`);
   const chainSlot = Number(process.env.BENCH_SLOT_BASE ?? 0);
   const pool = createWarmSegmentPool(seed, { slots: [chainSlot] });
   try {
@@ -934,6 +966,8 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
           endPlaytime: ok ? r!.endPlaytime ?? null : null, startFingerprint: from.fingerprint, endFingerprint: ok ? r!.endFingerprint ?? null : null,
           ledger: parseLedgers(text), wallMs: Date.now() - t0, result: run.failure, caseHash,
         };
+        const rowTicks = ok && row.endPlaytime !== null ? sessionRowTicks(text, seg.rows ?? [seg.id], from.playtime, row.endPlaytime) : null;
+        if (rowTicks) row.rows = rowTicks;
         // Read before the store: a rerun with the same file digests replaces this very variant.
         const before = opts.verify && ok && entry ? JSON.parse(readFileSync(join(entry, 'row.json'), 'utf8')) as SegmentRow : null;
         if (ok && opts.cache && entryDir !== null) {
@@ -962,6 +996,7 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       if (!row.ok) console.log(`ROUTE_CHAIN_FAIL ${name}\n${readFileSync(log, 'utf8').split('\n').filter(l => !/^AIO_BENCH_(COVERAGE|PLANNERS)/.test(l)).slice(-40).join('\n')}`);
       rows.push(row);
       console.log(`${audit ? 'AUDIT_STAGE' : 'ROUTE_CHAIN_SEGMENT'} ${JSON.stringify({ seed, ...row, result: row.result?.slice(0, 300) ?? null })}`);
+      for (const r of row.ok ? row.rows ?? [] : []) console.log(`ROUTE_CHAIN_ROW ${JSON.stringify({ seed, segment: name, cached: row.cached, ...r })}`);
       if (!row.ok && !audit) break;
       start = endSave;
     }
@@ -1050,7 +1085,12 @@ if (import.meta.main) {
   const carry = sets.includes('IRONMAN_SESSION_CHAIN=1');
   pinIronmanClock(sets);
   if (carry && (!trace || !noCache || !sets.includes('ROUTE_SERVICE=1'))) throw Error('Ironman sessions need --trace --no-cache --set ROUTE_SERVICE=1');
-  const route = routeForSessions(base, carry, carry || sets.includes('IRONMAN_AUDIT_SAVES=1'));
+  // The bench children build the same span route (route-cases.ts routeCases): a --to row in a live session group ends
+  // that session there, as live-runner.ts --to does, and a --from row starts a new login.
+  if (from) process.env.ROUTE_CHAIN_FROM = from;
+  if (to) process.env.ROUTE_CHAIN_TO = to;
+  const setEnv = Object.fromEntries(sets.map(kv => [kv.slice(0, kv.indexOf('=')), kv.slice(kv.indexOf('=') + 1)]));
+  const route = chainRoute(base, { from, to }, { ...process.env, ...setEnv });
   if (seeds) {
     // One child per seed; children that run at once take separate engine slots (ports and market database).
     const list = seeds.split(',').map(Number);

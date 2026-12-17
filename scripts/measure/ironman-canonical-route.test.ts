@@ -81,7 +81,8 @@ describe('canonical Ironman route anti-duplication checks', () => {
   });
 
   test('ported save assertions are wired onto PlanRouteSegment and enforce all seven invariants', () => {
-    const segById = new Map(IRONMAN_PLAN_STAGES.segments.map(s => [s.id, s]));
+    // One segment for each row: a session segment checks each row's saves in run-module.ts practiceSession.
+    const segById = new Map(planRouteSegments({ perRow: true }).map(s => [s.id, s]));
     for (const id of ['smith-15-unlock', 'fm-30-unlock', 'knight-coins', 'thieve-knights', 'wc-3t-draynor', 'fm-willows']) {
       expect(typeof segById.get(id)?.checkSaves).toBe('function');
     }
@@ -120,7 +121,7 @@ describe('canonical Ironman route anti-duplication checks', () => {
 
   test('every planner row is wired into ironman-plan-stages with 0 GAP rows', () => {
     expect(planGaps()).toEqual([]);
-    expect(IRONMAN_PLAN_STAGES.segments.length).toBe(planStages().length);
+    expect(IRONMAN_PLAN_STAGES.segments.flatMap(s => s.rows ?? [s.id])).toEqual(planStages().map(s => s.args![1]!));
   });
 
   test('retired --plan guide sweep and loop files are deleted from scripts/ironman-live-run', () => {

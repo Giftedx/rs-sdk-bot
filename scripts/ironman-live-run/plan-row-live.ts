@@ -197,7 +197,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         if (pick !== step.legendsPick) return { run: false, why: `Legends fourth pick is ${pick} (Prayer ${shortXp} XP short)` };
     }
     if (!view) return { run: true, why: 'no status row' };
-    if (step.quest && view.completeQuests.has(step.quest.toLowerCase())) return { run: false, why: `${step.quest} complete` };
+    const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
+    if (doneQuest) return { run: false, why: `${doneQuest} complete` };
     if (step.prayerBones) {
         const short = prayerBonesShort(view);
         return short > 0 ? { run: true, why: `Prayer 99 needs ${short} more dragon bones` } : { run: false, why: 'Prayer 99 dragon bones owned' };
@@ -1503,12 +1504,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         for (let i = 0; i < info.spec.steps.length; i++) {
             const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
-            if (step.quest && activeSession && !activeEnded) {
+            const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
+            if (skipQuests.length && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
-                    ?.some(q => q.state === 'complete' && q.name.toLowerCase() === step.quest!.toLowerCase());
+                    ?.find(q => q.state === 'complete' && skipQuests.includes(q.name.toLowerCase()));
                 if (liveComplete) {
                     skipped++;
-                    emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: `${step.quest} complete (live)` })}`);
+                    emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: `${liveComplete.name} complete (live)` })}`);
                     continue;
                 }
             }
