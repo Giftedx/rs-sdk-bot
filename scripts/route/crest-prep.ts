@@ -18,6 +18,7 @@ import {
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
@@ -570,8 +571,9 @@ export function shiloGemStep(spot: RuniteSpot, nowMs: number, idle: number): Shi
 export const shiloPlayersFor = (respawnTicks: number): number =>
     Math.max(1, Math.min(2000, 4000 - Math.ceil((respawnTicks * 4000) / SHILO_GEM_RESPAWN_TICKS)));
 
+// The site token keeps the rerun logged out while another player stands at the rocks (core/src/site-census.ts).
 export const shiloGemsEmptyText = (gems: number, wait: number) =>
-    `crest-prep shilo gem rocks contested, all mined after ${gems} gems this login ${waitOfflineText(wait)}`;
+    `crest-prep shilo gem rocks contested, all mined after ${gems} gems this login ${waitOfflineText(wait)} ${siteToken('shilo-gems')}`;
 
 /**
  * Mines the Shilo gem rocks with the shared rock rotation (gather/mining-rotation.ts): knife-reset rolls every 3 ticks

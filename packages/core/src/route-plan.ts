@@ -189,7 +189,8 @@ export async function planTripOffThreadOutcome(
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<PlanTripOutcome>(resolve => {
         timer = setTimeout(() => {
-            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit' })}`);
+            // stock: the prewarm plans the same search (tools/route-prewarm.ts slowWalks).
+            console.log(`WALK_PLAN_SLOW ${JSON.stringify({ from, to, ms: waitMs, budgetMs, reason: 'live wait limit', stock: !!stock })}`);
             resolve({ status: 'timeout', plan: null });
             limit.abort();
         }, waitMs);
