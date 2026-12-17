@@ -695,6 +695,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [[995, 600], [555, 2], [423, 1], [1067, 1], [1115, 1], [373, 1], [373, 1], [373, 1], [430, 1], [425, 1]].map(([id, count]) => ({ id, count })),
         bank: [[884, 386], [590, 1], [1925, 14], [952, 1], [861, 1], [361, 2], [329, 200]].map(([id, count]) => ({ id, count })),
       } },
+    // The kit of route chain run 50007666165 seed 9 before Underground Pass: 8 worn items and 15 salmon from the bank.
+    // The temple needs 7 free slots after the robes go on, so the temple must eat or drop past 6 meals.
+    { key: 'extra:sweep-upass-temple-space', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: ok, timeoutMs: 90_000,
+      presetConfig: {
+        ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 },
+        skills: { ...PRESETS.quest_upass!.skills, Prayer: 74, Magic: 96, Agility: 86, Herblore: 68, Runecraft: 1 },
+        equipment: [[74, 0], [1478, 2], [1387, 3], [426, 4], [2890, 5], [428, 7], [1580, 9], [89, 10]].map(([id, slot]) => ({ id, slot, count: 1 })),
+        inventory: [[995, 15634], [555, 2], [373, 1], [373, 1], [373, 1], [430, 1], [425, 1], [75, 1], [423, 1]].map(([id, count]) => ({ id, count })),
+        bank: [[884, 624], [590, 1], [1925, 14], [952, 1], [861, 1], [329, 196], [333, 310]].map(([id, count]) => ({ id, count })),
+      } },
     { key: 'extra:sweep-upass-pure-hally', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: questKeepsBuild('pure-hally', levelsBeforeRoute('pure-hally')), timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 }, equipment: kitItems('pure-hally').equipment, inventory: [], skills: hallyQuestSkills('upass'),
         bank: [...(PRESETS.quest_upass!.inventory ?? []).filter(i => i.id !== 385), { id: 385, count: 12 }, { id: 892, count: RANGED_PACK }, { id: 2434, count: 2 }] } },
