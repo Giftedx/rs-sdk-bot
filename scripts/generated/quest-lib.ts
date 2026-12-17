@@ -10,7 +10,7 @@ import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { arenaContactTick, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
@@ -31,6 +31,7 @@ import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting,
 import { objPack } from '../../packages/core/src/obj-pack';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
+import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
 
 let sweepTravelMod: Promise<typeof import('../../packages/workers/src/quest/sweep-travel')> | undefined;
 const loadSweepTravel = () => (sweepTravelMod ??= import('../../packages/workers/src/quest/sweep-travel'));
@@ -995,6 +996,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const useOnLoc = (item: number, l: Loc) => s.direct({ type: 'useItemOnLoc', itemSlot: slot(item)!, x: l.x, z: l.z, locId: l.id, reason: 'SDK' });
     const useOnNpc = (item: number, n: any) => s.direct({ type: 'useItemOnNpc', itemSlot: slot(item)!, npcIndex: n.index, reason: 'SDK' });
     const useOnItem = (a: number, b: number) => s.direct({ type: 'useItemOnItem', sourceSlot: slot(a)!, targetSlot: slot(b)!, reason: 'SDK' });
+    // An item on a ground item (packages/core/src/op-obj-u.ts): sent only while the pack holds the item and the obj is in
+    // this player's state on that tile, since the engine drops any other OPOBJU with no message. Otherwise waits a tick.
+    const useOnObj = (item: number, o: { x: number; z: number; id: number }): unknown => {
+        const at = slot(item);
+        const seen = (st()?.groundItems ?? []).some((g: any) => g.id === o.id && g.x === o.x && g.z === o.z);
+        const sent = at !== undefined && seen && writeOpObjU(s.client as OpObjUClient | undefined, { x: o.x, z: o.z, obj: o.id, useObj: item, useSlot: at });
+        console.log(`QUEST_USE_OBJ ${JSON.stringify({ item, slot: at ?? null, obj: o.id, at: [o.x, o.z], seen, sent, tick: T() })}`);
+        return sent ? undefined : waitTicks(s, 1);
+    };
 
     // The overflow of a give into a full pack, taken back before the step or talk checks its result or tries again: a
     // giver that gives again while the pack holds none (Nulodion) would drop each new copy too. An open dialog waits: an
@@ -1147,7 +1157,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         };
         // The corridor walk; `signal` stops it when a plan with a travel leg comes while it walks (early-walk.ts).
         const corridor=(signal?:AbortSignal)=>walkQuestCorridorRecovering({tick:()=>s.tick(),stop:()=>stats.died||retreating||!!sustain.failure()||!!signal?.aborted,
-            near:(point,tolerance)=>near(point.x,point.z,tolerance),walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
+            near:(point,tolerance)=>{const p=pos();return atCorridorPoint(p&&{x:p.worldX,z:p.worldZ,level:p.level},point,tolerance);},walk:(points,options)=>walkPath(walker,points,{...options,...(log?{log}:{}),...(signal?{signal}:{})}),
             onAttempt:(attempt,result)=>{stats.walkTicks+=result.ticks;if(attempt>0)noteRetry('walk',label,attempt);log?.(`attempt ${attempt} ${JSON.stringify(result)}`);},
             // As in teleport() below: the world router can cast a teleport on the way, so a landing by Lumbridge
             // during this walk is not a respawn, and the quest guards abort it between and inside its legs.
@@ -1155,13 +1165,24 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 const t1=T(),ac=new AbortController();
                 routing=true;
                 const stopOff=s.onTick(()=>{if(stats.died||retreating||sustain.failure()||T()>CAP)ac.abort('quest guard');});
-                let routed:{ok:boolean;reason?:string};
-                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);routed=await walkFar(s,world,{x:to.x,z:to.z,level:0},150,{signal:ac.signal});}
+                let routed:{ok:boolean;reason?:string}={ok:false,reason:'no target'};
+                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);
+                    const p0=pos();
+                    for(const target of corridorRouteTargets(to,p0&&{x:p0.worldX,z:p0.worldZ,level:p0.level})){
+                        if(ac.signal.aborted)break;
+                        if(target.level===corridorRouteTarget(to).level){routed=await walkFar(s,world,target,150,{signal:ac.signal});continue;}
+                        // The ground walk ends near the point on the surface; the walk up the stairs plans from there.
+                        const near=new AbortController();
+                        const nearOff=s.onTick(()=>{const p=pos();if(nearCorridorGround(p&&{x:p.worldX,z:p.worldZ,level:p.level},target))near.abort('near');});
+                        try{routed=await walkFar(s,world,target,150,{signal:AbortSignal.any([ac.signal,near.signal])});}finally{nearOff();}
+                        const g=pos();
+                        console.log(`QUEST_CORRIDOR_GROUND ${JSON.stringify({label,to:target,ok:routed.ok,near:near.signal.aborted,reason:routed.ok?undefined:routed.reason,at:g&&{x:g.worldX,z:g.worldZ,level:g.level}})}`);
+                    }}
                 catch(e){routed={ok:false,reason:String(e)};}
                 finally{stopOff();routing=false;lastCastAt=T();stats.walkTicks+=T()-t1;}
                 const at=pos();
                 console.log(`QUEST_CORRIDOR_ROUTE ${JSON.stringify({label,to:{x:to.x,z:to.z},ok:routed.ok,reason:routed.ok?undefined:routed.reason,at:at&&{x:at.worldX,z:at.worldZ,level:at.level}})}`);
-                return routed.ok&&lvl()===0&&near(to.x,to.z,Math.max(4,to.tol??2));
+                return routed.ok&&atCorridorPoint(at&&{x:at.worldX,z:at.worldZ,level:at.level},{...to,level:corridorRouteTarget(to).level},Math.max(4,to.tol??2));
             } : undefined,
         },pts,t0+CAP);
         // The first walk of a run asks the router too: a walk on foot to a target across water (Shilo Village from the
@@ -1557,7 +1578,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         stageFrom, stageName,
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
-        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem,
+        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, converse, planFor, walk, travel, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},

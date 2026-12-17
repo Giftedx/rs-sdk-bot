@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLAN_ROW_SCRIPT, planStageForRow, planStages } from './plan-stages';
-import { canShareLiveSession, isMixedReleaseError, loadedRelease, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, setLoadedRelease, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
+import { canShareLiveSession, partnerWaitLogsOut, isMixedReleaseError, loadedRelease, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, setLoadedRelease, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import type { StageDef } from './stage-receipt';
 
@@ -47,8 +47,9 @@ test('a quest session keeps its login into a stage with no quest only when its e
 test('the optimized plan logs out only at edges that break on another rule than the quest guard', () => {
     const groups = sessionGroups(planStages());
     expect(groups.flat().map(s => s.id)).toEqual(planStages().map(s => s.id));
-    // 20 group edges when every quest-to-non-quest edge logged out; 7 when the guard is restored.
-    expect(groups.length - 1).toBe(7);
+    // 20 group edges when every quest-to-non-quest edge logged out; 7 when the guard is restored; 3 when a partner stage
+    // carries the main session too.
+    expect(groups.length - 1).toBe(3);
     for (const [i, g] of groups.slice(0, -1).entries()) {
         const next = groups[i + 1]![0]!;
         if (g.at(-1)!.id === 'plan-01-cooks-assistant') continue;
@@ -99,4 +100,25 @@ test('a missing export holds for the release before the step fails', () => {
     const recheck = row.indexOf('if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();');
     expect(recheck).toBeGreaterThan(0);
     expect(row.indexOf('if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED')).toBeGreaterThan(recheck);
+});
+
+test('a stage with a partner carries the main session in and out', () => {
+    // Live HaggisIron: plan-32-qp-free-early (Arrav partner) and plan-38-heroes-quest (Hero's Quest partner) each logged
+    // the main in fresh and out after, 4 relogs for 2 rows.
+    const solo = { id: 'plan-31-flax-bowstrings', kind: 'module', script: PLAN_ROW_SCRIPT } as StageDef;
+    const pair = { id: 'plan-32-qp-free-early', kind: 'module', script: PLAN_ROW_SCRIPT, needsAlt: true, altRole: 'arrav' } as StageDef;
+    const quests = { id: 'plan-33-qp-early-xp', kind: 'module', script: PLAN_ROW_SCRIPT } as StageDef;
+    const opts = { releaseMatches: true, sessionUsedQuest: true, eatGuardRestorable: true };
+    expect(canShareLiveSession(solo, pair, opts)).toBe(true);
+    expect(canShareLiveSession(pair, quests, opts)).toBe(true);
+    expect(canShareLiveSession(pair, quests, { ...opts, releaseMatches: false })).toBe(false);
+});
+
+test('the main logs out before a partner stage only while its pre-stage runs', () => {
+    expect(partnerWaitLogsOut(true, false)).toBe(true);
+    expect(partnerWaitLogsOut(true, true)).toBe(false);
+    expect(partnerWaitLogsOut(false, false)).toBe(false);
+    const runner = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
+    expect(runner).toContain('if (partnerWaitLogsOut(!!carriedSession, prestagesDone.has(stage.id))) await settleCarried(true, `partner pre-stage before ${stage.id}`);');
+    expect(runner).toContain('void run.finally(() => prestagesDone.add(pre.stageId))');
 });

@@ -734,7 +734,8 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
         expect(canShareLiveSession(slug, combat, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
         expect(canShareLiveSession(fm, combat, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
-        expect(canShareLiveSession(slug, hero, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
+        // A partner stage carries the main's session: the partner logs in on its own.
+        expect(canShareLiveSession(slug, hero, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
         expect(canShareLiveSession(fm, slug, { releaseMatches: false, sessionUsedQuest: false })).toBe(false);
         expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false, nextHasGap: true })).toBe(false);
         expect(canShareLiveSession(fm, slug, { releaseMatches: true, sessionUsedQuest: false, nextHasStopFile: true })).toBe(false);
@@ -817,6 +818,40 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
             // Only the account that logs in: live HaggisIron waited two 300 s prewarms of 240 walks, most of them IronKilt's.
             expect(prewarmCalledArgs.slice(prewarmCalledArgs.indexOf('--bot'), prewarmCalledArgs.indexOf('--bot') + 2)).toEqual(['--bot', 'HaggisIron']);
             expect(prewarmCalledArgs.slice(prewarmCalledArgs.indexOf('--rows'), prewarmCalledArgs.indexOf('--rows') + 2)).toEqual(['--rows', 'dragon-slayer,fm-30-unlock']);
+        } finally {
+            rmSync(tmpRoot, { recursive: true, force: true });
+        }
+    });
+
+    // Live HaggisIron after `session ended (disconnected)`: each restart ran a 300 s prewarm while the player stood in the
+    // world. A last session with no confirmed logout logs in at once; a confirmed logout or no session prewarms.
+    test('ensureLiveRouteServiceAndPrewarm skips the prewarm while the account can be in the world', async () => {
+        const tmpRoot = mkdtempSync(join(tmpdir(), 'prewarm-in-world-'));
+        const logsDir = join(tmpRoot, 'logs');
+        mkdirSync(logsDir, { recursive: true });
+        writeFileSync(join(logsDir, 'sample.log'), 'WALK\n');
+        try {
+            const run = async (lastLogout: 'confirmed' | 'held' | 'none' | 'invalid') => {
+                let prewarms = 0;
+                const lines: string[] = [];
+                const result = await ensureLiveRouteServiceAndPrewarm({
+                    root: tmpRoot, env: {}, logsDir, account: 'HaggisIron', lastLogout: () => lastLogout, log: line => lines.push(line),
+                    deps: {
+                        readServiceInfo: () => ({ pid: 1, port: 4999, rev: 'rev1', dataKey: 'key1', workers: 1, started: 1 }),
+                        usableService: info => info, routeServiceRev: () => 'rev1', pathfindingDataKey: () => 'key1', launchService: () => true,
+                        healthCheck: async () => true, checkoutRev: () => 'head1', freeGB: () => 16, sleep: async () => {},
+                        runPrewarm: async () => { prewarms++; return 0; },
+                    },
+                });
+                return { result, prewarms, lines };
+            };
+            const held = await run('held');
+            expect(held.result).toEqual({ serviceReady: true, prewarmed: false, skipped: 'in-world' });
+            expect(held.prewarms).toBe(0);
+            expect(held.lines.join('\n')).toContain('Skipping route-prewarm: the last session has no confirmed logout (held)');
+            expect((await run('invalid')).prewarms).toBe(0);
+            expect(await run('confirmed')).toMatchObject({ result: { prewarmed: true }, prewarms: 1 });
+            expect(await run('none')).toMatchObject({ result: { prewarmed: true }, prewarms: 1 });
         } finally {
             rmSync(tmpRoot, { recursive: true, force: true });
         }

@@ -58,6 +58,7 @@
       "watchtower",
       "magic-alch-lundail",
       "magic-curse-99",
+      "lundail-runes",
       "qp-free-late",
       "qp-early-late",
       "qp-mid-late",
@@ -73,7 +74,6 @@
       "fishing-contest",
       "dwarf-cannon",
       "herb-druids",
-      "lundail-runes",
       "rune-pickaxe",
       "fire-talisman",
       "rc-fire-yanille"
@@ -286,6 +286,7 @@
       "watchtower",
       "magic-alch-lundail",
       "magic-curse-99",
+      "lundail-runes",
       "qp-free-late",
       "qp-early-late",
       "qp-mid-late",
@@ -301,7 +302,6 @@
       "qp-morytania-chain",
       "pray-finish",
       "herb-druids",
-      "lundail-runes",
       "rune-pickaxe",
       "fire-talisman",
       "rc-fire-yanille"
@@ -372,6 +372,7 @@
     "family-crest",
     "legends-quest",
     "pray-finish",
+    "lundail-runes",
     "qp-free-late",
     "dwarf-cannon",
     "qp-mid-late",
@@ -379,7 +380,6 @@
     "fishing-contest",
     "sheep-shearer",
     "herb-druids",
-    "lundail-runes",
     "fire-talisman",
     "rune-pickaxe",
     "rc-fire-yanille"

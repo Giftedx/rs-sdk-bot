@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
-    LIVE_REPAIR_MAX_ATTEMPTS, classifyLiveEnd, isLiveIronmanScript, liveProgressLine, liveRepairBackoffMs, liveRepairStep, type LiveRepair,
+    LIVE_REPAIR_MAX_ATTEMPTS, classifyLiveEnd, isLiveIronmanScript, liveProgressLine, liveRepairBackoffMs, liveRepairLogout, liveRepairLogoutOf, liveRepairStep,
+    type LiveRepair,
 } from '../src/live-repair';
 
 const GAVE_UP = 'gave-up after 1 runs';
@@ -38,6 +39,14 @@ describe('a live Ironman end that needs a person holds, with its reason', () => 
         expect(r.why.length).toBeGreaterThan(0);
     });
 
+    test('a partner that needs a session recovery holds, even after an offline wait or a held claim', () => {
+        const runnerLine = '[live-runner] Stopped before plan-32-qp-free-early: partner Billionaire needs a session recovery: '
+            + 'its account claim is held by swarm (billionaire by pid 30696 since 2026-12-16T22:32:10.932Z; logout held)';
+        for (const result of [undefined, 'RESULT ok wait-offline logout (plan-31-flax-bowstrings)', 'RESULT fail login: Error: fleet account claim held by swarm']) {
+            expect(classifyLiveEnd({ reason: GAVE_UP, result, runnerLine })).toMatchObject({ kind: 'partner-recovery', retry: false });
+        }
+    });
+
     test('an owner stop wins over a login refusal in the same run', () => {
         expect(classifyLiveEnd({
             reason: GAVE_UP, result: 'RESULT fail login: Error: connect ECONNREFUSED',
@@ -73,6 +82,33 @@ describe('the repair step', () => {
         expect(liveRepairStep({ ...late, logout: 'held' }).act).toBe('hold');
         expect(liveRepairStep({ ...late, logout: 'none' }).act).toBe('hold');
         expect(liveRepairStep({ ...late, repair: { kind: 'died', retry: false, why: 'x' } })).toEqual({ act: 'hold', why: 'died: x' });
+    });
+
+    // Live HaggisIron: `[lite] HaggisIron: session ended (disconnected)` left the proof held `ended disconnected` while the
+    // server kept the player in the world. The next login takes the player over, so the retry waits for no backoff.
+    test('a dropped session retries at once; a stop file and a cause that is not retryable still hold', () => {
+        expect(liveRepairStep({ ...base, logout: 'dropped' })).toEqual({ act: 'retry', attempt: 1 });
+        expect(liveRepairStep({ ...base, logout: 'dropped', stopFile: true }).act).toBe('hold');
+        expect(liveRepairStep({ ...base, logout: 'dropped', repair: { kind: 'died', retry: false, why: 'x' } }).act).toBe('hold');
+        expect(liveRepairLogout({ state: 'held', reason: 'ended disconnected' })).toBe('dropped');
+        expect(liveRepairLogout({ state: 'held', reason: 'connect failed without an observed end' })).toBe('held');
+        expect(liveRepairLogout({ state: 'held', reason: 'session active or outcome unknown' })).toBe('held');
+        expect(liveRepairLogout({ state: 'confirmed' })).toBe('confirmed');
+    });
+
+    // The lifecycle keys HaggisIron's proof by rs-sdk.maxbittker.com (its bot.env SERVER). A read on the fixed live name
+    // rs-sdk-demo.fly.dev gave `none`, and the swarm held: "no confirmed logout proof for the last session".
+    test('the logout proof is read on the server of the account', () => {
+        const proofs: Record<string, { state: 'confirmed' | 'held' | 'none' | 'invalid'; reason?: string }> = {
+            'HaggisIron@rs-sdk.maxbittker.com': { state: 'held', reason: 'ended disconnected' },
+            'IronKilt@rs-sdk-demo.fly.dev': { state: 'confirmed' },
+        };
+        const read = (account: string, server: string) => proofs[`${account}@${server}`] ?? { state: 'none' as const };
+        const servers: Record<string, string> = { HaggisIron: 'rs-sdk.maxbittker.com' };
+        const deps = { serverOf: (a: string) => servers[a] ?? null, fallback: 'rs-sdk-demo.fly.dev', read };
+        expect(liveRepairLogoutOf('HaggisIron', deps)).toBe('dropped');
+        expect(liveRepairLogoutOf('IronKilt', deps)).toBe('confirmed');
+        expect(liveRepairLogoutOf('HaggisIron', { ...deps, read: () => { throw Error('unreadable'); } })).toBe('invalid');
     });
 });
 

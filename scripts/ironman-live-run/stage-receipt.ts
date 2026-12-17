@@ -308,13 +308,20 @@ export const EXIT_TRANSIENT = 75;
  */
 /**
  * A failure in play from the server: a tick stall (tick-stream.ts TickStallError). No repair applies, so the stage runs
- * again. A dropped session (`session ended: disconnected`) is not one: its fleet claim stays held until a controlled
- * recovery confirms the logout (fleet-trade-claim.ts), so a rerun in this process fails with
- * `fleet account claim held by swarm` and spends a retry.
+ * again.
  */
 export const STALL_RERUNS = 2;
 export function isServerStall(exitCode: number, text: string): boolean {
     return exitCode !== 0 && /\bTickStallError\b|tick stream stalled/.test(text);
+}
+
+/**
+ * A session that the server dropped in play (`RESULT fail session ended: disconnected`). The server keeps the player in
+ * the world for up to 500 ticks, and each tick counts on every open board. The stage runs again at once: its login takes
+ * the player over (fleet-trade-claim.ts droppedOwnSession), which is not a relog, and its finished steps are skipped.
+ */
+export function isDroppedSession(exitCode: number, text: string): boolean {
+    return exitCode !== 0 && /^RESULT fail session ended: disconnected\b/m.test(text);
 }
 
 /**
@@ -332,7 +339,7 @@ export function isTransientStageFailure(exitCode: number, text: string): boolean
     // A release hold can come after play, so the play markers below do not make it a gameplay failure.
     if (isReleaseHoldStageEnd(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
-    return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager/i.test(text);
+    return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager|game socket failed before the session opened/i.test(text);
 }
 
 /** The state of the newest receipt of `account` in receipts.jsonl (live-runner.ts writeReceipt) that holds one. */
