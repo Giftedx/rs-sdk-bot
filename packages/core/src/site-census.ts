@@ -14,10 +14,15 @@ export type SiteBox = { readonly minX: number; readonly maxX: number; readonly m
 
 // Each box holds the resource tiles with 3 tiles of margin: a player close enough to take the resource on its respawn.
 // heroes-runite: HEROES_RUNITE_ROCKS 2937,9882 and 2941,9884 (workers/src/gather/mining.ts). shilo-gems: the gem rocks
-// at 2820-2825,2998-3003 (scripts/route/crest-prep.ts SHILO_GEM_EMPTY rocks).
+// at 2820-2825,2998-3003 (scripts/route/crest-prep.ts SHILO_GEM_EMPTY rocks). The chaos druid sites of the Legends
+// ranarr farm (workers/src/quest/legends-prep.ts LEGENDS_DRUID_RESOURCE_SITE) use the census boxes of the druid worker
+// (workers/src/bank-artisan/druid-site-census.ts DRUID_CENSUS_SITES).
 export const RESOURCE_SITES = {
     'heroes-runite': { minX: 2934, maxX: 2944, minZ: 9879, maxZ: 9887, level: 0 },
     'shilo-gems': { minX: 2817, maxX: 2828, minZ: 2995, maxZ: 3006, level: 0 },
+    'yanille-druids': { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490, level: 0 },
+    'taverley-druids': { minX: 2925, maxX: 2941, minZ: 9841, maxZ: 9857, level: 0 },
+    'ardougne-druids': { minX: 2556, maxX: 2564, minZ: 3350, maxZ: 3362, level: 0 },
 } as const satisfies Record<string, SiteBox>;
 export type ResourceSite = keyof typeof RESOURCE_SITES;
 
