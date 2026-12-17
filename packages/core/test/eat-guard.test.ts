@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { PLAIN_FOOD, noGuardScript, startEatGuard, type EatGuardOptions, type EatGuardSession } from '../src/eat-guard';
-import { holdSessionEater, questFoodDefinitions, startQuestSustain } from '../src/sustain';
+import { canRestoreSessionEater, holdSessionEater, questFoodDefinitions, restoreSessionEater, startQuestSustain } from '../src/sustain';
 
 const SHARK = 385, LOBSTER = 379;
 // The tests of the eat rules run with fightOnly off. The tests at the end of the file cover the default.
@@ -346,6 +346,30 @@ test('a quest sustain holds the guard, and the guard eats again after the sustai
     advance(3);
     expect(w.eaten).toBe(2);
     expect(guard.stats().eats).toBe(1);
+});
+
+test('a hold with no release (a quest worker) ends at a restore, and an older release after it changes nothing', () => {
+    const { w, s, advance, hit } = world({ hp: 60, inventory: Array.from({ length: 10 }, (_, i) => food(SHARK, i)) });
+    start(s);
+    expect(canRestoreSessionEater(s.sdk)).toBe(true);
+    const quest = holdSessionEater(s.sdk);
+    holdSessionEater(s.sdk);
+    advance(2);
+    hit(30);
+    advance(4);
+    expect(w.eaten).toBe(0);
+    // The carried session enters a stage with no quest (plan-row-live.ts): the guard eats again.
+    expect(restoreSessionEater(s.sdk)).toBe(true);
+    quest.release();
+    const fight = holdSessionEater(s.sdk);
+    quest.release();
+    advance(4);
+    expect(w.eaten).toBe(0);
+    fight.release();
+    advance(4);
+    expect(w.eaten).toBe(1);
+    expect(restoreSessionEater({})).toBe(false);
+    expect(canRestoreSessionEater({})).toBe(false);
 });
 
 test('a quest sustain that starts after an eat of the guard waits for the food delay', async () => {

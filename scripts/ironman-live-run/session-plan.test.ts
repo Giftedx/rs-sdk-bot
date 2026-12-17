@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { PLAN_ROW_SCRIPT } from './plan-stages';
-import { releaseMovedSinceStart, runsInProcess, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
+import { PLAN_ROW_SCRIPT, planStageForRow, planStages } from './plan-stages';
+import { canShareLiveSession, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import type { StageDef } from './stage-receipt';
 
@@ -31,4 +31,35 @@ test('a step holds when the release moved since its stage loaded, and the superv
     expect(stepReleaseHold(a, b)).toBe(STEP_RELEASE_HOLD);
     // run-module.ts reports a thrown step as "RESULT fail script threw: Error: <message>" (live HaggisIron plan-12).
     expect(isWorkerReleaseHold(`RESULT fail script threw: Error: ${stepReleaseHold(a, b)}`)).toBe(true);
+});
+
+test('a quest session keeps its login into a stage with no quest only when its eat guard can be restored', () => {
+    const slug = planStageForRow('sea-slug')!;
+    const combat = planStageForRow('ranged-30-unlock')!;
+    expect(canShareLiveSession(slug, combat, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
+    expect(canShareLiveSession(slug, combat, { releaseMatches: true, sessionUsedQuest: true, eatGuardRestorable: false })).toBe(false);
+    // plan-row-live.ts restores the guard at the stage start (sustain.ts restoreSessionEater).
+    expect(canShareLiveSession(slug, combat, { releaseMatches: true, sessionUsedQuest: true, eatGuardRestorable: true })).toBe(true);
+});
+
+test('the optimized plan logs out only at edges that break on another rule than the quest guard', () => {
+    const groups = sessionGroups(planStages());
+    expect(groups.flat().map(s => s.id)).toEqual(planStages().map(s => s.id));
+    // 20 group edges when every quest-to-non-quest edge logged out; 7 when the guard is restored.
+    expect(groups.length - 1).toBe(7);
+    for (const [i, g] of groups.slice(0, -1).entries()) {
+        const next = groups[i + 1]![0]!;
+        if (g.at(-1)!.id === 'plan-01-cooks-assistant') continue;
+        expect(canShareLiveSession(g.at(-1)!, next, { releaseMatches: true, sessionUsedQuest: false, eatGuardRestorable: true })).toBe(false);
+    }
+});
+
+test('a carried session gets its eat guard back at a stage with no quest, and keeps the quest hold at a quest stage', () => {
+    const restored: object[] = [];
+    const restore = (sdk: object) => { restored.push(sdk); return true; };
+    const sdk = {};
+    expect(restoreGuardForStage(planStageForRow('ranged-30-unlock')!, sdk, restore)).toBe(true);
+    expect(restoreGuardForStage(planStageForRow('sea-slug')!, sdk, restore)).toBe(false);
+    expect(restoreGuardForStage(planStageForRow('ranged-30-unlock')!, undefined, restore)).toBe(false);
+    expect(restored).toEqual([sdk]);
 });

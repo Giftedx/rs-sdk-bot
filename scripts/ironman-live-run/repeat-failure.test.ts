@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
-    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, normalizeFailure, repeatFailureBlock, stageFailureText,
+    REPEAT_FAILURE_LIMIT, RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, normalizeFailure, repeatFailureBlock, repeatFailureResult,
+    stageFailureText,
 } from './repeat-failure';
 
 const STAGE = 'plan-54-qp-troll-chain';
@@ -71,7 +72,7 @@ describe('repeat failures', () => {
         const a1 = [ledger(0), stepOk('scripts/aio-quester.ts sweep death'), anomaly(661, 'walkTo:101')].join('\n');
         const a2 = [ledger(41_250), anomaly(3757, 'walkTo:572 interactNpc:9')].join('\n');
         const p1 = attemptProgress(a1, null, undefined);
-        expect(p1).toEqual({ progressed: true, evidence: ['1 row step(s) finished'] });
+        expect(p1).toEqual({ progressed: true, evidence: ['1 row step(s) finished'], steps: ['scripts/aio-quester.ts sweep death'] });
         const s1 = nextFailureStreak(undefined, stageFailureText(a1, ''), 'r1', 't1', p1);
         const p2 = attemptProgress(a2, null, s1.state);
         expect(p2).toEqual({ progressed: true, evidence: ['xpGain=41250'] });
@@ -107,10 +108,56 @@ describe('repeat failures', () => {
     });
 });
 
+// The live IronKilt plan-44 logins (.practice/swarm-logs/IronKilt.log): each login finished the shark prep step again,
+// then the viking sweep failed with 0 XP. The prep step reset the streak, so 5 logins of 15 to 36 ticks ran.
+test('a step that the attempt before also finished does not reset the streak (live viking replay)', () => {
+    const viking = 'plan-44-qp-frem-ikov-misc';
+    const attempt = (ticks: number) => [
+        `PLAN_ROW_START {"stage":"${viking}","row":"qp-frem-ikov-misc","steps":9}`,
+        `PLAN_ROW_SKIP {"stage":"${viking}","step":"scripts/aio-quester.ts sweep horror","why":"Horror from the Deep complete"}`,
+        'RESULT ok frem-ikov-misc-prep sharks ok',
+        `PLAN_ROW_STEP {"stage":"${viking}","step":"scripts/route/frem-ikov-misc-prep.ts sharks","result":"RESULT ok frem-ikov-misc-prep sharks ok"}`,
+        'QUEST_SWEEP_ENTRY {"quest":"viking","journal":"started","questPoints":96,"entry":"resume"}',
+        'RESULT fail quest-sweep viking Error: viking stage unobserved within deadline',
+        `PLAN_ROW_STEP {"stage":"${viking}","step":"scripts/aio-quester.ts sweep viking","result":"RESULT fail quest-sweep viking Error: viking stage unobserved within deadline"}`,
+        `LEDGER ticks=${ticks} xp=0 inventory=0 move=0 idle=${ticks} idlePct=100.0 xpGain=0 script=frem-ikov-misc-prep bot=IronKilt`,
+        `RESULT fail Error: PLAN_ROW_STEP_FAILED ${viking}: scripts/aio-quester.ts sweep viking: RESULT fail quest-sweep viking Error: viking stage unobserved within deadline`,
+    ].join('\n');
+    const runs: Array<[number, string]> = [[36, '5ceda18dc313'], [16, '9bf97bd3c1ab'], [15, '9bf97bd3c1ab'], [15, '9bf97bd3c1ab'], [15, '9bf97bd3c1ab']];
+    let streak: ReturnType<typeof nextFailureStreak> | undefined;
+    let logins = 0;
+    for (const [i, [ticks, release]] of runs.entries()) {
+        if (repeatFailureBlock(viking, streak, [])) break;
+        logins++;
+        const text = attempt(ticks);
+        streak = nextFailureStreak(streak, stageFailureText(text, ''), release, `t${i}`,
+            attemptProgress(text, null, streak?.state, streak?.steps), null);
+    }
+    // The first login finished the prep step (progress); the second finished only the same step: a repeat.
+    expect(logins).toBe(2);
+    expect(streak!.count).toBe(REPEAT_FAILURE_LIMIT);
+    expect(streak!.steps).toEqual(['scripts/route/frem-ikov-misc-prep.ts sharks']);
+    expect(repeatFailureBlock(viking, streak, [])).toContain('viking stage unobserved within deadline');
+    // The same release blocks the third login; a deploy since the last failure gets one more.
+    expect(repeatFailureBlock(viking, streak, [], '9bf97bd3c1ab' + 'f'.repeat(52))).toContain('REPEAT_FAILURE');
+    expect(repeatFailureBlock(viking, streak, [], '0123456789ab' + 'f'.repeat(52))).toBeNull();
+    // A new step finished after the same failure is progress.
+    const more = attempt(15).replace('RESULT fail quest-sweep viking Error', 'x').concat(
+        `\nPLAN_ROW_STEP {"stage":"${viking}","step":"scripts/aio-quester.ts sweep misc","result":"RESULT ok qp=2"}`);
+    expect(attemptProgress(more, null, undefined, streak!.steps).evidence).toEqual(['1 row step(s) finished']);
+});
+
 test('a worker stopped by a moved release never builds a repeat streak', () => {
     const text = 'plan-40-rune-axe: scripts/route/rune-axe.ts CAP=5000: RESULT fail script threw: Error: no worker progress: release source changed; live starts paused';
     const first = nextFailureStreak(undefined, text, 'e669ac96ab68', 't1');
     const second = nextFailureStreak(first, text, '0ef59a5c83b9', 't2');
     expect(second.count).toBe(1);
     expect(isRepeatFailure(second)).toBe(false);
+});
+
+test('the supervisor ends a repeat-failure stop as blocked, before another login', async () => {
+    const { failedRunEnd } = await import('../../packages/practice/src/supervise');
+    const streak = { signature: 'x', count: REPEAT_FAILURE_LIMIT, sample: 'quest-sweep viking Error: viking stage unobserved within deadline', release: 'r', at: 't' };
+    const line = repeatFailureResult('plan-44-qp-frem-ikov-misc', streak);
+    expect(failedRunEnd(line, { died: false, hpFloor: false })).toBe('blocked');
 });

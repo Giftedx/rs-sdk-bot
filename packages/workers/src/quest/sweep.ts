@@ -1,6 +1,7 @@
 // Quest sweep entrypoints: stage bank/shop/gathered quest supplies, handle special area exits, and dispatch generated quest scripts.
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
+import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -162,6 +163,7 @@ import {
     fetchManorFishFood,
     finishBlackKnight,
     handOver,
+    campedFor,
     drainedSellersWait,
     talkOpener,
     heckelIO,
@@ -318,9 +320,21 @@ export const HAUNTED_CASTS: Readonly<Record<number, { casts: number; air: number
     562: { casts: 75, air: 3, price: 0 },
     558: { casts: 100, air: 2, price: 0 },
 };
-/** The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count. */
-export function hauntedMineCastRunes(presetBlood: number, magic: number, owned: (id: number) => number, coins: number): { rune: number; count: number; air: number } {
-    const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price;
+/**
+ * The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count.
+ * `noShelf` marks a rune that no seller can supply now: coins buy it only when a shelf can. Live shop-seen: the Magic
+ * Guild, the only blood seller, listed blood on 3 of 37 opens, and the death shelves of the guild, Betty and Aubury on
+ * 3 of 37, 4 of 17 and 1 of 18; the guild listed chaos on 37 of 37. A Magic 99 account with the coins picked blood and
+ * waited logged out at an empty shelf.
+ */
+export function hauntedMineCastRunes(
+    presetBlood: number,
+    magic: number,
+    owned: (id: number) => number,
+    coins: number,
+    noShelf: (id: number) => boolean = () => false,
+): { rune: number; count: number; air: number } {
+    const can = (id: number) => owned(id) >= HAUNTED_CASTS[id]!.casts || (!noShelf(id) && coins >= HAUNTED_CASTS[id]!.casts * HAUNTED_CASTS[id]!.price);
     const rune = magic >= 75 && can(565) ? 565 : magic >= 59 && can(560) ? 560 : magic >= 35 ? 562 : 558;
     const spec = HAUNTED_CASTS[rune]!;
     // A reset at zero HP takes another round. Fill the same two rune
@@ -1292,7 +1306,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             if (jungle) upcomingQuests.shift();
-            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic'));
+            // A later row's laws (WALK_RESERVE_COUNTS lawrune, the Telekinetic Grab laws of the glass row) stay banked too.
+            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')) + (envReserveCounts()?.lawrune ?? 0);
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
@@ -1319,7 +1334,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedWeapon(base, ownedAll, baseLevel, tradeableId, quest);
             if (quest === 'hauntedmine' && base.has(565)) {
                 const n = base.get(565)!;
-                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS));
+                // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
+                // no shelf: the fight takes the next spell down rather than wait logged out for a restock.
+                const camped = campedFor(account);
+                const noShelf = (id: number) => {
+                    const it = catalogItem(id);
+                    const sellers = it ? sellersByDistance(it.debugname, here()) : [];
+                    return !sellers.length || drainedSellersWait(sellers, id) > 0 || sellers.every((c) => camped(c.npcId, id));
+                };
+                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
+                console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: cast.rune, count: cast.count, noShelf: [565, 560].filter(noShelf) })}`);
                 base.delete(565);
                 base.set(cast.rune, (base.get(cast.rune) ?? 0) + cast.count);
                 base.set(556, Math.max(base.get(556) ?? 0, cast.air));

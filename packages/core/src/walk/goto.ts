@@ -5,7 +5,7 @@ import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
-import { withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
+import { envReserveCounts, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
@@ -177,7 +177,8 @@ export { withoutReserveCounts };
 const applyWalkMask = (a: Account, opts: WalkOptions): Account => {
     let out = opts.noJewelry ? withoutJewelry(a) : a;
     if (opts.noSpells) out = withoutSpells(out);
-    if (opts.reserveCounts) out = withoutReserveCounts(out, opts.reserveCounts);
+    const reserve = envReserveCounts(process.env, opts.reserveCounts);
+    if (reserve) out = withoutReserveCounts(out, reserve);
     return out;
 };
 

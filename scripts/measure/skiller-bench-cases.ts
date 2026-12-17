@@ -1,4 +1,5 @@
 // Skiller, fighter, boss, market, logistics, guard, same-job, and progression bench cases.
+import { readFileSync } from 'node:fs';
 import { agilityFixturePreset } from '../../packages/practice/src/agility-order-proof';
 import { firemakingFixture } from '../../packages/practice/src/firemaking-order-proof';
 import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
@@ -7,6 +8,27 @@ import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/
 import { planProgressiveSkiller } from '../aio-skiller';
 import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
+
+/** Varps that complete quests worth at least `minQp` quest points, largest first: each quest's varp (pack/varp.pack)
+ *  at its complete value (knowledge/quests.json). Quests that share a varp stay out. Empty when a file is missing. */
+export function questPointVarps(minQp: number): Record<number, number> {
+    try {
+        const ids = new Map(readFileSync(new URL('../../vendor/rs-sdk/server/content/pack/varp.pack', import.meta.url), 'utf8')
+            .split(/\r?\n/).map(l => l.split('=')).map(([id, name]) => [name!, Number(id)]));
+        const quests = JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string; complete: number; questPoints: number }[];
+        const shared = new Set(quests.filter((q, i) => quests.findIndex(o => o.varp === q.varp) !== i).map(q => q.varp));
+        const out: Record<number, number> = {};
+        let qp = 0;
+        for (const q of [...quests].sort((a, b) => b.questPoints - a.questPoints)) {
+            if (qp >= minQp) break;
+            const id = ids.get(q.varp);
+            if (id === undefined || shared.has(q.varp) || !Number.isSafeInteger(q.complete) || q.questPoints <= 0) continue;
+            out[id] = q.complete;
+            qp += q.questPoints;
+        }
+        return out;
+    } catch { return {}; }
+}
 
 const COOK_JOB_PATH = '.practice/sim/aio-bench/aio-cook-job.json';
 const CUT_JOB_PATH = '.practice/sim/aio-bench/aio-cut-job.json';
@@ -1037,6 +1059,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
     }),
+    // The same start with Magic 33 and banked law and air runes: Telekinetic Grab takes the two water spawns.
+    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'TELEGRAB=1'], {
+      key: 'extra:craft-entrana-glass-telegrab-99', timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: {
+        position: { x: 2808, z: 3441, level: 0 },
+        skills: { Crafting: 52, Magic: 33, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
+        bank: [{ id: 995, count: 500 }, { id: 563, count: 150 }, { id: 556, count: 150 }],
+      },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"telegrabbed":[1-9]\d*,.*"level":99\b/.test(s),
+    }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
@@ -1426,6 +1459,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       // A one-trip fire loop from Yanille essence: the walk out to the fire altar (the walk back is
       // extra:watchtower-tele-to-yanille-bank, or extra:walk-fire-altar-to-yanille-bank below).
       ['walk-yanille-bank-to-fire-altar', { x: 2613, z: 3092 }, { x: 3310, z: 3252 }],
+      // The start of the ironman rc-fire-yanille row with no law runes (row fire-talisman banks at Falador West); with 2
+      // laws and 2 earths the row casts Watchtower Teleport instead (extra:watchtower-tele-to-yanille-bank).
+      ['walk-falador-west-bank-to-yanille-bank', { x: 2946, z: 3368 }, { x: 2613, z: 3092 }],
       // Falador east bank to Nurmof's pickaxe shop in the Dwarven Mine and back (the ironman rune-pickaxe row buys there).
       ['walk-falador-bank-to-nurmof', { x: 3013, z: 3355 }, { x: 2998, z: 9843 }],
       ['walk-nurmof-to-falador-bank', { x: 2998, z: 9843 }, { x: 3013, z: 3355 }],
@@ -1729,6 +1765,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
       pass: s => ok(s) && /"casts":54,/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
+    // The ironman row magic-alch-lundail from HaggisIron's state before it (9,000 coins, no fire staff, no natures, 13
+    // iron platebodies and willow longbows banked, Thieving 99): the knight farm pays the staff and the 250 Lundail
+    // natures (plan-row-live.ts purchaseCost), then the row buys and alchs them. The row's stage receipt needs the plan's
+    // 109 quest points and nine 99s, so the preset completes quests and sets those skills.
+    { key: 'extra:alch-row-farm', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'], timeoutMs: 900_000,
+      pass: s => /^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s)
+        && ['Staff.of.fire', 'lundail-laws.ts', 'ALCH_ITEM=iron_platebody'].every(step => new RegExp(`^PLAN_ROW_STEP .*${step}.*"result":"RESULT ok`, 'm').test(s)),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(109),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
+          Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
+        bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),

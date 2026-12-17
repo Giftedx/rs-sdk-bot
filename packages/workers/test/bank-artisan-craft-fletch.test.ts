@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
-import { atGlassStop } from '../src/bank-artisan/crafting';
+import { atGlassStop, glassLevelUpStep } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
     entranaGlassOptions,
     entranaGlassProduct,
+    entranaSeaweedTake,
+    entranaTelegrabRunes,
     inventoryRecipes,
     parseProductionCli,
     runEntranaGlass,
@@ -48,6 +50,23 @@ test('glass takes the upstairs Gnome bank handoff but requires ground level for 
     expect(atGlassStop(undefined, pipe, 2)).toBe(false);
 });
 
+test('a level-up banner during glassblowing restarts the batch with no continue click', () => {
+    const banner = { isOpen: true, pageId: 'p7', options: [{ text: 'Click here to continue' }] };
+    // OPHELDU closes the banner (OpHeldUHandler -> clearPendingAction), so the fast path sends the restart at once.
+    expect(glassLevelUpStep(banner, true, true, undefined)).toBe('restart');
+    // The banner that the restart closed stays in the state for a tick: never click or close it (that would clear
+    // the new batch's weak queue), and a later banner is a new page.
+    expect(glassLevelUpStep(banner, true, true, 'p7')).toBe('stale');
+    expect(glassLevelUpStep({ ...banner, pageId: 'p8' }, true, true, 'p7')).toBe('restart');
+    // No fast restart, no page id or no level-up text: click continue as before.
+    expect(glassLevelUpStep(banner, true, false, undefined)).toBe('click');
+    expect(glassLevelUpStep({ ...banner, pageId: undefined }, true, true, undefined)).toBe('click');
+    expect(glassLevelUpStep(banner, false, true, undefined)).toBe('click');
+    expect(glassLevelUpStep({ isOpen: true, pageId: 'p9', options: [{ text: 'Vial' }, { text: 'Orb' }] }, false, true, undefined)).toBe('other');
+    expect(glassLevelUpStep({ isOpen: false, options: [] }, true, true, undefined)).toBe('none');
+    expect(glassLevelUpStep(null, true, true, undefined)).toBe('none');
+});
+
 test('entranaGlassOptions and entranaGlassProduct validate bounds and select highest unlocked glass product', () => {
     expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ maximum: 10, targetLevel: undefined, bucketCount: 10, members: true, returnPort: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99', BUCKETS: '10' })).toMatchObject({ maximum: undefined, targetLevel: 99, bucketCount: 10 });
@@ -60,6 +79,28 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
+    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true });
+});
+
+test('the two water seaweed spawns take Telekinetic Grab, and only with runes', () => {
+    // 2803,3382 and 2804,3385 sit on water tiles with water on every side: no pickup or shore stand reaches them.
+    for (const water of [{ x: 2803, z: 3382 }, { x: 2804, z: 3385 }]) {
+        expect(entranaSeaweedTake({ ...water, reachable: false }, true)).toBe('telegrab');
+        expect(entranaSeaweedTake({ ...water, reachable: false }, false)).toBe('skip');
+    }
+    expect(entranaSeaweedTake({ x: 2809, z: 3388, reachable: false }, true)).toBe('shore');
+    expect(entranaSeaweedTake({ x: 2807, z: 3384, reachable: true }, true)).toBe('pickup');
+    expect(entranaSeaweedTake({ x: 2807, z: 3384 }, false)).toBe('pickup');
+});
+
+test('entranaTelegrabRunes takes two casts a cycle plus one spare cycle, capped by the bank', () => {
+    // 530 glass at 10 a cycle: 53 cycles + 1 spare = 108 casts.
+    expect(entranaTelegrabRunes(530, 10, 33, 500)).toBe(108);
+    expect(entranaTelegrabRunes(530, 10, 33, 24)).toBe(24);
+    expect(entranaTelegrabRunes(530, 10, 32, 500)).toBe(0);
+    expect(entranaTelegrabRunes(0, 10, 99, 500)).toBe(0);
+    expect(entranaTelegrabRunes(5, 10, 99, 500)).toBe(4);
 });
 
 test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {

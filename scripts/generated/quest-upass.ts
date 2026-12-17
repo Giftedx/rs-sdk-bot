@@ -13,6 +13,7 @@ import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
 import { bridgeBow, ibanCollapse, PASS_ORBS, templeSpace } from '../../packages/workers/src/quest/upass-bow';
+import { TEMPLE_JUNK, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
@@ -535,20 +536,27 @@ try {
                 () => !worn().some(e => e.slot === w.slot), 4, 3);
             return true;
         };
-        // consume.rs2 refuses a second fish until the third tick. Use those ticks to remove
-        // gear. A first bite of a pie or pizza leaves the inventory slot occupied.
+        // consume.rs2 refuses a second fish until the third tick. Use those ticks to remove gear (templeSpaceStep).
+        // Each pass eats, removes, drops or waits, so the bound covers every meal, worn item and pack item.
+        const meals = FOOD_IDS.filter(id => !(TEMPLE_JUNK as readonly number[]).includes(id));
         let nextMeal = 0;
-        for (let i = 0; short() && i < 6; i++) {
-            const food = q.inv().find(f => FOOD_IDS.includes(f.id) && f.id !== 2327 && f.id !== 2293);
-            if (!food) break;
-            while (q.T() < nextMeal) {
-                if (!await removeOne()) await q.waitTicks(nextMeal - q.T());
+        for (let i = 0, cap = 3 * (q.inv().length + worn().length) + 6; i < cap; i++) {
+            const step = templeSpaceStep({ short: short(), pack: q.inv(), eatReady: q.T() >= nextMeal, canRemove: !!spare() && q.inv().length < 28, meals });
+            if (step.kind === 'done' || step.kind === 'fail') break;
+            if (step.kind === 'remove') await removeOne();
+            else if (step.kind === 'drop') {
+                const it = q.inv().find(e => e.id === step.id);
+                if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+                await q.waitTicks(1);
             }
-            const before = q.inv().length;
-            await q.step('temple meal', () => {
-                nextMeal = q.T() + 3;
-                return use(food.id, 1);
-            }, () => q.inv().length < before, 4, 2);
+            else if (step.kind === 'wait') await q.waitTicks(Math.max(1, nextMeal - q.T()));
+            else {
+                const before = q.inv().length;
+                await q.step('temple meal', () => {
+                    nextMeal = q.T() + 3;
+                    return use(step.id, 1);
+                }, () => q.inv().length < before, 4, 2);
+            }
         }
         if (short()) await q.fail('temple reward space');
         for (const w of worn()) {
