@@ -11,7 +11,7 @@ import { died, results } from './results';
 import { coinsOf, flowRate, foodOf, practiceNames, runStartCoins } from './statuses';
 
 // ---------- alerts ----------
-type Alert = { at: number; name: string; kind: 'death' | 'failure' | 'blocked' | 'stuck' | 'idle' | 'logout' | 'efficiency'; text: string; practice?: boolean };
+type Alert = { at: number; name: string; kind: 'death' | 'failure' | 'blocked' | 'stuck' | 'idle' | 'logout' | 'efficiency' | 'ended'; text: string; practice?: boolean };
 const productionReviews = new Map<string, { at: number; texts: string[] }>();
 function alerts(bots: any[], now: number): Alert[] {
     const out: Alert[] = [];
@@ -31,6 +31,9 @@ function alerts(bots: any[], now: number): Alert[] {
         const js = String(b.job?.state ?? '');
         const meant = !b.remote && !b.snapshotOnly && (b.job ? /^(running|starting|external)/.test(js) : age < 15 * 60_000);
         if (!b.result && meant && age > 60_000) out.push({ at: b.at, name: b.name, kind: 'stuck', text: `no status for ${Math.round(age / 1000)} s while running` });
+        // An enabled job that ended for good keeps its account offline until someone acts: live HaggisIron sat offline
+        // after a release refusal ended its job "gave-up after 1 runs", and no alert named it.
+        if (b.job?.enabled === true && /^ended: (?:gave-up|blocked|died|stopped)\b/.test(js) && !b.fresh) out.push({ at: b.at, name: b.name, kind: 'ended', text: `job ${js.slice('ended: '.length, 80)}; account offline` });
         if (b.fresh && !b.result) {
             const ts = b.tickStats && typeof b.tickStats === 'object' ? b.tickStats : null;
             if (ts && Number.isFinite(ts.currentStandStill)) {

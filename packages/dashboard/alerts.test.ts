@@ -72,3 +72,12 @@ test('live tickStats alerts catch standing-still, dialog, open-window, move, and
  expect(alerts([{name:'LegacyHigh',at,fresh:true,timeline:('iiix').repeat(30)}],now))
   .toEqual([{name:'LegacyHigh',at,kind:'efficiency',text:'high idle 75% over 120t',practice:false}]);
 });
+
+test('an enabled job that ended for good alerts while its account is offline; a done or disabled job stays quiet',()=>{
+ const now=1_000_000,at=now-600_000,b={name:'HaggisIron',at,result:'fail x'};
+ expect(alerts([{...b,job:{enabled:true,state:'ended: gave-up after 1 runs'}}],now).filter(a=>a.kind==='ended'))
+  .toEqual([{name:'HaggisIron',at,kind:'ended',text:'job gave-up after 1 runs; account offline',practice:false}]);
+ for(const job of [{enabled:true,state:'ended: done after 1 runs'},{enabled:false,state:'ended: gave-up after 1 runs'}])
+  expect(alerts([{...b,job}],now).filter(a=>a.kind==='ended')).toEqual([]);
+ expect(alerts([{...b,fresh:true,job:{enabled:true,state:'ended: gave-up after 1 runs'}}],now).filter(a=>a.kind==='ended')).toEqual([]);
+});
