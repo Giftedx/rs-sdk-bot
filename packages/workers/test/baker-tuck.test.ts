@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BAKER_EAST_STALL, BAKER_TUCK_TILE, guardSeesTuck, stealOption, tuckAction, tuckStall } from '../src/gather/baker-tuck';
+import { BAKER_EAST_STALL, BAKER_TUCK_TILE, guardSeesTuck, stealOption, tuckAction, tuckStall, tuckTick } from '../src/gather/baker-tuck';
 
 const stall = (x: number, z: number, name = "Baker's stall", steal = true) => ({
     id: steal ? 2561 : 634,
@@ -48,4 +48,22 @@ test('the stall loop walks to the tucked tile, makes room, eats, and steals', ()
     expect(tuckAction({ ...v, free: 0, canDrop: true })).toBe('drop');
     expect(tuckAction({ ...v, hpLow: true })).toBe('stop');
     expect(tuckAction({ ...v, hpLow: true, canEat: true })).toBe('eat');
+});
+
+test('a refused click is seen two ticks on and the next click leaves in that tick', () => {
+    // Practice seeds 7-9 (hosted run 49984061466): 18-58 refusals for 21-25 steals; each cost a 3-tick loot wait.
+    const up = { stallUp: true, guard: false };
+    const sent = tuckTick({ pending: null, tick: 100, loot: 4, ...up });
+    expect(sent).toEqual({ pending: { tick: 100, loot: 4 }, click: true, result: undefined });
+    // T+1: the click is in flight. No second click.
+    expect(tuckTick({ pending: sent.pending, tick: 101, loot: 4, ...up })).toEqual({ pending: sent.pending, click: false });
+    // T+2: the stall still shows and no loot came: refused, click again now.
+    expect(tuckTick({ pending: sent.pending, tick: 102, loot: 4, ...up })).toEqual({ pending: { tick: 102, loot: 4 }, click: true, result: 'refused' });
+    // T+2: loot came and the stall is bare: stolen, no click.
+    expect(tuckTick({ pending: sent.pending, tick: 102, loot: 5, stallUp: false, guard: false })).toEqual({ pending: null, click: false, result: 'stolen' });
+    // A rival took the stall: the click clears after 3 ticks.
+    expect(tuckTick({ pending: sent.pending, tick: 102, loot: 4, stallUp: false, guard: false }).click).toBe(false);
+    expect(tuckTick({ pending: sent.pending, tick: 103, loot: 4, stallUp: false, guard: false })).toEqual({ pending: null, click: false, result: 'lost' });
+    // A guard in sight holds the click.
+    expect(tuckTick({ pending: null, tick: 100, loot: 4, stallUp: true, guard: true }).click).toBe(false);
 });

@@ -16,9 +16,8 @@
 //   can land.
 // - A steal sets %marketthief_cake: the Baker's shop calls the guards for 1,500 logged-in ticks (BAKER_LOCK_TICKS).
 import type { Session } from '../../../core/src/inprocess';
-import { raceTake } from '../../../core/src/gather/respawn-race';
 import { countWhere } from '../../../core/src/inventory-count';
-import { waitTicks } from '../../../core/src/ticks';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { geometricStallSight, stallRecipes, stallSight, tileWatchedNextTick, type BakerNpc, type StallSight } from './thieving';
 
@@ -74,6 +73,30 @@ export function tuckAction(v: {
     if (!v.atTuck) return 'walk';
     if (v.free <= 0) return v.canDrop ? 'drop' : 'full';
     return 'steal';
+}
+
+// A click sent in the callback of tick T is handled in tick T+1. The loot and the bare stall show in the state of T+2 at
+// the latest. A stall that still shows with no new loot at T+2 refused the click (the Baker saw it): the next click
+// leaves in that same callback. A stall that a rival stole bare clears the click after 3 ticks.
+export const TUCK_REFUSED_TICKS = 2;
+export type TuckPending = { tick: number; loot: number };
+export function tuckTick(v: { pending: TuckPending | null; tick: number; loot: number; stallUp: boolean; guard: boolean }): {
+    pending: TuckPending | null;
+    click: boolean;
+    result?: 'stolen' | 'refused' | 'lost';
+} {
+    let result: 'stolen' | 'refused' | 'lost' | undefined;
+    let pending = v.pending;
+    if (pending) {
+        const age = v.tick - pending.tick;
+        if (v.loot > pending.loot) result = 'stolen';
+        else if (v.stallUp && age >= TUCK_REFUSED_TICKS) result = 'refused';
+        else if (!v.stallUp && age > TUCK_REFUSED_TICKS) result = 'lost';
+        else return { pending, click: false };
+        pending = null;
+    }
+    if (result === 'stolen' || !v.stallUp || v.guard) return { pending: null, click: false, result };
+    return { pending: { tick: v.tick, loot: v.loot }, click: true, result };
 }
 
 export type TuckOptions = {
@@ -165,39 +188,32 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
             }
             continue;
         }
-        // act === 'steal': click in the callback of the first state that shows the stall with no guard in sight.
-        let before = 0;
-        const hit = await raceTake<TuckLoc>(s, {
-            timeoutTicks: Math.max(1, Math.min(20, o.deadline - s.tick())),
-            stop: () => o.done() || (o.hpLow?.() ?? false),
-            find: state => {
+        // act === 'steal': one look a tick, each in the tick callback, with no await between the look and the click.
+        let pending: TuckPending | null = null;
+        await waitUntil(
+            s,
+            state => {
+                if (o.done() || (o.hpLow?.() ?? false)) return !pending;
                 const stall = tuckStall((state?.nearbyLocs ?? []) as readonly TuckLoc[]);
-                if (!stall) return null;
-                if (guardSeesTuck((state?.nearbyNpcs ?? []) as readonly BakerNpc[], sight)) {
-                    guardTicks++;
-                    return null;
+                const guard = !!stall && guardSeesTuck((state?.nearbyNpcs ?? []) as readonly BakerNpc[], sight);
+                if (guard) guardTicks++;
+                const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard });
+                if (step.result === 'stolen') stolen++;
+                if (step.result === 'refused') refused++;
+                if (step.result === 'stolen') {
+                    // The stall is bare for 8 ticks: unwanted loot drops now, so the pack never fills with it.
+                    const e = extra();
+                    if (e && !o.done() && typeof s.direct === 'function') void s.direct({ type: 'dropItem', slot: e.slot, reason: 'SDK' });
                 }
-                return stall;
+                pending = step.pending;
+                if (step.click && stall && typeof s.direct === 'function') {
+                    void s.direct({ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: stealOption(stall), reason: 'SDK' } as never);
+                }
+                if (s.sdk.getInventory().length >= 28 && !pending) return true;
+                return false;
             },
-            send: stall => {
-                if (typeof s.direct !== 'function') return false;
-                before = loot();
-                void s.direct({ type: 'interactLoc', x: stall.x, z: stall.z, locId: stall.id, optionIndex: stealOption(stall), reason: 'SDK' } as never);
-                return true;
-            },
-        });
-        if (!hit?.sent) continue;
-        // The stall is bare for 8 ticks after a steal: the loot wait costs no steal.
-        let got = false;
-        for (let i = 0; i < 3 && !got; i++) {
-            await waitTicks(s, 1);
-            got = loot() > before;
-        }
-        if (got) stolen++;
-        else refused++;
-        // Drop unwanted loot while the stall is bare, so the pack never fills with it.
-        const e = extra();
-        if (got && e && !o.done()) await s.direct({ type: 'dropItem', slot: e.slot, reason: 'SDK' });
+            { timeoutTicks: Math.max(1, Math.min(20, o.deadline - s.tick())) },
+        );
     }
     return finish('deadline');
 }
