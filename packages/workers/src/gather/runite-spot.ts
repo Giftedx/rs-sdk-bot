@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { liveRoot } from '../../../core/src/practice-paths';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
+import { measuredRespawn as measuredRespawnTicks, nextDue, respawnSpotter, type SpotRecord, type SpotRock } from '../../../core/src/gather';
 import { HEROES_RUNITE_ROCKS, RUNITE_ROCK_IDS, type RuniteRockLoc } from './mining';
 
 export const RUNITE_SPOT_PATH = join(liveRoot(), 'runite-spot.json');
@@ -25,17 +26,13 @@ export const SNIPE_ONLINE_MAX_TICKS = 40;
 /** Ticks after a timed respawn that the miner still waits for the rock to show. */
 export const SNIPE_LATE_TICKS = 5;
 
-/**
- * One rock in a spot record. `depletedAtMs` is a depletion the watcher saw happen. `downSinceMs` is the first look at a
- * rock already mined out, so it is back by `downSinceMs` plus one respawn at the latest.
- */
-export interface SpotRock { x: number; z: number; up: boolean | null; depletedAtMs?: number; upAtMs?: number; downSinceMs?: number }
-export interface RuniteSpot { at: number; tickMs: number; rocks: SpotRock[]; respawnTicks?: number }
+/** One rock in a spot record (gather/respawn-race.ts SpotRock). */
+export type { SpotRock };
+export type RuniteSpot = SpotRecord;
 
 /** A measured respawn delay, or null outside the delays the server can give (1 to SPOT_RESPAWN_TICKS ticks). */
 export function measuredRespawn(depletedAtMs: number, upAtMs: number, tickMs: number, maxTicks = SPOT_RESPAWN_TICKS): number | null {
-    const ticks = Math.round((upAtMs - depletedAtMs) / tickMs);
-    return ticks >= 1 && ticks <= maxTicks + 2 ? ticks : null;
+    return measuredRespawnTicks(depletedAtMs, upAtMs, tickMs, maxTicks);
 }
 
 /** The stand tile beside each rock: the miner logs in or waits here before the respawn. */
@@ -71,55 +68,12 @@ export interface RockSpotterOptions {
 
 /** Tracks rocks from one watcher's frames. A rock seen up and then mined out gets its depletion time. */
 export function rockSpotter(o: RockSpotterOptions) {
-    const tickMs = o.tickMs ?? LIVE_TICK_MS;
-    const maxRespawn = o.maxRespawnTicks ?? SPOT_RESPAWN_TICKS;
-    const gapMs = (o.continuityTicks ?? Infinity) * tickMs;
-    let respawn = o.respawnTicks ?? o.seed?.respawnTicks;
-    const key = (r: { x: number; z: number }) => `${r.x},${r.z}`;
-    const seeded = new Map((o.seed?.rocks ?? []).map(r => [key(r), r]));
-    // A rock last seen up may have gone down unseen since: it counts as unknown until the next look.
-    const rocks = new Map<string, SpotRock>(o.rocks.map(r => {
-        const was = seeded.get(key(r));
-        return [key(r), was && was.up === false ? { ...was, x: r.x, z: r.z } : { x: r.x, z: r.z, up: null }];
-    }));
-    const lastLook = new Map<string, number>();
-    return {
-        /** Returns the rocks whose state changed. */
-        observe(locs: readonly RuniteRockLoc[], nowMs: number): SpotRock[] {
-            const changed: SpotRock[] = [];
-            const fullMs = (respawn ?? maxRespawn) * tickMs;
-            for (const r of o.rocks) {
-                const up = o.isUp(locs, r);
-                if (up === null) continue;
-                const k = key(r);
-                const prev = rocks.get(k)!;
-                const seen = lastLook.get(k);
-                const steady = seen !== undefined && nowMs - seen <= gapMs;
-                lastLook.set(k, nowMs);
-                let next: SpotRock | null = null;
-                if (prev.up !== up) {
-                    next = { x: r.x, z: r.z, up };
-                    if (up) {
-                        next.upAtMs = nowMs;
-                        const measured = steady && prev.depletedAtMs !== undefined ? measuredRespawn(prev.depletedAtMs, nowMs, tickMs, maxRespawn) : null;
-                        if (measured !== null) respawn = measured;
-                    } else if (prev.up === true && steady) next.depletedAtMs = nowMs;
-                    else if (o.trackUnknown) next.downSinceMs = nowMs;
-                } else if (!up && o.trackUnknown) {
-                    // A down rock whose recorded time is a respawn old came back and went down again unseen.
-                    const since = prev.depletedAtMs ?? prev.downSinceMs;
-                    if (since === undefined || nowMs - since > fullMs) next = { x: r.x, z: r.z, up: false, downSinceMs: nowMs };
-                }
-                if (!next) continue;
-                rocks.set(k, next);
-                changed.push(next);
-            }
-            return changed;
-        },
-        snapshot(nowMs: number): RuniteSpot {
-            return { at: nowMs, tickMs, rocks: [...rocks.values()].map(r => ({ ...r })), ...(respawn !== undefined ? { respawnTicks: respawn } : {}) };
-        },
-    };
+    return respawnSpotter<readonly RuniteRockLoc[]>({
+        ...o,
+        tiles: o.rocks,
+        tickMs: o.tickMs ?? LIVE_TICK_MS,
+        maxRespawnTicks: o.maxRespawnTicks ?? SPOT_RESPAWN_TICKS,
+    });
 }
 
 /** Tracks the Heroes' Guild runite rocks from a standing spotter's frames. */
@@ -150,20 +104,7 @@ export function readRuniteSpot(nowMs: number, path = RUNITE_SPOT_PATH, freshMs =
  * known depletion time. Null when no rock is up and no depletion time is known.
  */
 export function nextSnipe(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_RESPAWN_TICKS): { x: number; z: number; dueTicks: number } | null {
-    const tickMs = spot.tickMs > 0 ? spot.tickMs : LIVE_TICK_MS;
-    let best: { x: number; z: number; dueTicks: number } | null = null;
-    for (const r of spot.rocks) {
-        let due: number | null = null;
-        if (r.up === true) due = 0;
-        else if (r.up === false && r.depletedAtMs !== undefined) {
-            due = Math.ceil((r.depletedAtMs + (spot.respawnTicks ?? respawnTicks) * tickMs - nowMs) / tickMs);
-        }
-        if (due === null) continue;
-        // A respawn far in the past that the spotter did not see as up is stale.
-        if (due < -SNIPE_LATE_TICKS) continue;
-        if (!best || due < best.dueTicks) best = { x: r.x, z: r.z, dueTicks: due };
-    }
-    return best;
+    return nextDue(spot.tickMs > 0 ? spot : { ...spot, tickMs: LIVE_TICK_MS }, nowMs, respawnTicks, SNIPE_LATE_TICKS);
 }
 
 /**

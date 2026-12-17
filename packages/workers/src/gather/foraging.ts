@@ -6,7 +6,8 @@ import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessi
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import { openBankOrChest } from '../../../core/src/bank-trip';
-import { gatherItems, LOC_SOURCES, PICK_SOURCES } from '../../../core/src/gather';
+import { gatherItems, LOC_SOURCES, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
+import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
 import { wildernessLevel } from '../../../core/src/prayer-guard';
@@ -1522,17 +1523,25 @@ export async function runGrapes(s: Session, opts: { cap?: number; bankAt?: numbe
                 await goUp();
                 continue;
             }
-            const g = s.sdk.getGroundItems().find((i: { name: string; x: number; z: number }) => /^grapes$/i.test(i.name) && i.x === GRAPE_SPAWN.x && i.z === GRAPE_SPAWN.z);
-            if (!g) {
+            // The take leaves in the tick callback that shows the grapes (core/src/gather/respawn-race.ts raceObjTake).
+            const raced = await raceObjTake(s, {
+                items: () => s.sdk.getGroundItems().filter(i => /^grapes$/i.test(i.name) && i.x === GRAPE_SPAWN.x && i.z === GRAPE_SPAWN.z),
+                held: st => countWhere(st?.inventory, (i: { name: string; count: number }) => /^grapes$/i.test(i.name)),
+                sendable: (_, st) => !isAnyWindowOpen(st),
+                timeoutTicks: 1,
+                stop: over,
+            });
+            if (raced.kind === 'timeout') {
                 waitTicksN++;
-                await waitTicks(s, 1);
                 continue;
             }
             tries++;
             const before = grapes();
-            await s.bot.pickupItem(g);
-            if (grapes() === before) await waitTicks(s, 1);
-            if (grapes() > before) {
+            if (raced.kind === 'fallback' || raced.kind === 'stuck') {
+                await s.bot.pickupItem(raced.item);
+                if (grapes() === before) await waitTicks(s, 1);
+            }
+            if (raced.kind === 'taken' || grapes() > before) {
                 picks++;
                 if (lastPick >= 0) gaps.push(used() - lastPick);
                 lastPick = used();
