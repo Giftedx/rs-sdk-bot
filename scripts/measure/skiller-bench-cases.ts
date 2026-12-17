@@ -2369,6 +2369,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts".*stayed/m.test(s)
         && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts exit.*RESULT ok morytania-exit/m.test(s),
     },
+    // The same row from the Magic Guild upstairs in Yanille (IronKilt's restart after its Haunted Mine sweep waited for
+    // blood runes): the row time, prep and sweep travel together, for any prep behaviour.
+    {
+      key: 'extra:morytania-chain-resume-row-yanille',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
+      timeoutMs: 900_000,
+      presetConfig: { ...IRONKILT_MORYTANIA_RESUME(), position: { x: 2595, z: 3088, level: 1 } },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s)
+        && /^PLAN_ROW_STEP .*morytania-prep\.ts exit.*RESULT ok morytania-exit/m.test(s),
+    },
     // A live Ironman coal gather from the Varrock east bank toward the Elemental Workshop (HaggisIron's sweep): 6 coal,
     // more than the 4 Barbarian Village rocks hold before they respawn.
     {
