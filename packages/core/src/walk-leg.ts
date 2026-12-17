@@ -87,8 +87,8 @@ function walkLegInner(s: Walker, to: Tile, opts: WalkOptions, wrap: (f: () => Pr
     return checked(s, {
         name: `walk to ${to.x},${to.z},${to.level}`,
         pre: st => (st?.player?.level === to.level ? null : `on level ${st?.player?.level}, leg is on level ${to.level}`),
-        send: wrap(async () => {
-            await blockUncrossedStartDoors(s.sdk, to, tolerance);
+        send: wrap(() => {
+            blockUncrossedStartDoors(s.sdk, to);
             return s.bot.walkTo(to.x, to.z, tolerance);
         }),
         rejectOnFeedback: false,
