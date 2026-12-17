@@ -691,7 +691,7 @@ async function main(): Promise<void> {
             }
 
             // The same failure twice in a row stops the stage before another login (repeat-failure.ts).
-            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args);
+            const repeatBlock = repeatFailureBlock(stage.id, state.failures?.[stage.id], args, await cachedReleaseForAsync([], ROOT));
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);

@@ -138,6 +138,9 @@ test('a step that the attempt before also finished does not reset the streak (li
     expect(streak!.count).toBe(REPEAT_FAILURE_LIMIT);
     expect(streak!.steps).toEqual(['scripts/route/frem-ikov-misc-prep.ts sharks']);
     expect(repeatFailureBlock(viking, streak, [])).toContain('viking stage unobserved within deadline');
+    // The same release blocks the third login; a deploy since the last failure gets one more.
+    expect(repeatFailureBlock(viking, streak, [], '9bf97bd3c1ab' + 'f'.repeat(52))).toContain('REPEAT_FAILURE');
+    expect(repeatFailureBlock(viking, streak, [], '0123456789ab' + 'f'.repeat(52))).toBeNull();
     // A new step finished after the same failure is progress.
     const more = attempt(15).replace('RESULT fail quest-sweep viking Error', 'x').concat(
         `\nPLAN_ROW_STEP {"stage":"${viking}","step":"scripts/aio-quester.ts sweep misc","result":"RESULT ok qp=2"}`);

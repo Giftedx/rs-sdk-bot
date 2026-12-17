@@ -149,14 +149,20 @@ export function repeatFailureResult(stageId: string, streak: FailureStreak): str
         + `(fix the cause while logged out, then rerun with ${RETRY_REPEAT_FLAG} ${stageId})`;
 }
 
-/** Whether the runner may log in for a stage: not after a repeat failure, unless the operator names it with the flag. */
+/**
+ * Whether the runner may log in for a stage: not after a repeat failure on the same release, unless the operator
+ * names it with the flag. A release that moved since the last failure (`release`, the worker release now) may hold
+ * the fix, so the stage gets one more login; the same failure on it blocks again.
+ */
 export function repeatFailureBlock(
     stageId: string,
     streak: FailureStreak | undefined,
     args: readonly string[],
+    release?: string,
 ): string | null {
     if (!isRepeatFailure(streak)) return null;
     const i = args.indexOf(RETRY_REPEAT_FLAG);
     if (i >= 0 && args[i + 1] === stageId) return null;
+    if (release !== undefined && release.slice(0, 12) !== streak!.release) return null;
     return repeatFailureResult(stageId, streak!);
 }
