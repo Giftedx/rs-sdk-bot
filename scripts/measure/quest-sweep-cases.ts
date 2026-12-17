@@ -339,6 +339,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_dwarfcannon!, position: { x: 2757, z: 3478, level: 0 },
         inventory: (PRESETS.quest_dwarfcannon!.inventory ?? []).filter(i => i.id !== 555), bank: [{ id: 555, count: 38 }, { id: 563, count: 5 }, { id: 556, count: 57 }] },
       pass: ok },
+    // The same pack at the Legends' Guild gate, where Legends ends (HaggisIron's route runs Dwarf Cannon next).
+    { key: 'extra:dwarfcannon-guild-no-water', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dwarfcannon!, position: { x: 2728, z: 3346, level: 0 },
+        inventory: (PRESETS.quest_dwarfcannon!.inventory ?? []).filter(i => i.id !== 555), bank: [{ id: 555, count: 38 }, { id: 563, count: 5 }, { id: 556, count: 57 }] },
+      pass: ok },
     // Dwarf Cannon from the repaired cannon (%mcannon 8, FROM=8) with a full pack: Nulodion's notes and mould both drop
     // on the floor (nulodion.rs2:22-23) and his next talk gives the notes again. 2 water runes keep the Falador
     // Teleport from freeing a slot. The overflow step takes both back (packages/workers/src/quest/overflow-pickup.ts).
