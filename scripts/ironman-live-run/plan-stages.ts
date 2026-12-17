@@ -368,8 +368,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     // Shield of Arrav is the only free quest Hero's Quest needs; the others give no XP, so they wait in qp-free-late.
     // Elemental Workshop's bellows take one thread and the curse kit the rest; the fancy dress shop is in Varrock.
+    // The pair quester walks only Varrock legs: from the Seers' bank (flax-bowstrings) its first walk stalled the tick
+    // stream at seeds 7, 8, 9 (hosted run 50005168908), so the bank walk takes the account to Varrock first.
     'qp-free-early': {
         steps: [
+            { text: 'scripts/aio-logistics.ts bank-all 3185 3436 0', quest: 'Shield of Arrav' },
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
             threadOrder(CURSE_KIT_THREAD + 1),
         ],

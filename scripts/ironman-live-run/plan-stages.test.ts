@@ -851,8 +851,10 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
     // qp-free-early buys one more for Elemental Workshop's bellows (qp-mid-skilling), right after Shield of Arrav.
     const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
-    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', undefined]);
-    const afterArrav = early[1]!;
+    // The bank walk takes the pair quester to Varrock first (it stalled on the walk from the Seers' bank).
+    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', 'Shield of Arrav', undefined]);
+    expect(early[0]!.text).toBe('scripts/aio-logistics.ts bank-all 3185 3436 0');
+    const afterArrav = early[2]!;
     expect(afterArrav.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
     expect(afterArrav.text).toContain('shop-buy varrock_fancy_dress');
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');
