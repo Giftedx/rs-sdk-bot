@@ -48,6 +48,7 @@ import type { Session } from './types';
 import { countById } from '../../../core/src/inventory-count';
 import {
     attachDruidContestMeter,
+    censusAfterTrip,
     chooseContestAwareSite,
     DRUID_SITE_BOUNDS,
     expectedTicksPerHerb,
@@ -61,9 +62,10 @@ import {
     shouldLeaveContestedSite,
     SITE_TRIP_TICKS,
     TRIP_END_MIN_SITE_TICKS,
+    type SiteCensus,
     type SiteMemory,
 } from './druid-site-contest';
-import { liveCensusSiteOrder } from './druid-site-census';
+import { liveDruidSiteCensus } from './druid-site-census';
 import {
     EDGEVILLE_GATE_NORTH,
     classifyDruidRefusal,
@@ -265,6 +267,9 @@ export type HerbloreDruidsOptions = {
     // Practice only (DRUID_CONTEST_FORCE=<site>): the meter counts that site as crowded, so a bench with no other
     // player runs the switch path.
     forceContestSite?: DruidSite;
+    // Other players at each site of `sites` in the world-feed census before the login (liveDruidSiteCensus): the rate
+    // of a site with no measured rate (expectedTicksPerHerb).
+    siteCensus?: SiteCensus['others'];
     useWizardsVials: boolean;
     shopSupplies?: boolean;
     reserveHighHerbsFor34: boolean;
@@ -3355,7 +3360,9 @@ export async function runHerbloreDruids(
             if (site === 'ardougne') return thieving >= 46;
             return true;
         };
-        const siteScope = () => ({ sites: (opts.sites ?? []).filter(siteEligible), tick: s.tick() });
+        // The census before the login holds for CONTESTED_MEMORY_ALL_TICKS from the first tick of the run.
+        let siteCensus: SiteCensus | undefined = opts.sites && opts.siteCensus ? { others: opts.siteCensus, tick: start } : undefined;
+        const siteScope = () => ({ sites: (opts.sites ?? []).filter(siteEligible), tick: s.tick(), census: siteCensus });
 
         while (currentXp() < targetXp && !stop()) {
             const stock = currentStock(s);
@@ -3364,7 +3371,7 @@ export async function runHerbloreDruids(
             const gained = currentXp() - tripStartXp;
             const herbsLeft = lastTripHerbs && gained > 0 ? Math.ceil((targetXp - currentXp()) * lastTripHerbs / gained) : undefined;
             const preferredSite = opts.sites
-                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite, herbsLeft }) ?? opts.site
+                ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite, herbsLeft, census: siteCensus }) ?? opts.site
                 : opts.site;
             const action = planStrictHerbloreAction({
                 level: currentLevel(),
@@ -3451,7 +3458,7 @@ export async function runHerbloreDruids(
                 if (!opts.sites) return false;
                 if (leaving) return true;
                 const sum = forced(meter.summary());
-                const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick() });
+                const d = shouldLeaveContestedSite({ sum, order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), census: siteCensus });
                 if (d.leave) {
                     leaving = true;
                     console.log(formatSiteSwitch({ reason: 'early', from: site, to: d.to!, sum, expected: d.altTicksPerHerb!, tick: s.tick() }));
@@ -3516,6 +3523,7 @@ export async function runHerbloreDruids(
                 console.log(formatDruidTrip(sum, trip, danger));
                 if (opts.sites) {
                     siteMemory = rememberSiteTrip(siteMemory, sum, trip, TRIP_END_MIN_SITE_TICKS, s.tick());
+                    siteCensus = censusAfterTrip(siteCensus, sum);
                     // A player who could attack the account ended the trip: the site counts as contested.
                     if (danger) siteMemory = rememberSiteDanger(siteMemory, site, trip, s.tick());
                     if (siteMemoryFile && sum.siteTicks > 0) {
@@ -3524,7 +3532,7 @@ export async function runHerbloreDruids(
                     }
                     // A trip cut short logged its decision already; a whole trip logs a contested site.
                     if (!leaving && (danger || isSiteContested(sum, TRIP_END_MIN_SITE_TICKS))) {
-                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: site }) ?? site;
+                        const next = chooseContestAwareSite({ order: opts.sites!, eligible: siteEligible, memory: siteMemory, trip, tick: s.tick(), from: site, census: siteCensus }) ?? site;
                         console.log(formatSiteSwitch({ reason: 'trip-end', from: site, to: next, sum, expected: expectedTicksPerHerb(next, siteMemory, trip, siteScope()), tick: s.tick() }));
                     }
                 }
@@ -3567,8 +3575,10 @@ export async function runHerbloreDruidsCli(
     if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
     const opts = parseHerbloreDruidsOptions(herbloreDruidsCliArgs(defaultTarget, rest, env), env);
     if (opts.sites) {
-        opts.sites = await liveCensusSiteOrder(account, opts.sites, accountServer(account));
+        const census = await liveDruidSiteCensus(account, opts.sites, accountServer(account));
+        opts.sites = census.order;
         opts.site = opts.sites[0];
+        if (census.others) opts.siteCensus = census.others;
     }
     let stopped = false;
     const onSig = () => { stopped = true; };

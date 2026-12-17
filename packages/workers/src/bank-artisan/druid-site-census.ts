@@ -1,7 +1,7 @@
 import type { RosterRow } from '../../../core/src/roster-feed';
 import { playersIn, readWorldRoster } from '../../../core/src/site-census';
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
-import { CONTEST_SITES, type ContestSite } from './druid-site-contest';
+import { censusTicksPerHerb, CONTEST_SITES, DRUID_SPAWNS, type ContestSite, type SiteCensus } from './druid-site-contest';
 
 // The players at each chaos druid spawn group, read from the public world feed (`/worldfeed` roster rows: slot, name,
 // x, z, level, combat). The feed needs no login, so a census costs no logged-in tick of any account: an account waits
@@ -15,11 +15,11 @@ export type CensusSite = ContestSite | 'yanille-north' | 'edgeville';
 // yanille.npc). taverley: 6 druids (m45_153). ardougne: 4 druids on the tower ground floor (m40_52). edgeville: 11
 // druids past the Wilderness gate at 3104-3115,9925-9943 (m48_155), Wilderness level 1 to 3.
 export const DRUID_CENSUS_SITES: Readonly<Record<CensusSite, { minX: number; maxX: number; minZ: number; maxZ: number; level: number; druids: number }>> = {
-    yanille: { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490, level: 0, druids: 7 },
+    yanille: { minX: 2607, maxX: 2618, minZ: 9481, maxZ: 9490, level: 0, druids: DRUID_SPAWNS.yanille },
     'yanille-north': { minX: 2574, maxX: 2618, minZ: 9495, maxZ: 9527, level: 0, druids: 13 },
-    taverley: { minX: 2925, maxX: 2941, minZ: 9841, maxZ: 9857, level: 0, druids: 6 },
-    ardougne: { minX: 2556, maxX: 2564, minZ: 3350, maxZ: 3362, level: 0, druids: 4 },
-    edgeville: { minX: 3102, maxX: 3117, minZ: 9923, maxZ: 9945, level: 0, druids: 11 },
+    taverley: { minX: 2925, maxX: 2941, minZ: 9841, maxZ: 9857, level: 0, druids: DRUID_SPAWNS.taverley },
+    ardougne: { minX: 2556, maxX: 2564, minZ: 3350, maxZ: 3362, level: 0, druids: DRUID_SPAWNS.ardougne },
+    edgeville: { minX: 3102, maxX: 3117, minZ: 9923, maxZ: 9945, level: 0, druids: DRUID_SPAWNS.edgeville },
 };
 export const CENSUS_SITES = Object.keys(DRUID_CENSUS_SITES) as CensusSite[];
 
@@ -63,36 +63,43 @@ export function parseCensusSites(raw: string | undefined): CensusSite[] {
 }
 
 /**
- * `order` with the sites of fewest other players first; sites with equal counts keep their order. A new account has
- * no site memory, so the druid worker starts at the first site of its list: on the live server every site holds a
- * bot farm around the clock (census of 115 samples in 4 hours: Yanille median 6 others, Edgeville 3, Taverley 11).
+ * `order` with the sites of fewest expected trip ticks a herb first: the empty rate grown by the other players a druid
+ * spawn (censusTicksPerHerb), so a small site with a few players ranks below a large site with a few more. Equal rates
+ * keep the list order. On the live server every site holds a bot farm around the clock (census of 115 samples in 4
+ * hours: Yanille median 6 others, Edgeville 3, Taverley 11).
  */
-export function orderSitesByCensus<S extends CensusSite>(order: readonly S[], census: DruidCensus): S[] {
-    return order.map((site, i) => ({ site, i, n: census[site].length })).sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.site);
+export function orderSitesByCensus<S extends ContestSite>(order: readonly S[], census: DruidCensus): S[] {
+    return order
+        .map((site, i) => ({ site, i, t: censusTicksPerHerb(site, census[site].length) }))
+        .sort((a, b) => a.t - b.t || a.i - b.i)
+        .map(e => e.site);
 }
 
 /** One full roster of the live world feed (core/src/site-census.ts). */
 export { readWorldRoster };
 
 /**
- * The druid worker's site list for a run on the live server, ordered by a census taken before the login: a census
- * costs no logged-in tick. A practice server, a single site or a feed failure keeps `sites` as given.
+ * The druid worker's site list for a run on the live server, ordered by a census taken before the login (a census
+ * costs no logged-in tick), and the other players of each site. A practice server, a single site or a feed failure
+ * keeps `sites` as given and returns no census.
  */
-export async function liveCensusSiteOrder<S extends CensusSite>(
+export async function liveDruidSiteCensus<S extends ContestSite>(
     account: string,
     sites: readonly S[],
     server: string | undefined,
     read: () => Promise<RosterRow[]> = () => readWorldRoster(),
     log: (line: string) => void = l => console.log(l),
-): Promise<S[]> {
-    if (sites.length < 2 || server !== LIVE_SERVER) return [...sites];
+): Promise<{ order: S[]; others?: SiteCensus['others'] }> {
+    if (sites.length < 2 || server !== LIVE_SERVER) return { order: [...sites] };
     try {
         const census = censusDruidSites(await read(), new Set([account.toLowerCase()]));
         const order = orderSitesByCensus(sites, census);
-        log('DRUID_SITE_CENSUS ' + JSON.stringify({ order, others: Object.fromEntries(sites.map(s => [s, census[s].length])) }));
-        return order;
+        const others = Object.fromEntries(sites.map(s => [s, census[s].length])) as SiteCensus['others'];
+        const expected = Object.fromEntries(sites.map(s => [s, Math.round(censusTicksPerHerb(s, census[s].length) * 10) / 10]));
+        log('DRUID_SITE_CENSUS ' + JSON.stringify({ order, others, expectedTicksPerHerb: expected }));
+        return { order, others };
     } catch (e) {
         log('DRUID_SITE_CENSUS ' + JSON.stringify({ order: sites, error: String(e) }));
-        return [...sites];
+        return { order: [...sites] };
     }
 }

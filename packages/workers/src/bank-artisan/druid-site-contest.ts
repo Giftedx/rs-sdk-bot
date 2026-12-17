@@ -20,6 +20,34 @@ export const UNCONTESTED_TICKS_PER_HERB: Readonly<Record<ContestSite, number>> =
     ardougne: 70,
 };
 
+// Chaos druid (npc 181) spawns of each site, from the server maps' NPC sections: Yanille 7 (m40_148, the lockpick
+// room), Taverley 6 (m45_153), Ardougne 4 (m40_52), Edgeville 11 (m48_155).
+export const DRUID_SPAWNS: Readonly<Record<ContestSite, number>> = {
+    yanille: 7,
+    taverley: 6,
+    ardougne: 4,
+    edgeville: 11,
+};
+
+// A census of other players makes a site's trip ticks a herb grow by this fraction of the empty rate for each other
+// player a druid spawn. Least-squares fit through 0 of (live ticks a herb / empty rate - 1) against (other players /
+// spawns) over 36 live IronKilt plan-72-herb-druids trips (.practice/swarm-logs/IronKilt.log DRUID_TRIP: Yanille 143.3
+// ticks a herb, Edgeville 85.8, Taverley 131.2, Ardougne 324.1): 1.6 with the census medians of 115 samples
+// (research/ironman-run-lessons.md: Yanille 6, Edgeville 3, Taverley 11, Ardougne 4), 1.2 with the census of the next
+// restart (Yanille 7, Edgeville 5, Taverley 14, Ardougne 3). Taverley is the outlier of the fit: more players a druid
+// than Yanille, fewer ticks a herb.
+export const CENSUS_COST_PER_PLAYER_PER_DRUID = 1.4;
+
+/** Other players at each site from one world-feed census taken at game tick `tick` (druid-site-census.ts). */
+export type SiteCensus = { others: Partial<Record<ContestSite, number>>; tick?: number };
+
+/** Trip ticks a herb at `site` with `others` other players there: the empty rate when no count is known. */
+export function censusTicksPerHerb(site: ContestSite, others: number | undefined): number {
+    const empty = UNCONTESTED_TICKS_PER_HERB[site];
+    if (others === undefined || !(others > 0)) return empty;
+    return empty * (1 + CENSUS_COST_PER_PLAYER_PER_DRUID * others / DRUID_SPAWNS[site]);
+}
+
 // The druid area of each site. Yanille: the room behind the lockpick door (runFastDruidRoomLoop roomBounds).
 // Taverley: 8 tiles around the taverley_druid spot 2933,9849 (packages/workers/src/combat/melee-gather.ts). Ardougne:
 // the tower floor west of its door at 2565,3356 (gatherArdyDruidsTrip). Edgeville: the 11 druids at 3104-3115,9925-9943
@@ -182,11 +210,26 @@ export function isSiteContested(sum: Pick<DruidContestSummary, 'siteTicks' | 're
 // `tick` is the game tick of the measurement; an entry without one never ages out by ticks.
 export type SiteMemory = Partial<Record<ContestSite, { ticksPerHerb: number; untilTrip: number; tick?: number }>>;
 
-/** The eligible sites and the game tick of a decision: needed to see whether every site is known as contested. */
-export type SiteScope = { sites: readonly ContestSite[]; tick?: number };
+/**
+ * The eligible sites and the game tick of a decision: needed to see whether every site is known as contested. `census`
+ * gives the rate of a site with no measured rate.
+ */
+export type SiteScope = { sites: readonly ContestSite[]; tick?: number; census?: SiteCensus };
 
 function recentEntry(m: SiteMemory[ContestSite], tick: number | undefined): boolean {
     return !!m && (tick === undefined || m.tick === undefined || tick - m.tick < CONTESTED_MEMORY_ALL_TICKS);
+}
+
+/** The census of the scope while it is younger than CONTESTED_MEMORY_ALL_TICKS: a crowd changes in about an hour. */
+function freshCensus(scope: SiteScope | undefined): SiteCensus | undefined {
+    const c = scope?.census;
+    if (!c) return undefined;
+    return scope!.tick === undefined || c.tick === undefined || scope!.tick - c.tick < CONTESTED_MEMORY_ALL_TICKS ? c : undefined;
+}
+
+/** The rate of a site with no measured rate: from a fresh census, else the empty rate. */
+function priorTicksPerHerb(site: ContestSite, scope: SiteScope | undefined): number {
+    return censusTicksPerHerb(site, freshCensus(scope)?.others[site]);
 }
 
 /** True when each site of the scope was measured contested within CONTESTED_MEMORY_ALL_TICKS. */
@@ -195,14 +238,15 @@ export function everySiteContested(memory: SiteMemory, scope: SiteScope): boolea
 }
 
 /**
- * The expected trip ticks a herb at `site` for trip `trip`: its measured rate while remembered, else the empty rate.
- * With a scope in which every site is contested, each site keeps its measured rate past CONTESTED_MEMORY_TRIPS.
+ * The expected trip ticks a herb at `site` for trip `trip`: its measured rate while remembered, else the rate of the
+ * scope's census (censusTicksPerHerb), else the empty rate. With a scope in which every site is contested, each site
+ * keeps its measured rate past CONTESTED_MEMORY_TRIPS.
  */
 export function expectedTicksPerHerb(site: ContestSite, memory: SiteMemory, trip: number, scope?: SiteScope): number {
     const m = memory[site];
-    if (!m) return UNCONTESTED_TICKS_PER_HERB[site];
+    if (!m) return priorTicksPerHerb(site, scope);
     if (scope && everySiteContested(memory, scope)) return m.ticksPerHerb;
-    return trip < m.untilTrip && recentEntry(m, scope?.tick) ? m.ticksPerHerb : UNCONTESTED_TICKS_PER_HERB[site];
+    return trip < m.untilTrip && recentEntry(m, scope?.tick) ? m.ticksPerHerb : priorTicksPerHerb(site, scope);
 }
 
 /**
@@ -257,9 +301,19 @@ export function rememberSiteDanger(memory: SiteMemory, site: ContestSite, trip: 
 }
 
 /**
- * The site of the next trip. With no site before (`from` unset) and an eligible site not known as contested: the first
- * such site of the list. Else the eligible site with the fewest expected ticks a herb, the walk of a switch from `from`
- * included; the list order breaks a tie. While every eligible site is contested the run stays at the best measured one.
+ * The census after a trip: a whole trip that measured its site not contested (isSiteContested over at least
+ * TRIP_END_MIN_SITE_TICKS) sets that site's count to 0, so the empty rate replaces the crowd the census saw.
+ */
+export function censusAfterTrip(census: SiteCensus | undefined, sum: DruidContestSummary): SiteCensus | undefined {
+    if (!census || sum.siteTicks < TRIP_END_MIN_SITE_TICKS || isSiteContested(sum, TRIP_END_MIN_SITE_TICKS)) return census;
+    return { ...census, others: { ...census.others, [sum.site]: 0 } };
+}
+
+/**
+ * The site of the next trip. With no site before (`from` unset), no fresh census and an eligible site not known as
+ * contested: the first such site of the list. Else the eligible site with the fewest expected ticks a herb, the walk of
+ * a switch from `from` included; the list order breaks a tie. While every eligible site is contested the run stays at
+ * the best measured one.
  */
 export function chooseContestAwareSite(o: {
     order: readonly ContestSite[];
@@ -269,11 +323,12 @@ export function chooseContestAwareSite(o: {
     tick?: number;
     from?: ContestSite;
     herbsLeft?: number;
+    census?: SiteCensus;
 }): ContestSite | undefined {
     const sites = o.order.filter(site => o.eligible(site));
-    const scope: SiteScope = { sites, tick: o.tick };
+    const scope: SiteScope = { sites, tick: o.tick, census: o.census };
     const expected = (site: ContestSite) => expectedTicksPerHerb(site, o.memory, o.trip, scope);
-    if (!o.from && !everySiteContested(o.memory, scope)) {
+    if (!o.from && !freshCensus(scope) && !everySiteContested(o.memory, scope)) {
         const open = sites.find(site => {
             const m = o.memory[site];
             return !(m && o.trip < m.untilTrip && recentEntry(m, o.tick));
@@ -306,12 +361,13 @@ export function shouldLeaveContestedSite(o: {
     memory: SiteMemory;
     trip: number;
     tick?: number;
+    census?: SiteCensus;
 }): { leave: boolean; to?: ContestSite; altTicksPerHerb?: number } {
     if (!isSiteContested(o.sum)) return { leave: false };
     const measured = o.sum.ticksPerHerb;
     // The site in progress counts as contested at its measured rate in this decision.
     const memory: SiteMemory = { ...o.memory, [o.sum.site]: { ticksPerHerb: measured, untilTrip: o.trip + 1, ...(o.tick !== undefined ? { tick: o.tick } : {}) } };
-    const scope: SiteScope = { sites: o.order.filter(site => o.eligible(site)), tick: o.tick };
+    const scope: SiteScope = { sites: o.order.filter(site => o.eligible(site)), tick: o.tick, census: o.census };
     let to: ContestSite | undefined;
     let altTicks = Infinity;
     let altCost = Infinity;
