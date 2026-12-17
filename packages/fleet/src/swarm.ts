@@ -438,7 +438,8 @@ export function hiscoreRefreshCommand(root: string): { cmd: string[]; out: strin
     const dir = join(liveRoot(root), 'specialist-launch');
     const out = join(dir, 'hiscores.json');
     return {
-        cmd: [process.execPath, join(root, 'packages', 'planner', 'src', 'scout-cli.ts'), `--out=${out}`, `--max-age-ms=${HISCORE_SNAPSHOT_MAX_AGE_MS}`],
+        // The Iron Man boards file name is IRONMAN_HISCORES_FILE (packages/planner/src/ironman-hiscores.ts); tools/now.ts reads it.
+        cmd: [process.execPath, join(root, 'packages', 'planner', 'src', 'scout-cli.ts'), `--out=${out}`, `--max-age-ms=${HISCORE_SNAPSHOT_MAX_AGE_MS}`, `--ironman-out=${join(dir, 'ironman-hiscores.json')}`],
         out,
         log: join(dir, 'scout-refresh.log'),
     };

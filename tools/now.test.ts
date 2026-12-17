@@ -47,6 +47,26 @@ test('procRows reads the scan output of Windows and of ps',()=>{
     expect(ps).toEqual([{pid:7,scripts:['ci-gate.ts'],up:90_000},{pid:8,scripts:['tsc'],up:12_000}]);
 });
 
+test('the ironman-boards lines follow the fleet lines, and their alerts join the alerts line',()=>{
+    const ironmanBoards={lines:['ironman-boards A rank 1 on 9 of 21','ironman-boards A rival projected first: Fletching r ~85,215 vs 134,065'],alerts:['ironman rival projected first (A: Fletching)']};
+    const lines=nowLines(state(),local({ironmanBoards}),NOW);
+    expect(lines).toContain('alerts  stuck 1 (A); ironman rival projected first (A: Fletching)');
+    expect(nowLines(state(),local({ironman:{lines:[],alerts:['ironman i']},ironmanBoards}),NOW)).toContain('alerts  stuck 1 (A); ironman i; ironman rival projected first (A: Fletching)');
+    expect(nowLines(null,local({ironman:{lines:[],alerts:['ironman i']},ironmanBoards}),NOW)).toContain('alerts  ironman i; ironman rival projected first (A: Fletching)');
+    const at=lines.indexOf('ironman-boards A rank 1 on 9 of 21');
+    expect(at).toBeGreaterThan(lines.findIndex(l=>l.startsWith('prs ')));
+    expect(lines[at+1]).toBe('ironman-boards A rival projected first: Fletching r ~85,215 vs 134,065');
+    expect(nowLines({...state(),alerts:[]},local({ironmanBoards}),NOW)).toContain('alerts  ironman rival projected first (A: Fletching)');
+    expect(nowLines({...state(),alerts:[]},local({ironmanBoards:{lines:['x'],alerts:[]}}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+    const bare=nowLines(null,local({ironmanBoards}),NOW);
+    expect(bare).toContain('alerts  ironman rival projected first (A: Fletching)');
+    expect(bare).toContain('ironman-boards A rank 1 on 9 of 21');
+    expect(nowLines(null,local({ironmanBoards:{lines:['x'],alerts:[]}}),NOW).some(l=>l.startsWith('alerts'))).toBe(false);
+    expect(nowLines(state(),local({ironmanBoards:null}),NOW)).toContain('ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read');
+    expect(nowLines(state(),local({ironmanBoards:{lines:[],alerts:[]}}),NOW).some(l=>l.startsWith('ironman-boards'))).toBe(false);
+    expect(nowLines(state(),local(),NOW).some(l=>l.startsWith('ironman-boards'))).toBe(false);
+});
+
 test('procRows keeps the --account of a command line, in both scan formats',()=>{
     expect(accountOf('bun scripts/ironman-live-run/live-runner.ts --account HaggisIron --alt Mightyrod')).toBe('HaggisIron');
     expect(accountOf('bun x.ts --account="IronKilt" --plan optimized')).toBe('IronKilt');

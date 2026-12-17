@@ -7,11 +7,12 @@
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { findStopFile } from '../packages/core/src/practice-paths';
+import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 import { liveHold } from '../scripts/ironman-live-run/owner-hold';
 import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
 import { stateFileFor } from '../scripts/ironman-live-run/stage-receipt';
 
-export const RUNNER_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
+export { RUNNER_SCRIPT };
 // A status file written less than this long ago belongs to a logged-in session.
 export const STATUS_FRESH_MS = 60_000;
 // The stage log bytes that a row reads from the end of the file.

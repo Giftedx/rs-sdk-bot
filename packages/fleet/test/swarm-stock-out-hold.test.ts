@@ -18,6 +18,7 @@ import {
     type EndRecord,
 } from '../src/swarm';
 import { dispatchAccountPlan } from '../src/worker-dispatch';
+import { IRONMAN_HISCORES_FILE } from '../../planner/src/ironman-hiscores';
 
 const roots: string[] = [];
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
@@ -110,7 +111,8 @@ test('the swarm refreshes the hiscore snapshot at most each 10 min, one child at
     const { cmd, out, log } = hiscoreRefreshCommand(root);
     // packages/brain/src/campaigns.ts loadHiscoreSnapshots reads this path.
     expect(out).toBe(join(liveRoot(root), 'specialist-launch', 'hiscores.json'));
-    expect(cmd.slice(1)).toEqual([join(root, 'packages', 'planner', 'src', 'scout-cli.ts'), `--out=${out}`, `--max-age-ms=${HISCORE_SNAPSHOT_MAX_AGE_MS}`]);
+    expect(cmd.slice(1)).toEqual([join(root, 'packages', 'planner', 'src', 'scout-cli.ts'), `--out=${out}`, `--max-age-ms=${HISCORE_SNAPSHOT_MAX_AGE_MS}`,
+        `--ironman-out=${join(liveRoot(root), 'specialist-launch', IRONMAN_HISCORES_FILE)}`]);
     expect(cmd.some(a => a.startsWith('--fresh-account'))).toBe(false);
 
     const child = new EventEmitter();

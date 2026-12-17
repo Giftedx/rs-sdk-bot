@@ -415,6 +415,21 @@ The cost of a logged-in tick on the multi-hiscore clock: one tick for each open 
 _Avoid_: ticks (when the board count matters)
 _Source_: [AGENTS.md](AGENTS.md#project-working-guide), `scripts/ironman-live-run/stage-table.ts`
 
+**Iron Man boards**:
+The server's hiscore boards with the Iron Man filter: Overall, the 19 skills and Quest Points, each listing only the accounts that the server holds as Iron Man. A row's time is the account's board time when it reached its level. `tools/now.ts` prints the ranks in its `ironman-boards` lines.
+_Avoid_: hiscores (when the all-players boards are meant)
+_Source_: `packages/planner/src/ironman-hiscores.ts`, `tools/ironman-boards.ts`
+
+**Lost board**:
+An Iron Man board where a rival reached the board's highest level at a board time that our account already passed. Our account cannot be rank 1 there. Its board time still counts in the score.
+_Avoid_: lost (for an account that lost its Iron Man status)
+_Source_: `packages/planner/src/ironman-hiscores.ts`
+
+**Legacy account**:
+An account whose save is older than Iron Man tracking. The server loads it as not Iron Man with the reason `legacy`, so the Iron Man boards do not list it. `markLegacyIronman` turns the Iron Man guards off for it.
+_Avoid_: lost Iron Man
+_Source_: `packages/core/src/ironman-status.ts`
+
 **Tick waste**:
 The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. Three reports read it. `scripts/ironman-live-run/stage-table.ts` reads Ironman live logs, `tools/route-ledger.ts` reads hosted practice route runs, and `tools/tick-waste.ts` reads swarm logs.
 _Avoid_: lag, downtime
