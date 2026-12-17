@@ -5,7 +5,7 @@ import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
-import { readShopShelves, recordShopShelf, shelfKey } from '../../packages/core/src/shop-shelf';
+import { readShopSeen, type ShopSeen } from '../../packages/core/src/shop-seen';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -507,32 +507,35 @@ const inShilo = (q: QuestPrepHandle) => {
 // mined, the merchant's ruby comes first: the planner route is Vigroy's cart, the Brimhaven ship and a walk.
 const GEM_MERCHANT = { x: 2669, z: 3303 };
 const GEM_MERCHANT_NPC = /^gem merchant$/i;
-const GEM_MERCHANT_SHOP = 'ardougnegemstall';
+// The shop-seen file of the merchant's shop (core/src/shop-seen.ts records each open by its title).
+const GEM_MERCHANT_SEEN = 'ardougne-gem-stall';
 export const ARDOUGNE_RUBY_RESTOCK_TICKS = 60_000;
-/** True when an account saw the merchant's ruby shelf empty within one restock: the walk would find it empty. */
-export const ardougneRubyGone = (seen: { count: number; at: number } | undefined, now: number) =>
-    Boolean(seen && seen.count < 1 && now - seen.at < offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS));
+// Family Crest needs a perfect ruby ring and a perfect ruby necklace (quest_crest crest_man.rs2): 2 rubies.
+export const CREST_RUBIES = 2;
+/** True when the last open of the merchant's shop showed no ruby within one restock: the walk would find it empty. */
+export const ardougneRubyGone = (last: ShopSeen | undefined, now: number) =>
+    Boolean(last && (last.items.find(i => i.id === CREST_PREP_ITEMS.ruby)?.count ?? 0) < 1
+        && now - last.at < offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS));
 
-async function buyArdougneRuby(q: QuestPrepHandle): Promise<boolean> {
+/** Buys the merchant's ruby toward `want` rubies held; true when the pack then holds them (cut or uncut). */
+async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolean> {
     const server = q.s.lifecycle?.server ?? '';
-    const key = shelfKey(CREST_PREP_ITEMS.ruby, GEM_MERCHANT_SHOP);
-    const seen = server ? readShopShelves(server, Date.now(), undefined, offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS))[key] : undefined;
-    if (ardougneRubyGone(seen, Date.now())) {
-        console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ skipped: 'seen empty', seen })}`);
+    const last = server ? readShopSeen(server, GEM_MERCHANT_SEEN).at(-1) : undefined;
+    if (ardougneRubyGone(last, Date.now())) {
+        console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ skipped: 'seen empty', at: last!.at })}`);
         return false;
     }
     await q.travel('to ardougne gem merchant', { x: GEM_MERCHANT.x, z: GEM_MERCHANT.z, tol: 2 });
-    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: 1 }]);
-    const got = q.cnt(CREST_PREP_ITEMS.ruby) >= 1;
-    if (!got && server && isShopItemDrained(GEM_MERCHANT_NPC, CREST_PREP_ITEMS.ruby)) {
-        recordShopShelf(server, GEM_MERCHANT_SHOP, [{ id: CREST_PREP_ITEMS.ruby, count: 0 }]);
-    }
-    console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ got, seen: seen ?? null })}`);
+    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: want }]);
+    const got = q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby) >= want;
+    console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ got, held: q.cnt(CREST_PREP_ITEMS.ruby), want })}`);
     return got;
 }
 
-async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
-    if (q.cnt(CREST_PREP_ITEMS.ruby) >= 1) return;
+/** Mines at Shilo until the pack holds `want` rubies, cut or uncut, then cuts them. */
+async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>, want: number): Promise<void> {
+    const held = () => q.cnt(CREST_PREP_ITEMS.ruby) + q.cnt(CREST_PREP_ITEMS.uncutRuby);
+    if (q.cnt(CREST_PREP_ITEMS.ruby) >= want) return;
     if (!inShilo(q)) {
         await q.travel('to brimhaven hajedy', { x: BRIMHAVEN_HAJEDY.x, z: BRIMHAVEN_HAJEDY.z, tol: 3 });
         await talkChoiceUntil(q, 'hajedy to shilo', 510, [/^Yes please, I'd like to go to Shilo Village\.$/i], () => q.near(2834, 2951, 6), 80);
@@ -547,7 +550,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
     let empty = 0;
     let gems = 0;
     let firstMineTick: number | null = null;
-    while (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1 && q.s.tick() < deadline) {
+    while (held() < want && q.s.tick() < deadline) {
         await q.guard('mine shilo gem rock');
         await closeAnyDialog(q);
         for (const it of shiloGemDrops(q.inv(), id => bank[id] ?? 0, legendsDone)) {
@@ -568,7 +571,8 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 const atRocks = locs.filter((l: any) => SHILO_GEM_TILES.some(([x, z]) => l.x === x && l.z === z))
                     .map((l: any) => [l.x, l.z, l.id]);
                 console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ locs: locs.length, atRocks, gems, tick: q.s.tick() - arrived })}`);
-                if (await buyArdougneRuby(q)) return;
+                // The merchant keeps 1 ruby: walk there only when it completes the rubies.
+                if (want - held() <= 1 && await buyArdougneRuby(q, want)) break;
                 await q.fail(shiloGemsEmptyText(gems, shiloGemRespawnWait(firstMineTick, q.s.tick())));
             }
             await q.waitTicks(2);
@@ -576,24 +580,26 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
         }
         empty = 0;
         const xp0 = q.xp('Mining');
+        const uncut0 = q.cnt(CREST_PREP_ITEMS.uncutRuby);
         await q.opLoc(rock, q.opIndex(rock, /^mine$/i));
-        const got = await q.waitUntil(() => q.has(CREST_PREP_ITEMS.uncutRuby) || q.xp('Mining') > xp0 || q.dialogOpen(), 16);
+        const got = await q.waitUntil(() => q.cnt(CREST_PREP_ITEMS.uncutRuby) > uncut0 || q.xp('Mining') > xp0 || q.dialogOpen(), 16);
         if (q.xp('Mining') > xp0) {
             gems++;
             firstMineTick ??= q.s.tick();
         }
         miss = got ? 0 : miss + 1;
     }
-    if (!q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1) {
+    if (held() < want) {
         await q.fail('crest-prep failed to mine uncut ruby at Shilo gem rocks');
     }
-    for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < 1; i++) {
+    for (let i = 0; i < 6 * want && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < want; i++) {
         await q.guard('cut shilo ruby');
         const before = q.cnt(CREST_PREP_ITEMS.ruby);
         await q.useOnItem(CREST_PREP_ITEMS.chisel, CREST_PREP_ITEMS.uncutRuby);
         await q.waitUntil(() => q.cnt(CREST_PREP_ITEMS.ruby) > before, 6);
     }
-    if (q.cnt(CREST_PREP_ITEMS.ruby) < 1) await q.fail('crest-prep failed to cut Shilo uncut ruby');
+    if (q.cnt(CREST_PREP_ITEMS.ruby) < want) await q.fail('crest-prep failed to cut Shilo uncut ruby');
+    if (!inShilo(q)) return;
     await q.walk('to shilo vigroy', [{ x: SHILO_VIGROY.x, z: SHILO_VIGROY.z, tol: 3 }]);
     await talkChoiceUntil(q, 'vigroy to brimhaven', 511, [/^Yes please, I'd like to go to Brimhaven\.$/i], () => q.near(2776, 3214, 8), 80);
     await closeAnyDialog(q);
@@ -603,7 +609,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     // A rerun after the logged-out wait at the Shilo gem rocks (shiloGemsEmptyText) logs in at the rocks. No known bank
     // is near (the nearest, Yanille, is 210 tiles off Karamja), so the ruby search goes on before the entry bank. An
     // empty bank view keeps one of each gem Legends Quest needs.
-    if (inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < 1) await acquireShiloRuby(q, {});
+    if (inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < CREST_RUBIES) await acquireShiloRuby(q, {}, CREST_RUBIES);
     const firstBank = q.cheb(CATHERBY_BANK.x, CATHERBY_BANK.z) <= 10 ? CATHERBY_BANK : undefined;
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
     const haveShrimp = q.cnt(CREST_PREP_ITEMS.shrimp) + (bank[CREST_PREP_ITEMS.shrimp] ?? 0);
@@ -613,8 +619,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const haveBars = q.cnt(CREST_PREP_ITEMS.perfectBar) + (bank[CREST_PREP_ITEMS.perfectBar] ?? 0);
     const haveRubies = q.cnt(CREST_PREP_ITEMS.ruby) + (bank[CREST_PREP_ITEMS.ruby] ?? 0);
     const haveAnti = CREST_ANTI_IDS.reduce((n, id) => n + q.cnt(id) + (bank[id] ?? 0), 0);
-    const needCutRubies = Math.min(Math.max(0, 2 - haveRubies), q.cnt(CREST_PREP_ITEMS.uncutRuby) + (bank[CREST_PREP_ITEMS.uncutRuby] ?? 0));
-    const needMineRuby = haveRubies + needCutRubies < 1;
+    const needCutRubies = Math.min(Math.max(0, CREST_RUBIES - haveRubies), q.cnt(CREST_PREP_ITEMS.uncutRuby) + (bank[CREST_PREP_ITEMS.uncutRuby] ?? 0));
+    const needMineRuby = haveRubies + needCutRubies < CREST_RUBIES;
     const haveRingMould = q.cnt(CREST_PREP_ITEMS.ringMould) + (bank[CREST_PREP_ITEMS.ringMould] ?? 0);
     const haveNeckMould = q.cnt(CREST_PREP_ITEMS.neckMould) + (bank[CREST_PREP_ITEMS.neckMould] ?? 0);
     const magicLevel = q.s.sdk.getSkill?.('Magic')?.baseLevel ?? q.s.sdk.getState?.()?.skills?.find((k: any) => k.name === 'Magic')?.level ?? 1;
@@ -825,8 +831,11 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         if (q.cnt(CREST_PREP_ITEMS.antipoison3) < needBuy) await q.fail('crest-prep failed to buy antipoison from Jiminua');
     }
 
-    if (needMineRuby && q.cnt(CREST_PREP_ITEMS.ruby) < 1) {
-        await acquireShiloRuby(q, bank);
+    // Rubies still in the bank count toward the 2; the pack gathers the rest, the merchant's 1 first.
+    const wantPackRubies = CREST_RUBIES - (bank[CREST_PREP_ITEMS.ruby] ?? 0);
+    if (needMineRuby && q.cnt(CREST_PREP_ITEMS.ruby) < wantPackRubies) {
+        await buyArdougneRuby(q, wantPackRubies);
+        await acquireShiloRuby(q, bank, wantPackRubies);
     }
 
     if (needGuildRunes) {
