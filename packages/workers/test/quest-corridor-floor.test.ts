@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PathPoint } from '../../core/src/walk';
-import { atCorridorPoint, corridorRouteTarget, corridorRouteTargets, walkQuestCorridorRecovering } from '../src/quest/helpers';
+import { atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../src/quest/helpers';
 
 // Route chain 50051113099 seed 8: Rune Mysteries walked to the Duke's door from the Troll Stronghold upstairs. The routed
 // walk went to the ground floor's 3207,3221 and the x,z arrival passed, so "duke: no npc" at 3207,3221,0.
@@ -53,4 +53,16 @@ test('a far routed walk to a point upstairs goes to the ground tile first', () =
     expect(corridorRouteTargets(DUKE_DOOR, { x: 3206, z: 3209, level: 0 })).toEqual([{ x: 3207, z: 3221, level: 1 }]);
     // A ground-floor point, or one with no floor, needs one walk.
     expect(corridorRouteTargets({ x: 3207, z: 3221 }, { x: 2840, z: 10049, level: 1 })).toEqual([{ x: 3207, z: 3221, level: 0 }]);
+});
+
+test('the ground walk hands over near the point on the surface', () => {
+    const ground = { x: 3207, z: 3221, level: 0 };
+    // Bench run 50066362266 seed 9: the castle stairs (3205,3209) and the Lumbridge teleport landing (3221,3218).
+    expect(nearCorridorGround({ x: 3205, z: 3209, level: 0 }, ground)).toBe(true);
+    expect(nearCorridorGround({ x: 3221, z: 3218, level: 0 }, ground)).toBe(true);
+    expect(nearCorridorGround({ x: 3207, z: 3246, level: 0 }, ground)).toBe(false);
+    // Upstairs, or underground below the castle, is not the surface tile.
+    expect(nearCorridorGround({ x: 3207, z: 3221, level: 1 }, ground)).toBe(false);
+    expect(nearCorridorGround({ x: 3207, z: 9621, level: 0 }, ground)).toBe(false);
+    expect(nearCorridorGround(null, ground)).toBe(false);
 });

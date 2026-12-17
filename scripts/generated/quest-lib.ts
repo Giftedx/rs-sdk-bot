@@ -10,7 +10,7 @@ import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
@@ -1160,8 +1160,13 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     const p0=pos();
                     for(const target of corridorRouteTargets(to,p0&&{x:p0.worldX,z:p0.worldZ,level:p0.level})){
                         if(ac.signal.aborted)break;
-                        routed=await walkFar(s,world,target,150,{signal:ac.signal});
-                        if(target.level!==corridorRouteTarget(to).level)console.log(`QUEST_CORRIDOR_GROUND ${JSON.stringify({label,to:target,ok:routed.ok,reason:routed.ok?undefined:routed.reason})}`);
+                        if(target.level===corridorRouteTarget(to).level){routed=await walkFar(s,world,target,150,{signal:ac.signal});continue;}
+                        // The ground walk ends near the point on the surface; the walk up the stairs plans from there.
+                        const near=new AbortController();
+                        const nearOff=s.onTick(()=>{const p=pos();if(nearCorridorGround(p&&{x:p.worldX,z:p.worldZ,level:p.level},target))near.abort('near');});
+                        try{routed=await walkFar(s,world,target,150,{signal:AbortSignal.any([ac.signal,near.signal])});}finally{nearOff();}
+                        const g=pos();
+                        console.log(`QUEST_CORRIDOR_GROUND ${JSON.stringify({label,to:target,ok:routed.ok,near:near.signal.aborted,reason:routed.ok?undefined:routed.reason,at:g&&{x:g.worldX,z:g.worldZ,level:g.level}})}`);
                     }}
                 catch(e){routed={ok:false,reason:String(e)};}
                 finally{stopOff();routing=false;lastCastAt=T();stats.walkTicks+=T()-t1;}
