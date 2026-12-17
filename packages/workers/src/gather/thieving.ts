@@ -1863,6 +1863,12 @@ export const knightStallDue = (v: { hp: number; heldHeal: number; maxHp: number;
 // refill to the stall and locks the thief out of the bakery for the following 1,520 ticks.
 export const knightShopBackoff = (bought: number, heldHeal: number, fillTo?: number) =>
     bought <= 0 || (bought === 1 && (fillTo === undefined || heldHeal < fillTo));
+// A steal from the baker's stall sets %marketthief_cake. Each login starts its 1,500-tick queue again, and a logout
+// discards the queue (thieving_stall_timers_login in stealing.rs2). So the lock clears only after 1,500 logged-in
+// ticks of one session, never in an offline wait. While it runs, a trade with the baker calls the market guards.
+export const BAKER_LOCK_TICKS = 1500 + 20;
+export const bakerLocked = (v: { stole: boolean; sessionStart: number; lastSteal: number; clock: number }) =>
+    v.stole && v.clock - Math.max(v.sessionStart, v.lastSteal) < BAKER_LOCK_TICKS;
 // A meal stolen and eaten during the same trip still replenished the thief.
 export const knightEmptyTrips = (prior: number, stolenOnTrip: number, foodGain: number) =>
     stolenOnTrip > 0 || foodGain > 0 ? 0 : prior + 1;
@@ -2794,7 +2800,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const heldHeal = () => inv().filter(isFood).reduce((n, i) => n + (foodTotalHeal(i.id) ?? foodBiteHeal(i) ?? 0) * (i.count ?? 1), 0);
     const guarded = resolveSetting(cfg, 'FLEE_GUARD') === '1' || process.env.IRONMAN_LIVE_STAGE === '1';
     const guardFloor = () => guarded && maxHp() >= FRAIL_HP ? knightGuardFloor(maxHp()) : undefined;
-    const waitForBakery = () => process.env.IRONMAN_LIVE_STAGE === '1' && TARGET_LEVEL !== undefined && coins() >= 12;
+    // A wait for the bakery to restock helps only while the baker trades: a locked baker stays locked offline.
+    const waitForBakery = () => process.env.IRONMAN_LIVE_STAGE === '1' && TARGET_LEVEL !== undefined && coins() >= 12 && !bakerLock();
     // Three cakes at 800 ticks each replenish the slowest bakery stock (knowledge/shops.json).
     const noSupply = () => end(false, waitForBakery() ? `bakery depleted ${waitOfflineText(2400)}` : 'insufficient food for next knight stun');
     const eatAt = () => guardFloor() === undefined ? knightEatAt(maxHp()) : guardFloor()! + DMG;
@@ -2866,15 +2873,31 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     let lastSteal = -1_000_000;
     const stealFile = join(ROOT, '.practice', 'goldfarm', `steal-${s.name}.json`);
     let lastStealAt = 0;
+    // A record without `locked` is a steal with no session after it long enough to clear the lock (bakerLocked).
+    let stole = false;
     try {
-        lastStealAt = JSON.parse(readFileSync(stealFile, 'utf8')).at ?? 0;
+        const rec = JSON.parse(readFileSync(stealFile, 'utf8'));
+        lastStealAt = rec.at ?? 0;
+        stole = rec.locked ?? lastStealAt > 0;
     } catch {}
-    const saveSteal = () => {
-        lastStealAt = Date.now();
+    const writeSteal = () => {
         try {
             mkdirSync(dirname(stealFile), { recursive: true });
-            writeFileSync(stealFile, JSON.stringify({ at: lastStealAt }));
+            writeFileSync(stealFile, JSON.stringify({ at: lastStealAt, locked: stole }));
         } catch {}
+    };
+    const saveSteal = () => {
+        lastStealAt = Date.now();
+        stole = true;
+        writeSteal();
+    };
+    // tickBase is the clock at this session's login: a stun relog moves it.
+    const bakerLock = () => {
+        if (stole && !bakerLocked({ stole, sessionStart: tickBase, lastSteal, clock: clock() })) {
+            stole = false;
+            writeSteal();
+        }
+        return stole;
     };
     let hpMin = hp();
     let died = false;
@@ -3518,8 +3541,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const SHOP_FOOD = /^(bread|cake|chocolate slice)$/i;
     const shopOk = () =>
         (resolveSetting(cfg, 'SHOP') === '1' || resolveSetting(cfg, 'DEMO_OK') !== '1') &&
-        Date.now() - lastStealAt > (1500 + 20) * 400 &&
-        clock() - lastSteal > 1500 + 20 &&
+        !bakerLock() &&
         clock() >= shopRetryAt &&
         coins() >= 12;
 

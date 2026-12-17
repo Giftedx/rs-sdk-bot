@@ -116,6 +116,8 @@ import {
     stallStealXp,
     runGoldfarmKnights,
     runGoldfarmStableSession,
+    BAKER_LOCK_TICKS,
+    bakerLocked,
 } from '../src/gather/thieving';
 import { normalizeGatherConfig } from '../src/gather/types';
 
@@ -2909,4 +2911,15 @@ test('parseGoldfarmTargetLevel validates bounds and stops both runGoldfarmKnight
         walkerSpy.mockRestore();
         stSess.stop();
     }
+});
+
+test('a baker lock counts the logged-in ticks of one session only, from the later of its login and the steal', () => {
+    const lock = { stole: true, sessionStart: 0, lastSteal: -1_000_000, clock: BAKER_LOCK_TICKS - 1 };
+    expect(bakerLocked(lock)).toBe(true);
+    expect(bakerLocked({ ...lock, clock: BAKER_LOCK_TICKS })).toBe(false);
+    // A relog (sessionStart moves) starts the lock again: an offline wait never clears it.
+    expect(bakerLocked({ ...lock, sessionStart: 5000, clock: 5000 + 100 })).toBe(true);
+    // A steal inside the session starts the lock at the steal.
+    expect(bakerLocked({ ...lock, lastSteal: 2000, clock: 2000 + BAKER_LOCK_TICKS - 1 })).toBe(true);
+    expect(bakerLocked({ ...lock, stole: false })).toBe(false);
 });
