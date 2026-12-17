@@ -24,6 +24,9 @@ import type { PlanRequest, RouteQuery } from './route-worker';
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, routeServiceEnv, routeServiceRev, usableService, type ServiceInfo };
 export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service.log');
+// The requests of slow live plans (serveRoutes slowDir), at most SLOW_PLAN_KEEP files.
+export const SLOW_PLAN_DIR = join(repoRoot, '.practice', 'route-service', 'slow');
+export const SLOW_PLAN_KEEP = 32;
 // Two workers: one cold search (up to about a minute) does not hold every other bot's plan or walk query.
 // Overflow workers (slot >= 1) open only when work waits past DEFAULT_OVERFLOW_DELAY_MS and close after
 // OVERFLOW_WORKER_IDLE_MS idle. Slot 0 also closes after PRIMARY_WORKER_IDLE_MS idle or when idle above
@@ -413,9 +416,21 @@ export function serveRoutes(opts: {
     // Keep trip plans in the service (plan-cache.ts); on by default with real workers.
     planCache?: boolean;
     slowPlanMs?: number;
+    // Where a slow live plan also writes its whole request, to replay it on practice (default with real workers:
+    // SLOW_PLAN_DIR). The last SLOW_PLAN_KEEP requests are kept.
+    slowDir?: string;
 } = {}) {
     const workers = opts.workers ?? DEFAULT_WORKERS, idleMs = opts.idleMs ?? DEFAULT_IDLE_MS, file = opts.file ?? SERVICE_FILE;
     const slowPlanMs = opts.slowPlanMs ?? SLOW_LIVE_PLAN_MS;
+    const slowDir = opts.slowDir ?? (opts.makeWorker ? undefined : SLOW_PLAN_DIR);
+    let slowWritten = 0;
+    const keepSlow = (row: object, body: ServicePlan) => {
+        if (!slowDir) return;
+        try {
+            mkdirSync(slowDir, { recursive: true });
+            writeFileSync(join(slowDir, `slow-${slowWritten++ % SLOW_PLAN_KEEP}.json`), JSON.stringify({ ...row, request: body }));
+        } catch { /* a full disk loses only the copy */ }
+    };
     const warmWorkers = opts.warmWorkers ?? (opts.makeWorker ? 0 : Math.min(workers, DEFAULT_WORKERS));
     const queryWorkers = opts.queryWorkers ?? Math.min(DEFAULT_QUERY_WORKERS, Math.max(1, workers));
     const sharedAreas = opts.makeWorker ? undefined : () => {
@@ -528,7 +543,9 @@ export function serveRoutes(opts: {
                     const ms = Math.round(performance.now() - startedAt);
                     recordLatency(planLatencies, ms);
                     if (priority === 'normal' && ms >= slowPlanMs) {
-                        console.log(`ROUTE_PLAN_SLOW ${JSON.stringify({ pid: process.pid, from: body.from, to: body.to, ms, budgetMs: body.budgetMs, liveAhead, workersOpen, lowQueued: pool.lowQueueDepth(), ...out.timing, ...(out.reason ? { reason: out.reason } : {}), ...(out.truncated ? { truncated: true } : {}) })}`);
+                        const row = { pid: process.pid, from: body.from, to: body.to, ms, budgetMs: body.budgetMs, liveAhead, workersOpen, lowQueued: pool.lowQueueDepth(), ...out.timing, ...(out.reason ? { reason: out.reason } : {}), ...(out.truncated ? { truncated: true } : {}) };
+                        console.log(`ROUTE_PLAN_SLOW ${JSON.stringify(row)}`);
+                        keepSlow({ at: new Date().toISOString(), ...row }, body);
                     }
                     last = Date.now();
                     served++;
