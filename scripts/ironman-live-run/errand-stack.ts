@@ -21,8 +21,8 @@
 // which banks each trip) right before the host step.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { LOC_SOURCES, PICK_SOURCES } from '../../packages/core/src/gather/sources';
-import { wildernessLevel } from '../../packages/core/src/danger/catalog';
+import { LOC_SOURCES, PICK_SOURCES } from '../../packages/core/src/gather';
+import { wildernessLevel } from '../../packages/core/src/danger';
 import { crossesSea, LEVEL_STEP, pickableTiles, SEA, spawnsByDistance } from '../../packages/core/src/spawn-index';
 import type { Tile } from '../../packages/core/src/world-types';
 import { levelForXp } from '../../packages/core/src/xp-curve';
