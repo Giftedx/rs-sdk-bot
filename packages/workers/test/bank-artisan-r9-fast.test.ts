@@ -1496,8 +1496,10 @@ describe('R9 Pack A4: magic walkCloseBank, teleport rest fix, stageSpellInputs, 
         };
 
         expect(await runCase(undefined)).toBe(0);
-        expect(await runCase(highAlch)).toBe(4);
-        expect(await runCase(lowAlch)).toBe(2);
+        // Each of the 2 combo alchs waits spellDelay + 1 inside runItemMagic, the last one too: an action sent in the
+        // alch's p_delay is lost.
+        expect(await runCase(highAlch)).toBe(8);
+        expect(await runCase(lowAlch)).toBe(4);
     });
 
     test('stageSpellInputs uses depositItemsBatchFast, Withdraw-All when reqs.length===1, and walkCloseBank', async () => {
@@ -1779,6 +1781,8 @@ describe('R9 Pack A4: magic walkCloseBank, teleport rest fix, stageSpellInputs, 
             if (opts?.timeoutTicks === 2 && !pred(undefined as any)) dialogWaitCalls++;
             return pred(undefined as any);
         });
+        // The fake session's tick never moves: the wait for each alch's p_delay returns at once.
+        const waitTicksSpy = spyOn(ticks, 'waitTicks').mockImplementation(async () => {});
         try {
             const res = await runAlch(s, {
                 target: 56,
@@ -1794,6 +1798,7 @@ describe('R9 Pack A4: magic walkCloseBank, teleport rest fix, stageSpellInputs, 
             expect(dialogWaitCalls).toBe(0);
         } finally {
             waitUntilSpy.mockRestore();
+            waitTicksSpy.mockRestore();
         }
     });
 });

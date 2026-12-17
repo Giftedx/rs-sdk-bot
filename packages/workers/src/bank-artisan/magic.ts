@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied, settle } from '../../../core/src/bot';
 import { bankTravelTolerance, fittingBankBatch, validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
 import { objId } from '../../../core/src/content-facts';
+import { certId } from '../../../core/src/obj-pack';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved } from '../../../core/src/deposit';
 import { withDoorPolicy } from '../../../core/src/door-policy';
@@ -368,9 +369,11 @@ export async function runItemMagic(s: Session, recipe: ItemMagicRecipe, o: { cou
             ? Math.max(0, Number(gapEnv) - Math.max(0, s.tick() - castTick))
             : Math.max(0, spellDelay(recipe.name) + 1 - Math.max(0, s.tick() - effectTick));
         const weaveMode = o.weave ?? (process.env.MAGIC_WEAVE === '1' ? 'auto' : undefined);
-        if (remainingDelay > 0 && casts < o.count && !over()) {
+        // The last cast waits too: an action sent while the spell's p_delay holds the player is lost (a bank click
+        // right after an alch run timed out the next step's openBank in the strict route, run 50000412230).
+        if (remainingDelay > 0 && !over()) {
             const waitMax = Math.min(remainingDelay, Math.max(1, o.cap - (s.tick() - start)));
-            if (weaveMode) {
+            if (weaveMode && casts < o.count) {
                 for (let w = 0; w < waitMax && !over(); w++) {
                     await dispatchZeroTickWeaveTick(s, weaveMode, waitMax - w, 5);
                     await waitTicks(s, 1);
@@ -1184,9 +1187,7 @@ export async function runTeleportMagic(s: Session, t: NativeTeleport, o: { casts
                 const r = await runItemMagic(s, o.combo, { count: 1, cap: Math.max(1, o.cap - (s.tick() - start)), members: o.members, stop: over });
                 if (!r.ok) throw Error('teleport alch combo ' + r.stop);
                 combos++;
-                if (casts < o.casts && !over()) {
-                    await rest(spellDelay(o.combo.name) + 1);
-                }
+                // runItemMagic returns after the alch's spellDelay + 1, so the next teleport click is not lost.
             } else if (startedAtDest && casts < o.casts && !over()) {
                 const delayRem = castStart + 4 - s.tick();
                 if (delayRem > 0) await rest(delayRem);
@@ -3218,7 +3219,7 @@ export async function runEarthProduction(
 
 // ---- Alchemy Training (alch-train.ts) ----
 
-type AlchItem = { id: number; count: number };
+type AlchItem = { id: number; count: number; asNote?: boolean };
 export const NATURE = 561;
 export const FIRE = 554;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -3227,8 +3228,12 @@ export const strikeCasts = (xp: number, target: number) =>
     xp >= xpForLevel(Math.min(STRIKE.level, target)) ? 0 : Math.ceil((xpForLevel(Math.min(STRIKE.level, target)) - xp) / STRIKE.xp);
 const invCount = (items: readonly AlchItem[], id: number) => countById(items, id);
 
+// The alch item comes out of the bank noted when it has a note: one slot holds every cast, and a spell on a note alchs at
+// the item's own value (ObjType.toCertificate copies the cost; alchemy.rs2 has no note rule). An unnoted item fills the
+// pack at 27, so a stage of 210 unnoted willow longbows cannot fit.
 export function alchStagePlan(casts: { low: number; high: number; strike?: number }, carried: readonly AlchItem[], bank: readonly AlchItem[], item: number) {
     const staff = FIRE_STAVES.find(id => invCount(carried, id) > 0) ?? FIRE_STAVES.find(id => invCount(bank, id) > 0);
+    const note = certId(item);
     const strikes = casts.strike ? casts.strike + STRIKE.spare : 0;
     const want: AlchItem[] = [
         { id: STRIKE.mind, count: strikes },
@@ -3240,10 +3245,20 @@ export function alchStagePlan(casts: { low: number; high: number; strike?: numbe
     const take: AlchItem[] = [];
     if (staff !== undefined && invCount(carried, staff) < 1) take.push({ id: staff, count: 1 });
     for (const w of want) {
-        const n = Math.min(Math.max(0, w.count - invCount(carried, w.id)), invCount(bank, w.id));
-        if (n > 0) take.push({ id: w.id, count: n });
+        const held = invCount(carried, w.id) + (w.id === item && note !== item ? invCount(carried, note) : 0);
+        const n = Math.min(Math.max(0, w.count - held), invCount(bank, w.id));
+        if (n > 0) take.push(w.id === item && note !== item ? { id: w.id, count: n, asNote: true } : { id: w.id, count: n });
     }
     return { staff, take };
+}
+
+/** The alch recipe on the form of the item that the pack holds: the unnoted item first, else its note. */
+export function heldAlchRecipe(recipe: ItemMagicRecipe, carried: readonly AlchItem[]): ItemMagicRecipe {
+    const note = certId(recipe.target);
+    if (note === recipe.target || invCount(carried, recipe.target) > 0 || invCount(carried, note) < 1) return recipe;
+    const inputs = { ...recipe.inputs, [note]: recipe.inputs[recipe.target]! };
+    delete inputs[recipe.target];
+    return { ...recipe, target: note, inputs };
 }
 
 export function castsHeld(mode: 'low-alch' | 'high-alch', carried: readonly AlchItem[], item: number, staff: boolean) {
@@ -3299,7 +3314,7 @@ export async function stageAlch(
             throw new Error('alch stage: bank did not open');
         }
     }
-    const keep = new Set<number>([NATURE, FIRE, o.item, STRIKE.mind, STRIKE.air, ...FIRE_STAVES]);
+    const keep = new Set<number>([NATURE, FIRE, o.item, certId(o.item), STRIKE.mind, STRIKE.air, ...FIRE_STAVES]);
     if (hasDirectChannel(s)) {
         const dropIds = [...new Set(inv().filter(i => !keep.has(i.id) && i.id !== 995).map(i => i.id))];
         if (dropIds.length) {
@@ -3331,22 +3346,24 @@ export async function stageAlch(
     const plan = alchStagePlan({ ...alchCasts(magicXp, o.target), strike: strikeCasts(magicXp, o.target) }, carried(), observe()?.items ?? [], o.item);
     if (hasDirectChannel(s) && plan.take.length) {
         if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
-        const beforeCounts = new Map(plan.take.map(w => [w.id, invCount(inv(), w.id)]));
+        const held = (w: AlchItem) => invCount(inv(), w.asNote ? certId(w.id) : w.id);
+        const beforeCounts = new Map(plan.take.map(w => [w.id, held(w)]));
         const wRes = await withdrawItemsBatchFast(
             s,
-            plan.take.map(w => ({ id: w.id, amount: w.count })),
+            plan.take.map(w => ({ id: w.id, amount: w.count, asNote: w.asNote })),
             { stop: () => !!o.stop?.(), timeoutTicks: 10 },
         );
-        if (!wRes.ok || plan.take.some(w => invCount(inv(), w.id) < (beforeCounts.get(w.id) ?? 0) + w.count)) {
-            const bad = plan.take.find(w => invCount(inv(), w.id) < (beforeCounts.get(w.id) ?? 0) + w.count) ?? plan.take[0]!;
+        if (!wRes.ok || plan.take.some(w => held(w) < (beforeCounts.get(w.id) ?? 0) + w.count)) {
+            const bad = plan.take.find(w => held(w) < (beforeCounts.get(w.id) ?? 0) + w.count) ?? plan.take[0]!;
             throw new Error(`alch stage: withdraw ${bad.count}x${bad.id} failed`);
         }
     } else {
         for (const want of plan.take) {
             if (o.stop?.()) throw new AlchStopError('alch stage: stop requested');
             const row = (state()?.bank?.items ?? []).find(i => i.id === want.id);
-            const before = invCount(inv(), want.id);
-            if (!row || !(await s.bot.withdrawItem(row, want.count, { asNote: false })).success || !await waitUntil(s, () => invCount(inv(), want.id) >= before + want.count, { timeoutTicks: 10 })) {
+            const got = want.asNote ? certId(want.id) : want.id;
+            const before = invCount(inv(), got);
+            if (!row || !(await s.bot.withdrawItem(row, want.count, { asNote: !!want.asNote })).success || !await waitUntil(s, () => invCount(inv(), got) >= before + want.count, { timeoutTicks: 10 })) {
                 throw new Error(`alch stage: withdraw ${want.count}x${want.id} failed`);
             }
         }
@@ -3517,12 +3534,13 @@ export async function runAlch(
             }
             const carried = [...s.sdk.getInventory(), ...(s.sdk.getState()?.equipment ?? [])];
             const need = alchCasts(xp(), o.target);
-            const n = Math.min(mode === 'low-alch' ? need.low : need.high, castsHeld(mode, carried, item, staged.staff));
+            const recipe = heldAlchRecipe(itemMagicRecipe(mode, o.item), carried);
+            const n = Math.min(mode === 'low-alch' ? need.low : need.high, castsHeld(mode, carried, recipe.target, staged.staff));
             if (n < 1) {
                 stop = 'supplies';
                 break;
             }
-            const r = await runItemMagic(s, itemMagicRecipe(mode, o.item), { count: n, cap: left, stop: o.stop });
+            const r = await runItemMagic(s, recipe, { count: n, cap: left, stop: o.stop });
             casts[mode] += r.casts;
             if (!r.ok) {
                 stop = r.stop;

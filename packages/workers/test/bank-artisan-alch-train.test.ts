@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { alchCasts, alchStagePlan, castsHeld, strikeCasts, FIRE, NATURE, STRIKE, xpForLevel } from '../src/bank-artisan';
+import { alchCasts, alchStagePlan, castsHeld, heldAlchRecipe, strikeCasts, FIRE, NATURE, STRIKE, xpForLevel } from '../src/bank-artisan';
+import { itemMagicRecipe } from '../src/bank-artisan/recipes';
 
 const FEATHER = 314, STAFF = 1387;
 
@@ -93,4 +94,23 @@ test('a stop on supplies passes after one cast, with or without a level up; no c
     expect(alchOutcome({ met: true, failure: '', stop: 'target', casts: 0 })).toEqual({ ok: true, failure: '' });
     expect(alchOutcome({ met: false, failure: '', stop: 'cap', casts: 40 }).ok).toBe(false);
     expect(alchOutcome({ met: false, failure: 'alch stage: walk failed', stop: 'failure', casts: 0, allowEmpty: true }).ok).toBe(false);
+});
+
+test('alch stage: a notable item comes out noted, so 210 willow longbows take one slot; the cast targets the form held', () => {
+    const BOW = 847, BOW_NOTE = 848, STAFF = 1387;
+    const plan = alchStagePlan({ low: 0, high: 210 }, [{ id: STAFF, count: 1 }], [{ id: NATURE, count: 209 }, { id: BOW, count: 455 }], BOW);
+    expect(plan.take).toEqual([{ id: NATURE, count: 209 }, { id: BOW, count: 210, asNote: true }]);
+    // Notes already in the pack count toward the casts.
+    expect(alchStagePlan({ low: 0, high: 210 }, [{ id: STAFF, count: 1 }, { id: BOW_NOTE, count: 200 }], [{ id: BOW, count: 455 }], BOW).take)
+        .toEqual([{ id: BOW, count: 10, asNote: true }]);
+    const recipe = itemMagicRecipe('high-alch', 'willow_longbow');
+    expect(recipe.target).toBe(BOW);
+    const noted = heldAlchRecipe(recipe, [{ id: BOW_NOTE, count: 210 }, { id: NATURE, count: 209 }]);
+    expect(noted.target).toBe(BOW_NOTE);
+    expect(noted.inputs).toEqual({ 554: 5, 561: 1, [BOW_NOTE]: 1 });
+    expect(noted.output).toBe(192);
+    expect(castsHeld('high-alch', [{ id: BOW_NOTE, count: 210 }, { id: NATURE, count: 209 }], noted.target, true)).toBe(209);
+    // Unnoted bows in the pack are cast first; an item with no note keeps its recipe.
+    expect(heldAlchRecipe(recipe, [{ id: BOW, count: 3 }, { id: BOW_NOTE, count: 210 }]).target).toBe(BOW);
+    expect(heldAlchRecipe(itemMagicRecipe('high-alch', 'feather'), []).target).toBe(314);
 });

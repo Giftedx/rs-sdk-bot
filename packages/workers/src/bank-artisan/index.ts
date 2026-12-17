@@ -298,6 +298,7 @@ export {
     alchStagePlan,
     bonesEffect,
     castsHeld,
+    heldAlchRecipe,
     CHARGE_RUNES,
     chargeInventory,
     classifyOrbPeer,
