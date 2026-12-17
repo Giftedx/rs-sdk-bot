@@ -1,0 +1,202 @@
+import { expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { currentStage, holdText, ironmanJobs, ironmanLines, OVERRUN_FACTOR, readIronmanRows, RUNNER_SCRIPT, stageTail, STATUS_FRESH_MS, type IronmanRow } from './ironman-now';
+import { STAGE_OVERRUN_FACTOR } from '../scripts/ironman-live-run/live-runner';
+
+const NOW = 1_800_000_000_000;
+const header = (stage: string, account: string) => `=== [2026-12-17T06:48:43.245Z] START ${stage} account=${account} release=abc freeGB=8.04 ===`;
+const health = (stage: string, tick: number, idle: number) => `[live-runner][${stage}] [LIVE_HEALTH] tick=${tick} pos=3083,3239,0 hp=55/99 inv=9/28 idle=${idle}% combos=[none:74]`;
+const planRow = (stage: string, row: string) => `PLAN_ROW_START ${JSON.stringify({ stage, row, evidence: 'x', steps: 1 })}`;
+
+test('the overrun factor is the live runner one', () => {
+    expect(OVERRUN_FACTOR).toBe(STAGE_OVERRUN_FACTOR);
+});
+
+test('ironmanJobs keeps the enabled live runner jobs with the account, the partner and the last stage', () => {
+    const swarm = { jobs: [
+        { account: 'IronKilt', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'IronKilt', '--alt', 'Mightyrod', '--arrav-alt', 'Kiltlifter', '--resume', '--to', 'plan-70-rc'] },
+        { account: 'HaggisIron', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'HaggisIron', '--plan', 'optimized'] },
+        { account: 'IrnBru', script: RUNNER_SCRIPT, enabled: false },
+        { account: 'Mightyrod', script: '', enabled: false },
+        { account: 'Other', script: 'scripts/aio-skiller.ts', enabled: true, args: ['--account', 'Other'] },
+        { account: 'Bad', script: RUNNER_SCRIPT, enabled: 'yes' },
+    ] };
+    expect(ironmanJobs(swarm)).toEqual([
+        { account: 'IronKilt', alt: 'Mightyrod', to: 'plan-70-rc' },
+        { account: 'HaggisIron', alt: 'Mightyrod', to: null },
+    ]);
+    // A flag with no value, or a flag as the value, is not read.
+    expect(ironmanJobs({ jobs: [{ account: 'A', script: RUNNER_SCRIPT, enabled: true, args: ['--alt', '--to'] }] })).toEqual([{ account: 'A', alt: 'Mightyrod', to: null }]);
+    expect(ironmanJobs({ jobs: [{ account: 'A', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'B', '--alt', 'C'] }] })).toEqual([{ account: 'B', alt: 'C', to: null }]);
+    expect(ironmanJobs(null)).toEqual([]);
+    expect(ironmanJobs({ jobs: {} })).toEqual([]);
+});
+
+test('currentStage takes the running stage, or else the stage that started last', () => {
+    expect(currentStage({ stages: {
+        'plan-01-a': { status: 'passed', startedAt: '2026-12-17T01:00:00.000Z' },
+        'plan-03-c': { status: 'passed', startedAt: '2026-12-17T03:00:00.000Z' },
+        'plan-02-b': { status: 'failed', startedAt: '2026-12-17T02:00:00.000Z' },
+    } })).toEqual({ stage: 'plan-03-c', status: 'passed', startedAt: Date.parse('2026-12-17T03:00:00.000Z') });
+    expect(currentStage({ stages: {
+        'plan-01-a': { status: 'running', startedAt: '2026-12-17T01:00:00.000Z' },
+        'plan-03-c': { status: 'passed', startedAt: '2026-12-17T03:00:00.000Z' },
+    } })?.stage).toBe('plan-01-a');
+    expect(currentStage({ stages: { 'plan-01-a': { startedAt: 'not a time' } } })).toEqual({ stage: 'plan-01-a', status: 'unknown', startedAt: null });
+    expect(currentStage({ stages: {} })).toBeNull();
+    expect(currentStage(null)).toBeNull();
+});
+
+test('stageTail counts the ticks of the account\'s last attempt from a login, across a relog', () => {
+    const s = 'plan-24-wc';
+    const text = [
+        header(s, 'IronKilt'), 'START 1 1 0', health(s, 900, 50), 'LOGOUT logged-out',
+        header(s, 'HaggisIron'), planRow(s, 'wc'), 'START 3083 3239 0',
+        health(s, 126, 30.2), health(s, 270, 27.4),
+        // A relog: the tick falls, so the new session counts in full.
+        health(s, 100, 26), health(s, 250, 25.5),
+    ].join('\n');
+    expect(stageTail(text, 'HaggisIron')).toEqual({ stage: s, row: 'wc', ticks: 270 + 250, partial: false, idlePct: 25.5, session: 'in' });
+    expect(stageTail(text, 'haggisiron').ticks).toBe(520);
+    // The section of another account ends at the next header.
+    expect(stageTail(text, 'IronKilt')).toEqual({ stage: s, row: null, ticks: 900, partial: false, idlePct: 50, session: 'out' });
+});
+
+test('stageTail marks a carried session as a lower bound and a logout as offline', () => {
+    const s = 'plan-25-x';
+    const carried = [header(s, 'A'), health(s, 5000, 10), health(s, 5150, 11), 'LOGOUT logged-out'].join('\r\n');
+    expect(stageTail(carried, 'A')).toEqual({ stage: s, row: null, ticks: 150, partial: true, idlePct: 11, session: 'out' });
+    // After a logout, LIVE_HEALTH with no login is not counted from zero.
+    const after = [header(s, 'A'), 'START 1 1 0', health(s, 100, 1), 'LOGOUT', health(s, 40, 2)].join('\n');
+    expect(stageTail(after, 'A')).toMatchObject({ ticks: 100, partial: true, session: 'out' });
+});
+
+test('stageTail with no header for the account counts the whole tail as partial', () => {
+    const s = 'plan-26-y';
+    expect(stageTail([health(s, 10, 1), health(s, 60, 2), planRow(s, 'y')].join('\n'), 'A'))
+        .toEqual({ stage: null, row: 'y', ticks: 50, partial: true, idlePct: 2, session: null });
+    expect(stageTail('', 'A')).toEqual({ stage: null, row: null, ticks: 0, partial: true, idlePct: null, session: null });
+    // A cut PLAN_ROW_START line keeps the row before it.
+    expect(stageTail([header(s, 'A'), planRow(s, 'y'), 'PLAN_ROW_START {"stage":'].join('\n'), 'A').row).toBe('y');
+});
+
+test('holdText names a stop file by its short path and first line', () => {
+    const file = 'F:\\repo\\.practice\\stop-IronKilt';
+    expect(holdText(`stop file present at ${file}`, f => (f === file ? 'owner hold: priced' : null))).toBe('stop file .practice/stop-IronKilt: "owner hold: priced"');
+    expect(holdText(`stop file present at ${file}`, () => null)).toBe('stop file .practice/stop-IronKilt');
+    expect(holdText(`stop file present at ${file}`, () => 'x'.repeat(200))).toBe(`stop file .practice/stop-IronKilt: "${'x'.repeat(120)}"`);
+    expect(holdText('IronKilt held: cannot read the live assignment in swarm.json', () => 'no')).toBe('IronKilt held: cannot read the live assignment in swarm.json');
+    expect(holdText(null, () => 'no')).toBeNull();
+});
+
+const row = (over: Partial<IronmanRow> = {}): IronmanRow => ({
+    account: 'HaggisIron', runner: true, hold: null, online: true, seenAgoMs: 2000,
+    stage: { stage: 'plan-24-wc', status: 'running', startedAt: NOW - 60_000 },
+    done: false,
+    tail: { stage: 'plan-24-wc', row: 'wc', ticks: 4171, partial: false, idlePct: 27.4, session: 'in' },
+    planned: 7603,
+    ...over,
+});
+
+test('ironmanLines prints one line a run and no alert for a run that is online and on plan', () => {
+    expect(ironmanLines([row()])).toEqual({
+        lines: ['ironman HaggisIron online, runner up, plan-24-wc running, 4171 of 7603 plan ticks (0.5x), idle 27.4%'],
+        alerts: [],
+    });
+});
+
+test('ironmanLines alerts for an account offline with no runner and no hold', () => {
+    const off = row({ account: 'IronKilt', online: false, runner: false, seenAgoMs: 29 * 60_000 });
+    const out = ironmanLines([off]);
+    expect(out.lines).toEqual(['ironman IronKilt OFFLINE 29 min, no runner, plan-24-wc running, 4171 of 7603 plan ticks (0.5x), idle 27.4%']);
+    expect(out.alerts).toEqual(['ironman offline with no runner and no stop file (IronKilt)']);
+    // A hold, a finished run, a runner or an unknown process scan clears the alert.
+    expect(ironmanLines([{ ...off, hold: 'stop file .practice/stop-IronKilt: "owner"' }]).alerts).toEqual([]);
+    expect(ironmanLines([{ ...off, done: true }]).alerts).toEqual([]);
+    expect(ironmanLines([{ ...off, runner: true }]).alerts).toEqual([]);
+    expect(ironmanLines([{ ...off, runner: null }]).alerts).toEqual([]);
+    expect(ironmanLines([{ ...off, online: true }]).alerts).toEqual([]);
+    expect(ironmanLines([{ ...off, hold: 'stop file x', done: true }]).lines[0]).toEndWith(', run done, held: stop file x');
+    expect(ironmanLines([{ ...off, seenAgoMs: null, runner: null }]).lines[0]).toStartWith('ironman IronKilt OFFLINE (no status file), runner not known,');
+});
+
+test('ironmanLines alerts for a stage past twice its plan ticks, and not at twice', () => {
+    expect(ironmanLines([row({ tail: { ...row().tail!, ticks: 2 * 7603 } })]).alerts).toEqual([]);
+    const over = ironmanLines([row({ tail: { ...row().tail!, ticks: 2 * 7603 + 1, partial: true } })]);
+    expect(over.lines[0]).toContain('>=15207 of 7603 plan ticks (2.0x)');
+    expect(over.alerts).toEqual(['ironman stage over 2x plan (HaggisIron plan-24-wc 2.0x)']);
+});
+
+test('ironmanLines prints what it knows when the plan ticks, the tail or the stage are missing', () => {
+    expect(ironmanLines([row({ planned: null })]).lines[0]).toBe('ironman HaggisIron online, runner up, plan-24-wc running, 4171 ticks (no plan ticks for the row), idle 27.4%');
+    expect(ironmanLines([row({ tail: { ...row().tail!, idlePct: null } })]).lines[0]).toEndWith('(0.5x)');
+    // A tail of another stage gives no ticks.
+    expect(ironmanLines([row({ tail: { ...row().tail!, stage: 'plan-23-x' } })]).lines[0]).toEndWith('plan-24-wc running');
+    expect(ironmanLines([row({ tail: null })]).lines[0]).toEndWith('plan-24-wc running');
+    expect(ironmanLines([row({ stage: null, tail: null })]).lines[0]).toBe('ironman HaggisIron online, runner up, no stage started');
+    expect(ironmanLines([])).toEqual({ lines: [], alerts: [] });
+});
+
+test('readIronmanRows reads the status, the state file, the stage log tail and the stop files of a checkout', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ironman-now-'));
+    try {
+        const live = join(root, '.practice', 'ironman-live-run');
+        mkdirSync(join(live, 'logs'), { recursive: true });
+        mkdirSync(join(root, '.practice', 'live', 'status'), { recursive: true });
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [
+            { account: 'HaggisIron', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'HaggisIron', '--alt', 'Mightyrod'] },
+            { account: 'Ghost', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'Ghost'] },
+            { account: 'Held', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'Held', '--to', 'plan-02-b'] },
+        ] }));
+        writeFileSync(join(root, '.practice', 'live', 'status', 'HaggisIron.json'), JSON.stringify({ at: NOW - 3000, result: '' }));
+        writeFileSync(join(root, '.practice', 'live', 'status', 'Held.json'), JSON.stringify({ at: NOW - STATUS_FRESH_MS, result: '' }));
+        writeFileSync(join(live, 'state-HaggisIron-Mightyrod.json'), JSON.stringify({ stages: { 'plan-24-wc-3t-draynor': { status: 'running', startedAt: '2026-12-17T06:48:43.245Z' } } }));
+        writeFileSync(join(live, 'state-Held-Mightyrod.json'), JSON.stringify({ stages: { 'plan-02-b': { status: 'passed', startedAt: '2026-12-17T06:48:43.245Z' } } }));
+        const s = 'plan-24-wc-3t-draynor';
+        writeFileSync(join(live, 'logs', `${s}.log`), [header(s, 'HaggisIron'), planRow(s, 'wc-3t-draynor'), 'START 3083 3239 0', health(s, 126, 30.2)].join('\n'));
+        writeFileSync(join(root, '.practice', 'stop-Held'), 'owner hold: wait\nsecond line\n');
+        const rows = readIronmanRows(root, new Set(['haggisiron']), NOW);
+        expect(rows.map(r => [r.account, r.online, r.runner, r.stage?.stage ?? null, r.tail?.ticks ?? null, r.done, r.hold])).toEqual([
+            ['HaggisIron', true, true, s, 126, false, null],
+            ['Ghost', false, false, null, null, false, null],
+            ['Held', false, false, 'plan-02-b', null, true, 'stop file .practice/stop-Held: "owner hold: wait"'],
+        ]);
+        expect(rows[0]!.planned).toBeGreaterThan(0);
+        expect(rows[1]!.seenAgoMs).toBeNull();
+        expect(readIronmanRows(root, null, NOW).map(r => r.runner)).toEqual([null, null, null]);
+        expect(readIronmanRows(join(root, 'none'), null, NOW)).toEqual([]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('readIronmanRows: a LOGOUT or a RESULT is offline, a --to stage that runs is not done, and the row comes from PLAN_ROW_START', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ironman-now-'));
+    try {
+        const live = join(root, '.practice', 'ironman-live-run');
+        const status = join(root, '.practice', 'live', 'status');
+        mkdirSync(join(live, 'logs'), { recursive: true });
+        mkdirSync(status, { recursive: true });
+        const s = 'plan-24-renamed';
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: ['Out', 'Ended', 'Runs'].map(a => (
+            { account: a, script: RUNNER_SCRIPT, enabled: true, args: ['--account', a, '--to', s] })) }));
+        for (const a of ['Out', 'Ended', 'Runs']) {
+            writeFileSync(join(status, `${a}.json`), JSON.stringify({ at: NOW - 1000, result: a === 'Ended' ? 'ok' : '' }));
+            writeFileSync(join(live, `state-${a}-Mightyrod.json`), JSON.stringify({ stages: { [s]: { status: 'running', startedAt: '2026-12-17T06:48:43.245Z' } } }));
+        }
+        writeFileSync(join(live, 'logs', `${s}.log`), [
+            header(s, 'Out'), 'START 1 1 0', health(s, 50, 1), 'LOGOUT logged-out',
+            header(s, 'Ended'), 'START 1 1 0', health(s, 50, 1),
+            header(s, 'Runs'), planRow(s, 'wc-3t-draynor'), 'START 1 1 0', health(s, 50, 1),
+        ].join('\n'));
+        const rows = readIronmanRows(root, new Set(), NOW);
+        expect(rows.map(r => [r.account, r.online, r.done])).toEqual([['Out', false, false], ['Ended', false, false], ['Runs', true, false]]);
+        // The planner knows the row of the PLAN_ROW_START line, not the renamed stage id.
+        expect(rows[2]!.planned).toBeGreaterThan(0);
+        expect(rows[0]!.planned).toBeNull();
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
