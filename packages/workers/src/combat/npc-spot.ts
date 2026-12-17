@@ -7,6 +7,7 @@
 // (skill_combat/scripts/player/player_combat.rs2 player_in_combat_check, npc_combat.rs2 npc_retaliate): the bot
 // stands beside the spawn due soonest and sends its attack inside that callback (strikeOnSight).
 import { executionContext, executionWait } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import { clientStep } from '../../../core/src/reach';
 import { isInputDelayed } from '../../../core/src/sustain';
 import { watchTickStream } from '../../../core/src/tick-stream';
 import { ENDED_WAIT_MS, onSessionEnd, waitTicks } from '../../../core/src/ticks';
@@ -114,13 +115,21 @@ export function watchNpcRespawns(s: Pick<CombatSession, 'tick' | 'sdk' | 'onTick
 
 /**
  * The tile to wait on for a spawn: a side neighbour of its footprint (melee reach has no diagonal), the one nearest
- * the watcher and not in `skip` ("x,z" keys of tiles the walker could not reach).
+ * the watcher and not in `skip` ("x,z" keys of tiles the walker could not reach). `step` (clientStep) refuses a
+ * neighbour that a player cannot stand on or that a wall parts from the footprint: the walker can never arrive on it
+ * (Wizards' Tower: 3107,3159 is a diagonal wall beside the spawn 3107,3158, 3111,3159 a table).
  */
-export function respawnStand(due: DueSpawn | null, me: { x: number; z: number }, skip: ReadonlySet<string> = new Set()): { x: number; z: number } | undefined {
+export function respawnStand(
+    due: DueSpawn | null,
+    me: { x: number; z: number },
+    skip: ReadonlySet<string> = new Set(),
+    step?: ((from: { x: number; z: number }, to: { x: number; z: number }) => boolean | null) | null,
+): { x: number; z: number } | undefined {
     if (!due) return undefined;
     const { x, z } = due.spawn, size = Math.max(1, due.size);
+    const foot = (t: { x: number; z: number }) => ({ x: Math.min(Math.max(t.x, x), x + size - 1), z: Math.min(Math.max(t.z, z), z + size - 1) });
     return [{ x: x - 1, z }, { x: x + size, z }, { x, z: z - 1 }, { x, z: z + size }]
-        .filter(t => !skip.has(`${t.x},${t.z}`))
+        .filter(t => !skip.has(`${t.x},${t.z}`) && step?.(t, foot(t)) !== false)
         .sort((a, b) => cheb(a, me) - cheb(b, me))[0];
 }
 
@@ -185,7 +194,11 @@ export async function awaitRespawn<T extends StrikeNpc>(
 ): Promise<T | null> {
     const p = s.sdk.getState()?.player;
     const here = p ? { x: p.worldX, z: p.worldZ } : undefined;
-    const stand = here ? respawnStand(o.spotter.next(s.tick()), here, o.failedStands) : undefined;
+    const level = p?.level ?? 0;
+    const step = clientStep(s.client, () => (here ? { ...here, level } : null));
+    const stand = here
+        ? respawnStand(o.spotter.next(s.tick()), here, o.failedStands, step && ((a, b) => step({ ...a, level }, { ...b, level })))
+        : undefined;
     if (here && stand && cheb(stand, o.site) <= (o.leash ?? 14) && cheb(stand, here) > 0) {
         if (!(await o.step(stand.x, stand.z))) o.failedStands.add(`${stand.x},${stand.z}`);
         return null;
