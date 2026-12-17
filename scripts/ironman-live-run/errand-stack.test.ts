@@ -1,0 +1,154 @@
+import { describe, expect, test } from 'bun:test';
+import type { Tile } from '../../packages/core/src/world-types';
+import {
+    errandStep, ERRAND_FORAGE_TICKS, hostErrands, planErrandRows, questerKey, questFolder, stackErrands, tileGap,
+    type PlanQuest, type PlanRow, type PlanStep,
+} from './errand-stack';
+import { planRowInfo, planStages } from './plan-stages';
+
+const TAR = 1939, PLANK = 960;
+const t = (x: number, z: number, level = 0): Tile => ({ x, z, level });
+const SOURCE = t(100, 100), BANK = t(100, 130);
+
+function quest(name: string, start: Tile, id: number, count: number, o: { takes?: boolean; fromBank?: boolean } = {}): PlanQuest {
+    return {
+        quest: name, start, needs: new Map([[id, count]]), ground: [{ id, count, for: id, forCount: count, how: 'spawn' }],
+        takes: new Set(o.takes ?? true ? [id] : []), fromBank: o.fromBank ?? true,
+    };
+}
+const place = (...anchors: Tile[]): PlanStep => ({ anchors });
+const ask = (q: PlanQuest): PlanStep => ({ anchors: [q.start], quest: q });
+const rows = (...steps: PlanStep[][]): PlanRow[] => steps.map((s, i) => ({ index: 30 + i, row: `row-${i}`, steps: s }));
+
+// Two spawn tiles of each item at SOURCE, one bank 30 tiles from it.
+function stack(r: PlanRow[], o: { owned?: (id: number) => number; tiles?: Tile[] } = {}) {
+    const tiles = o.tiles ?? [SOURCE, t(99, 100)];
+    return stackErrands(r, {
+        owned: o.owned ?? (() => 0),
+        sources: (_id, _how, near) => [...tiles].sort((a, b) => tileGap(a, near) - tileGap(b, near)),
+        bankNear: () => BANK,
+    });
+}
+
+describe('stackErrands', () => {
+    test('a later sweep errand runs before the earlier step that passes 10 tiles from the source', () => {
+        const out = stack(rows([place(t(300, 300)), place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]), { owned: () => 2 });
+        // The horror sweep needs 1 tar; the account holds 2, so the pass sees no lack. Owning none makes the errand.
+        expect(out).toEqual([]);
+        const got = stack(rows([place(t(300, 300)), place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]));
+        expect(got).toEqual([{
+            host: 30, before: 1, id: TAR, how: 'spawn', gather: 1, holdAfter: 1, source: SOURCE, hostTiles: 10, bank: BANK, bankTiles: 30,
+            for: [{ index: 31, quest: 'horror', count: 1, ownTiles: 400 }],
+        }]);
+    });
+
+    test('a place past ERRAND_REACH, or a saving under ERRAND_MIN_SAVE, keeps the errand with its quest', () => {
+        expect(stack(rows([place(t(125, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]))).toEqual([]);
+        // Own detour 2 x 40 tiles against the errand's 10 + 30 + 30 tiles: 10 tiles saved.
+        expect(stack(rows([place(t(110, 100))], [ask(quest('horror', t(140, 100), TAR, 1))]))).toEqual([]);
+        // 2 x 60 against 70: 50 tiles saved.
+        expect(stack(rows([place(t(110, 100))], [ask(quest('horror', t(160, 100), TAR, 1))]))).toHaveLength(1);
+    });
+
+    test('the bank walk counts: a bank 200 tiles from the source cancels the errand', () => {
+        const r = rows([place(t(110, 100))], [ask(quest('horror', t(300, 100), TAR, 1))]);
+        expect(stack(r)).toHaveLength(1);
+        expect(stackErrands(r, { owned: () => 0, sources: () => [SOURCE, t(99, 100)], bankNear: () => t(100, 300) })).toEqual([]);
+    });
+
+    test('only a place before the consumer hosts its errand', () => {
+        expect(stack(rows([ask(quest('horror', t(500, 100), TAR, 1))], [place(t(110, 100))]))).toEqual([]);
+        expect(stack(rows([ask(quest('horror', t(500, 100), TAR, 1)), place(t(110, 100))]))).toEqual([]);
+        // A place of the consumer's own step is no host: the sweep gathers there itself.
+        const own = quest('horror', t(500, 100), TAR, 1);
+        expect(stack(rows([{ anchors: [own.start, t(110, 100)], quest: own }]))).toEqual([]);
+    });
+
+    test('the nearest place hosts, and the earliest of two equal places', () => {
+        const near = stack(rows([place(t(120, 100)), place(t(105, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]));
+        expect([near[0]!.host, near[0]!.before]).toEqual([30, 1]);
+        const tie = stack(rows([place(t(110, 100))], [place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]));
+        expect([tie[0]!.host, tie[0]!.before]).toEqual([30, 0]);
+    });
+
+    test('two quests that use up the item share one errand; a kept item needs no second errand', () => {
+        const taken = stack(rows([place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))], [ask(quest('trolllove', t(600, 100), TAR, 1))]));
+        expect(taken.map(e => [e.host, e.gather, e.holdAfter, e.for.map(f => f.quest)])).toEqual([[30, 2, 2, ['horror', 'trolllove']]]);
+        const kept = stack(rows([place(t(110, 100))], [ask(quest('fishing', t(500, 100), TAR, 1, { takes: false }))], [ask(quest('other', t(600, 100), TAR, 1))]));
+        expect(kept.map(e => [e.gather, e.for.map(f => f.quest)])).toEqual([[1, ['fishing']]]);
+    });
+
+    test('a quest that takes the item between the host and the consumer, and stays, stops the move', () => {
+        // The quester mode at row 31 takes the tar the errand banked; the horror sweep would find none.
+        const between = quest('mode', t(500, 100), TAR, 1, { fromBank: false });
+        const r = rows([place(t(110, 100))], [ask(between)], [ask(quest('horror', t(600, 100), TAR, 1))]);
+        expect(stack(r)).toEqual([]);
+        // The same quest after the consumer does not stop it.
+        const after = rows([place(t(110, 100))], [ask(quest('horror', t(600, 100), TAR, 1))], [ask(between)]);
+        expect(stack(after)).toHaveLength(1);
+    });
+
+    test('a quester mode is no consumer: it may not take its items from the bank', () => {
+        expect(stack(rows([place(t(110, 100))], [ask(quest('hetty', t(500, 100), TAR, 1, { fromBank: false }))]))).toEqual([]);
+    });
+
+    test('a forage step adds its count to the stock', () => {
+        const forage: PlanStep = { anchors: [t(900, 900)], gives: { id: TAR, count: 1 } };
+        expect(stack(rows([place(t(110, 100))], [forage], [ask(quest('horror', t(500, 100), TAR, 1))]))).toEqual([]);
+    });
+
+    test('a ground spawn needs a tile for each unit near the source', () => {
+        const r = rows([place(t(110, 100))], [ask(quest('observatory', t(500, 100), PLANK, 2))]);
+        expect(stack(r, { tiles: [SOURCE] })).toEqual([]);
+        expect(stack(r, { tiles: [SOURCE, t(140, 100)] })).toEqual([]);
+        expect(stack(r, { tiles: [SOURCE, t(110, 100)] })).toHaveLength(1);
+    });
+});
+
+describe('quest keys', () => {
+    test('questerKey reads sweep keys, cook jobs and quester modes, and no prep mode', () => {
+        expect(questerKey('scripts/aio-quester.ts sweep horror')).toBe('horror');
+        expect(questerKey('scripts/aio-quester.ts cook-job hetty')).toBe('hetty');
+        expect(questerKey('scripts/aio-quester.ts cook-job')).toBe('cook');
+        expect(questerKey('scripts/aio-quester.ts arrav')).toBe('arrav');
+        expect(questerKey('scripts/aio-quester.ts watchtower-prep')).toBeUndefined();
+        expect(questerKey('scripts/aio-skiller.ts foraging spawn 1939 1')).toBeUndefined();
+    });
+
+    test('every quester key of the plan has a quest folder', () => {
+        const keys = new Set<string>();
+        for (const s of planStages()) {
+            const spec = planRowInfo(s.id)?.spec;
+            if (spec && 'steps' in spec) for (const step of spec.steps) {
+                const k = questerKey(step.text);
+                if (k) keys.add(k);
+            }
+        }
+        expect(keys.size).toBeGreaterThan(20);
+        // Digsite (quest_itexam) has no quest points entry in knowledge/quests.json: planQuest counts it as taking all its items.
+        expect([...keys].filter(k => !questFolder(k))).toEqual(['dig']);
+    });
+});
+
+test('errandStep gathers the units and skips once the account holds them', () => {
+    const e = stack(rows([place(t(110, 100))], [ask(quest('horror', t(500, 100), TAR, 1))]), { owned: id => (id === TAR ? 0 : 5) })[0]!;
+    expect(errandStep(e)).toEqual({ text: `scripts/aio-skiller.ts foraging spawn ${TAR} 1 TICKS=${ERRAND_FORAGE_TICKS}`, skipIfOwnedIds: [TAR], skipIfOwnedMin: 1 });
+});
+
+test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on the Lost City sweep', () => {
+    const at = planStages().find(s => planRowInfo(s.id)?.row === 'qp-mid-skilling')!;
+    const view = { skills: {} as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() };
+    const steps = (planRowInfo(at.id)!.spec as { steps: { text: string }[] }).steps;
+    const tar = hostErrands(at.id, view).find(e => e.id === TAR)!;
+    expect(steps[tar.before]!.text).toBe('scripts/aio-quester.ts sweep zanaris');
+    expect(tar.for.map(f => f.quest)).toEqual(['horror', 'trolllove']);
+    expect(tar.gather).toBe(2);
+    expect(tar.hostTiles).toBeLessThanOrEqual(24);
+    expect(planErrandRows('no-such-stage', view)).toEqual([]);
+    process.env.PLAN_ROW_ERRANDS = '0';
+    try {
+        expect(hostErrands(at.id, view)).toEqual([]);
+    } finally {
+        delete process.env.PLAN_ROW_ERRANDS;
+    }
+});
