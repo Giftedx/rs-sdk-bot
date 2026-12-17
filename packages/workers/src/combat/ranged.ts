@@ -2618,21 +2618,30 @@ export function campShootable(p: CampProfile, weapon: number | undefined, extraF
     };
 }
 
-export function selectCampTarget(npcs: readonly NearbyNpc[], p: CampProfile, selfSlot?: number, shootable?: (n: NearbyNpc) => boolean) {
+/**
+ * The camp's next target. A fresh npc (full or unknown HP) that fights no one else, or one of `claims`: the npcs this
+ * account already damaged. A claimed npc that a camp attempt left alive keeps its lost HP for a long time (regen is
+ * 1 HP each 100 ticks), and while it lives its spawn gives no fresh npc. Claimed npcs go first, lowest HP first.
+ */
+export function selectCampTarget(npcs: readonly NearbyNpc[], p: CampProfile, selfSlot?: number, shootable?: (n: NearbyNpc) => boolean, claims?: ReadonlySet<number>) {
+    const fightsUs = (n: NearbyNpc) => n.inCombat && Number.isInteger(selfSlot) && n.targetIndex === 32768 + selfSlot!;
+    const claimed = (n: NearbyNpc) => !!claims?.has(n.index) && n.maxHp === p.hp && typeof n.hp === 'number' && n.hp > 0;
     return npcs
         .filter(
             n =>
                 n.id === p.npc
                 && n.reachable !== false
                 && (!shootable || shootable(n))
-                && (!n.inCombat || (Number.isInteger(selfSlot) && n.targetIndex === 32768 + selfSlot!))
-                && ((n.hp === null && n.maxHp === null) || (n.hp === p.hp && n.maxHp === p.hp))
+                && (!n.inCombat || fightsUs(n) || (claimed(n) && n.targetIndex === -1))
+                && ((n.hp === null && n.maxHp === null) || (n.hp === p.hp && n.maxHp === p.hp) || claimed(n))
                 && Math.max(Math.abs(n.x - p.safe.x), Math.abs(n.z - p.safe.z)) <= 10
                 && n.optionsWithIndex.some(o => /^attack$/i.test(o.text)),
         )
         .sort(
             (a, b) =>
-                Number(b.inCombat && b.targetIndex === 32768 + selfSlot!) - Number(a.inCombat && a.targetIndex === 32768 + selfSlot!)
+                Number(fightsUs(b)) - Number(fightsUs(a))
+                || Number(claimed(b)) - Number(claimed(a))
+                || (claimed(a) && claimed(b) ? a.hp! - b.hp! : 0)
                 || a.distance - b.distance,
         )[0];
 }
@@ -2659,6 +2668,21 @@ export function campForeignDamage(o: { hpAtTarget: number; hpNow: number; xpAtTa
     return o.hpAtTarget - o.hpNow > Math.floor((o.xpNow - o.xpAtTarget) / (4 * xpRate)) + 1;
 }
 
+// The damage baseline of a new camp target, taken when the camp aims at it. Ranged XP is paid when an arrow is fired and
+// the HP drops when it lands, so a baseline taken at the first visible HP (after a hit) already holds the XP of the
+// arrows still in flight, and their landing reads as damage without XP: the camp then dropped its own kill as foreign
+// (bench extra:ranged-dragons-97: RANGED_CAMP_FOREIGN tracked hp 101, then hp 90 at the same XP). The baseline XP is
+// the XP of a few ticks before the aim (xpBefore) and the HP is the HP at the aim: full for a fresh target with no
+// health bar. A claimed target with no health bar has no known HP: no baseline, so no foreign-damage check.
+export function campDamageBaseline(
+    n: Pick<NearbyNpc, 'index' | 'hp'>,
+    p: Pick<CampProfile, 'hp'>,
+    claims: ReadonlySet<number> | undefined,
+    xpBefore: number,
+): { index: number; hp: number | undefined; xp: number } {
+    return { index: n.index, hp: typeof n.hp === 'number' ? n.hp : claims?.has(n.index) ? undefined : p.hp, xp: xpBefore };
+}
+
 export function campDeathCredit(o: { witness: boolean; foreign: boolean; xp: number; loot: readonly number[] }, p: CampProfile, expectedLootCount = p.loot.length) {
     return o.witness && !o.foreign && o.xp >= p.hp * 4 && o.loot.length === expectedLootCount && o.loot.every(n => n === 1);
 }
@@ -2673,6 +2697,8 @@ export async function runRangedCamp(
         cap: number; stop?: () => boolean; returnSafe?: boolean; lootOnly?: boolean; recoverAmmo?: boolean; keepRetaliateOff?: boolean; skipLootIds?: readonly number[]; shootable?: (n: NearbyNpc) => boolean; injuryFloor?: number;
         /** Shoot beside other players: kill credit then rests on the target's own HP and XP (campForeignDamage), not an empty camp. */
         shareCamp?: boolean;
+        /** The npcs this account damaged, kept across attempts: the camp adds its targets and may finish them (selectCampTarget). */
+        claims?: Set<number>;
     },
 ) {
     if (!Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 10000) throw Error('invalid camp cap');
@@ -2762,18 +2788,32 @@ export async function runRangedCamp(
             void s.sdk.sendClickComponent(componentId('combat_bow:specbar'));
         }
     };
-    let tracked: { index: number; hp: number; xp: number } | undefined;
+    let tracked: { index: number; hp: number | undefined; xp: number } | undefined;
     let excessTicks = 0;
+    let claimXp = xp();
+    // The Ranged XP of the last ticks: the XP of arrows fired just before an aim is not yet damage on its target.
+    const xpHistory: number[] = [xp()];
+    const aim = (n: NearbyNpc) => {
+        targetIndex = n.index;
+        tracked = campDamageBaseline(n, p, o.claims, xpHistory[0] ?? xp());
+        excessTicks = 0;
+    };
     const off = s.onTick(() => {
+        xpHistory.push(xp());
+        if (xpHistory.length > 5) xpHistory.shift();
         injured ||= !witness && unsafe();
+        if (xp() > claimXp) {
+            claimXp = xp();
+            if (targetIndex !== undefined) o.claims?.add(targetIndex);
+        }
         if (!o.shareCamp) foreign ||= otherPlayers();
         if (targetIndex !== undefined) {
             const n = st()?.nearbyNpcs.find(npc => npc.index === targetIndex && npc.id === p.npc);
             if (n && o.shareCamp && typeof n.hp === 'number') {
                 if (tracked?.index !== n.index) {
-                    tracked = { index: n.index, hp: n.hp, xp: xp() };
+                    tracked = campDamageBaseline(n, p, o.claims, xpHistory[0] ?? xp());
                     excessTicks = 0;
-                } else if (campForeignDamage({ hpAtTarget: tracked.hp, hpNow: n.hp, xpAtTarget: tracked.xp, xpNow: xp() })) {
+                } else if (tracked.hp !== undefined && campForeignDamage({ hpAtTarget: tracked.hp, hpNow: n.hp, xpAtTarget: tracked.xp, xpNow: xp() })) {
                     if (++excessTicks >= 2) {
                         if (!foreign) console.log('RANGED_CAMP_FOREIGN ' + JSON.stringify({ why: 'damage', tick: s.tick(), index: n.index, tracked, hp: n.hp, xp: xp() }));
                         foreign = true;
@@ -2855,14 +2895,14 @@ export async function runRangedCamp(
             const before = st()!;
             const revision = Math.max(0, ...before.gameMessages.map(m => m.observationId ?? 0));
             const tick = s.tick();
-            const target = selectCampTarget(before.nearbyNpcs, p, own, reach);
+            const target = selectCampTarget(before.nearbyNpcs, p, own, reach, o.claims);
             if (!target) {
                 // A dragon in reach can walk out of it between the caller's check and this tick: wait inside the window.
                 await waitTicks(s, 1);
                 continue;
             }
             sawTarget = true;
-            targetIndex = target.index;
+            aim(target);
             const option = target.optionsWithIndex.find(v => /^attack$/i.test(v.text))!;
             attackOp = option.opIndex;
             tryMsbSnapshotSpec();
@@ -2916,9 +2956,9 @@ export async function runRangedCamp(
                     resendWalk(strayAt);
                 } else {
                     // A fresh dragon in reach replaces a target that stays out of reach; avoid stalling 180t on a blocked tile.
-                    const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
+                    const alt = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach, o.claims);
                     if (alt && alt.index !== targetIndex) {
-                        targetIndex = alt.index;
+                        aim(alt);
                         attackOp = alt.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
                         await s.sdk.sendInteractNpc(alt.index, attackOp);
                         strayAt = undefined;
@@ -2929,9 +2969,9 @@ export async function runRangedCamp(
                         if (s.tick() - unreachableAt >= 12 && blocked.size > 0) {
                             blocked.clear();
                             unreachableAt = undefined;
-                            const retry = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, shootable);
+                            const retry = selectCampTarget(st()?.nearbyNpcs ?? [], p, own, shootable, o.claims);
                             if (retry) {
-                                targetIndex = retry.index;
+                                aim(retry);
                                 attackOp = retry.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
                                 await s.sdk.sendInteractNpc(retry.index, attackOp);
                                 strayAt = undefined;
@@ -2948,9 +2988,9 @@ export async function runRangedCamp(
                     resendWalk(strayAt);
                     continue;
                 }
-                const next = cur && reach(cur) ? cur : selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach);
+                const next = cur && reach(cur) ? cur : selectCampTarget(st()?.nearbyNpcs ?? [], p, own, reach, o.claims);
                 if (next) {
-                    targetIndex = next.index;
+                    aim(next);
                     attackOp = next.optionsWithIndex.find(v => /^attack$/i.test(v.text))!.opIndex;
                     await s.sdk.sendInteractNpc(next.index, attackOp);
                 }
