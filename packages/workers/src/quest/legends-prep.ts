@@ -425,8 +425,11 @@ export async function acquireCosmicRunes(
     bank: Readonly<Record<number, number>>,
     needCosmic: number,
     needLaw = 0,
+    // Other runes bought on the same visit (Lundail stocks them all: mage_arena.inv magearena_runeshop).
+    extra: readonly { id: number; pattern: RegExp; short: number }[] = [],
 ): Promise<void> {
-    if (needCosmic <= 0 && needLaw <= 0) return;
+    const extraShort = extra.filter((e) => e.short > 0);
+    if (needCosmic <= 0 && needLaw <= 0 && extraShort.length === 0) return;
     const slashId = LUNDAIL_SLASH.find((id) => (bank[id] ?? 0) > 0);
     if (slashId === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank');
     const wantFood: Array<{ id: number; amount: number }> = [];
@@ -442,7 +445,8 @@ export async function acquireCosmicRunes(
     }
     const useArdyTele = lundailTravelLaws(bank) > 0;
     await withdrawIdsChecked(q, [
-        { id: LEGENDS_ITEMS.coins, amount: Math.min(1500, bank[LEGENDS_ITEMS.coins] ?? 0) },
+        // A rune's shop price is at most about twice its value; 100 coins each covers any Lundail rune but the cosmic.
+        { id: LEGENDS_ITEMS.coins, amount: Math.min(1500 + 100 * extraShort.reduce((n, e) => n + e.short, 0), bank[LEGENDS_ITEMS.coins] ?? 0) },
         { id: slashId!, amount: 1 },
         ...wantFood,
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
@@ -508,6 +512,7 @@ export async function acquireCosmicRunes(
     await buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
+        ...extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short })),
     ]);
     await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
     await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
