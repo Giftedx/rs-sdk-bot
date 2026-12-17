@@ -206,11 +206,15 @@ export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep
 export const rowSkipsOffline = (ran: number, needSession = false): boolean => ran === 0 && !needSession;
 
 /**
- * True when every step of the row trains a skill that is at the step's level, or supplies only such rows (skipAtLevel):
- * the row then skips each step with no bank pass and no coin farm. With no status every step runs.
+ * True when the row loop would skip every step on this view (`decide`, by default stepDecision). A skipped step changes
+ * nothing, so each later step sees the same view: the row then has no work and needs no bank pass and no coin farm,
+ * also not for the coins of a later row (each later row prices its own need). With no status every step runs.
  */
-export function rowLevelDone(steps: readonly RowStep[], view: AccountView | null): boolean {
-    return !!view && steps.length > 0 && steps.every(s => (s.trains || s.skipAtLevel) && !stepDecision(s, view).run);
+export function rowIdle(
+    steps: readonly RowStep[], view: AccountView | null,
+    decide: (step: RowStep, index: number) => { run: boolean } = s => stepDecision(s, view),
+): boolean {
+    return !!view && steps.length > 0 && steps.every((s, i) => !decide(s, i).run);
 }
 
 /** The nature runes of smith-superheat-shop-99: one a bar its smith step still makes from the account's Smithing XP,
@@ -283,7 +287,15 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.trains) {
         const xp = view.skills[step.trains.skill] ?? 0;
         const need = Math.min(xpForLevel(step.trains.level), XP_99);
-        if (xp >= need) return { run: false, why: `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})` };
+        const atLevel = `${step.trains.skill} ${xp} XP >= level ${step.trains.level} (${need})`;
+        if (xp >= need && !step.trainsOutputs?.length) return { run: false, why: atLevel };
+        // Without a bank read the outputs are unknown and the step runs.
+        if (xp >= need && view.bankObserved && view.ownedCounts) {
+            const owned = (ids: readonly number[]) => ids.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
+            if (step.trainsOutputs!.every(o => owned(o.ids) >= o.min)) {
+                return { run: false, why: `${atLevel}; outputs owned: ${step.trainsOutputs!.map(o => `${o.ids.join('+')} ${owned(o.ids)} >= ${o.min}`).join(', ')}` };
+            }
+        }
     }
     if (step.skipAtLevel) {
         const xp = view.skills[step.skipAtLevel.skill] ?? 0;
@@ -1550,14 +1562,39 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();
-    const levelDone = rowLevelDone(info.spec.steps, curView);
-    const { prayerBank, stockBank } = info.spec;
-    const fundingBank = rowFundingBank(info.spec, info.coinCost);
-    const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
+    const { prayerBank, stockBank, steps: rowSteps } = info.spec;
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
     const checkWool = row === 'monkey-madness' && stepDecision(info.spec.steps[0]!, curView).run;
-    if ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood || checkWool) {
+    /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
+     *  (rowIdle) and in the loop, so the two cannot disagree. */
+    const decideStep = (i: number) => {
+        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' ? observedView() : view();
+        const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
+        const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
+        const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
+        if (skipQuests.length && activeSession && !activeEnded) {
+            const liveComplete = questFlags((activeSession as { client?: unknown }).client)
+                ?.find(q => q.state === 'complete' && skipQuests.includes(q.name.toLowerCase()));
+            if (liveComplete) return skip(`${liveComplete.name} complete (live)`);
+        }
+        const d = stepDecision(step, stepView);
+        if (!d.run) return skip(d.why);
+        const provisioning = isProvisionStep(step);
+        if (provisioning) {
+            const p = provisionHeld(provision.steps[step.text], id => stepView?.ownedCounts?.get(id) ?? 0);
+            if (p.held) return skip(p.why);
+        }
+        return { step, stepView, run: true, why: d.why, provisioning };
+    };
+    // A row whose every step skips on this view has no work: no bank pass, no coin farm (also none for a later row's
+    // coins), and the loop reuses these decisions.
+    const firstDecisions = info.spec.steps.map((_, i) => decideStep(i));
+    const idle = rowIdle(info.spec.steps, curView, (_, i) => firstDecisions[i]!);
+    if (idle) emit(`PLAN_ROW_IDLE ${JSON.stringify({ stage: stage.id, why: 'every step skips: no bank pass and no coin farm', steps: firstDecisions.map(d => d.why) })}`);
+    const fundingBank = rowFundingBank(info.spec, info.coinCost);
+    const prepareFood = !idle && row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
+    if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood || checkWool)) {
         if (!activeSession || activeEnded) {
             abortIfFlagged();
             activeEnded = false;
@@ -1582,7 +1619,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         curView = observedView();
     }
-    const needBank = levelDone ? false : prayerBank
+    const needBank = idle ? false : prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
     if (checkBank && checkBank !== 'nearest' && !curView?.bankObserved && needBank) {
@@ -1609,7 +1646,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
-    let quote: ReturnType<typeof price> = levelDone ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
+    let quote: ReturnType<typeof price> = idle ? { cost: 0, itemOnlySatisfied: false, supply: null, farm: null } : price(curView);
     if (!curView?.bankObserved && ((checkBank === 'nearest' && needBank) || (quote.farm && !('error' in quote.farm)))) {
         const inspected = await recoverTrip(async () => {
             abortIfFlagged();
@@ -1648,32 +1685,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     } else {
         let errands: StackedErrand[] | undefined;
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' ? observedView() : view();
-            const step = superheatNatureStep(row, prayerBuryStep(info.spec.steps[i]!, stepView), stepView);
-            const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
-            if (skipQuests.length && activeSession && !activeEnded) {
-                const liveComplete = questFlags((activeSession as { client?: unknown }).client)
-                    ?.find(q => q.state === 'complete' && skipQuests.includes(q.name.toLowerCase()));
-                if (liveComplete) {
-                    skipped++;
-                    emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: `${liveComplete.name} complete (live)` })}`);
-                    continue;
-                }
-            }
-            const d = stepDecision(step, stepView);
-            if (!d.run) {
+            // An idle row's steps change nothing between them, so the decisions made before the farm stand.
+            const { step, stepView, run: runs, why, provisioning } = idle ? firstDecisions[i]! : decideStep(i);
+            if (!runs) {
                 skipped++;
-                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: d.why })}`);
+                emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why })}`);
                 continue;
-            }
-            const provisioning = isProvisionStep(step);
-            if (provisioning) {
-                const p = provisionHeld(provision.steps[step.text], id => stepView?.ownedCounts?.get(id) ?? 0);
-                if (p.held) {
-                    skipped++;
-                    emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: p.why })}`);
-                    continue;
-                }
             }
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.

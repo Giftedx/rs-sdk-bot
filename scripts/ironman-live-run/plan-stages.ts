@@ -47,6 +47,9 @@ export interface RowStep {
     skipIfQuestsDone?: readonly string[];
     /** The step trains this skill (game name) to this level: it is skipped when the account is there. */
     trains?: { skill: string; level: number };
+    /** With trains: the step also makes these items, so at the level it is skipped only when the account owns each
+     *  count (the ids of one entry add up; bank, pack and gear of a status with a bank read). */
+    trainsOutputs?: ReadonlyArray<{ ids: readonly number[]; min: number }>;
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
     skipIfOwnedIds?: number[];
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
@@ -601,8 +604,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'smith-iron-furnace': {
         stockBank: [2655, 3283],
-        // Even at 99 the worker checks the tips and the remaining bar reserve on resume.
-        steps: [{ text: `scripts/route/smith-iron-furnace.ts 99 ${IRON_KIT_BARS} iron CAP=40000 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}` }],
+        // At 99 the worker still makes the tips and the bar reserve that checkSaves needs. With both owned the step skips,
+        // so the row farms no coins (plan-row-live.ts rowIdle).
+        steps: [{
+            text: `scripts/route/smith-iron-furnace.ts 99 ${IRON_KIT_BARS} iron CAP=40000 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`,
+            trains: { skill: 'Smithing', level: 99 },
+            trainsOutputs: [{ ids: [IRON_BAR], min: IRON_KIT_BARS }, { ids: [IRON_TIPS, IRON_ARROW], min: IRON_ARROW_GOAL }],
+        }],
         evidence: 'extra:smith-iron-furnace-99 and arrows-own (Varrock arrowtips before platebodies)',
         checkSaves: (_before, after) => {
             const level = after.skills[SMITHING_SKILL]?.level ?? 0;
