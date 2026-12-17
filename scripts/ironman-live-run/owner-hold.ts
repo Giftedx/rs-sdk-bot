@@ -2,7 +2,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isFleetAccountName, matchesLogin } from '../../packages/core/src/account-name';
-import { serverFromEnv } from '../../packages/core/src/bot/rules';
 import { findStopFile, resolveBotEnvPath } from '../../packages/core/src/practice-paths';
 import { loadOwners, mySide, type Owner } from '../../packages/core/src/fleet';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
@@ -43,14 +42,14 @@ export function stageAlt(stage: { needsAlt?: boolean; altRole?: 'arrav' }, alt: 
 }
 
 export interface PartnerClaimDeps {
-    server: (name: string) => string;
+    server: (name: string) => string | Promise<string>;
     side: () => string;
     refusal: (input: { account: string; server: string; side: string }) => Promise<string | undefined>;
     log: (line: string) => void;
 }
 
 const partnerClaimDeps: PartnerClaimDeps = {
-    server: name => serverFromEnv(readFileSync(resolveBotEnvPath(name, root), 'utf8')),
+    server: async name => (await import('../../packages/core/src/bot')).serverFromEnv(readFileSync(resolveBotEnvPath(name, root), 'utf8')),
     side: mySide,
     refusal: async input => (await import('../../packages/core/src/fleet-trade-claim')).fleetSwarmClaimRefusalAsync(root, input),
     log: line => console.log(line),
@@ -66,7 +65,7 @@ const partnerClaimDeps: PartnerClaimDeps = {
 export async function partnerClaimHold(partner: string, deps: PartnerClaimDeps = partnerClaimDeps): Promise<string | undefined> {
     let refusal: string | undefined;
     try {
-        refusal = await deps.refusal({ account: partner, server: deps.server(partner), side: deps.side() });
+        refusal = await deps.refusal({ account: partner, server: await deps.server(partner), side: deps.side() });
     } catch (e) {
         deps.log(`[live-runner] PARTNER_CLAIM_CHECK ${partner} unknown: ${String(e).slice(0, 200)}`);
         return undefined;
