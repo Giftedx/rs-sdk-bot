@@ -54,6 +54,7 @@ import type { RunnerContext } from './session-safety';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
+import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
@@ -64,6 +65,8 @@ import { stageSupply } from './stage-supply';
 export interface AccountView {
     skills: Record<string, number>;
     completeQuests: Set<string>;
+    /** Lower-cased names of the quests that the quest list shows as started. */
+    startedQuests?: Set<string>;
     /** Coins in the pack and in the last observed bank. */
     coins: number;
     bankObserved?: boolean;
@@ -93,9 +96,11 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
         if (typeof s.name === 'string' && typeof s.xp === 'number') skills[s.name] = s.xp;
     }
     const completeQuests = new Set<string>();
+    const startedQuests = new Set<string>();
     for (const q of Array.isArray(row.quests) ? row.quests : []) {
         const f = q as { name?: unknown; state?: unknown };
         if (typeof f.name === 'string' && f.state === 'complete') completeQuests.add(f.name.toLowerCase());
+        if (typeof f.name === 'string' && f.state === 'started') startedQuests.add(f.name.toLowerCase());
     }
     let coins = 0;
     const ownedItems = new Set<string>();
@@ -118,7 +123,7 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     }
     const p = row.pos as { x?: unknown; z?: unknown; level?: unknown } | undefined;
     const pos = typeof p?.x === 'number' && typeof p.z === 'number' ? { x: p.x, z: p.z, level: typeof p.level === 'number' ? p.level : 0 } : undefined;
-    return { skills, completeQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
+    return { skills, completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -398,6 +403,12 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
         return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
+    }
+    // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its
+    // bank pass then): only the ship fares are left. plan-39-heroes-quest stopped in the mansion with 161 coins against
+    // the row's 7,934, and the knight farm would walk out of the mansion.
+    if (row === 'heroes-quest' && view?.startedQuests?.has("hero's quest") && heroResumeKitHeld(id => view.ownedCounts?.get(id) ?? 0)) {
+        return HERO_RESUME_FARES;
     }
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);

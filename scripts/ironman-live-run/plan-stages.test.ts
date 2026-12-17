@@ -843,6 +843,23 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);
     });
 
+    // plan-39-heroes-quest stopped in Scarface Pete's mansion (status: Hero's Quest started, 161 coins, Grip's keys, the
+    // lava eel kit, black armour and ice gloves worn). Its rerun prices only the ship fares, so no knight farm walks it out.
+    test('a started Heroes row with the resume kit held prices only the ship fares', () => {
+        const cost = planRowInfo(planStageForRow('heroes-quest')!.id)!.coinCost;
+        const kit = [995, 97, 307, 313, 1586, 1511, 590, 1588, 1590, 563, 556, 554].map(id => ({ id, name: `i${id}`, count: id === 995 ? 161 : 1 }));
+        const worn = [1165, 1125, 1077, 1580].map(id => ({ id, name: `i${id}`, count: 1 }));
+        const status = (state: string, inventory = kit) => parseStatusView({
+            name: 'HaggisIron', inventory, equipment: worn, bank: [], quests: [{ id: 7363, name: "Hero's Quest", state }],
+        }, 'HaggisIron');
+        expect(status('started')!.startedQuests!.has("hero's quest")).toBe(true);
+        expect(purchaseCost('heroes-quest', cost, status('started'))).toBe(60);
+        expect(purchaseCost('heroes-quest', cost, status('not started'))).toBe(cost);
+        // Without the tinderbox the eel is not cooked: the prep runs and the row keeps its price.
+        expect(purchaseCost('heroes-quest', cost, status('started', kit.filter(i => i.id !== 590)))).toBe(cost);
+        expect(purchaseCost('rune-axe', 500, status('started'))).toBe(500);
+    });
+
     // A fresh session has seen only the pack: a row with a coin cost reads the nearest bank unless it names one (route
     // chain 50040810155 seed 9: heroes-quest bought no armour with 1,795 of 6,850 coins and no farm).
     test('a row with a coin cost and no funding bank reads the nearest bank', () => {

@@ -1,0 +1,73 @@
+import { describe, expect, test } from 'bun:test';
+import { HERO_BLACKARM, heroBlackArmPlan, heroBlackArmStage, heroResumeKitHeld } from '../src/quest/hero-resume';
+
+const counts = (ids: number[]) => (id: number) => ids.filter(i => i === id).length;
+// HaggisIron's pack and worn items when plan-39-heroes-quest stopped in the mansion (status file).
+const LIVE = [995, 97, 307, 313, 1586, 1511, 590, 1588, 1590, 563, 556, 554, 329, 1165, 1125, 1077, 1580];
+
+describe('heroBlackArmStage', () => {
+    test('reads each Black Arm journal stage of hero_journal.rs2 as its %heroquest value', () => {
+        const top = '@dre@Achietties@dbl@ will let me into the @dre@Heroes\' Guild@dbl@ if I can get:|';
+        const katrine = '@str@I spoke to Katrine about the master thief\'s armband. She| @str@told me I can get one by stealing one of Pete\'s candlesticks.|';
+        expect(heroBlackArmStage('@dbl@I can start this quest by speaking to @dre@Achietties@dbl@ at the|')).toBe(HERO_BLACKARM.notStarted);
+        expect(heroBlackArmStage(`${top} @dre@Katrine@dbl@ (the leader of the @dre@Black Arm Gang@dbl@ in @dre@south-west|`)).toBe(1);
+        expect(heroBlackArmStage(`${top} ${katrine} @dbl@I should say the password she gave me at @dbl@the @dre@Black|`)).toBe(7);
+        expect(heroBlackArmStage(`${top} ${katrine} @dbl@I should speak to other gang members in the hideout for`)).toBe(8);
+        expect(heroBlackArmStage(`${top} ${katrine} @dbl@I need to disguise myself as @dre@Hartigen the Black Knight@dbl@ in|`)).toBe(9);
+        expect(heroBlackArmStage(`${top} ${katrine} @dbl@Now I need to present myself to @dre@Grip@dbl@, the head guard.`)).toBe(10);
+        expect(heroBlackArmStage(`${top} ${katrine} @dbl@I can move around the hideout, but now I need @dre@Grip's key|`)).toBe(HERO_BLACKARM.papersGiven);
+        expect(heroBlackArmStage(`${top} @str@With the help of a Phoenix Gang member who killed Grip| @dbl@After rewarding the player who assisted me, I should take|`)).toBe(12);
+        expect(heroBlackArmStage(`${top} ${katrine} @str@I gave Scarface Pete's candlestick to Katrine, and in|`)).toBe(13);
+        expect(heroBlackArmStage('... @dre@QUEST COMPLETE!')).toBe(HERO_BLACKARM.complete);
+    });
+
+    test('the Phoenix side is -1 and other text is unread', () => {
+        expect(heroBlackArmStage('@dbl@I worked with the @dre@Phoenix Gang@dbl@ when I was searching for the|')).toBe(-1);
+        expect(heroBlackArmStage('@str@I spoke to Straven about the Master Thieves Armband.| @dbl@As soon as they have given me my @dre@candlestick')).toBe(-1);
+        expect(heroBlackArmStage('unrelated journal text')).toBeUndefined();
+    });
+});
+
+describe('heroBlackArmPlan', () => {
+    test('a new run plays every part', () => {
+        expect(Object.values(heroBlackArmPlan(0, counts([1165, 1125, 1077, 307, 97]))).every(Boolean)).toBe(true);
+    });
+
+    test('the live stop (%heroquest 11, Grip\'s keys, ice gloves worn) goes on at the treasure room without Grip', () => {
+        const plan = heroBlackArmPlan(HERO_BLACKARM.papersGiven, counts(LIVE));
+        expect(plan).toEqual({
+            start: false, katrine: false, iceQueen: false, hideout: false, garv: false, grip: false, gripKill: false,
+            treasure: true, armband: true, gerrant: true, entrana: true, eel: true, finish: true,
+        });
+    });
+
+    test('at %heroquest 11 without Grip\'s keys, Grip dies again; the chest, the armband and the eel items skip their parts', () => {
+        expect(heroBlackArmPlan(11, counts(LIVE.filter(id => id !== 1588))).gripKill).toBe(true);
+        expect(heroBlackArmPlan(12, counts([])).treasure).toBe(false);
+        expect(heroBlackArmPlan(12, counts([])).armband).toBe(true);
+        expect(heroBlackArmPlan(13, counts([])).armband).toBe(false);
+        const late = heroBlackArmPlan(13, counts([1583, 1585]));
+        expect([late.iceQueen, late.entrana, late.gerrant, late.eel]).toEqual([false, false, false, true]);
+        expect(heroBlackArmPlan(13, counts([2149])).eel).toBe(false);
+        expect(heroBlackArmPlan(9, counts([])).hideout).toBe(false);
+        expect(heroBlackArmPlan(9, counts([])).garv).toBe(true);
+    });
+});
+
+describe('heroResumeKitHeld', () => {
+    test('the live stop holds the kit for the rest', () => {
+        expect(heroResumeKitHeld(counts(LIVE))).toBe(true);
+    });
+
+    test('each missing piece runs the prep again', () => {
+        for (const id of [590, 1511, 313, 307]) expect(heroResumeKitHeld(counts(LIVE.filter(i => i !== id)))).toBe(false);
+        // Before the mansion the black armour is needed; Grip's keys show the mansion is done.
+        const preMansion = LIVE.filter(i => i !== 1588);
+        expect(heroResumeKitHeld(counts(preMansion))).toBe(true);
+        expect(heroResumeKitHeld(counts(preMansion.filter(i => i !== 1125)))).toBe(false);
+        // A cooked eel needs no rod, bait or fire.
+        expect(heroResumeKitHeld(counts([1588, 2149]))).toBe(true);
+        expect(heroResumeKitHeld(counts([1588, 2148, 590, 1511]))).toBe(true);
+        expect(heroResumeKitHeld(counts([1588, 1585, 590, 1511]))).toBe(false);
+    });
+});
