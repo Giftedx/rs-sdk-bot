@@ -6,9 +6,8 @@
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join } from 'node:path';
-import { findStopFile } from '../packages/core/src/practice-paths';
 import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
-import { liveHold } from '../scripts/ironman-live-run/owner-hold';
+import { liveHold, stopped } from '../scripts/ironman-live-run/owner-hold';
 import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
 import { stateFileFor } from '../scripts/ironman-live-run/stage-receipt';
 
@@ -210,7 +209,7 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
         const row = tail?.row ?? stage?.stage.replace(/^plan-\d+-/, '') ?? null;
         let planned: number | null = null;
         try { planned = row ? planRowTicks(row) ?? null : null; } catch { /* the planner did not load */ }
-        const hold = holdText(liveHold(job.account, undefined, () => swarmText, f => findStopFile(f, main)), file => {
+        const hold = holdText(liveHold(job.account, undefined, () => swarmText, f => stopped(f, main)), file => {
             try { return readFileSync(file, 'utf8').split(/\r?\n/)[0]!.trim() || null; } catch { return null; }
         });
         const online = at !== null && now - at < STATUS_FRESH_MS && !status?.result && tail?.session !== 'out';

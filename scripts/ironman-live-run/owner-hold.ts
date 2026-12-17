@@ -11,12 +11,13 @@ const script = 'scripts/ironman-live-run/live-runner.ts';
 const root = resolve(import.meta.dir, '../..');
 const config = resolve(root, 'swarm.json');
 
-function stopped(flag: string): string | null {
-    const active = findStopFile(flag, root);
+/** The stop file that holds `flag` under `base`: a live stop file, or an owner hold in the hand-off path (`stop-<name>.held`). */
+export function stopped(flag: string, base = root): string | null {
+    const active = findStopFile(flag, base);
     if (active) return active;
     // An interrupted chain can leave an owner hold in the legacy hand-off path.
     const name = matchesLogin(flag, reserved) ? reserved : flag;
-    const held = resolve(root, '.practice', 'ironman-live-run', 'stop-' + name + '.held');
+    const held = resolve(base, '.practice', 'ironman-live-run', 'stop-' + name + '.held');
     return existsSync(held) ? held : null;
 }
 
@@ -79,7 +80,7 @@ export function prestageVerdict(code: number, text: string): { block: boolean; r
 // Read on each launch and stage boundary. A controller may pause a run during prewarm or retry.
 export function liveHold(account: string, alt?: string,
     readConfig: () => string = () => readFileSync(config, 'utf8'),
-    stop: (flag: string) => string | null = stopped,
+    stop: (flag: string) => string | null = flag => stopped(flag),
     owner: (account: string) => Owner | undefined = a => loadOwners().get(a.toLowerCase())): string | null {
     const names = alt ? [account, alt] : [account];
     for (const flag of ['all', 'swarm', 'ironman-chain', ...names]) {
