@@ -16,7 +16,7 @@ import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/sm
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, CURSE_KIT_THREAD } from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD, GUILD_FLOAT, GUILD_RUNE_FLOAT_STEPS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -380,6 +380,33 @@ describe('the row runner rules', () => {
         const ghost = { text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' };
         expect(stepDecision(ghost, view({ completeQuests: new Set(['the restless ghost']) })).run).toBe(false);
         expect(stepDecision(ghost, view()).run).toBe(true);
+    });
+
+    test('shilo-village lifts Magic 65 to 66 at Yanille and buys the teleport runes at the Magic Guild, for an account at Magic 65 only', () => {
+        const steps = (PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps;
+        expect(steps[0]!.text).toContain('bronze-wire.ts');
+        expect(steps.slice(1, 1 + GUILD_RUNE_FLOAT_STEPS.length)).toEqual([...GUILD_RUNE_FLOAT_STEPS]);
+        const [splash, law, air, fire, water] = GUILD_RUNE_FLOAT_STEPS as RowStep[];
+        expect(splash!.text).toContain('magic splash 66');
+        expect(splash!.text).toContain('SPLASH_SITE=yanille');
+        expect(law!.text).toContain(`ITEMS=^Law.rune$ STOCK_TARGET=${GUILD_FLOAT.law}`);
+        expect(law!.text).toContain('-- shop-buy magic_guild 3000');
+        expect(law!.text).toContain('MAX_SPEND=2000');
+        expect(air!.text).toContain(`ITEMS=^Air.rune$ STOCK_TARGET=${GUILD_FLOAT.air}`);
+        expect(fire!.text).toContain('-- shop-buy magic_guild 3000');
+        expect(water!.text).toContain('-- shop-buy magic_guild_elemental 3000');
+        const at = (xp: number, owned: [number, number][] = []) => view({ skills: { Magic: xp }, ownedCounts: new Map(owned), ownedIds: new Set(owned.map(([id]) => id)) });
+        // HaggisIron at Magic 65 (99,500 XP): the casts run, the buys wait for Magic 66.
+        expect(stepDecision(splash!, at(99_500)).run).toBe(true);
+        expect(stepDecision(law!, at(99_500))).toEqual({ run: false, why: `Magic 99500 XP < level 66 (${xpForLevel(66)})` });
+        // An account far below 65 skips the whole float: no long Magic grind on a quest row.
+        expect(stepDecision(splash!, at(xpForLevel(65) - 1)).run).toBe(false);
+        expect(stepDecision(law!, at(xpForLevel(65) - 1)).run).toBe(false);
+        // At Magic 66 the casts are done and each buy runs until its stock target is owned.
+        expect(stepDecision(splash!, at(xpForLevel(66))).run).toBe(false);
+        expect(stepDecision(law!, at(xpForLevel(66))).run).toBe(true);
+        expect(stepDecision(law!, at(xpForLevel(66), [[563, GUILD_FLOAT.law - 1]])).run).toBe(true);
+        expect(stepDecision(law!, at(xpForLevel(66), [[563, GUILD_FLOAT.law]])).run).toBe(false);
     });
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {

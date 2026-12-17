@@ -52,6 +52,9 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
+    /** The step runs only when the account has this level: a step that opens a gate a few casts away (Magic 66 for the
+     *  Magic Guild) skips an account that would grind many levels to reach it. */
+    needsLevel?: { skill: string; level: number };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -103,6 +106,26 @@ export const FIREBOLT_COW_XP = 767.8;
 export const FIREBOLT_SHOP_CASTS = Math.ceil((xpForLevel(99) - xpForLevel(66)) / FIREBOLT_COW_XP);
 /** Coins for `units` bought from a full Magic Guild shelf (shop.rs2 calc_shop_value, delta 10), rounded up to 1,000. */
 export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(shelfCostSpan(unitCost, 0, units) / 1000) * 1000;
+// The teleport runes of the quest sweeps after shilo-village, bought at the Magic Guild on the row's Yanille visit
+// (bronze-wire.ts banks at 2612,3093). The route planner casts a teleport only with laws in the pack or the bank
+// (core/src/walk/goto.ts withoutSpells). An offline replay of 208 logged walks of rows 24-70 with and without these runes
+// (.practice/walk-ticks/teleport) saved 7,530 walked tiles on the median runs; the median runs cast 29 teleports for
+// 29 law, 107 air, 9 fire, 7 water and 3 earth runes. Earth needs no buy: the account keeps its banked earth.
+export const GUILD_FLOAT = { law: 30, air: 110, fire: 10, water: 8 } as const;
+const LAW_RUNE = 563, AIR_RUNE = 556, FIRE_RUNE = 554, WATER_RUNE = 555;
+const guildRuneBuy = (name: string, id: number, count: number, unitCost: number, shop: 'magic_guild' | 'magic_guild_elemental'): RowStep => ({
+    text: `scripts/aio-market.ts ITEMS=^${name}.rune$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=${magicGuildSpend(unitCost, count)} FLOAT=${magicGuildSpend(unitCost, count)} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy ${shop} 3000`,
+    skipIfOwnedIds: [id], skipIfOwnedMin: count, needsLevel: { skill: 'Magic', level: 66 },
+});
+// Magic 65 to 66 is 1,275 XP: one Curse and five Wind Strikes from banked runes on the cows north of Yanille
+// (combat/magic.ts SPLASH_SITES.yanille). The guild door needs Magic 66 (magic_guild.rs2:11).
+export const GUILD_RUNE_FLOAT_STEPS: readonly RowStep[] = [
+    { text: 'scripts/aio-skiller.ts magic splash 66 600 SPLASH_SITE=yanille', trains: { skill: 'Magic', level: 66 }, needsLevel: { skill: 'Magic', level: 65 } },
+    guildRuneBuy('Law', LAW_RUNE, GUILD_FLOAT.law, 40, 'magic_guild'),
+    guildRuneBuy('Air', AIR_RUNE, GUILD_FLOAT.air, 4, 'magic_guild'),
+    guildRuneBuy('Fire', FIRE_RUNE, GUILD_FLOAT.fire, 4, 'magic_guild'),
+    guildRuneBuy('Water', WATER_RUNE, GUILD_FLOAT.water, 4, 'magic_guild_elemental'),
+];
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
@@ -422,6 +445,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'shilo-village': {
         steps: [
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
+            ...GUILD_RUNE_FLOAT_STEPS,
             sweep('junglepotion', 'Jungle Potion'),
             sweep('zombiequeen', 'Shilo Village'),
         ],
