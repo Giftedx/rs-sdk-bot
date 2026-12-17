@@ -10,7 +10,7 @@ import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
-import { arenaContactTick, atCorridorPoint, corridorRouteTarget, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
+import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
 import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
@@ -1155,8 +1155,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 const t1=T(),ac=new AbortController();
                 routing=true;
                 const stopOff=s.onTick(()=>{if(stats.died||retreating||sustain.failure()||T()>CAP)ac.abort('quest guard');});
-                let routed:{ok:boolean;reason?:string};
-                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);routed=await walkFar(s,world,corridorRouteTarget(to),150,{signal:ac.signal});}
+                let routed:{ok:boolean;reason?:string}={ok:false,reason:'no target'};
+                try{const [world,{walkFar}]=await Promise.all([getWorld(),loadSweepTravel()]);
+                    const p0=pos();
+                    for(const target of corridorRouteTargets(to,p0&&{x:p0.worldX,z:p0.worldZ,level:p0.level})){
+                        if(ac.signal.aborted)break;
+                        routed=await walkFar(s,world,target,150,{signal:ac.signal});
+                        if(target.level!==corridorRouteTarget(to).level)console.log(`QUEST_CORRIDOR_GROUND ${JSON.stringify({label,to:target,ok:routed.ok,reason:routed.ok?undefined:routed.reason})}`);
+                    }}
                 catch(e){routed={ok:false,reason:String(e)};}
                 finally{stopOff();routing=false;lastCastAt=T();stats.walkTicks+=T()-t1;}
                 const at=pos();
