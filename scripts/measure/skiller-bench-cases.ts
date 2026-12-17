@@ -1768,6 +1768,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
+    // HaggisIron's row-31 Lundail buy right after its knight farm: the farm's coins are in the pack, the bank holds the
+    // rest (route chain 50026144190 seed 7: 12,805 in the pack, 4,484 banked, and the trip bought 0 of 126 laws).
+    { key: 'extra:lundail-laws-pack-coins', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,"laws":(12[6-9]|1[3-9]\d|2\d\d),/.test(s),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
+        inventory: [{ id: 995, count: 12805 }],
+        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),

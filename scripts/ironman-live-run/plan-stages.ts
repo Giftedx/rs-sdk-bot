@@ -15,7 +15,9 @@ import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
-import { countById } from '../../packages/core/src/inventory-count';
+import { countById, countWhere } from '../../packages/core/src/inventory-count';
+import { lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
+import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -118,7 +120,16 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // store showed 0 on 33 of 36 (.practice/live/shop-seen). The trip (lundail-laws.ts, through the Ardougne lever) runs
 // after cook-catherby, near the lever: it adds 196-241 ticks to the next row (hosted runs 50006358123, 50006362729).
 // The spells need Magic 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
+// The trip also buys the Telekinetic Grab runes of craft-flax: the Entrana glass worker grabs the 2 water seaweed spawns
+// a cycle (bank-artisan/crafting.ts entranaTelegrabRunes: 2 casts a cycle plus a spare cycle, 102 for 494 glass; hosted
+// run 50018078942 made 530 glass in 13,925 ticks against 15,274). Each cast takes 1 law and 1 air.
+export const TELEGRAB_GLASS = { law: 102, air: 102 } as const;
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
+/** The lundail-runes buy: the teleport float and the Telekinetic Grab runes. Regicide's float stays LUNDAIL_FLOAT. */
+export const LUNDAIL_ROW_BUY = {
+    law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
+    held: { ...LUNDAIL_FLOAT.held, 556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air },
+} as const;
 const LAW_RUNE = 563;
 // Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
 export const RUNE_PICKAXE_SPEND = 32000;
@@ -131,8 +142,8 @@ export const LEGENDS_BANK_LAWS = 2;
 export const REGICIDE_FLOAT_COSMICS = 3 + 1;
 export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
 export const LUNDAIL_FLOAT_STEP: RowStep = {
-    text: `scripts/route/lundail-laws.ts ${LUNDAIL_FLOAT.law} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
-    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },
+    text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -202,6 +213,45 @@ export const SNAPE_GRASS = 231, SNAPE_GRASS_FOR_LATER_ROWS = 3;
 // banked, Family Crest walked its 6 teleports (IronHaggis plan-47 log:170-210, about 1,300 ticks).
 export const CREST_TELEPORT_LAWS = 6, BIOHAZARD_TELEPORT_LAWS = 4;
 export const CREST_BIOHAZARD_LAWS = CREST_TELEPORT_LAWS + BIOHAZARD_TELEPORT_LAWS;
+// The laws Regicide keeps in the bank (regicide-prep.ts REGICIDE_LAWS: 1 Falador and 2 Ardougne Teleports).
+export const REGICIDE_BANK_LAWS = 5;
+
+/**
+ * Runes that a later row needs, bought earlier on a Lundail trip. The walker casts teleports with laws from the bank
+ * (core/src/walk/goto.ts withoutSpells) and the sweeps stage teleport laws from it (sweep.ts spendableLaws), so the
+ * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
+ * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
+ * comes before every `from` row keeps nothing.
+ */
+export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string }
+export const RUNE_HOLDS: readonly RuneHold[] = [
+    { name: 'lawrune', count: TELEGRAB_GLASS.law, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
+    { name: 'airrune', count: TELEGRAB_GLASS.air, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
+    { name: 'lawrune', count: BIOHAZARD_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'biohazard', why: 'laws for the Biohazard Ardougne Teleports' },
+    { name: 'lawrune', count: REGICIDE_BANK_LAWS, from: ['magic-alch-lundail'], until: 'regicide', why: 'Regicide bank laws (no Lundail trip of its own)' },
+    // Family Crest's own Lundail step holds 10 (CREST_BIOHAZARD_LAWS) in the bank: with 10 held it makes no trip.
+    { name: 'lawrune', count: CREST_BIOHAZARD_LAWS, from: ['magic-alch-lundail'], until: 'family-crest', why: 'Family Crest Lundail step' },
+    { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
+];
+
+/** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
+export function runeHolds(row: string, order: readonly string[], holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
+    const at = order.indexOf(row);
+    const out: Record<string, number> = {};
+    if (at < 0) return out;
+    for (const h of holds) {
+        const until = order.indexOf(h.until);
+        const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && (until < 0 || i < until));
+        if (!starts.length || at <= Math.min(...starts) || (until >= 0 && at >= until)) continue;
+        out[h.name] = (out[h.name] ?? 0) + h.count;
+    }
+    return out;
+}
+/** The laws the alch row's Lundail step holds after its buy: the teleport float and every hold that starts there. */
+export const ALCH_TRIP_LAWS = LUNDAIL_FLOAT.law + countWhere(RUNE_HOLDS, h => h.name === 'lawrune' && h.from[0] === 'magic-alch-lundail');
+/** The alch row's other Lundail runes: the Family Crest and Biohazard preset runes and the Legends cosmics (with the
+ *  ring of dueling cosmic of rc-fire-yanille). RUNES_HELD names the whole list, so the presets are listed. */
+export const ALCH_TRIP_RUNES: Readonly<Record<number, number>> = { ...Object.fromEntries(lundailPresetRunes(QUEST_PRESETS as never)), 564: REGICIDE_FLOAT_COSMICS };
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
@@ -452,6 +502,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof.
     'lundail-runes': {
+        // lundail-laws.ts buys no law unless the bank holds 100 coins a law (regicide-prep.ts lundailLawTrip): 12,800 for
+        // 126. A fresh session has seen only the pack, so read the nearest bank first and the knight farm pays the
+        // shortfall (route chain 50023135676 seed 7: 5,993 coins, 0 of 126 laws bought, no farm).
+        fundingBank: 'nearest',
         steps: [LUNDAIL_FLOAT_STEP],
         evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
     },
@@ -719,7 +773,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: 'nearest',
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
-            { text: 'scripts/route/lundail-laws.ts 1 NATURES_TO_LEVEL=99' },
+            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=${Object.entries(ALCH_TRIP_RUNES).map(([id, n]) => `${id}:${n}`).join(',')}` },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
         ],
