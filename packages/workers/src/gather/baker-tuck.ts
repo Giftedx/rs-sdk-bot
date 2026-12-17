@@ -19,7 +19,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { countWhere } from '../../../core/src/inventory-count';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { geometricStallSight, stallRecipes, stallSight, tileWatchedNextTick, type BakerNpc, type StallSight } from './thieving';
+import { geometricStallSight, stallRecipes, stallSight, tileWatchedNextTick, type BakerNpc, type StallSight } from './stall-sight';
 
 export const BAKER_EAST_STALL = { x: 2667, z: 3310, level: 0 } as const;
 export const BAKER_TUCK_TILE = { x: 2669, z: 3310, level: 0 } as const;

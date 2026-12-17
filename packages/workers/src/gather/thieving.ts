@@ -17,7 +17,6 @@ import {
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
-import { objPackIds } from '../../../core/src/obj-pack';
 import { questFlags } from '../../../core/src/quest-status';
 import { FLOOR_HITS, hpFloorOf } from '../../../core/src/hp-floor';
 import { FLEE_HP } from '../../../core/src/death-recovery';
@@ -31,7 +30,6 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { offlineRespawnAsk } from '../../../core/src/wait-offline';
 import { ownedAccounts } from '../../../core/src/tradeguard';
 import { type PathDeps, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
-import { parseConfigs } from '../../../knowledge/src/config';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { Spells } from '../../../../vendor/rs-sdk/sdk/spells';
 import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
@@ -39,6 +37,33 @@ import { defaultWalkTargetPersist, productionStopRequested, watchProductionLife 
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
 import { BAKER_TUCK_TILE, stealAtBakerTuck } from './baker-tuck';
+import {
+    type BakerNpc,
+    type StallRecipe,
+    type StallSight,
+    geometricStallSight,
+    ownerSeesTile,
+    stallRecipes,
+    stallSight,
+    stallWatched,
+    tileWatchedNextTick,
+    withStallSightBlocker,
+    withStallSightBlockers,
+} from './stall-sight';
+
+export {
+    type BakerNpc,
+    type StallRecipe,
+    type StallSight,
+    geometricStallSight,
+    ownerSeesTile,
+    stallRecipes,
+    stallSight,
+    stallWatched,
+    tileWatchedNextTick,
+    withStallSightBlocker,
+    withStallSightBlockers,
+};
 
 const ROOT = resolve(import.meta.dir, '../../../..');
 const CONTENT = resolve(ROOT, 'vendor/rs-sdk/server/content');
@@ -873,137 +898,6 @@ export async function runPickpocketTrips(
 // ---------------------------------------------------------------------------
 // 3. Thieving Stalls + Line of Sight (`thieving:stalls`)
 // ---------------------------------------------------------------------------
-export type StallRecipe = { name: string; loc: number; level: number; respawn: number; loot: number[]; questGate: boolean; owners: number[]; guards: number[] };
-let cachedStallRecipes: StallRecipe[] | undefined;
-
-export function stallRecipes(): StallRecipe[] {
-    if (cachedStallRecipes) return cachedStallRecipes;
-    const pack = (file: string) =>
-        new Map(
-            readFileSync(resolve(CONTENT, 'pack', file), 'utf8')
-                .split(/\r?\n/)
-                .flatMap(l => {
-                    const m = l.match(/^(\d+)=(.+)$/);
-                    return m ? ([[m[2]!, Number(m[1])] as const]) : [];
-                }),
-        );
-    const locs = pack('loc.pack');
-    const objs = objPackIds();
-    const npcs = pack('npc.pack');
-    cachedStallRecipes = parseConfigs(readFileSync(resolve(CONTENT, 'scripts/skill_thieving/configs/stalls/stealing.dbrow'), 'utf8'), 'stealing.dbrow').map(
-        b => {
-            const fields = b.props.data ?? [];
-            const one = (key: string) => fields.find(v => v.startsWith(key + ','))?.slice(key.length + 1);
-            const locName = one('loc')!;
-            const actors = (key: string) =>
-                fields
-                    .filter(v => v.startsWith(key + ','))
-                    .map(v => {
-                        const name = v.slice(key.length + 1);
-                        const id = npcs.get(name);
-                        if (id === undefined) throw Error('native stall actor unresolved ' + name);
-                        return id;
-                    });
-            const r = {
-                name: b.name,
-                loc: locs.get(locName)!,
-                level: Number(one('level')),
-                respawn: Number(one('respawn_ticks')),
-                loot: fields.filter(v => v.startsWith('loot,')).map(v => objs.get(v.split(',')[1]!)!),
-                questGate: locName === 'viking_fish_market' || locName === 'viking_fur_market',
-                owners: actors('owner'),
-                guards: actors('guard'),
-            };
-            if (!Number.isSafeInteger(r.loc) || !Number.isSafeInteger(r.level) || !Number.isSafeInteger(r.respawn) || !r.loot.length || !r.loot.every(Number.isSafeInteger)) {
-                throw Error('native stall recipe unresolved: ' + b.name);
-            }
-            return r;
-        },
-    );
-    return cachedStallRecipes;
-}
-
-export function stallWatched(
-    r: StallRecipe,
-    p: { worldX: number; worldZ: number; level: number },
-    npcs: readonly { id: number; x: number; z: number; inCombat: boolean }[],
-    sight: (x: number, z: number, toX: number, toZ: number, level: number) => boolean,
-) {
-    return npcs.some(
-        n =>
-            (r.owners.includes(n.id) || (r.guards.includes(n.id) && !n.inCombat)) &&
-            Math.max(Math.abs(n.x - p.worldX), Math.abs(n.z - p.worldZ)) <= 5 &&
-            sight(n.x, n.z, p.worldX, p.worldZ, p.level),
-    );
-}
-
-export function withStallSightBlocker<T>(
-    grid: { isFlagged(x: number, z: number, level: number, mask: number): boolean; __set(x: number, z: number, level: number, mask: number): void },
-    loc: { x: number; z: number; level: number; width: number; length: number },
-    query: () => T,
-): T {
-    const saved: { x: number; z: number; mask: number }[] = [];
-    for (let x = loc.x; x < loc.x + loc.width; x++) {
-        for (let z = loc.z; z < loc.z + loc.length; z++) {
-            let mask = 0;
-            for (let bit = 0; bit < 32; bit++) if (grid.isFlagged(x, z, loc.level, 1 << bit)) mask |= 1 << bit;
-            saved.push({ x, z, mask });
-            grid.__set(x, z, loc.level, mask | 131072);
-        }
-    }
-    try {
-        return query();
-    } finally {
-        for (const t of saved) grid.__set(t.x, t.z, loc.level, t.mask);
-    }
-}
-
-export function withStallSightBlockers<T>(
-    grid: Parameters<typeof withStallSightBlocker>[0],
-    locs: readonly Parameters<typeof withStallSightBlocker>[1][],
-    query: () => T,
-): T {
-    return locs.reduce<() => T>((inner, loc) => () => withStallSightBlocker(grid, loc, inner), query)();
-}
-
-export type StallSight = (x: number, z: number, toX: number, toZ: number, level: number) => boolean;
-
-export function geometricStallSight(
-    x: number,
-    z: number,
-    toX: number,
-    toZ: number,
-    blockers: readonly { x: number; z: number; width: number; length: number }[],
-): boolean {
-    if (!blockers.length) return true;
-    const dx = toX - x;
-    const dz = toZ - z;
-    const steps = Math.max(Math.abs(dx), Math.abs(dz)) * 4;
-    if (steps <= 0) return true;
-    for (let i = 1; i < steps; i++) {
-        const px = Math.floor(x + 0.5 + (dx * i) / steps);
-        const pz = Math.floor(z + 0.5 + (dz * i) / steps);
-        if ((px === x && pz === z) || (px === toX && pz === toZ)) continue;
-        for (let bi = 0; bi < blockers.length; bi++) {
-            const b = blockers[bi]!;
-            if (px >= b.x && px < b.x + b.width && pz >= b.z && pz < b.z + b.length) return false;
-        }
-    }
-    return true;
-}
-
-export async function stallSight(s: Session, r: StallRecipe): Promise<StallSight | undefined> {
-    if (!s.client) return undefined;
-    const type = (s.client as { locTypeOf(id: number): { width: number; length: number; blockrange: boolean } }).locTypeOf(r.loc);
-    return (x, z, toX, toZ, level) => {
-        if (!type.blockrange) return true;
-        const stalls = (s.sdk.getState()?.nearbyLocs ?? [])
-            .filter(l => l.id === r.loc && l.level === level)
-            .map(l => ({ x: l.x, z: l.z, width: type.width, length: type.length }));
-        return geometricStallSight(x, z, toX, toZ, stalls);
-    };
-}
-
 type Stock = readonly { id: number; count: number }[];
 const stockCount = (items: Stock, id: number) => countById(items, id);
 
@@ -1831,7 +1725,6 @@ const BANK_FOOD_PATTERNS = [/^trout$/i, /^salmon$/i, LOBSTER_RE, /^shark$/i, /^c
 const BIG_FOOD = /^(trout|salmon|lobster|shark)$/i;
 // The Baker of the west baker's stall (2654,3311) keeps the bakery shop.
 const BAKER_SHOP_SPOT: Tile = { x: 2655, z: 3310 };
-const GUARD = /^guard$/i;
 const BAKER = /^baker$/i;
 export const FOOD_ORDER = [/^slice of cake$/i, /^2\/3 cake$/i, /^cake$/i, /^chocolate slice$/i, /^bread$/i, /^trout$/i, /^salmon$/i, LOBSTER_RE, /^shark$/i];
 const foodRank = (i: { name: string }) => FOOD_ORDER.findIndex(re => re.test(i.name));
@@ -1906,39 +1799,6 @@ export const bakerLocked = (v: { stole: boolean; sessionStart: number; lastSteal
 export const knightEmptyTrips = (prior: number, stolenOnTrip: number, foodGain: number) =>
     stolenOnTrip > 0 || foodGain > 0 ? 0 : prior + 1;
 const STALL_REST = 200;
-
-export const ownerSeesTile = (
-    recipe: StallRecipe,
-    tile: { x: number; z: number },
-    level: number,
-    npcs: readonly { id: number; x: number; z: number; inCombat: boolean }[],
-    sight: StallSight,
-) => stallWatched({ ...recipe, guards: [] }, { worldX: tile.x, worldZ: tile.z, level }, npcs, sight);
-
-export type BakerNpc = { id: number; name: string; x: number; z: number; inCombat: boolean };
-
-/** True if any guard or owner sees `tile` now or after taking one 1-tile step toward `tile`. */
-export function tileWatchedNextTick(
-    tile: { x: number; z: number },
-    npcs: readonly BakerNpc[],
-    recipe: StallRecipe,
-    sight: StallSight,
-    level = 0,
-): boolean {
-    const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-    for (const n of npcs) {
-        const isGuard = (GUARD.test(n.name) || recipe.guards.includes(n.id)) && !n.inCombat;
-        const isOwner = recipe.owners.includes(n.id);
-        if (!isGuard && !isOwner) continue;
-        if (cheb(n, tile) > 6) continue;
-        if (cheb(n, tile) <= 5 && sight(n.x, n.z, tile.x, tile.z, level)) return true;
-        // Guard/owner can step 1 tile toward `tile` during the 1-tick interactLoc transit.
-        const sx = n.x + Math.sign(tile.x - n.x);
-        const sz = n.z + Math.sign(tile.z - n.z);
-        if (cheb({ x: sx, z: sz }, tile) <= 5 && sight(sx, sz, tile.x, tile.z, level)) return true;
-    }
-    return false;
-}
 
 export type KnightView = { inRange: boolean; reachable: boolean; banned: boolean; avoided: boolean };
 export type NoKnight = 'none' | 'far' | 'unreachable' | 'banned' | 'avoided';
