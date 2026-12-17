@@ -381,6 +381,59 @@ test('OPT-016 foraging/feathers routes to Gerrant shop when holding >= 500 coins
     expect(calls.some(c => c === 'direct:shopBuy:10')).toBe(true);
 });
 
+test('OPT-016 the Gerrant buyer keeps buying when the server shows each burst two ticks late (live latency)', async () => {
+    // Live HaggisIron plan-46: Gerrant's shelf held 1,000 feathers and FEATHER_SHOP bought 50, one burst of five clicks.
+    let inv: { slot: number; id: number; name: string; count: number }[] = [{ slot: 0, id: 995, name: 'Coins', count: 5000 }];
+    let shelf = 1000;
+    let shopOpen = false;
+    let tick = 0;
+    const pending: { at: number; amount: number }[] = [];
+    const listeners = new Set<() => void>();
+    const s: any = {
+        name: 'FeatherLag',
+        tick: () => tick,
+        ended: new Promise(() => {}),
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({
+                player: { worldX: 3014, worldZ: 3224, level: 0 },
+                inventory: inv,
+                shop: { isOpen: shopOpen, shopItems: [{ slot: 0, id: 314, name: 'Feather', count: shelf, buyPrice: 2 }] },
+                dialog: { isOpen: false, options: [], isWaiting: false },
+                gameMessages: [],
+            }),
+            getInventory: () => inv,
+        },
+        bot: {
+            openShop: async () => { shopOpen = true; return { success: true }; },
+            closeShop: async () => { shopOpen = false; return { success: true }; },
+        },
+        direct: async (act: any) => {
+            if (act.type === 'shopBuy') pending.push({ at: tick + 2, amount: act.amount });
+            return { success: true };
+        },
+    };
+    const land = () => {
+        for (const p of pending.filter(p => p.at <= tick)) {
+            pending.splice(pending.indexOf(p), 1);
+            shelf -= p.amount;
+            const f = inv.find(i => i.id === 314);
+            if (f) f.count += p.amount;
+            else inv = [...inv, { slot: 1, id: 314, name: 'Feather', count: p.amount }];
+            inv[0]!.count -= p.amount * 2;
+        }
+    };
+    const timer = setInterval(() => { tick++; land(); for (const cb of [...listeners]) cb(); }, 1);
+    try {
+        const res = await runFeathers(s, { target: 300, ticks: 200 });
+        expect(res.ok).toBe(true);
+        expect(res.feathers).toBeGreaterThanOrEqual(300);
+        expect(res.kills).toBe(0);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test('OPT-017 magic:charge casts 5 per tick via clickComponent and verifies Charge runes', async () => {
     expect(CHARGE_RUNES).toEqual({ 554: 3, 565: 3, 556: 3 });
     let inv = [

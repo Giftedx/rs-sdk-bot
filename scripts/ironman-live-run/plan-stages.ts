@@ -108,6 +108,15 @@ export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 D
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
 const WOODCUTTING_SKILL = 8, FIREMAKING_SKILL = 11, SMITHING_SKILL = 13, MINING_SKILL = 14, THIEVING_SKILL = 17;
 const IRON_ORE = 440;
+// The iron arrows of ranged-dragons, their one large consumer. qp-frem-ikov-misc gives 379,050 Ranged XP before it, so
+// the camp trains about 540,000 XP (Ranged 87 to 99; HaggisIron: 998,458 less 78,750 and 379,050 = 540,658). Live
+// IronKilt at Ranged 97-98 used 2.13 and 2.63 arrows per 1,000 XP with none picked up (RANGED_DRAGONS_RESULT 89 for
+// 41,700 XP and 167 for 63,500), and a trip starts only with MIN_ARROWS 100. IRON_ARROW_NEED is the worst measured rate
+// and that reserve: 1,522. A lower Ranged level hits for less and misses more, so arrows-own buys Lowe's arrows to
+// IRON_ARROW_GOAL, about 4% more, and makes arrows from scratch only to the need. Underground Pass and Regicide use 7.
+export const RANGED_DRAGONS_XP = 540_658;
+export const IRON_ARROWS_PER_KXP = 2.63;
+export const IRON_ARROW_NEED = Math.ceil(RANGED_DRAGONS_XP * IRON_ARROWS_PER_KXP / 1000) + 100;
 export const IRON_ARROW_GOAL = 1578;
 const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Horror and thirteen for the splash kit.
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
@@ -695,11 +704,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
     },
     'arrows-own': {
-        steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000` }],
-        evidence: 'extra:arrows-own (Draynor normal-log shafts, Lumbridge feathers, own iron bars into 1,578 iron arrows)',
+        steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000 ARROWS_NEED=${IRON_ARROW_NEED}` }],
+        evidence: 'extra:arrows-own (the owned parts made into arrows, Lowe iron arrows bought for the rest; Draynor shafts, Gerrant or Lumbridge feathers and own iron bars for what the shelf or the coins leave short)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
-            if (arrows < IRON_ARROW_GOAL) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_GOAL}`);
+            if (arrows < IRON_ARROW_NEED) throw Error(`arrows-own ended with ${arrows} iron arrows, expected >= ${IRON_ARROW_NEED}`);
         },
     },
     'ranged-dragons': {

@@ -77,6 +77,15 @@ test('planArrowsOwn accounts for partial supplies and exits cleanly when target 
     expect(partial.logsToCut).toBe(Math.ceil((1200 - 150) / 15));
 });
 
+test('planArrowsOwn plans one batch for the arrows that Lowe left short, not the spare tips', () => {
+    // Live HaggisIron after the Lowe buy with every coin: 1,576 arrows, 1,230 tips, 225 shafts, no feathers.
+    const left = planArrowsOwn({ targetArrows: 1578, ironArrows: 1576, ironTips: 1230, headlessArrows: 0, feathers: 0, arrowShafts: 225, normalLogs: 0 });
+    expect(left.targetTotalArrows).toBe(1591);
+    expect(left.feathersTotalTarget).toBe(15);
+    expect(left.barsToSmith).toBe(0);
+    expect(left.logsToCut).toBe(0);
+});
+
 test('isSafeDraynorTree accepts safe Draynor normal trees and rejects jail guard zone', () => {
     expect(isSafeDraynorTree({
         x: 3083,

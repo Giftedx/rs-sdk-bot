@@ -2436,7 +2436,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || /"mithrilAxe":true/.test(s)),
     })),
-    // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs.
+    // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs:
+    // with no coins it buys no arrow at Lowe.
     {
       key: 'extra:arrows-own-1578',
       engineEnv: { NODE_MEMBERS: 'true' },
@@ -2452,7 +2453,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
-    // The same worker with 10,000 coins: it buys Gerrant's feathers before the chicken pen.
+    // The same worker with 10,000 coins: it buys Lowe's arrows with them (about 790) and makes the rest.
     {
       key: 'extra:arrows-own-1578-coins',
       engineEnv: { NODE_MEMBERS: 'true' },
@@ -2466,7 +2467,26 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Fletching: 15, Woodcutting: 99, Smithing: 99, Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70 },
         bank: [{ id: 2351, count: 106 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1359, count: 1 }, { id: 995, count: 10000 }],
       },
-      pass: s => ok(s) && /FEATHER_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
+      pass: s => ok(s) && /ARROW_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
+    },
+    // Live HaggisIron at the end of plan-46 (logged out at the Lumbridge chicken pen): 90 arrows, 1,500 tips, 495 shafts,
+    // 270 feathers and 16,883 coins held, 1,000 coins banked. It assembles 270 arrows on the walk to the Varrock west bank
+    // and buys 1,216 at Lowe with every coin: 1,576, over the 1,522 the row needs, so no feather is gathered.
+    {
+      key: 'extra:arrows-own-1578-haggis-plan46',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1578', '1522'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3227, z: 3297, level: 0 },
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
+        inventory: [{ id: 40, count: 1500 }, { id: 884, count: 90 }, { id: 52, count: 495 }, { id: 946, count: 1 }, { id: 1359, count: 1 }, { id: 995, count: 16_883 }, { id: 314, count: 270 }],
+        bank: [{ id: 995, count: 1000 }, { id: 2351, count: 119 }],
+      },
+      pass: s => ok(s) && /ARROW_SHOP \{.*"bought":1[12]\d\d/.test(s) && /arrows-own \{.*"ironArrows":15(?:[2-9]\d)/.test(s) && !/FEATHERS? /.test(s),
     },
   ];
 }

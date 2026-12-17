@@ -1019,6 +1019,8 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
  * player can see it. Live IronKilt plan-41 swept at 140 and kept 3.7 feathers per kill of the 5 that a chicken drops.
  */
 export const FEATHER_SWEEP_AGE = 90;
+/** The ticks the Gerrant buyer waits to see a burst of feather buys land before it takes the shelf as done. */
+export const FEATHER_BUY_SEEN_TICKS = 4;
 
 
 export async function runFeathers(
@@ -1078,7 +1080,10 @@ export async function runFeathers(
                             }
                         }
                         if (sent > 0) {
-                            await waitTicks(s, 1);
+                            // A live server shows the buys a tick or more after the clicks: a one-tick look ended live
+                            // HaggisIron plan-46 at 50 of Gerrant's 1,000 feathers (FEATHER_SHOP bought 50), and the
+                            // chickens gave the rest at about 3.3 ticks a feather.
+                            await waitUntil(s, () => over() || countItems(s, FEATHER) > before || countItems(s, /^coins$/i) < coins, { timeoutTicks: FEATHER_BUY_SEEN_TICKS });
                             if (countItems(s, FEATHER) <= before && countItems(s, /^coins$/i) >= coins) break;
                         } else {
                             break;
