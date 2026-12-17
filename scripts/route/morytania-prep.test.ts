@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg, morytaniaPrepTrip } from './morytania-prep';
 
 test('two gems in the second steel batch keep the 18-bar job at three trips without losing ore', () => {
     expect(steelOreBatch(18, 25, 0, 0)).toEqual({ ready: 0, bars: 8, ironNeeded: 8, coalNeeded: 16 });
@@ -286,4 +288,36 @@ test('planMorytaniaPrep skips items for completed Morytania quests while keeping
     expect(p.needChisel).toBe(true);
     expect(p.needAir).toBe(8);
     expect(p.deathBuyQty).toBe(40);
+});
+
+test('a restart in Morytania with the held kit and meals stays: the death rune top-up alone does not cross Paterdomus', () => {
+    // IronKilt after In Search of the Myreque (status at the plan-70 restart): 19 sharks, 167 salmon, 28 death runes.
+    const state = JSON.parse(readFileSync(new URL('../measure/ironkilt-morytania-resume.json', import.meta.url), 'utf8')) as
+        { bank: { id: number; count: number }[]; inventory: { id: number; count: number }[]; equipment: { id: number; count: number }[] };
+    const counts = new Map<number, number>();
+    for (const i of [...state.bank, ...state.inventory, ...state.equipment]) counts.set(i.id, (counts.get(i.id) ?? 0) + i.count);
+    const countOf = (id: number) => counts.get(id) ?? 0;
+    const done = new Set(['priest in peril', 'nature spirit', 'shades of mortton', 'in search of the myreque']);
+    expect(countOf(385)).toBe(19);
+    expect(treusSharkShortfall(countOf, 99)).toBe(0);
+    const plan = planMorytaniaPrep(countOf, 99, 99, done, true, 99);
+    expect(plan.needFallbackSharks).toBe(false);
+    expect(plan.deathBuyQty).toBe(42);
+    expect(morytaniaPrepTrip(plan)).toEqual([]);
+    // Kit that only the Varrock side supplies still sends the prep out of Morytania.
+    const noChisel = (id: number) => id === 1755 ? 0 : countOf(id);
+    expect(morytaniaPrepTrip(planMorytaniaPrep(noChisel, 99, 99, done, true, 99))).toEqual(['chisel']);
+    const myrequeOpen = new Set(['priest in peril', 'nature spirit', 'shades of mortton']);
+    expect(morytaniaPrepTrip(planMorytaniaPrep(id => id === 1539 ? 0 : countOf(id), 99, 99, myrequeOpen, true, 99))).toContain('nails');
+});
+
+test('the Canifis restart reads the surface only; the cellar and the Haunted Mine leave by the scripted Paterdomus steps', () => {
+    const at = (worldX: number, worldZ: number, level = 0) => ({ worldX, worldZ, level });
+    expect(inMorytania(at(3502, 3477))).toBe(true);
+    expect(onMorytaniaSurface(at(3502, 3477))).toBe(true);
+    expect(inMorytania(at(3437, 9896))).toBe(true);
+    expect(onMorytaniaSurface(at(3437, 9896))).toBe(false);
+    expect(inMorytania(at(2788, 4429))).toBe(true);
+    expect(inMorytania(at(3253, 3420))).toBe(false);
+    expect(inMorytania(at(3405, 3507))).toBe(false);
 });

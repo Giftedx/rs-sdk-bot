@@ -2074,6 +2074,12 @@ const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }
     p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;
 const inMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3423 && p.worldX <= 3720 && p.worldZ >= 3150 && p.worldZ <= 3600;
+/** Whether the player is east of the Salve (the surface, the Paterdomus cellar, the grotto or the Haunted Mine), where the
+ * walker has no link west: the Paterdomus trapdoors are scripted steps (enterMorytania, leaveMorytania). */
+export const inMorytania = (p: { worldX: number; worldZ: number; level: number }) =>
+    inHauntedMineGrid(p) || inNatureGrotto(p) || inGrottoIsland(p) || inPaterdomusCellar(p) || inMorytaniaSurface(p);
+/** Whether the player is on the Morytania surface, where Canifis bank is in walking reach. */
+export const onMorytaniaSurface = (p: { worldX: number; worldZ: number; level: number }) => inMorytaniaSurface(p);
 const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
@@ -2207,7 +2213,7 @@ export async function leaveMorytania(s: Session): Promise<{ ok: boolean; detail?
     const st = () => s.sdk.getState();
     const pos = () => st()?.player;
     const p0 = pos();
-    if (!p0 || (!inHauntedMineGrid(p0) && !inNatureGrotto(p0) && !inGrottoIsland(p0) && !inPaterdomusCellar(p0) && !inMorytaniaSurface(p0))) {
+    if (!p0 || !inMorytania(p0)) {
         return { ok: true };
     }
     if (inHauntedMineGrid(p0)) {

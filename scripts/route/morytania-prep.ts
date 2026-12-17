@@ -18,7 +18,7 @@ import { catchSharks, sharkSpot } from '../../packages/workers/src/gather/fishin
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
-import { leaveMorytania, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { inMorytania, leaveMorytania, onMorytaniaSurface, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
@@ -952,6 +952,8 @@ export interface MorytaniaPrepPlan {
     roadCoins: number;
     logsToChop: number;
     needFallbackSharks: boolean;
+    /** Shades of Mort'ton still needs clean tarromin that the bank does not hold. */
+    needTarromin: boolean;
     /** The high meals (HIGH_MEAL_IDS) that the shark trip fills the bank to; undefined keeps the method's own target. */
     fallbackMealTarget?: number;
 }
@@ -1036,12 +1038,65 @@ export function planMorytaniaPrep(
         coins, haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
         needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
         needWarhammer, smithWarhammer, needVials,
-        needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks, fallbackMealTarget,
+        needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks, needTarromin, fallbackMealTarget,
     };
+}
+
+/**
+ * The prep work that pays for the Paterdomus round trip from Morytania: kit, steel, logs, tarromin and meals. A rune
+ * top-up alone does not: the Haunted Mine sweep stocks its own cast runes (sweep.ts hauntedMineCastRunes) and air runes
+ * (sweep-needs.ts), and the Aubury death shelf can read 0 (IronKilt: 3 visits, 0 death runes bought).
+ */
+export function morytaniaPrepTrip(plan: MorytaniaPrepPlan): string[] {
+    const work: [string, boolean][] = [
+        ['sickle', !plan.haveSickle], ['nails', plan.needNails], ['fire staff', plan.needFireStaff], ['chisel', plan.needChisel],
+        ['tinderbox', plan.needTinder > 0],
+        ['steel weapons', plan.needLongsword || plan.needSwords > 0 || plan.needDagger || plan.needMace || plan.needWarhammer],
+        ['vials', plan.needVials > 0], ['logs', plan.logsToChop > 0], ['tarromin', plan.needTarromin], ['meals', plan.needFallbackSharks],
+    ];
+    return work.filter(([, need]) => need).map(([name]) => name);
+}
+
+const CANIFIS_BANK = { x: 3512, z: 3480, level: 0 };
+
+/**
+ * A prep that starts on the Morytania surface (a row restart after a quest of the chain) reads the Canifis bank. It
+ * stays when the held kit and meals cover the open quests (morytaniaPrepTrip) and returns the receipt. Otherwise it
+ * returns null after it leaves Morytania through Paterdomus, the way the account came: the walker has no link west of
+ * the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
+ */
+async function prepFromMorytania(s: Session, start: number): Promise<{ craftedSickle: boolean; nails: number; stayed: true; ticks: number } | null> {
+    const p = s.sdk.getState()?.player;
+    if (!p || !inMorytania(p)) return null;
+    if (onMorytaniaSurface(p)) {
+        await walk(s, CANIFIS_BANK, 'Canifis bank');
+        if (!(await ensureBankOpen(s as any, { targetBank: CANIFIS_BANK, boundsRadius: 4 })).ok) throw Error('Canifis bank did not open');
+        const journal = await waitForCompleteQuests(s, s.name);
+        if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
+        const countOf = (id: number) => bankCount(s, id) + held(s, id);
+        const plan = planMorytaniaPrep(
+            bankAndWorn(countOf, s.sdk.getEquipment()),
+            s.sdk.getSkill('Magic')?.baseLevel ?? 1,
+            s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
+            journal.names,
+            (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
+            s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
+        );
+        const work = morytaniaPrepTrip(plan);
+        const nails = countOf(STEEL_NAILS);
+        await s.bot.closeBank();
+        console.log(`MORYTANIA_PREP_FROM_MORYTANIA ${JSON.stringify({ work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
+        if (work.length === 0) return { craftedSickle: false, nails, stayed: true, ticks: s.tick() - start };
+    }
+    const left = await leaveMorytania(s);
+    if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+    return null;
 }
 
 export async function morytaniaPrep(s: Session) {
     const start = s.tick();
+    const stayed = await prepFromMorytania(s, start);
+    if (stayed) return stayed;
     await walk(s, VARROCK_EAST_BANK, 'Varrock east bank entry');
     if (!(await ensureBankOpen(s as any, { targetBank: VARROCK_EAST_BANK, boundsRadius: 4 })).ok) {
         throw Error('Varrock east bank did not open');
