@@ -4,7 +4,7 @@ import {
     coinShelves, fastSimulateForTest, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities,
     loadIronmanActivitiesWithCandidates, loadIronmanSeeds, optimizeIronmanSchedule, shelfCostSpan, shelfUnitPrice,
     simulateIronmanSchedule, simulateResumed, slideToFeasible, stepCoins, newCoinState, createStartingXp, XP_LEVELS,
-    STARTING_XP, farmRelogs,
+    STARTING_XP, farmRelogs, supplyMissChance, supplyTries, validateIronmanActivities, type IronmanActivity,
 } from '../src/ironman-model';
 import { MAX_QP, RELOG_PENALTY_TICKS } from '../src/haggis/model';
 
@@ -248,4 +248,62 @@ test('each relog delays the step and every later board by RELOG_PENALTY_TICKS in
 test('a coin farm relogs at its step rate: 1,000 farm ticks at 0.25 charged ticks a tick are 42 relogs', () => {
     expect(farmRelogs(1000, 0.25)).toEqual({ relogs: 42, ticks: 252 });
     expect(farmRelogs(1000, 0)).toEqual({ relogs: 0, ticks: 0 });
+});
+
+test('suppliedBy: a supplier that ran earlier cuts the supply row to ticks x (1 - chance)^tries in both simulators', () => {
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const base = { guideOrder: 1, evidence: 'ESTIMATE' as const, source: 'test' };
+    const quests = { ...base, id: 'quests', label: 'Quests', kind: 'quest' as const, qp: MAX_QP, ticks: { floor: 10, realistic: 10 } };
+    // 1,000 XP a kill after the first 5,000 XP, at most 40 kills; a 1 in 10 drop.
+    const supplier = { id: 'kill', chance: 0.1, unitXp: 1000, ownedXp: 5000, maxTries: 40, source: 'test' };
+    const kill = { ...base, id: 'kill', label: 'Kill', kind: 'skill' as const, requires: ['quests'],
+        train: { skill: 'prayer' as const, toLevel: 99, xpPerTick: { floor: 100, realistic: 100 } } };
+    const farm = { ...base, id: 'farm', label: 'Farm', kind: 'prep' as const, requires: ['quests'], ticks: { floor: 1000, realistic: 1000 }, suppliedBy: [supplier] };
+    const use = { ...base, id: 'use', label: 'Use', kind: 'skill' as const, requires: ['farm'],
+        train: { skill: 'magic' as const, toLevel: 99, xpPerTick: { floor: 100, realistic: 100 } } };
+    const acts: IronmanActivity[] = [quests, kill, farm, use];
+    const work = (order: string[], list = acts) => simulateIronmanSchedule(order, list, snapshot, 'realistic').order.find(s => s.id === 'farm')!.workTicks;
+    const prayerXp = XP_LEVELS[99]! - STARTING_XP.prayer;
+    const tries = Math.min(40, Math.floor((prayerXp - 5000) / 1000));
+    expect(supplyTries(supplier, prayerXp)).toBe(tries);
+    expect(work(['quests', 'kill', 'farm', 'use'])).toBe(Math.round(1000 * 0.9 ** tries));
+    // A supplier that runs later does not help.
+    expect(work(['quests', 'farm', 'kill', 'use'])).toBe(1000);
+    // A supplier that ends early (a row before it trained most of the XP) makes fewer tries.
+    const bones = { ...base, id: 'bones', label: 'Bones', kind: 'prep' as const, requires: ['quests'], ticks: { floor: 5, realistic: 5 },
+        xp: { prayer: prayerXp - 12_500 } };
+    expect(work(['quests', 'bones', 'kill', 'farm', 'use'], [...acts, bones])).toBe(Math.round(1000 * 0.9 ** 7));
+    // At or under ownedXp: no try, so the row pays its whole ticks.
+    const bones2 = { ...bones, xp: { prayer: prayerXp - 5000 } };
+    expect(work(['quests', 'bones', 'kill', 'farm', 'use'], [...acts, bones2])).toBe(1000);
+    expect(supplyMissChance(farm, () => undefined)).toBe(1);
+    // requires stays hard: the user still waits for the supply row.
+    expect(() => simulateIronmanSchedule(['quests', 'kill', 'use', 'farm'], acts, snapshot, 'realistic')).toThrow('use requires farm first');
+    for (const order of [['quests', 'kill', 'farm', 'use'], ['quests', 'farm', 'kill', 'use']]) {
+        const ref = simulateIronmanSchedule(order, acts, snapshot, 'realistic');
+        const fast = fastSimulateForTest(order, acts, snapshot, 'realistic');
+        expect(fast.ok && fast.boardTickSum).toBe(ref.boardTickSum);
+        expect(fast.ok && fast.endTick).toBe(ref.endTick);
+    }
+    for (const order of [['quests', 'bones', 'kill', 'farm', 'use'], ['quests', 'kill', 'bones', 'farm', 'use']]) {
+        const ref = simulateIronmanSchedule(order, [...acts, bones], snapshot, 'realistic');
+        const fast = fastSimulateForTest(order, [...acts, bones], snapshot, 'realistic');
+        expect(fast.ok && fast.boardTickSum).toBe(ref.boardTickSum);
+    }
+    // Only a fixed-ticks row with nothing else to gain can name suppliers, and only train rows supply.
+    expect(() => validateIronmanActivities([quests, kill, { ...farm, xp: { magic: 1 } }, use])).toThrow('suppliedBy');
+    expect(() => validateIronmanActivities([quests, kill, { ...farm, suppliedBy: [{ ...supplier, id: 'quests' }] }, use])).toThrow('not another train step');
+    expect(() => validateIronmanActivities([quests, kill, { ...farm, suppliedBy: [{ ...supplier, chance: 1 }] }, use])).toThrow('invalid suppliedBy');
+});
+
+test('body-talisman: pray-finish giant kills supply it at 2 of 128 a kill, one kill a 375 XP big bone', () => {
+    const acts = loadIronmanActivities();
+    const row = acts.find(a => a.id === 'body-talisman')!;
+    expect(row.suppliedBy).toEqual([expect.objectContaining({ id: 'pray-finish', chance: 2 / 128, unitXp: 375, ownedXp: 42_675, maxTries: 2700 })]);
+    // The IronHaggis live stage: 83,446 Prayer XP to 99, 42,675 of it from owned bones, so 108 giant kills.
+    const tries = supplyTries(row.suppliedBy![0]!, 83_446);
+    expect(tries).toBe(108);
+    expect(supplyMissChance(row, id => (id === 'pray-finish' ? 83_446 : undefined))).toBeCloseTo((126 / 128) ** 108, 12);
+    // pray-finish still needs its own rows first: ranged-dragons (the dragon bones) and the Prayer quests.
+    expect(acts.find(a => a.id === 'pray-finish')!.requires).toEqual(expect.arrayContaining(['ranged-dragons', 'legends-quest', 'holy-grail', 'qp-morytania-chain']));
 });
