@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
+import { DOMMIK_SHOP, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -74,4 +74,9 @@ test('a session that ended on the hobgoblin peninsula resumes at Falador West, n
     expect(ikovResumeBank({ worldX: 2643, worldZ: 3676, level: 0 })).toBeUndefined();
     expect(ikovResumeBank({ worldX: 2909, worldZ: 3287, level: 1 })).toBeUndefined();
     expect(ikovResumeBank(undefined)).toBeUndefined();
+});
+
+test('the ring mould walk ends beside Dommik in Al Kharid (his spawn 3322,3194, maps/m51_49.jm2)', () => {
+    expect(Math.max(Math.abs(DOMMIK_SHOP.x - 3322), Math.abs(DOMMIK_SHOP.z - 3194))).toBeLessThanOrEqual(2);
+    expect(DOMMIK_SHOP.level).toBe(0);
 });

@@ -65,7 +65,8 @@ const SEERS_FLAX = { x: 2744, z: 3445, level: 0 };
 const SEERS_WHEEL_HOUSE = { x: 2711, z: 3471, level: 1 };
 const CANDLE_MAKER = { x: 2800, z: 3439, level: 0 };
 const AL_KHARID_BANK = { x: 3269, z: 3167, level: 0 };
-const DOMMIK_SHOP = { x: 3320, z: 3321, level: 0 };
+// Dommik's crafting shop in Al Kharid: his spawn is 3322,3194 (maps/m51_49.jm2 npc 545 at 58 58).
+export const DOMMIK_SHOP = { x: 3322, z: 3193, level: 0 };
 const AL_KHARID_GOLD = { x: 3294, z: 3287, level: 0 };
 const AL_KHARID_FURNACE = { x: 3274, z: 3186, level: 0 };
 
