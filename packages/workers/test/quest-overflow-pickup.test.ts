@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { attachOwnKillLootGuard } from '../../core/src/loot/own-kill';
+import { attachOwnKillLootGuard } from '../../core/src/loot';
 import { freeSlotPlan, OverflowPiles, watchQuestOverflow, type PackItem } from '../src/quest/overflow-pickup';
 
 // Nulodion's room (nulodion.rs2:22-23 gives notes 3 and mould 4); 385 is a shark.

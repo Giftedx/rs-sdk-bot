@@ -12,13 +12,14 @@
 // else a raw junk item dropped) and takes each pile.
 
 import { OwnGroundPiles, type GroundPile } from '../../../core/src/ironman-ground';
-import { ownKillLootGuardOf } from '../../../core/src/loot/own-kill';
-import { JUNK } from '../../../core/src/randomevents/model';
+import { ownKillLootGuardOf } from '../../../core/src/loot';
 import { waitUntil, type TickSource } from '../../../core/src/ticks';
 
 export const PACK_SLOTS = 28;
 /** Ticks after the last armed tick in which a new pile on the player's tile counts as overflow. */
 export const OVERFLOW_WINDOW_TICKS = 30;
+/** Raw items the step may drop for a slot: the random-event junk list (randomevents/model.ts JUNK, not on its facade). */
+export const OVERFLOW_JUNK = /^(logs|(oak|willow|maple|yew|magic) logs|(copper|tin|iron|silver|gold|mithril|adamantite|runite) ore|coal|clay|raw .+|uncut .+)$/i;
 /** Piles of one item on one tile that one give can drop: a full pack of non-stackable copies. */
 const MAX_PILES = PACK_SLOTS;
 
@@ -129,7 +130,7 @@ export type FreeSlotPlan =
 
 /**
  * The pack slot to free for an overflow pickup: a quest food beyond its reserve (the most plentiful one), else a raw
- * junk item (randomevents JUNK: logs, ores, raw food, uncut gems) that is not reserved, kept or lying in the overflow.
+ * junk item (OVERFLOW_JUNK: logs, ores, raw food, uncut gems) that is not reserved, kept or lying in the overflow.
  * At full hitpoints (`healed`) the food is dropped, not eaten: a meal heals nothing then, and a drop needs no wait,
  * while each eat waits out the last one (consume.rs2 player_consume_item: %eat_delay, one meal in 3 ticks).
  */
@@ -147,7 +148,7 @@ export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly numb
         bestSpare = spare(i.id);
     }
     if (best) return best;
-    const junk = [...pack].reverse().find(i => !!i.name && JUNK.test(i.name) && !o.keep?.has(i.id) && !o.floor?.has(i.id) && spare(i.id) > 0);
+    const junk = [...pack].reverse().find(i => !!i.name && OVERFLOW_JUNK.test(i.name) && !o.keep?.has(i.id) && !o.floor?.has(i.id) && spare(i.id) > 0);
     return junk ? { kind: 'drop', id: junk.id, slot: junk.slot } : null;
 }
 
