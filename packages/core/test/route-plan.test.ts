@@ -285,6 +285,61 @@ test('planTripOffThreadOutcome distinguishes unavailable, timeout, budget, and n
     } finally { clearTimeout(deadline); }
 });
 
+// From 2527,3413 Lumbridge Church took the whole live wait and East Ardougne Church (0.1 s) was never tried (route
+// chain 50055993284). An altar whose live wait runs out gives way to the next altar, not to the runner.
+test('an altar whose live plan wait runs out gives way to the next altar', async () => {
+    const probe = `
+        import assert from 'node:assert/strict';
+        import { mock } from 'bun:test';
+        import { resolve } from 'node:path';
+        let requests = 0;
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: async req => {
+                requests++;
+                const body = await req.json();
+                if (body.to?.x === 3243) await Bun.sleep(3000);
+                return Response.json({ plan: { cost: 164, legs: [] } });
+            },
+        });
+        mock.module(resolve('packages/core/src/route-service-client.ts'), () => ({
+            checkoutRev: () => 'rev',
+            routeServiceRevAsync: async () => 'rev',
+            readServiceInfo: () => ({ pid: process.pid, port: server.port, rev: 'rev', dataKey: 'k', workers: 1, started: 0 }),
+            usableService: i => i,
+            pidAlive: () => true,
+            launchService: () => {},
+        }));
+        mock.module(resolve('packages/core/src/pathcache.ts'), () => ({ pathfindingDataKey: () => 'k' }));
+        process.env.ROUTE_SERVICE = '1';
+        process.env.RS_HOST_POOL = '1';
+        process.env.ROUTE_SERVICE_WAIT_MS = '0';
+        process.env.IRONMAN_LIVE_STAGE = '1';
+        const { coldTripScope } = await import('./packages/core/src/route-plan');
+        const { pickBestAltarAsync, PRAYER_ALTARS } = await import('./packages/core/src/altar-catalog');
+        const altars = PRAYER_ALTARS.filter(a => ['East Ardougne Church Altar', 'Lumbridge Church Altar'].includes(a.name));
+        const scope = {};
+        const start = performance.now();
+        const picked = await coldTripScope.run(scope, () => pickBestAltarAsync({ offThread: true }, { x: 3224, z: 3202, level: 0 },
+            { skills: {}, items: [], varps: {} }, { altars }));
+        assert.equal(picked?.altar.name, 'East Ardougne Church Altar');
+        assert.equal(picked?.plan.cost, 164);
+        assert.equal(scope.trip, undefined);
+        assert.ok(requests >= 2);
+        assert.ok(performance.now() - start < 2800, 'one live wait, then the next altar');
+        server.stop(true);
+        process.exit(0);
+    `;
+    const child = Bun.spawn([process.execPath, '-e', probe], { cwd: resolve(import.meta.dir, '../../..'), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const deadline = setTimeout(() => child.kill(), 10_000);
+    try {
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        expect(stderr).not.toContain('AssertionError');
+        expect(code).toBe(0);
+    } finally { clearTimeout(deadline); }
+});
+
 test('ROUTE_PLAN_DELAY_MS holds a walk plan back like a queued live service, but not a low-priority prewarm plan', async () => {
     const { planDelayMs } = await import('../src/route-plan');
     expect(planDelayMs({})).toBe(0);
