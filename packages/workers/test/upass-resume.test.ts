@@ -1,0 +1,116 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
+import { REPO_ROOT } from '../src/quest/types';
+import { dollParts, UPASS_ITEM, UPASS_STAGES, upassInPlace, type UpassStage } from '../src/quest/upass-resume';
+
+const QUEST = 'vendor/rs-sdk/server/content/scripts/quests/quest_upass';
+const r = QUEST_RESUME.upass!;
+const tile = (x: number, z: number, level = 0) => ({ x, z, level });
+const holding = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
+const { doll, staff, robeTop, robeBottom } = UPASS_ITEM;
+const at = (stage: UpassStage) => UPASS_STAGES.indexOf(stage);
+
+describe('underground pass resume in place', () => {
+    // IronKilt plan-58: "RESULT fail temple reward space ... at=2162,4653,1" after the disciple, robes worn, and the retry
+    // "refused: Underground Pass journal stage 2 has no resume from the start tile" (.practice/swarm-logs/IronKilt.log).
+    test('the live stop south of the temple bridges goes on at the temple block, with no bank pass', () => {
+        const live = { here: tile(2162, 4653, 1), held: holding(doll, robeTop, robeBottom) };
+        expect(resumeStart(r, 'Underground Pass', 2, live)).toEqual({ kind: 'resume', from: at('temple'), spent: [], held: [], extra: [], inPlace: true });
+        expect(resumeStart(r, 'Underground Pass', 2)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile' });
+    });
+
+    test('each area with the doll names the block that starts there', () => {
+        const withDoll = holding(doll);
+        expect(upassInPlace(2, tile(2162, 4653, 1), withDoll)).toBe('temple');
+        expect(upassInPlace(2, tile(2162, 4660, 1), withDoll)).toBe('temple');
+        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, robeTop, robeBottom))).toBe('altar');
+        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, robeTop))).toBe('temple');
+        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, robeBottom))).toBe('temple');
+        expect(upassInPlace(2, tile(2113, 4729, 1), withDoll)).toBe('dove');
+        expect(upassInPlace(2, tile(2134, 4701, 1), withDoll)).toBe('dove');
+        expect(upassInPlace(2, tile(2162, 4666, 1), withDoll)).toBe('dove');
+        expect(upassInPlace(2, tile(2323, 9803), withDoll)).toBe('lower');
+        expect(upassInPlace(2, tile(2356, 9908), withDoll)).toBe('lower');
+        expect(upassInPlace(2, tile(2157, 4565, 1), withDoll)).toBe('demons');
+        expect(upassInPlace(2, tile(2159, 4569, 1), withDoll)).toBe('demons');
+        // Across broken bridges from the witch's room, and in the upper cave, no block starts.
+        for (const t of [tile(2135, 4556, 1), tile(2123, 4562, 1), tile(2146, 4583, 1), tile(2150, 4546, 1), tile(2450, 9716)]) {
+            expect([t, upassInPlace(2, t, withDoll)]).toEqual([t, undefined]);
+        }
+    });
+
+    test("Iban's staff walks out from the upper cave and to King Lathas from any other tile", () => {
+        expect(upassInPlace(2, tile(2482, 9607), holding(staff))).toBe('out');
+        expect(upassInPlace(2, tile(2495, 9714), holding(staff, doll))).toBe('out');
+        expect(upassInPlace(2, tile(2615, 3332), holding(staff))).toBe('lathas');
+        expect(upassInPlace(2, tile(2550, 3300), holding(staff))).toBe('lathas');
+        expect(resumeStart(r, 'Underground Pass', 2, { here: tile(2615, 3332), held: holding(staff) }))
+            .toEqual({ kind: 'resume', from: at('lathas'), spent: [], held: [], extra: [], inPlace: true });
+    });
+
+    test('with no doll the dwarves and the skull door landing go on at Nilhoof; other tiles refuse by name', () => {
+        expect(upassInPlace(2, tile(2336, 9794), holding())).toBe('main');
+        expect(upassInPlace(2, tile(2173, 4725, 1), holding())).toBe('main');
+        for (const t of [tile(2150, 4546, 1), tile(2131, 4602, 1), tile(2162, 4653, 1), tile(2423, 9660), tile(2615, 3332)]) {
+            expect([t, upassInPlace(2, t, holding())]).toEqual([t, undefined]);
+        }
+        expect(resumeStart(r, 'Underground Pass', 2, { here: tile(2423, 9660), held: holding() })).toEqual({
+            kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile or from 2423,9660,0',
+        });
+    });
+
+    test('stages 0, 1 and 10 keep their start-tile resume or refusal', () => {
+        const inside = { here: tile(2162, 4653, 1), held: holding(doll, staff) };
+        expect(upassInPlace(0, inside.here, inside.held)).toBeUndefined();
+        expect(resumeStart(r, 'Underground Pass', 1, inside)).toEqual({ kind: 'resume', from: at('cave'), spent: [], held: [], extra: [] });
+        expect(resumeStart(r, 'Underground Pass', 10, inside)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 10 is complete' });
+    });
+
+    test('a quest with no inPlace ignores the tile', () => {
+        expect(resumeStart(QUEST_RESUME.biohazard!, 'Biohazard', 12, { here: tile(2162, 4653, 1), held: holding(doll) }))
+            .toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 12 has no resume from the start tile' });
+    });
+});
+
+describe('the doll search and the server', () => {
+    test('dollParts reads each line of the server search', () => {
+        const src = readFileSync(join(REPO_ROOT, QUEST, 'scripts/quest_upass.rs2'), 'utf8');
+        const search = src.slice(src.indexOf('[opheld1,ibandoll]'), src.indexOf('[oplocu,cave_temple_altar]'));
+        const lines = [...search.matchAll(/mes\("([^"]+)"\)/g)].map(m => m[1]!);
+        expect([...dollParts(lines)].sort()).toEqual(['ashes', 'blood', 'dove', 'shadow']);
+        expect([...dollParts(['Blood has been smeared onto the doll.', 'The doll is made from old wood and cloth.'])]).toEqual(['blood']);
+        expect([...dollParts(['Burnt ash has been smeared onto the doll.'])]).toEqual(['ashes']);
+        expect([...dollParts(['Crushed bones have been spread onto the doll.'])]).toEqual(['dove']);
+        expect([...dollParts(['Dark liquid has been smeared onto the doll.'])]).toEqual(['shadow']);
+        expect(dollParts(['You carefully search the doll...']).size).toBe(0);
+    });
+
+    test('the item ids and the tiles are the server ones', () => {
+        const obj = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8');
+        for (const [id, name] of [[doll, 'ibandoll'], [staff, 'ibanstaff'], [robeTop, 'zamrobetop'], [robeBottom, 'zamrobebottom'], [UPASS_ITEM.gauntlets, 'klanks_gauntlets'], [UPASS_ITEM.dove, 'ibansdove']] as const) {
+            expect(obj).toContain(`\n${id}=${name}\n`);
+        }
+        const src = readFileSync(join(REPO_ROOT, QUEST, 'scripts/quest_upass.rs2'), 'utf8');
+        // The altar throws the bot to 2482,9607 (0_38_150_50_7) and the tunnels land in the dwarves' cave and the main cavern.
+        expect(src).toContain('p_teleport(0_38_150_50_7);');
+        expect(upassInPlace(2, tile(38 * 64 + 50, 150 * 64 + 7), holding(staff))).toBe('out');
+        expect(src).toContain('p_teleport(0_36_153_32_2);');
+        expect(upassInPlace(2, tile(36 * 64 + 32, 153 * 64 + 2), holding(doll))).toBe('lower');
+        expect(src).toContain('p_teleport(1_33_73_1_57);');
+        expect(upassInPlace(2, tile(33 * 64 + 1, 73 * 64 + 57, 1), holding(doll))).toBe('dove');
+        expect(src).toContain('p_teleport(1_33_73_61_53);');
+        expect(upassInPlace(2, tile(33 * 64 + 61, 73 * 64 + 53, 1), holding())).toBe('main');
+    });
+
+    test('quest-upass.ts searches the doll on a resume and skips the parts and robes it holds', () => {
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
+        expect(src).toContain("FROM !== 'start' && q.has(ITEM.doll) ? await searchDoll() : new Set()");
+        for (const part of ['shadow', 'ashes', 'blood', 'dove']) expect(src).toContain(`if (!done.has('${part}'))`);
+        expect(src).toContain('if (!holds(ITEM.robeTop) || !holds(ITEM.robeBottom)) {');
+        expect(src).toContain("if (z() > 4662) await bridge('bridge temple 1'");
+        expect(src).toContain("if (z() > 4653) await bridge('bridge temple 2'");
+        for (const block of ['altar', 'out', 'lathas']) expect(src).toContain(`if (from('${block}')) {`);
+    });
+});

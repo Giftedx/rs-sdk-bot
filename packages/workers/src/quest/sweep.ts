@@ -845,12 +845,24 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     await handOver(s, script, fresh);
                     return;
                 }
-                const start = resumeStart(r, questName, stage);
+                const p = st()?.player;
+                const holds = [...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count }));
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id) } : undefined;
+                const start = resumeStart(r, questName, stage, at);
                 const logged = start.kind === 'resume'
-                    ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra }
+                    ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra, ...(start.inPlace ? { inPlace: true, at: at?.here } : {}) }
                     : { quest, stage, kind: start.kind, reason: start.reason };
                 console.log(`QUEST_SWEEP_RESUME ${JSON.stringify(logged)}`);
                 if (start.kind === 'refuse') return fail(start.reason);
+                // The script goes on where the account stands: the bank pass would leave an area with no way back in.
+                if (start.inPlace) {
+                    (s as { questFrom?: number }).questFrom = start.from;
+                    observeQuestFlags(s);
+                    handed = true;
+                    await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
+                    await handOver(s, script, fresh);
+                    return;
+                }
                 for (const id of start.spent) {
                     base.delete(id);
                     food.delete(id);
