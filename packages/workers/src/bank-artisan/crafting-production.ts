@@ -76,6 +76,16 @@ export function productionEffect(r: InventoryRecipe, b: ProductionSnapshot, a: P
     return 'invalid';
 }
 
+/**
+ * The failure text of a walk to the production bank. It keeps the walk's detail: a live "route-service timeout" lets
+ * the plan-row runner plan the walk offline and run the step again (plan-row-live.ts withOfflineTrip). Without it,
+ * live IronKilt plan-45 failed twice on a 35-tile walk at the 2 s live wait.
+ */
+export function productionBankWalkFailure(moved: { ok: boolean; detail?: string } | undefined): string {
+    if (!moved) return 'production bank unavailable: no bank nearby';
+    return moved.detail ? `production bank unavailable: ${moved.detail}` : 'production bank unavailable';
+}
+
 export function validTargetLevel(level: number | undefined): boolean {
     return level === undefined || (Number.isSafeInteger(level) && level >= 2 && level <= 99);
 }
@@ -353,8 +363,9 @@ export async function runInventoryBank(
             const prevPhase = ledgerPhaseOf(s);
             setLedgerPhase(s, 'route-plan');
             try {
-                const moved = bank ? await goTo(s, await getWorld(), bank, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal }) : { ok: false };
-                if (!moved.ok || stopped() || !(await s.bot.openBank()).success) throw Error('production bank unavailable');
+                const moved = bank ? await goTo(s, await getWorld(), bank, accountOf(s), { legTimeoutTicks: 100, signal: ac.signal }) : undefined;
+                if (!moved?.ok) throw Error(productionBankWalkFailure(moved));
+                if (stopped() || !(await s.bot.openBank()).success) throw Error('production bank unavailable');
             } finally {
                 setLedgerPhase(s, prevPhase);
                 off();
