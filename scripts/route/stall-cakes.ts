@@ -124,8 +124,26 @@ async function questCakes(s: Session, want: number) {
     return { cakes: countById(s.sdk.getInventory(), CAKE), bought: count, ticks: s.tick() - start };
 }
 
+// The Ardougne bakery holds 3 cakes and restocks 1 each 800 ticks (ardougne_east.inv [bakery] stock2=cake,3,800). Live
+// HaggisIron found it at 0 for Dragon Slayer's 15 and waited offline 2400 ticks (plan-22 stall-cakes 15): a buy of more
+// than the shelf holds takes a login each restock. Such an order steals first, then buys what the theft left short.
+export const BAKERY_CAKE_STOCK = 3;
+export const cakeSource = (want: number): 'buy' | 'steal' => (want <= BAKERY_CAKE_STOCK ? 'buy' : 'steal');
+
 export async function stallCakes(s: Session, want = 6, cap = 1200) {
-    if (process.env.IRONMAN_LIVE_STAGE === '1') return questCakes(s, want);
+    if (process.env.IRONMAN_LIVE_STAGE === '1') {
+        if (cakeSource(want - cakes(s)) === 'buy') return questCakes(s, want);
+        try {
+            return await stealCakes(s, want, cap);
+        } catch (e) {
+            console.log(`STALL_CAKES_THEFT_SHORT ${JSON.stringify({ want, cakes: cakes(s), error: String(e) })}`);
+            return questCakes(s, want);
+        }
+    }
+    return stealCakes(s, want, cap);
+}
+
+async function stealCakes(s: Session, want: number, cap: number) {
     const start = s.tick();
     const deadline = start + cap;
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };

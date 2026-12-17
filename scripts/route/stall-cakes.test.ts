@@ -74,3 +74,12 @@ test('pickBakerStallTile avoids tiles watched by an out-of-combat guard and swit
     expect(pick).toBeDefined();
     expect(pick!.loc).toBe(EAST_STALL);
 });
+
+test('an order of more cakes than the bakery shelf holds steals first', async () => {
+    const { BAKERY_CAKE_STOCK, cakeSource } = await import('./stall-cakes');
+    expect(BAKERY_CAKE_STOCK).toBe(3);
+    expect(cakeSource(3)).toBe('buy');
+    expect(cakeSource(0)).toBe('buy');
+    // Dragon Slayer's 15 (plan-stages stall-cakes 15).
+    expect(cakeSource(15)).toBe('steal');
+});
