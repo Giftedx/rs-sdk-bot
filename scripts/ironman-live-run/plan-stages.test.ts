@@ -68,7 +68,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(70);
+        expect(order.length).toBe(71);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
@@ -342,6 +342,31 @@ describe('the row runner rules', () => {
         expect(stepDecision(chop, logs).run).toBe(false);
         expect(stepDecision(cut, logs).run).toBe(true);
         expect(stepDecision(chop, view()).run).toBe(true);
+    });
+
+    test('magic-alch-lundail: staff, Lundail natures to 99, platebody then arrow alchs, then own-curse; rows 1-54 keep their ids', () => {
+        const order = loadIronmanSeeds('realistic')[0]!;
+        // Live IronKilt passed plan-53 and runs plan-54-watchtower; the alch row comes right after it.
+        expect(order.indexOf('watchtower')).toBe(53);
+        expect(order.indexOf('magic-alch-lundail')).toBe(54);
+        expect(order.indexOf('magic-curse-99')).toBe(55);
+        const steps = (planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.spec as { steps: RowStep[] }).steps;
+        expect(steps.map(st => parseStep(st.text).script)).toEqual([
+            'scripts/aio-market.ts', 'scripts/route/lundail-laws.ts', 'scripts/aio-skiller.ts', 'scripts/aio-skiller.ts', 'scripts/aio-skiller.ts',
+        ]);
+        expect(steps[0]!.skipIfOwnedIds).toEqual([1387, 1393, 1401]);
+        expect(parseStep(steps[1]!.text).env.NATURES_TO_LEVEL).toBe('99');
+        expect(parseStep(steps[2]!.text).env.ALCH_ITEM).toBe('iron_platebody');
+        expect(parseStep(steps[3]!.text).env.ALCH_ITEM).toBe('iron_arrow');
+        expect(steps[2]!.needsOwnedId).toBe(1115);
+        expect(steps[3]!.needsOwnedId).toBe(561);
+        expect(steps[4]!.text).toContain('magic own-curse 99');
+        for (const st of steps.slice(2)) expect(st.trains).toEqual({ skill: 'Magic', level: 99 });
+        const at = (xp: number, owned: [number, number][]) => parseStatusView({ name: 'Iron', skills: [{ name: 'Magic', xp }], bank: owned.map(([id, count]) => ({ id, name: String(id), count })) }, 'Iron');
+        expect(stepDecision(steps[2]!, at(700_000, [[561, 100]])).run).toBe(false);
+        expect(stepDecision(steps[2]!, at(700_000, [[561, 100], [1115, 57]])).run).toBe(true);
+        expect(stepDecision(steps[3]!, at(700_000, [[884, 351]])).run).toBe(false);
+        expect(stepDecision(steps[4]!, at(XP_99, [])).run).toBe(false);
     });
 
     test('the body-talisman supplier in the planner matches the pray-finish giant steps, and an owned talisman skips the row', () => {
