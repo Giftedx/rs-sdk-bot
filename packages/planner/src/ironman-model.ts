@@ -52,6 +52,7 @@ import {
     stepRelogs,
     suppliedWork,
     supplyTries,
+    farmRateOf,
     farmRelogTicks,
     farmRelogs,
     type SupplyAlternative,
@@ -149,7 +150,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
         prevId = chosen.id;
         qp += chosen.qp ?? 0;
         coins = Math.max(coins, chosenCoin.cost) - chosenCoin.cost + chosenCoin.gain + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
-        if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
+        if (chosen.coins?.farm) farmRate = farmRateOf(chosen.coins);
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
     return out;
@@ -179,7 +180,7 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
         out.push(chosen.id);
         qp += chosen.qp ?? 0;
         coins = Math.max(coins, chosenCoin.cost) - chosenCoin.cost + chosenCoin.gain + (chosen.coins?.perTick ?? 0) * (rawWork + setup);
-        if (chosen.coins?.farm) farmRate = chosen.coins.perTick ?? 0;
+        if (chosen.coins?.farm) farmRate = farmRateOf(chosen.coins);
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
     return out;
@@ -598,6 +599,7 @@ function compileFastSim(
     const coinGainFixed = new Float64Array(N);
     const coinPerTick = new Float64Array(N);
     const coinFarm = new Uint8Array(N);
+    const coinFarmRate = new Float64Array(N);
     // Activity.relogs (stepRelogs), and the farm charge by farm rate (only a farm step sets farmRate).
     const relogCount = new Float64Array(N);
     const relogXpPer = new Float64Array(N);
@@ -670,9 +672,10 @@ function compileFastSim(
             coinCostFixed[i] = a.coins.cost ?? 0;
             coinGainFixed[i] = a.coins.gain ?? 0;
             coinPerTick[i] = a.coins.perTick ?? 0;
-            if (a.coins.farm && coinPerTick[i]! > 0) {
+            coinFarmRate[i] = farmRateOf(a.coins);
+            if (a.coins.farm && coinFarmRate[i]! > 0) {
                 coinFarm[i] = 1;
-                farmCharge.set(coinPerTick[i]!, farmRelogTicks(a, mode));
+                farmCharge.set(coinFarmRate[i]!, farmRelogTicks(a, mode));
             }
         }
         relogCount[i] = a.relogs?.count?.[mode] ?? 0;
@@ -1186,7 +1189,7 @@ function compileFastSim(
             if (qpBefore < MAX_QP && qp >= MAX_QP && qpFinish < 0) qpFinish = end;
 
             coins += coinGain + coinPerTick[u]! * workTicks;
-            if (coinFarm[u]!) { farmRate = coinPerTick[u]!; farmPlace = actPlace; }
+            if (coinFarm[u]!) { farmRate = coinFarmRate[u]!; farmPlace = actPlace; }
             laws = lawFloat[u]! ? Math.max(laws, lawGain[u]!) : laws + lawGain[u]!;
             workDone[u] = 1;
             if (isLevelQuest[u]!) walkLevel = computeWalkLevel();

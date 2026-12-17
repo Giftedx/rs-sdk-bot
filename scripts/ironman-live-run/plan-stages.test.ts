@@ -773,6 +773,18 @@ describe('the row runner rules', () => {
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
+    test('arrows-own prices only the missing feathers, so owned feathers or arrows farm nothing', () => {
+        const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
+        const bank = (extra: { id: number; name: string; count: number }[]) => parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 100 }, ...extra] }, 'Solo')!;
+        // 1,578 arrows are 106 batches of 15: 1,590 feathers.
+        expect(purchaseCost('arrows-own', 15555, bank([]))).toBe(12 * 1590);
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 105 }]))).toBe(12 * 1485);
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }]))).toBe(0);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 1590 }])), bank([]))).toBeNull();
+        // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
+        expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
+    });
+
     test('magic-alch-lundail farms for its staff of fire and every rune its Lundail step buys before the row', async () => {
         const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
