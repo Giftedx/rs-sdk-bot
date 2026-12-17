@@ -1,5 +1,5 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
-import { isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
+import { CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
     map: 714,
@@ -128,15 +128,23 @@ export const CAMP_IDLE_LEAVE_TICKS = 70;
 // The refusal sample of a camp: shorter than the druid worker's CONTEST_SAMPLE_SITE_TICKS, because a Legends farm
 // wants 1 or 2 ranarrs, not a Herblore level.
 export const CAMP_CONTEST_SAMPLE_TICKS = 100;
+// The server sends "Someone else is fighting that." only when another player hit the druid in the last 8 ticks
+// (skill_combat/scripts/player/player_combat.rs2 player_in_combat_check), so a site with no other player gives 0
+// (hosted bench extra:legends-prep-druid-ranarr, 9 Yanille camps). This many refusals before the sample ends means a
+// rate of at least twice CONTESTED_REFUSALS_PER_100: live IronKilt plan-61 counted 25 at Yanille and 24 at Taverley in
+// 100 site ticks, which reach 8 at about 33.
+export const CAMP_CONTEST_FAST_REFUSALS = 2 * CONTESTED_REFUSALS_PER_100;
 
 export type CampLeave = 'idle' | 'contested';
 
 /**
- * Why a camp should end now: 'idle' after CAMP_IDLE_LEAVE_TICKS with no combat XP, no fight and no loot, 'contested' when the
- * "Someone else is fighting that." refusals reach the druid worker's switch rate (isSiteContested) after the sample.
+ * Why a camp should end now: 'idle' after CAMP_IDLE_LEAVE_TICKS with no combat XP, no fight and no loot, 'contested' at
+ * CAMP_CONTEST_FAST_REFUSALS "Someone else is fighting that." refusals, or when they reach the druid worker's switch
+ * rate (isSiteContested) after the sample.
  */
 export function campLeaveReason(o: { now: number; siteStartTick: number; lastProgressTick: number; refusals: number }): CampLeave | null {
     if (o.now - o.lastProgressTick >= CAMP_IDLE_LEAVE_TICKS) return 'idle';
+    if (o.refusals >= CAMP_CONTEST_FAST_REFUSALS) return 'contested';
     const siteTicks = Math.max(0, o.now - o.siteStartTick);
     const refusalsPer100 = siteTicks > 0 ? (100 * o.refusals) / siteTicks : 0;
     return isSiteContested({ siteTicks, refusalsPer100 }, CAMP_CONTEST_SAMPLE_TICKS) ? 'contested' : null;

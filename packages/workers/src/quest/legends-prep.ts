@@ -901,12 +901,15 @@ async function campKit(q: QuestPrepHandle, bank0: Readonly<Record<number, number
 
 // The client's combatCycle can outlive the target. Preserve a real fight,
 // including an incoming attacker, but do not wait for the hit bar to expire.
-export function campFightActive(st: ReturnType<QuestPrepHandle['st']>, last: number | undefined, self: number | undefined) {
+// `refused` is the NPC whose attack the server refused: the account still faces it, and another player's hits on it keep
+// the facing in the state (StateCollector.ts: "a recent hit on the target"), but that fight is not the account's.
+export function campFightActive(st: ReturnType<QuestPrepHandle['st']>, last: number | undefined, self: number | undefined, refused?: number) {
     const alive = (n: any) => n.hp !== 0;
     const combat = st?.player?.combat;
     const npcs = st?.nearbyNpcs;
     if (npcs?.some((n: any) => alive(n) && isNpcTargetingMe(st, n, self))) return true;
     if (!combat?.inCombat) return false;
+    if (refused !== undefined && combat.targetType === 'npc' && combat.targetIndex === refused) return false;
     if (last === undefined || !npcs || combat.targetType === 'player') return true;
     if (combat.targetType === 'npc' && combat.targetIndex !== last &&
         npcs.some((n: any) => n.index === combat.targetIndex && alive(n))) return true;
@@ -945,6 +948,7 @@ async function farmCampDrops(
     const retryAt = new Map<number, number>();
     let lastTarget: number | undefined;
     let clicked: number | undefined;
+    let refusedTarget: number | undefined;
     let lastProgressTick = siteStartTick;
     let progressXp = q.xp('Hitpoints');
     let refusals = 0;
@@ -952,11 +956,27 @@ async function farmCampDrops(
     let msgCursor = messageCursor(q.st()?.gameMessages ?? []);
     // The longest gap with no progress: the margin of CAMP_IDLE_LEAVE_TICKS at a site with no other player.
     let maxIdleTicks = 0;
+    // Site ticks by loop branch, so a live log shows where the camp's ticks go: fight (our fight or an attacker's),
+    // attack (a click and its 2-tick wait, refused or not), window (our combat window refuses other targets), empty (no
+    // free druid in the box), loot and other (guard, dialog).
+    const spent = { fight: 0, attack: 0, window: 0, empty: 0, loot: 0, other: 0 };
+    let phase: keyof typeof spent = 'other';
+    let phaseTick = siteStartTick;
+    let kills = 0;
+    let clickTick = -1;
+    let clickXp = progressXp;
+    let killedClick = -1;
+    const stats = () => ({ kills, refusals, held: heldDrops(), spent });
     const end = (e: CampEnd): CampEnd => {
-        console.log('LEGENDS_CAMP_END ' + JSON.stringify({ camp: camp.label, end: e, siteTicks: q.s.tick() - siteStartTick, refusals, maxIdleTicks, held: heldDrops() }));
+        spent[phase] += q.s.tick() - phaseTick;
+        phaseTick = q.s.tick();
+        console.log('LEGENDS_CAMP_END ' + JSON.stringify({ camp: camp.label, end: e, siteTicks: q.s.tick() - siteStartTick, maxIdleTicks, ...stats() }));
         return e;
     };
     for (;;) {
+        spent[phase] += q.s.tick() - phaseTick;
+        phaseTick = q.s.tick();
+        phase = 'other';
         maxIdleTicks = Math.max(maxIdleTicks, q.s.tick() - lastProgressTick);
         if (heldDrops() >= wantCount) return end('done');
         if (q.s.tick() >= deadline) return end('deadline');
@@ -984,9 +1004,19 @@ async function farmCampDrops(
             });
             if (step.kind === 'block') {
                 retryAt.set(clicked, q.s.tick() + step.ticks);
+                refusedTarget = clicked;
                 if (lastTarget === clicked) lastTarget = undefined;
             } else if (step.kind === 'wait') underAttackUntil = q.s.tick() + step.ticks;
             else retryAt.delete(step.npcIndex);
+        }
+        // A kill: the target we hit since the click is dead or gone. One line each, with the site's tick split so far.
+        if (lastTarget !== undefined && killedClick !== clickTick && progressXp > clickXp) {
+            const n = (msgState?.nearbyNpcs ?? []).find((m: any) => m.index === lastTarget);
+            if (!n || n.hp === 0) {
+                kills++;
+                killedClick = clickTick;
+                console.log('LEGENDS_CAMP_KILL ' + JSON.stringify({ camp: camp.label, tick: q.s.tick(), npc: lastTarget, ticks: q.s.tick() - clickTick, ...stats() }));
+            }
         }
         const reason = campLeaveReason({ now: q.s.tick(), siteStartTick, lastProgressTick, refusals });
         if (reason && leave(reason)) {
@@ -994,7 +1024,7 @@ async function farmCampDrops(
             const ls = q.st();
             const npcs = (ls?.nearbyNpcs ?? []).filter((n: any) => camp.npc.test(n.name ?? '') && n.hp !== 0);
             console.log('LEGENDS_CAMP_LEAVE ' + JSON.stringify({ camp: camp.label, reason, tick: q.s.tick(), siteTicks: q.s.tick() - siteStartTick,
-                refusals, idleTicks: q.s.tick() - lastProgressTick, held: heldDrops(), x: p?.worldX, z: p?.worldZ,
+                idleTicks: q.s.tick() - lastProgressTick, ...stats(), x: p?.worldX, z: p?.worldZ,
                 npcs: npcs.map((n: any) => ({ i: n.index, x: n.x, z: n.z, box: inCampBox(camp.npcBox, n), inCombat: !!n.inCombat, target: n.targetIndex,
                     reach: n.reachable, retry: (retryAt.get(n.index) ?? 0) - q.s.tick() })),
                 drops: (ls?.groundItems ?? []).filter((g: any) => dropSet.has(g.id)).map((g: any) => ({ id: g.id, x: g.x, z: g.z,
@@ -1013,6 +1043,7 @@ async function farmCampDrops(
             )
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (drop) {
+            phase = 'loot';
             if (q.inv().length >= 28) {
                 const fid = LEGENDS_FOOD_PRIORITY.find((id) => q.cnt(id) > 1);
                 if (fid !== undefined) {
@@ -1026,21 +1057,26 @@ async function farmCampDrops(
             const r: any = await q.s.bot.pickupItem(drop);
             if (!r?.success || !(await q.waitUntil(() => heldDrops() > before, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
-            } else lastProgressTick = q.s.tick();
+            } else {
+                lastProgressTick = q.s.tick();
+                console.log('LEGENDS_CAMP_DROP ' + JSON.stringify({ camp: camp.label, tick: q.s.tick(), id: drop.id, ...stats() }));
+            }
             continue;
         }
         const now = q.s.tick();
         const st = q.st();
         const self = resolveSelfSlot(st, q.s.client);
         const resume = interruptedCampTarget(st, camp, lastTarget, self, now, retryAt);
-        if (!resume && campFightActive(st, lastTarget, self)) {
+        if (!resume && campFightActive(st, lastTarget, self, refusedTarget)) {
             // A fight with misses gives no XP but is not idle: a refused attack starts no fight.
             lastProgressTick = now;
+            phase = 'fight';
             await q.waitTicks(1);
             continue;
         }
         // The account's combat window refuses every other target until it ends.
         if (!resume && now < underAttackUntil) {
+            phase = 'window';
             await q.waitTicks(1);
             continue;
         }
@@ -1050,14 +1086,19 @@ async function farmCampDrops(
             .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
         if (druid) {
             clicked = druid.index;
+            refusedTarget = undefined;
+            phase = 'attack';
             const r: any = await q.attackNpc(druid);
             if (r && r.success === false) retryAt.set(druid.index, now + 15);
             else {
                 lastTarget = druid.index;
                 retryAt.set(druid.index, now + 4);
+                clickTick = now;
+                clickXp = progressXp;
             }
             await q.waitTicks(2);
         } else {
+            phase = 'empty';
             if (!q.near(camp.home.x, camp.home.z, 2)) await q.s.direct({ type: 'walkTo', x: camp.home.x, z: camp.home.z, running: true, reason: 'SDK' });
             await q.waitTicks(2);
         }
