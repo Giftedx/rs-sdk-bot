@@ -4,6 +4,7 @@ import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import { offMap } from '../../../core/src/shop-index';
 
 export interface QuestPrepHandle {
     s: Session;
@@ -45,19 +46,28 @@ export function bankCounts(s: Session): Record<number, number> {
 
 // The tiles a change of floor costs in the bank choice: a stair or ladder is a few steps.
 export const BANK_FLOOR_TILES = 10;
+// The z offset of the underground plane from the surface above it (trip.ts lower bounds use the same offset).
+export const UNDERGROUND_Z = 6400;
 /**
  * The bank nearest to `p` by Chebyshev tiles plus BANK_FLOOR_TILES for each floor between them. A choice among banks on
  * the same floor alone sent live IronKilt from the Yanille Magic Guild upper floor to the Gnome Stronghold bank (level
- * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor.
+ * 1, about 150 tiles) past the Yanille bank 18 tiles off on the ground floor. An underground tile (z 6400 and up) counts
+ * at its surface z: by raw z, live IronKilt in the Troll Stronghold (2827,10065,1) chose the Mage Arena cellar bank
+ * (z 4714) over Seers Village and walked to it with no route.
  */
 export function nearestBankRecord<B extends { x: number; z: number; level: number }>(banks: readonly B[], p: { worldX: number; worldZ: number; level: number }): B | undefined {
-    const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
+    const surfaceZ = (z: number) => z >= UNDERGROUND_Z ? z - UNDERGROUND_Z : z;
+    const cost = (b: B) => Math.max(Math.abs(b.x - p.worldX), Math.abs(surfaceZ(b.z) - surfaceZ(p.worldZ))) + BANK_FLOOR_TILES * Math.abs((b.level ?? 0) - p.level);
     return [...banks].sort((a, b) => cost(a) - cost(b))[0];
 }
 
-/** The banks openBankChecked walks to: no Duel Arena, chest or Mage Bank site. */
-export function openableBankRecords<B extends { site?: string }>(banks: readonly B[]): B[] {
-    return banks.filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? ''));
+/**
+ * The banks openBankChecked walks to: no Duel Arena, chest or Mage Bank site, and none off the walker's map (shop-index
+ * offMap: the Mage Arena cellar bank has no route in).
+ */
+export function openableBankRecords<B extends { site?: string; x?: number; z?: number; level?: number }>(banks: readonly B[]): B[] {
+    return banks.filter((b) => !/duel-arena|chest|mage-bank/i.test(b.site ?? '')
+        && !(b.x !== undefined && b.z !== undefined && offMap({ x: b.x, z: b.z, level: b.level ?? 0 })));
 }
 
 /**
