@@ -61,6 +61,11 @@ on:
         type: string
         required: false
         default: ''
+      plan_account:
+        description: Run the ironman-plan-stages route on this live account's order of packages/planner/src/ironman-seeds.json (IRONMAN_PLAN_ACCOUNT; empty is the shared order)
+        type: string
+        required: false
+        default: ''
       route_mode:
         description: Route-chain mode (chained = full sequential verification; parallel-checkpoints = fast parallel dev verification of missed segments from master checkpoints)
         type: choice
@@ -448,6 +453,8 @@ jobs:
   route-chain-plan:
     if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && !contains(inputs.route_args, '--probe') && !(startsWith(inputs.route_args, '--no-cache ') && inputs.route_mode != 'parallel-checkpoints')
     runs-on: ubuntu-latest
+    env:
+      IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -513,6 +520,8 @@ jobs:
     needs: route-chain-plan
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && needs.route-chain-plan.outputs.has_slices == 'true' }}
     runs-on: ubuntu-latest
+    env:
+      IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
     timeout-minutes: 120
     permissions:
       contents: read
@@ -595,6 +604,8 @@ jobs:
     # Skipped in parallel-checkpoints mode (all missed segments already ran directly from master checkpoints in parallel).
     if: ${{ always() && !cancelled() && (needs.route-chain-plan.result == 'success' || (needs.route-chain-plan.result == 'skipped' && startsWith(inputs.route_args, '--no-cache '))) && !contains(inputs.route_args, '--probe') && github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && inputs.route_mode != 'parallel-checkpoints' }}
     runs-on: ubuntu-latest
+    env:
+      IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
     timeout-minutes: 180
     permissions:
       contents: read
