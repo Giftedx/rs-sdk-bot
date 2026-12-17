@@ -50,7 +50,8 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
-import { NATURE_RUNE, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
@@ -248,14 +249,17 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
 // 1500; yanille.npc shop_sell_multiplier 1000, shop_delta 10).
 export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
-/** The level magic-alch-lundail buys natures to: NATURES_TO_LEVEL of its Lundail step. */
-export function alchToLevel(): number {
+/** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and whether RUNES_HELD replaces the
+ *  preset runes (lundail-laws.ts lundailTripRunes). */
+export function alchLundailStep(): { laws: number; toLevel: number; presetRunes: boolean } {
     const spec = PLAN_ROWS['magic-alch-lundail'];
     const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('lundail-laws.ts')) : undefined;
-    const level = Number(step ? parseStep(step.text).env.NATURES_TO_LEVEL : NaN);
-    if (!Number.isSafeInteger(level)) throw Error('magic-alch-lundail has no Lundail step with NATURES_TO_LEVEL');
-    return level;
+    const parsed = step ? parseStep(step.text) : undefined;
+    const toLevel = Number(parsed?.env.NATURES_TO_LEVEL ?? NaN);
+    if (!parsed || !Number.isSafeInteger(toLevel)) throw Error('magic-alch-lundail has no Lundail step with NATURES_TO_LEVEL');
+    return { laws: Number(parsed.args[0] ?? 0), toLevel, presetRunes: !parsed.env.RUNES_HELD };
 }
+export const alchToLevel = (): number => alchLundailStep().toLevel;
 
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
@@ -274,9 +278,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
         // third of the XP a tick (ironman-boards.json: 311 against 107).
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        // The Lundail step buys the same lines as lundail-laws.ts: natures, the Family Crest and Biohazard preset runes
+        // (hosted run 50020056635 bought 228 of 250 natures when only the natures were priced), the laws short and the
+        // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
+        const step = alchLundailStep();
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, alchToLevel()) - have(NATURE_RUNE));
-        return cost + staff + lundailShelfCost(NATURE_RUNE, natures);
+        const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, step.toLevel) - have(NATURE_RUNE));
+        const presets = step.presetRunes ? [...lundailPresetRunes(QUEST_PRESETS as any)].reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0) : 0;
+        const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
+        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
     }
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);

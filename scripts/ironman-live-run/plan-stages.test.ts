@@ -607,7 +607,7 @@ describe('the row runner rules', () => {
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
-    test('magic-alch-lundail farms for its staff of fire and its Lundail natures before the row', async () => {
+    test('magic-alch-lundail farms for its staff of fire and every rune its Lundail step buys before the row', async () => {
         const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
         const p = PROFILES.magic_guild!;
@@ -620,13 +620,20 @@ describe('the row runner rules', () => {
             name: 'Solo', skills: [{ name: 'Magic', xp: magic }, { name: 'Thieving', xp: XP_99 }],
             bank: [{ id: 995, name: 'Coins', count: 300 }],
         }, 'Solo')!;
+        // The step also buys the Family Crest and Biohazard preset runes (quest_crest 100 air, 16 water with Biohazard's
+        // 4, 15 earth, 70 fire, 24 death) and its 1 law: hosted run 50020056635 priced only the natures and bought 228 of 250.
+        const presets = lundailShelfCost(556, 100) + lundailShelfCost(555, 16) + lundailShelfCost(557, 15) + lundailShelfCost(554, 70) + lundailShelfCost(560, 24);
+        expect(presets).toBe(2577);
         const cost = purchaseCost('magic-alch-lundail', 0, v);
-        expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts));
+        expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + presets + lundailShelfCost(563, 1));
         expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
         v.ownedCounts!.set(1387, 1);
         v.ownedCounts!.set(561, 40);
-        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40));
-        v.ownedCounts!.set(561, 250);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + presets + lundailShelfCost(563, 1));
+        // Held laws and water: the trip's Ardougne Teleport spends 2 laws, and the step buys them back.
+        v.ownedCounts!.set(555, 20);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + presets - lundailShelfCost(555, 16) + lundailShelfCost(563, 1));
+        for (const [id, n] of [[561, 250], [556, 100], [557, 15], [554, 70], [560, 24], [563, 1]]) v.ownedCounts!.set(id!, n!);
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
         // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
         expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);

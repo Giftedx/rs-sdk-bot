@@ -19,7 +19,24 @@ export function lundailShelfCost(id: number, units: number): number {
     return coins;
 }
 
-export const NATURE_RUNE = 561;
+export const NATURE_RUNE = 561, LAW_RUNE = 563;
+
+// The sweeps that take these laws from the bank (plan-stages.ts CREST_BIOHAZARD_LAWS). Their other Lundail runes come on
+// the same visit: live IronKilt bought 10 laws beside 250 death runes, then waited offline at Aubury, Betty and the Magic
+// Guild (each 0 death runes) for the 24 of Family Crest.
+export const LUNDAIL_FOR_PRESETS = ['quest_crest', 'quest_biohazard'] as const;
+
+/** The Lundail runes other than laws in the presets' inventories, summed by id. lundail-laws.ts buys laws by count. */
+export function lundailPresetRunes(
+    presets: Readonly<Record<string, { inventory: readonly { id: number; count: number }[] }>>,
+    keys: readonly string[] = LUNDAIL_FOR_PRESETS,
+): Map<number, number> {
+    const need = new Map<number, number>();
+    for (const k of keys) {
+        for (const i of presets[k]?.inventory ?? []) if (i.id !== LAW_RUNE && LUNDAIL_SHELF[i.id]) need.set(i.id, (need.get(i.id) ?? 0) + i.count);
+    }
+    return need;
+}
 // High Alchemy XP a cast (magic_spells.dbrow magic_spell_high_alch experience 650 x 25).
 export const HIGH_ALCH_XP = 1625;
 

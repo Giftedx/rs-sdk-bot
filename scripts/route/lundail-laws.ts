@@ -12,7 +12,7 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
-import { NATURE_RUNE as NATURE, lundailAlchCasts } from '../../packages/workers/src/market/lundail-shelf';
+import { LUNDAIL_FOR_PRESETS, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { lundailLawTrip } from './regicide-prep';
@@ -25,10 +25,7 @@ export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
     554: /^fire rune$/i, 555: /^water rune$/i, 556: /^air rune$/i, 557: /^earth rune$/i, 558: /^mind rune$/i,
     559: /^body rune$/i, 561: /^nature rune$/i, 562: /^chaos rune$/i, 564: /^cosmic rune$/i, 560: /^death rune$/i,
 };
-// The sweeps that take these laws from the bank (plan-stages.ts CREST_BIOHAZARD_LAWS). Their other Lundail runes come on
-// the same visit: live IronKilt bought 10 laws beside 250 death runes, then waited offline at Aubury, Betty and the Magic
-// Guild (each 0 death runes) for the 24 of Family Crest.
-export const LUNDAIL_FOR_PRESETS = ['quest_crest', 'quest_biohazard'] as const;
+export { LUNDAIL_FOR_PRESETS };
 
 /** The runes other than laws that the presets need beyond the bank, each a Lundail stock line; none without a slash item. */
 export function lundailRunesShort(
@@ -37,9 +34,7 @@ export function lundailRunesShort(
     keys: readonly string[] = LUNDAIL_FOR_PRESETS,
 ): { id: number; pattern: RegExp; short: number }[] {
     if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
-    const need = new Map<number, number>();
-    for (const k of keys) for (const i of presets[k]?.inventory ?? []) if (LUNDAIL_RUNES[i.id]) need.set(i.id, (need.get(i.id) ?? 0) + i.count);
-    return [...need].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
+    return [...lundailPresetRunes(presets, keys)].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
 }
 
 /** The nature runes short of High Alchemy casts from `magicXp` to `toLevel`, as a Lundail stock line; none without a
