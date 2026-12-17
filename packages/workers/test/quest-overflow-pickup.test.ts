@@ -124,20 +124,14 @@ describe('freeSlotPlan', () => {
     test('eats the most plentiful quest food', () => {
         expect(freeSlotPlan(pack, { food: [379, SHARK] })).toEqual({ kind: 'eat', id: SHARK, slot: 1, opIndex: 1 });
     });
-    const none = { ids: new Set<number>(), names: new Set<string>() };
     test('keeps reserved food and food that is not on the quest list', () => {
-        expect(freeSlotPlan(pack, { food: [379, SHARK], reserved: { [SHARK]: 2, 379: 1 }, needs: none })).toEqual({ kind: 'drop', id: 1511, slot: 3 });
+        expect(freeSlotPlan(pack, { food: [379, SHARK], reserved: { [SHARK]: 2, 379: 1 } })).toBeNull();
+        expect(freeSlotPlan(pack, { food: [379, SHARK], reserved: { [SHARK]: 1, 379: 1 } })).toEqual({ kind: 'eat', id: SHARK, slot: 1, opIndex: 1 });
     });
-    test('drops no junk when the plan needs are unknown', () => {
-        expect(freeSlotPlan(pack, { food: [] })).toBeNull();
-    });
-    test('keeps an ore that a plan row needs and drops the junk that no row names', () => {
-        const ore: PackItem[] = [{ id: 1511, slot: 0, name: 'Logs' }, { id: 440, slot: 1, name: 'Iron ore' }];
-        // Doric's Quest takes 2 iron ores (plan-needs.test.ts reads the real sweep needs).
-        expect(freeSlotPlan(ore, { food: [], needs: { ids: new Set([440]), names: new Set() } })).toEqual({ kind: 'drop', id: 1511, slot: 0 });
-        expect(freeSlotPlan(ore, { food: [], needs: { ids: new Set([440, 1511]), names: new Set() } })).toBeNull();
-        // A row item named, not numbered (RowSpec items).
-        expect(freeSlotPlan(ore, { food: [], needs: { ids: new Set([1511]), names: new Set(['iron ore']) } })).toBeNull();
+    test('never drops a non-food item: a later plan row can need an ore or a log', () => {
+        const ore: PackItem[] = [{ id: 1511, slot: 0, name: 'Logs' }, { id: 440, slot: 1, name: 'Iron ore' }, { id: 1617, slot: 2, name: 'Uncut diamond' }];
+        expect(freeSlotPlan(ore, { food: [SHARK] })).toBeNull();
+        expect(freeSlotPlan(ore, { food: [SHARK], healed: true })).toBeNull();
     });
     test('drops the food at full hitpoints: a meal heals nothing and waits out the last one', () => {
         expect(freeSlotPlan(pack, { food: [379, SHARK], healed: true })).toEqual({ kind: 'drop', id: SHARK, slot: 1 });
@@ -270,22 +264,22 @@ describe('watchQuestOverflow', () => {
         }
     });
 
-    test('with no food it drops junk that no row needs and keeps the needed ore', async () => {
+    test('with no spare food it keeps the ores and logs, logs the pack and leaves the overflow', async () => {
         const w = world();
         w.inventory.forEach((i, n) => { Object.assign(i, n === 27 ? { id: 1511, name: 'Logs' } : { id: 440, name: 'Iron ore' }); delete i.optionsWithIndex; });
         const lines: string[] = [];
-        const o = watchQuestOverflow(w.s, { food: [SHARK], planNeeds: async () => ({ ids: new Set([440]), names: new Set() }), log: l => lines.push(l) });
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: l => lines.push(l) });
         o.arm(60);
         w.step(); w.step();
         w.give(NOTES); w.give(MOULD);
         w.step();
-        // The logs go for the notes; the mould stays, because every other slot holds a needed ore.
-        expect(await pumped(w, o.recover('nulodion'))).toBe(1);
+        expect(await pumped(w, o.recover('nulodion'))).toBe(0);
+        expect(w.sent).toEqual([]);
         expect(w.inventory.filter(i => i.id === 440)).toHaveLength(27);
-        expect(w.inventory.some(i => i.id === NOTES)).toBe(true);
+        expect(w.inventory.some(i => i.id === 1511)).toBe(true);
         const stuck = lines.find(l => l.startsWith('QUEST_OVERFLOW_STUCK'))!;
-        expect(stuck).toContain('"planNeeds":"read"');
         expect(stuck).toContain('440 Iron ore x1');
+        expect(stuck).toContain('1511 Logs x1');
         o.stop();
     });
 

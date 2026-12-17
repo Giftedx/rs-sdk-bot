@@ -38,11 +38,6 @@ let presetsMod: Promise<typeof import('../../packages/practice/src/presets')> | 
 const loadPresets = () => (presetsMod ??= import('../../packages/practice/src/presets'));
 let combatMod: Promise<typeof import('../../packages/workers/src/combat')> | undefined;
 const loadCombat = () => (combatMod ??= import('../../packages/workers/src/combat'));
-// The plan rows' item needs (the STAGE_SUPPLY sources), loaded only when an overflow pickup has no food to free a slot.
-const overflowPlanNeeds = async (s: Pick<Session, 'sdk'>) => {
-    const { accountPlanNeeds } = await import('../ironman-live-run/plan-needs');
-    return accountPlanNeeds(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
-};
 
 type DialogueClickSdk = {
     clickDialogByText(pattern: string | RegExp): Promise<{ success: boolean; message?: string }>;
@@ -795,7 +790,7 @@ export async function openQuest(opts: { session?: Session; inputLocked?: QuestIn
     // An eat that the game dropped is sent again, twice at most (sustain.ts dropRetries).
     }},{food:FOOD,eatAt:EAT_AT,reserved:()=>reservedNow(),inputLocked:opts.inputLocked,dropRetries:2,onConsumed:()=>{stats.eats++;}});
     // A give into a full pack drops the rest on the player's tile; talk() and step() take it back (overflow-pickup.ts).
-    const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow(), planNeeds: () => overflowPlanNeeds(s) });
+    const overflow = watchQuestOverflow(s, { food: FOOD, reserved: () => reservedNow() });
     let lastHp = hp();
     const wildyWatch = opts.wildernessThreat ? createWildernessThreatWatch(s, { friends: opts.threatFriends }) : null;
     let wildyThreat: ThreatClass | null = null;

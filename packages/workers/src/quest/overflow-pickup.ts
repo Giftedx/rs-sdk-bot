@@ -8,8 +8,9 @@
 // window, on a tick with no free pack slot, is the overflow. Every other pile is never taken: a pile seen before the
 // window, a pile on another tile, a pile that came while the pack had room, and a tile that also holds a pile the step
 // cannot name as its own (ironman-ground.ts OwnGroundPiles: a pickup takes the first pile of an item on a tile).
-// After the talk the step frees a slot (freeSlotPlan: a quest food beyond its reserve, else a raw junk item that no row
-// of the plan order names) and takes each pile. With neither, it logs QUEST_OVERFLOW_STUCK and leaves the pile.
+// After the talk the step frees a slot (freeSlotPlan: a quest food beyond its reserve) and takes each pile. With no
+// such food it logs QUEST_OVERFLOW_STUCK with the pack and leaves the pile. It never drops another item for a slot: a
+// later plan row can need it (an ore, a log, a gem), and a wrong drop costs a trip.
 
 import { OwnGroundPiles, type GroundPile } from '../../../core/src/ironman-ground';
 import { ownKillLootGuardOf } from '../../../core/src/loot';
@@ -18,8 +19,6 @@ import { waitUntil, type TickSource } from '../../../core/src/ticks';
 export const PACK_SLOTS = 28;
 /** Ticks after the last armed tick in which a new pile on the player's tile counts as overflow. */
 export const OVERFLOW_WINDOW_TICKS = 30;
-/** Raw items the step may drop for a slot: the random-event junk list (randomevents/model.ts JUNK, not on its facade). */
-export const OVERFLOW_JUNK = /^(logs|(oak|willow|maple|yew|magic) logs|(copper|tin|iron|silver|gold|mithril|adamantite|runite) ore|coal|clay|raw .+|uncut .+)$/i;
 /** Piles of one item on one tile that one give can drop: a full pack of non-stackable copies. */
 const MAX_PILES = PACK_SLOTS;
 
@@ -128,27 +127,13 @@ export type FreeSlotPlan =
     | { kind: 'eat'; id: number; slot: number; opIndex: number }
     | { kind: 'drop'; id: number; slot: number };
 
-/** The items that the account's plan rows name (scripts/ironman-live-run/plan-needs.ts planNeeds). */
-export interface OverflowPlanNeeds {
-    ids: ReadonlySet<number>;
-    /** Lowercase item names. */
-    names: ReadonlySet<string>;
-}
-
-/** True when a row of the plan names the item, by id or by name. */
-export const planNamesItem = (needs: OverflowPlanNeeds, item: Pick<PackItem, 'id' | 'name'>): boolean =>
-    needs.ids.has(item.id) || (!!item.name && needs.names.has(item.name.toLowerCase()));
-
 /**
- * The pack slot to free for an overflow pickup, in this order:
- * 1. A quest food beyond its reserve (the most plentiful one). At full hitpoints (`healed`) the food is dropped, not
- *    eaten: a meal heals nothing then, and a drop needs no wait, while each eat waits out the last one (consume.rs2
- *    player_consume_item: %eat_delay, one meal in 3 ticks).
- * 2. A raw junk item (OVERFLOW_JUNK: logs, ores, raw food, uncut gems) that no row of the plan names (`needs`). With no
- *    `needs`, no junk is dropped: an ore or a log that a later row uses would cost a trip.
- * Never an item that is reserved, kept or lying in the overflow. Null: nothing may go, and the overflow stays.
+ * The pack slot to free for an overflow pickup: a quest food beyond its reserve (the most plentiful one). At full
+ * hitpoints (`healed`) the food is dropped, not eaten: a meal heals nothing then, and a drop needs no wait, while each
+ * eat waits out the last one (consume.rs2 player_consume_item: %eat_delay, one meal in 3 ticks). Never an item that is
+ * reserved, kept or lying in the overflow, and never a non-food item. Null: nothing may go, and the overflow stays.
  */
-export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly number[]; reserved?: Readonly<Record<number, number>>; keep?: ReadonlySet<number>; floor?: ReadonlySet<number>; healed?: boolean; needs?: OverflowPlanNeeds }): FreeSlotPlan | null {
+export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly number[]; reserved?: Readonly<Record<number, number>>; keep?: ReadonlySet<number>; floor?: ReadonlySet<number>; healed?: boolean }): FreeSlotPlan | null {
     const counts = new Map<number, number>();
     for (const i of pack) counts.set(i.id, (counts.get(i.id) ?? 0) + (i.count ?? 1));
     const spare = (id: number): number => (counts.get(id) ?? 0) - Math.max(0, o.reserved?.[id] ?? 0);
@@ -161,11 +146,7 @@ export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly numb
         best = o.healed ? { kind: 'drop', id: i.id, slot: i.slot } : { kind: 'eat', id: i.id, slot: i.slot, opIndex: op.opIndex };
         bestSpare = spare(i.id);
     }
-    if (best || !o.needs) return best;
-    const needs = o.needs;
-    const junk = [...pack].reverse().find(i => !!i.name && OVERFLOW_JUNK.test(i.name) && !planNamesItem(needs, i)
-        && !o.keep?.has(i.id) && !o.floor?.has(i.id) && spare(i.id) > 0);
-    return junk ? { kind: 'drop', id: junk.id, slot: junk.slot } : null;
+    return best;
 }
 
 export interface OverflowSession extends TickSource {
@@ -175,8 +156,6 @@ export interface OverflowSession extends TickSource {
 export interface OverflowPolicy {
     food: readonly number[];
     reserved?: () => Readonly<Record<number, number>>;
-    /** The plan's item needs, read only when no food can go. Absent or failed: no junk is dropped. */
-    planNeeds?: () => Promise<OverflowPlanNeeds>;
     log?: (line: string) => void;
 }
 
@@ -220,19 +199,9 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
             const pack: PackItem[] = st?.inventory ?? [];
             let freed = '';
             if (freeSlotsOf(st) <= 0) {
-                const choice = { food: policy.food, reserved: policy.reserved?.(), keep: opts.keep, floor: new Set(all.map(p => p.id)), healed: healed(st) };
-                let plan = freeSlotPlan(pack, choice);
-                let needsRead = 'not read';
-                if (!plan && policy.planNeeds) {
-                    try {
-                        plan = freeSlotPlan(pack, { ...choice, needs: await policy.planNeeds() });
-                        needsRead = 'read';
-                    } catch (e) {
-                        needsRead = `failed: ${String(e).slice(0, 120)}`;
-                    }
-                }
+                const plan = freeSlotPlan(pack, { food: policy.food, reserved: policy.reserved?.(), keep: opts.keep, floor: new Set(all.map(p => p.id)), healed: healed(st) });
                 if (!plan) {
-                    log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label, id: next.id, x: next.x, z: next.z, why: 'no spare food and no junk that the plan does not need', planNeeds: needsRead,
+                    log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label, id: next.id, x: next.x, z: next.z, why: 'no spare quest food to free a slot',
                         pack: pack.map(i => `${i.id}${i.name ? ` ${i.name}` : ''} x${i.count ?? 1}`) })}`);
                     break;
                 }
