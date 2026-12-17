@@ -151,6 +151,8 @@ export function watchFightTicks(
             if (obj[key] === wrapper) obj[key] = orig;
         });
     };
+    // FIGHT_TICKS_TRACE=1 prints one FIGHT_TICK line for each tick that is not a cooldown (bench diagnosis).
+    const trace = process.env.FIGHT_TICKS_TRACE === '1';
     const sender = (o.sender ?? s) as { direct?: (a: any) => unknown; sdk?: unknown };
     wrap(sender, 'direct', note);
     wrap(sender.sdk, 'send', msg => {
@@ -212,6 +214,12 @@ export function watchFightTicks(
         });
         tally.ticks++;
         counts[kind]++;
+        if (trace && kind !== 'away' && kind !== 'cooldown') {
+            const c = p.combat;
+            const near = (st.nearbyNpcs ?? []).filter((n: NpcView) => o.ids.has(n.id) && (n.distance ?? 99) <= 3)
+                .map((n: NpcView & { x?: number; z?: number }) => `${n.index}:d${n.distance}:hp${n.hp}:t${n.targetIndex}:${n.inCombat ? 'c' : '-'}`).join(' ');
+            console.log(`FIGHT_TICK t=${now} ${kind} at=${p.worldX},${p.worldZ} anim=${p.animId ?? -1} dlg=${st.dialog?.isOpen ? 1 : 0} modal=${st.modalOpen ? 1 : 0} tgt=${c?.targetType ?? '-'}:${c?.targetIndex ?? -1} in=${lastInput ?? '-'} npcs=[${near}]`);
+        }
         if (prayerSentBefore && (kind === 'ready' || kind === 'retarget')) tally.prayerTicks++;
         prayerSentBefore = prayerSent;
         prayerSent = false;
