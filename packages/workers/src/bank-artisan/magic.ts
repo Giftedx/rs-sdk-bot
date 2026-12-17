@@ -3467,9 +3467,19 @@ export async function strikeStart(s: Session, o: { target: number; cap: number; 
     return { casts, stop };
 }
 
+/** The result of an alch run. A stop on supplies passes after one cast or more: a level up is not needed, so a row can
+ *  alch one item and then the next (plan-stages.ts magic-alch-lundail). No cast at all fails with "no alch progress",
+ *  unless allowEmpty (ALCH_ALLOW_EMPTY=1) makes that run a no-op. */
+export function alchOutcome(o: { met: boolean; failure: string; stop: string; casts: number; allowEmpty?: boolean }): { ok: boolean; failure: string } {
+    const failure = !o.failure && o.stop === 'supplies' && o.casts === 0 && !o.allowEmpty
+        ? 'no alch progress: the bank holds no supplies for one cast'
+        : o.failure;
+    return { ok: o.met || (!failure && o.stop === 'supplies'), failure };
+}
+
 export async function runAlch(
     s: Session,
-    o: { target: number; cap: number; item: string; stop?: () => boolean; walk: (x: number, z: number) => Promise<boolean> },
+    o: { target: number; cap: number; item: string; stop?: () => boolean; walk: (x: number, z: number) => Promise<boolean>; allowEmpty?: boolean },
     deps?: ArtisanExternalDeps,
 ) {
     if (!Number.isSafeInteger(o.target) || o.target < 2 || o.target > 99 || !Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 100000) {
@@ -3533,15 +3543,13 @@ export async function runAlch(
             stop = 'failure';
         }
     }
-    if (!failure && stop === 'supplies' && casts['low-alch'] + casts['high-alch'] + casts.strike === 0) {
-        failure = 'no alch progress: the bank holds no supplies for one cast';
-    }
     const gained = startLevel === undefined ? 0 : level() - startLevel;
     const met = level() >= o.target;
+    const outcome = alchOutcome({ met, failure, stop, casts: casts['low-alch'] + casts['high-alch'] + casts.strike, allowEmpty: o.allowEmpty });
     return {
-        ok: met || (!failure && stop === 'supplies' && gained > 0),
+        ok: outcome.ok,
         stop: met ? 'target' : stop,
-        failure,
+        failure: outcome.failure,
         level: level(),
         gained,
         magicXp: startXp === undefined ? 0 : xp() - startXp,
@@ -3738,6 +3746,7 @@ export async function runMagicCli(
                     target: Number(target),
                     cap: Number(cap ?? 5000),
                     item: env.ALCH_ITEM ?? 'feather',
+                    allowEmpty: env.ALCH_ALLOW_EMPTY === '1',
                     stop: () => stopped,
                     walk: async (x, z) =>
                         deps?.walkTargetPersist

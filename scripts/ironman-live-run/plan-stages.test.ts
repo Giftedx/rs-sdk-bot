@@ -359,14 +359,16 @@ describe('the row runner rules', () => {
         expect(parseStep(steps[2]!.text).env.ALCH_ITEM).toBe('iron_platebody');
         expect(parseStep(steps[3]!.text).env.ALCH_ITEM).toBe('willow_longbow');
         expect(steps[2]!.needsOwnedId).toBe(1115);
-        expect(steps[3]!.needsOwnedId).toBe(561);
+        expect(steps[3]!.needsOwnedId).toBe(847);
+        for (const st of steps.slice(2, 4)) expect(parseStep(st.text).env.ALCH_ALLOW_EMPTY).toBe('1');
         expect(steps[4]!.text).toContain('magic own-curse 99');
         for (const st of steps.slice(2)) expect(st.trains).toEqual({ skill: 'Magic', level: 99 });
         const at = (xp: number, owned: [number, number][]) => parseStatusView({ name: 'Iron', skills: [{ name: 'Magic', xp }], bank: owned.map(([id, count]) => ({ id, name: String(id), count })) }, 'Iron');
         expect(stepDecision(steps[2]!, at(700_000, [[561, 100]])).run).toBe(false);
         expect(stepDecision(steps[2]!, at(700_000, [[561, 100], [1115, 57]])).run).toBe(true);
-        expect(stepDecision(steps[3]!, at(700_000, [[847, 455]])).run).toBe(false);
-        expect(stepDecision(steps[3]!, at(700_000, [[847, 455], [561, 152]])).run).toBe(true);
+        // The status view may miss the natures the trip bought: the longbow step runs on the longbows alone.
+        expect(stepDecision(steps[3]!, at(700_000, [[561, 152]])).run).toBe(false);
+        expect(stepDecision(steps[3]!, at(700_000, [[847, 455]])).run).toBe(true);
         expect(stepDecision(steps[4]!, at(XP_99, [])).run).toBe(false);
     });
 

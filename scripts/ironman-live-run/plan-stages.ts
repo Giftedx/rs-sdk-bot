@@ -105,7 +105,7 @@ export const FIREBOLT_SHOP_CASTS = Math.ceil((xpForLevel(99) - xpForLevel(66)) /
 export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(shelfCostSpan(unitCost, 0, units) / 1000) * 1000;
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 const FIRE_STAVES = [1387, 1393, 1401];
-const NATURE_RUNE = 561, IRON_PLATEBODY = 1115;
+const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
@@ -673,15 +673,16 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // (ironman-boards.json magic-alch-lundail). The staff comes from the Magic Guild, as for Fire Bolt. The Lundail trip
     // (lundail-laws.ts, the Family Crest law route) buys the natures for the casts to 99, at most the shelf's 250, with
     // the coins the bank holds. The casts take the iron platebodies of the smithing loop first (336 coins back each),
-    // then willow longbows of the Fletching rows (192 coins back each). The platebody step needs a platebody owned and
-    // the longbow step a nature rune (alch-train fails with no cast). Own-curse trains any Magic XP the natures leave,
-    // as in magic-firebolt-shop-99, so the row ends at Magic 99.
+    // then willow longbows of the Fletching rows (192 coins back each). Each cast step needs its item owned, and ends
+    // when the natures or the items run out (ALCH_ALLOW_EMPTY=1: a step with no nature left is a no-op, because the
+    // status view can miss the natures the trip bought). Own-curse trains any Magic XP the natures leave, as in
+    // magic-firebolt-shop-99, so the row ends at Magic 99.
     'magic-alch-lundail': {
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
             { text: 'scripts/route/lundail-laws.ts 1 NATURES_TO_LEVEL=99' },
-            { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
-            { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow', trains: { skill: 'Magic', level: 99 }, needsOwnedId: NATURE_RUNE },
+            { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
+            { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
             { text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } },
         ],
         evidence: 'extra:magic-alch-platebody-banked (hosted run 48885279805) for the casts; lundail-laws.ts for the trip (live IronKilt Family Crest visit)',
