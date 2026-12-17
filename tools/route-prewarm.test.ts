@@ -260,6 +260,26 @@ test('with next rows, a prewarm takes no walk of a stage row the account has pas
     }
 });
 
+test('the sea-slug start walk after Draynor is a sweep search with no bank stock, as live HaggisIron waited for it', () => {
+    // HaggisIron.log:7281 prewarmed this walk with the bank stock (25,087 ms, ok), and the live sweep then searched it
+    // with none (HaggisIron.log:7434-7435), so the plan cache had no plan under the sweep's key and the account stood 15 s.
+    const live = [
+        'WALK_PLAN_SLOW {"from":{"x":3092,"z":3244,"level":0},"to":{"x":2641,"z":3171,"level":0,"src":"maps/m41_49.jm2:6554"},"ms":15000,"budgetMs":15000,"reason":"live wait limit"}',
+        'QUEST_SWEEP_SPELL {"from":{"x":3092,"z":3244,"level":0},"to":{"x":2641,"z":3171,"level":0,"src":"maps/m41_49.jm2:6554"},"planned":false,"travel":false}',
+    ];
+    const dir = mkdtempSync(join(tmpdir(), 'route-prewarm-seaslug-'));
+    try {
+        writeFileSync(join(dir, 'plan-27-sea-slug.log'), ['=== [2026-12-17T05:00:00.000Z] START plan-27-sea-slug account=HaggisIron release=aaaaaaaaaaaa freeGB=14 ===', ...live].join('\n'));
+        const walks = collectPrewarmWalks({ logsDir: dir, hours: 24, minMs: 2000, bots: ['HaggisIron'], rows: ['wc-3t-draynor', 'sea-slug'], as: 'HaggisIron' });
+        expect(walks).toEqual([{
+            bot: 'HaggisIron', from: { x: 3092, z: 3244, level: 0 }, to: { x: 2641, z: 3171, level: 0, src: 'maps/m41_49.jm2:6554' } as Tile,
+            ms: 15000, stock: false, row: 1,
+        }]);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('the first walk of a stage run is its first walk line, with no bank stock for a sweep search', () => {
     const from = { x: 2945, z: 3368, level: 0 }, to = { x: 3046, z: 3236, level: 0 };
     const line = (kind: string, extra: object = {}) => `${kind} ${JSON.stringify({ from, to, ...extra })}`;
