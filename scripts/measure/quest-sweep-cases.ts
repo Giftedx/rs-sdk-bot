@@ -720,9 +720,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       const items = (rows: number[][]) => rows.map(([id, count]) => ({ id: id!, count: count! }));
       const worn = (rows: number[][]) => rows.map(([id, slot]) => ({ id: id!, slot: slot!, count: 1 }));
       const resumed = (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":2,.*"inPlace":true/m.test(s) && !/^QUEST_SWEEP_BANK/m.test(s) && /^MILESTONE 100 /m.test(s);
-      const kit = [[74, 0], [1478, 2], [1387, 3], [2890, 5], [1580, 9], [89, 10]];
       return [
         // IronKilt plan-58: "RESULT fail temple reward space ... at=2162,4653,1", robes worn, the doll complete (%upass 7).
+        // The pack of IronKilt.log: 4 items kept before the bank pass (coins and the fire strike runes of
+        // QUEST_SWEEP_KIT), the tinderbox, bucket and owned bow 861 of QUEST_SWEEP_BANK_PASS, the rope, Nilhoof's 2 pies
+        // and pizza, the 3 worn items that the robes and the gauntlets replaced, and salmon to 26 slots (inv=26/28).
         { key: 'extra:sweep-upass-resume-temple', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 120_000,
           pass: (s: string) => resumed(s) && /^MILESTONE 8 /m.test(s) && !/^MILESTONE (?:dove|blood|ashes) /m.test(s)
             && ['blood', 'dove', 'ashes', 'shadow'].every(p => new RegExp(`^UPASS_DOLL .*"${p}"`, 'm').test(s)),
@@ -730,8 +732,9 @@ export function buildQuestSweepCases(): BenchCase[] {
             ...PRESETS.quest_upass!, position: { x: 2162, z: 4653, level: 1 },
             skills: { ...PRESETS.quest_upass!.skills, Prayer: 74, Magic: 96, Agility: 86, Herblore: 68, Runecraft: 1 },
             varps: { ...PRESETS.quest_upass!.varps, 161: 7, 162: base + doll + (1 << 21) },
-            equipment: worn([...kit, [1035, 4], [1033, 7]]),
-            inventory: items([[1492, 1], [1495, 1], [995, 15634], [555, 2], [590, 1], [1925, 1], [430, 1], [425, 1], [75, 1], [423, 1], ...Array.from({ length: 14 }, () => [333, 1])]),
+            equipment: worn([[74, 0], [1478, 2], [1385, 3], [2890, 5], [89, 10], [1035, 4], [1033, 7], [1495, 9]]),
+            inventory: items([[995, 29091], [554, 30], [556, 20], [558, 10], [590, 1], [1925, 1], [861, 1], [954, 1], [1492, 1], [2327, 1], [2327, 1], [2293, 1],
+              [426, 1], [428, 1], [1580, 1], ...Array.from({ length: 11 }, () => [329, 1])]),
           } },
         // A stop in the dwarves' cave with the shadow on the doll (%upass 7): Klank, the ashes, Kalrag, the dove, the temple.
         { key: 'extra:sweep-upass-resume-lower', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 300_000,
