@@ -10,6 +10,7 @@ import { onEntrana } from '../../../core/src/danger';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { gatherItems } from '../../../core/src/gather';
 import { componentId } from '../../../core/src/logout';
+import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -77,6 +78,24 @@ export function spinMenuStep(dialog: { isOpen: boolean; options: readonly { text
     if (dialog.options.some(o => o.componentId === 8875)) return 'select';
     if (direct && dialog.options.length === 1 && /continue/i.test(dialog.options[0]!.text)) return 'open';
     return 'clear';
+}
+
+// Glassblowing after a level-up banner. The pipe-on-glass OPHELDU closes the banner itself (OpHeldUHandler ->
+// Player.clearPendingAction -> closeModal) and starts the next batch in the same tick. A continue click ends the batch
+// too (Player.executeScript clears the weak queue when it resumes the banner script) and costs one more tick.
+// 'restart': send the fast restart with the banner open. 'stale': the banner of a restart already sent is still in
+// the state. 'click': click continue first. 'other': no continue page.
+export function glassLevelUpStep(
+    dialog: { isOpen: boolean; pageId?: unknown; options: readonly { text: string }[] } | null | undefined,
+    levelUp: boolean,
+    fast: boolean,
+    restartedPage: unknown,
+): 'none' | 'restart' | 'stale' | 'click' | 'other' {
+    if (!dialog?.isOpen) return 'none';
+    const page = dialog.pageId;
+    if (page !== undefined && page !== null && page === restartedPage) return 'stale';
+    if (dialog.options.length !== 1 || !/continue/i.test(dialog.options[0]!.text)) return 'other';
+    return levelUp && fast && page !== undefined && page !== null ? 'restart' : 'click';
 }
 
 export function spinLimits(maximum: number, reserve: number, cap: number, trips: number) {
@@ -2769,13 +2788,13 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         }
         await walkLocal(goal, tol);
     };
-    const closeModals = async () => {
+    const closeModals = async (keepDialog = false) => {
         check();
         if (s.sdk.getState()?.bank?.isOpen || s.sdk.getState()?.interface?.isOpen || s.sdk.getState()?.shop?.isOpen) {
             await s.sdk.sendCloseModal();
             await wait(() => !s.sdk.getState()?.bank?.isOpen && !s.sdk.getState()?.interface?.isOpen && !s.sdk.getState()?.shop?.isOpen, 8);
         }
-        if (s.sdk.getDialog()?.isOpen) {
+        if (!keepDialog && s.sdk.getDialog()?.isOpen) {
             await dismissDialogs(s, over);
         }
     };
@@ -2816,10 +2835,17 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             }
         }
     };
+    const fastLevelUp = () => hasDirectChannel(s) && canWriteHeldUse(s.client) && canSendCountNow(s.client);
+    const levelUpStep = (restartedPage: unknown) =>
+        glassLevelUpStep(s.sdk.getDialog(), isLevelUpDialog(s.sdk.getState()), fastLevelUp(), restartedPage);
     const blowHeld = async () => {
         let idle = 0;
+        let restartedPage: unknown;
         while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
-            await closeModals();
+            const banner = levelUpStep(restartedPage);
+            // A closeModal on a stale banner would clear the weak queue of the batch that the restart started.
+            await closeModals(banner === 'restart' || banner === 'stale');
+            const bannerPage = banner === 'restart' ? s.sdk.getDialog()?.pageId : undefined;
             const pipe = inv().find(i => i.id === 1785);
             const glass = inv().find(i => i.id === 1775);
             if (!pipe || !glass) throw Error('entrana glass pipe/molten missing during blow');
@@ -2836,7 +2862,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     writeHeldUse(s.client, { obj: glass.id, slot: glass.slot, useObj: pipe.id, useSlot: pipe.slot });
                     await s.direct({ type: 'clickComponent', componentId: componentId(opt.component), reason: 'SDK' });
                     if (opt.makeX) sendCountNow(s.client, opt.count);
-                    startedFast = await wait(() => held(1775) < glassBefore || craftingXp() > xpBefore || !!s.sdk.getDialog()?.isOpen, 4);
+                    if (bannerPage !== undefined) restartedPage = bannerPage;
+                    startedFast = await wait(
+                        () => held(1775) < glassBefore || craftingXp() > xpBefore || (levelUpStep(restartedPage) !== 'stale' && !!s.sdk.getDialog()?.isOpen),
+                        4,
+                    );
                     if (!startedFast && opt.makeX) clearCountFlag(s.client);
                 }
                 if (!startedFast && !over()) {
@@ -2856,8 +2886,10 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 let prevGlass = held(1775);
                 if (prevGlass < glassBefore) idle = 0;
                 while (held(1775) > 0 && !over() && !targetReached() && (o.maximum === undefined || made < o.maximum)) {
-                    const d = s.sdk.getDialog();
-                    if (d?.isOpen && d.options.length === 1 && /continue/i.test(d.options[0]!.text)) {
+                    const step = levelUpStep(restartedPage);
+                    if (step === 'restart') break;
+                    if (step === 'click') {
+                        const d = s.sdk.getDialog()!;
                         await s.sdk.sendClickDialog(d.options[0]!.index);
                         await wait(() => !s.sdk.getDialog()?.isOpen, 3);
                         break;
