@@ -6,6 +6,8 @@ import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../loot';
 import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { coldTripScope } from '../route-plan';
+import { npcDead } from '../prayer-guard';
+import { targetsMe } from '../randomevents';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { goTo, walkRoute } from '../walk';
 import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
@@ -614,6 +616,21 @@ export function nextVillagePack(item: number, here: Tile, kills: number, switche
     return here.z >= 3495 ? {x:2953,z:3484,level:0} : {x:2955,z:3501,level:0};
 }
 
+// The kill NPC that fights the player, nearest first. Outside a multi-combat area the game refuses an attack on another
+// NPC for 8 ticks after an NPC hits the player: "I'm already under attack!" (player_combat.rs2:108). Its own `inCombat`
+// is true, so the free-NPC rule never takes it.
+export function killTarget(st: any, ids: readonly number[], selfSlot: unknown): any | undefined {
+    return (st?.nearbyNpcs ?? [])
+        .filter((n: any) => ids.includes(n.id) && n.distance <= 15 && n.reachable !== false && !npcDead(n, st) && targetsMe(st, n, selfSlot))
+        .sort((a: any, b: any) => a.distance - b.distance)[0];
+}
+
+// Ticks with no sign of the fight (no hit on the target, and the player's combat target is another) before the fight
+// is left: a refused attack ("I'm already under attack!") can show the target for one tick, so bot.attack reports
+// success, and the fight then waited its whole 150-tick bound (bench extra:goblin-mail-3-village, ticks 5 to 157).
+// The slowest melee or ranged weapon swings every 7 ticks.
+export const KILL_STALE_TICKS = 8;
+
 async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops: number; idle: number; fights: number; switchedAt: number }): Promise<StepOutcome> {
     const { s, st, held, here, gathers, targets, blockedGround, groundKey } = ctx;
     // The nearest free one in sight; its drop lands on its tile when it dies, and another player's kill drops nothing for us.
@@ -636,8 +653,9 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     }
     // An animal behind a fence has no route (`reachable` false): the attack is never sent and the fight waits it out
     // (900 idle ticks beside the chickens at 3198,3355 on a strict Demon Slayer run).
-    const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false;
-    const npc = (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false && !npcDead(n, st());
+    const npc = killTarget(st(), ids, (s.client as { selfSlot?: unknown } | undefined)?.selfSlot)
+        ?? (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => a.distance - b.distance)[0];
     // A source that has given a kill is worth its respawn (goblins return within about 50 ticks); one that shows no free
     // animal at all is left after 30. When matching targets stand behind a locked barrier (Champions' Guild coop) with no
     // reachable animal after opening any adjacent door, skip the cluster immediately instead of idling across every spawn.
@@ -717,13 +735,29 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     };
     // A fight that reaches the hitpoint floor is abandoned: the bot walks away and the sweep fails short of the item.
     const hp = () => st()?.skills?.find((k: any) => k.name === 'Hitpoints'), floor = Math.max(5, Math.ceil((hp()?.baseLevel ?? 10) * 0.25)), low = () => (hp()?.level ?? 99) <= floor;
-    const finished = () => gone() || !!drop() || low();
-    const interrupted = () => finished() || isAnyWindowOpen(st());
+    // The lethal hit shows hp 0 two or three ticks before the NPC leaves (npc_death.rs2: arrive delay, death
+    // animation, npc_delay(1), npc_del), and its drop lands as it leaves.
+    // A Chaos druid waits for its removal: its empty herb roll is settled by the bones it leaves (settled, below).
+    const dying = () => { const current = currentTarget(); return !druid && !!current && npcDead(current, st()); };
+    // A sign of the fight: the player targets the NPC, moves toward it, or the NPC's health or last hit changes.
+    const sign = () => {
+        const p = st()?.player, c = currentTarget();
+        return `${p?.combat?.targetType === 'npc' && p.combat.targetIndex === npc.index}:${p?.worldX},${p?.worldZ}:${c?.hp}:${c?.lastCombatTick}`;
+    };
+    let lastSign = sign(), signAt = s.tick();
+    const stale = () => {
+        const now = sign();
+        if (now !== lastSign || now.startsWith('true')) { lastSign = now; signAt = s.tick(); }
+        return !spell && s.tick() - signAt > KILL_STALE_TICKS;
+    };
+    const finished = () => gone() || dying() || !!drop() || low();
+    const interrupted = () => finished() || isAnyWindowOpen(st()) || stale();
     const end = s.tick() + 150;
     let resumed = false;
     while (!finished() && s.tick() < end) {
         await waitUntil(s, interrupted, { timeoutTicks: Math.min(spell ? 5 : 150, end - s.tick()) });
         if (finished() || s.tick() >= end) break;
+        if (stale() && !isAnyWindowOpen(st())) return 'continue';
         if (isAnyWindowOpen(st())) {
             if (isServiceWindowOpen(st())) return { error: 'service window blocks kill gather' };
             if (resumed) return 'continue';
@@ -747,15 +781,18 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         await waitUntil(s, () => !(st()?.player?.combat?.inCombat), { timeoutTicks: 40 });
         return { error: `kill of ${npc.name} abandoned at ${hp()?.level} of ${hp()?.baseLevel} hitpoints` };
     }
-    // The drop lands as the animal dies; a kill without one (123 of 128 goblins) moves on after three ticks.
+    // The drop lands as the animal leaves; a kill without one (118 of 128 village goblins) moves on after three ticks.
     const disappeared = gone();
-    if (disappeared) tally.kills++;
+    if (disappeared || dying()) tally.kills++;
+    // At the lethal hit the next fight starts at once. The drop lands during it: the fight's drop check (`seen` is
+    // taken before the attack) or the next round's pickup takes it. The last fight of the budget still waits for it.
+    if (!disappeared && dying() && !drop() && tally.fights < killAttempts(g.id, g.count)) return 'continue';
     const settled = () => {
         if (!druid || !disappeared || here().level !== level) return false;
         const pile = bones().filter(atKill);
         return pile.length > priorBones.filter(atKill).length && pile.some((i: any) => canSessionLootGroundItem(s, i));
     };
-    await waitUntil(s, () => !!drop() || settled(), { timeoutTicks: 3 });
+    await waitUntil(s, () => !!drop() || settled(), { timeoutTicks: disappeared ? 3 : 6 });
     const got = drop();
     if (!got) return 'continue';
     tally.drops++;

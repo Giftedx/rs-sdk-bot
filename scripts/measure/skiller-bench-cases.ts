@@ -850,6 +850,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // cost: walk to the source, take the item, bank it.
     ...ERRAND_PROOFS.map(([key, id, count, x, z]) => ({ ...skiller('foraging', 'spawn', 'fresh_lumbridge', [String(id), String(count), 'TICKS=400'],
         { presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }), key: `extra:errand-${key}` })),
+    // Goblin Diplomacy's three goblin mail by kills in Goblin Village (gather/sources.ts KILL_SOURCES[288], 10 of 128
+    // village goblin kills), with HaggisIron's levels and its Excalibur and anti-dragon shield at plan-33. The
+    // QUEST_SWEEP_KILLS line gives ticks per kill, so drop luck does not hide the kill rate.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['288', '3', 'TICKS=3000'],
+        { presetConfig: { position: { x: 2956, z: 3490, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 },
+            equipment: [{ id: 35, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }] } }),
+      key: 'extra:goblin-mail-3-village', timeoutMs: 900_000 },
     // HaggisIron plan-33's doogle leaves errand from where the step before it ended (Sheep Herder, 2617,3299), not from
     // the host's place. `far-held` has no NEAR: the nearest spawn is the Feldip one at 2562,2973, and the bank walk ends
     // past TICKS with the item held. `far-near` is the errand step as errand-stack.ts errandStep writes it. A pass banks
