@@ -176,6 +176,8 @@ test('overflow workers terminate after overflowIdleMs while slot 0 stays warm, a
 
 test('routeServiceEnv keeps DFG JIT enabled, enables concurrent GC without MiniVM, and clears low bot RAM cap and host pool flags', () => {
     const env = routeServiceEnv({
+        // The watchdog task's environment holds LEAN_BUN_ENV, so the service is started with a 2 MiB JIT reservation.
+        BUN_JSC_jitMemoryReservationSize: '2097152',
         BUN_JSC_useDFGJIT: '0',
         BUN_JSC_useConcurrentGC: '0',
         BUN_JSC_forceMiniVMMode: '1',
@@ -187,6 +189,8 @@ test('routeServiceEnv keeps DFG JIT enabled, enables concurrent GC without MiniV
         PATH: 'x',
     });
     expect(env.BUN_JSC_useDFGJIT).toBe('1');
+    expect(env.BUN_JSC_jitMemoryReservationSize).toBe('16777216');
+    expect(routeServiceEnv({}).BUN_JSC_jitMemoryReservationSize).toBe('16777216');
     expect(env.BUN_JSC_useConcurrentGC).toBe('1');
     expect(env.BUN_JSC_forceMiniVMMode).toBe('0');
     expect(env.BUN_JSC_numberOfGCMarkers).toBe('2');
