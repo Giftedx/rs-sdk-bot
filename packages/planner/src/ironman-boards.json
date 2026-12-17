@@ -2172,8 +2172,9 @@
       "source": "ironman-plan-stages 08-thieve-knights hosted lockstep run 49149470696 (1412/1433/1509t, seeds 7/8/9). Finish Thieving and buy the missing ropes.",
       "coins": {
         "perTick": 11.95,
+        "farmPerTick": 20.38,
         "farm": true,
-        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here"
+        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here farmPerTick: the knight farm the row runner runs at Thieving 99 before a costly row (PLAN_ROW_FARM, scripts/aio-skiller.ts thieving knights TARGET_COINS): 21,700 coins in 1,059 ticks and 22,050 in 1,088 (RESULT ok ... coinsPerTick=20.49 / 20.27, plan-39-smith-iron-furnace of route run 50007666165 seeds 7 / 9), 20.38 pooled."
       },
       "setupTicks": {
         "floor": 103,

@@ -122,8 +122,10 @@ export interface IronmanActivity {
     suppliedBy?: SupplyAlternative[];
     /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
-     *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
-     *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp).
+     *  `farm`: once the step is done, a later shortfall is farmed there at `farmPerTick` (default `perTick`) before the
+     *  costly step (the live row runner pickpockets knights to a coin target, plan-row-live.ts coinFarmStep).
+     *  `farmPerTick`: the coins a tick of that later farm, when the skill the step ends at earns more than its own
+     *  ticks did.
      *  `shelf`: units bought at the start, one for each `unitXp` of the train XP still to gain, so the cost follows the
      *  step's place in the schedule. Steps that name one shelf `id` share its sales: the k-th unit sold from it costs
      *  floor((1000 + min(delta x k, 5000)) x `cost` / 1000) (shop.rs2 calc_shop_value at sell 1000; `delta` the shop's
@@ -136,6 +138,7 @@ export interface IronmanActivity {
         cost?: number;
         gain?: number;
         perTick?: number;
+        farmPerTick?: number;
         source: string;
         farm?: boolean;
         shelf?: CoinShelf | CoinShelf[];
@@ -175,6 +178,9 @@ export function spareState(byId: ReadonlyMap<string, IronmanActivity>, done: Rea
 }
 
 export interface CoinShelf { id: string; cost: number; unitXp: number; delta?: number; stock?: number }
+
+/** The coins a tick of a later farm at a `coins.farm` step. */
+export const farmRateOf = (c: { perTick?: number; farmPerTick?: number }): number => c.farmPerTick ?? c.perTick ?? 0;
 
 /** The shelves of a step's `coins.shelf`, as a list. */
 export function coinShelves(a: IronmanActivity): readonly CoinShelf[] {
@@ -446,8 +452,8 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
             }
         }
         if (a.coins) {
-            const { cost = 0, gain = 0, perTick = 0, source } = a.coins;
-            if (![cost, gain, perTick].every(n => Number.isFinite(n) && n >= 0) || !source) {
+            const { cost = 0, gain = 0, perTick = 0, farmPerTick = 0, source } = a.coins;
+            if (![cost, gain, perTick, farmPerTick].every(n => Number.isFinite(n) && n >= 0) || !source) {
                 throw new Error(`Activity ${a.id} has invalid coins ${JSON.stringify(a.coins)}`);
             }
             const { shelf, back } = a.coins;
@@ -1004,7 +1010,7 @@ export function trySimulate(
     const farm: { rate: number; place?: string } = s0 ? { rate: s0.farmRate, place: s0.farmPlace } : { rate: 0 };
     // The farm step relogs as it farms. Only a farm step sets farm.rate, so its rate names it.
     const farmCharge = new Map<number, number>();
-    for (const f of byId.values()) if (f.coins?.farm && (f.coins.perTick ?? 0) > 0) farmCharge.set(f.coins.perTick!, farmRelogTicks(f, mode));
+    for (const f of byId.values()) if (f.coins?.farm && farmRateOf(f.coins) > 0) farmCharge.set(farmRateOf(f.coins), farmRelogTicks(f, mode));
     let qpFinish: number | null = s0 ? s0.qpFinish : null;
     let t = s0 ? s0.t : 0;
     let currentPlace: string | undefined = s0?.currentPlace;
@@ -1158,7 +1164,7 @@ export function trySimulate(
             : [];
 
         coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
-        if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
+        if (a.coins?.farm && farmRateOf(a.coins) > 0) { farm.rate = farmRateOf(a.coins); farm.place = a.place; }
         laws += a.lawRunes?.count ?? 0;
         done.add(id);
         if (levelQuestIds().has(id)) walkM = walkMatrix(done);

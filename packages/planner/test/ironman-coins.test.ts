@@ -37,3 +37,17 @@ test('the coin model follows HaggisIron\'s live coins: Dragon Slayer and the Shi
     expect(after.get('cook-catherby')!).toBeLessThanOrEqual(live);
     expect(after.get('cook-catherby')!).toBeGreaterThan(live - (LIVE_COINS_AFTER['thieve-knights']! - after.get('thieve-knights')!) - 500);
 });
+
+test('a coin farm runs at the farm step\'s farmPerTick: the knight farm at Thieving 99, not the training rate', () => {
+    const acts = loadIronmanActivities();
+    const seeds = JSON.parse(readFileSync(join(import.meta.dir, '..', 'src', 'ironman-seeds.json'), 'utf8')) as { accounts: Record<string, string[]> };
+    const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
+    const farmTicks = (list: typeof acts) => simulateIronmanSchedule(seeds.accounts.HaggisIron!, list, snapshot, 'realistic').order
+        .reduce((n, s) => n + s.coinFarmTicks, 0);
+    const knights = acts.find(a => a.id === 'thieve-knights')!;
+    expect(knights.coins).toMatchObject({ perTick: 11.95, farmPerTick: 20.38, farm: true });
+    const atTrainingRate = acts.map(a => a !== knights ? a : { ...a, coins: { ...a.coins!, farmPerTick: undefined } });
+    const measured = farmTicks(acts), old = farmTicks(atTrainingRate);
+    expect(measured).toBeGreaterThan(0);
+    expect(measured).toBeLessThan(old * 0.7);
+});
