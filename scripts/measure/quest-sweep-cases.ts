@@ -851,6 +851,34 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:hero-assist-staged', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
       pass: s => ok(s) && s.includes('assist=true') && s.includes('staged=true') },
+    // The staged partner with no law rune (live Mightyrod, plan-39-heroes-quest): after Grip it logs out at the arrow slit
+    // and the main finishes (quest-hero.ts heroAssistExit).
+    { key: 'extra:hero-assist-no-exit-runes', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged', presetConfig: { ...PRESETS.quest_hero_assist_staged!,
+        inventory: PRESETS.quest_hero_assist_staged!.inventory!.filter(i => i.id !== 563) } }],
+      pass: s => ok(s) && s.includes('assist=true') && s.includes('exit=logout') },
+    // The rerun of plan-39-heroes-quest: HaggisIron stopped in Scarface Pete's mansion at %heroquest 11 (varp 188) with
+    // Grip's keys, its lava eel kit, black armour and ice gloves worn (its status file). The main goes on at the treasure
+    // room (heroBlackArmPlan); the staged partner with no law rune sees grip-dead and logs out.
+    { key: 'extra:hero-resume-mansion', script: 'scripts/aio-quester.ts', preset: 'quest_hero', scriptArgs: ['hero'], timeoutMs: 900_000,
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged', presetConfig: { ...PRESETS.quest_hero_assist_staged!,
+        inventory: PRESETS.quest_hero_assist_staged!.inventory!.filter(i => i.id !== 563) } }],
+      presetConfig: { ...PRESETS.quest_hero!, position: { x: 2767, z: 3194, level: 0 }, coins: 161,
+        varps: { ...PRESETS.quest_hero!.varps, 188: 11 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Fishing: 99, Cooking: 99, Woodcutting: 99, Firemaking: 99, Prayer: 81, Magic: 87, Crafting: 82, Smithing: 90, Agility: 82, Thieving: 99, Mining: 64, Herblore: 48, Ranged: 46 },
+        equipment: [[1165, 0], [1125, 4], [1077, 7], [1580, 9]].map(([id, slot]) => ({ id: id!, count: 1, slot: slot! })),
+        inventory: [[97, 1], [307, 1], [313, 25], [1586, 1], [1511, 1], [590, 1], [1588, 1], [1590, 1], [563, 6], [556, 44], [554, 7],
+          ...Array.from({ length: 8 }, () => [329, 1])].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && s.includes('exit=logout')
+        && !/MILESTONE (start|katrine|grubor|misc key|grip keys) /.test(s) },
+    // A partner left in the side room without its kit and without a law rune walks out the Phoenix way (side door, panel,
+    // kitchen door: quest-hero.ts leaveKaramja), takes the customs ship with the coins of its pack (live Mightyrod held
+    // 270), banks and stages again.
+    { key: 'extra:hero-helper-prep-side-room', script: 'scripts/generated/quest-hero.ts', preset: 'quest_hero_assist', scriptArgs: ['--prepare-helper'],
+      presetConfig: { ...PRESETS.quest_hero_assist!, position: { x: 2780, z: 3198, level: 0 }, coins: 270,
+        varps: { ...PRESETS.quest_hero_assist!.varps, 188: 5 } },
+      timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('assist side room exit: cannot cast') && s.includes('sideRoom=1 key=1') },
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('helperPrep=preset') && s.includes('helperDone=true') },

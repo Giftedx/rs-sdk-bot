@@ -17,6 +17,8 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 
 export const HERO_PREP_ITEMS = {
     coins: 995,
@@ -508,6 +510,11 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     q.milestone('hero-prep staged');
 }
 
+// The count of an item in the pack and worn.
+function heldCount(q: { inv(): any[]; st(): any }, id: number): number {
+    return [...q.inv(), ...(q.st()?.equipment ?? [])].reduce((n: number, it: any) => n + (it?.id === id ? (it.count ?? 1) : 0), 0);
+}
+
 export async function runHeroPrep(account?: string, existingSession?: Session): Promise<void> {
     const q = await openQuest({
         cap: 4500,
@@ -523,9 +530,14 @@ export async function runHeroPrep(account?: string, existingSession?: Session): 
             waitTicks: (ticks = 1) => q.waitTicks(ticks),
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
-        await ensureHeroPrep(handle);
+        // A rerun of the row after quest-hero.ts stopped part way: the kit for the rest is held, and the bank pass would
+        // deposit Grip's keys and the worn ice gloves (plan-39-heroes-quest stopped in Scarface Pete's mansion).
+        const state = questFlags((q.s as { client?: unknown }).client)?.find(f => /^hero(?:'s|es) quest$/i.test(f.name))?.state;
+        const resume = state === 'started' && heroResumeKitHeld(id => heldCount(q, id));
+        if (resume) console.log(`HERO_PREP_RESUME ${JSON.stringify({ state, at: [q.pos()?.worldX, q.pos()?.worldZ, q.lvl()] })}`);
+        else await ensureHeroPrep(handle);
         if (existingSession) return;
-        await q.end(true, 'hero-prep');
+        await q.end(true, resume ? 'hero-prep resume: quest started, kit held' : 'hero-prep');
     } catch (e) {
         if (existingSession) throw e;
         await q.fail(String(e));

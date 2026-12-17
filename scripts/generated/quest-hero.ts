@@ -21,6 +21,7 @@
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { FIRE_SPELLS, FIRE_STAVES } from '../../packages/workers/src/quest/fire-spells';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, heroBlackArmPlan, heroBlackArmStage } from '../../packages/workers/src/quest/hero-resume';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -140,6 +141,16 @@ export function heroAssistKitMissing(held: Readonly<Record<number, number>>, mag
     return missing;
 }
 
+/**
+ * How the Phoenix assist leaves after Grip: Varrock Teleport with its runes in the pack (or a staff worn), else a logout
+ * at the arrow slit. A helper tick counts on no board, and the kit stays staged for the next assist. Live Mightyrod
+ * held 190 air runes and no law rune (its bank had none), and the walk out stopped the main's quest (plan-39-heroes-quest
+ * WALK_NO_ROUTE from 2780,3197).
+ */
+export function heroAssistExit(pack: Readonly<Record<number, number>>, wornIds: readonly number[], magicLevel: number): 'teleport' | 'logout' {
+    return castable('magic:varrock_teleport', id => pack[id] ?? 0, wornIds, magicLevel) ? 'teleport' : 'logout';
+}
+
 const BRONZE_PICKAXE = 1265;
 export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefined, ids: number[]): Set<number> | undefined {
     if (!blackArm || smithing === undefined || smithing >= 99 || !ids.includes(BRONZE_PICKAXE)) return;
@@ -206,7 +217,10 @@ process.env.STALL_TICKS ??= String(CAP);
 // only after Grip's misc key. Live IronKilt stood 27 ticks at Achietties for Mightyrod's login (plan-38-heroes-quest,
 // LEDGER longestIdle=27@t600).
 let p: Q | undefined;
-const pOpen: Promise<Q> = openQuest({ name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] }).then(q => (p = q));
+// After Grip, the assist sets keepAlive: a failure of its exit throws to phoenixAssist and ends the helper alone. Without
+// it, the helper's fail() logs out both accounts (others) and stops the main's run.
+const helperOpts: NonNullable<Parameters<typeof openQuest>[0]> = { name: HELPER, cap: CAP, burst: true, others: () => b ? [b.s] : [] };
+const pOpen: Promise<Q> = openQuest(helperOpts).then(q => (p = q));
 pOpen.catch(() => {});
 if (!PREPARE) b = await openQuest({ name: MAIN, cap: CAP, burst: true, others: () => p && !pClosed ? [p.s] : [] });
 const B: Q | undefined = b;
@@ -348,6 +362,15 @@ const inBrimhaven = (q: Q) => onKaramja(q) && x(q) <= 2820 && z(q) >= 3140;
 const onEntrana = (q: Q) => !under(q) && q.lvl() === 0 && x(q) >= 2795 && x(q) <= 2880 && z(q) >= 3325 && z(q) <= 3405;
 async function leaveKaramja(q: Q, label: string): Promise<void> {
     const onDeck = () => q.lvl() === 1 && q.near(2683, 3268, 8);
+    // Out of the side room the Phoenix way, the reverse of its way in: the side door opens from its own row without the
+    // key (brimhaven_scarface_mansion.rs2 pete_sidedoor), then the kitchen panel and the kitchen door. The side room is
+    // inside the box of the mansion below, and Garv's door is not reachable from it (plan-39-heroes-quest WALK_NO_ROUTE
+    // from 2780,3197 to 2774,3188).
+    if (inHeroSideRoom(q.pos())) {
+        await doorFrom(q, LOC.side, { x: 2781, z: 3197 }, () => z(q) <= 3196, `${label} side door out`);
+        await doorFrom(q, LOC.panel, { x: 2786, z: 3190 }, () => x(q) >= 2787, `${label} panel out`);
+        await doorFrom(q, LOC.kitchen, { x: 2788, z: 3190 }, () => z(q) <= 3189, `${label} kitchen door out`);
+    }
     // Out of Scarface's mansion first: its quest doors are blocked for the walker (blockQuestDoors), so the Black Arm
     // member leaves the treasure room with Grip's keys and the mansion by Garv's door, the reverse of its way in (hosted
     // run 47465677655 stopped at 2768,3199).
@@ -723,7 +746,7 @@ const heldCounts = (q: Q): Record<number, number> => {
 // With prepareOnly it stops at the arrow slit (or at the meet, without the misc key) and the caller logs it out.
 async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     blockQuestDoors(q);
-    const stage = await readQuestJournalStage(q, 'hero', /Hero(?:'s|es') Quest/i, heroPhoenixStage);
+    const stage = await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, heroPhoenixStage);
     if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
     const staged = stage >= 4 && inHeroSideRoom(q.pos()) && heroAssistKitMissing(heldCounts(q), magic, true).length === 0;
@@ -800,10 +823,12 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     if (prepareOnly) return;
     set('p-ready');
     q.milestone('side room');
-    await waitFlag(q, 'b-cabinet', 2400);
+    // A main that resumes with Grip's keys sets grip-dead at its start (heroBlackArmPlan gripKill false): no cast then.
+    if (!(await q.waitUntil(() => flags.has('b-cabinet') || flags.has('grip-dead'), 2400))) await q.fail('partner never reached b-cabinet');
     const spellCompId = componentId(spellComp);
     let last = -100;
     const gripDead = () => flags.has('grip-dead') || (!npcsOf(q, [NPC.grip]).length && !!ground(q, ITEM.gripKeys));
+    const resumed = flags.has('grip-dead');
     for (let t = 0; t < 600 && !gripDead(); t++) {
         await q.guard('assist grip');
         if (!at(q, { x: 2780, z: 3198 })) await q.dash('assist arrow slit', 2780, 3198, 0, 6);
@@ -816,21 +841,61 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     }
     if (!gripDead()) await q.fail('grip not killed from the side room');
     set('grip-dead');
-    q.milestone('grip');
-    await tele(q, 'varrock teleport assist exit', 'magic:varrock_teleport');
-    await openBankChecked(handle, 'phoenix assist return', varrockBank);
-    await unequipAll(handle);
-    await depositAllExcept(handle, new Set());
-    await closeBankChecked(handle);
-    await q.dispose();
+    if (!resumed) q.milestone('grip');
+    await assistExit(q, handle, varrockBank);
+}
+
+// The assist after Grip: nothing that it does from here can stop the main's quest. With the Varrock Teleport runes it
+// banks its kit at Varrock; without them, or when a step of that fails, it logs out where it stands.
+async function assistExit(q: Q, handle: QuestPrepHandle, bank: { x: number; z: number; level: number }): Promise<void> {
+    const pack: Record<number, number> = {};
+    for (const it of q.inv()) if (it?.id) pack[it.id] = (pack[it.id] ?? 0) + (it.count ?? 1);
+    const exit = heroAssistExit(pack, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter(Boolean), q.s.sdk.getSkill('Magic')?.level ?? 1);
+    console.log(`NOTE phoenixAssist exit=${exit} at=${x(q)},${z(q)}`);
+    helperOpts.keepAlive = true;
+    let detail = exit === 'teleport' ? 'phoenix assist banked' : `phoenix assist logged out at ${x(q)},${z(q)}: no Varrock Teleport runes`;
+    try {
+        if (exit === 'teleport') {
+            await tele(q, 'varrock teleport assist exit', 'magic:varrock_teleport');
+            await openBankChecked(handle, 'phoenix assist return', bank);
+            await unequipAll(handle);
+            await depositAllExcept(handle, new Set());
+            await closeBankChecked(handle);
+        }
+    } catch (e) {
+        detail = `phoenix assist exit failed, logged out at ${x(q)},${z(q)}: ${String(e).slice(0, 160)}`;
+        console.log(`WARN ${detail}`);
+    }
+    await q.dispose().catch(() => undefined);
     pClosed = true;
-    await settle([q.s], true, 'phoenix assist banked', { log: l => console.log(`HELPER_SETTLE ${l}`) });
+    await settle([q.s], true, detail, { log: l => console.log(`HELPER_SETTLE ${l}`) });
 }
 
 // ---- The Black Arm account ----
+// The Black Arm stage: the quest list colour for a quest not started, else the journal (heroBlackArmStage).
+async function blackArmStage(q: Q): Promise<number> {
+    const state = questFlags((q.s as { client?: unknown }).client)?.find(f => /^hero(?:'s|es) quest$/i.test(f.name))?.state;
+    if (state === 'not started') return HERO_BLACKARM.notStarted;
+    let seen = '';
+    try {
+        return await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, body => heroBlackArmStage(seen = body));
+    } catch (e) {
+        return q.fail(`${String(e)}; journal "${journalText(seen).slice(0, 300)}"`);
+    }
+}
+
+// A rerun goes on from the journal stage and the items held (heroBlackArmPlan): plan-39-heroes-quest stopped in the
+// mansion at %heroquest 11 with Grip's keys, and its rerun opens the treasure room without Grip or the partner.
 async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): Promise<void> {
     blockQuestDoors(q);
-    await start(q);
+    const stage = await blackArmStage(q);
+    if (stage === -1) await q.fail('main is on the Phoenix side of the Heroes\' Quest');
+    if (stage >= HERO_BLACKARM.complete) await q.fail('refused: Hero\'s Quest is complete');
+    const plan = heroBlackArmPlan(stage, id => heldCounts(q)[id] ?? 0);
+    console.log(`NOTE blackarm journal stage=${stage} plan=${Object.entries(plan).filter(([, v]) => v).map(([k]) => k).join(',')}`);
+    // The partner's Grip part is done: a staged assist logs in, sees this and leaves.
+    if (!plan.gripKill) set('grip-dead');
+    if (plan.start) await start(q);
     q.blockDoor(0, LOC.baDoor.x, LOC.baDoor.z);
     const toKatrine = async (label: string) => {
         await q.walk(`${label} east door`, [{ x: 3197, z: 3384, tol: 0 }]);
@@ -838,83 +903,107 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
         await q.dash(`${label} room`, 3191, 3384, 0, 10);
         await q.openDoor(`${label} door 2`, 3190, 3384);
     };
-    await teleIfCastable(q, 'varrock teleport', 'magic:varrock_teleport');
-    await toKatrine('katrine');
-    await q.talk('katrine', /^katrine$/i, [/rank of master thief/i], () => q.sawText(/four leafed clover/i) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
-    q.milestone('katrine');
-    await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
-    await iceQueen(q);
-    await toBrimhaven(q, true);
-    // Grubor's door: the HQ is east of it. Before the password the op talks to Grubor through it.
-    const inHq = () => (x(q) >= 2811 && x(q) <= 2815 && z(q) >= 3167 && z(q) <= 3178) || (x(q) >= 2805 && x(q) <= 2810 && z(q) >= 3171 && z(q) <= 3178);
-    await q.walk('grubor door', [{ x: 2810, z: 3170, tol: 0 }]);
-    for (let k = 0; k < 6 && !inHq(); k++) {
-        await q.guard('grubor');
-        if (!at(q, { x: 2810, z: 3170 })) await q.dash('grubor stand', 2810, 3170, 0, 15);
-        await q.opLoc(liveLoc(q, LOC.grubor), 1);
-        await q.waitUntil(() => inHq() || q.dialogOpen(), 8);
-        if (q.dialogOpen()) await q.converse([/four leaved clover/i], () => !q.dialogOpen(), 30);
+    if (plan.katrine) {
+        await teleIfCastable(q, 'varrock teleport', 'magic:varrock_teleport');
+        await toKatrine('katrine');
+        await q.talk('katrine', /^katrine$/i, [/rank of master thief/i], () => q.sawText(/four leafed clover/i) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
+        q.milestone('katrine');
     }
-    if (!inHq()) await q.fail('not into the Black Arm hideout');
-    q.milestone('grubor');
-    await q.talk('trobert', /^trobert$/i, [/help me get scarface pete's candlesticks/i, /i volunteer/i], () => q.has(ITEM.papers) && !q.dialogOpen(), AT.trobert, 60);
-    q.milestone('trobert');
-    await q.walk('grubor door inside', [{ x: 2811, z: 3170, tol: 0 }]);
-    await doorFrom(q, LOC.grubor, { x: 2811, z: 3170 }, () => !inHq(), 'grubor door out');
+    if (plan.iceQueen) {
+        await teleIfCastable(q, 'camelot teleport', 'magic:camelot_teleport');
+        await iceQueen(q);
+    }
     const inMansion = () => z(q) >= 3188 && x(q) >= 2759 && x(q) <= 2781;
-    for (const id of BLACK) await wear(q, id);
-    await q.walk('to garv', [{ x: AT.garv.x, z: AT.garv.z - 1, tol: 2 }]);
-    await q.talk('garv', /^garv$/i, [], () => q.sawText(/grip will want to talk to you/i) && !q.dialogOpen(), AT.garv, 40);
-    await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
-    await q.talk('grip', /^grip$/i, [/anything i can do now/i, /what do my duties involve/i], () => q.has(ITEM.miscKey) && !q.dialogOpen(), AT.grip, 60);
-    q.milestone('misc key');
-    if (await assisted) await waitFlag(q, 'p-bank-checked', 300);
-    if (!flags.has('p-has-misc-key')) {
-        await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
-        await waitFlag(q, 'p-at-meet', 2400);
-        await hand(q, await helperReady, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
-        await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
+    const inTreasure = () => x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196 && z(q) <= 3200;
+    const mansionLeft = plan.hideout || plan.garv || plan.grip || plan.gripKill || plan.treasure;
+    if (mansionLeft && !inBrimhaven(q)) await toBrimhaven(q, true);
+    if (plan.hideout) {
+        // Grubor's door: the HQ is east of it. Before the password the op talks to Grubor through it.
+        const inHq = () => (x(q) >= 2811 && x(q) <= 2815 && z(q) >= 3167 && z(q) <= 3178) || (x(q) >= 2805 && x(q) <= 2810 && z(q) >= 3171 && z(q) <= 3178);
+        await q.walk('grubor door', [{ x: 2810, z: 3170, tol: 0 }]);
+        for (let k = 0; k < 6 && !inHq(); k++) {
+            await q.guard('grubor');
+            if (!at(q, { x: 2810, z: 3170 })) await q.dash('grubor stand', 2810, 3170, 0, 15);
+            await q.opLoc(liveLoc(q, LOC.grubor), 1);
+            await q.waitUntil(() => inHq() || q.dialogOpen(), 8);
+            if (q.dialogOpen()) await q.converse([/four leaved clover/i], () => !q.dialogOpen(), 30);
+        }
+        if (!inHq()) await q.fail('not into the Black Arm hideout');
+        q.milestone('grubor');
+        await q.talk('trobert', /^trobert$/i, [/help me get scarface pete's candlesticks/i, /i volunteer/i], () => q.has(ITEM.papers) && !q.dialogOpen(), AT.trobert, 60);
+        q.milestone('trobert');
+        await q.walk('grubor door inside', [{ x: 2811, z: 3170, tol: 0 }]);
+        await doorFrom(q, LOC.grubor, { x: 2811, z: 3170 }, () => !inHq(), 'grubor door out');
     }
-    await waitFlag(q, 'p-ready', 1500);
-    const stand = { x: 2775, z: 3197 };
-    for (let k = 0; k < 8 && !flags.has('grip-dead'); k++) {
-        await q.guard('cabinet');
-        if (!q.near(stand.x, stand.z, 0)) await q.walk('cabinet', [{ ...stand, tol: 0 }]);
-        await q.waitUntil(() => npcsOf(q, [NPC.guard]).some(n => Math.max(Math.abs(n.x - stand.x), Math.abs(n.z - stand.z)) <= 3), 60);
-        await q.opLoc(liveLoc(q, LOC.cabinet, [2635, 2636]), 1);
-        await q.waitUntil(() => q.dialogOpen(), 12);
-        if (q.dialogOpen()) await q.converse([/won't notice me/i], () => !q.dialogOpen(), 20);
-        set('b-cabinet');
-        await q.waitUntil(() => flags.has('grip-dead') || !!ground(q, ITEM.gripKeys), 40);
-        if (ground(q, ITEM.gripKeys)) set('grip-dead');
+    if (plan.garv) {
+        for (const id of BLACK) await wear(q, id);
+        await q.walk('to garv', [{ x: AT.garv.x, z: AT.garv.z - 1, tol: 2 }]);
+        await q.talk('garv', /^garv$/i, [], () => q.sawText(/grip will want to talk to you/i) && !q.dialogOpen(), AT.garv, 40);
+        await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
+    } else if ((plan.grip || plan.gripKill || plan.treasure) && !inMansion()) {
+        // From %heroquest 10 Garv's door opens with no talk (brimhaven_scarface_mansion.rs2 garvdoor).
+        await q.walk('to garv door', [{ x: 2774, z: 3187, tol: 1 }]);
+        await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door');
     }
-    if (!flags.has('grip-dead')) await q.fail('grip not killed');
-    await q.waitUntil(() => !!ground(q, ITEM.gripKeys), 10);
-    await pickup(q, 'grip keys', ITEM.gripKeys);
-    q.milestone('grip keys');
-    await q.walk('treasure door', [{ x: 2763, z: 3197, tol: 0 }]);
-    await doorFrom(q, LOC.treasure, { x: 2763, z: 3197 }, () => x(q) >= 2764 && x(q) <= 2772 && z(q) >= 3196, 'treasure door', ITEM.gripKeys);
-    for (let k = 0; k < 8 && q.cnt(ITEM.candle) < 2; k++) {
-        await q.guard('chest');
-        const c = liveLoc(q, LOC.chest, [2632, 2633]);
-        await q.opLoc(c, 1);
-        await q.waitUntil(() => q.cnt(ITEM.candle) >= 2 || q.dialogOpen() || liveLoc(q, LOC.chest, [2632, 2633]).id !== c.id, 14);
-        if (q.dialogOpen()) await q.converse([], () => q.cnt(ITEM.candle) >= 2 && !q.dialogOpen(), 8);
+    if (plan.grip) {
+        await q.talk('grip', /^grip$/i, [/anything i can do now/i, /what do my duties involve/i], () => q.has(ITEM.miscKey) && !q.dialogOpen(), AT.grip, 60);
+        q.milestone('misc key');
     }
-    if (q.cnt(ITEM.candle) < 2) await q.fail(`candlesticks ${q.cnt(ITEM.candle)}/2`);
-    q.milestone('candlesticks');
-    await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
-    if (!(await assisted)) {
-        await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
-        await waitFlag(q, 'p-varrock', 2400);
-        await hand(q, await helperReady, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
+    if (plan.gripKill) {
+        if (await assisted) await waitFlag(q, 'p-bank-checked', 300);
+        if (!flags.has('p-has-misc-key')) {
+            await doorFrom(q, LOC.garv, { x: 2774, z: 3188 }, () => z(q) <= 3187, 'garv door out');
+            await waitFlag(q, 'p-at-meet', 2400);
+            await hand(q, await helperReady, MAIN, HELPER, /^miscellaneous key$/i, ITEM.miscKey, 'misc key trade');
+            await doorFrom(q, LOC.garv, { x: 2774, z: 3187 }, inMansion, 'garv door 2');
+        }
+        await waitFlag(q, 'p-ready', 1500);
+        const stand = { x: 2775, z: 3197 };
+        for (let k = 0; k < 8 && !flags.has('grip-dead'); k++) {
+            await q.guard('cabinet');
+            if (!q.near(stand.x, stand.z, 0)) await q.walk('cabinet', [{ ...stand, tol: 0 }]);
+            await q.waitUntil(() => npcsOf(q, [NPC.guard]).some(n => Math.max(Math.abs(n.x - stand.x), Math.abs(n.z - stand.z)) <= 3), 60);
+            await q.opLoc(liveLoc(q, LOC.cabinet, [2635, 2636]), 1);
+            await q.waitUntil(() => q.dialogOpen(), 12);
+            if (q.dialogOpen()) await q.converse([/won't notice me/i], () => !q.dialogOpen(), 20);
+            set('b-cabinet');
+            await q.waitUntil(() => flags.has('grip-dead') || !!ground(q, ITEM.gripKeys), 40);
+            if (ground(q, ITEM.gripKeys)) set('grip-dead');
+        }
+        if (!flags.has('grip-dead')) await q.fail('grip not killed');
+        await q.waitUntil(() => !!ground(q, ITEM.gripKeys), 10);
+        await pickup(q, 'grip keys', ITEM.gripKeys);
+        q.milestone('grip keys');
     }
-    await toKatrine('katrine armband');
-    await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
-    q.milestone('armband');
-    await gerrant(q);
-    await entrana(q, () => canTele(q, 'magic:falador_teleport'));
-    await eel(q);
+    if (plan.treasure) {
+        if (!inTreasure()) {
+            await q.walk('treasure door', [{ x: 2763, z: 3197, tol: 0 }]);
+            await doorFrom(q, LOC.treasure, { x: 2763, z: 3197 }, inTreasure, 'treasure door', ITEM.gripKeys);
+        }
+        for (let k = 0; k < 8 && q.cnt(ITEM.candle) < 2; k++) {
+            await q.guard('chest');
+            const c = liveLoc(q, LOC.chest, [2632, 2633]);
+            await q.opLoc(c, 1);
+            await q.waitUntil(() => q.cnt(ITEM.candle) >= 2 || q.dialogOpen() || liveLoc(q, LOC.chest, [2632, 2633]).id !== c.id, 14);
+            if (q.dialogOpen()) await q.converse([], () => q.cnt(ITEM.candle) >= 2 && !q.dialogOpen(), 8);
+        }
+        if (q.cnt(ITEM.candle) < 2) await q.fail(`candlesticks ${q.cnt(ITEM.candle)}/2`);
+        q.milestone('candlesticks');
+    }
+    if (plan.armband) {
+        await tele(q, 'varrock teleport 2', 'magic:varrock_teleport');
+        if (!(await assisted)) {
+            await q.walk('varrock meet', [{ ...AT.varrockMeet, tol: 2 }]);
+            await waitFlag(q, 'p-varrock', 2400);
+            await hand(q, await helperReady, MAIN, HELPER, /^pete's candlestick$/i, ITEM.candle, 'candlestick trade');
+        }
+        await toKatrine('katrine armband');
+        await q.talk('katrine armband', /^katrine$/i, [/i have a candlestick now/i], () => q.has(ITEM.armband) && !q.dialogOpen(), { x: 3190, z: 3384 }, 60);
+        q.milestone('armband');
+    }
+    if (plan.gerrant) await gerrant(q);
+    if (plan.entrana) await entrana(q, () => canTele(q, 'magic:falador_teleport'));
+    if (plan.eel) await eel(q);
     await finish(q, done);
 }
 
@@ -922,7 +1011,8 @@ if (PREPARE) {
     const h = await pOpen;
     try {
         await phoenixAssist(h, true);
-        await h.end(true, `hero-helper staged at=${x(h)},${z(h)} sideRoom=${inHeroSideRoom(h.pos()) ? 1 : 0} key=${h.has(ITEM.miscKey) ? 1 : 0}`);
+        const exitTele = canTele(h, 'magic:varrock_teleport') ? 1 : 0;
+        await h.end(true, `hero-helper staged at=${x(h)},${z(h)} sideRoom=${inHeroSideRoom(h.pos()) ? 1 : 0} key=${h.has(ITEM.miscKey) ? 1 : 0} exitTele=${exitTele}`);
     } catch (e) { await h.fail(String(e)); }
     return;
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
     buildPhoenixAssistWithdraw,
     HERO_ASSIST_CASTS,
+    heroAssistExit,
     heroAssistKitMissing,
     heroAssistSpell,
     heroCastTarget,
@@ -167,5 +168,20 @@ describe('Phoenix helper pre-stage', () => {
         expect(heroHelperAssists(false, 'not started')).toBe(false);
         expect(heroHelperAssists(false, undefined)).toBe(false);
         expect(heroHelperAssists(true, undefined)).toBe(true);
+    });
+});
+
+describe('heroAssistExit', () => {
+    const STAFF_OF_FIRE = 1387;
+    test('live Mightyrod (190 air, no law, staff of fire worn) logs out at the arrow slit', () => {
+        expect(heroAssistExit({ 556: 190, 565: 38, 1586: 1 }, [STAFF_OF_FIRE], 99)).toBe('logout');
+    });
+
+    test('one law rune and three air with the staff teleport; without the staff a fire rune is needed', () => {
+        expect(heroAssistExit({ 556: 190, 563: 1 }, [STAFF_OF_FIRE], 99)).toBe('teleport');
+        expect(heroAssistExit({ 556: 3, 563: 1 }, [], 99)).toBe('logout');
+        expect(heroAssistExit({ 556: 3, 563: 1, 554: 1 }, [], 99)).toBe('teleport');
+        expect(heroAssistExit({ 556: 2, 563: 1, 554: 1 }, [], 99)).toBe('logout');
+        expect(heroAssistExit({ 556: 3, 563: 1, 554: 1 }, [], 24)).toBe('logout');
     });
 });
