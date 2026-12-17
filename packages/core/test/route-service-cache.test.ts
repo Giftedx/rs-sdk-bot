@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { liveIronmanJob, serveRoutes } from '../src/route-service';
-import { releaseFiles } from '../src/worker-release/closure';
+import { releaseFiles } from '../src/worker-release';
 
 class FakeWorker {
     static made: FakeWorker[] = [];
