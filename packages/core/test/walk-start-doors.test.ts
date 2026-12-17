@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from 'bun:test';
 import * as pf from '../../../vendor/rs-sdk/sdk/pathfinding';
 import type { DoorInfo } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { blockUncrossedStartDoors, START_DOOR_BLOCK_MS, uncrossedStartDoors, type StartDoorPathQuery } from '../src/walk-start-doors';
-import { blockedDoorsNear } from '../src/world/filters';
+import { blockedDoorsNear } from '../src/world';
 import type { Account, Tile } from '../src/world-types';
 
 // The Yanille druid room door loc_2559 at 2601,9482 (a wall on the south edge of its tile, locked from outside). Inside
