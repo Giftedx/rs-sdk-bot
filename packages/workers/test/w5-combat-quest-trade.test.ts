@@ -195,6 +195,86 @@ test('buyFromShops reuses an already-open shop across items and wakes immediatel
     }
 });
 
+// Engine tick order (World.ts): buy packets run in processClientsIn, clients get the state in processClientsOut, and the
+// restocked unit comes in processCleanup. The rival buys when its state shows the unit, and its packet goes in first.
+test('buyFromShops takes a restocked unit from a camped shelf before a rival that buys when it sees the unit', async () => {
+    const VIAL = 227;
+    const RESTOCK_AT = 30;
+    let tick = 0;
+    let shelf = 0;
+    const listeners = new Set<() => void>();
+    let shopOpen = false;
+    const held = { bot: 0, rival: 0 };
+    const packets: ('bot' | 'rival')[] = [];
+    const sentAt: number[] = [];
+    let visibleAt = -1;
+    const inv: { id: number; count: number }[] = [{ id: 995, count: 500 }];
+    const shopItems = [{ id: VIAL, slot: 0, count: 0, name: 'Vial of water' }];
+    const timer = setInterval(() => {
+        tick++;
+        for (const who of packets.splice(0)) {
+            if (shelf < 1) continue;
+            shelf--;
+            held[who]++;
+            if (who === 'bot') inv.push({ id: VIAL, count: 1 });
+        }
+        shopItems[0]!.count = shelf;
+        if (shelf > 0) {
+            if (visibleAt < 0) visibleAt = tick;
+            packets.push('rival');
+        }
+        for (const fn of [...listeners]) fn();
+        if (tick === RESTOCK_AT) shelf++;
+    }, 1);
+
+    const s: any = {
+        name: 'Shopper',
+        tick: () => tick,
+        onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+        direct: async (a: { type: string; slot: number; amount: number }) => {
+            if (a.type === 'shopBuy' && shopOpen) { sentAt.push(tick); packets.push('bot'); }
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: { worldX: 2899, worldZ: 3427, level: 0 },
+                inventory: inv,
+                nearbyNpcs: [{ id: 581, name: 'Jatix', distance: 1 }],
+                shop: { isOpen: shopOpen, shopItems },
+            }),
+            getSkill: () => ({ level: 1 }),
+        },
+        bot: {
+            openShop: async () => { shopOpen = true; return { success: true }; },
+            closeShop: async () => { shopOpen = false; return { success: true }; },
+            // The SDK refuses an empty line (actions.ts out_of_stock) and sends a buy packet for a stocked one.
+            buyFromShop: async (row: { count: number }) => {
+                if (row.count < 1) return { success: false, reason: 'out_of_stock' };
+                packets.push('bot');
+                return { success: true };
+            },
+            openDoor: async () => ({ success: false }),
+        },
+    };
+    const world: any = {
+        route: () => ({ ok: true, cost: 0, legs: [] }),
+        navigationGraph: () => ({ transports: [], travel: [] }),
+    };
+
+    try {
+        const err = await buyFromShops(s, world, [
+            { id: VIAL, name: 'Vial of water', count: 1, npc: 'Jatix', npcId: 581, tile: { x: 2899, z: 3427, level: 0 } },
+        ], false, undefined, undefined, undefined, () => false);
+        expect(err).toBeNull();
+        expect(held).toEqual({ bot: 1, rival: 0 });
+        // The buy went in on the restock tick, the tick before any state could show the unit; none ever did.
+        expect(sentAt).toContain(RESTOCK_AT);
+        expect(visibleAt).toBe(-1);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test('fleet-trade uses fast giver polling and avoids blind pacing before partner is visible', async () => {
     expect(TAKER_WAIT_POLL_MS).toBeLessThanOrEqual(250);
     expect(TRADE_REQUEST_TIMEOUT_MS).toBeLessThanOrEqual(10_000);

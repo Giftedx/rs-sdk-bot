@@ -1,6 +1,7 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
+import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { crossesSea, landmass, SEA } from '../../../core/src/spawn-index';
 import { gameTextWatch } from '../../../core/src/game-messages';
@@ -1124,6 +1125,8 @@ export type HeckelIO = {
     buy: (row: Item) => Promise<unknown>;
     close: () => Promise<unknown>;
     wait: (ok: () => boolean, ticks: number) => Promise<boolean>;
+    // Waits at the open shop until a unit is held or on the shelf, sending a buy each tick (core/src/shop-stock-wait.ts).
+    stock: (ticks: number) => Promise<boolean>;
 };
 
 export async function enterStronghold(io: Pick<HeckelIO, 'pos' | 'travel' | 'gate'>): Promise<Walked> {
@@ -1178,15 +1181,14 @@ export async function fetchHeckelDust(io: HeckelIO): Promise<{ ok: boolean; deta
     let got = false;
     let paid = false;
     try {
-        if (!(await io.wait(() => {
-            const row = io.row();
-            return !!row && row.id === 1975 && row.count > 0;
-        }, 110))) return fail('stock 1975 unobserved');
-        const row = io.row();
-        if (!row || row.id !== 1975 || row.count < 1) return fail('stock 1975 vanished');
         const coinsBefore = io.coins();
-        await io.buy(row);
-        await io.wait(() => io.held() === before + 1 && io.coins() < coinsBefore, 10);
+        if (!(await io.stock(110))) return fail('stock 1975 unobserved');
+        if (io.held() === before) {
+            const row = io.row();
+            if (!row || row.id !== 1975 || row.count < 1) return fail('stock 1975 vanished');
+            await io.buy(row);
+            await io.wait(() => io.held() === before + 1 && io.coins() < coinsBefore, 10);
+        }
         got = io.held() === before + 1;
         paid = io.coins() < coinsBefore;
         console.log(`QUEST_SWEEP_HECKEL ${JSON.stringify({ item: 1975, before, after: io.held(), coinsBefore, coins: io.coins(), observed: got && paid })}`);
@@ -1268,6 +1270,10 @@ export function heckelIO(s: Session, world: World, reserve?: ReadonlyMap<number,
         },
         close: () => s.bot.closeShop(),
         wait: (ok, ticks) => waitUntil(s, ok, { timeoutTicks: ticks }),
+        stock: async (ticks) => {
+            const end = (await waitShelfBuying(s, { itemId: 1975, held: () => held(1975), timeoutTicks: ticks })).end;
+            return end === 'held' || end === 'stock';
+        },
     };
 }
 
@@ -2281,7 +2287,8 @@ const SLOW_RESTOCK_RUNES = new Map([[560, 150], [561, 300], [563, 300], [565, 30
 // stage waits logged out (wait_offline), because a logged-out tick costs no board, except for a single unit: a bot farm
 // camps some live shelves and buys each restocked unit within seconds (live IronKilt Dig Site: Jatix showed 1 vial at
 // 03:28:06 and 0 at 03:28:12; .practice/live/shop-seen: 0 vials on 13 of 15 opens). A logged-out wait never wins that
-// unit. A wait with the shop open buys on the tick the unit shows: at most LIVE_SHELF_WAITS restocks of 110 ticks.
+// unit. A wait with the shop open sends a buy each tick and takes the unit on the tick after its restock, before a
+// bot that buys when it sees the unit (core/src/shop-stock-wait.ts): at most LIVE_SHELF_WAITS restocks of 110 ticks.
 export const LIVE_SHELF_WAITS = 3;
 export function shelfWaits(o: { timed: boolean; hasNextSeller: boolean; slowRune: boolean; want: number }): number {
     if (o.hasNextSeller || o.slowRune) return 0;
@@ -2596,17 +2603,15 @@ export async function buyFromShops(
                             : SLOW_RESTOCK_RUNES.get(b.id) ?? (timed ? 110 : 0);
                         if (hasNextSeller || (b.atLeast !== undefined && held(b.id) - before >= b.atLeast) || restockWaits >= maxWaits) break;
                         restockWaits++;
-                        // Wake on the exact tick stock replenishes (or shop closes). 110 ticks covers a 100-tick restock.
-                        const restocked = await waitUntil(
-                            s,
-                            () => !st()?.shop?.isOpen || ((st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id)?.count ?? 0) > 0,
-                            { timeoutTicks: 110 },
-                        );
+                        // Send a buy each tick until a unit is held or shows (or the shop closes): a camped shelf goes to
+                        // the buyer whose request is in when the unit restocks. 110 ticks covers a 100-tick restock.
+                        const shelf = await waitShelfBuying(s, { itemId: b.id, held: () => held(b.id), timeoutTicks: 110 });
+                        if (shelf.end === 'held') clearShopItemDrained(c.npcId, b.id);
                         if (!st()?.shop?.isOpen) {
                             openNpcId = null;
                             break;
                         }
-                        if (!restocked) break;
+                        if (shelf.end === 'timeout') break;
                         i--; // maxWaits bounds the loop
                         continue;
                     }
