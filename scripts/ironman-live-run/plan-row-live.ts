@@ -45,6 +45,7 @@ import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
+import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
@@ -1445,6 +1446,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: ownedReason })}`);
         }
     } else {
+        let errands: StackedErrand[] | undefined;
         for (let i = 0; i < info.spec.steps.length; i++) {
             const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
             const step = prayerBuryStep(info.spec.steps[i]!, stepView);
@@ -1470,6 +1472,21 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     skipped++;
                     emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why: p.why })}`);
                     continue;
+                }
+            }
+            // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
+            // leaves the gather to the later row.
+            errands ??= hostErrands(stage.id, stepView);
+            for (const e of errands.filter(x => x.before === i)) {
+                const es = errandStep(e);
+                const ed = stepDecision(es, view());
+                emit(`PLAN_ROW_ERRAND ${JSON.stringify({ stage: stage.id, step: es.text, run: ed.run, why: ed.why, source: e.source, hostTiles: e.hostTiles, for: e.for })}`);
+                if (!ed.run) continue;
+                try {
+                    await runStep(es.text, es);
+                } catch (error) {
+                    if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+                    emit(`PLAN_ROW_ERRAND_FAILED ${JSON.stringify({ stage: stage.id, step: es.text, error: error.message.slice(0, 200) })}`);
                 }
             }
             ran++;
