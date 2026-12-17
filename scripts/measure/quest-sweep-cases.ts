@@ -51,6 +51,9 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
 ];
 const PRAYER_POTION_4 = 2434;
 const SNAPE_GRASS = 231;
+// The pack of live IronKilt at the plan-61 start bank (its DEPOSIT_RECEIPT lines), less the lockpick, which the case
+// keeps in the bank: 4 salmon, a rune axe, a mithril scimitar and an anti-dragon shield.
+const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }];
 
 // The solo Legends prep (legends-prep.ts prepSoloSegA) alone, from the places where live runs stopped, so a prep fix
 // proves on practice before a live retry. LEG_PREP_ONLY=1 ends the quest script at the guild gate. The bank holds 3
@@ -63,17 +66,18 @@ const SNAPE_GRASS = 231;
 //   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
 //     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
 //     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
-//   druid-ranarr: no prayer potion and no ranarr, from the Legends stage start beside Seers' Village: the chaos druid
-//     farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
+//   druid-ranarr: no prayer potion and no ranarr, from the Ardougne north bank with IronKilt's plan-61 pack and the
+//     lockpick in the bank, as live IronKilt started its Yanille druid trip: the chaos druid farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
 //     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
 //     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
 function legendsPrepCases(): BenchCase[] {
   const atGate = (s: string) => ok(s) && /\bprep=done\b[^\n]*\bgate=true\b/.test(s);
   const withPots = [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }];
-  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {}): BenchCase => ({
+  const prepCase = (name: string, position: { x: number; z: number; level?: number }, bank: ReadonlyArray<{ id: number; count: number }>, varps: Readonly<Record<number, number>> = {},
+    inventory: ReadonlyArray<{ id: number; count: number }> = []): BenchCase => ({
     key: `extra:legends-prep-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_legends',
     scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_PREP_ONLY=1'], pass: atGate, timeoutMs: 480_000,
-    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [], bank: [...bank],
+    presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, ...position }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [...inventory], bank: [...bank],
       varps: { ...PRESETS.quest_legends!.varps, ...varps } },
   });
   return [
@@ -81,8 +85,8 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
-    prepCase('druid-ranarr', { x: 2758, z: 3479 }, [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.vialWater),
-      { id: LEGENDS_ITEMS.vialWater, count: 3 }, { id: SNAPE_GRASS, count: 2 }]),
+    prepCase('druid-ranarr', { x: 2615, z: 3332 }, [...LEGENDS_STRICT_BANK.filter(i => i.id !== LEGENDS_ITEMS.vialWater),
+      { id: LEGENDS_ITEMS.vialWater, count: 3 }, { id: SNAPE_GRASS, count: 2 }], {}, IRONKILT_PLAN61_PACK),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,

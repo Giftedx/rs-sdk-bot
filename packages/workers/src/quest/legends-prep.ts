@@ -5,13 +5,14 @@ import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../c
 import { isShopItemDrained } from '../../../core/src/shop-memory';
 import { siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { POTION_INPUT_DELAY, recordOpHeldInputDelay } from '../../../core/src/sustain';
+import { sessionWalker, walkPath } from '../../../core/src/walk';
 
 import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
 import { classifyDruidRefusal, druidRefusalStep, messageCursor } from '../bank-artisan/druid-loop-steps';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
 import { smithRecipe } from '../bank-artisan/recipes';
 import { lundailShelfCost } from '../market/lundail-shelf';
-import { combatTargetFinished, createTaverleyTravel, createYanilleTravel } from '../combat/melee-gather';
+import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
     campLeaveReason,
@@ -1038,6 +1039,22 @@ const ARDY_SOUTH_BANK = { x: 2616, z: 3333 };
 const YANILLE_BANK = { x: 2612, z: 3093 };
 // The Yanille druid room behind the Pick Lock door at 2601,9482 (combat/melee-gather.ts createYanilleTravel).
 const YANILLE_DRUID_SPOT = { x: 2613, z: 9485 };
+// The stairs down to the Yanille town dungeon (createYanilleTravel DOWN).
+const YANILLE_DRUID_STAIRS = { x: 2603, z: 3078 };
+
+/**
+ * The ground legs of the druid worker's Yanille room trip (herblore-druids.ts runDruidRoomTrip moveGround): the
+ * session's path stepper with its door policy, up to 120 ticks a leg, done within 3 tiles. A test replaces sceneGround.
+ */
+export const legendsDruidWalk = {
+    sceneGround: async (q: QuestPrepHandle) => {
+        const walker = await sessionWalker(q.s as any);
+        return async (gx: number, gz: number, tol = 2): Promise<boolean> => {
+            const r = await walkPath(walker, [{ x: gx, z: gz, tol }], { maxTicks: 120 });
+            return r.ok || q.near(gx, gz, Math.max(tol, 3));
+        };
+    },
+};
 // The Taverley dungeon druids, west of the dusty-key gate (combat/melee-gather.ts CONFIGS taverley_druid).
 const TAVERLEY_DRUID_SPOT = { x: 2933, z: 9849 };
 
@@ -1102,12 +1119,18 @@ function druidSiteTrip(q: QuestPrepHandle, site: LegendsDruidSite, label: string
         };
     }
     if (site === 'yanille') {
+        // The quest corridor walks to the stairs only. In the dungeon the legs are those of the druid worker
+        // (druidSceneGround): the corridor walk from the door tile 2601,9482 to the room failed live ("Path to (2613,
+        // 9485) stops 9 tiles short at (2604, 9481)") after the Pick Lock had let the account in.
         const travel = createYanilleTravel();
         return {
             camp: druidCampIn('yanille', label, YANILLE_DRUID_SPOT),
             bank: YANILLE_BANK,
-            enter: () => walked(travel.walk(q.s as any, 'yanille_druid', YANILLE_DRUID_SPOT, ground('to'), () => false, 2), 'reaching'),
-            exit: () => walked(travel.walk(q.s as any, 'yanille_druid', YANILLE_BANK, ground('from'), () => false, 3), 'leaving'),
+            enter: async () => {
+                if (!inYanilleDungeon(x(q), z(q))) await q.travel('to yanille druid stairs', { ...YANILLE_DRUID_STAIRS, tol: 3 });
+                await walked(travel.walk(q.s as any, 'yanille_druid', YANILLE_DRUID_SPOT, await legendsDruidWalk.sceneGround(q), () => false, 2), 'reaching');
+            },
+            exit: async () => walked(travel.walk(q.s as any, 'yanille_druid', YANILLE_BANK, await legendsDruidWalk.sceneGround(q), () => false, 3), 'leaving'),
         };
     }
     const travel = createTaverleyTravel();
