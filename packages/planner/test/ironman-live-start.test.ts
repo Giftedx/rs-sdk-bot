@@ -33,8 +33,9 @@ test('liveStartFromStatus reads skill XP, and coins and laws from the bank and p
 });
 
 test('the Magic tail move is better from a new account and worse from HaggisIron\'s live state', () => {
-    const acts = loadIronmanActivities();
-    const base = loadIronmanAccountOrder('HaggisIron')!;
+    // The order before the Superheat row: its Magic XP before the alch row changes the Magic rows the move is about.
+    const acts = loadIronmanActivities().filter(a => a.id !== 'smith-superheat-shop-99');
+    const base = loadIronmanAccountOrder('HaggisIron')!.filter(id => id !== 'smith-superheat-shop-99');
     const moved = moveAfter(base, [
         ['rune-mysteries', 'craft-flax'], ['water-talisman', 'rune-mysteries'], ['curse-kit', 'smith-iron-furnace'],
         ['body-talisman', 'magic-alch-lundail'], ['magic-66-curse', 'body-talisman'], ['magic-curse-99', 'magic-66-curse'],

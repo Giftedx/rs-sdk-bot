@@ -120,7 +120,8 @@ export interface IronmanActivity {
      *  item at `chance`. This row's own ticks are paid only when every try misses: ticks x (1 - chance)^tries
      *  (supplyMissChance). `requires` edges stay hard: a row that requires this one still waits for it. */
     suppliedBy?: SupplyAlternative[];
-    /** Coins: `cost` is spent at the start and the step waits until the account holds it; `gain` arrives at the end;
+    /** Coins: `cost` is spent at the start and the step waits until the account holds it (a `train` step with no XP
+     *  left spends none); `gain` arrives at the end;
      *  `perTick` arrives for each foreground work tick. A strict account starts with none (strict-start.ts pack).
      *  `farm`: once the step is done, a later shortfall is farmed there at `perTick` before the costly step (the live
      *  Master Guide run pickpockets knights to a coin target, fastThieveKnight targetGp).
@@ -129,9 +130,14 @@ export interface IronmanActivity {
      *  floor((1000 + min(delta x k, 5000)) x `cost` / 1000) (shop.rs2 calc_shop_value at sell 1000; `delta` the shop's
      *  shop_delta, 10 when not given; no restock). A shelf with a `stock` sells at most that many units in the whole
      *  schedule: a step trains only the XP its remaining units give, and none once the shelf is empty.
-     *  A list of shelves buys from each (a spell with two rune kinds).
+     *  A list of shelves buys from each (a spell with two rune kinds). A shelf with `units` in place of `unitXp` buys
+     *  that many units when the step trains, whatever its train XP: a speed-up item the step can do without, such as
+     *  the Superheat natures (the step smelts the rest at a furnace). Those units do not cap the train XP; with a
+     *  `stock`, the step buys at most the units left. `gives` is the XP each such unit gives (a cast for each rune).
+     *  A shelf with `restockTicks` gets one unit back for each that many logged-in ticks since its last sale or restock
+     *  (shop.rs2 restock; the plan counts no logged-out time, so it counts fewer units back than the shop gives).
      *  `back`: coins at the end, `each` for each `unitXp` of the train XP gained, for at most the units the `from` step
-     *  made (its train XP gained / `fromUnitXp`). */
+     *  made (its train XP gained / `fromUnitXp`), plus the units of each `alsoFrom` step that ran. */
     coins?: {
         cost?: number;
         gain?: number;
@@ -139,7 +145,7 @@ export interface IronmanActivity {
         source: string;
         farm?: boolean;
         shelf?: CoinShelf | CoinShelf[];
-        back?: { unitXp: number; each: number; from: string; fromUnitXp: number };
+        back?: { unitXp: number; each: number; from: string; fromUnitXp: number; alsoFrom?: { from: string; fromUnitXp: number }[] };
     };
     /** Units of a producer step's output that a reserving step leaves over, used by this step. When `from` runs, it makes
      *  (train XP gained / unitXp) units; `reserve` keeps (its XP still to its toLevel / its unitXp) of them, or none once
@@ -174,7 +180,31 @@ export function spareState(byId: ReadonlyMap<string, IronmanActivity>, done: Rea
     return { users, byId, done, units: new Map() };
 }
 
-export interface CoinShelf { id: string; cost: number; unitXp: number; delta?: number; stock?: number }
+/** A shop shelf of `coins.shelf`: one unit for each `unitXp` of train XP, or a fixed count of `units`. */
+export interface CoinShelf {
+    id: string;
+    cost: number;
+    unitXp?: number;
+    units?: number;
+    delta?: number;
+    stock?: number;
+    restockTicks?: number;
+    gives?: Partial<Record<Skill, number>>;
+}
+
+/** The units a step buys from `s` when it trains `need` XP with `sold` units of the shelf already sold. */
+export function shelfUnits(s: CoinShelf, need: number, sold: number): number {
+    if (need <= 0) return 0;
+    if (s.units === undefined) return Math.ceil(need / s.unitXp!);
+    return s.stock === undefined ? s.units : Math.min(s.units, Math.max(0, s.stock - sold));
+}
+
+/** The units the `back` coins of a step can pay for: the units its `from` and `alsoFrom` steps made. */
+export function backUnitsMade(back: NonNullable<NonNullable<IronmanActivity['coins']>['back']>, trained: (id: string) => number): number {
+    let made = Math.floor(trained(back.from) / back.fromUnitXp);
+    for (const b of back.alsoFrom ?? []) made += Math.floor(trained(b.from) / b.fromUnitXp);
+    return made;
+}
 
 /** The shelves of a step's `coins.shelf`, as a list. */
 export function coinShelves(a: IronmanActivity): readonly CoinShelf[] {
@@ -415,6 +445,14 @@ function validateRangeBounds(id: string, field: string, r: Range, minValue: numb
 /** Validate an array of Ironman activities for structural, numeric, and QP invariants. */
 export function validateIronmanActivities(list: readonly IronmanActivity[], sourceLabel = 'activities'): void {
     if (list.length === 0) throw new Error(`No Ironman activities in ${sourceLabel}`);
+    // Steps that name one shelf share its sales, so they must agree on its price, stock and restock.
+    const shelfShop = new Map<string, string>();
+    for (const a of list) for (const s of coinShelves(a)) {
+        const shop = JSON.stringify([s.cost, s.delta ?? 10, s.stock ?? null, s.restockTicks ?? null]);
+        const seen = shelfShop.get(s.id);
+        if (seen !== undefined && seen !== shop) throw new Error(`Activity ${a.id} prices shelf ${s.id} as ${shop}, another step as ${seen}`);
+        shelfShop.set(s.id, shop);
+    }
     const ids = new Set<string>();
     let totalQp = 0;
     for (const a of list) {
@@ -453,13 +491,18 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
             const { shelf, back } = a.coins;
             const shelves = coinShelves(a);
             if (shelf && (!a.train || shelves.length === 0 || new Set(shelves.map(s => s.id)).size !== shelves.length
-                || shelves.some(s => !s.id || !(s.cost > 0) || !(s.unitXp > 0)
+                || shelves.some(s => !s.id || !(s.cost > 0)
+                    || (s.units === undefined ? !(s.unitXp! > 0) : !(Number.isInteger(s.units) && s.units > 0) || s.unitXp !== undefined)
+                    || (s.restockTicks !== undefined && !(Number.isInteger(s.restockTicks) && s.restockTicks > 0 && s.stock !== undefined))
+                    || (s.gives !== undefined && (s.units === undefined
+                        || Object.entries(s.gives).some(([sk, v]) => !(SKILLS as readonly string[]).includes(sk) || !(Number(v) > 0))))
                     || (s.delta !== undefined && !(Number.isInteger(s.delta) && s.delta > 0))
                     || (s.stock !== undefined && !(Number.isInteger(s.stock) && s.stock > 0))))) {
                 throw new Error(`Activity ${a.id} has an invalid coins.shelf ${JSON.stringify(shelf)}`);
             }
             if (back && (!a.train || !(back.unitXp > 0) || !(back.each > 0) || !(back.fromUnitXp > 0)
-                || !(a.requires ?? []).includes(back.from))) {
+                || !(a.requires ?? []).includes(back.from)
+                || (back.alsoFrom ?? []).some(b => !b.from || b.from === back.from || !(b.fromUnitXp > 0)))) {
                 throw new Error(`Activity ${a.id} has an invalid coins.back ${JSON.stringify(back)}`);
             }
         }
@@ -665,9 +708,25 @@ export function guideStaticOrder(activities: readonly IronmanActivity[]): string
 export interface CoinState {
     sold: Map<string, number>;
     trained: Map<string, number>;
+    /** For a shelf with restockTicks and units sold: the tick its restock count starts from. */
+    restockAt: Map<string, number>;
 }
 
-export const newCoinState = (): CoinState => ({ sold: new Map(), trained: new Map() });
+export const newCoinState = (): CoinState => ({ sold: new Map(), trained: new Map(), restockAt: new Map() });
+
+/** Give a step's shelves with restockTicks the units restocked by tick `t`. */
+export function restockShelves(a: IronmanActivity, st: CoinState, t: number): void {
+    for (const s of coinShelves(a)) {
+        if (!s.restockTicks) continue;
+        const sold = st.sold.get(s.id) ?? 0;
+        const at = st.restockAt.get(s.id);
+        if (sold <= 0 || at === undefined) continue;
+        const back = Math.floor((t - at) / s.restockTicks);
+        if (back <= 0) continue;
+        st.sold.set(s.id, Math.max(0, sold - back));
+        st.restockAt.set(s.id, at + back * s.restockTicks);
+    }
+}
 
 /** The k-th unit sold from a shelf at sell 1000 and shop_delta `delta` (shop.rs2 calc_shop_value). */
 export function shelfUnitPrice(cost: number, k: number, delta = 10): number {
@@ -700,7 +759,7 @@ export function trainNeed(a: IronmanActivity, xp: Readonly<Record<Skill, number>
     if (!a.train) return 0;
     let need = Math.max(0, XP_LEVELS[a.train.toLevel]! - xp[a.train.skill]);
     for (const s of coinShelves(a)) {
-        if (s.stock !== undefined) need = Math.min(need, Math.max(0, s.stock - (st.sold.get(s.id) ?? 0)) * s.unitXp);
+        if (s.stock !== undefined && s.units === undefined) need = Math.min(need, Math.max(0, s.stock - (st.sold.get(s.id) ?? 0)) * s.unitXp!);
     }
     return need;
 }
@@ -711,32 +770,40 @@ export function stepCoins(
     a: IronmanActivity,
     xp: Readonly<Record<Skill, number>>,
     st: CoinState,
-): { cost: number; gain: number; units: number; need: number } {
+): { cost: number; gain: number; units: number; need: number; gives: Partial<Record<Skill, number>> } {
     const c = a.coins;
-    let cost = c?.cost ?? 0;
+    const gives: Partial<Record<Skill, number>> = {};
+    const need = trainNeed(a, xp, st);
+    // A train row with no XP left skips its steps (plan-row-live.ts rowLevelDone), so it buys nothing.
+    let cost = a.train && need <= 0 ? 0 : c?.cost ?? 0;
     let gain = c?.gain ?? 0;
     let units = 0;
-    const need = trainNeed(a, xp, st);
     if (need > 0) {
         for (const s of coinShelves(a)) {
-            const n = Math.ceil(need / s.unitXp);
+            const n = shelfUnits(s, need, st.sold.get(s.id) ?? 0);
             units += n;
+            for (const [sk, v] of Object.entries(s.gives ?? {}) as [Skill, number][]) gives[sk] = (gives[sk] ?? 0) + n * v;
             cost += shelfCostSpan(s.cost, st.sold.get(s.id) ?? 0, n, s.delta);
         }
     }
     if (c?.back && need > 0) {
-        const made = Math.floor((st.trained.get(c.back.from) ?? 0) / c.back.fromUnitXp);
+        const made = backUnitsMade(c.back, id => st.trained.get(id) ?? 0);
         gain += Math.min(Math.ceil(need / c.back.unitXp), made) * c.back.each;
     }
-    return { cost, gain, units, need };
+    return { cost, gain, units, need, gives };
 }
 
-/** Record a step's shelf sales and train XP once it runs. */
-export function recordCoins(a: IronmanActivity, xp: Readonly<Record<Skill, number>>, st: CoinState, units: number) {
+/** Record a step's shelf sales and train XP once it runs at tick `t` (the start of a restock count). */
+export function recordCoins(a: IronmanActivity, xp: Readonly<Record<Skill, number>>, st: CoinState, units: number, t = 0) {
     if (!a.train) return;
     const need = trainNeed(a, xp, st);
     if (units > 0) {
-        for (const s of coinShelves(a)) st.sold.set(s.id, (st.sold.get(s.id) ?? 0) + Math.ceil(need / s.unitXp));
+        for (const s of coinShelves(a)) {
+            const sold = st.sold.get(s.id) ?? 0;
+            const n = shelfUnits(s, need, sold);
+            if (s.restockTicks && sold <= 0 && n > 0) st.restockAt.set(s.id, t);
+            st.sold.set(s.id, sold + n);
+        }
     }
     st.trained.set(a.id, need);
 }
@@ -912,6 +979,7 @@ export interface SimState {
     spareUnits: Map<string, number>;
     sold: Map<string, number>;
     trained: Map<string, number>;
+    restockAt: Map<string, number>;
     qp: number;
     laws: number;
     coins: number;
@@ -1013,7 +1081,7 @@ export function trySimulate(
     let qp = s0 ? s0.qp : 0;
     let laws = s0 ? s0.laws : 0;
     let coins = s0 ? s0.coins : 0;
-    const coinState = s0 ? { sold: new Map(s0.sold), trained: new Map(s0.trained) } : newCoinState();
+    const coinState: CoinState = s0 ? { sold: new Map(s0.sold), trained: new Map(s0.trained), restockAt: new Map(s0.restockAt) } : newCoinState();
     const farm: { rate: number; place?: string } = s0 ? { rate: s0.farmRate, place: s0.farmPlace } : { rate: 0 };
     // The farm step relogs as it farms. Only a farm step sets farm.rate, so its rate names it.
     const farmCharge = new Map<number, number>();
@@ -1031,7 +1099,7 @@ export function trySimulate(
     if (record && k0 > 0) record.push(...from!.states.slice(0, k0));
     const save = (): SimState => ({
         xp: { ...xp }, skillFinish: { ...skillFinish }, spareUnits: new Map(spare.units),
-        sold: new Map(coinState.sold), trained: new Map(coinState.trained),
+        sold: new Map(coinState.sold), trained: new Map(coinState.trained), restockAt: new Map(coinState.restockAt),
         qp, laws, coins, farmRate: farm.rate, farmPlace: farm.place, qpFinish, t, currentPlace,
         totalTravel, totalAbsorbed, travelLegs, idleTicks, prevStep, prevHostDead,
     });
@@ -1049,6 +1117,8 @@ export function trySimulate(
         if ((prevStep === null) !== (b.prevStep === null)) return false;
         if (prevStep && (prevStep.id !== b.prevStep!.id || prevStep.workTicks !== b.prevStep!.workTicks || prevStep.start - b.prevStep!.start !== shift)) return false;
         for (const sk of SKILLS) if (xp[sk] !== b.xp[sk] || (skillFinish[sk] === null) !== (b.skillFinish[sk] === null)) return false;
+        if (coinState.restockAt.size !== b.restockAt.size) return false;
+        for (const [id, at] of coinState.restockAt) if (b.restockAt.get(id) !== at - shift) return false;
         return sameMap(spare.units, b.spareUnits) && sameMap(coinState.sold, b.sold) && sameMap(coinState.trained, b.trained);
     };
     let joined: SimState | undefined;
@@ -1072,10 +1142,11 @@ export function trySimulate(
         if (!a) return { ok: false, reason: `Unknown activity id ${id}` };
         if (done.has(id)) return { ok: false, reason: `Duplicate activity id ${id}` };
 
+        restockShelves(a, coinState, t);
         const stepCoin = stepCoins(a, xp, coinState);
         const gate = canExecuteStep(a, done, xp, qp, coins, farm.rate, stepCoin.cost);
         if (!gate.ok) return gate;
-        recordCoins(a, xp, coinState, stepCoin.units);
+        recordCoins(a, xp, coinState, stepCoin.units, t);
         let coinFarmTicks = 0;
         let relogs = 0;
         const shortfall = stepCoin.cost - coins;
@@ -1092,6 +1163,7 @@ export function trySimulate(
         coins -= stepCoin.cost;
 
         const { rawWork, setup, gained, spareOut, trainXp } = stepDemandAndGain(a, xp, mode, spare, stepCoin.need, coinState.trained);
+        for (const [sk, v] of Object.entries(stepCoin.gives) as [Skill, number][]) gained[sk] = (gained[sk] ?? 0) + v;
         for (const [uid, units] of spareOut) spare.units.set(uid, units);
 
         // Concurrent `inside` dead-tick absorption applies only while adjacent to its host window, and only when the

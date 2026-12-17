@@ -124,7 +124,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(75);
+        expect(order.length).toBe(76);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
@@ -165,6 +165,27 @@ describe('the optimized-order stage plan', () => {
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:smith-superheat-shop-99')!;
         expect(bench.scriptArgs).toEqual(spec.steps.map(s => s.text.replace(/\bNATURES_LEAVE=250\b/, 'NATURES_LEAVE=130')));
         expect(planSmithFurnaceLoop({ xpNow: xpForLevel(bench.presetConfig!.skills!.Smithing!), barsHave: 0, oresHave: 0, superheat: true, ironArrowTarget: IRON_ARROW_GOAL }).ironBarsToSmelt).toBe(SUPERHEAT_SHOP_NATURES);
+    });
+
+    test('at Smithing 99 the Superheat row skips every step with no bank pass: IronKilt runs it after its smith rows', () => {
+        const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
+        // IronKilt's status at row 62: Smithing and Magic 99, 11 iron bars and 50 ore banked, a staff of fire, no natures.
+        // Each step would run on these holdings alone: the bar reserve of 119 needs about 108 more bars.
+        const at = (smithing: number) => parseStatusView({
+            name: 'Solo', skills: [{ name: 'Smithing', xp: smithing }, { name: 'Magic', xp: XP_99 }],
+            bank: [{ id: 995, name: 'Coins', count: 50_000 }, { id: 2351, name: 'Iron bar', count: 11 }, { id: 440, name: 'Iron ore', count: 50 },
+                { id: 1387, name: 'Staff of fire', count: 1 }, { id: 561, name: 'Nature rune', count: 40 }],
+        }, 'Solo')!;
+        expect(spec.steps.map(st => stepDecision(st, at(XP_99)).run)).toEqual([false, false, false]);
+        expect(rowLevelDone(spec.steps, at(XP_99))).toBe(true);
+        // Below 99 the Lundail step and the smith step run (the staff step skips: a staff of fire is owned).
+        expect(spec.steps.map(st => stepDecision(st, at(xpForLevel(87))).run)).toEqual([true, false, true]);
+        expect(rowLevelDone(spec.steps, at(xpForLevel(87)))).toBe(false);
+        // Each order holds the row once: before smith-iron-furnace for HaggisIron, after IronKilt's played rows.
+        const haggis = loadIronmanAccountOrder('HaggisIron')!;
+        expect(haggis.indexOf('smith-superheat-shop-99')).toBe(haggis.indexOf('smith-iron-furnace') - 1);
+        const ironKilt = loadIronmanAccountOrder('IronKilt')!;
+        expect(ironKilt.indexOf('smith-superheat-shop-99')).toBeGreaterThan(ironKilt.indexOf('smith-iron-furnace'));
     });
 
     test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', async () => {

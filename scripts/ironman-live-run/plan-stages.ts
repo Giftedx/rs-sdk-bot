@@ -108,7 +108,7 @@ const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 13
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
  * (ironman-schedule.ts), so a row joins the boards only with a new stored order (ironman-seeds.json).
  */
-export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
+export const PLAN_CANDIDATE_ROWS: ReadonlySet<string> = new Set(['magic-curse-shop-99', 'magic-firebolt-shop-99']);
 /**
  * Fire Bolts from Magic 66 to 99 on the Ardougne cows: 897,683 XP at the measured 767.8 XP a cast (ironman-candidates.json
  * magic-firebolt-shop-99, hosted run 47428632535) is 1,170 casts. With a worn staff of fire a cast costs 1 chaos and 3 air.
@@ -159,6 +159,8 @@ export const CURSE_SHOP_BODY = 1239;
 export const CURSE_KIT_THREAD = 2;
 /** The Curse kit rows (curse-kit, water-talisman, body-talisman) supply only the own-curse rows to Magic 99. */
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
+/** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
+const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
 const threadOrder = (count: number): RowStep => ({
     text: `scripts/aio-market.ts ITEMS=^Thread$ STOCK_TARGET=${count} STOP_AT_TARGET=1 MAX_ITEMS=${count} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy varrock_fancy_dress 600`,
     skipIfOwnedIds: [1734], skipIfOwnedMin: count,
@@ -604,8 +606,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'smith-superheat-shop-99': {
         fundingBank: 'nearest',
         steps: [
-            { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_LEAVE=250` },
-            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: FIRE_STAVES, needsOwnedId: NATURE_RUNE, needsOwnedMin: LUNDAIL_TOPUP_MIN },
+            { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_LEAVE=250`, skipAtLevel: SUPERHEAT_SUPPLY_DONE },
+            { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: FIRE_STAVES, needsOwnedId: NATURE_RUNE, needsOwnedMin: LUNDAIL_TOPUP_MIN, skipAtLevel: SUPERHEAT_SUPPLY_DONE },
             { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, trains: { skill: 'Smithing', level: 99 } },
         ],
         evidence: 'Lundail nature runes and, with natures held, Zaff staff of fire, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, the rest smelted at the furnace, keeping 119 iron bars)',

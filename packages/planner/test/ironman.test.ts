@@ -428,6 +428,18 @@ test('strict Magic and Smithing rows buy no runes: other bot farms empty the run
     expect(byId.get('magic-66-curse')?.setupTicks).toBeUndefined();
     expect(byId.get('magic-curse-99')?.requires).toContain('magic-66-curse');
     expect(activities.some(a => coinShelves(a).some(sh => sh.id === 'magic-guild-nature'))).toBe(false);
+    // The one rune shelf: Lundail's natures (250 on every logged visit; the guild shelf read 0). The alch row and
+    // Superheat share its one stock of 250 and its restock, and Superheat buys a fixed 120 (the alch row's need, less
+    // the restock before it, stays on the shelf).
+    const runeShelves = activities.flatMap(a => coinShelves(a).filter(sh => !sh.id.includes('staff')).map(sh => [a.id, sh.id, sh.stock, sh.restockTicks, sh.units]));
+    expect(runeShelves.sort()).toEqual([
+        ['magic-alch-lundail', 'lundail-nature', 250, 300, undefined],
+        ['smith-superheat-shop-99', 'lundail-nature', 250, 300, 120],
+    ]);
+    // Superheat needs only its spell's Magic 43 (magic_spells.dbrow magic_spell_superheat), not the guild door's 66,
+    // and each nature gives one cast of Magic XP.
+    expect(byId.get('smith-superheat-shop-99')).toMatchObject({ minLevel: { magic: 43 }, train: { side: { mining: 2.0372 } } });
+    expect(coinShelves(byId.get('smith-superheat-shop-99')!)[0]!.gives).toEqual({ magic: 1325 });
     // The fire quests fight in melee (packages/workers/src/quest/fire-spells.ts fireMelee): no Magic gate, no rune coins.
     for (const id of ['tree-gnome-village', 'fight-arena', 'grand-tree']) {
         const a = byId.get(id)!;
@@ -607,6 +619,7 @@ test('a row with an end place moves the account: the next row travels from where
     // (2959,3339), the Crandor landing (2856,3166), Shilo (2852,2955), the Varrock anvil (3188,3427).
     const ends = Object.fromEntries(activities.filter(a => a.endPlace).map(a => [a.id, a.endPlace]));
     expect(ends).toEqual({
+        'smith-superheat-shop-99': 'varrock',
         'fm-30-unlock': 'draynor', 'qp-free-late': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
         'qp-early-late': 'falador', 'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock',
         'rune-mysteries': 'draynor', 'qp-mid-skilling': 'lumbridge', 'qp-mid-late': 'karamja',
