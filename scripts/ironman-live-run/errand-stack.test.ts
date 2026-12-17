@@ -197,18 +197,27 @@ describe('carried errands', () => {
         expect(carryStep('scripts/aio-quester.ts sweep fluffs', [])).toBe('scripts/aio-quester.ts sweep fluffs');
     });
 
-    // Gertrude's Cat (fluffs) is in qp-early-late, after Big Chompy Bird Hunting (qp-mid-skilling): only a place before
-    // the consumer hosts its errand, so no sweep carries the doogle leaves and the errand stays with its quest. When an
-    // order puts the fluffs sweep first again, test its carry here (QUEST_SWEEP_CARRY=1573:1).
-    test('no plan stage carries doogle leaves while the Gertrude\'s Cat sweep runs after Big Chompy Bird Hunting', () => {
-        const rowOf = (id: string) => planRowInfo(id)?.row;
-        const stages = planStages();
-        const fluffs = stages.findIndex(s => (planRowInfo(s.id)?.spec as { steps?: { text: string }[] }).steps?.some(st => st.text === 'scripts/aio-quester.ts sweep fluffs'));
-        const chompy = stages.findIndex(s => rowOf(s.id) === 'qp-mid-skilling');
-        expect(rowOf(stages[fluffs]!.id)).toBe('qp-early-late');
-        expect(fluffs).toBeGreaterThan(chompy);
+    // The plan's order decides: the Gertrude's Cat sweep carries Big Chompy Bird Hunting's doogle leaves only when it
+    // comes first; when Big Chompy Bird Hunting comes first, it gathers its own leaves and the sweep hosts no errand.
+    test('the plan carries doogle leaves on the Gertrude\'s Cat sweep when it comes before Big Chompy Bird Hunting', () => {
+        const DOOGLE = 1573, FLUFFS = 'scripts/aio-quester.ts sweep fluffs';
         const view = { skills: {} as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() };
-        expect(stages.filter(s => hostErrands(s.id, view).some(e => e.id === 1573)).map(s => s.id)).toEqual([]);
+        const steps = planStages().flatMap(s => {
+            const info = planRowInfo(s.id);
+            return info && 'steps' in info.spec ? info.spec.steps.map((step, i) => ({ stage: s.id, i, text: step.text })) : [];
+        });
+        const fluffs = steps.findIndex(x => x.text === FLUFFS);
+        const chompy = steps.findIndex(x => /^scripts\/aio-quester\.ts sweep chompybird\b/.test(x.text));
+        expect(fluffs).toBeGreaterThanOrEqual(0);
+        expect(chompy).toBeGreaterThanOrEqual(0);
+        const host = steps[fluffs]!;
+        const doogle = hostErrands(host.stage, view).find(e => e.id === DOOGLE && e.before === host.i);
+        if (fluffs > chompy) {
+            expect(doogle).toBeUndefined();
+            return;
+        }
+        expect(doogle?.carry).toBe(true);
+        expect(carryStep(FLUFFS, [doogle!])).toBe(`${FLUFFS} QUEST_SWEEP_CARRY=${DOOGLE}:1`);
     });
 });
 
