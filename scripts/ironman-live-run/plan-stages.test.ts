@@ -143,7 +143,7 @@ describe('the optimized-order stage plan', () => {
         expect(plan.ironOresNeeded).toBe(plan.ironBarsToSmelt);
         const spec = PLAN_ROWS['smith-superheat-shop-99'] as { fundingBank?: unknown; steps: RowStep[] };
         expect(spec.fundingBank).toBe('nearest');
-        const [staff, lundail, smith] = spec.steps;
+        const [lundail, staff, smith] = spec.steps;
         expect(spec.steps).toHaveLength(3);
         // No Magic Guild step: the row needs no Magic 66.
         expect(spec.steps.some(s => /magic_guild|magic splash/.test(s.text))).toBe(false);
@@ -151,6 +151,11 @@ describe('the optimized-order stage plan', () => {
         expect([parsed.env.ITEMS, parsed.env.STOCK_TARGET, parsed.args.slice(0, 2)]).toEqual(['^Staff.of.fire$', '1', ['shop-buy', 'zaff']]);
         expect(Number(parsed.env.OFFLINE_WAIT_TICKS)).toBeGreaterThan(0);
         expect(staff!.skipIfOwnedIds).toEqual(FIRE_STAVES);
+        // The staff trip runs only when the Lundail step left natures enough to pay for it.
+        const bank = (natures: number) => parseStatusView({ name: 'Solo', bank: [{ id: 995, name: 'Coins', count: 9000 }, { id: 561, name: 'Nature rune', count: natures }] }, 'Solo');
+        expect(stepDecision(staff!, bank(0)).run).toBe(false);
+        expect(stepDecision(staff!, bank(LUNDAIL_TOPUP_MIN - 1)).run).toBe(false);
+        expect(stepDecision(staff!, bank(LUNDAIL_TOPUP_MIN)).run).toBe(true);
         // Without a bank read the Lundail step leaves the whole shelf and buys none.
         expect(parseStep(lundail!.text).script).toBe('scripts/route/lundail-laws.ts');
         expect(parseStep(lundail!.text).env).toMatchObject({ NATURES_TOTAL: String(SUPERHEAT_SHOP_NATURES), NATURES_LEAVE: '250' });
@@ -173,9 +178,9 @@ describe('the optimized-order stage plan', () => {
         expect(n).toBeLessThan(SUPERHEAT_SHOP_NATURES);
         const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
         // Other rows, other steps and a status with no bank read keep the plan's text.
-        expect(superheatNatureStep('magic-alch-lundail', spec.steps[1]!, v)).toBe(spec.steps[1]!);
-        expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v)).toBe(spec.steps[0]!);
-        expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[1]!, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(spec.steps[1]!);
+        expect(superheatNatureStep('magic-alch-lundail', spec.steps[0]!, v)).toBe(spec.steps[0]!);
+        expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[1]!, v)).toBe(spec.steps[1]!);
+        expect(superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(spec.steps[0]!);
         const price = (short: number) => lundailShelfCost(561, Math.min(short, 250 - superheatLundailLeaveNow(v)));
         expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(ZAFF_FIRE_STAFF_PRICE + price(n));
         v.ownedCounts!.set(1387, 1);
@@ -215,7 +220,7 @@ describe('the optimized-order stage plan', () => {
         }, 'Solo')!;
         const n = superheatNatures(v);
         const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
-        const top = superheatNatureStep('smith-superheat-shop-99', spec.steps[1]!, v, () => 87);
+        const top = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 87);
         expect(parseStep(top.text).env).toMatchObject({ NATURES_TOTAL: String(n), NATURES_LEAVE: '87' });
         // The step skips once the bank holds all but fewer than LUNDAIL_TOPUP_MIN of the natures.
         expect(top.skipIfOwnedIds).toEqual([561]);
