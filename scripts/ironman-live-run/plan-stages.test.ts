@@ -11,7 +11,7 @@ import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-ro
 import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
@@ -691,6 +691,22 @@ describe('the row runner rules', () => {
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
         // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
         expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);
+    });
+
+    // A fresh session has seen only the pack: a row with a coin cost reads the nearest bank unless it names one (route
+    // chain 50040810155 seed 9: heroes-quest bought no armour with 1,795 of 6,850 coins and no farm).
+    test('a row with a coin cost and no funding bank reads the nearest bank', () => {
+        const info = (row: string) => planRowInfo(planStageForRow(row)!.id)!;
+        expect(info('heroes-quest').coinCost).toBeGreaterThan(0);
+        expect('fundingBank' in info('heroes-quest').spec).toBe(false);
+        expect(rowFundingBank(info('heroes-quest').spec, info('heroes-quest').coinCost)).toBe('nearest');
+        expect(rowFundingBank(info('curse-kit').spec, info('curse-kit').coinCost)).toEqual([3185, 3436]);
+        expect(rowFundingBank({}, 0)).toBeUndefined();
+        for (const id of Object.keys(PLAN_ROWS)) {
+            const stage = planStageForRow(id);
+            const i = stage && planRowInfo(stage.id);
+            if (i && 'steps' in i.spec && i.coinCost > 0) expect(rowFundingBank(i.spec, i.coinCost)).toBeDefined();
+        }
     });
 
     test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
