@@ -650,24 +650,37 @@ test('a sweep carry takes a later quest\'s spawn item only when it is near, unow
     expect(CARRY_REACH).toBeGreaterThanOrEqual(98);
 });
 
-test('a live stage waits for a single unit with the shop open and buys it on its restock tick', async () => {
-    const { shelfWaits, LIVE_SHELF_WAITS } = await import('../src/quest/sweep-travel');
-    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: false, want: 1 })).toBe(LIVE_SHELF_WAITS);
-    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: false, want: 2 })).toBe(0);
-    expect(shelfWaits({ timed: true, hasNextSeller: true, slowRune: false, want: 1 })).toBe(0);
-    expect(shelfWaits({ timed: true, hasNextSeller: false, slowRune: true, want: 1 })).toBe(0);
-    expect(shelfWaits({ timed: false, hasNextSeller: false, slowRune: false, want: 3 })).toBe(6);
+test('a live stage stands at an empty shelf only for a restock due within the price of a relog', async () => {
+    const { shelfWaits, shelfWaitTicks, LIVE_SHELF_WAITS } = await import('../src/quest/sweep-travel');
+    const live = { timed: true, hasNextSeller: false, slowRune: false, want: 1 };
+    // Relog price 9 ticks (relog-cost.ts: penalty 6 + login 3). Every restock within it: stand each time.
+    expect(shelfWaits({ ...live, restockTicks: 1 })).toBe(LIVE_SHELF_WAITS);
+    expect(shelfWaits({ ...live, restockTicks: 9 })).toBe(LIVE_SHELF_WAITS);
+    // The first restock on average within it ((17 + 1) / 2 = 9): one stand; the next restock is 17 ticks away.
+    expect(shelfWaits({ ...live, restockTicks: 17 })).toBe(1);
+    // Jatix's vial (100 ticks), the Ardougne gem stall's ruby (60,000), no known restock: no stand.
+    expect(shelfWaits({ ...live, restockTicks: 18 })).toBe(0);
+    expect(shelfWaits({ ...live, restockTicks: 100 })).toBe(0);
+    expect(shelfWaits({ ...live, restockTicks: 60_000 })).toBe(0);
+    expect(shelfWaits({ ...live, restockTicks: null })).toBe(0);
+    expect(shelfWaits({ ...live, want: 2, restockTicks: 5 })).toBe(0);
+    expect(shelfWaits({ ...live, hasNextSeller: true, restockTicks: 5 })).toBe(0);
+    expect(shelfWaits({ ...live, slowRune: true, restockTicks: 5 })).toBe(0);
+    // Practice has no board clock: it waits for every unit.
+    expect(shelfWaits({ ...live, timed: false, want: 3, restockTicks: 100 })).toBe(6);
+    expect(shelfWaitTicks(5)).toBe(7);
+    expect(shelfWaitTicks(100)).toBe(102);
+    expect(shelfWaitTicks(800)).toBe(110);
+    expect(shelfWaitTicks(null)).toBe(110);
+});
 
-    resetDrainedShopsForTest();
-    const saved = process.env.IRONMAN_LIVE_STAGE;
-    process.env.IRONMAN_LIVE_STAGE = '1';
-    const jatix = { x: 2899, z: 3427, level: 0 };
-    const stock: Record<number, number> = { 229: 0 };
-    let tick = 0, open = false, restockAt = -1;
+// A live shop that opens with an empty shelf of `id`; the shelf restocks one unit `restockIn` ticks after the open.
+function liveEmptyShelf(id: number, npcId: number, tile: { x: number; z: number; level: number }, restockIn: number) {
+    const stock: Record<number, number> = { [id]: 0 };
+    let tick = 0, open = false, restockAt = -1, openedAt = -1, buys = 0;
     const listeners = new Set<() => void>();
     const inv: { id: number; count: number }[] = [{ id: 995, count: 949 }];
-    // The shelf restocks one vial 30 ticks after the shop opens empty (taverly.inv: 1 vial a 100 ticks).
-    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[229] = 1; for (const fn of [...listeners]) fn(); }, 1);
+    const timer = setInterval(() => { tick++; if (tick === restockAt) stock[id] = 1; for (const fn of [...listeners]) fn(); }, 1);
     const s: any = {
         tick: () => tick,
         onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
@@ -675,18 +688,19 @@ test('a live stage waits for a single unit with the shop open and buys it on its
             getSkill: () => ({ level: 1, baseLevel: 1 }),
             getEquipment: () => [],
             getState: () => ({
-                player: { worldX: jatix.x, worldZ: jatix.z, level: 0 },
+                player: { worldX: tile.x, worldZ: tile.z, level: 0 },
                 skills: [],
                 inventory: inv,
-                nearbyNpcs: [{ id: 587, npcId: 587, name: 'Jatix', x: jatix.x, z: jatix.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+                nearbyNpcs: [{ id: npcId, npcId, name: 'Shopkeeper', x: tile.x, z: tile.z, distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
                 nearbyLocs: [],
-                shop: { isOpen: open, shopItems: open ? [{ id: 229, count: stock[229], name: 'Vial' }] : [] },
+                shop: { isOpen: open, shopItems: open ? [{ id, count: stock[id], name: 'Item' }] : [] },
             }),
         },
         bot: {
-            openShop: async () => { open = true; restockAt = tick + 30; return { success: true }; },
+            openShop: async () => { open = true; openedAt = tick; restockAt = tick + restockIn; return { success: true }; },
             closeShop: async () => { open = false; return { success: true }; },
             buyFromShop: async (row: { id: number }, want: number) => {
+                buys++;
                 const n = Math.min(stock[row.id] ?? 0, want);
                 if (n <= 0) return { success: false, reason: 'out_of_stock' };
                 stock[row.id]! -= n;
@@ -697,14 +711,50 @@ test('a live stage waits for a single unit with the shop open and buys it on its
         },
     };
     const world: any = { route: () => ({ ok: true, cost: 0, legs: [] }), navigationGraph: () => ({ transports: [], travel: [] }) };
+    return { s, world, inv, ticksSinceOpen: () => tick - openedAt, buys: () => buys, stop: () => clearInterval(timer) };
+}
+
+async function asLiveStage<T>(run: () => Promise<T>): Promise<T> {
+    resetDrainedShopsForTest();
+    const saved = process.env.IRONMAN_LIVE_STAGE;
+    process.env.IRONMAN_LIVE_STAGE = '1';
     try {
-        const err = await buyFromShops(s, world, [{ id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: jatix }]);
-        expect(err).toBeNull();
-        expect(inv.find(x => x.id === 229)?.count).toBe(1);
+        return await run();
     } finally {
-        clearInterval(timer);
         if (saved === undefined) delete process.env.IRONMAN_LIVE_STAGE; else process.env.IRONMAN_LIVE_STAGE = saved;
         resetDrainedShopsForTest();
+    }
+}
+
+// Live HaggisIron plan-16-dig-site stood 111 and then 199 ticks at Jatix's empty vial shelf and bought none.
+test('a live buy at an empty shelf that restocks after the relog break-even waits logged out at once', async () => {
+    const jatix = { x: 2899, z: 3427, level: 0 };
+    expect(sellerShelf(587, 'vial_empty')).toEqual({ stock: 800, restockTicks: 100 });
+    // The vial restocks 30 ticks after the open: the bot does not stand for it.
+    const shop = liveEmptyShelf(229, 587, jatix, 30);
+    try {
+        const err = await asLiveStage(() => buyFromShops(shop.s, shop.world, [{ id: 229, name: 'Vial', count: 1, npc: 'Jatix', npcId: 587, tile: jatix }]));
+        expect(err).toBe('bought 0 of 1 Vial from 1 sellers wait_offline=110');
+        expect(shop.ticksSinceOpen()).toBeLessThanOrEqual(1);
+        expect(shop.buys()).toBe(0);
+        expect(shop.inv.find(x => x.id === 229)).toBeUndefined();
+    } finally {
+        shop.stop();
+    }
+});
+
+test('a live buy at an empty shelf that restocks within the relog break-even stands and buys the unit', async () => {
+    const rommik = { x: 2946, z: 3205, level: 0 };
+    expect(sellerShelf(585, 'thread')).toEqual({ stock: 100, restockTicks: 5 });
+    const shop = liveEmptyShelf(1734, 585, rommik, 4);
+    try {
+        const err = await asLiveStage(() => buyFromShops(shop.s, shop.world, [{ id: 1734, name: 'Thread', count: 1, npc: 'Rommik', npcId: 585, tile: rommik }]));
+        expect(err).toBeNull();
+        expect(shop.inv.find(x => x.id === 1734)?.count).toBe(1);
+        expect(shop.ticksSinceOpen()).toBeGreaterThanOrEqual(4);
+        expect(shop.ticksSinceOpen()).toBeLessThan(20);
+    } finally {
+        shop.stop();
     }
 });
 

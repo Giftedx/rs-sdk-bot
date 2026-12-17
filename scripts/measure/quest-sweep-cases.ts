@@ -86,6 +86,16 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
           { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
       pass: s => ok(s) && /^LOGIN_TRIGGER \{"id":"regicide-messenger","action":"armed"/m.test(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) },
+    // The same wait with the Prayer board open and the pray-finish row's bones banked: the wait filler
+    // (packages/workers/src/wait-filler.ts) buries them at the bank while the messenger timer runs and keeps the dragon
+    // bone of the row's reserve. The 400 big bones outlast the 400-1200 tick timer, so the messenger comes mid-filler
+    // and stops it.
+    { key: 'extra:regicide-prep-messenger-filler', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills!, Prayer: 80 }, varps: { ...PRESETS.quest_regicide!.varps, 328: 0 },
+        position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
+          { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }, { id: 536, count: 6 }, { id: 532, count: 400 }] },
+      pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && /^FILLER \{"reason":"regicide-messenger","task":"prayer-bury".*"xp":[1-9]/m.test(s) },
     // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS) from live IronKilt's bank before plan-59:
     // 1 law, 100 air, 0 cosmic, 49,317 coins. It holds 31 laws, 107 air and 4 cosmics after Lundail and keeps the 32,000
     // pickaxe coins.
@@ -198,6 +208,11 @@ export function buildQuestSweepCases(): BenchCase[] {
   };
 
   return [
+    // A live quest sweep buy at an empty shelf: the Ardougne gem stall keeps 1 ruby and restocks it each 60,000 ticks
+    // (ardougne_east.inv). The bot buys it, then asks for one more as a live stage; output is the ticks of that buy.
+    { key: 'extra:sweep-shop-empty-ruby', script: 'scripts/measure/shop-empty-wait.ts', preset: 'fresh_lumbridge', scriptArgs: [],
+      timeoutMs: 300_000, presetConfig: { position: { x: 2668, z: 3306, level: 0 }, coins: 10_000 }, output: /^SHOP_EMPTY_WAIT .*"ticks":(\d+)/m,
+      pass: s => ok(s) && /^SHOP_EMPTY_WAIT .*"held0":1,"held":1,.*"result":"bought 0 of 1 Ruby from 1 sellers wait_offline=\d+"/m.test(s) },
     { key: 'extra:ironman-sheep-sweep-bank-stage', script: 'scripts/aio-quester.ts', preset: 'quest_sheep_bank_stage',
       scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       // The hosted traversal needs food when the harm check prices the Highwayman approach.
@@ -309,7 +324,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
       presetConfig: { position: { x: 2782, z: 3273, level: 0 }, skills: { Hitpoints: 60 }, varps: { 159: 12 } } },
-    { key: 'quester:mode:tbwt-owned', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['tbwt-owned', '6000'], pass: ok, timeoutMs: 900_000,
+    // Tai Bwo Wannai Trio's spear loop alone: the quest_tbwt kit without its iron spear (1239), at the north end of the
+    // Crafting Guild peninsula hobgoblins where the live run arrives. The run kills hobgoblins until an iron or steel
+    // spear drops (4 of 128, hobgoblin.rs2) and prints TBWT_SPEAR with the loop's ticks and kills.
+    { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
+      pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },
+    // The same loop for 800 ticks with no spear pickup: the hobgoblin kill rate without the drop luck.
+    { key: 'extra:tbwt-hob-rate', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear', 'TBWT_HOB_WINDOW=800'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
+      pass: s => ok(s) && /^TBWT_SPEAR \{"ticks":8\d\d,"kills":\d+/m.test(s) },
+    { key: 'quester:mode:tbwt-owned',script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['tbwt-owned', '6000'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2781, z: 3086, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99, Prayer: 99, Agility: 99, Cooking: 99, Fishing: 99 }, varps: { 175: 12 },
         equipment: [{ id: 579, count: 1, slot: 0 }, { id: 1381, count: 1, slot: 3 }, { id: 577, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1011, count: 1, slot: 7 }],
         inventory: [{ id: 3150, count: 21 }, { id: 3032, count: 1 }, { id: 3171, count: 1 }, { id: 3128, count: 1 }, { id: 3164, count: 1 }, { id: 401, count: 1 }, { id: 379, count: 1 }, { id: 558, count: 25 }] } },

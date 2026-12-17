@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
-import { campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR } from '../src/combat/ranged';
-import { combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
+import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, selectCampTarget } from '../src/combat/ranged';
+import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
     ANTIDRAGON_SHIELD_ID,
@@ -29,6 +29,7 @@ import {
     isCampStagingError,
     eatSharkIfLow,
     collectCampArrows,
+    campResumeArrow,
 } from '../src/combat/ranged-dragons';
 
 describe('ranged-dragons helpers', () => {
@@ -359,5 +360,58 @@ describe('collectCampArrows', () => {
         const got = await collectCampArrows(s, safe, IRON, () => false, () => false);
         expect(got).toBe(20);
         expect(pickups).toEqual(['2903,9808', '2901,9808']);
+    });
+});
+
+describe('ranged-dragons camp idle', () => {
+    const dragon = (over: Record<string, unknown> = {}): any => ({
+        id: 55, index: 1412, x: 2899, z: 9802, tileX: 2899, tileZ: 9802, distance: 6, hp: 105, maxHp: 105, inCombat: false,
+        targetIndex: -1, reachable: true, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }], ...over,
+    });
+    const profile = { ...BLUE_DRAGON, safe: BLUE_DRAGON_MULTI_SAFE };
+
+    test('the damage baseline is taken at the aim: arrows in flight are not foreign damage', () => {
+        // Bench extra:ranged-dragons-97 seed 7: the aim at 1412 (no health bar) at XP 879770; the first visible HP was
+        // 101 at XP 881270 (the XP of 11 damage, fired), and 4 ticks later HP 90 at the same XP.
+        const aimed = campDamageBaseline(dragon({ hp: null, maxHp: null }), BLUE_DRAGON, undefined, 879_770);
+        expect(aimed).toEqual({ index: 1412, hp: 105, xp: 879_770 });
+        expect(campForeignDamage({ hpAtTarget: aimed.hp!, hpNow: 90, xpAtTarget: aimed.xp, xpNow: 881_270 })).toBe(false);
+        // The baseline at the first visible HP reads the same kill as another player's hits.
+        expect(campForeignDamage({ hpAtTarget: 101, hpNow: 90, xpAtTarget: 881_270, xpNow: 881_270 })).toBe(true);
+        // Another player's hits still show: HP 60 with the XP of 15 damage.
+        expect(campForeignDamage({ hpAtTarget: aimed.hp!, hpNow: 60, xpAtTarget: aimed.xp, xpNow: 881_270 })).toBe(true);
+        expect(campDamageBaseline(dragon({ hp: 71 }), BLUE_DRAGON, undefined, 5).hp).toBe(71);
+        expect(campDamageBaseline(dragon({ hp: null, maxHp: null }), BLUE_DRAGON, new Set([1412]), 5).hp).toBeUndefined();
+    });
+
+    test('a dragon this account damaged stays a target; one another player fights does not', () => {
+        const hurt = dragon({ hp: 71, inCombat: true, targetIndex: 32769 });
+        expect(selectCampTarget([hurt], profile, 1)).toBeUndefined();
+        expect(selectCampTarget([hurt], profile, 1, undefined, new Set([1412]))?.index).toBe(1412);
+        // Dropped its target (-1) but still in combat: ours to finish.
+        expect(selectCampTarget([dragon({ hp: 40, inCombat: true, targetIndex: -1 })], profile, 1, undefined, new Set([1412]))?.index).toBe(1412);
+        // A claimed dragon that now fights another player is left alone.
+        expect(selectCampTarget([dragon({ hp: 40, inCombat: true, targetIndex: 32770 })], profile, 1, undefined, new Set([1412]))).toBeUndefined();
+        // The claimed dragon goes before a fresh one: it frees its spawn first.
+        const fresh = dragon({ index: 1416, x: 2904, z: 9802, tileX: 2904, tileZ: 9802, distance: 4 });
+        const left = dragon({ hp: 40, inCombat: true, targetIndex: -1 });
+        expect(selectCampTarget([fresh, left], profile, 1, undefined, new Set([1412]))?.index).toBe(1412);
+        expect(selectCampTarget([fresh, left], profile, 1)?.index).toBe(1416);
+    });
+
+    test('a run that starts on the safespot with its kit resumes there', () => {
+        const at = { worldX: 2904, worldZ: 9808, level: 0 };
+        const inv = [{ id: ANTIDRAGON_SHIELD_ID, count: 1 }, { id: DUSTY_KEY_ID, count: 1 }, { id: 373, count: 1 }];
+        const eq = [{ id: MAGIC_SHORTBOW_ID, count: 1, slot: 3 }, { id: 884, count: 400, slot: 13 }];
+        const o = { arrow: 'iron_arrow' as const, minArrows: 100 };
+        expect(campResumeArrow(o, at, inv, eq, 99)).toEqual({ id: 884, name: 'iron_arrow', count: 400 });
+        expect(campResumeArrow(o, { ...at, worldX: 2945, worldZ: 3368 }, inv, eq, 99)).toBeUndefined();
+        expect(campResumeArrow(o, at, inv.filter(i => i.id !== ANTIDRAGON_SHIELD_ID), eq, 99)).toBeUndefined();
+        expect(campResumeArrow(o, at, inv, [eq[0]!, { id: 884, count: 99, slot: 13 }], 99)).toBeUndefined();
+        expect(campResumeArrow({ ...o, arrow: 'mithril_arrow' }, at, inv, eq, 99)).toBeUndefined();
+        expect(campResumeArrow(o, at, inv.filter(i => i.id !== 373), eq, 40)).toBeUndefined();
+        expect(blueTripResumes('blue', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, at)).toBe(true);
+        expect(blueTripResumes('blue', { safe: BLUE_DRAGON_MULTI_SAFE }, at)).toBe(false);
+        expect(blueTripResumes('kbd', { resumeAtSafe: true, safe: BLUE_DRAGON_MULTI_SAFE }, at)).toBe(false);
     });
 });

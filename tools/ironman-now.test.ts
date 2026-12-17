@@ -200,3 +200,18 @@ test('readIronmanRows: a LOGOUT or a RESULT is offline, a --to stage that runs i
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('readIronmanRows: an owner hold in the hand-off path (stop-<account>.held) holds the run, so no offline alert', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ironman-now-'));
+    try {
+        const live = join(root, '.practice', 'ironman-live-run');
+        mkdirSync(join(live, 'logs'), { recursive: true });
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ account: 'Held', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'Held'] }] }));
+        writeFileSync(join(live, 'stop-Held.held'), 'owner hold: waits for a fix\n');
+        const rows = readIronmanRows(root, new Set(), NOW);
+        expect(rows[0]!.hold).toBe('stop file .practice/ironman-live-run/stop-Held.held: "owner hold: waits for a fix"');
+        expect(ironmanLines(rows).alerts).toEqual([]);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});

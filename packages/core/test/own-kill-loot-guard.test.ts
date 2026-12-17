@@ -572,3 +572,43 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
         }
     });
 });
+
+// Live IronKilt plan-36 (Tai Bwo Wannai Trio): at the Crafting Guild peninsula hobgoblins the run left a steel spear
+// (1241 at 2908,3287) with no pickup and no OWN_KILL_LOOT_BLOCKED line, so the prefilter refused it, and kept its first
+// spear from its own kill. Both guards take the spear of the account's melee kill and refuse a spear that shows near the
+// account without an own kill under it (another player's kill, shown to the account 100 ticks later by objRevealTicks).
+describe('hobgoblin spears at the TBWT peninsula', () => {
+    for (const ironman of [false, true]) {
+        test(`own melee kill spear is taken and a revealed foreign spear is left (ironman=${ironman})`, () => {
+            const hob = (hp: number) => ({ index: 7, id: 122, name: 'Hobgoblin', x: 2907, z: 3287, tileX: 2907, tileZ: 3287, size: 1, hp, distance: 1, reachable: true });
+            const st: any = {
+                tick: 100,
+                player: { name: 'IronKilt', worldX: 2908, worldZ: 3288, level: 0, combat: { inCombat: true, targetType: 'npc', targetIndex: 7 } },
+                nearbyPlayers: [{ name: 'Rival', combatTargetType: 'npc', combatTargetIndex: 9 }],
+                nearbyNpcs: [hob(29)],
+                groundItems: [],
+            };
+            const session = makeMockSession(st);
+            const handle = attachOwnKillLootGuard(session, { guard: createOwnKillLootGuard({ ironman }), log: () => {} });
+            session.stepTick(100);
+            void session.direct({ type: 'interactNpc', npcIndex: 7, optionIndex: 2 });
+            session.stepTick(101);
+            st.nearbyNpcs = [hob(0)];
+            session.stepTick(102);
+            st.player.combat = { inCombat: false, targetType: 'none', targetIndex: -1 };
+            session.stepTick(103);
+            st.nearbyNpcs = [];
+            const ownSpear = { id: 1241, x: 2907, z: 3287, distance: 1, reachable: true };
+            st.groundItems = [{ id: 526, x: 2907, z: 3287, distance: 1, reachable: true }, ownSpear];
+            session.stepTick(104);
+            expect(canSessionLootGroundItem(session, ownSpear)).toBe(true);
+
+            const foreignSpear = { id: 1239, x: 2910, z: 3285, distance: 3, reachable: true };
+            for (let t = 105; t < 130; t++) session.stepTick(t);
+            st.groundItems = [...st.groundItems, foreignSpear];
+            session.stepTick(130);
+            expect(canSessionLootGroundItem(session, foreignSpear)).toBe(false);
+            handle.stop();
+        });
+    }
+});

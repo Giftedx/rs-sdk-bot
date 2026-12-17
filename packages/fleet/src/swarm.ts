@@ -45,6 +45,7 @@ import { STABLE_CAUSES, unplacedCause, type RefusalCause } from '../../core/src/
 import { atomicJson, ownerPlanPath } from '../../core/src/plan-lock';
 import { hasStopFile, lifecycleReadRoots, liveRoot, operatorCommandsDir, practiceRoot, readStopFile, repoRoot, statusReadDirs, stopFilePaths } from '../../core/src/practice-paths';
 import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processMatchesRecentAsync, processStartTimes, processStartTimesAsync } from '../../core/src/proc';
+import { ensureLiveProcessPriority } from '../../core/src/process-priority';
 import {
     BOOTSTRAP_STATUS_AGE_MS, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
 } from '../../core/src/session-admission';
@@ -1953,6 +1954,8 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         process.exit(2);
     }
     const releaseSwarmLock = () => { if (!skipLock) releaseLease(lockFile); };
+    // The watchdog task starts this controller below normal (watchdog-install.ts); each bot it starts inherits that.
+    ensureLiveProcessPriority();
 
     let lease: AsyncFleetLease;
     try { lease = await acquireAsyncFleetLease(root, side); infraBreaker.recordSuccess('remote_git_claim'); }

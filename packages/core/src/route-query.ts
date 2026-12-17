@@ -301,11 +301,18 @@ export async function discoverRouteService(opts: { launch?: boolean } = {}): Pro
         info = find();
         if (info) return info;
     }
+    // A live service of another revision or dataKey after the refresh above is older than this checkout's files: a
+    // client reads both from disk. Start the new service now (a hand-over): the old one sees the new record at its next
+    // poll, answers its requests in flight and stops (route-service.ts drain). Waiting for the old service's own 30 s
+    // poll left live walks with no service: a live plan waits 2 s (IronKilt Regicide, "route-service timeout (2002 ms)").
+    // The launcher starts a service only when the record does not match the files, so a client whose own key is stale
+    // starts nothing.
     const latestOther = svc.readServiceInfo();
-    if (latestOther && serviceId(latestOther) !== failedService && (latestOther.rev !== rev || latestOther.dataKey !== key) && svc.pidAlive(latestOther.pid)) return null;
+    const older = !!latestOther && serviceId(latestOther) !== failedService && (latestOther.rev !== rev || latestOther.dataKey !== key) && svc.pidAlive(latestOther.pid);
     if (!(opts.launch ?? explicitServiceWanted())) return null;
     if (performance.now() - lastLaunch < SERVICE_RETRY_MS) return null;
     lastLaunch = performance.now();
+    if (older) console.log(`ROUTE_SERVICE_HANDOVER ${JSON.stringify({ from: { pid: latestOther!.pid, rev: latestOther!.rev.slice(0, 12) }, rev: rev.slice(0, 12) })}`);
     svc.launchService();
     for (const end = performance.now() + SERVICE_START_WAIT_MS; !info && performance.now() < end;) {
         await Bun.sleep(100);

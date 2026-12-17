@@ -9,6 +9,16 @@ import { planProgressiveSkiller } from '../aio-skiller';
 import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
+/** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
+const ERRAND_PROOFS: readonly (readonly [string, number, number, number, number])[] = [
+    ['cabbage-from-qp-free-early', 1965, 1, 3209, 3390],
+    ['jug-water-from-qp-free-early', 1937, 1, 3301, 3163],
+    ['lit-candle-from-qp-early-xp', 33, 1, 2605, 3209],
+    ['doogle-leaves-from-qp-early-xp', 1573, 1, 3150, 3410],
+    ['bucket-sand-from-qp-early-xp', 1783, 1, 2439, 3187],
+    ['swamp-tar-from-qp-mid-skilling', 1939, 2, 3144, 3203],
+];
+
 /** Varps that complete quests worth at least `minQp` quest points, largest first: each quest's varp (pack/varp.pack)
  *  at its complete value (knowledge/quests.json). Quests that share a varp stay out. Empty when a file is missing. */
 export function questPointVarps(minQp: number): Record<number, number> {
@@ -835,6 +845,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // that row: at 10 Hitpoints the route harm check refuses the walk past the Draynor Manor tree.
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1550', '1', 'TICKS=400'], { presetConfig: { position: { x: 3109, z: 3353, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 40, Hitpoints: 60 } } }), key: 'extra:garlic-from-draynor-manor' },
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '3', 'TICKS=800'], { presetConfig: { position: { x: 2945, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Ranged: 99, Prayer: 70, Magic: 81 } } }), key: 'extra:snape-grass-from-falador' },
+    // The stacked errand steps (scripts/ironman-live-run/errand-stack.ts errandStep) that HaggisIron's plan rows 33, 34
+    // and 36 host, each from the host step's start tile with the account's combat levels. The case ticks are the errand
+    // cost: walk to the source, take the item, bank it.
+    ...ERRAND_PROOFS.map(([key, id, count, x, z]) => ({ ...skiller('foraging', 'spawn', 'fresh_lumbridge', [String(id), String(count), 'TICKS=400'],
+        { presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }), key: `extra:errand-${key}` })),
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
@@ -941,6 +956,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
+    // The fire-talisman row of the Ironman route for an account with maxed melee: HaggisIron's levels and kit at that
+    // row (Prayer 81, Magic 65, Excalibur, Dragonfire shield, Beads of the dead) and its trout and salmon.
+    { key: 'extra:dark_wizard-maxed-melee', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 }, equipment: [{ id: 616, count: 1, slot: 2 }, { id: 35, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }], bank: [{ id: 333, count: 300 }, { id: 329, count: 190 }] } },
     // A run that starts in the Yanille town dungeon walks out by the world router: the stairs cell west of the druid room
     // (2604,9476) and inside the room (2613,9485), out through the room door that opens from the room side only. The one
     // kill is at the Dark Wizards' Tower on the surface. An empty UNTIL_ITEM clears the profile's talisman target.
@@ -1206,6 +1226,28 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 900_000, output: /ranged-dragons ranged=70->\d+ .*ticks=(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 70, Hitpoints: 99, Defence: 70, Prayer: 45 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 1000 }, { id: 1590, count: 1 }, { id: 385, count: 8 }] },
+    },
+    // The Ironman ranged-dragons row from Ranged 97 (live IronKilt plan-45): the row's own step to 99 from the Falador
+    // west bank with the kit and food that the account banks there. The output is the ticks of the whole step.
+    {
+      key: 'extra:ranged-dragons-97', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=97->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 43 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 600 }, { id: 1590, count: 1 }, { id: 373, count: 4 }, { id: 329, count: 60 }] },
+    },
+    // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
+    // stopped trip): it shoots at once and walks to the bank only at the end.
+    {
+      key: 'extra:ranged-dragons-safespot-start', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=6000', 'HOME_BANK=falador', 'RETURN_BY=walk', 'ARROW=iron_arrow'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2904, z: 9808, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 43 },
+        equipment: [{ id: 861, count: 1, slot: 3 }, { id: 884, count: 400, slot: 13 }],
+        inventory: [{ id: 1540, count: 1 }, { id: 1590, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 373, count: 1 })), ...Array.from({ length: 6 }, () => ({ id: 329, count: 1 }))],
+        bank: [{ id: 884, count: 200 }, { id: 329, count: 60 }] },
     },
     // The Temple of Ikov limpwurt gather (frem-ikov-misc-prep.ts ikov, Ironman stage plan-44) from the Falador west bank
     // with the bow, the lit candle, the 35 Big bones and 8 of the 20 roots banked: Crafting Guild peninsula hobgoblins
@@ -1487,6 +1529,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:walk-off-hudon-island', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2522', '3494', '0'], pass: ok, presetConfig: { position: { x: 2512, z: 3477, level: 0 } } },
     { key: 'extra:walk-out-of-witch-basement', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2900', '3480', '0'], pass: ok, timeoutMs: 300_000, presetConfig: { position: { x: 2907, z: 9873, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-ikov-pocket', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
+    // Troll Romance ends on floor 1 of the Troll Stronghold (route-chain 50032824594 s7: no route from 2840,10049,1).
+    // The way out is the stronghold stairs and a top exit (UNGATED_QUEST_PASSAGES), then Trollheim to the target.
+    ...([['varrock', '3212', '3424'], ['legends-guild', '2728', '3348']] as const).map(([to, x, z]) => ({
+        key: `extra:walk-out-of-troll-stronghold-${to}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', x, z, '0'], pass: ok,
+        timeoutMs: 600_000,
+        presetConfig: { position: { x: 2840, z: 10049, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 50 }, varps: { 317: 50 } },
+    })),
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
@@ -1768,6 +1817,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
+    // HaggisIron's row-31 Lundail buy right after its knight farm: the farm's coins are in the pack, the bank holds the
+    // rest (route chain 50026144190 seed 7: 12,805 in the pack, 4,484 banked, and the trip bought 0 of 126 laws).
+    { key: 'extra:lundail-laws-pack-coins', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,"laws":(12[6-9]|1[3-9]\d|2\d\d),/.test(s),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
+        inventory: [{ id: 995, count: 12805 }],
+        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),

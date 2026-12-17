@@ -218,3 +218,24 @@ test('both Tamayu hunts stop talking on entry and wait through the locked scene 
         expect([talks, scenes]).toEqual([1, 1]);
     }
 });
+
+test('a hobgoblin spear log line names the loot guard verdict, the distance and the account tile', async () => {
+    const { tbwtDropLine } = await import('./quest-tbwt');
+    const g = { id: 1241, x: 2908, z: 3287, distance: 3 };
+    expect(tbwtDropLine(g, 629, false, { x: 2906, z: 3289 })).toBe('[TBWT_DROP] id=1241 at=2908,3287 tick=629 dist=3 me=2906,3289 own=false');
+    expect(tbwtDropLine(g, 1907, true, { x: 2909, z: 3293 })).toBe('[TBWT_DROP] id=1241 at=2908,3287 tick=1907 dist=3 me=2909,3293 own=true');
+    const source = readFileSync(new URL('./quest-tbwt.ts', import.meta.url), 'utf8');
+    expect(source).toContain('console.log(tbwtDropLine(g, q.T(), canLootDrop(g), { x: x(), z: z() }));');
+});
+
+test('the hobgoblin target choice keeps the living fight over a nearer free hobgoblin and skips dead ones', async () => {
+    const { selectUncontestedTbwtNpc, TBWT_PENINSULA_HOBS } = await import('./quest-tbwt');
+    const hob = (index: number, distance: number, inCombat: boolean, hp: number | null = 29) => ({ index, id: 122, distance, reachable: true, inCombat, hp });
+    const none = new Map<number, number>();
+    expect(selectUncontestedTbwtNpc([hob(1, 3, true), hob(2, 1, false)], n => n.id === 122, 1, none, 10)?.index).toBe(1);
+    expect(selectUncontestedTbwtNpc([hob(1, 3, true, 0), hob(2, 1, false)], n => n.id === 122, 1, none, 10)?.index).toBe(2);
+    expect(selectUncontestedTbwtNpc([hob(2, 1, false, 0), hob(3, 4, false, null)], n => n.id === 122, undefined, none, 10)?.index).toBe(3);
+    // maps/m45_50.jm2 and m45_51.jm2: each peninsula spawn is inside the 20-tile target range of the site tile.
+    const spawns = [[2905, 3295], [2906, 3288], [2908, 3291], [2909, 3282], [2909, 3285], [2912, 3279], [2915, 3273], [2917, 3269], [2920, 3266]];
+    expect(Math.max(...spawns.map(([x, z]) => Math.max(Math.abs(x! - TBWT_PENINSULA_HOBS.x), Math.abs(z! - TBWT_PENINSULA_HOBS.z))))).toBe(15);
+});

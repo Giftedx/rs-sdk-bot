@@ -1,5 +1,45 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
+import { ROUTE_SERVICE_CPU_PRIORITY, raiseCpuPriority } from '../src/route-service';
+
+const repo = join(import.meta.dir, '..', '..', '..');
+const source = (path: string) => readFileSync(join(repo, path), 'utf8').replace(/\r\n/g, '\n');
+
+// The swarm and the route service run for days. A watchdog task registered before the task priority fix starts them
+// below normal, so each raises its own priority before it does work.
+test('the swarm controller and the route service raise their own priority at start', () => {
+    const swarm = source('packages/fleet/src/swarm.ts');
+    const cli = swarm.slice(swarm.indexOf('export async function runSwarmCli('));
+    const cliBody = cli.slice(0, cli.indexOf('\n}\n'));
+    expect(cliBody).toMatch(/\n {4}ensureLiveProcessPriority\(\);\n/);
+    expect(cliBody.indexOf('ensureLiveProcessPriority();')).toBeLessThan(cliBody.indexOf('setInterval(tick'));
+
+    const service = source('packages/core/src/route-service.ts');
+    const main = service.slice(service.indexOf('\nif (import.meta.main) {'));
+    const call = main.indexOf('\n    ensureLiveProcessPriority();\n');
+    expect(call).toBeGreaterThan(main.indexOf("args.includes('--launch')"));
+    expect(call).toBeLessThan(main.indexOf('serveRoutes('));
+    const cpu = main.indexOf('raiseCpuPriority(ROUTE_SERVICE_CPU_PRIORITY)');
+    expect(cpu).toBeGreaterThan(call);
+    expect(cpu).toBeLessThan(main.indexOf('serveRoutes('));
+});
+
+test('the route service raises its CPU priority to above normal and never lowers it', () => {
+    expect(ROUTE_SERVICE_CPU_PRIORITY).toBe(-7);
+    const run = (start: number | null) => {
+        let v = start;
+        const sets: number[] = [];
+        const r = raiseCpuPriority(ROUTE_SERVICE_CPU_PRIORITY, () => v, n => { sets.push(n); v = n; return true; });
+        return { r, sets };
+    };
+    expect(run(10)).toEqual({ r: { before: 10, after: -7, raised: true }, sets: [-7] });
+    expect(run(0)).toEqual({ r: { before: 0, after: -7, raised: true }, sets: [-7] });
+    expect(run(-7).sets).toEqual([]);
+    expect(run(-14).sets).toEqual([]);
+    expect(run(null).sets).toEqual([]);
+});
 
 function fake(start: { memory: number | null; io: number | null; cpu: number | null }) {
     const v = { ...start }, sets: string[] = [];
