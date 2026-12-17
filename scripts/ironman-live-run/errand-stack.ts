@@ -6,7 +6,7 @@
 //
 // The pass walks the plan from the current row with the account's holdings. A quest sweep needs its preset items
 // (sweep-needs.ts needs()); the ones it lacks and gathers from the ground (bank-needs.ts questSweepNeeds `ground`) are
-// errands. A quest that takes an item (knowledge/quests.json `takes`, the quest scripts' inv_del) uses it up; any other
+// errands, and so are shop items that no shop stocks in the needed count but the ground has (shortShopGround). A quest that takes an item (knowledge/quests.json `takes`, the quest scripts' inv_del) uses it up; any other
 // item stays held, so a second quest that needs it has no errand. An errand moves to an earlier step only when:
 // - a place of that step (a quest start, or the source of a `foraging spawn` step) is at most ERRAND_REACH tiles from a
 //   source of the item, and the errand's walk from that place (to the source, to the bank nearest it, back to the place)
@@ -27,7 +27,7 @@ import { crossesSea, LEVEL_STEP, pickableTiles, SEA, spawnsByDistance } from '..
 import type { Tile } from '../../packages/core/src/world-types';
 import { levelForXp } from '../../packages/core/src/xp-curve';
 import { questSweepNeeds, type QuestSweepGround } from '../../packages/workers/src/quest/bank-needs';
-import { COINS, nearestBanks, presetFor } from '../../packages/workers/src/quest/sweep-plan';
+import { catalogItem, COINS, nearestBanks, presetFor } from '../../packages/workers/src/quest/sweep-plan';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { planRowInfo, planStages, type RowStep } from './plan-stages';
 
@@ -116,9 +116,16 @@ export function stackErrands(rows: readonly PlanRow[], o: {
                 const lack = count - have;
                 if (lack > 0 && q.fromBank) {
                     for (const g of q.ground.filter(x => x.for === id)) {
+                        // An ingredient (redberries for a dye): the sweep uses the units the account holds first.
+                        let count = lack;
+                        if (g.id !== id) {
+                            const part = held(g.id);
+                            count = Math.max(0, g.count - part);
+                            stock.set(g.id, Math.max(0, part - g.count));
+                        }
                         const own = sources(g.id, g.how, q.start)[0];
-                        if (!own) continue;
-                        errands.push({ index: row.index, step: s, order, quest: q.quest, id: g.id, how: g.how, count: g.id === id ? lack : g.count, ownTiles: tileGap(q.start, own) });
+                        if (!own || count === 0) continue;
+                        errands.push({ index: row.index, step: s, order, quest: q.quest, id: g.id, how: g.how, count, ownTiles: tileGap(q.start, own) });
                     }
                 }
                 if (q.takes.has(id)) takers.push({ order, id });
@@ -212,6 +219,26 @@ export function questerKey(text: string): string | undefined {
     return /^[a-z]+$/.test(m[1]!) ? m[1] : undefined;
 }
 
+let shopStock: Map<string, number> | undefined;
+/** The largest stock of an item in any shop (knowledge/shops.json, by item debugname), 0 when no shop sells it. */
+export function maxShopStock(id: number): number {
+    shopStock ??= (JSON.parse(readFileSync(join(resolve(import.meta.dir, '..', '..'), 'knowledge', 'shops.json'), 'utf8')) as { stock: { item: string; count: number }[] }[])
+        .flatMap(shop => shop.stock).reduce((m, r) => m.set(r.item, Math.max(m.get(r.item) ?? 0, r.count)), new Map<string, number>());
+    const name = catalogItem(id)?.debugname;
+    return name ? shopStock.get(name) ?? 0 : 0;
+}
+/**
+ * The shop items of a sweep that no shop stocks in the needed count but the ground has, as ground gathers. Wydin and the
+ * Varrock food shop hold 1 redberry each, and a sweep that needs 3 buys 1 and waits for the restock.
+ */
+export function shortShopGround(shop: readonly { id: number; count: number; for: number; forCount: number }[], start: Tile): QuestSweepGround[] {
+    return shop.flatMap(r => {
+        if (maxShopStock(r.id) >= r.count) return [];
+        const how: How = LOC_SOURCES[r.id] ? 'loc' : PICK_SOURCES[r.id] ? 'pick' : 'spawn';
+        return groundSources(r.id, how, start).length ? [{ id: r.id, count: r.count, for: r.for, forCount: r.forCount, how }] : [];
+    });
+}
+
 const planQuestMemo = new Map<string, Omit<PlanQuest, 'fromBank'> | null>();
 /** The plan model of a quest key at these levels, or null when the key has no preset. */
 export function planQuest(key: string, level: (skill: string) => number): Omit<PlanQuest, 'fromBank'> | null {
@@ -224,7 +251,7 @@ export function planQuest(key: string, level: (skill: string) => number): Omit<P
         base.delete(COINS);
         const n = questSweepNeeds(key, level);
         // A quest with no folder in knowledge/quests.json counts as taking all its items.
-        out = { quest: key, start: n.start, needs: base, ground: n.ground, takes: questTakes(key) ?? new Set(base.keys()) };
+        out = { quest: key, start: n.start, needs: base, ground: [...n.ground, ...shortShopGround(n.shop, n.start)], takes: questTakes(key) ?? new Set(base.keys()) };
     } catch { out = null; }
     planQuestMemo.set(memoKey, out);
     return out;

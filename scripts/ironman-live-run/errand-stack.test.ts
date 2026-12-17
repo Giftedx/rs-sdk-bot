@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Tile } from '../../packages/core/src/world-types';
 import {
-    errandStep, ERRAND_FORAGE_TICKS, hostErrands, planErrandRows, questerKey, questFolder, stackErrands, tileGap,
+    errandStep, ERRAND_FORAGE_TICKS, hostErrands, maxShopStock, planErrandRows, planQuest, questerKey, questFolder, shortShopGround, stackErrands, tileGap,
     type PlanQuest, type PlanRow, type PlanStep,
 } from './errand-stack';
 import { planRowInfo, planStages } from './plan-stages';
@@ -97,12 +97,41 @@ describe('stackErrands', () => {
         expect(stack(rows([place(t(110, 100))], [forage], [ask(quest('horror', t(500, 100), TAR, 1))]))).toEqual([]);
     });
 
+    test('an ingredient errand gathers only the units the account lacks', () => {
+        const DYE = 1769, BERRY = 1951;
+        const dye: PlanQuest = {
+            quest: 'gobdip', start: t(500, 100), needs: new Map([[DYE, 1]]), takes: new Set([DYE]), fromBank: true,
+            ground: [{ id: BERRY, count: 3, for: DYE, forCount: 1, how: 'spawn' }],
+        };
+        const tiles = [SOURCE, t(99, 100), t(100, 99)];
+        const r = rows([place(t(110, 100))], [ask(dye)]);
+        expect(stack(r, { tiles, owned: id => (id === BERRY ? 2 : 0) }).map(e => [e.id, e.gather, e.holdAfter])).toEqual([[BERRY, 1, 3]]);
+        expect(stack(r, { tiles, owned: id => (id === BERRY ? 3 : 0) })).toEqual([]);
+        // The first dye uses the 3 berries held; a second dye quest lacks all 3.
+        const again = rows([place(t(110, 100))], [ask(dye)], [ask({ ...dye, quest: 'other' })]);
+        expect(stack(again, { tiles, owned: id => (id === BERRY ? 3 : 0) }).map(e => [e.gather, e.for.map(f => f.quest)])).toEqual([[3, ['other']]]);
+    });
+
     test('a ground spawn needs a tile for each unit near the source', () => {
         const r = rows([place(t(110, 100))], [ask(quest('observatory', t(500, 100), PLANK, 2))]);
         expect(stack(r, { tiles: [SOURCE] })).toEqual([]);
         expect(stack(r, { tiles: [SOURCE, t(140, 100)] })).toEqual([]);
         expect(stack(r, { tiles: [SOURCE, t(110, 100)] })).toHaveLength(1);
     });
+});
+
+test('a shop item that no shop stocks in the needed count is a ground gather when the ground has it', () => {
+    // Wydin and the Varrock food shop hold 1 redberry each (knowledge/shops.json); general stores hold 2 to 10 buckets.
+    expect(maxShopStock(1951)).toBe(1);
+    expect(maxShopStock(1925)).toBe(10);
+    const start = t(3047, 3256);
+    expect(shortShopGround([{ id: 1951, count: 3, for: 1769, forCount: 1 }], start)).toEqual([{ id: 1951, count: 3, for: 1769, forCount: 1, how: 'spawn' }]);
+    expect(shortShopGround([{ id: 1951, count: 1, for: 1769, forCount: 1 }], start)).toEqual([]);
+    expect(shortShopGround([{ id: 1925, count: 3, for: 1925, forCount: 3 }], start)).toEqual([]);
+    // No shop and no ground source for a cake: it stays a shop row.
+    expect(shortShopGround([{ id: 1891, count: 15, for: 1891, forCount: 15 }], start)).toEqual([]);
+    // Goblin Diplomacy's orange dye: 3 redberries from the ground, not from Wydin.
+    expect(planQuest('gobdip', () => 50)!.ground.filter(g => g.id === 1951).map(g => [g.count, g.for, g.how])).toEqual([[3, 1769, 'spawn']]);
 });
 
 describe('quest keys', () => {
