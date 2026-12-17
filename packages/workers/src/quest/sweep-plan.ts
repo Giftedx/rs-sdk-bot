@@ -964,15 +964,74 @@ export function sweepBankView(view: readonly Item[] | null | undefined, mustOpen
     return view && !mustOpen ? view.map((i) => ({ id: i.id, count: i.count })) : null;
 }
 
+// The quest folder of each sweep key whose folder is not quest_<key> (knowledge/quests.json `folder`).
+const SWEEP_QUEST_FOLDERS: Readonly<Record<string, string>> = {
+    rj: 'quest_romeojuliet', dig: 'quest_itexam', elemental: 'quest_elemental_workshop', arrav: 'quest_blackarmgang',
+    merlin: 'quest_arthur', scorpion: 'quest_scorpcatcher', trolllove: 'quest_troll_love',
+};
+let giveSlotsByFolder: Map<string, number> | undefined;
+
+/**
+ * The free pack slots a quest needs for what it picks up and what its NPCs give: the larger of the hard minimum
+ * (MIN_PICKUP_SLOTS, the four orbs of Underground Pass) and the quest's `giveSlots` (knowledge/quests.json, an upper
+ * bound over every `inv_add` of the quest folder) plus the slots of its QUEST_PICKUPS (ground pickups, which no
+ * `inv_add` counts), at most 28. Undefined when the quest has no folder or no count.
+ */
+export function questPickupSlots(quest: string): number | undefined {
+    giveSlotsByFolder ??= new Map(
+        (JSON.parse(readFileSync(resolve(REPO_ROOT, 'knowledge/quests.json'), 'utf8')) as { folder?: string | null; giveSlots?: number }[])
+            .flatMap((q) => (q.folder && Number.isInteger(q.giveSlots) ? [[q.folder, q.giveSlots!] as const] : [])),
+    );
+    const gives = giveSlotsByFolder.get(SWEEP_QUEST_FOLDERS[quest] ?? `quest_${quest}`);
+    if (gives === undefined) return undefined;
+    const pickups = slotsFor(QUEST_PICKUPS[quest] ?? [], []);
+    return Math.min(28, Math.max(quest === 'upass' ? PASS_ORBS.length : MIN_PICKUP_SLOTS, gives + pickups));
+}
+
 /**
  * The work that a bank pass planned from the bank view has at the bank, or null when it has none: then the pass skips
- * the bank, and its shops and gathers start where the account stands.
+ * the bank, and its shops and gathers start where the account stands. `pickupSlots` is set when every deposit only makes
+ * room in the pack (depositPlan): the soft reserve of QUEST_PICKUP_SLOTS asks for them, and the quest needs fewer. A pass
+ * with nothing to withdraw whose free slots hold the inputs and those pickup slots skips the bank (a Tree Gnome Village
+ * pass walked 90 tiles to Ardougne North Bank to deposit 4 tools with 9 slots free, 6 inputs and 3 slots of gives).
  */
-export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number }): string | null {
-    if (pass.deposits.length) return 'deposit';
+export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number }): string | null {
+    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= pass.required + pass.pickupSlots;
+    if (pass.deposits.length && !roomOnly) return 'deposit';
     if (pass.withdraw.length) return 'withdraw';
     if (pass.free < pass.required) return 'capacity';
     return null;
+}
+
+/**
+ * A bank pass that deposits an item and withdraws the same item ends with the same pack as a pass that does neither:
+ * the deposit only made room for the withdrawal. The bank-view check nets the two before it decides to walk to a bank
+ * (a gobdip rerun after a shop wait deposited 5 salmon, withdrew 5 salmon, and walked 217 ticks to Draynor Bank for
+ * it). A deposit of all (count -1) counts what the pack holds.
+ */
+export function netBankPass(deposits: readonly Item[], withdraw: readonly Item[], pack: readonly Item[]): { deposits: Item[]; withdraw: Item[] } {
+    const want = new Map<number, number>();
+    for (const w of withdraw) want.set(w.id, (want.get(w.id) ?? 0) + w.count);
+    const outDeposits: Item[] = [];
+    for (const d of deposits) {
+        const wanted = want.get(d.id) ?? 0;
+        if (wanted <= 0) {
+            outDeposits.push({ id: d.id, count: d.count });
+            continue;
+        }
+        const deposit = d.count < 0 ? countItems(pack, d.id) : d.count;
+        const both = Math.min(deposit, wanted);
+        want.set(d.id, wanted - both);
+        if (deposit > both) outDeposits.push({ id: d.id, count: deposit - both });
+    }
+    const outWithdraw: Item[] = [];
+    for (const w of withdraw) {
+        const left = want.get(w.id) ?? 0;
+        if (left <= 0) continue;
+        outWithdraw.push({ id: w.id, count: left });
+        want.set(w.id, 0);
+    }
+    return { deposits: outDeposits, withdraw: outWithdraw };
 }
 
 export const MAX_HOP = 180;

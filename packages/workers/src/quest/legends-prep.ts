@@ -440,7 +440,7 @@ export async function acquireCosmicRunes(
     needCosmic: number,
     needLaw = 0,
     // Other runes bought on the same visit (Lundail stocks them all: mage_arena.inv magearena_runeshop).
-    extra: readonly { id: number; pattern: RegExp; short: number }[] = [],
+    extra: readonly { id: number; pattern: RegExp; short: number; leave?: number }[] = [],
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
     if (needCosmic <= 0 && needLaw <= 0 && extraShort.length === 0) return;
@@ -532,7 +532,7 @@ export async function acquireCosmicRunes(
     await buyFromNpcShop(q, /^lundail$/i, [
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
-        ...extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short })),
+        ...extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
     ]);
     await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
     await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);

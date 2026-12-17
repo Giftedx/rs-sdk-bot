@@ -6,7 +6,8 @@
   "questPoints": 1,
   "xp": [],
   "src": "scripts/general/scripts/quests.rs2:98",
-  "takes": []
+  "takes": [],
+  "giveSlots": 0
  },
  {
   "varp": "doricquest",
@@ -25,7 +26,8 @@
    434,
    436,
    440
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "cookquest",
@@ -44,7 +46,8 @@
    1927,
    1933,
    1944
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "rjquest",
@@ -53,7 +56,8 @@
   "questPoints": 5,
   "xp": [],
   "src": "scripts/general/scripts/quests.rs2:107",
-  "takes": []
+  "takes": [],
+  "giveSlots": 0
  },
  {
   "varp": "hetty",
@@ -68,7 +72,8 @@
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:110",
-  "takes": []
+  "takes": [],
+  "giveSlots": 0
  },
  {
   "varp": "chompybird",
@@ -108,7 +113,8 @@
    2876,
    2878,
    2882
-  ]
+  ],
+  "giveSlots": 28
  },
  {
   "varp": "prieststart",
@@ -125,7 +131,8 @@
   "src": "scripts/general/scripts/quests.rs2:116",
   "takes": [
    553
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "squire",
@@ -146,7 +153,8 @@
    668,
    2325,
    2351
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "imp",
@@ -161,7 +169,8 @@
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:122",
-  "takes": []
+  "takes": [],
+  "giveSlots": 1
  },
  {
   "varp": "druidquest",
@@ -181,7 +190,8 @@
    2134,
    2136,
    2138
-  ]
+  ],
+  "giveSlots": 4
  },
  {
   "varp": "goblinquest",
@@ -200,7 +210,8 @@
    286,
    287,
    288
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "sheep",
@@ -217,7 +228,8 @@
   "src": "scripts/general/scripts/quests.rs2:131",
   "takes": [
    1759
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "fluffs",
@@ -238,7 +250,8 @@
    1554,
    1573,
    1927
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "demonstart",
@@ -249,7 +262,8 @@
   "src": "scripts/general/scripts/quests.rs2:137",
   "takes": [
    1929
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "princequest",
@@ -262,7 +276,8 @@
    954,
    1765,
    2421
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "spy",
@@ -273,7 +288,8 @@
   "src": "scripts/general/scripts/quests.rs2:143",
   "takes": [
    1965
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "haunted",
@@ -286,7 +302,8 @@
    272,
    273,
    274
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "hunt",
@@ -299,7 +316,8 @@
    431,
    432,
    1963
-  ]
+  ],
+  "giveSlots": 6
  },
  {
   "varp": "drunkmonkquest",
@@ -314,7 +332,8 @@
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:152",
-  "takes": []
+  "takes": [],
+  "giveSlots": 1
  },
  {
   "varp": "vampire",
@@ -331,7 +350,8 @@
   "src": "scripts/general/scripts/quests.rs2:155",
   "takes": [
    1549
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "totemquest",
@@ -348,7 +368,8 @@
   "src": "scripts/general/scripts/quests.rs2:158",
   "takes": [
    1858
-  ]
+  ],
+  "giveSlots": 7
  },
  {
   "varp": "fishingcompo",
@@ -365,7 +386,8 @@
   "src": "scripts/general/scripts/quests.rs2:161",
   "takes": [
    1550
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "scorpcatcher",
@@ -382,7 +404,8 @@
   "src": "scripts/general/scripts/quests.rs2:164",
   "takes": [
    463
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "zanaris",
@@ -393,7 +416,8 @@
   "src": "scripts/general/scripts/quests.rs2:167",
   "takes": [
    771
-  ]
+  ],
+  "giveSlots": 2
  },
  {
   "varp": "blackarmgang",
@@ -407,7 +431,8 @@
   "src": "scripts/general/scripts/quests.rs2:170",
   "takes": [
    769
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "elenaquest",
@@ -432,7 +457,8 @@
    1509,
    1510,
    2126
-  ]
+  ],
+  "giveSlots": 7
  },
  {
   "varp": "dragonquest",
@@ -462,7 +488,8 @@
    1539,
    1791,
    1907
-  ]
+  ],
+  "giveSlots": 4
  },
  {
   "varp": "seaslugquest",
@@ -476,7 +503,8 @@
    1467,
    1933,
    1939
-  ]
+  ],
+  "giveSlots": 4
  },
  {
   "varp": "arthur",
@@ -488,7 +516,8 @@
   "takes": [
    32,
    2309
-  ]
+  ],
+  "giveSlots": 2
  },
  {
   "varp": "treequest",
@@ -503,7 +532,8 @@
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:185",
-  "takes": []
+  "takes": [],
+  "giveSlots": 3
  },
  {
   "varp": "waterfall_quest",
@@ -527,7 +557,8 @@
    293,
    295,
    296
-  ]
+  ],
+  "giveSlots": 12
  },
  {
   "varp": "grail",
@@ -550,7 +581,8 @@
   "takes": [
    16,
    19
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "ballquest",
@@ -570,7 +602,8 @@
    2407,
    2410,
    2411
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "murderquest",
@@ -615,7 +648,8 @@
    1822,
    1931,
    1933
-  ]
+  ],
+  "giveSlots": 12
  },
  {
   "varp": "hazeelcultquest",
@@ -634,7 +668,8 @@
    273,
    2403,
    2405
-  ]
+  ],
+  "giveSlots": 4
  },
  {
   "varp": "heroquest",
@@ -706,7 +741,8 @@
   "src": "scripts/general/scripts/quests.rs2:203",
   "takes": [
    1584
-  ]
+  ],
+  "giveSlots": 6
  },
  {
   "varp": "itgronigen",
@@ -749,7 +785,8 @@
    1722,
    1775,
    2349
-  ]
+  ],
+  "giveSlots": 18
  },
  {
   "varp": "arenaquest",
@@ -771,7 +808,8 @@
   "src": "scripts/general/scripts/quests.rs2:209",
   "takes": [
    77
-  ]
+  ],
+  "giveSlots": 5
  },
  {
   "varp": "junglepotion",
@@ -786,7 +824,8 @@
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:212",
-  "takes": []
+  "takes": [],
+  "giveSlots": 0
  },
  {
   "varp": "ikov",
@@ -810,7 +849,8 @@
    83,
    84,
    225
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "biohazard",
@@ -834,7 +874,8 @@
    422,
    424,
    1984
-  ]
+  ],
+  "giveSlots": 8
  },
  {
   "varp": "sheepherderquest",
@@ -843,7 +884,8 @@
   "questPoints": 4,
   "xp": [],
   "src": "scripts/general/scripts/quests.rs2:221",
-  "takes": []
+  "takes": [],
+  "giveSlots": 3
  },
  {
   "varp": "mcannon",
@@ -868,7 +910,8 @@
    10,
    12,
    14
-  ]
+  ],
+  "giveSlots": 15
  },
  {
   "varp": "cogquest",
@@ -884,7 +927,8 @@
    23,
    24,
    1929
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "grandtree",
@@ -916,7 +960,8 @@
    792,
    793,
    794
-  ]
+  ],
+  "giveSlots": 11
  },
  {
   "varp": "upass",
@@ -953,7 +998,8 @@
    1501,
    1502,
    1925
-  ]
+  ],
+  "giveSlots": 25
  },
  {
   "varp": "zombiequeen",
@@ -985,7 +1031,8 @@
    954,
    970,
    1794
-  ]
+  ],
+  "giveSlots": 13
  },
  {
   "varp": "crestquest",
@@ -1007,7 +1054,8 @@
    780,
    781,
    782
-  ]
+  ],
+  "giveSlots": 7
  },
  {
   "varp": "itexamlevel",
@@ -1054,7 +1102,8 @@
    1609,
    1978,
    3567
-  ]
+  ],
+  "giveSlots": 28
  },
  {
   "varp": "desertrescue",
@@ -1083,7 +1132,8 @@
    1853,
    1855,
    2349
-  ]
+  ],
+  "giveSlots": 15
  },
  {
   "varp": "itwatchtower",
@@ -1123,7 +1173,8 @@
    2395,
    2396,
    2398
-  ]
+  ],
+  "giveSlots": 27
  },
  {
   "varp": "misc_quest",
@@ -1139,7 +1190,8 @@
    3896,
    3897,
    3898
-  ]
+  ],
+  "giveSlots": 5
  },
  {
   "varp": "legendsquest",
@@ -1185,7 +1237,8 @@
    1925,
    1935,
    2357
-  ]
+  ],
+  "giveSlots": 28
  },
  {
   "varp": "elemental_workshop_bits",
@@ -1213,7 +1266,8 @@
    2889,
    2892,
    2893
-  ]
+  ],
+  "giveSlots": 8
  },
  {
   "varp": "priestperil",
@@ -1232,7 +1286,8 @@
    2945,
    2953,
    2954
-  ]
+  ],
+  "giveSlots": 3
  },
  {
   "varp": "druidspirit",
@@ -1267,7 +1322,8 @@
    2970,
    2972,
    2974
-  ]
+  ],
+  "giveSlots": 9
  },
  {
   "varp": "death_equiproom",
@@ -1298,7 +1354,8 @@
    3105,
    3107,
    3114
-  ]
+  ],
+  "giveSlots": 9
  },
  {
   "varp": "troll_quest",
@@ -1311,7 +1368,8 @@
    3135,
    3136,
    3137
-  ]
+  ],
+  "giveSlots": 1
  },
  {
   "varp": "troll_love",
@@ -1338,7 +1396,8 @@
    4083,
    4085,
    4086
-  ]
+  ],
+  "giveSlots": 11
  },
  {
   "varp": "tbwt_main",
@@ -1375,7 +1434,8 @@
    3167,
    3168,
    3169
-  ]
+  ],
+  "giveSlots": 21
  },
  {
   "varp": "morttonquest",
@@ -1399,7 +1459,8 @@
    3211,
    3395,
    3396
-  ]
+  ],
+  "giveSlots": 28
  },
  {
   "varp": "regicide_quest",
@@ -1432,7 +1493,8 @@
    3224,
    3228,
    3565
-  ]
+  ],
+  "giveSlots": 18
  },
  {
   "varp": "viking",
@@ -1550,7 +1612,8 @@
    3744,
    3745,
    3746
-  ]
+  ],
+  "giveSlots": 28
  },
  {
   "varp": "horrorquest",
@@ -1599,7 +1662,8 @@
    3843,
    3848,
    3849
-  ]
+  ],
+  "giveSlots": 12
  },
  {
   "varp": "eadgar_quest",
@@ -1624,7 +1688,8 @@
    3268,
    3269,
    3270
-  ]
+  ],
+  "giveSlots": 8
  },
  {
   "varp": "mm_main",
@@ -1644,7 +1709,8 @@
    4022,
    4023,
    4033
-  ]
+  ],
+  "giveSlots": 28
  },
  {
   "varp": "routequest",
@@ -1687,7 +1753,8 @@
    1339,
    1424,
    1539
-  ]
+  ],
+  "giveSlots": 0
  },
  {
   "varp": "hauntedmine",
@@ -1707,6 +1774,7 @@
    1759,
    4078,
    4082
-  ]
+  ],
+  "giveSlots": 28
  }
 ]

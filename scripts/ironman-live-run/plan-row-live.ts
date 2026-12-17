@@ -38,7 +38,7 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
@@ -51,10 +51,11 @@ import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
-import { LAW_RUNE, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
+import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -202,6 +203,57 @@ export function rowLevelDone(steps: readonly RowStep[], view: AccountView | null
     return !!view && steps.length > 0 && steps.every(s => (s.trains || s.skipAtLevel) && !stepDecision(s, view).run);
 }
 
+/** The nature runes of smith-superheat-shop-99: one a bar its smith step still makes from the account's Smithing XP,
+ *  bars, ores, tips and arrows (planSmithFurnaceLoop). HaggisIron at row 40 needs about 535 (practice) to 670 (live),
+ *  not the bench's 794 from Smithing 83. */
+export function superheatNatures(view: AccountView): number {
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    return planSmithFurnaceLoop({
+        xpNow: view.skills.Smithing ?? 0, barsHave: have(2351), oresHave: have(440), reserveIronBars: 119, superheat: true,
+        ironArrowTarget: IRON_ARROW_GOAL, ironTipsHave: have(40), ironArrowsHave: have(884),
+    }).ironBarsToSmelt;
+}
+
+/** Ticks for one Lundail nature rune to restock (mage_arena.inv stock7=naturerune,250,300). */
+export const LUNDAIL_NATURE_RESTOCK_TICKS = 300;
+
+/**
+ * The Lundail natures the Superheat row leaves on the shelf it finds: what the alch row needs beyond the restock before
+ * it. The alch row buys lundailAlchCasts(Magic, its NATURES_TO_LEVEL) natures in one trip (at most the 250 of a full
+ * shelf). The shelf restocks one a LUNDAIL_NATURE_RESTOCK_TICKS over the planned logged-in ticks of the rows between
+ * (planRowTicks: logged-out time restocks too, so the restock is a lower bound). Magic XP now is below Magic at the alch
+ * row (each Superheat gives 1,325), so the alch need is an upper bound. With no alch row after this one, none.
+ */
+export function superheatLundailLeave(magicXp: number, order: readonly string[], row: string, rowTicks: (id: string) => number | undefined): number {
+    const at = order.indexOf(row), alch = order.indexOf('magic-alch-lundail');
+    if (at < 0 || alch < at) return 0;
+    let gap = 0;
+    // smith-iron-furnace after the Superheat row finds Smithing 99 and ends at once: its planned ticks restock nothing.
+    for (let i = at + 1; i < alch; i++) if (order[i] !== 'smith-iron-furnace') gap += rowTicks(order[i]!) ?? 0;
+    const need = lundailAlchCasts(magicXp, alchLundailStep().toLevel);
+    return Math.max(0, need - Math.floor(gap / LUNDAIL_NATURE_RESTOCK_TICKS));
+}
+
+/** superheatLundailLeave on the account's plan order. */
+export function superheatLundailLeaveNow(view: AccountView): number {
+    return superheatLundailLeave(view.skills.Magic ?? 0, planSchedule().order.map(s => s.id), 'smith-superheat-shop-99', planRowTicks);
+}
+
+/**
+ * The Superheat row's Lundail nature buy, sized from the bank (superheatNatures). The buy leaves `leave` on the shelf it
+ * finds for the alch row. Without a bank read the step leaves the whole shelf and buys none.
+ */
+export function superheatNatureStep(row: string, step: RowStep, view: AccountView | null, leave: (view: AccountView) => number = superheatLundailLeaveNow): RowStep {
+    if (row !== 'smith-superheat-shop-99' || !view?.bankObserved || !/\bNATURES_TOTAL=\d+/.test(step.text)) return step;
+    const n = superheatNatures(view);
+    return {
+        ...step,
+        text: step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leave(view)}`),
+        skipIfOwnedIds: [NATURE_RUNE],
+        skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
+    };
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.legendsPick) {
@@ -268,15 +320,20 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
 // 1500; yanille.npc shop_sell_multiplier 1000, shop_delta 10).
 export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
-/** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and whether RUNES_HELD replaces the
- *  preset runes (lundail-laws.ts lundailTripRunes). */
-export function alchLundailStep(): { laws: number; toLevel: number; presetRunes: boolean } {
+/** The last of the two staves of fire in Zaff's staff shop (varrock.inv staffshop stock6=staff_of_fire,2; shop_delta 20). */
+export const ZAFF_FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 20, 1, 2);
+/** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and its RUNES_HELD lines. Without
+ *  RUNES_HELD the step buys the preset runes instead (lundail-laws.ts lundailTripRunes). */
+export function alchLundailStep(): { laws: number; toLevel: number; held: Record<number, number> | undefined } {
     const spec = PLAN_ROWS['magic-alch-lundail'];
     const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('lundail-laws.ts')) : undefined;
     const parsed = step ? parseStep(step.text) : undefined;
     const toLevel = Number(parsed?.env.NATURES_TO_LEVEL ?? NaN);
     if (!parsed || !Number.isSafeInteger(toLevel)) throw Error('magic-alch-lundail has no Lundail step with NATURES_TO_LEVEL');
-    return { laws: Number(parsed.args[0] ?? 0), toLevel, presetRunes: !parsed.env.RUNES_HELD };
+    const held = parsed.env.RUNES_HELD
+        ? Object.fromEntries(parsed.env.RUNES_HELD.split(',').filter(Boolean).map(p => p.split(':').map(Number) as [number, number]))
+        : undefined;
+    return { laws: Number(parsed.args[0] ?? 0), toLevel, held };
 }
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
@@ -291,6 +348,24 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const feathers = Math.max(0, batch - have(53) - have(314));
         return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
     }
+    if (row === 'lundail-runes' && view?.bankObserved) {
+        // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
+        // the laws short, the 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws) and the
+        // runes short of RUNES_HELD, at the full-shelf price.
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const lawsShort = Math.max(0, LUNDAIL_ROW_BUY.law - have(LAW_RUNE));
+        const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
+        const runes = Object.entries(LUNDAIL_ROW_BUY.held).reduce((n, [id, want]) => n + lundailShelfCost(Number(id), Math.max(0, want - have(Number(id)))), 0);
+        return Math.max(cost, laws + runes);
+    }
+    if (row === 'smith-superheat-shop-99' && view?.bankObserved) {
+        // Zaff's staff of fire and the Lundail natures short, up to a full shelf less what the alch row needs (delta 30).
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : ZAFF_FIRE_STAFF_PRICE;
+        const short = Math.max(0, superheatNatures(view) - have(NATURE_RUNE));
+        const room = Math.max(0, LUNDAIL_SHELF[NATURE_RUNE]!.base - superheatLundailLeaveNow(view));
+        return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, room)));
+    }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
         // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
         // row's coin cost is 0 and no farm ran before it. HaggisIron reaches it with the rows before it farmed to their
@@ -303,7 +378,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const step = alchLundailStep();
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
         const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, step.toLevel) - have(NATURE_RUNE));
-        const presets = step.presetRunes ? [...lundailPresetRunes(QUEST_PRESETS as any)].reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0) : 0;
+        const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
+        const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
         return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
@@ -327,6 +403,14 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
  * not added. The sweeps' part farms only with Thieving at 99; without it the row's cost decides alone, and the
  * STAGE_SUPPLY line names the shortfall.
  */
+// The bank a row reads its coins at before it prices a purchase. A row with a coin cost that names none reads the
+// nearest bank: a fresh session (a segment head in practice, every row after a relog or a release reload live) has
+// seen only the pack, and with no bank read the row never ran the knight farm (route chain 50040810155 seed 9:
+// heroes-quest reached hero-prep with 1,795 of 6,850 coins, "bank withdraw short on item 1125").
+export function rowFundingBank(spec: { fundingBank?: readonly [number, number] | 'nearest' }, coinCost: number): readonly [number, number] | 'nearest' | undefined {
+    return spec.fundingBank ?? (coinCost > 0 ? 'nearest' : undefined);
+}
+
 export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView | null, stage?: string): ReturnType<typeof coinFarmStep> {
     // A knight trip can spend two 30-coin fares after the bank quote.
     if (stage === 'rune-pickaxe' && view && view.coins < cost) cost += 60;
@@ -1271,9 +1355,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         emit(`PLAN_ROW_EAT_GUARD_RESTORED ${JSON.stringify({ stage: stage.id })}`);
     }
 
-    // The release this stage loaded. The runner checks it at each stage edge; each step and rerun checks it here, before
-    // it loads its script, and logs out and holds when it moved (session-plan.ts stepReleaseHold).
-    const stageRelease = await cachedReleaseForAsync([], ROOT);
+    // The release this process loaded (session-plan.ts loadedRelease), or in a stage child process the release at its
+    // start. The runner checks it at each stage edge; each step and rerun checks it here, before it loads its script, and
+    // logs out and holds when it moved (session-plan.ts stepReleaseHold).
+    const stageRelease = loadedRelease() ?? await cachedReleaseForAsync([], ROOT);
     const holdIfReleaseMoved = async () => {
         const release = await cachedReleaseForAsync([], ROOT);
         const hold = stepReleaseHold(stageRelease, release);
@@ -1418,10 +1503,18 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
         abortIfFlagged();
         emit(`PLAN_ROW_STEP ${JSON.stringify({ stage: stage.id, step: text, result: result.slice(0, 200) })}`);
+        // A missing export means the step loaded a newer module: hold for the release, not as a step failure.
+        if (!stepResultOk(step, result) && isMixedReleaseError(result)) await holdIfReleaseMoved();
         if (!stepResultOk(step, result)) throw new Error(`PLAN_ROW_STEP_FAILED ${stage.id}: ${text}: ${result.slice(0, 200)}`);
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
+    // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
+    const reserve = runeHolds(row, planStages().map(s => String(s.args?.[1] ?? '')));
+    if (Object.keys(reserve).length) {
+        process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
+        emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve })}`);
+    } else delete process.env.WALK_RESERVE_COUNTS;
     const sessionView = (): AccountView | null => {
         const session = activeEnded ? null : activeSession;
         if (!session) return null;
@@ -1435,7 +1528,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();
     const levelDone = rowLevelDone(info.spec.steps, curView);
-    const { fundingBank, prayerBank, stockBank } = info.spec;
+    const { prayerBank, stockBank } = info.spec;
+    const fundingBank = rowFundingBank(info.spec, info.coinCost);
     const prepareFood = row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
@@ -1454,6 +1548,17 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         curView = sessionView() ?? curView;
     }
     const checkBank = prayerBank ?? stockBank ?? fundingBank;
+    // With no view yet (a fresh session and no status row), look in the pack before a walk to the nearest bank: coins
+    // that the pack already holds need no bank read.
+    if (checkBank === 'nearest' && !curView) {
+        abortIfFlagged();
+        if (!activeSession || activeEnded) {
+            activeEnded = false;
+            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            watchSessionEnd(activeSession);
+        }
+        curView = observedView();
+    }
     const needBank = levelDone ? false : prayerBank
         ? (curView?.skills.Prayer ?? 0) < XP_99 && (row !== 'legends-quest' || !curView?.completeQuests.has('legends quest'))
         : !curView || info.coinCost === 0 || curView.coins < purchaseCost(row, info.coinCost, curView);
@@ -1520,8 +1625,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     } else {
         let errands: StackedErrand[] | undefined;
         for (let i = 0; i < info.spec.steps.length; i++) {
-            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' ? observedView() : view();
-            const step = prayerBuryStep(info.spec.steps[i]!, stepView);
+            const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' ? observedView() : view();
+            const step = superheatNatureStep(row, prayerBuryStep(info.spec.steps[i]!, stepView), stepView);
             const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
             if (skipQuests.length && activeSession && !activeEnded) {
                 const liveComplete = questFlags((activeSession as { client?: unknown }).client)
