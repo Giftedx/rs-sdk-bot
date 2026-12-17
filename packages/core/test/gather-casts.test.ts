@@ -1,8 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { castsForKills, castsPerKill, killCastMoments, strikeHitChance } from '../src/gather/combat';
-import { KILL_SOURCES } from '../src/gather/sources';
+import { castsForKills, castsPerKill, KILL_SOURCES, killCastMoments, strikeHitChance } from '../src/gather';
 
 const repo = join(import.meta.dir, '..', '..', '..');
 
