@@ -125,7 +125,7 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_FLOAT.law, needsLevel: { skill: 'Magic', level: 45 },
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
-const FIRE_STAVES = [1387, 1393, 1401];
+export const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;

@@ -49,7 +49,9 @@ import { errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, IRON_ARROW_GOAL, LEGENDS_PICK_XP, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planStageForRow, type RowStep } from './plan-stages';
+import { NATURE_RUNE, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
 import { stageSupply } from './stage-supply';
@@ -243,6 +245,18 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
 }
 
+// The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
+// 1500; yanille.npc shop_sell_multiplier 1000, shop_delta 10).
+export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
+/** The level magic-alch-lundail buys natures to: NATURES_TO_LEVEL of its Lundail step. */
+export function alchToLevel(): number {
+    const spec = PLAN_ROWS['magic-alch-lundail'];
+    const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('lundail-laws.ts')) : undefined;
+    const level = Number(step ? parseStep(step.text).env.NATURES_TO_LEVEL : NaN);
+    if (!Number.isSafeInteger(level)) throw Error('magic-alch-lundail has no Lundail step with NATURES_TO_LEVEL');
+    return level;
+}
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
@@ -253,6 +267,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
         const feathers = Math.max(0, batch - have(53) - have(314));
         return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
+    }
+    if (row === 'magic-alch-lundail' && view?.bankObserved) {
+        // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
+        // row's coin cost is 0 and no farm ran before it. HaggisIron reaches it with the rows before it farmed to their
+        // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
+        // third of the XP a tick (ironman-boards.json: 311 against 107).
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
+        const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, alchToLevel()) - have(NATURE_RUNE));
+        return cost + staff + lundailShelfCost(NATURE_RUNE, natures);
     }
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);

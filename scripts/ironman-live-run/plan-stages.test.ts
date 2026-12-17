@@ -11,7 +11,7 @@ import { planReceiptPassed } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
@@ -605,6 +605,31 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+
+    test('magic-alch-lundail farms for its staff of fire and its Lundail natures before the row', async () => {
+        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
+        const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
+        const p = PROFILES.magic_guild!;
+        expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
+        expect(alchToLevel()).toBe(99);
+        expect(planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.coinCost).toBe(0);
+        const magic = xpForLevel(66);
+        const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic) / 1625));
+        const v = parseStatusView({
+            name: 'Solo', skills: [{ name: 'Magic', xp: magic }, { name: 'Thieving', xp: XP_99 }],
+            bank: [{ id: 995, name: 'Coins', count: 300 }],
+        }, 'Solo')!;
+        const cost = purchaseCost('magic-alch-lundail', 0, v);
+        expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts));
+        expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
+        v.ownedCounts!.set(1387, 1);
+        v.ownedCounts!.set(561, 40);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40));
+        v.ownedCounts!.set(561, 250);
+        expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(0);
+        // A status with no bank read keeps the planner's cost: the bank check before the row reads it.
+        expect(purchaseCost('magic-alch-lundail', 0, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(0);
     });
 
     test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
