@@ -19,7 +19,7 @@ import { HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-a
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { HEROES_RUNITE_ROCKS, mineRock, observeHeroesRunite, oreProfileRespawnTicks, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
-import { RUNITE_SPOTTER_SCRIPT, nextSnipe, primeAction, readRuniteSpot, snipeStep } from '../../packages/workers/src/gather/runite-spot';
+import { RUNITE_SPOTTER_SCRIPT, primeAction, readRuniteSpot, snipeStep, snipeTarget } from '../../packages/workers/src/gather/runite-spot';
 import { PICKAXES } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -46,7 +46,7 @@ export const RUNITE_RESPAWN_TICKS = oreProfileRespawnTicks('heroes-runite');
 // The rerun logs in beside the rock with the mined coal still held, so it repeats only the login and a short scan,
 // not the ticks this run spent.
 export const RUNITE_RERUN_COST_TICKS = 15;
-/** The logged-out wait while the spotter has timed no respawn yet: one respawn shows within 2400 ticks. */
+/** The logged-out wait while the spotter record has no respawn time and no latest return for any rock. */
 export const SPOT_UNKNOWN_WAIT_TICKS = 600;
 
 /**
@@ -314,15 +314,16 @@ export async function makeRuneAxe(
             const rock = selectAvailableRuniteRock(locs(), HEROES_RUNITE_ROCKS, [], new Set(), unreachable);
             if (!rock) {
                 // A spotter account times the respawns (runite-spot.ts): wait beside the next rock due, else log out
-                // until just before it. A lost race moves to the next rock due back.
+                // until just before it. A lost race moves to the next rock due back. With no timed respawn, a rock
+                // first seen down is back by its latest return (snipeTarget), which bounds the logged-out wait.
                 const spot = readRuniteSpot(Date.now());
                 if (spot) {
-                    const next = nextSnipe(spot, Date.now());
+                    const next = snipeTarget(spot, Date.now());
                     const snipe = snipeStep(next);
                     if (snipe?.action === 'wait') {
                         if (snipeLogged !== `${next!.x},${next!.z}`) {
                             snipeLogged = `${next!.x},${next!.z}`;
-                            console.log(`RUNITE_SNIPE ${JSON.stringify({ rock: snipeLogged, dueTicks: next!.dueTicks, stand: snipe.stand })}`);
+                            console.log(`RUNITE_SNIPE ${JSON.stringify({ rock: snipeLogged, dueTicks: next!.dueTicks, known: next!.known, stand: snipe.stand })}`);
                         }
                         await go(snipe.stand, 'walk to the next runite rock');
                         const primeSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
