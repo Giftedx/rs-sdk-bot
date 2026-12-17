@@ -1197,6 +1197,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:door-pick-walk-yanille', script: 'scripts/measure/door-pick-walk.ts', preset: 'fresh_lumbridge', scriptArgs: ['4'], timeoutMs: 180_000,
       pass: s => ok(s) && /DOOR_PICK_WALK .*"reached":true/.test(s),
       presetConfig: { position: { x: 2601, z: 9481, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Thieving: 99, Hitpoints: 99 }, inventory: [{ id: 1523, count: 1 }] } },
+    // A walk whose start door is its only way out (walk-start-doors.ts must not block it): live HaggisIron after the
+    // Clock Tower quest, 2566,3244 on the tower's ground floor, to the Hazeel Cult start at 2566,3271. The account door
+    // policy shuts the closet key door at 2566,3237, so the walk goes out through the door at 2567,3245.
+    { key: 'extra:start-door-walk-clocktower', script: 'scripts/measure/door-pick-walk.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk', '2566', '3271'], timeoutMs: 120_000,
+      pass: s => ok(s) && /START_DOOR_WALK .*"reached":true/.test(s),
+      presetConfig: { position: { x: 2566, z: 3244, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'fighter:chompy', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['chompy', '1', '1', '1500'], pass: ok, timeoutMs: 900_000,
       presetConfig: { position: { x: 2614, z: 3093, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99 }, varps: { 293: 65 },
         equipment: [{ id: 1718, count: 1, slot: 2 }, { id: 544, count: 1, slot: 4 }, { id: 542, count: 1, slot: 7 }], bank: [{ id: 2883, count: 1 }, { id: 2866, count: 32 }, { id: 2434, count: 1 }, { id: 2872, count: 1 }] } },
