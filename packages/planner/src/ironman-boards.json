@@ -128,31 +128,44 @@
     },
     {
       "id": "qp-free-early",
-      "label": "Early Free Quests (6: R&J, Arrav, Ernest, Demon Slayer, Prince Ali, Clock Tower)",
+      "label": "Shield of Arrav and the Thread (Hero's Quest Gate)",
       "guideOrder": 5,
       "kind": "quest",
       "place": "varrock",
-      "endPlace": "ardougne",
-      "qp": 17,
+      "qp": 1,
       "lump": true,
       "ticks": {
-        "floor": 6121,
-        "realistic": 6179
+        "floor": 228,
+        "realistic": 300
       },
-      "evidence": "MEASURED",
-      "source": "ironman-plan-stages 14-qp-free-early hosted lockstep run 48184926601 (6121/6136/6179t, seeds 7/8/9) from a new account in plan order",
-      "strict": {
-        "segment": "ironman-plan-stages 14-qp-free-early",
-        "run": "48184926601",
-        "ticks": [
-          6121,
-          6136,
-          6179
-        ]
-      },
+      "evidence": "ESTIMATE",
+      "source": "Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late.",
       "coins": {
-        "gain": 2100,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600, quest_haunted 300, quest_prince 700, quest_cog 500"
+        "gain": 600,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600"
+      }
+    },
+    {
+      "id": "qp-free-late",
+      "label": "Free Quests With No XP (5: R&J, Demon Slayer, Ernest, Prince Ali, Clock Tower)",
+      "guideOrder": 5.5,
+      "kind": "quest",
+      "place": "varrock",
+      "endPlace": "ardougne",
+      "qp": 16,
+      "requires": [
+        "qp-free-early"
+      ],
+      "lump": true,
+      "ticks": {
+        "floor": 5893,
+        "realistic": 6800
+      },
+      "evidence": "ESTIMATE",
+      "source": "ironman-plan-stages 14-qp-free-early (hosted run 48184926601, 6121/6136/6179t for the six quests) less Shield of Arrav (230t), plus about 850t of chicken kills for Demon Slayer's 25 bones when ranged-30-unlock has not banked them (route ironman-qp-free-early, hosted run 47456100719). No quest of the row gives XP (quest_romeojuliet, quest_demon, quest_haunted, quest_prince, quest_cog have no stat_advance), and no later row needs one of them except Fishing Contest's garlic, which the row banks.",
+      "coins": {
+        "gain": 1500,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_haunted 300, quest_prince 700, quest_cog 500"
       }
     },
     {
@@ -408,42 +421,58 @@
     },
     {
       "id": "qp-early-xp",
-      "label": "Early Mid-QP Quests (9: GobDip, Hazeel, Monk, SheepHerder, Cat, Pirate, Murder, Obs, BKF)",
+      "label": "Early Crafting Quests (3: Murder Mystery, Observatory, GobDip)",
       "guideOrder": 17,
+      "kind": "quest",
+      "place": "catherby",
+      "endPlace": "falador",
+      "qp": 10,
+      "requires": [
+        "qp-free-early"
+      ],
+      "xp": {
+        "crafting": 96400
+      },
+      "lump": true,
+      "ticks": {
+        "floor": 3342,
+        "realistic": 3869
+      },
+      "evidence": "ESTIMATE",
+      "source": "0.31 of ironman-plan-stages 15-qp-early-xp (hosted run 48184926601, 11372/10781/12479t for the nine quests). Crafting XP: quest_murder 14,060, quest_itgronigen 22,500, quest_gobdip 2,000 tenths (x2.5 at 25x). The other six quests give no XP or XP in skills the plan has at 99 by then: row qp-early-late.",
+      "coins": {
+        "gain": 2000,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_murder 2,000"
+      }
+    },
+    {
+      "id": "qp-early-late",
+      "label": "Mid-QP Quests With Dead or No XP (6: Hazeel, Monk, SheepHerder, Cat, Pirate, BKF)",
+      "guideOrder": 17.05,
       "kind": "quest",
       "place": "ardougne",
       "endPlace": "falador",
-      "qp": 22,
+      "qp": 12,
       "minQp": 12,
       "requires": [
         "qp-free-early"
       ],
       "xp": {
-        "crafting": 96400,
         "thieving": 37500,
         "woodcutting": 50000,
         "cooking": 38125
       },
       "lump": true,
       "ticks": {
-        "floor": 10781,
-        "realistic": 12479
+        "floor": 7439,
+        "realistic": 8610
       },
-      "evidence": "MEASURED",
-      "source": "ironman-plan-stages 15-qp-early-xp hosted lockstep run 48184926601 (11372/10781/12479t, seeds 7/8/9) from a new account in plan order",
+      "evidence": "ESTIMATE",
+      "source": "0.69 of ironman-plan-stages 15-qp-early-xp (hosted run 48184926601, 11372/10781/12479t for the nine quests). XP: quest_hazeelcult Thieving 15,000, quest_drunkmonk Woodcutting 20,000, quest_fluffs Cooking 15,250 tenths (x2.5 at 25x); quest_sheepherder, quest_hunt and quest_blackknight have no stat_advance. Black Knights' Fortress needs 12 QP (blackknight_journal.rs2:9-10).",
       "coins": {
         "cost": 100,
-        "gain": 10085,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_murder 2,000, quest_blackknight 2,500"
-      },
-      "strict": {
-        "segment": "ironman-plan-stages 15-qp-early-xp",
-        "run": "48184926601",
-        "ticks": [
-          11372,
-          10781,
-          12479
-        ]
+        "gain": 8085,
+        "source": "server quest scripts inv_add(inv, coins, N): quest_hazeelcult 2,000 + 5, quest_sheepherder 3,100 (Dr Orbon's 100-coin fee first), quest_hunt 30 + 450, quest_blackknight 2,500"
       }
     },
     {
@@ -727,7 +756,8 @@
       "place": "catherby",
       "qp": 1,
       "requires": [
-        "sea-slug"
+        "sea-slug",
+        "qp-free-late"
       ],
       "minLevel": {
         "fishing": 10
@@ -1051,20 +1081,63 @@
     },
     {
       "id": "qp-mid-skilling",
-      "label": "Mid Skilling Quests (6: Elemental Workshop, Chompy, Totem, Scorpion, TBWT, Lost City)",
+      "label": "Elemental Workshop, Big Chompy Bird Hunting, Scorpion Catcher and Lost City (Hero's Quest and Barcrawl Gates)",
       "guideOrder": 30,
       "kind": "quest",
-      "place": "karamja",
+      "place": "catherby",
       "endPlace": "lumbridge",
-      "qp": 10,
+      "qp": 7,
       "requires": [
-        "shilo-village",
+        "qp-free-early",
         "druidic-ritual",
         "sea-slug",
         "fm-30-unlock",
         "fletch-10-unlock",
         "wc-36-unlock",
         "ranged-30-unlock",
+        "qp-early-xp",
+        "knights-sword",
+        "fight-arena"
+      ],
+      "minLevel": {
+        "woodcutting": 36,
+        "crafting": 31,
+        "fletching": 5,
+        "cooking": 30,
+        "ranged": 30,
+        "mining": 20,
+        "smithing": 20,
+        "prayer": 43
+      },
+      "xp": {
+        "crafting": 125000,
+        "smithing": 125000,
+        "fletching": 6550,
+        "cooking": 36750,
+        "ranged": 18375,
+        "strength": 165625
+      },
+      "lump": true,
+      "ticks": {
+        "floor": 9889,
+        "realistic": 12108
+      },
+      "evidence": "ESTIMATE",
+      "source": "Half of ironman-plan-stages 28-qp-mid-skilling (hosted run 48184926601, 14977/18215/18123t for the six quests) plus 3,000t for Scorpion Catcher with Alfred Grimhand's Barcrawl (kit benches 910-942t and 1,466-1,486t, research/quest-points-board.md). XP: quest_elemental_workshop Crafting 50,000 and Smithing 50,000; quest_chompybird Fletching 2,620, Cooking 14,700, Ranged 7,350; quest_scorpcatcher Strength 66,250 tenths (x2.5 at 25x); quest_zanaris has no stat_advance. Hero's Quest needs Lost City (quest_hero.rs2:2); Horror from the Deep (qp-frem-ikov-misc, after Hero's Quest) needs the Barcrawl that Scorpion Catcher does (modes.ts QUEST_PREREQUISITES horror). Elemental Workshop takes the thread qp-free-early buys; Lost City's tree spirit fight uses Protect from Melee (sweep-plan.ts prayer guard 43). Big Chompy Bird Hunting stays here: its Fletching XP gives arrows-own its Fletching 15 in the orders the live accounts played, and it needs Ranged 30 (chompybird_journal.rs2:10-28). The other quests of the old row: qp-mid-late."
+    },
+    {
+      "id": "qp-mid-late",
+      "label": "Mid Quests With Dead XP (2: Tribal Totem, TBWT)",
+      "guideOrder": 30.5,
+      "kind": "quest",
+      "place": "ardougne",
+      "endPlace": "karamja",
+      "qp": 3,
+      "requires": [
+        "shilo-village",
+        "druidic-ritual",
+        "sea-slug",
+        "fm-30-unlock",
         "herb-34-unlock",
         "qp-early-xp",
         "knights-sword",
@@ -1073,43 +1146,22 @@
       "minLevel": {
         "fishing": 10,
         "firemaking": 30,
-        "woodcutting": 36,
-        "crafting": 31,
-        "fletching": 5,
         "cooking": 30,
-        "ranged": 30,
-        "mining": 20,
-        "smithing": 20,
         "thieving": 21,
         "prayer": 43,
         "agility": 15,
         "herblore": 34
       },
       "xp": {
-        "crafting": 125000,
-        "smithing": 125000,
-        "fletching": 6550,
-        "cooking": 36750,
-        "ranged": 18375,
-        "thieving": 44375,
-        "strength": 165625
+        "thieving": 44375
       },
       "lump": true,
       "ticks": {
-        "floor": 14977,
-        "realistic": 18215
+        "floor": 4489,
+        "realistic": 6108
       },
-      "evidence": "MEASURED",
-      "source": "ironman-plan-stages 28-qp-mid-skilling hosted lockstep run 48184926601 (14977/18215/18123t, seeds 7/8/9) from a new account in plan order",
-      "strict": {
-        "segment": "ironman-plan-stages 28-qp-mid-skilling",
-        "run": "48184926601",
-        "ticks": [
-          14977,
-          18215,
-          18123
-        ]
-      }
+      "evidence": "ESTIMATE",
+      "source": "Half of ironman-plan-stages 28-qp-mid-skilling (hosted run 48184926601, 14977/18215/18123t for the six quests) less 3,000t for Scorpion Catcher with the Barcrawl (row qp-mid-skilling). XP: quest_totem Thieving 17,750 tenths (x2.5 at 25x); Tai Bwo Wannai Trio's Fishing XP (tbwt_lubufu.rs2:365) is not counted. Tai Bwo Wannai Trio needs Jungle Potion (shilo-village) and the Agility potion of herb-34-unlock (tbwt-agility-potion.ts)."
     },
     {
       "id": "shilo-village",

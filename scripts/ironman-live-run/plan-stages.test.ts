@@ -68,7 +68,7 @@ describe('the optimized-order stage plan', () => {
 
     // The rows each live account has played: its own order must keep them at their shared-order index, or the stage ids
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
-    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 23 };
+    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 31 };
 
     test('each live account order and the next order hold every planner row once; played rows keep their index', () => {
         const shared = loadIronmanSeeds('realistic')[0]!;
@@ -119,7 +119,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(71);
+        expect(order.length).toBe(74);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
@@ -743,8 +743,8 @@ test("the bench cases run the Waterfall row's cheese step and the strict sweep e
 test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, the dragon nail trip makes the willow axe, a started quest skips its nails', () => {
     const order = rows();
     const stepsOf = (row: string) => (PLAN_ROWS[row] as Extract<(typeof PLAN_ROWS)[string], { steps: RowStep[] }>).steps;
-    // Demon Slayer (qp-free-early) needs 25 bones; the chicken row before it banks them.
-    expect(order.indexOf('ranged-30-unlock')).toBeLessThan(order.indexOf('qp-free-early'));
+    // Demon Slayer (qp-free-late) needs 25 bones; the chicken row before it banks them.
+    expect(order.indexOf('ranged-30-unlock')).toBeLessThan(order.indexOf('qp-free-late'));
     expect(stepsOf('ranged-30-unlock')[0]!.text).toContain(' RANGED_LOOT=0 RANGED_KEEP_BONES=25 ');
     // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
     expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
@@ -849,21 +849,26 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     const thread = steps.find(st => /ITEMS=\^Thread\$/.test(st.text))!;
     expect(thread.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD}`);
     expect(thread.text).toContain('shop-buy varrock_fancy_dress');
+    // qp-free-early buys one more for Elemental Workshop's bellows (qp-mid-skilling), right after Shield of Arrav.
     const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
-    const beforeErnest = early[early.findIndex(s => s.quest === 'Ernest the Chicken') - 1]!;
-    expect(beforeErnest.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
+    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', undefined]);
+    const afterArrav = early[1]!;
+    expect(afterArrav.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
+    expect(afterArrav.text).toContain('shop-buy varrock_fancy_dress');
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');
-    expect(stepDecision(beforeErnest, owned).run).toBe(true);
+    expect(stepDecision(afterArrav, owned).run).toBe(true);
     expect(stepDecision(thread, owned).run).toBe(false);
     expect((PLAN_ROWS['curse-kit'] as { items: string[] }).items).toEqual(['Staff of earth', 'Thread']);
     expect(PROFILES.varrock_fancy_dress!.items.some(i => i.re.test('Thread'))).toBe(true);
 });
 
-test("qp-free-early banks Fishing Contest's garlic from Morgan's cupboard; the row runs before fishing-contest", () => {
+test("qp-free-late banks Fishing Contest's garlic from Morgan's cupboard; the row runs before fishing-contest", () => {
     const order = rows();
-    expect(order.indexOf('qp-free-early')).toBeGreaterThanOrEqual(0);
-    expect(order.indexOf('qp-free-early')).toBeLessThan(order.indexOf('fishing-contest'));
-    const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+    expect(order.indexOf('qp-free-late')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('qp-free-late')).toBeLessThan(order.indexOf('fishing-contest'));
+    // The planner holds the same edge, so no searched order puts Fishing Contest first.
+    expect(loadIronmanActivities().find(a => a.id === 'fishing-contest')!.requires).toContain('qp-free-late');
+    const steps = (PLAN_ROWS['qp-free-late'] as { steps: RowStep[] }).steps;
     const at = steps.indexOf(GARLIC_STEP);
     expect(steps[at - 1]!.quest).toBe('Ernest the Chicken');
     const bank = steps[at + 1]!;

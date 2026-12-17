@@ -477,7 +477,8 @@ test('strict proofs: every activity has a strict proof from a new account and re
 test('rows are never faster than a kit bench of the same work, which only skips the gathering', () => {
     const byId = new Map(loadIronmanActivities().map(a => [a.id, a]));
     // Kit benches (haggis-boards.json, research/quest-points-board.md) and the strict Rimmington gather plus hand-in.
-    const kitBest: Record<string, number> = { 'qp-free-early': 2903, 'legends-quest': 4085, watchtower: 1977, 'heroes-quest': 1526, 'dorics-quest': 239 + 18 };
+    // qp-free-late: the six free-quest kit benches (2,903) less Shield of Arrav, at most its strict 228 ticks.
+    const kitBest: Record<string, number> = { 'qp-free-late': 2903 - 228, 'legends-quest': 4085, watchtower: 1977, 'heroes-quest': 1526, 'dorics-quest': 239 + 18 };
     for (const [id, best] of Object.entries(kitBest)) expect(byId.get(id)!.ticks!.floor).toBeGreaterThanOrEqual(best);
 });
 
@@ -604,9 +605,9 @@ test('a row with an end place moves the account: the next row travels from where
     // (2959,3339), the Crandor landing (2856,3166), Shilo (2852,2955), the Varrock anvil (3188,3427).
     const ends = Object.fromEntries(activities.filter(a => a.endPlace).map(a => [a.id, a.endPlace]));
     expect(ends).toEqual({
-        'fm-30-unlock': 'draynor', 'qp-free-early': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
-        'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock', 'rune-mysteries': 'draynor',
-        'qp-mid-skilling': 'lumbridge',
+        'fm-30-unlock': 'draynor', 'qp-free-late': 'ardougne', 'imp-catcher': 'draynor', 'qp-early-xp': 'falador',
+        'qp-early-late': 'falador', 'dragon-slayer': 'karamja', 'shilo-village': 'shilo', 'smith-iron-furnace': 'varrock',
+        'rune-mysteries': 'draynor', 'qp-mid-skilling': 'lumbridge', 'qp-mid-late': 'karamja',
     });
     for (const p of Object.values(ends)) expect(boards.places[p!]).toBeDefined();
     const snap = { takenAt: 'none', boards: new Map() };

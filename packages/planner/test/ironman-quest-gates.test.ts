@@ -11,14 +11,14 @@ import { loadIronmanActivities, type IronmanActivity } from '../src/ironman-mode
 // The quests each quest row completes, by the worker's quest key where the worker tables name one.
 const ROW_QUESTS: Readonly<Record<string, readonly string[]>> = {
     'cooks-assistant': ['cook'], 'sheep-shearer': ['sheep'], 'restless-ghost': ['priest'], 'rune-mysteries': ['runemysteries'],
-    'qp-free-early': ['rj', 'arrav', 'demon', 'haunted', 'prince', 'cog'], 'witchs-potion': ['hetty'],
+    'qp-free-early': ['arrav'], 'qp-free-late': ['rj', 'demon', 'haunted', 'prince', 'cog'], 'witchs-potion': ['hetty'],
     'dorics-quest': ['doric'], 'druidic-ritual': ['druid'], 'imp-catcher': ['imp'], 'plague-city': ['elena'],
     waterfall: ['waterfall'], 'fight-arena': ['arena'], 'tree-gnome-village': ['tree'],
-    'qp-early-xp': ['gobdip', 'hazeel', 'monk', 'sheepherder', 'fluffs', 'hunt', 'murder', 'observatory', 'blackknight'],
+    'qp-early-xp': ['gobdip', 'murder', 'observatory'], 'qp-early-late': ['hazeel', 'monk', 'sheepherder', 'fluffs', 'hunt', 'blackknight'],
     'knights-sword': ['squire'], 'vampire-slayer': ['vampire'], 'tourist-trap': ['desertrescue'], 'witchs-house': ['ball'],
     'sea-slug': ['seaslug'], 'fishing-contest': ['fishingcompo'], 'dwarf-cannon': ['dwarfcannon'], 'grand-tree': ['grandtree'],
     watchtower: ['itwatchtower'], biohazard: ['biohazard'], 'merlins-crystal': ['merlin'], 'holy-grail': ['grail'],
-    'qp-mid-skilling': ['elemental', 'chompybird', 'totem', 'scorpion', 'tbwt', 'zanaris'],
+    'qp-mid-skilling': ['elemental', 'chompybird', 'scorpion', 'zanaris'], 'qp-mid-late': ['totem', 'tbwt'],
     'shilo-village': ['junglepotion', 'zombiequeen'], 'dragon-slayer': ['dragon'], 'heroes-quest': ['hero'], 'dig-site': ['dig'],
     'family-crest': ['crest'], 'underground-pass': ['upass'],
     'qp-morytania-chain': ['priestperil', 'druidspirit', 'mortton', 'routequest', 'hauntedmine'],

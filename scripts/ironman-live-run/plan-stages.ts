@@ -366,13 +366,21 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         }],
         evidence: 'extra:ranged-30-strict',
     },
+    // Shield of Arrav is the only free quest Hero's Quest needs; the others give no XP, so they wait in qp-free-late.
+    // Elemental Workshop's bellows take one thread and the curse kit the rest; the fancy dress shop is in Varrock.
     'qp-free-early': {
         steps: [
-            sweep('rj', 'Romeo & Juliet'),
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
-            sweep('demon', 'Demon Slayer'),
-            // Ernest's bank is next to the shop. One thread repairs the Workshop bellows.
             threadOrder(CURSE_KIT_THREAD + 1),
+        ],
+        needsAlt: true,
+        altRole: 'arrav',
+        evidence: 'route ironman-qp-free-early 04-arrav; Shield of Arrav takes its Phoenix half from the partner account',
+    },
+    'qp-free-late': {
+        steps: [
+            sweep('rj', 'Romeo & Juliet'),
+            sweep('demon', 'Demon Slayer'),
             sweep('haunted', 'Ernest the Chicken'),
             GARLIC_STEP,
             { text: 'scripts/aio-logistics.ts bank-all 3092 3243 0', quest: 'Prince Ali Rescue', needsFreeSlots: 4, needsPackClearOf: SHEEP_WOOL_IDS },
@@ -380,9 +388,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('prince', 'Prince Ali Rescue'),
             sweep('cog', 'Clock Tower'),
         ],
-        needsAlt: true,
-        altRole: 'arrav',
-        evidence: 'route ironman-qp-free-early 03-rj..08-cog; Shield of Arrav takes its Phoenix half from the partner account',
+        evidence: 'route ironman-qp-free-early 03-rj, 05-demon..08-cog',
     },
     'wc-36-unlock': {
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=36 WC_SITE=draynor CAP=4000', trains: { skill: 'Woodcutting', level: 36 } }],
@@ -397,25 +403,36 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 30) throw Error(`fm-30-unlock ended at Firemaking ${level}, not 30`);
         },
     },
+    // The three quests that give Crafting XP; the other six give XP in skills at 99 by then, or none: qp-early-late.
     'qp-early-xp': {
+        steps: [sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('gobdip', 'Goblin Diplomacy')],
+        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy)',
+    },
+    'qp-early-late': {
         steps: [
             sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
             sweep('sheepherder', 'Sheep Herder'), sweep('fluffs', "Gertrude's Cat"), sweep('hunt', "Pirate's Treasure"),
-            sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'),
-            sweep('gobdip', 'Goblin Diplomacy'), sweep('blackknight', "Black Knight's Fortress"),
+            sweep('blackknight', "Black Knight's Fortress"),
         ],
-        evidence: 'quest benches of hosted run 47447197255 (the 9 quests of the row)',
+        evidence: 'quest benches of hosted run 47447197255 (the other 6 quests of the old qp-early-xp row)',
     },
     'sea-slug': { steps: [sweep('seaslug', 'Sea Slug Quest')], evidence: 'haggis-boards.json rival-seaslug' },
+    // Hero's Quest needs Lost City, and Horror from the Deep the Barcrawl that Scorpion Catcher does. Elemental Workshop
+    // gives Crafting and Smithing XP, Big Chompy Bird Hunting the Fletching for arrows-own. Entrana banks worn gear: keep
+    // the current kit for the wolves in Feldip first. Lost City is last, and the quest worker leaves through Lumbridge.
     'qp-mid-skilling': {
         steps: [
-            // Entrana banks worn gear. Keep the current kit for the wolves in Feldip first.
-            sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('totem', 'Tribal Totem'),
-            sweep('scorpion', 'Scorpion Catcher'),
+            sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('scorpion', 'Scorpion Catcher'),
+            sweep('zanaris', 'Lost City'),
+        ],
+        evidence: 'research/quest-points-board.md (Elemental Workshop, Big Chompy Bird Hunting, Scorpion Catcher, Lost City)',
+    },
+    // Tribal Totem gives Thieving XP, at 99 by then; Tai Bwo Wannai Trio needs Jungle Potion (shilo-village).
+    'qp-mid-late': {
+        steps: [
+            sweep('totem', 'Tribal Totem'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
-            // Leave the Karamja crossing with the quest worker. Glass can bank near the Lumbridge swamp exit.
-            sweep('zanaris', 'Lost City'),
         ],
         evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
     },
