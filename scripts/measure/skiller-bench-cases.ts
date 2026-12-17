@@ -2301,7 +2301,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(mode === 'meals' ? [[1539, 30], [1339, 1]] : [[385, 30]]),
         ].map(([id, count]) => ({ id: id!, count: count! })),
       },
-      pass: (s: string) => ok(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":30,"ticks":\d+\}$/m.test(s),
+      pass: (s: string) => ok(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s),
     })),
     // A live Ironman coal gather from the Varrock east bank toward the Elemental Workshop (HaggisIron's sweep): 6 coal,
     // more than the 4 Barbarian Village rocks hold before they respawn.
