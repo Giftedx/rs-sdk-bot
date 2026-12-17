@@ -427,6 +427,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // Clock Tower started (%cogquest 10 = 1, Kojo done, no cog placed) at the black cog with a bucket of water, as live
+    // HaggisIron stopped at "water on cog" (2612,9639): the sweep hands over in place and the script reads the journal.
+    { key: 'extra:sweep-cog-resume-cellar', script: 'scripts/aio-quester.ts', preset: 'quest_cog', scriptArgs: ['sweep', 'cog'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_cog!, position: { x: 2612, z: 9639, level: 0 }, varps: { ...PRESETS.quest_cog!.varps, 10: 1 } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":1.*"inPlace":true/m.test(s) && /^COG_RESUME .*"placed":\[\]/m.test(s)
+        && /^QUEST_USE_OBJ .*"sent":true/m.test(s) && /^MILESTONE black /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE 1 /m.test(s) },
+    // Black and red on their spindles (%cogquest 3, %cog_bits 35 bits 2 and 4), at the start tile: white and blue only.
+    { key: 'extra:sweep-cog-resume-s3', script: 'scripts/aio-quester.ts', preset: 'quest_cog', scriptArgs: ['sweep', 'cog'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_cog!, varps: { ...PRESETS.quest_cog!.varps, 10: 3, 35: (1 << 2) | (1 << 4) } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^COG_RESUME .*"placed":\["black","red"\]/m.test(s)
+        && /^MILESTONE white /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE (?:1|black|red) /m.test(s) },
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
