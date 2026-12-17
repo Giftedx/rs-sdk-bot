@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797496069032,
+ "at": 1797502902750,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -65,7 +65,9 @@
     "optimized",
     "--resume",
     "--to",
-    "plan-71-rc-fire-yanille"
+    "plan-71-rc-fire-yanille",
+    "--retry-repeat",
+    "plan-59-regicide"
    ],
    "enabled": true,
    "repeat": false,
