@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PLAN_ROW_SCRIPT, planStageForRow, planStages } from './plan-stages';
 import { canShareLiveSession, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
@@ -62,4 +64,17 @@ test('a carried session gets its eat guard back at a stage with no quest, and ke
     expect(restoreGuardForStage(planStageForRow('sea-slug')!, sdk, restore)).toBe(false);
     expect(restoreGuardForStage(planStageForRow('ranged-30-unlock')!, undefined, restore)).toBe(false);
     expect(restored).toEqual([sdk]);
+});
+
+test('the runner hashes its loaded release before the route prewarm', () => {
+    // Live IronKilt plan-60: a deploy landed during the prewarm, the hash after it matched the new files, and the stage
+    // loaded the new sweep.ts beside the old sweep-plan.ts ("Export named 'netBankPass' not found").
+    const src = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
+    const main = src.slice(src.indexOf('async function main(): Promise<void> {'));
+    const hash = main.indexOf('cachedReleaseForAsync([], ROOT)');
+    expect(hash).toBeGreaterThan(0);
+    for (const later of ['await warmStaticBotTables()', 'await prepareIronmanRoutes(', 'process.argv.slice(2)']) {
+        expect(main.indexOf(later)).toBeGreaterThan(hash);
+    }
+    expect(main).toContain('const startRelease = await loadedRelease;');
 });
