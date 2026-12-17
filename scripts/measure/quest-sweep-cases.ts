@@ -732,6 +732,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_legends_b2!,
         skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
         equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }] } },
+    // The final fight at the evil pole (LEG_D2=1: the totem held, Viyeldi killed) with the same Ironman levels and kit:
+    // Nezikchened, San Tojalon, Irvig Senay, Ranalph Devere, Nezikchened, then the gilded totem from Gujuo. The
+    // LEGENDS_FIGHT_PHASE lines time each NPC.
+    { key: 'extra:legends-final-fight-iron-kit', script: 'scripts/aio-quester.ts', preset: 'quest_legends_d2',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_FROM=D', 'LEG_TO=D', 'LEG_D2=1'], pass: s => ok(s) && /LEGENDS_FIGHT_END \{"fight":"final"/.test(s), timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_legends_d2!,
+        skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+        equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: PRESETS.quest_legends_d2!.inventory!.filter(i => i.id !== 1359 && i.id !== 385).concat(Array.from({ length: 13 }, () => ({ id: 329, count: 1 }))) } },
     ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
