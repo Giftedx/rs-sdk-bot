@@ -243,17 +243,24 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
 }
 
+/** The feathers short of IRON_ARROW_GOAL iron arrows, in batches of 15, less the headless arrows and feathers owned. */
+function missingArrowFeathers(view: AccountView): number {
+    const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
+    return Math.max(0, batch - have(53) - have(314));
+}
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
         // Price only missing feathers at the 12 gp cap. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.
-        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
-        const feathers = Math.max(0, batch - have(53) - have(314));
+        const feathers = missingArrowFeathers(view);
         return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
     }
+    // arrows-own buys the feathers it still needs, at most 12 coins each: no farm when the feathers or arrows are owned.
+    if (row === 'arrows-own' && view?.bankObserved) return 12 * missingArrowFeathers(view);
     if (row !== 'curse-kit') return cost;
     const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));

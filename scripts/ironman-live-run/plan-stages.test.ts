@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed } from '../measure/ironman-plan-route';
-import { STAGE_GUARDS } from './plan-stages';
+import { IRON_ARROW_GOAL, STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { KNIGHT_COINS_PER_TICK, abortWatch, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, stepDecision, stepResultOk, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
@@ -605,6 +605,18 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(500, view({ coins: 100 }))).toEqual({ error: 'row needs 400 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+    });
+
+    test('arrows-own prices only the missing feathers, so owned feathers or arrows farm nothing', () => {
+        const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
+        const bank = (extra: { id: number; name: string; count: number }[]) => parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 100 }, ...extra] }, 'Solo')!;
+        // 1,578 arrows are 106 batches of 15: 1,590 feathers.
+        expect(purchaseCost('arrows-own', 15555, bank([]))).toBe(12 * 1590);
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 105 }]))).toBe(12 * 1485);
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }]))).toBe(0);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 1590 }])), bank([]))).toBeNull();
+        // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
+        expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
     });
 
     test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
