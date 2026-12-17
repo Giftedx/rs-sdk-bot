@@ -79,9 +79,19 @@ async function planByService(
     return { kind: 'ok', plan: out.plan ?? null, ...(out.reason ? { reason: out.reason } : {}), ...(out.timing ? { timing: out.timing } : {}) };
 }
 
-// Five 400 ms ticks for a live Ironman trip. Keep the service's full search budget:
-// it can finish a cold plan in its cache while the caller takes a fallback or logs out.
-const LIVE_PLAN_WAIT_MS = 2_000;
+// A live Ironman trip waits at least five 400 ms ticks for its plan. A long walk waits longer, up to the search budget:
+// the fallback walks on foot from bank to bank. Live IronKilt plan-50 timed out at 2 s on 3297,3289 -> 2616,3333 (681
+// tiles), walked 610 ticks on foot, and the service finished that plan in 11,354 ms (route-service ROUTE_PLAN_SLOW:
+// 36 of 55 slow plans in 15 s or less, median 11,354 ms). The wait is at most a fifth of the shortest run on foot
+// (2 tiles a tick): 40 ms a tile. The service keeps its full search budget either way, and a plan it finishes after the
+// wait goes into its cache.
+export const LIVE_PLAN_WAIT_MS = 2_000;
+export const LIVE_PLAN_WAIT_MS_PER_TILE = 40;
+export const DEFAULT_LIVE_PLAN_BUDGET_MS = 15_000;
+export function livePlanWaitMs(from: Tile, to: Tile, budgetMs = DEFAULT_LIVE_PLAN_BUDGET_MS): number {
+    const tiles = Math.max(Math.abs(from.x - to.x), Math.abs(from.z - to.z));
+    return Math.max(LIVE_PLAN_WAIT_MS, Math.min(budgetMs, tiles * LIVE_PLAN_WAIT_MS_PER_TILE));
+}
 export interface ColdTrip {
     key: string;
     gatherAlternatives?: boolean;
@@ -174,7 +184,7 @@ export async function planTripOffThreadOutcome(
         }
     }
     const limit = new AbortController();
-    const waitMs = Math.min(LIVE_PLAN_WAIT_MS, opts.timeoutMs ?? LIVE_PLAN_WAIT_MS);
+    const waitMs = Math.min(livePlanWaitMs(from, to, budgetMs), opts.timeoutMs ?? Infinity);
     const bounded = signal ? AbortSignal.any([signal, limit.signal]) : limit.signal;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<PlanTripOutcome>(resolve => {
