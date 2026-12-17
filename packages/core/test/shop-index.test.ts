@@ -43,7 +43,7 @@ test('shopSellers caches built sellers and invalidates when source files change'
         expect(first.get('hammer')?.[0]?.shop).toBe('general_store');
         // The window title keys the shop's open record (shop-seen.ts), whichever line of the block holds it.
         expect(first.get('hammer')?.[0]?.title).toBe('Keeper General Store');
-        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(6);
+        expect(JSON.parse(readFileSync(cacheFile, 'utf8')).v).toBe(7);
 
         const hit = shopSellers(cacheFile, shopsFile, npcsFile, contentDir);
         expect(hit.get('hammer')?.[0]?.npc).toBe('Keeper');

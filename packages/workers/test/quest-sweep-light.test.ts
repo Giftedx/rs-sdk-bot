@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
 import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, bankPassWork, carryGathers, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
-import { buyFromShops, drainedSellersWait, lightAtBank } from '../src/quest/sweep-travel';
+import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
+import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
 const ARDOUGNE_NORTH_BANK = { x: 2618, z: 3332, level: 0 };
@@ -252,13 +253,13 @@ test('buyFromShops skips restock waits for slow-restock runes and stops after on
     };
 
     const lawRes = await runEmptyCase({ id: 563, name: 'Law rune', count: 3, npc: 'Magic Store owner', npcId: 461 });
-    // The empty shelf is marked drained for the shop memory cooldown (600 s = 1,500 live ticks), so the logged-out wait
-    // lasts until the mark ends: a rerun before it would return at once and use up a rerun.
-    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers wait_offline=1500');
+    // The empty shelf is marked drained until the 3 missing runes restock (magic store: 300 ticks a Law rune, plus
+    // RESTOCK_MARK_SLACK_TICKS), so the logged-out wait lasts until the mark ends: a rerun before it would return at once.
+    expect(lawRes.err).toBe('bought 0 of 3 Law rune from 1 sellers wait_offline=910');
     expect(lawRes.tick).toBeLessThan(20);
 
     const vialRes = await runEmptyCase({ id: 229, name: 'Vial', count: 3, npc: 'Jatix', npcId: 587 });
-    expect(vialRes.err).toBe('bought 0 of 3 Vial from 1 sellers wait_offline=1500');
+    expect(vialRes.err).toBe('bought 0 of 3 Vial from 1 sellers wait_offline=310');
     expect(vialRes.tick).toBeLessThan(150);
 });
 
@@ -530,7 +531,8 @@ test('a requeued buy keeps the near seller that ran out and asks for the restock
             ] },
             { id: 233, name: 'Pestle and mortar', count: 1, npc: 'Jatix', npcId: 587, tile: jatix },
         ]);
-        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(1499|1500)$/);
+        // Jatix restocks a vial each 100 ticks (taverly.inv): the mark ends 10 ticks after that restock.
+        expect(err).toMatch(/^bought 0 of 1 Vial: all 1 sellers drained wait_offline=(109|110)$/);
         expect(inv.find(x => x.id === 233)?.count).toBe(1);
     } finally {
         clearInterval(timer);
@@ -615,4 +617,15 @@ test('a live stage waits for a single unit with the shop open and buys it on its
         if (saved === undefined) delete process.env.IRONMAN_LIVE_STAGE; else process.env.IRONMAN_LIVE_STAGE = saved;
         resetDrainedShopsForTest();
     }
+});
+
+test('a drained shelf is marked until the missing units restock, not the 600 s default', () => {
+    const wydin = sellerShelf(557, 'redberries');
+    expect(wydin).toEqual({ stock: 1, restockTicks: 100 });
+    // Live HaggisIron plan-12 held 1 of 3 redberries: the shelf keeps 1, so the rerun comes back after one restock.
+    expect(drainedMarkMs(wydin, 2)).toBe((100 + RESTOCK_MARK_SLACK_TICKS) * 400);
+    expect(drainedMarkMs({ stock: 3, restockTicks: 100 }, 2)).toBe((200 + RESTOCK_MARK_SLACK_TICKS) * 400);
+    expect(drainedMarkMs({ stock: 5, restockTicks: 3000 }, 5)).toBe(600_000);
+    expect(drainedMarkMs(null, 2)).toBe(600_000);
+    expect(drainedMarkMs({ stock: 1, restockTicks: null }, 1)).toBe(600_000);
 });

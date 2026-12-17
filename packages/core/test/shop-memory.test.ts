@@ -100,3 +100,14 @@ describe('shop-memory', () => {
         expect(isShopItemDrained(/^jatix$/i, 221, now + 1000)).toBe(false);
     });
 });
+
+test('a short drained mark ends after its own time and keeps the stored format', () => {
+    configureShopMemoryFile(null);
+    clearShopItemDrained(557, 1951);
+    markShopItemDrained(557, 1951, 10_000, 44_000);
+    expect(isShopItemDrained(557, 1951, 10_000 + 43_999)).toBe(true);
+    expect(shopItemDrainedRemainingMs(557, 1951, 10_000 + 40_000)).toBe(4_000);
+    expect(isShopItemDrained(557, 1951, 10_000 + 44_000)).toBe(false);
+    markShopItemDrained(557, 1951, 10_000, 10_000_000);
+    expect(shopItemDrainedRemainingMs(557, 1951, 10_000)).toBe(600_000);
+});

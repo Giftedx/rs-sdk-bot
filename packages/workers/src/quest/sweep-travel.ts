@@ -1,5 +1,6 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
-import { clearShopItemDrained, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
+import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
+import { sellerShelf } from '../../../core/src/shop-index';
 import { accountOf, sessionDied } from '../../../core/src/bot';
 import { crossesSea } from '../../../core/src/spawn-index';
 import { gameTextWatch } from '../../../core/src/game-messages';
@@ -2295,6 +2296,20 @@ export function drainedBuyText(b: { count: number; name: string }, sellers: numb
     return `bought 0 of ${b.count} ${b.name}: all ${sellers} sellers drained ${waitOfflineText(waitTicks)}`;
 }
 
+// A drained mark ends RESTOCK_MARK_SLACK_TICKS after the restock it waits for, so the rerun finds the unit on the shelf.
+export const RESTOCK_MARK_SLACK_TICKS = 10;
+/**
+ * How long a drained shelf stays marked: until it has restocked the units still missing, at most its full stock. A
+ * shelf under its stock gains one unit each restockTicks (World.ts: tick % stockrate === 0). Live HaggisIron
+ * plan-12: Wydin keeps 1 redberry at 100 ticks a unit, and the default 600 s mark sent it offline for 1499 ticks.
+ * A shelf with no known restock keeps the default cooldown.
+ */
+export function drainedMarkMs(shelf: { stock: number; restockTicks: number | null } | null, missing: number): number {
+    if (!shelf?.restockTicks) return DEFAULT_SHOP_DRAINED_COOLDOWN_MS;
+    const units = Math.max(1, Math.min(missing, shelf.stock));
+    return Math.min(DEFAULT_SHOP_DRAINED_COOLDOWN_MS, offlineWaitMs(shelf.restockTicks * units + RESTOCK_MARK_SLACK_TICKS));
+}
+
 /**
  * The logged-out wait, in ticks, until the first drained mark of these sellers ends; 0 when one of them is not drained.
  * A mark lasts the shop memory cooldown (packages/core/src/shop-memory.ts). The server restocks on its own ticks, so a
@@ -2352,11 +2367,12 @@ export async function buyFromShops(
     };
     const left = [...buys];
     const emptyAt = new Map<number, Set<number>>();
-    const markEmpty = (npcId: number, itemId: number) => {
+    const markEmpty = (npcId: number, itemId: number, missing: number) => {
         let sIds = emptyAt.get(npcId);
         if (!sIds) { sIds = new Set<number>(); emptyAt.set(npcId, sIds); }
         sIds.add(itemId);
-        markShopItemDrained(npcId, itemId);
+        const item = catalogItem(itemId)?.debugname;
+        markShopItemDrained(npcId, itemId, undefined, drainedMarkMs(item ? sellerShelf(npcId, item) : null, missing));
     };
     const isEmptyHere = (npcId: number, itemId: number) =>
         Boolean(emptyAt.get(npcId)?.has(itemId)) || isShopItemDrained(npcId, itemId);
@@ -2516,7 +2532,7 @@ export async function buyFromShops(
                     stock = row?.count ?? null;
                     if (!row && shopItems.length > 0) break;
                     if (!row || row.count < 1) {
-                        markEmpty(c.npcId, b.id);
+                        markEmpty(c.npcId, b.id, target - held(b.id));
                         if (!hasNextSeller) slowWait = timed && b.id === 1891 && c.npcId === 571
                             ? 800 * Math.min(3, target - held(b.id))
                             : SLOW_RESTOCK_RUNES.get(b.id) ?? (timed ? 110 : 0);
@@ -2545,7 +2561,7 @@ export async function buyFromShops(
                     }
                     if (held(b.id) > had) clearShopItemDrained(c.npcId, b.id);
                     const afterCount = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === b.id)?.count ?? 0;
-                    if (afterCount <= 0 && held(b.id) < target) markEmpty(c.npcId, b.id);
+                    if (afterCount <= 0 && held(b.id) < target) markEmpty(c.npcId, b.id, target - held(b.id));
                     if (held(b.id) <= had && held(COINS) === coinsNow && bought?.reason !== 'out_of_stock' && afterCount > 0) break;
                 }
                 console.log(`QUEST_SWEEP_BUY ${JSON.stringify({ item: b.id, name: b.name, count: b.count, npc: c.npc, before: had0, after: held(b.id), coinsBefore, coins: held(COINS), stock })}`);

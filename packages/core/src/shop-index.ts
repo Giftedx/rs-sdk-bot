@@ -11,7 +11,7 @@ const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 const content = join(repoRoot, 'vendor', 'rs-sdk', 'server', 'content');
 export const DEFAULT_SHOP_CACHE = join(repoRoot, '.practice', 'cache', 'shop-sellers.json');
 // `title` is the shop window's title (npc param shop_title), the key of the shop's open record (shop-seen.ts).
-export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number; title?: string };
+export type ShopSeller = { shop: string; npc: string; npcId: number; spawns: Tile[]; stock: number; restockTicks?: number; title?: string };
 
 // Entrana's sellers (Frincos's herblore shop, 2808,3342), Mage Arena cellar sellers (Lundail, 2534,4714), Lighthouse
 // sellers (Jossik, 2509,3639,1), and Ape Atoll sellers (Tutab, 2757,2770) sit off ordinary surface routing and AcquireItem's offMap check excludes them.
@@ -30,7 +30,7 @@ const SCRIPT_SHOPS: Readonly<Record<number, { shop: string; title: string }>> = 
     546: { shop: 'memberstaffshop', title: "Zaff's Superior Staffs!" },
     585: { shop: 'craftingshop', title: 'Rommiks Crafty Supplies.' },
 };
-type ShopCache = { v: 6; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
+type ShopCache = { v: 7; stamps: [string, string][]; entries: [string, ShopSeller[]][] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
 };
@@ -42,7 +42,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
     if (cacheFile) {
         try {
             const parsed = JSON.parse(readFileSync(cacheFile, 'utf8')) as ShopCache;
-            if (parsed?.v === 6 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
+            if (parsed?.v === 7 && Array.isArray(parsed.stamps) && Array.isArray(parsed.entries)
                 && parsed.stamps.length >= 2 && parsed.stamps[0]![0] === 'shops' && parsed.stamps[0]![1] === shopsStamp
                 && parsed.stamps[1]![0] === 'npcs' && parsed.stamps[1]![1] === npcsStamp) {
                 let fresh = true;
@@ -58,7 +58,7 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
             }
         } catch { /* cache miss */ }
     }
-    const shops = JSON.parse(readFileSync(shopsFile, 'utf8')) as { inv: string; stock: { item: string; count: number }[] }[];
+    const shops = JSON.parse(readFileSync(shopsFile, 'utf8')) as { inv: string; stock: { item: string; count: number; restockTicks?: number | null }[] }[];
     const npcs = JSON.parse(readFileSync(npcsFile, 'utf8')) as { id: number; name: string; src: string; spawns?: Tile[] }[];
     const files = new Map<string, string[] | null>(), owners = new Map<string, { npc: string; npcId: number; spawns: Tile[]; title?: string }[]>();
     const stamps: [string, string][] = [['shops', shopsStamp], ['npcs', npcsStamp]];
@@ -113,11 +113,11 @@ export function shopSellers(cacheFile = DEFAULT_SHOP_CACHE, shopsFile = join(rep
         for (const st of s.stock) {
             let list = built.get(st.item);
             if (!list) { list = []; built.set(st.item, list); }
-            list.push({ shop: s.inv, npc: o.npc, npcId: o.npcId, spawns: o.spawns, stock: st.count, ...(o.title ? { title: o.title } : {}) });
+            list.push({ shop: s.inv, npc: o.npc, npcId: o.npcId, spawns: o.spawns, stock: st.count, ...(st.restockTicks ? { restockTicks: st.restockTicks } : {}), ...(o.title ? { title: o.title } : {}) });
         }
     }
     if (cacheFile) {
-        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 6, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
+        try { writeAtomicFile(cacheFile, JSON.stringify({ v: 7, stamps, entries: [...built.entries()] }), { ensureDir: true }); }
         catch { /* optional cache */ }
     }
     if (isDefault) index = built;
@@ -144,4 +144,10 @@ export function nearestSeller(item: string, at: Tile): (ShopSeller & { tile: Til
         if (k < d) { d = k; best = { ...s, tile: t }; }
     }
     return best;
+}
+
+/** The shelf of an item at one NPC's shop: its full stock and the ticks per restocked unit, or null when not sold there. */
+export function sellerShelf(npcId: number, item: string): { stock: number; restockTicks: number | null } | null {
+    const s = shopSellers().get(item)?.find(x => x.npcId === npcId);
+    return s ? { stock: s.stock, restockTicks: s.restockTicks ?? null } : null;
 }
