@@ -21,7 +21,7 @@ import {
     prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { LUNDAIL_SLASH, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { lundailHeldShort, parseRunesHeld } from './lundail-laws';
+import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { openQuest } from '../generated/quest-lib';
 
 export const REGICIDE_PREP_ITEMS = {
