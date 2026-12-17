@@ -273,6 +273,16 @@ export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magi
     return laws;
 }
 
+/** The laws a sweep may not stage for teleports: the exit laws of the chain's next quests and the laws a later row
+ *  holds (WALK_RESERVE_COUNTS lawrune, set by plan-row-live.ts from plan-stages.ts RUNE_HOLDS). */
+export function sweepReserveLaws(
+    upcomingQuests: readonly string[],
+    magicLevel: number,
+    env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+    return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
+}
+
 // Trims non-buyable teleport runes when Magic < 66 or live Law-rune shelves are empty while keeping usable owned laws.
 export function trimUnder66TeleRunes(
     quest: string,
@@ -1306,8 +1316,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const empty = emptyShopIds();
             const upcomingQuests = (process.env.QUEST_CHAIN_NEXT ?? '').split(',').map((x) => x.trim()).filter(Boolean);
             if (jungle) upcomingQuests.shift();
-            // A later row's laws (WALK_RESERVE_COUNTS lawrune, the Telekinetic Grab laws of the glass row) stay banked too.
-            const reserveLaws = reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')) + (envReserveCounts()?.lawrune ?? 0);
+            const reserveLaws = sweepReserveLaws(upcomingQuests, baseLevel('Magic'));
             const spendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws);
             if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, pack(), rows());
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
