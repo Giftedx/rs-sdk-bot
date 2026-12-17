@@ -502,6 +502,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof.
     'lundail-runes': {
+        // lundail-laws.ts buys no law unless the bank holds 100 coins a law (regicide-prep.ts lundailLawTrip): 12,800 for
+        // 126. A fresh session has seen only the pack, so read the nearest bank first and the knight farm pays the
+        // shortfall (route chain 50023135676 seed 7: 5,993 coins, 0 of 126 laws bought, no farm).
+        fundingBank: 'nearest',
         steps: [LUNDAIL_FLOAT_STEP],
         evidence: 'lundail-laws.ts RUNES_HELD on the Lundail trip of legends-prep.ts acquireCosmicRunes (live IronHaggis plan-51 log:541-547)',
     },
