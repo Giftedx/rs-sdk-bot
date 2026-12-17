@@ -8,6 +8,9 @@ const ITEM = {
     oilyRod: 1585, rod: 307, bait: 313, harraUnf: 97, logs: 1511, tinderbox: 590, helm: 1165, body: 1125, legs: 1077,
 } as const;
 
+/** The journal title: "@dre@Heroes' Quest" (hero_journal.rs2 $n). */
+export const HERO_JOURNAL_TITLE = /Hero(?:'s|es') Quest/i;
+
 /** %heroquest on the Black Arm side (quest_hero.constant), and 14 for a complete quest. */
 export const HERO_BLACKARM = {
     notStarted: 0, started: 1, katrine: 7, hideout: 8, papers: 9, mansion: 10, papersGiven: 11, looted: 12, armband: 13, complete: 14,

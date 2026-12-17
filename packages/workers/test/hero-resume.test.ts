@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { HERO_BLACKARM, heroBlackArmPlan, heroBlackArmStage, heroResumeKitHeld } from '../src/quest/hero-resume';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, heroBlackArmPlan, heroBlackArmStage, heroResumeKitHeld } from '../src/quest/hero-resume';
 
 const counts = (ids: number[]) => (id: number) => ids.filter(i => i === id).length;
 // HaggisIron's pack and worn items when plan-39-heroes-quest stopped in the mansion (status file).
@@ -70,4 +70,9 @@ describe('heroResumeKitHeld', () => {
         expect(heroResumeKitHeld(counts([1588, 2148, 590, 1511]))).toBe(true);
         expect(heroResumeKitHeld(counts([1588, 1585, 590, 1511]))).toBe(false);
     });
+});
+
+test('the journal title of the server matches', () => {
+    expect(HERO_JOURNAL_TITLE.test("@dre@Heroes' Quest")).toBe(true);
+    expect(HERO_JOURNAL_TITLE.test('@dre@Heroes Quest')).toBe(false);
 });

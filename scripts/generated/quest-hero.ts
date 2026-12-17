@@ -21,7 +21,7 @@
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { FIRE_SPELLS, FIRE_STAVES } from '../../packages/workers/src/quest/fire-spells';
-import { HERO_BLACKARM, heroBlackArmPlan, heroBlackArmStage } from '../../packages/workers/src/quest/hero-resume';
+import { HERO_BLACKARM, HERO_JOURNAL_TITLE, heroBlackArmPlan, heroBlackArmStage } from '../../packages/workers/src/quest/hero-resume';
 import { PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
@@ -746,7 +746,7 @@ const heldCounts = (q: Q): Record<number, number> => {
 // With prepareOnly it stops at the arrow slit (or at the meet, without the misc key) and the caller logs it out.
 async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     blockQuestDoors(q);
-    const stage = await readQuestJournalStage(q, 'hero', /Hero(?:'s|es') Quest/i, heroPhoenixStage);
+    const stage = await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, heroPhoenixStage);
     if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
     const staged = stage >= 4 && inHeroSideRoom(q.pos()) && heroAssistKitMissing(heldCounts(q), magic, true).length === 0;
@@ -876,7 +876,12 @@ async function assistExit(q: Q, handle: QuestPrepHandle, bank: { x: number; z: n
 async function blackArmStage(q: Q): Promise<number> {
     const state = questFlags((q.s as { client?: unknown }).client)?.find(f => /^hero(?:'s|es) quest$/i.test(f.name))?.state;
     if (state === 'not started') return HERO_BLACKARM.notStarted;
-    return readQuestJournalStage(q, 'hero', /Hero(?:'s|es) Quest/i, heroBlackArmStage);
+    let seen = '';
+    try {
+        return await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, body => heroBlackArmStage(seen = body));
+    } catch (e) {
+        return q.fail(`${String(e)}; journal "${journalText(seen).slice(0, 300)}"`);
+    }
 }
 
 // A rerun goes on from the journal stage and the items held (heroBlackArmPlan): plan-39-heroes-quest stopped in the

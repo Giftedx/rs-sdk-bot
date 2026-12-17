@@ -857,9 +857,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && s.includes('NOTE blackarm journal stage=11') && s.includes('exit=logout')
         && !/MILESTONE (start|katrine|grubor|misc key|grip keys) /.test(s) },
     // A partner left in the side room without its kit and without a law rune walks out the Phoenix way (side door, panel,
-    // kitchen door: quest-hero.ts leaveKaramja), banks and stages again.
+    // kitchen door: quest-hero.ts leaveKaramja), takes the customs ship with the coins of its pack (live Mightyrod held
+    // 270), banks and stages again.
     { key: 'extra:hero-helper-prep-side-room', script: 'scripts/generated/quest-hero.ts', preset: 'quest_hero_assist', scriptArgs: ['--prepare-helper'],
-      presetConfig: { ...PRESETS.quest_hero_assist!, position: { x: 2780, z: 3198, level: 0 }, varps: { ...PRESETS.quest_hero_assist!.varps, 188: 5 } },
+      presetConfig: { ...PRESETS.quest_hero_assist!, position: { x: 2780, z: 3198, level: 0 }, coins: 270,
+        varps: { ...PRESETS.quest_hero_assist!.varps, 188: 5 } },
       timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('assist side room exit: cannot cast') && s.includes('sideRoom=1 key=1') },
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
