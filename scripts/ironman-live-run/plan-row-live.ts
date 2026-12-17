@@ -192,6 +192,17 @@ export function prayerBuryStep(step: RowStep, view: AccountView | null): RowStep
     return { ...step, needsOwnedMin: 1, text: step.text.replace(/\bBONE_RESERVE=1\b/, 'BONE_RESERVE=0') };
 }
 
+/** A row that ran no step ends with no login, unless the caller needs a session after it (PlanRowRunOptions). */
+export const rowSkipsOffline = (ran: number, needSession = false): boolean => ran === 0 && !needSession;
+
+/**
+ * True when every step of the row trains a skill that is at the step's level, or supplies only such rows (skipAtLevel):
+ * the row then skips each step with no bank pass and no coin farm. With no status every step runs.
+ */
+export function rowLevelDone(steps: readonly RowStep[], view: AccountView | null): boolean {
+    return !!view && steps.length > 0 && steps.every(s => (s.trains || s.skipAtLevel) && !stepDecision(s, view).run);
+}
+
 /** The nature runes of smith-superheat-shop-99: one a bar its smith step still makes from the account's Smithing XP,
  *  bars, ores, tips and arrows (planSmithFurnaceLoop). HaggisIron at row 40 needs about 535 (practice) to 670 (live),
  *  not the bench's 794 from Smithing 83. */
@@ -241,17 +252,6 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
         skipIfOwnedIds: [NATURE_RUNE],
         skipIfOwnedMin: Math.max(2, n - LUNDAIL_TOPUP_MIN + 1),
     };
-}
-
-/** A row that ran no step ends with no login, unless the caller needs a session after it (PlanRowRunOptions). */
-export const rowSkipsOffline = (ran: number, needSession = false): boolean => ran === 0 && !needSession;
-
-/**
- * True when every step of the row trains a skill that is at the step's level, or supplies only such rows (skipAtLevel):
- * the row then skips each step with no bank pass and no coin farm. With no status every step runs.
- */
-export function rowLevelDone(steps: readonly RowStep[], view: AccountView | null): boolean {
-    return !!view && steps.length > 0 && steps.every(s => (s.trains || s.skipAtLevel) && !stepDecision(s, view).run);
 }
 
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
