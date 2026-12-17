@@ -56,7 +56,8 @@ export type SyncedLease={side:string;pid:number|null;at:number|null};
 export type LoopStallSummary={count:number;accounts:string[]};
 export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
 export type DeadSummary={total:number;helpers:number;protectedCount:number;lumbridgeHelpers:string[];otherHelpers:string[]};
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null};
+// `ironmanBoards`: the Iron Man hiscore lines and alerts (tools/ironman-boards.ts); null when they could not be read.
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;ironmanBoards?:{lines:string[];alerts:string[]}|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -173,7 +174,8 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
         add('alerts',()=>{
             const alerts=(state.alerts??[]).filter(a=>!a.practice).map(a=>({key:a.kind,name:a.name}));
-            return alerts.length?'alerts  '+tally(alerts):null;
+            const parts=[...(alerts.length?[tally(alerts)]:[]),...(local.ironmanBoards?.alerts??[])];
+            return parts.length?'alerts  '+parts.join('; '):null;
         });
         add('ticks',()=>{
             const th=state.tickHealth;
@@ -216,7 +218,12 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
             const prs=(state.prs??[]).filter(p=>p.state==='OPEN');
             return `prs     ${prs.length} open`+(prs.length?': '+prs.map(p=>`${p.number} ${p.branch}${p.draft?' (draft)':''}`).join(', '):'');
         });
-    }else out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
+    }else{
+        out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
+        add('alerts',()=>local.ironmanBoards?.alerts.length?'alerts  '+local.ironmanBoards.alerts.join('; '):null);
+    }
+    add('ironman-boards',()=>local.ironmanBoards===undefined?null:local.ironmanBoards===null?'ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read'
+        :local.ironmanBoards.lines.length?local.ironmanBoards.lines:null);
     add('progress',()=>local.progress===undefined?null:local.progress===null?'progress not known: tools/progress.ts did not finish':progressLine(local.progress));
     // One blocker that idles many accounts is a fault of shared code or a fleet-wide hold, not of one account.
     add('idle',()=>{
@@ -466,6 +473,8 @@ if(import.meta.main){
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
-    const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead},Date.now()))console.log(line);
+    // A dynamic import: tools/ci-gate.ts imports this file, and the board lines load the planner.
+    const boardsPromise=import('./ironman-boards').then(m=>m.readIronmanBoards(main,Date.now())).catch(()=>null);
+    const [state,procs,hereCheckout,mainCheckout,progress,ironmanBoards]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise,boardsPromise]);
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironmanBoards},Date.now()))console.log(line);
 }
