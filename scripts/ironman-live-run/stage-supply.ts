@@ -6,14 +6,18 @@
 import { shopSellers } from '../../packages/core/src/shop-index';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
 import { levelForXp } from '../../packages/core/src/xp-curve';
-import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
-import { AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, withOwnedAxe, withOwnedPickaxe } from '../../packages/workers/src/quest/sweep-plan';
+import type { Tile } from '../../packages/core/src/world';
+import { questSweepCoins, questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
+import {
+    ANTIPOISONS, AXE_LEVEL, PICKAXE_LEVEL, catalogItem, presetFor, scorpionBarcrawlNeeds, withOwnedAxe, withOwnedPickaxe,
+} from '../../packages/workers/src/quest/sweep-plan';
 import { isEdible, needs } from '../../packages/workers/src/quest/sweep-needs';
 
 /** The supplies that ran out mid-stage in the strict runs (research/ironman-run-lessons.md, fix 2). */
 export const SCARCE_SUPPLY_IDS: readonly number[] = [563, 560, 554, 562, 227, 229];
 
 const isRune = (id: number) => id >= 554 && id <= 566;
+const COINS_ID = 995;
 
 export interface StageSupplyItem {
     id: number;
@@ -39,7 +43,9 @@ export interface StageSupply {
  * The supply count of the quest sweeps `quests`. `skills` holds XP by skill name, `owned` counts an item in the pack,
  * the last observed bank and the worn slots. `coins.floor` is the preset coins plus the lacking shop items at their
  * value: a shop at its base stock sells at the value or more (shop.rs2 calc_shop_value), so the sweep cannot buy the
- * order with fewer coins.
+ * order with fewer coins. The floor also counts what each sweep pays on its way: the fees of the lacking gather items, the
+ * boat fares from `from` (questSweepCoins), and the Scorpion sweep's barcrawl drinks and antipoison, which it adds at run
+ * time (sweep.ts scorpionBarcrawlNeeds, scorpionAntipoisonNeeds).
  */
 export function stageSupply(
     quests: readonly string[],
@@ -47,6 +53,7 @@ export function stageSupply(
     owned: (id: number) => number,
     coinsHeld: number,
     drained: (npcId: number, itemId: number) => boolean = (npcId, itemId) => isShopItemDrained(npcId, itemId),
+    from?: Tile,
 ): StageSupply {
     const level = (skill: string) => levelForXp(skills[skill] ?? 0);
     const need = new Map<number, number>();
@@ -87,6 +94,17 @@ export function stageSupply(
         }
     }
     for (const [id, n] of shopNeed) floor += Math.max(0, n - owned(id)) * Math.max(1, catalogItem(id)?.cost ?? 1);
+    const levels = Object.fromEntries(Object.keys(skills).map(skill => [skill.toLowerCase(), level(skill)]));
+    for (const quest of quests) {
+        const n = questSweepNeeds(quest, level);
+        floor += Math.max(0, questSweepCoins(n, owned, from, levels) - questSweepCoins({ ...n, fees: [] }, owned));
+        // HaggisIron's live Scorpion sweep paid 432 for an Antipoison(3) and 60 in fares from 739 coins, then failed the
+        // barcrawl at the Dragon Inn holding 9: the floor counted none of the three.
+        if (quest === 'scorpion') {
+            floor += scorpionBarcrawlNeeds(new Map(), undefined).get(COINS_ID) ?? 0;
+            if (![...ANTIPOISONS, 2446].some(id => owned(id) > 0)) floor += Math.max(1, catalogItem(175)?.cost ?? 1);
+        }
+    }
 
     const items: StageSupplyItem[] = [];
     for (const [id, n] of need) {

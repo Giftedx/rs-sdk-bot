@@ -76,6 +76,8 @@ export interface AccountView {
     /** Pack slots in use in the status row (one inventory row a slot); absent when the row has no inventory list. */
     packUsed?: number;
     packIds?: ReadonlySet<number>;
+    /** The account's tile, for the boat fares of a coin quote. */
+    pos?: { x: number; z: number; level: number };
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -83,7 +85,7 @@ export const KNIGHT_COINS_PER_TICK = 11.95;
 const COINS = 'coins';
 
 export function parseStatusView(raw: unknown, account: string): AccountView | null {
-    const row = raw as { name?: unknown; skills?: unknown; quests?: unknown; inventory?: unknown; bank?: unknown; equipment?: unknown } | null;
+    const row = raw as { name?: unknown; skills?: unknown; quests?: unknown; inventory?: unknown; bank?: unknown; equipment?: unknown; pos?: unknown } | null;
     if (!row || typeof row.name !== 'string' || row.name.toLowerCase() !== account.toLowerCase()) return null;
     const skills: Record<string, number> = {};
     for (const k of Array.isArray(row.skills) ? row.skills : []) {
@@ -114,7 +116,9 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
             if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) ownedCounts.set(it.id, (ownedCounts.get(it.id) ?? 0) + it.count);
         }
     }
-    return { skills, completeQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
+    const p = row.pos as { x?: unknown; z?: unknown; level?: unknown } | undefined;
+    const pos = typeof p?.x === 'number' && typeof p.z === 'number' ? { x: p.x, z: p.z, level: typeof p.level === 'number' ? p.level : 0 } : undefined;
+    return { skills, completeQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -183,6 +187,7 @@ export function observedAccountView(current: AccountView | null, status: Account
         ...status,
         skills: { ...status.skills, ...current.skills },
         completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
+        ...(current.pos ? { pos: current.pos } : {}),
     };
 }
 
@@ -1529,6 +1534,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             name: session.name, skills: session.sdk.getState()?.skills?.map(k => ({ name: k.name, xp: session.sdk.getSkillXp(k.name) })),
             quests: questFlags((session as { client?: unknown }).client),
             inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
+            pos: (p => p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined)(session.sdk.getState()?.player),
         }, ctx.account);
     };
     const observedView = () => observedAccountView(sessionView(), view());
@@ -1586,7 +1592,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         // The Fremennik quests can otherwise use the last coins before Zaff.
         const batch = (row === 'qp-frem-ikov-misc' || prepay) && sweeps.includes('viking');
         const funded = batch && !curView?.completeQuests.has('family crest') ? [...sweeps, 'crest'] : sweeps;
-        const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins) : null;
+        const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);

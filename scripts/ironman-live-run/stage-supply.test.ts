@@ -344,3 +344,23 @@ test('a complete quest takes no part in the stage count', () => {
     expect(openRowSweeps(shilo.spec.steps, view(0, 0))).toEqual(['junglepotion', 'zombiequeen']);
     expect(openRowSweeps(shilo.spec.steps, view(0, 0, ['Jungle Potion']))).toEqual(['zombiequeen']);
 });
+
+test('the Scorpion floor counts the barcrawl drinks, and the antipoison only when the account owns none', () => {
+    // HaggisIron's live Scorpion sweep paid 432 for an Antipoison(3) and 60 in fares from 739 coins, then failed the
+    // barcrawl at the Dragon Inn holding 9. The floor was 0, so the row farmed no coins first.
+    const lacks = stageSupply(['scorpion'], SKILLS, () => 0, 9, () => false);
+    const holds = stageSupply(['scorpion'], SKILLS, id => (id === 175 ? 1 : 0), 9, () => false);
+    expect(holds.coins.floor).toBe(268);
+    expect(lacks.coins.floor - holds.coins.floor).toBe(288);
+    expect(rowCoinFarm(0, holds.coins.floor, view(9, 2985027))).toMatchObject({ short: 259 });
+});
+
+test('the floor counts the fees of lacking gather items and the boat fares from the account tile', () => {
+    // Heckel's chocolate dust for Plague City is a 106-coin fee, not a shop item (sweep-plan.ts HECKEL_DUST).
+    const elena = (dust: number) => stageSupply(['elena'], SKILLS, id => (id === 1975 ? dust : 0), 0, () => false).coins.floor;
+    expect(elena(0) - elena(1)).toBe(106);
+    // From Ardougne, west of the White Wolf Mountain, the Goblin Diplomacy start costs a 60-coin boat fare.
+    const gobdip = (from?: { x: number; z: number; level: number }) => stageSupply(['gobdip'], SKILLS, () => 99, 0, () => false, from).coins.floor;
+    expect(gobdip({ x: 2655, z: 3283, level: 0 }) - gobdip()).toBe(60);
+    expect(gobdip({ x: 3185, z: 3436, level: 0 })).toBe(gobdip());
+});
