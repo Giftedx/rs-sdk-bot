@@ -1,0 +1,101 @@
+import { expect, test } from 'bun:test';
+import { gatherItems, KILL_STALE_TICKS, killTarget } from '../src/gather';
+import type { Session } from '../src/inprocess';
+
+// West of the village box of nextVillagePack, so no fight walks to the other pack.
+const MAIL = 288, GOBLIN = 299, VILLAGE = { x: 2930, z: 3491 };
+
+type Npc = { id: number; index: number; name: string; x: number; z: number; distance: number; inCombat: boolean; reachable: boolean;
+    hp: number | null; lastCombatTick: number | null; targetIndex: number; optionsWithIndex: { text: string; opIndex: number }[] };
+const goblin = (index: number, dx: number): Npc => ({ id: GOBLIN, index, name: 'Goblin', x: VILLAGE.x + dx, z: VILLAGE.z, distance: Math.abs(dx),
+    inCombat: false, reachable: true, hp: null, lastCombatTick: null, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
+
+// A Goblin Village fight on a fake session. `script(index, tick)` says what an attack does: the tick the lethal hit
+// lands (hp 0), the tick the goblin leaves, and whether goblin mail lands on its tile then. An attack with no script
+// is refused after the state showed the target ("I'm already under attack!"): no hit ever lands.
+function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null) {
+    let tick = 0;
+    const inv: { id: number; count: number; slot: number }[] = [];
+    const ground: { id: number; x: number; z: number; distance: number; reachable: boolean }[] = [];
+    const attacks: { index: number; tick: number }[] = [];
+    const removals: { index: number; tick: number }[] = [];
+    const plans = new Map<number, { lethal: number; leaves: number; mail: boolean }>();
+    const state = () => ({
+        tick, inventory: inv, nearbyLocs: [], skills: [],
+        player: { worldX: VILLAGE.x, worldZ: VILLAGE.z, level: 0, index: 5, combat: { targetType: 'none', targetIndex: -1 } },
+        nearbyNpcs: npcs, groundItems: ground,
+    });
+    const session = {
+        sdk: { getState: state, getEquipment: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) },
+        tick: () => tick,
+        onTick: (fn: () => void) => {
+            const timer = setInterval(() => {
+                tick++;
+                for (const [index, p] of plans) {
+                    const n = npcs.find(n => n.index === index);
+                    if (n && tick === p.lethal) { n.hp = 0; n.lastCombatTick = tick; n.inCombat = true; }
+                    if (n && tick === p.leaves) {
+                        npcs.splice(npcs.indexOf(n), 1);
+                        removals.push({ index, tick });
+                        if (p.mail) ground.push({ id: MAIL, x: n.x, z: n.z, distance: n.distance, reachable: true });
+                    }
+                }
+                fn();
+            }, 1);
+            return () => clearInterval(timer);
+        },
+        bot: {
+            attack: async (n: Npc) => {
+                attacks.push({ index: n.index, tick });
+                const p = script(n.index, tick);
+                if (p) plans.set(n.index, p);
+                return { success: true };
+            },
+            pickupItem: async (item: { id: number; x: number; z: number }) => {
+                ground.splice(ground.findIndex(i => i.x === item.x && i.z === item.z), 1);
+                inv.push({ id: item.id, count: 1, slot: inv.length });
+                return { success: true };
+            },
+            dismissBlockingUI: async () => {},
+        },
+    } as unknown as Session;
+    const run = () => gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: MAIL, count: 1, how: 'kill' }], async () => ({ ok: true }));
+    return { run, attacks, removals, inv };
+}
+
+test('a kill gather attacks the next goblin at the lethal hit and still takes the drop that lands after it', async () => {
+    // Goblin 1 dies 2 ticks after its attack and leaves 3 ticks later with goblin mail; goblin 2 then dies the same way
+    // with no drop.
+    const v = village([goblin(1, 1), goblin(2, 2)], (index, t) => ({ lethal: t + 2, leaves: t + 5, mail: index === 1 }));
+    expect(await v.run()).toBeNull();
+    expect(v.inv.map(i => i.id)).toEqual([MAIL]);
+    const first = v.removals.find(r => r.index === 1)!;
+    // The second attack goes out before the first goblin leaves: the death animation is not waited out.
+    expect(v.attacks.map(a => a.index)).toEqual([1, 2]);
+    expect(v.attacks[1]!.tick).toBeLessThan(first.tick);
+});
+
+test('a refused attack that showed its target is left after the stale bound, not the 150-tick fight bound', async () => {
+    // The first attack on goblin 1 is refused; the second kills it with goblin mail.
+    let tries = 0;
+    const v = village([goblin(1, 1)], (_index, t) => (++tries === 1 ? null : { lethal: t + 2, leaves: t + 4, mail: true }));
+    expect(await v.run()).toBeNull();
+    expect(v.inv.map(i => i.id)).toEqual([MAIL]);
+    expect(v.attacks).toHaveLength(2);
+    expect(v.attacks[1]!.tick - v.attacks[0]!.tick).toBeLessThanOrEqual(KILL_STALE_TICKS + 2);
+});
+
+test('a kill gather fights back the goblin that attacks the player before a nearer free one', async () => {
+    const v = village([goblin(1, 1), { ...goblin(2, 3), inCombat: true, targetIndex: 32768 + 5 }], (_index, t) => ({ lethal: t + 2, leaves: t + 4, mail: true }));
+    expect(await v.run()).toBeNull();
+    expect(v.attacks[0]!.index).toBe(2);
+});
+
+test('the goblin that fights the player is the next target, even in combat and farther; a dying one is not', () => {
+    const near = goblin(1, 1), attacker = { ...goblin(2, 3), inCombat: true, targetIndex: 32768 + 5 };
+    const dying = { ...goblin(3, 2), inCombat: true, targetIndex: 32768 + 5, hp: 0, lastCombatTick: 100 };
+    const st = { tick: 101, player: { index: 5 }, nearbyNpcs: [near, attacker, dying] };
+    expect(killTarget(st, [GOBLIN], 5)?.index).toBe(2);
+    expect(killTarget(st, [GOBLIN], 6)).toBeUndefined();
+    expect(killTarget({ ...st, nearbyNpcs: [near] }, [GOBLIN], 5)).toBeUndefined();
+});
