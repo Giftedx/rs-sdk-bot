@@ -658,9 +658,11 @@ describe('Track 2B: runStepInProcess', () => {
 });
 
 describe('Track 2B: plan-row-live zero extra receipt login', () => {
-    test('reuses carried session with 0 openBot calls when row steps skip, and opens only 1 session when none carried', async () => {
+    test('reuses carried session with 0 openBot calls when row steps skip, and opens none when none carried', async () => {
         const account = `TestLoot_${Date.now().toString(36)}`;
-        const statusPath = statusFileFor(account);
+        // The status file sits under a temporary root (statusRoot), never in the live status folder.
+        const statusRoot = mkdtempSync(join(tmpdir(), 'track2b-receipt-'));
+        const statusPath = statusFileFor(account, statusRoot);
         mkdirSync(join(statusPath, '..'), { recursive: true });
         writeFileSync(statusPath, JSON.stringify({
             name: account,
@@ -703,23 +705,28 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
                 presetUtil: {} as never,
             };
 
-            const res1 = await runPlanRow(ctx, { row: 'sea-slug', session: carried, onLine: () => {} });
+            const res1 = await runPlanRow(ctx, { row: 'sea-slug', session: carried, onLine: () => {}, statusRoot });
             expect(openCalls).toBe(0);
             expect(res1.session).toBe(carried);
 
-            const res2 = await runPlanRow(ctx, { row: 'sea-slug', onLine: () => {} });
+            // Every step skipped and no session carried: the row ends offline, and its receipt reads the status file.
+            const res2 = await runPlanRow(ctx, { row: 'sea-slug', onLine: () => {}, statusRoot });
+            expect(openCalls).toBe(0);
+            expect(res2).toMatchObject({ session: null, offline: true });
+            // A caller that needs the session after the row (the practice chain's save snapshot) still gets one login.
+            const res3 = await runPlanRow(ctx, { row: 'sea-slug', onLine: () => {}, statusRoot, needSession: true });
             expect(openCalls).toBe(1);
-            expect(res2.session).not.toBeNull();
+            expect(res3.session).not.toBeNull();
 
             openCalls = 0;
             const startLines: string[] = [];
-            const resStart = await runPlanRow(ctx, { row: 'start', onLine: l => startLines.push(l) });
+            const resStart = await runPlanRow(ctx, { row: 'start', onLine: l => startLines.push(l), statusRoot });
             expect(openCalls).toBe(1);
             expect(resStart.session).not.toBeNull();
             expect(startLines.filter(l => l.startsWith('SESSION_HANDOFF '))).toEqual(['SESSION_HANDOFF deferred=1']);
             expect(startLines.filter(l => l.startsWith('LOGOUT '))).toEqual([]);
         } finally {
-            rmSync(statusPath, { force: true });
+            rmSync(statusRoot, { recursive: true, force: true });
         }
     });
 });
