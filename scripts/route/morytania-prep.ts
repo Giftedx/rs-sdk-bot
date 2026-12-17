@@ -19,6 +19,10 @@ import { runGenericCombatSession } from '../../packages/workers/src/combat/melee
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { SMITHING_INTERFACE, HAMMER, smithBatchClickOption } from '../../packages/workers/src/bank-artisan/smithing';
 import { leaveMorytania, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { needs } from '../../packages/workers/src/quest/sweep-needs';
+import { fightMeals, mealPlan, MEALS, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
+import { treusReserve } from '../../packages/workers/src/quest/treus';
+import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
 import { FALADOR_FURNACE_STAND, FALADOR_WEST_BANK, IRON_ORE, KNIFE, NORMAL_LOG, PICKAXES, mine, smelt, walk } from './smith-unlock';
 import { COAL, DORIC_ANVIL, DORIC_ANVIL_STAND, steelMineTarget, STEEL_BAR, STEEL_NAILS } from './steel-nails';
@@ -457,6 +461,75 @@ export async function finishSteelLoad(s: Session, batchBars: number) {
     return ready;
 }
 
+export type SteelLeg = { kind: 'smelt'; bars: number } | { kind: 'mine'; coal: number };
+
+/**
+ * The next leg of a steel job whose bank holds the iron ore. A bar takes 3 pack slots (1 iron, 2 coal), so ore trips
+ * that carry the iron to the mine smelt 8 bars each beside a hammer and the knife and log: 18 bars took 3 trips
+ * (8, 8 and 2). A mine leg here carries only the knife and log and fills the rest with coal, and the bank on the way to
+ * the furnace adds the iron: 18 bars take 2 mine visits (26 and 10 coal) and 2 smelts of 9. `coal` is the coal held and
+ * banked, `packFree` the slots that the pack can empty, `kitSlots` the slots of the mining kit. The mine leg's `coal`
+ * is the coal to hold when it ends. Null when the job is done or cannot go on.
+ */
+export function nextSteelLeg(remaining: number, coal: number, packFree: number, kitSlots: number): SteelLeg | null {
+    const bars = Math.min(remaining, Math.floor(packFree / 3));
+    if (bars <= 0) return null;
+    if (coal >= 2 * bars) return { kind: 'smelt', bars };
+    const fill = Math.min(2 * remaining, packFree - kitSlots);
+    return fill > coal ? { kind: 'mine', coal: fill } : null;
+}
+
+const MINING_GUILD_BANK = ORE_AREAS['coal-guild'].bank;
+
+// The coal-only steel legs of nextSteelLeg from an open bank. Ends at the open Mining Guild bank (Falador east) with
+// every bar banked.
+async function coalFirstSteel(s: Session, needBars: number): Promise<void> {
+    const mineAt = steelMineTarget(s.sdk.getSkill('Mining')?.baseLevel ?? 0, true);
+    const pickWorn = wornHas(s, PICKAXES);
+    const reopen = async (what: string) => {
+        await walkNoSpells(s, MINING_GUILD_BANK, what);
+        if (!(await ensureBankOpen(s as any, { targetBank: MINING_GUILD_BANK, boundsRadius: 4 })).ok) throw Error(`${what}: bank did not open`);
+    };
+    for (let legs = 0; legs < 8; legs++) {
+        const kit = bankCount(s, KNIFE) + held(s, KNIFE) > 0 && bankCount(s, NORMAL_LOG) + held(s, NORMAL_LOG) > 0;
+        const remaining = needBars - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
+        const leg = nextSteelLeg(remaining, bankCount(s, COAL) + held(s, COAL), pickWorn ? 28 : 27, kit ? 2 : 0);
+        console.log(`MORYTANIA_PREP_STEEL_LEG ${JSON.stringify({ remaining, coal: bankCount(s, COAL) + held(s, COAL), leg })}`);
+        if (!leg) break;
+        await depositPack(s, i => PICKAXES.includes(i.id) || (leg.kind === 'mine' && [KNIFE, NORMAL_LOG, COAL].includes(i.id)));
+        const take = leg.kind === 'smelt'
+            ? [{ id: IRON_ORE, amount: leg.bars - held(s, IRON_ORE) }, { id: COAL, amount: 2 * leg.bars - held(s, COAL) }]
+            : [{ id: KNIFE, amount: kit ? 1 - held(s, KNIFE) : 0 }, { id: NORMAL_LOG, amount: kit ? 1 - held(s, NORMAL_LOG) : 0 },
+                { id: COAL, amount: Math.min(bankCount(s, COAL), leg.coal - held(s, COAL)) }];
+        const rows = take.filter(r => r.amount > 0);
+        if (rows.length && !(await withdrawBatchFast(s as any, rows, undefined, { requireObservation: true })).ok) {
+            throw Error(`steel ${leg.kind} leg withdrawal unobserved`);
+        }
+        await s.bot.closeBank();
+        if (leg.kind === 'mine') {
+            await walkNoSpells(s, mineAt, 'Mining Guild coal');
+            for (let round = 0; round < 4 && held(s, COAL) < leg.coal && s.sdk.getInventory().length < 28; round++) {
+                try {
+                    await mine(s, [{ id: COAL, count: leg.coal - held(s, COAL), how: 'mine' }]);
+                } catch {
+                    if (s.sdk.getInventory().length < 28 && held(s, COAL) < leg.coal) await walkNoSpells(s, mineAt, 'Mining Guild coal retry');
+                }
+            }
+            await reopen('Mining Guild bank iron');
+        } else {
+            await walkNoSpells(s, FALADOR_FURNACE_STAND, 'Falador furnace');
+            if (await smelt(s, 'steel', COAL, leg.bars, STEEL_BAR) !== leg.bars) throw Error('steel smelt short');
+            await reopen('Mining Guild bank steel bars');
+        }
+    }
+    await depositPack(s, i => PICKAXES.includes(i.id) || i.id === HAMMER);
+    if (bankCount(s, STEEL_BAR) < needBars) throw Error(`steel bars short: ${bankCount(s, STEEL_BAR)} < ${needBars}`);
+    // The anvil needs the hammer; the mine legs left it in the bank.
+    if (held(s, HAMMER) === 0 && !(await withdrawBatchFast(s as any, [{ id: HAMMER, amount: 1 }], undefined, { requireObservation: true })).ok) {
+        throw Error('hammer withdrawal unobserved after the steel legs');
+    }
+}
+
 async function smeltAndSmithAllNails(
     s: Session,
     targetNails: number,
@@ -515,6 +588,10 @@ async function smeltAndSmithAllNails(
         }
     };
 
+    const barsLeft = needBarsTotal - bankCount(s, STEEL_BAR) - held(s, STEEL_BAR);
+    if (barsLeft > 0 && (s.sdk.getSkill('Mining')?.baseLevel ?? 0) >= 60 && bankCount(s, IRON_ORE) + held(s, IRON_ORE) >= barsLeft) {
+        await coalFirstSteel(s, needBarsTotal);
+    }
     let bankedBars = bankCount(s, STEEL_BAR);
     while (bankedBars + held(s, STEEL_BAR) < needBarsTotal) {
         const stillNeedBars = needBarsTotal - bankedBars - held(s, STEEL_BAR);
@@ -689,7 +766,7 @@ export function selectFallbackMealMethod(
     return null;
 }
 
-async function ensureFallbackMeals(s: Session, herbsCovered: boolean): Promise<boolean> {
+async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget?: number): Promise<boolean> {
     const fishingLevel = s.sdk.getSkill('Fishing')?.baseLevel ?? 1;
     const cookingLevel = s.sdk.getSkill('Cooking')?.baseLevel ?? 1;
     const bankTrip = await walkFar(s, await getWorld(), CATHERBY_BANK);
@@ -699,7 +776,8 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean): Promise<b
     }
     await depositPack(s);
     const tarrominReady = herbsCovered || await ensureCleanTarrominAtOpenBank(s, CATHERBY_BANK);
-    const plan = selectFallbackMealMethod(fishingLevel, cookingLevel, id => bankCount(s, id) + held(s, id));
+    const method = selectFallbackMealMethod(fishingLevel, cookingLevel, id => bankCount(s, id) + held(s, id));
+    const plan = method && method.highMealOnly && mealTarget !== undefined ? { ...method, targetMeals: mealTarget } : method;
     if (!plan) {
         await s.bot.closeBank();
         return tarrominReady;
@@ -828,6 +906,29 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean): Promise<b
     return tarrominAfter;
 }
 
+const SHARK = 385;
+// The most that one Treus fight took: the 6 final proof runs of quest-hauntedmine.ts ate 1 to 11 sharks (heal 20) at
+// eat-at 55 and kept 41 hitpoints or more of 99 (research/quest-points-board.md, Haunted Mine findings).
+export const TREUS_WORST_DAMAGE = 11 * 20 + (99 - 41);
+
+/**
+ * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
+ * mid-round exit (treusReserve). The sweep stages the preset's meal count and fills a shark shortfall with other
+ * owned meals in MEALS order (mealPlan), and the script eats only MINE_FOOD. Each fished shark replaces one of those
+ * meals. Owned cooked food that covers the fight gives 0.
+ */
+export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: number): number {
+    const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
+    const slots = [...food.values()].reduce((n, c) => n + c, 0);
+    const covered = (extra: number) => {
+        const bank = MEALS.map(id => ({ id, count: countOf(id) + (id === SHARK ? extra : 0) }));
+        const effective = treusReserve(hitpoints, mealPlan(food, [], bank), true).effective;
+        return !treusReserve(effective - TREUS_WORST_DAMAGE, [], false).leave;
+    };
+    for (let extra = 0; extra < slots; extra++) if (covered(extra)) return extra;
+    return slots;
+}
+
 export interface MorytaniaPrepPlan {
     coins: number;
     haveSickle: boolean;
@@ -851,6 +952,8 @@ export interface MorytaniaPrepPlan {
     roadCoins: number;
     logsToChop: number;
     needFallbackSharks: boolean;
+    /** The high meals (HIGH_MEAL_IDS) that the shark trip fills the bank to; undefined keeps the method's own target. */
+    fallbackMealTarget?: number;
 }
 
 /** The quests whose completion planMorytaniaPrep reads, lower-cased. */
@@ -863,6 +966,7 @@ export function planMorytaniaPrep(
     smithingLevel = 39,
     done?: ReadonlySet<string>,
     canSupplySharks = false,
+    hitpoints = 99,
 ): MorytaniaPrepPlan {
     const natureDone = done?.has('nature spirit') ?? false;
     const morttonDone = done?.has('shades of mortton') ?? false;
@@ -915,18 +1019,24 @@ export function planMorytaniaPrep(
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
     const needTarromin = !morttonDone && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
-    // A faded Treus can force several rounds without a bank. Nineteen
-    // salmon fit the boss pack even if hundreds more are in the bank.
-    const bossFood = !hauntedDone && canSupplySharks;
-    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS;
-    const needFallbackSharks = ((bossFood || ordinaryShort) && highMeals < TARGET_SHARKS)
+    // Treus can force several rounds without a bank, and the boss pack holds a fixed meal count. Owned cooked food
+    // goes first: the trip fishes only the sharks that the worst measured fight still lacks, plus the meals of the
+    // chain's earlier scripted fight (Priest in Peril), because the sweep stages sharks before salmon.
+    const treusShort = !hauntedDone && canSupplySharks ? treusSharkShortfall(countOf, hitpoints) : 0;
+    const bossSharks = treusShort > 0
+        ? treusShort + (done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints))
+        : 0;
+    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS
+        && highMeals < TARGET_SHARKS;
+    const needFallbackSharks = bossSharks > 0 || ordinaryShort
         || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
+    const fallbackMealTarget = bossSharks > 0 && !ordinaryShort ? highMeals + bossSharks : undefined;
 
     return {
         coins, haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
         needFireStaff, needChisel, needTinder, needLongsword, needSwords, needDagger, needMace,
         needWarhammer, smithWarhammer, needVials,
-        needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks,
+        needAir, deathBuyQty, varrockWithdrawCoins, roadCoins, logsToChop, needFallbackSharks, fallbackMealTarget,
     };
 }
 
@@ -951,6 +1061,7 @@ export async function morytaniaPrep(s: Session) {
         s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
         done,
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
+        s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
     );
     const {
         haveSickle, needSickleMould, sickleHaveBar, sickleHaveOre, needNails,
@@ -1071,7 +1182,8 @@ export async function morytaniaPrep(s: Session) {
         }
     }
 
-    if (needFallbackSharks) tarrominReady = await ensureFallbackMeals(s, tarrominReady);
+    if (needFallbackSharks) tarrominReady = await ensureFallbackMeals(s, tarrominReady, plan.fallbackMealTarget);
+    console.log(`MORYTANIA_PREP_MEALS ${JSON.stringify({ fished: needFallbackSharks, target: plan.fallbackMealTarget ?? null })}`);
     await ensureTarromin(s, tarrominReady);
     return { craftedSickle: !haveSickle, nails, ticks: s.tick() - start };
 }

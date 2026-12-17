@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextSteelLeg } from './morytania-prep';
 
 test('two gems in the second steel batch keep the 18-bar job at three trips without losing ore', () => {
     expect(steelOreBatch(18, 25, 0, 0)).toEqual({ ready: 0, bars: 8, ironNeeded: 8, coalNeeded: 16 });
@@ -9,6 +9,22 @@ test('two gems in the second steel batch keep the 18-bar job at three trips with
     expect(steelOreBatch(18 - 8 - full.ready, 23, 1, 1)).toEqual({ ready: 0, bars: 3, ironNeeded: 2, coalNeeded: 5 });
     expect(steelOreBatch(8, 0, 8, 16).ready).toBe(8);
     expect(steelOreBatch(2, 0, 0, 4).ready).toBe(0);
+});
+
+test('banked iron lets the 18-bar steel job mine coal only: 2 mine visits instead of the 3 ore trips (8, 8, 2)', () => {
+    // IronKilt live: three QUEST_SWEEP_GATHER coal trips of 16, 16 and 4 for SMITH_SMELT 8, 8 and 2 bars.
+    const legs: string[] = [];
+    let coal = 0, made = 0;
+    for (let leg = nextSteelLeg(18, coal, 28, 2); leg; leg = nextSteelLeg(18 - made, coal, 28, 2)) {
+        if (leg.kind === 'mine') { legs.push(`mine ${leg.coal - coal}`); coal = leg.coal; }
+        else { legs.push(`smelt ${leg.bars}`); coal -= 2 * leg.bars; made += leg.bars; }
+        if (legs.length > 10) break;
+    }
+    expect(legs).toEqual(['mine 26', 'smelt 9', 'mine 10', 'smelt 9']);
+    expect(made).toBe(18);
+    // A pickaxe that cannot be worn takes a slot: 9 bars still fit (27 slots).
+    expect(nextSteelLeg(18, 26, 27, 2)).toEqual({ kind: 'smelt', bars: 9 });
+    expect(nextSteelLeg(0, 10, 28, 2)).toBeNull();
 });
 
 test('the first Morytania visit can use the herb table and a resume keeps the druid fallback', () => {
@@ -39,6 +55,23 @@ test('a worn staff of fire counts as owned, so the prep buys no second staff at 
     expect(owned(1387)).toBe(1);
     expect(owned(329)).toBe(163);
     expect(planMorytaniaPrep(owned, 99, 99, new Set(), true).needFireStaff).toBe(false);
+});
+
+test('owned salmon covers most of the Treus pack, so the shark trip fishes only the shortfall of the worst fight', () => {
+    const stock = (sharks: number, salmon = 167) => (id: number) => id === 329 ? salmon : id === 385 ? sharks : id === 333 ? 306 : 0;
+    // 21 salmon heal 189: 99 + 189 - 278 leaves 10, under the 95 exit reserve. 8 sharks and 13 salmon leave 98.
+    expect(treusSharkShortfall(stock(0), 99)).toBe(8);
+    expect(treusSharkShortfall(stock(8), 99)).toBe(0);
+    expect(treusSharkShortfall(stock(7), 99)).toBe(1);
+    // Cakes are meals for the sweep but not MINE_FOOD for the Treus script: they cover nothing.
+    expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(14);
+    const plan = planMorytaniaPrep(stock(0), 99, 99, new Set(), true);
+    expect(plan.needFallbackSharks).toBe(true);
+    // 8 for Treus and 1 for the Priest in Peril fight, not the 22 of the method's own target.
+    expect(plan.fallbackMealTarget).toBe(9);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true).fallbackMealTarget).toBe(8);
+    expect(planMorytaniaPrep(stock(8), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
+    expect(TREUS_WORST_DAMAGE).toBe(278);
 });
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {

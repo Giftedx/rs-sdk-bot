@@ -48,7 +48,11 @@ import {
 } from './sources';
 
 // 'unreachable': the source has no route, and the walk skips the rest of its cluster.
-type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | { error: string };
+type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | 'depleted' | { error: string };
+// A live Ironman mine gather that may settle a coal respawn offline: `mined` when this gather has confirmed ore,
+// `nextSite` the coal site on the way that it walks to before it asks for the wait.
+type CoalOffline = { mined: boolean; nextSite: Tile | null };
+const COAL_RESPAWN_TICKS = 100;
 type GatherCtx = {
     s: Session;
     st: () => any;
@@ -182,6 +186,26 @@ export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Til
     return all.map((t, i) => ({ t, i, c: cheb(here, t) + toGo(t) })).sort((a, b) => a.c - b.c || a.i - b.i).map(x => x.t);
 }
 
+/**
+ * The mine site to walk to when every rock in sight at `here` is bare: the first later source outside the bare cluster
+ * and the clusters with no route, with its added walk to the destination (Chebyshev tiles at 2 a tick, as the tour
+ * ranks) shorter than the coal respawn. The rest of the list is ranked again from `here`. Null when none: the gather
+ * then waits (offline when it has confirmed ore).
+ */
+export function nextMineSite(
+    rest: readonly Tile[],
+    here: Tile,
+    skip: readonly Tile[],
+    toGo: ((t: Tile) => number) | null,
+    respawnTicks = COAL_RESPAWN_TICKS,
+): { site: Tile; rest: Tile[] } | null {
+    const open = rest.filter(t => !sameCluster(t, here) && !skip.some(u => sameCluster(u, t)));
+    const ranked = rankSourcesForTour(open, [], here, toGo ?? (() => 0));
+    const go = toGo ?? (() => 0);
+    const site = ranked.find(t => (cheb(here, t) + go(t) - go(here)) / 2 < respawnTicks);
+    return site ? { site, rest: [site, ...ranked.filter(t => t !== site)] } : null;
+}
+
 // Source tiles that a walk found no route to (walk/goto.ts "no route to"; a search that ran out of budget proves
 // nothing), for each session. A later gather in the session tries them last: Tourist Trap's hammer gather walked toward
 // the spawns at 2989,3061 and 2963,3058, which have no route, and a second gather of the item starts from the same
@@ -225,7 +249,7 @@ async function stepChop(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
     return held(g.id) > before ? 'wait' : 'continue';
 }
 
-async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, depletedHere: boolean): Promise<StepOutcome> {
+async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, offline: CoalOffline | null): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = MINE_SOURCES[g.id]!, inv = st()?.inventory ?? [];
     const full = { error: `inventory full mining ${src.name}` };
@@ -251,10 +275,16 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, dep
     }
     // A mined rock stands bare a while; the mine has several.
     if (!rock) {
-        // coal_rock_table has a base respawn of 100 ticks. Only settle a
-        // productive stop after every visible alternative has been exhausted.
-        if (depletedHere && g.id === 453) {
-            const ask = offlineRespawnAsk({ waitTicks: 100 + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
+        // coal_rock_table has a base respawn of 100 ticks. Every rock in sight is bare: a coal site on the way within
+        // that wait comes first, and a settled wait offline only after confirmed ore and no such site.
+        if (offline && g.id === 453) {
+            if (offline.nextSite) {
+                console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: before, depleted: true, next: offline.nextSite })}`);
+                return 'depleted';
+            }
+        }
+        if (offline?.mined && g.id === 453) {
+            const ask = offlineRespawnAsk({ waitTicks: COAL_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
             if (ask) return { error: `coal depleted held=${before} ${ask}` };
         }
         if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => src.locs.includes(l.id)), { timeoutTicks: 60 })) return 'break';
@@ -932,9 +962,8 @@ export async function gatherItems(
             if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel);
         }
         const rest = tourSets.slice(i + 1);
-        if (ranksByTour(gathers, i, destination)) {
-            sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), tourCostToGo(rest, destination));
-        }
+        const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
+        if (toGo) sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), toGo);
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
         // The enclosed rat spawns beat the southern site by distance but have no path
         // from the cow fields. Keep them as fallbacks if the southern leg fails.
@@ -962,9 +991,13 @@ export async function gatherItems(
         // Spawns lie in clusters (three egg spawns within 4 tiles beyond White Wolf Mountain): one with no route rules out
         // the rest of its cluster, so the walk moves on to the next place rather than searching the same ground again.
         const unreachable: Tile[] = [];
+        const bare: Tile[] = [];
+        const gatherStart = held(g.id);
         let walks = 0;
-        for (const at of sources) {
+        for (let k = 0; k < sources.length; k++) {
+            const at = sources[k]!;
             if (held(g.id) >= target || walks >= SOURCE_WALKS) break;
+            if (bare.some(u => sameCluster(u, at))) continue;
             if (unreachable.some(u => sameCluster(u, at))) continue;
             walks++;
             const beforeTrip = scope?.trip;
@@ -998,8 +1031,13 @@ export async function gatherItems(
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
+                const coalNext = () => walks < SOURCE_WALKS
+                    ? nextMineSite(sources.slice(k + 1), here(), [...unreachable, ...bare], toGo) : null;
+                const offline: CoalOffline | null = g.how === 'mine' && opts.offlineRespawn
+                    ? { mined: before > onArrival || before > gatherStart, get nextSite() { return coalNext()?.site ?? null; } }
+                    : null;
                 const outcome: StepOutcome =
-                    g.how === 'mine' ? await stepMine(ctx, g, at, before, !!opts.offlineRespawn && before > onArrival)
+                    g.how === 'mine' ? await stepMine(ctx, g, at, before, offline)
                         : g.how === 'chop' ? await stepChop(ctx, g, at, before)
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)
@@ -1014,6 +1052,12 @@ export async function gatherItems(
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }
+                if (outcome === 'depleted') {
+                    bare.push(here());
+                    const next = coalNext();
+                    if (next) sources = [...sources.slice(0, k + 1), ...next.rest];
+                    break;
+                }
                 if (outcome === 'continue') continue;
                 await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
             }

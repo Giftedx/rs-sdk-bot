@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { gatherItems, noRouteLast } from '../src/gather';
+import { gatherItems, nextMineSite, noRouteLast } from '../src/gather';
+import { MINE_SOURCES } from '../src/gather/sources';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
@@ -114,6 +115,42 @@ test('a mined-out coal pocket requests a settled wait only after confirmed ore',
     const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{id:453,count:2,how:'mine'}], walk, {offlineRespawn:true});
     expect(why).toMatch(/coal depleted held=1 wait_offline=\d+/);
     expect(session.tick()).toBeLessThan(5);
+});
+
+test('a coal site that runs bare sends the live gather to the next site on the way, not to a wait offline', async () => {
+    // HaggisIron's Elemental Workshop sweep: from the Varrock east bank toward the workshop, 4 coal; the Barbarian
+    // Village rocks gave 2 and went bare ("coal depleted held=2 wait_offline=102").
+    const { session } = spawnSession({ success: true });
+    const state = session.sdk.getState.bind(session.sdk);
+    const inv = [{ id: 1265, slot: 0, count: 1 }];
+    let at = { x: 3252, z: 3420 };
+    const bareRocks = new Set(['3087,3431', '3087,3432']);
+    const rocks = MINE_SOURCES[453]!.tiles;
+    session.sdk.getSkill = (() => ({ level: 99 })) as any;
+    session.sdk.getState = (() => ({
+        ...state(), inventory: inv, player: { worldX: at.x, worldZ: at.z, level: 0 },
+        nearbyLocs: rocks.filter(r => !bareRocks.has(`${r.x},${r.z}`) && Math.max(Math.abs(r.x - at.x), Math.abs(r.z - at.z)) <= 15)
+            .map(r => ({ id: 2096, x: r.x, z: r.z, distance: Math.max(Math.abs(r.x - at.x), Math.abs(r.z - at.z)), optionsWithIndex: [{ text: 'Mine', opIndex: 1 }] })),
+    })) as any;
+    session.bot.interactLoc = (async (rock: { x: number; z: number }) => {
+        bareRocks.add(`${rock.x},${rock.z}`);
+        inv.push({ id: 453, slot: inv.length, count: 1 });
+        return { success: true };
+    }) as any;
+    const walks: { x: number; z: number }[] = [];
+    const walk = async (to: { x: number; z: number }) => { walks.push(to); at = { x: to.x, z: to.z }; return { ok: true }; };
+    const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: 453, count: 4, how: 'mine' }], walk,
+        { offlineRespawn: true, destination: { x: 2715, z: 3481, level: 0 } });
+    expect(why).toBeNull();
+    expect(inv.filter(i => i.id === 453)).toHaveLength(4);
+    // Barbarian Village first (the tour's tie with the west Falador rocks breaks nearest first), then the west Falador
+    // rocks, which add no walk on the way to the workshop.
+    expect(walks.map(w => Math.max(Math.abs(w.x - 3089), Math.abs(w.z - 3433)) <= 5)).toEqual([true, false]);
+    expect(Math.max(Math.abs(walks[1]!.x - 2909), Math.abs(walks[1]!.z - 3364)) <= 5).toBe(true);
+    // Every site in reach bare: the confirmed ore settles the respawn offline.
+    const tile = { x: 3089, z: 3433, level: 0 };
+    expect(nextMineSite([{ x: 2590, z: 3476, level: 0 }], tile, [], t => Math.max(Math.abs(t.x - 2715), Math.abs(t.z - 3481)))).toBeNull();
+    expect(nextMineSite([{ x: 2909, z: 3363, level: 0 }, { x: 3087, z: 3432, level: 0 }], tile, [], null)?.site).toEqual({ x: 2909, z: 3363, level: 0 });
 });
 
 test('a depleted repeat spawn requests an offline wait only after a confirmed pickup', async () => {
