@@ -173,7 +173,7 @@ try {
     });
     // Nulodion's notes and mould drop on the floor from a full pack, and his next talk gives the notes again
     // (nulodion.rs2:22-23, 33-37): talk() and step() take the overflow back (overflow-pickup.ts).
-    const watch = overflow = watchQuestOverflow(s, { food: MEALS });
+    const watch = overflow = watchQuestOverflow(s, { food: MEALS, planNeeds: async () => (await import('../ironman-live-run/plan-needs')).accountPlanNeeds(k => s.sdk.getSkill(k)?.baseLevel ?? 1) });
     const takeOverflow = async (label: string, skip?: ReadonlySet<number>): Promise<void> => {
         if (skip) watch.release(skip);
         if (dialogOpen() || !watch.pending().length) return;
