@@ -2,8 +2,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isFleetAccountName, matchesLogin } from '../../packages/core/src/account-name';
-import { findStopFile } from '../../packages/core/src/practice-paths';
-import { loadOwners, type Owner } from '../../packages/core/src/fleet';
+import { serverFromEnv } from '../../packages/core/src/bot/rules';
+import { findStopFile, resolveBotEnvPath } from '../../packages/core/src/practice-paths';
+import { loadOwners, mySide, type Owner } from '../../packages/core/src/fleet';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 
 const reserved = 'IronKilt';
@@ -39,6 +40,39 @@ export function livePair(args: readonly string[]) {
 export function stageAlt(stage: { needsAlt?: boolean; altRole?: 'arrav' }, alt: string, arravAlt?: string): string | undefined {
     if (!stage.needsAlt) return undefined;
     return stage.altRole === 'arrav' && arravAlt ? arravAlt : alt;
+}
+
+export interface PartnerClaimDeps {
+    server: (name: string) => string;
+    side: () => string;
+    refusal: (input: { account: string; server: string; side: string }) => Promise<string | undefined>;
+    log: (line: string) => void;
+}
+
+const partnerClaimDeps: PartnerClaimDeps = {
+    server: name => serverFromEnv(readFileSync(resolveBotEnvPath(name, root), 'utf8')),
+    side: mySide,
+    refusal: async input => (await import('../../packages/core/src/fleet-trade-claim')).fleetSwarmClaimRefusalAsync(root, input),
+    log: line => console.log(line),
+};
+
+/**
+ * Why a partner stage must not start, or undefined. The partner's fleet claim refuses a login with no recovery
+ * (fleet-trade-claim.ts fleetSwarmClaimRefusalAsync) when its last session never confirmed its logout, and only an
+ * authenticated session recovery clears that. A login of the main for the stage would then end in that refusal, and the
+ * swarm retries a refused claim after a backoff: each retry is one more relog. A check that cannot read the claim
+ * returns undefined, and the login itself decides.
+ */
+export async function partnerClaimHold(partner: string, deps: PartnerClaimDeps = partnerClaimDeps): Promise<string | undefined> {
+    let refusal: string | undefined;
+    try {
+        refusal = await deps.refusal({ account: partner, server: deps.server(partner), side: deps.side() });
+    } catch (e) {
+        deps.log(`[live-runner] PARTNER_CLAIM_CHECK ${partner} unknown: ${String(e).slice(0, 200)}`);
+        return undefined;
+    }
+    // The text names no "fleet account claim held": the swarm reads that text as a claim that clears by itself.
+    return refusal && `partner ${partner} needs a session recovery: ${refusal.replace(/^fleet (account|trade) claim /, 'its $1 claim is ')}`;
 }
 
 // The stages ahead whose partner the runner stages first: the current stage and the next `lookahead`.
