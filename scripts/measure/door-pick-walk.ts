@@ -10,6 +10,7 @@
 //        bun scripts/measure/door-pick-walk.ts <bot> walk <x> <z>
 import { finish, openBot } from '../../packages/core/src/bot';
 import { walkLeg } from '../../packages/core/src/walk-leg';
+import { installDoorPolicy } from '../../packages/core/src/world';
 
 const DOOR = { id: 2559, x: 2601, z: 9482 }, ROOM = { x: 2613, z: 9485, level: 0 };
 
@@ -19,6 +20,9 @@ if (import.meta.main) {
     const walkOnly = waitArg === 'walk';
     if (walkOnly && !(Number.isSafeInteger(Number(xArg)) && Number.isSafeInteger(Number(zArg)))) await finish([], false, 'usage: door-pick-walk.ts <bot> walk <x> <z>');
     const s = await openBot(name!).catch(e => finish([], false, `login: ${String(e)}`));
+    // A live walk leg runs under the account door policy (walk/legs.ts installs it before bot.walkTo). The policy shuts
+    // the doors that the account cannot open, such as the Clock Tower closet key door at 2566,3237.
+    await installDoorPolicy(s.sdk, s.client);
     const at = () => { const p = s.sdk.getState()?.player; return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
     const near = (to: { x: number; z: number }) => { const p = at(); return !!p && Math.max(Math.abs(p.x - to.x), Math.abs(p.z - to.z)) <= 1; };
     if (walkOnly) {
