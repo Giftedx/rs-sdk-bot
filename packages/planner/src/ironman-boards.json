@@ -2002,7 +2002,16 @@
         "source": "A Superheat Item costs 1 nature rune and 4 fire runes (magic_spells.dbrow magic_spell_superheat runesrequired); the worn staff of fire pays the fire runes. The row buys 120 nature runes at Lundail's Arena-side Rune Shop: the shelf less the natures it leaves for magic-alch-lundail (plan-row-live.ts superheatLundailLeave, 130 on HaggisIron's order). Both rows buy from the one shelf of 250 (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; shop_delta 30); the shelf gets 1 back each 300 ticks (restockTicks; the plan counts logged-in ticks only, so fewer than the shop gives). The step smelts a bar at the furnace for each nature it lacks (smith-iron-furnace SUPERHEAT=1, superheatBarsFor), so the natures do not cap its Smithing XP. The staff of fire from Zaff's staff shop (varrock.inv staffshop stock6=staff_of_fire,2; varrock.npc shop_delta 20; staves.obj cost 1500; plan-row-live.ts ZAFF_FIRE_STAFF_PRICE). The run spent 1,500 coins on the staff."
       },
       "evidence": "MEASURED",
-      "source": "The zoo iron loop of smith-iron-furnace with Superheat Item on 120 Lundail natures, run as three steps (scripts/ironman-live-run/plan-stages.ts smith-superheat-shop-99): the Lundail natures, Zaff's staff of fire (only with 20 or more natures held), then smith-iron-furnace SUPERHEAT=1. A Superheated bar takes 1 ore (superheat.rs2 has no fail roll; a furnace iron smelt fails half the time). When this row runs first, smith-iron-furnace has no Smithing XP left and keeps none of its setup. When Smithing is already 99 (IronKilt's order), each step skips (skipAtLevel Smithing 99) and the row ends with no login."
+      "source": "The zoo iron loop of smith-iron-furnace with Superheat Item on 120 Lundail natures, run as three steps (scripts/ironman-live-run/plan-stages.ts smith-superheat-shop-99): the Lundail natures, Zaff's staff of fire (only with 20 or more natures held), then smith-iron-furnace SUPERHEAT=1. A Superheated bar takes 1 ore (superheat.rs2 has no fail roll; a furnace iron smelt fails half the time). When this row runs first, smith-iron-furnace has no Smithing XP left and keeps none of its setup. When Smithing is already 99 (IronKilt's order), each step skips (skipAtLevel Smithing 99) and the row ends with no login. Strict proof: route chain run 50059703458 on HaggisIron's order (bench_ref 4254c4f1b1), seeds 7/8/9, from a new account: segment 07-smith-superheat-shop-99 took 12,061 / 12,169 / 12,027 ticks from Smithing 629,997 XP to 99 (+370,938). The segment first farmed coins at the knights (381 / 430 / 467 ticks), then bought 120 natures (Lundail trip 322 / 308 / 307 ticks) and the staff (46 / 47 / 45), superheated 120 bars, smelted 355, smithed 50 platebodies and kept 119 iron bars; Magic +164,400 / +166,450 / +166,775. Less the farm, 11,680 / 11,739 / 11,560 ticks against the 12,136 this price gives for that XP (1,174 + 370,938 / 33.84), so the bench rate stays.",
+      "strict": {
+        "segment": "ironman-plan-stages 07-smith-superheat-shop-99",
+        "run": "50059703458",
+        "ticks": [
+          12061,
+          12169,
+          12027
+        ]
+      }
     },
     {
       "id": "rune-pickaxe",
