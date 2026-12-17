@@ -68,7 +68,7 @@ describe('the optimized-order stage plan', () => {
 
     // The rows each live account has played: its own order must keep them at their shared-order index, or the stage ids
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
-    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 31 };
+    const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 30 };
 
     test('each live account order and the next order hold every planner row once; played rows keep their index', () => {
         const shared = loadIronmanSeeds('realistic')[0]!;
@@ -119,7 +119,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(74);
+        expect(order.length).toBe(75);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);

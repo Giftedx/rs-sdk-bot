@@ -123,11 +123,12 @@ test('candidate rows: shop-rune Magic and Superheat buy from Magic Guild shelves
     const main = loadIronmanActivities();
     const all = loadIronmanActivitiesWithCandidates();
     const candidates = all.filter(a => !main.some(m => m.id === a.id));
-    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99', 'lundail-runes']);
+    expect(candidates.map(a => a.id)).toEqual(['magic-curse-shop-99', 'magic-firebolt-shop-99', 'smith-superheat-shop-99']);
     // No candidate has a stage or a strict proof, so none may enter the live seed.
     for (const a of candidates) expect(a.strict).toBeUndefined();
     // The Lundail rune trip is priced at its hosted probe pair (runs 50006358123 and 50006362729: 205/196/241 ticks).
-    const lundail = all.find(a => a.id === 'lundail-runes')!;
+    // A board row since it holds a stage (HaggisIron row 31, after cook-catherby).
+    const lundail = main.find(a => a.id === 'lundail-runes')!;
     expect(lundail.ticks?.floor).toBe(196);
     expect(lundail.ticks?.realistic).toBeGreaterThanOrEqual(196);
     expect(lundail.ticks?.realistic).toBeLessThanOrEqual(241);

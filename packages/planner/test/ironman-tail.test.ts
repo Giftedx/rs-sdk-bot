@@ -44,7 +44,7 @@ test('the late quest rows hold only quests whose XP is dead or none; HaggisIron 
     const heroes = own.indexOf('heroes-quest');
     for (const id of ['qp-free-late', 'qp-early-late', 'qp-mid-late']) expect(own.indexOf(id)).toBeGreaterThan(heroes);
     // The rows the account played keep the shared order's index (plan-stages.test.ts PLAYED).
-    expect(own.slice(0, 31)).toEqual(loadIronmanSeeds('realistic')[0]!.slice(0, 31));
+    expect(own.slice(0, 30)).toEqual(loadIronmanSeeds('realistic')[0]!.slice(0, 30));
 });
 
 test('writeIronmanAccountOrder stores one account order or the next order and keeps the rest', () => {

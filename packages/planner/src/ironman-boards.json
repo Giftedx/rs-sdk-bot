@@ -256,7 +256,9 @@
     {
       "id": "imp-catcher",
       "label": "Imp Catcher hand-in at the Wizards' Tower",
-      "requires": ["knight-coins"],
+      "requires": [
+        "knight-coins"
+      ],
       "guideOrder": 17.7,
       "kind": "quest",
       "place": "ardougne",
@@ -1202,6 +1204,27 @@
       }
     },
     {
+      "id": "lundail-runes",
+      "label": "Lundail Trip for the Teleport Runes of the Later Quest Sweeps: 24 Law, 107 Air, 9 Fire, 7 Water, 3 Earth",
+      "guideOrder": 22.5,
+      "kind": "prep",
+      "place": "ardougne",
+      "qp": 0,
+      "requires": [
+        "sea-slug"
+      ],
+      "ticks": {
+        "floor": 196,
+        "realistic": 214
+      },
+      "coins": {
+        "cost": 2047,
+        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): 24 law 1,282, 83 air 701 (the account banks 24), 4 fire, 4 water. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
+      },
+      "evidence": "MEASURED",
+      "source": "lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet."
+    },
+    {
       "id": "dragon-slayer",
       "label": "Dragon Slayer",
       "guideOrder": 32,
@@ -1603,7 +1626,14 @@
     {
       "id": "monkey-madness",
       "label": "Monkey Madness (Daero Option 1)",
-      "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)" },
+      "relogs": {
+        "count": {
+          "floor": 1,
+          "realistic": 1
+        },
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)"
+      },
       "guideOrder": 41,
       "kind": "quest",
       "place": "karamja",
@@ -2031,7 +2061,14 @@
     {
       "id": "knight-coins",
       "label": "Ardougne Imp Catcher beads and knight coins for Monkey Madness",
-      "relogs": { "count": { "floor": 9, "realistic": 14 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean" },
+      "relogs": {
+        "count": {
+          "floor": 9,
+          "realistic": 14
+        },
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean"
+      },
       "guideOrder": 17.6,
       "kind": "prep",
       "place": "ardougne",
@@ -2074,7 +2111,11 @@
     {
       "id": "thieve-knights",
       "label": "Loop C2 Early: 2-Tick East Ardougne Castle Knight -> Thieving 99 + Stun Dead Ticks",
-      "relogs": { "xpPerRelog": 14209, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62" },
+      "relogs": {
+        "xpPerRelog": 14209,
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62"
+      },
       "guideOrder": 47,
       "kind": "skill",
       "place": "ardougne",
@@ -2573,7 +2614,15 @@
       },
       "evidence": "MEASURED",
       "source": "High Alchemy option for Magic 66-99 on bought nature runes (research/smith-magic-strict.md 'Magic methods': 323.8 XP a tick against 107.47 for magic-curse-shop-99). The stage is scripts/ironman-live-run/plan-stages.ts magic-alch-lundail; no strict route chain proves it; the cast rate is a hosted bench and the Lundail trip one live run. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing. Camelot Teleport on Lundail law runes (347 XP a tick for the casts, tools/measure/floor-teleport.ts) is not priced: no hosted bench at this volume.",
-      "strict": { "segment": "ironman-plan-stages 55-magic-alch-lundail", "run": "50004585234", "ticks": [1398, 1356, 1349] }
+      "strict": {
+        "segment": "ironman-plan-stages 55-magic-alch-lundail",
+        "run": "50004585234",
+        "ticks": [
+          1398,
+          1356,
+          1349
+        ]
+      }
     },
     {
       "id": "magic-curse-99",
