@@ -116,9 +116,14 @@ function drainedShopEntryKey(shop: string | number | RegExp, itemId: number): st
     return `${normalizeShopKey(shop)}:${itemId}`;
 }
 
-export function markShopItemDrained(shop: string | number | RegExp, itemId: number, nowMs = shopNow()): void {
+/**
+ * Marks a shelf drained for `forMs` (at most the default cooldown). A shorter mark is stored as an older mark time, so
+ * the store, its file and practice checkpoints keep one format.
+ */
+export function markShopItemDrained(shop: string | number | RegExp, itemId: number, nowMs = shopNow(), forMs = DEFAULT_SHOP_DRAINED_COOLDOWN_MS): void {
     loadFromDisk(nowMs);
-    drainedShopItems.set(drainedShopEntryKey(shop, itemId), nowMs);
+    const ms = Math.min(DEFAULT_SHOP_DRAINED_COOLDOWN_MS, Math.max(1, Math.round(forMs)));
+    drainedShopItems.set(drainedShopEntryKey(shop, itemId), nowMs - (DEFAULT_SHOP_DRAINED_COOLDOWN_MS - ms));
     saveToDisk(nowMs);
 }
 
