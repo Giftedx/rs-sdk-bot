@@ -58,6 +58,14 @@ for (const mode of ['matched', 'delayed', 'no-debit', 'no-credit', 'partial', 's
     });
 }
 
+test('whole-pack deposit leaves an item the bank refuses in the pack', async () => {
+    // Route chain 50068779204 seed 7: a Bloated toad (bank.rs2 param=unbankable) failed the craft-flax deposit.
+    const f = fixture('matched', 2875, 'Bloated toad');
+    f.s.sdk.getInventory = () => f.s.sdk.getState().inventory;
+    expect(await depositPack(f.s)).toBe(0);
+    expect(f.calls()).toBe(0);
+});
+
 test('whole-pack deposit preserves explicitly kept supplies', async () => {
     const f = fixture('matched', 333, 'Trout');
     f.s.sdk.getInventory = () => f.s.sdk.getState().inventory;
