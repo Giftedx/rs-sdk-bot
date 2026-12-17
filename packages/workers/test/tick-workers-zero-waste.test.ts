@@ -161,6 +161,69 @@ describe('tick-workers zero-wasted-tick regressions', () => {
         }
     });
 
+    test('runShopBuy ends on the stock wait when the coins left buy at the shelf price but not at the content bound', async () => {
+        // Hosted bench extra:arrows-own-1578-coins seeds 8 and 9: the buyer spun with no tick for 60 s once the coins
+        // held bought an iron arrow at Lowe's shelf price (3) but none at the content bound (18).
+        const clock = makeTickClock();
+        let reads = 0;
+        let readTick = -1;
+        const s: any = {
+            name: 'lowetest',
+            lifecycle: { server: 'localhost:8888' },
+            tick: clock.tick,
+            onTick: clock.onTick,
+            ended: new Promise(() => {}),
+            direct: async () => ({ success: true }),
+            sdk: {
+                config: { host: 'localhost', port: 8888, gatewayUrl: 'ws://localhost:8888' },
+                findPath: (x: number, z: number) => ({ success: true, reachedDestination: true, waypoints: [{ x, z }] }),
+                getState: () => {
+                    if (readTick !== clock.tick()) { readTick = clock.tick(); reads = 0; }
+                    if (++reads > 20_000) throw Error('runShopBuy read the state 20,000 times in one tick');
+                    return {
+                        player: { worldX: 3232, worldZ: 3423, level: 0, isDead: false, lifeId: 1, respawnCount: 0 },
+                        inventory: [{ id: 995, slot: 0, name: 'Coins', count: 15 }],
+                        equipment: [],
+                        bank: { isOpen: false, items: [] },
+                        shop: { isOpen: true, shopItems: [{ id: 884, slot: 1, name: 'Iron arrow', count: 1500, baseCost: 3, buyPrice: 3 }] },
+                        dialog: { isOpen: false, options: [] },
+                        interface: { isOpen: false },
+                        modalOpen: false,
+                        nearbyNpcs: [{ index: 9, id: 575, name: 'Lowe', x: 3232, z: 3424, distance: 1, reachable: true }],
+                        nearbyLocs: [],
+                        skills: [{ name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 }],
+                    };
+                },
+                getInventory: () => s.sdk.getState().inventory,
+                getDialog: () => s.sdk.getState().dialog,
+                getSkill: () => ({ level: 10, baseLevel: 10, experience: 1154 }),
+                sendWalk: async () => ({ success: true }),
+            },
+            bot: {
+                openShop: async () => ({ success: true }),
+                closeShop: async () => ({ success: true }),
+                buyFromShop: async () => ({ success: false }),
+                walkTo: async () => ({ success: true }),
+                openBank: async () => ({ success: true }),
+                closeBank: async () => ({ success: true }),
+                closeInterface: async () => ({ success: true }),
+                depositItem: async () => ({ success: true }),
+                withdrawItem: async () => ({ success: true }),
+            },
+        };
+        const timer = clock.start();
+        try {
+            const result = await runShopBuy(s, {
+                mode: 'shop-buy', profile: 'lowe', items: '^Iron arrow$', stockTarget: 5, maxItems: 5, stopAtTarget: true,
+                coinReserve: 0, maxSpend: 15, float: 15, noBuyTicks: 2, cap: 40,
+            });
+            expect(result.boughtTotal).toBe(0);
+            expect(result.ticks).toBeLessThan(40);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
     test('runStagedFishing breaks immediately on a level-up dialog and dismisses it instead of stalling 40 ticks', async () => {
         let tick = 0;
         let caught = 0;

@@ -19,10 +19,11 @@ import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
+    type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -192,8 +193,8 @@ describe('the optimized-order stage plan', () => {
     test('smith-iron-furnace at Smithing 99 with its bars and tips owned is idle: no step and no farm for a later row', () => {
         const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
         // HaggisIron's status after plan-44-smith-superheat-shop-99: Smithing 999,372, 119 iron bars, 1,590 iron arrowtips,
-        // 90 feathers, 43 coins, Thieving 99. purchaseCost prices arrows-own's 1,500 feathers (20,000), which the knight
-        // farm then paid with the qp-frem-ikov-misc floor (PLAN_ROW_FARM short 34,790).
+        // 90 feathers, 43 coins, Thieving 99. purchaseCost prices arrows-own's arrows (Lowe's 1,500 and 90 Gerrant feathers)
+        // and the 2,000 furnace reserve, which the knight farm pays with the qp-frem-ikov-misc floor.
         const at = (smithing: number, tips: number, bank = true) => parseStatusView({
             name: 'Solo', skills: [{ name: 'Smithing', xp: smithing }, { name: 'Thieving', xp: XP_99 }],
             inventory: [{ id: 995, name: 'Coins', count: 43 }],
@@ -204,7 +205,7 @@ describe('the optimized-order stage plan', () => {
         expect(stepDecision(spec.steps[0]!, haggis).why).toContain('outputs owned');
         expect(rowIdle(spec.steps, haggis)).toBe(true);
         // The same view without the idle gate would farm: the feather prepay and the row's coins.
-        expect(purchaseCost('smith-iron-furnace', 10, haggis)).toBe(20_000);
+        expect(purchaseCost('smith-iron-furnace', 10, haggis)).toBe(loweArrowCost(1500) + 12 * 90 + 2000);
         // Work left: tips short at 99, or Smithing below 99, or no bank read. Each still runs and still farms its shortfall.
         for (const v of [at(999_372, 1000), at(xpForLevel(90), 1590), at(999_372, 1590, false)]) {
             expect(stepDecision(spec.steps[0]!, v).run).toBe(true);
@@ -797,7 +798,7 @@ describe('the row runner rules', () => {
         }
     });
 
-    test('the furnace visit funds just the missing feather stock and makes arrowtips before 99', () => {
+    test('the furnace visit funds just the arrows the owned parts do not make and makes arrowtips before 99', () => {
         const spec = PLAN_ROWS['smith-iron-furnace'] as { steps: RowStep[] };
         expect(spec).toMatchObject({ stockBank: [2655, 3283] });
         expect(parseStep(spec.steps[0]!.text).env.IRON_ARROW_TARGET).toBe('1578');
@@ -805,11 +806,15 @@ describe('the row runner rules', () => {
         const cost = (v: AccountView | null) => purchaseCost('smith-iron-furnace', 0, v);
         expect(cost(null)).toBe(0);
         const v = parseStatusView({ name: 'Solo', bank: [{ id: 314, name: 'Feather', count: 72 }] }, 'Solo')!;
-        expect(cost(v)).toBe(1518 * 12 + 2000);
+        // Feathers without shafts or tips make no arrow: Lowe's 1,500 and 90 Gerrant feathers for the last 78.
+        expect(cost(v)).toBe(loweArrowCost(1500) + 12 * 90 + 2000);
         v.ownedCounts!.set(884, 150);
         v.ownedCounts!.set(53, 30);
-        expect(cost(v)).toBe(1338 * 12 + 2000);
+        v.ownedCounts!.set(40, 1590);
+        // 150 arrows and 30 headless arrows with tips: Lowe sells the other 1,398.
+        expect(cost(v)).toBe(loweArrowCost(1398) + 2000);
         v.ownedCounts!.set(314, 1410);
+        v.ownedCounts!.set(52, 1410);
         expect(cost(v)).toBe(0);
     });
 
@@ -823,14 +828,28 @@ describe('the row runner rules', () => {
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
-    test('arrows-own prices only the missing feathers, so owned feathers or arrows farm nothing', () => {
+    test('arrows-own prices the Lowe arrows for those its owned parts do not make, so owned arrows or parts farm nothing', () => {
         const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
         const bank = (extra: { id: number; name: string; count: number }[]) => parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 100 }, ...extra] }, 'Solo')!;
-        // 1,578 arrows are 106 batches of 15: 1,590 feathers.
-        expect(purchaseCost('arrows-own', 15555, bank([]))).toBe(12 * 1590);
-        expect(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 105 }]))).toBe(12 * 1485);
+        // 1,578 arrows: Lowe's shelf of 1,500, then 78 made from 90 Gerrant feathers.
+        expect(purchaseCost('arrows-own', 15555, bank([]))).toBe(loweArrowCost(1500) + 12 * 90);
+        // Feathers without shafts or tips make no arrow.
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 105 }]))).toBe(loweArrowCost(1500) + 12 * 90);
         expect(purchaseCost('arrows-own', 15555, bank([{ id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }]))).toBe(0);
-        expect(coinFarmStep(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 1590 }])), bank([]))).toBeNull();
+        const parts = [{ id: 314, name: 'Feather', count: 1590 }, { id: 52, name: 'Arrow shaft', count: 1590 }, { id: 40, name: 'Iron arrowtips', count: 1590 }];
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, bank(parts)), bank([]))).toBeNull();
+        // Live HaggisIron after plan-46: 90 arrows, 1,500 tips, 495 shafts, 270 feathers and 17,883 coins. The 1,218 arrows
+        // to the goal cost 17,919 at a full shelf; the coins pay for the 1,162 to IRON_ARROW_NEED, so no farm walks to
+        // Ardougne for the 36 coins of the margin.
+        const live = parseStatusView({ ...raw, inventory: [
+            { id: 40, name: 'Iron arrowtips', count: 1500 }, { id: 884, name: 'Iron arrow', count: 90 }, { id: 52, name: 'Arrow shaft', count: 495 },
+            { id: 995, name: 'Coins', count: 16_883 }, { id: 314, name: 'Feather', count: 270 },
+        ], bank: [{ id: 995, name: 'Coins', count: 1000 }] }, 'Solo')!;
+        expect(IRON_ARROW_NEED).toBe(1522);
+        expect(loweArrowCost(1218)).toBe(17_919);
+        expect(loweArrowCost(IRON_ARROW_NEED - 360)).toBeLessThanOrEqual(17_883);
+        expect(purchaseCost('arrows-own', 15555, live)).toBe(17_883);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, live), live)).toBeNull();
         // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
         expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
     });

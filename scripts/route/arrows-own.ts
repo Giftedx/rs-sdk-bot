@@ -1,7 +1,9 @@
 // Strict worker step for planner row arrows-own:
-// Crafts >= 1,578 own iron arrows (106 own iron bars -> 1,590 arrowtips at Varrock west anvil -> 1,590 feathers at
-// Lumbridge chickens -> normal-log shafts at Draynor with 3-tick knife reset, Make-X shafts, 5/t bursting & walk-weaving).
-// Usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578]
+// Owns >= 1,578 iron arrows. It makes the arrows its owned tips, headless arrows, feathers and shafts give, and buys the
+// rest from Lowe in Varrock (3 to 18 coins an arrow). Only the arrows that Lowe's shelf or the coins leave short are made
+// from scratch: own iron bars -> arrowtips at the Varrock west anvil, Gerrant or Lumbridge chicken feathers, and
+// normal-log shafts with the 3-tick knife reset, Make-X shafts, 5/t bursting and walk-weaving.
+// Usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578] [needArrows=targetArrows] (or ARROWS_NEED=)
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -24,6 +26,8 @@ import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/wo
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
+import { LOWE_SPOT, arrowsToBuy, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -100,12 +104,12 @@ export function planArrowsOwn(stock: ArrowsOwnStock): ArrowsOwnPlan {
             logsToCut: 0,
         };
     }
-    const maxFromCurrentTips = Math.floor(stock.ironTips / 15) * 15;
     const tipShort = Math.max(0, needArrows - stock.ironTips);
     const barsToSmith = Math.ceil(tipShort / 15);
     const usableTips = stock.ironTips + barsToSmith * 15;
-    // Tip in multiples of 15 up to the usable tip count (1,590 for 1,578 target with 106 bars).
-    const arrowsBatch = Math.min(usableTips, Math.max(needArrows, maxFromCurrentTips, Math.ceil(needArrows / 15) * 15));
+    // The arrows short in batches of 15 (1,590 for a 1,578 target from scratch), never the spare tips: after Lowe's
+    // arrows 2 short with 1,230 tips held, the feathers are one batch, not 1,230 from the chickens.
+    const arrowsBatch = Math.min(usableTips, Math.ceil(needArrows / 15) * 15);
     const headlessNeeded = Math.max(0, arrowsBatch - stock.headlessArrows);
     const feathersTotalTarget = Math.max(stock.feathers, headlessNeeded);
     const shaftsTotalTarget = Math.max(stock.arrowShafts, headlessNeeded);
@@ -145,13 +149,16 @@ export function shaftChopMode(distance: number, knifeReady: boolean) {
 
 export async function makeArrowsOwn(
     s: Session,
-    opts: { targetArrows?: number; cap?: number; stop?: () => boolean } = {},
+    opts: { targetArrows?: number; needArrows?: number; cap?: number; stop?: () => boolean } = {},
 ) {
     const cap = opts.cap ?? Number(process.env.CAP ?? 12000);
-    const targetArrows = opts.targetArrows ?? DEFAULT_ARROWS_TARGET;
-    if (!Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(targetArrows) || targetArrows < 1) {
+    const goalArrows = opts.targetArrows ?? DEFAULT_ARROWS_TARGET;
+    // Lowe's arrows go to the goal; arrows made from scratch stop at the need (plan-stages.ts IRON_ARROW_NEED).
+    const needArrows = Math.min(goalArrows, opts.needArrows ?? Number(process.env.ARROWS_NEED ?? goalArrows));
+    if (!Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(goalArrows) || goalArrows < 1 || !Number.isSafeInteger(needArrows) || needArrows < 1) {
         throw Error('invalid arrows-own bounds');
     }
+    let targetArrows = goalArrows;
     const start = s.tick();
     const xp0 = s.sdk.getSkillXp('Fletching') ?? 0;
     const inv = () => s.sdk.getInventory() ?? [];
@@ -185,7 +192,8 @@ export async function makeArrowsOwn(
     const openTargetBank = async (bank: { x: number; z: number; level: number }) => {
         await closeUi();
         if (!s.sdk.getState()?.bank?.isOpen) {
-            if (!near(bank, 4)) await walkTo(bank, 'bank');
+            // Assemble the held feathers, shafts, headless arrows and tips on the way.
+            if (!near(bank, 4)) await (assemblyPair() ? walkWeaveTo(bank, 4) : walkTo(bank, 'bank'));
             const opened = hasDirectChannel(s)
                 ? await ensureFreshBankOpen(s, { waitObservation: true, timeoutTicks: 15, stop: over })
                 : await ensureBankOpen(s as any, { targetBank: bank, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop: over });
@@ -195,6 +203,7 @@ export async function makeArrowsOwn(
             }
         }
     };
+    const assemblyPair = () => (held(SHAFT) > 0 && held(FEATHER) > 0) || (held(HEADLESS) > 0 && held(IRON_TIP) > 0);
     const burstAssemble = async (maxTicks = 400) => {
         for (let pass = 0; pass < maxTicks && !over(); pass++) {
             const sSlot = inv().find(i => i.id === SHAFT)?.slot;
@@ -294,22 +303,79 @@ export async function makeArrowsOwn(
         ? nearestBank
         : VARROCK_WEST_BANK;
     await openTargetBank(inspectBank);
+    const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     const bankItemsSnap = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? [];
     const bankCount = (id: number) => countById(bankItemsSnap(), id);
     const total = (id: number) => held(id) + bankCount(id);
     const initialArrows = total(IRON_ARROW);
-    const plan = planArrowsOwn({
+    const planNow = () => planArrowsOwn({
         targetArrows,
-        ironArrows: initialArrows,
+        ironArrows: total(IRON_ARROW),
         ironTips: total(IRON_TIP),
         headlessArrows: total(HEADLESS),
         feathers: total(FEATHER),
         arrowShafts: total(SHAFT),
         normalLogs: total(NORMAL_LOGS),
     });
-    if (plan.targetTotalArrows <= total(IRON_ARROW) && held(IRON_ARROW) + bankCount(IRON_ARROW) >= targetArrows) {
+    let plan = planNow();
+    if (held(IRON_ARROW) + bankCount(IRON_ARROW) >= needArrows) {
         await s.bot.closeBank().catch(() => undefined);
         return { ok: true, ironArrows: total(IRON_ARROW), made: 0, xpGain: 0, ticks: s.tick() - start };
+    }
+
+    // A made arrow costs about 2 ticks (shafts, feathers, assembly; extra:arrows-own 4,120-4,276t for 1,590) and the
+    // bought feathers; Lowe's arrow costs 3 to 18 coins. Buy every arrow the owned parts do not make, with every coin
+    // (live HaggisIron plan-46 killed chickens for 1,300 feathers at about 3.3 ticks a feather). The maker below runs
+    // only for the arrows that Lowe's shelf or the coins leave short.
+    const stockNow = (): IronArrowStock => ({
+        arrows: total(IRON_ARROW), tips: total(IRON_TIP), headless: total(HEADLESS), feathers: total(FEATHER), shafts: total(SHAFT),
+    });
+    const toBuy = arrowsToBuy(goalArrows, stockNow());
+    if (toBuy > 0 && total(COINS) > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
+        // Lowe's buyer goes straight to the shop when the pack holds only coins (runShopBuy preFundedStackable).
+        await depositPack(s, i => i.id === COINS);
+        const coinRow = bankItems().find(i => i.id === COINS && i.count > 0);
+        if (coinRow && hasDirectChannel(s)) await withdrawItemsBatchFast(s, [{ id: COINS, amount: coinRow.count, name: coinRow.name }], { stop: over, timeoutTicks: 6 });
+        await s.bot.closeBank().catch(() => undefined);
+        const coins = held(COINS);
+        const banked = bankCount(IRON_ARROW);
+        if (coins > 0 && !over()) {
+            await walkTo(LOWE_SPOT, 'Lowe');
+            // Arrows stack: no bank trip each 100 (bankAt 0). A bank visit counts the banked arrows in the stock target.
+            const res = await runShopBuy(s, {
+                mode: 'shop-buy',
+                profile: 'lowe',
+                items: '^Iron arrow$',
+                bankAt: 0,
+                stockTarget: toBuy + banked,
+                maxItems: toBuy,
+                stopAtTarget: true,
+                coinReserve: 0,
+                maxSpend: coins,
+                float: coins,
+                noBuyTicks: 2,
+                cap: left(),
+            }, over);
+            console.log(`ARROW_SHOP ${JSON.stringify({ want: toBuy, bought: res.boughtTotal, spent: res.spentTotal, stop: res.stop, ticks: res.ticks })}`);
+        }
+        await openTargetBank(inspectBank);
+    }
+    // The maker gathers only for the arrows short of the need: Lowe's arrows past it are a margin, not worth the chickens.
+    // The owned parts still make their arrows up to the goal.
+    targetArrows = Math.max(needArrows, Math.min(goalArrows, ownedArrowYield(stockNow())));
+    plan = planNow();
+    if (held(IRON_ARROW) + bankCount(IRON_ARROW) >= targetArrows) {
+        // Bank the bought arrows where the bank was read: no walk to the maker's bank.
+        const finalArrows = held(IRON_ARROW) + bankCount(IRON_ARROW);
+        await depositPack(s, i => i.id === COINS);
+        await s.bot.closeBank().catch(() => undefined);
+        return {
+            ok: !over(),
+            ironArrows: finalArrows,
+            made: Math.max(0, finalArrows - initialArrows),
+            xpGain: (s.sdk.getSkillXp('Fletching') ?? 0) - xp0,
+            ticks: s.tick() - start,
+        };
     }
 
     const varrockFirst = inspectBank.x === VARROCK_WEST_BANK.x && inspectBank.z === VARROCK_WEST_BANK.z;
@@ -344,7 +410,6 @@ export async function makeArrowsOwn(
         }
     }
 
-    const bankItems = () => s.sdk.getState()?.bank?.items ?? [];
     const batchWithdraws: { id: number; amount: number; name?: string }[] = [];
     for (const id of [IRON_ARROW, IRON_TIP, HEADLESS, FEATHER, SHAFT]) {
         const bRow = bankItems().find(i => i.id === id);
@@ -423,6 +488,8 @@ export async function makeArrowsOwn(
 
     const chopAndCutShafts = async (walkWhileFletchDest?: { x: number; z: number; level: number }, destLabel?: string) => {
         if (held(IRON_ARROW) >= plan.targetTotalArrows || over()) return;
+        // The held shafts cover the arrows left (a batch short after Lowe's arrows): no walk to the trees.
+        if (shaftLogsStillNeeded({ targetTotalArrows: plan.targetTotalArrows, ironArrows: held(IRON_ARROW), headless: held(HEADLESS), shafts: held(SHAFT) }) === 0) return;
         const atk = s.sdk.getSkill('Attack')?.baseLevel ?? 1;
         for (const axeId of AXES_DESC) {
             if (held(axeId) > 0 && atk >= (AXE_ATTACK_REQ[axeId] ?? 99)) {
@@ -642,16 +709,16 @@ export async function makeArrowsOwn(
 }
 
 if (import.meta.main) {
-    const [account, targetArg] = process.argv.slice(2);
+    const [account, targetArg, needArg] = process.argv.slice(2);
     if (!account) {
-        console.log('RESULT fail usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578]');
+        console.log('RESULT fail usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578] [needArrows=targetArrows]');
         process.exit(2);
     }
     const targetArrows = Number(targetArg ?? process.env.ARROWS_TARGET ?? DEFAULT_ARROWS_TARGET);
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     try {
-        const r = await makeArrowsOwn(s, { targetArrows, stop: () => stopped });
+        const r = await makeArrowsOwn(s, { targetArrows, ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });
         const ok = await settle([s], r.ok, `arrows-own ${JSON.stringify(r)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} arrows-own ${JSON.stringify(r)}`);
         if (!ok) process.exitCode = 1;

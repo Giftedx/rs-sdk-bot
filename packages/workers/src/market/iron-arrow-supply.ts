@@ -1,0 +1,72 @@
+import { shopUnitPrice } from './shop-price';
+
+/**
+ * Lowe's iron arrows in Varrock (varrock.inv archeryshop stock2=iron_arrow,1500,15; lowe shop_sell_multiplier 1000,
+ * shop_delta 10; iron_arrow cost 3). The first unit costs 3 coins, the 500th and later 18. The shelf gets one arrow back
+ * each 15 ticks. iron-arrow-supply.test.ts holds these values equal to the content.
+ */
+export const LOWE_IRON_ARROWS = { base: 1500, cost: 3, sell: 1000, delta: 10 } as const;
+export const LOWE_SPOT = { x: 3232, z: 3423, level: 0 } as const;
+/** The price of an iron arrow from Lowe when his shelf is 500 or more arrows short: the most one arrow costs. */
+export const IRON_ARROW_TOP_PRICE = shopUnitPrice(LOWE_IRON_ARROWS.cost, LOWE_IRON_ARROWS.sell, LOWE_IRON_ARROWS.delta, 1, LOWE_IRON_ARROWS.base);
+/** The most a feather costs at Gerrant (port_sarim.inv fishingshop feather 1000, cost 2, delta 10): the fallback's feathers. */
+export const FEATHER_TOP_PRICE = 12;
+/** Arrows are made in batches of 15 (arrows.rs2): one batch of chicken feathers is the smallest fallback. */
+export const ARROW_BATCH = 15;
+
+/** The coins `units` iron arrows cost from Lowe's shelf of `shelf` arrows, bought one at a time. He sells no more than the shelf. */
+export function loweArrowCost(units: number, shelf: number = LOWE_IRON_ARROWS.base): number {
+    const { base, cost, sell, delta } = LOWE_IRON_ARROWS;
+    let coins = 0;
+    for (let k = 0; k < Math.min(units, shelf); k++) coins += shopUnitPrice(cost, sell, delta, shelf - k, base);
+    return coins;
+}
+
+/** The most iron arrows `coins` buy from Lowe's shelf of `shelf` arrows. */
+export function loweArrowsFor(coins: number, shelf: number = LOWE_IRON_ARROWS.base): number {
+    const { base, cost, sell, delta } = LOWE_IRON_ARROWS;
+    let left = coins;
+    let k = 0;
+    for (; k < shelf; k++) {
+        const unit = shopUnitPrice(cost, sell, delta, shelf - k, base);
+        if (unit > left) break;
+        left -= unit;
+    }
+    return k;
+}
+
+export interface IronArrowStock {
+    readonly arrows: number;
+    readonly tips: number;
+    readonly headless: number;
+    readonly feathers: number;
+    readonly shafts: number;
+}
+
+/** The iron arrows the account owns, and those that its owned tips, headless arrows, feathers and shafts make. */
+export function ownedArrowYield(s: IronArrowStock): number {
+    return s.arrows + Math.min(s.tips, s.headless + Math.min(s.feathers, s.shafts));
+}
+
+/** The iron arrows to buy for `target`: the target less the owned arrows and those the owned parts make. */
+export function arrowsToBuy(target: number, s: IronArrowStock): number {
+    return Math.max(0, target - ownedArrowYield(s));
+}
+
+/** The coins the arrows short of `target` cost: Lowe's shelf first, then Gerrant feathers for the arrows past his shelf. */
+export function ironArrowCoins(target: number, s: IronArrowStock): number {
+    const buy = arrowsToBuy(target, s);
+    const shop = Math.min(buy, LOWE_IRON_ARROWS.base);
+    const rest = buy - shop;
+    return loweArrowCost(shop) + FEATHER_TOP_PRICE * Math.ceil(rest / ARROW_BATCH) * ARROW_BATCH;
+}
+
+/**
+ * The coins to hold for arrows-own: the price of `goal` arrows, or the coins held when they already pay for `need`.
+ * The arrows past the need are a margin that the held coins buy at Lowe; a knight farm for them walks to Ardougne and
+ * back (live HaggisIron plan-46: 36 coins short of 1,218 arrows, at Lumbridge). Once a farm runs, it pays for the goal.
+ */
+export function ironArrowSupplyCoins(goal: number, need: number, s: IronArrowStock, coins: number): number {
+    const full = ironArrowCoins(goal, s);
+    return coins >= ironArrowCoins(need, s) ? Math.min(full, coins) : full;
+}

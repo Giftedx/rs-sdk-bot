@@ -51,11 +51,12 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
@@ -342,11 +343,10 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
 }
 
-/** The feathers short of IRON_ARROW_GOAL iron arrows, in batches of 15, less the headless arrows and feathers owned. */
-function missingArrowFeathers(view: AccountView): number {
+/** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
+function arrowSupplyCoins(view: AccountView): number {
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-    const batch = Math.ceil(Math.max(0, IRON_ARROW_GOAL - have(884)) / 15) * 15;
-    return Math.max(0, batch - have(53) - have(314));
+    return ironArrowSupplyCoins(IRON_ARROW_GOAL, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins);
 }
 
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
@@ -373,13 +373,13 @@ export const alchToLevel = (): number => alchLundailStep().toLevel;
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
-        // Price only missing feathers at the 12 gp cap. Keep the arrows-own reserve
+        // Price only the arrows the owned parts do not make. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.
-        const feathers = missingArrowFeathers(view);
-        return Math.max(cost, feathers ? 12 * feathers + 2000 : 0);
+        const arrows = arrowSupplyCoins(view);
+        return Math.max(cost, arrows ? arrows + 2000 : 0);
     }
-    // arrows-own buys the feathers it still needs, at most 12 coins each: no farm when the feathers or arrows are owned.
-    if (row === 'arrows-own' && view?.bankObserved) return 12 * missingArrowFeathers(view);
+    // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
+    if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view);
     if (row === 'lundail-runes' && view?.bankObserved) {
         // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
         // the laws short, the 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws) and the
