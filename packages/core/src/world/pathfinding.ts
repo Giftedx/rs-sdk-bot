@@ -22,6 +22,9 @@ let activePathPolicy: { owner: object; blocked: DoorBlock[] } | null = null;
 // 29 slowest live trips took 27.2 s with 1 and 6.2 s with 4 kept, at a lower peak RSS (1,130 MB against 851 MB).
 const SCOPE_LABEL_NULLS = 64, SCOPE_LABEL_KEEP = 4, SCOPE_NULL_KEYS = 256;
 const DYNAMIC_TARGET_LIMIT = 512;
+// The work of every rsPathLength in this thread: legs measured with the pathfinder and their milliseconds, and scope
+// label builds and their milliseconds. The route worker reports the share of each plan (route-worker.ts).
+export const pathWork = { measured: 0, measureMs: 0, labelBuilds: 0, labelMs: 0 };
 function* areaZones(keys: Iterable<number>): Generator<[number, number, number]> {
     const entry: [number, number, number] = [0, 0, 0];
     for (const k of keys) {
@@ -213,6 +216,10 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         buildScopeLabels(prefix, blocked);
     };
     const buildScopeLabels = (prefix: string, blocked: DoorBlock[]) => {
+        const started = performance.now();
+        try { buildScopeLabelsNow(prefix, blocked); } finally { pathWork.labelBuilds++; pathWork.labelMs += performance.now() - started; }
+    };
+    const buildScopeLabelsNow = (prefix: string, blocked: DoorBlock[]) => {
         scopeNulls.delete(prefix);
         const pf = getPf(), grid = getGrid();
         // eitherWay: a one-way door of the policy joins its two sides, so a walk out through it is never refused.
@@ -767,6 +774,10 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         return undefined;
     };
     const measureNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
+        const started = performance.now();
+        try { return measureLegNow(from, to, blocked, tol, interaction); } finally { pathWork.measured++; pathWork.measureMs += performance.now() - started; }
+    };
+    const measureLegNow = (from: Tile, to: Tile, blocked: DoorBlock[], tol: number, interaction?: InteractionTarget): number | null => {
         reachedGoal = false;
         const same = from.x === to.x && from.z === to.z;
         if (!interaction && !same && process.env.ROUTE_FLOOD !== '0') {

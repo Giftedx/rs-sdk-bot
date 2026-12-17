@@ -197,6 +197,7 @@ test('world facade preserves the public runtime export surface', async () => {
         'loadNavigationGraph',
         'loadTransports',
         'npcBlockTiles',
+        'pathWork',
         'routeFares',
         'routeRightsKey',
         'rsPathLength',

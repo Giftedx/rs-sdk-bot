@@ -19,7 +19,7 @@ import {
     SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
     routeServiceRev, usableService, type ServiceInfo,
 } from './route-service-client';
-import type { PlanRequest, RouteQuery } from './route-worker';
+import type { PlanRequest, PlanWork, RouteQuery } from './route-worker';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, routeServiceEnv, routeServiceRev, usableService, type ServiceInfo };
@@ -94,7 +94,8 @@ function launchDetached(): void {
 
 // Where a plan's time went: waiting in the pool's queue, building the worker's world, and searching (route-worker.ts).
 // cached: the service answered from its plan cache (plan-cache.ts).
-export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean; joined?: boolean };
+// legsMeasured, measureMs, labelBuilds, labelMs: the pathfinder work of the search (route-worker.ts workOf).
+export type PlanTiming = { queueMs?: number; worldMs?: number; searchMs?: number; cached?: boolean; joined?: boolean } & Partial<PlanWork>;
 type WorkerReply = { id: number; plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; sqliteBusyErrors?: number; timing?: PlanTiming };
 type PoolReply = { plan?: unknown; reason?: string; truncated?: boolean; result?: unknown; error?: string; timing?: PlanTiming };
 type QueuedRequest = { msg: object; attachAreas: boolean; priority: PlanPriority; queuedAt?: number; resolve(m: PoolReply): void };

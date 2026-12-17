@@ -1001,7 +1001,7 @@ test('a slow live plan logs ROUTE_PLAN_SLOW with its timing and the pool it met;
             const p = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
             while ((FakeWorker.made[0]?.requests.length ?? 0) < n) await Bun.sleep(5);
             await Bun.sleep(20);
-            FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[n - 1].id, { plan: { cost: 4, legs: [] }, timing: { worldMs: 0, searchMs: 20 } });
+            FakeWorker.made[0]!.reply(FakeWorker.made[0]!.requests[n - 1].id, { plan: { cost: 4, legs: [] }, timing: { worldMs: 0, searchMs: 20, legsMeasured: 7, measureMs: 15, labelBuilds: 1, labelMs: 3 } });
             return p;
         };
         await answer({ ...req, budgetMs: 45_000 }, 1);
@@ -1009,7 +1009,7 @@ test('a slow live plan logs ROUTE_PLAN_SLOW with its timing and the pool it met;
         const slow = log.mock.calls.map(c => String(c[0])).filter(l => l.startsWith('ROUTE_PLAN_SLOW '));
         expect(slow.length).toBe(1);
         const row = JSON.parse(slow[0]!.slice('ROUTE_PLAN_SLOW '.length));
-        expect(row).toMatchObject({ from: req.from, to: req.to, budgetMs: 45_000, liveAhead: 0, workersOpen: 0, lowQueued: 0, worldMs: 0, searchMs: 20 });
+        expect(row).toMatchObject({ from: req.from, to: req.to, budgetMs: 45_000, liveAhead: 0, workersOpen: 0, lowQueued: 0, worldMs: 0, searchMs: 20, legsMeasured: 7, measureMs: 15, labelBuilds: 1, labelMs: 3 });
         expect(row.ms).toBeGreaterThanOrEqual(10);
         expect(typeof row.queueMs).toBe('number');
         // The slow live plan keeps its whole request for a practice replay; the low plan keeps none.
