@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 import { xpForLevel } from '../src/curve';
 import { MAX_QP } from '../src/haggis/model';
 import {
-    boardIdOf, boardMax, boardTimeNow, boardVerdicts, fetchIronmanBoard, ironmanBoardLines, ironmanBoards, mergePoints,
-    parseApiBoard, progressOf, projectFinish, projectOverall, startLevel, type IronBoard, type IronSnapshot,
+    accountsOffIronBoards, boardIdOf, boardMax, boardTimeNow, boardVerdicts, fetchIronmanBoard, fetchOtherAccount, ironmanBoardLines,
+    ironmanBoards, mergePoints, offBoardNote, parseApiBoard, parsePlayerRank, progressOf, projectFinish, projectOverall, startLevel,
+    type IronBoard, type IronSnapshot, type OtherAccount,
 } from '../src/ironman-hiscores';
 import { HISCORE_SKILLS, type BoardRow } from '../src/scout';
 
@@ -169,4 +170,53 @@ test('ironmanBoardLines: ranks, lost boards as a line, projected boards as a lin
         `ironman-boards us rival projected first: Cooking quick done at 45,000 vs 60,000, Quest Points other ~${(MAX_QP).toLocaleString('en-US')} vs no plan finish (~: one snapshot, rate from tick 0)`,
     ]);
     expect(r.alerts).toEqual(['ironman rival projected first (us: Cooking, Quest Points)']);
+});
+
+test('accountsOffIronBoards names the tracked accounts that the Iron Man Overall board does not list', () => {
+    const boards = [board(0, [row(1, 'haggisiron', 1131, 39290)]), board(COOK, [row(1, 'ironkilt', 99, 1)])];
+    expect(accountsOffIronBoards(boards, ['HaggisIron', 'IronKilt'])).toEqual(['IronKilt']);
+    expect(accountsOffIronBoards([], ['A'])).toEqual(['A']);
+});
+
+test('parsePlayerRank reads the player row, null when the board does not list it, and refuses another shape', () => {
+    expect(parsePlayerRank({ player: { rank: 510, username: 'IronKilt', level: 1715, playtime: 168551 } })).toEqual(row(510, 'ironkilt', 1715, 168551));
+    expect(parsePlayerRank({ player: null })).toBeNull();
+    expect(() => parsePlayerRank({})).toThrow('no player row');
+    expect(() => parsePlayerRank({ player: { rank: 1, username: 'a', level: 1 } })).toThrow('no player row');
+});
+
+test('fetchOtherAccount asks /api/ironman once and each all-players board once for the player row', async () => {
+    const urls: string[] = [];
+    const request = (async (url: string) => {
+        const u = new URL(String(url));
+        urls.push(u.pathname + u.search);
+        if (u.pathname === '/api/ironman') return Response.json({ username: 'ironkilt', ironman: false, reason: 'legacy' });
+        const c = Number(u.searchParams.get('category'));
+        return Response.json({ player: c === 0 ? { rank: 510, username: 'ironkilt', level: 1715, playtime: 168551 } : c === COOK ? { rank: 241, username: 'ironkilt', level: 99, playtime: 900 } : null });
+    }) as typeof fetch;
+    let pauses = 0;
+    const got = await fetchOtherAccount('https://x.test', 'IronKilt', request, async () => { pauses++; });
+    expect(got).toEqual({ name: 'ironkilt', ironman: false, reason: 'legacy', boards: [{ category: 0, rank: 510, level: 1715, ticks: 168551 }, { category: COOK, rank: 241, level: 99, ticks: 900 }] });
+    expect(urls[0]).toBe('/api/ironman?player=ironkilt');
+    expect(urls.slice(1)).toEqual(ironmanBoards().map(b => `/api/hiscores?category=${b.category}&profile=main&limit=1&player=ironkilt`));
+    expect(pauses).toBe(21);
+    const down = (async (url: string) => new URL(String(url)).pathname === '/api/ironman' ? new Response('', { status: 502 }) : Response.json({ player: null })) as typeof fetch;
+    expect(await fetchOtherAccount('https://x.test', 'a', down, async () => {})).toEqual({ name: 'a', ironman: null, reason: null, boards: [] });
+    const fail = (async (url: string) => new URL(String(url)).pathname === '/api/ironman' ? Response.json({ ironman: true, reason: '' }) : new Response('', { status: 503 })) as typeof fetch;
+    await expect(fetchOtherAccount('https://x.test', 'a', fail, async () => {})).rejects.toThrow('HTTP 503');
+});
+
+test('an account off the Iron Man boards prints its reason and its all-players ranks', () => {
+    const other = (o: Partial<OtherAccount>): OtherAccount => ({ name: 'kilt', ironman: false, reason: 'legacy', boards: [], ...o });
+    expect(offBoardNote(other({}))).toBe('legacy, not on Iron Man boards');
+    expect(offBoardNote(other({ reason: 'pvp' }))).toBe('not an Iron Man (pvp), not on Iron Man boards');
+    expect(offBoardNote(other({ reason: '' }))).toBe('not an Iron Man (no reason given), not on Iron Man boards');
+    expect(offBoardNote(other({ ironman: true }))).toBe('an Iron Man that no Iron Man board lists');
+    expect(offBoardNote(other({ ironman: null, reason: null }))).toBe('not on Iron Man boards (Iron Man status not known)');
+    const s = { ...snap([board(COOK, [row(1, 'us', 40, 20_000)])]), others: [other({ boards: [{ category: 0, rank: 510, level: 1715, ticks: 1 }, { category: COOK, rank: 241, level: 99, ticks: 1 }] }), other({ name: 'empty' })] };
+    expect(ironmanBoardLines(s, ['Kilt', 'Empty', 'Gone'], new Map(), 0).lines.slice(-3)).toEqual([
+        'ironman-boards Kilt legacy, not on Iron Man boards; all players: Overall 510 (1715), Cooking 241 (99) (snapshot 0 min old)',
+        'ironman-boards Empty legacy, not on Iron Man boards; all players: no row (snapshot 0 min old)',
+        'ironman-boards Gone on no Iron Man board (snapshot 0 min old)',
+    ]);
 });

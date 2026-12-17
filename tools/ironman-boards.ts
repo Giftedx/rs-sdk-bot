@@ -4,25 +4,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveRoot } from '../packages/core/src/practice-paths';
-import { boardIdOf, ironmanBoardLines, ironmanBoards, IRONMAN_HISCORES_FILE, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
+import { boardIdOf, ironmanAccounts, ironmanBoardLines, ironmanBoards, IRONMAN_HISCORES_FILE, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { planSchedule } from '../scripts/ironman-live-run/plan-stages';
 
-export const RUNNER_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
-
-/** The accounts of the enabled swarm.json jobs that run the Ironman live runner, in job order. */
-export function ironmanAccounts(swarm: unknown): string[] {
-    const jobs = (swarm as { jobs?: unknown })?.jobs;
-    if (!Array.isArray(jobs)) return [];
-    const out: string[] = [];
-    for (const j of jobs as { account?: unknown; script?: unknown; enabled?: unknown; args?: unknown }[]) {
-        if (j?.script !== RUNNER_SCRIPT || j.enabled !== true) continue;
-        const args = Array.isArray(j.args) ? j.args.map(String) : [];
-        const at = args.indexOf('--account');
-        const account = at >= 0 && args[at + 1] && !args[at + 1]!.startsWith('--') ? args[at + 1]! : typeof j.account === 'string' ? j.account : null;
-        if (account && !out.includes(account)) out.push(account);
-    }
-    return out;
-}
+export { ironmanAccounts, RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 
 /** The planner's finish (logged-in ticks) of each hiscore category; null for a board the plan does not finish. */
 export function plannedFinishes(boards: readonly { id: string; finish: number | null }[]): Map<number, number | null> {

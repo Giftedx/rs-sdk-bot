@@ -2,7 +2,7 @@ import { isFleetAccountName } from '../../core/src/account-name';
 import { LIVE_BASE } from '../../core/src/websocket-proxy';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fetchIronmanBoard, ironmanBoards, mergePoints, type IronBoard, type IronSnapshot } from './ironman-hiscores';
+import { accountsOffIronBoards, fetchIronmanBoard, fetchOtherAccount, ironmanAccounts, ironmanBoards, mergePoints, type IronBoard, type IronSnapshot, type OtherAccount } from './ironman-hiscores';
 import { fetchBoard, HISCORE_SKILLS, observeProfile, type BoardRow } from './scout';
 
 // Usage: bun packages/planner/src/scout-cli.ts [base=https://<LIVE_SERVER>] (--out=path | --dry-run) [--fresh-account=name ...] [--max-age-ms=N] [--ironman-out=path]
@@ -112,9 +112,14 @@ if (import.meta.main) {
             iron.push({ ...b, ...(await fetchIronmanBoard(base, b.category)) });
             await Bun.sleep(1000);
         }
+        // The live-runner accounts of this checkout's swarm.json (the swarm starts this command in the repo root) that
+        // the Iron Man boards do not list: their Iron Man status and their all-players ranks.
+        const others: OtherAccount[] = [];
+        for (const name of accountsOffIronBoards(iron, ironmanAccounts(readSnapshotFile(resolve('swarm.json'))))) others.push(await fetchOtherAccount(base, name));
         const previous = readSnapshotFile(ironmanFile) as Partial<IronSnapshot> | null;
-        const snapshot: IronSnapshot = { base, takenAt, boards: iron, points: mergePoints(previous?.base === base ? previous.points : undefined, iron) };
+        const snapshot: IronSnapshot = { base, takenAt, boards: iron, points: mergePoints(previous?.base === base ? previous.points : undefined, iron), ...(others.length ? { others } : {}) };
         if (!dryRun) writeJson(ironmanFile, snapshot);
+        for (const o of others) console.log(`not on the iron boards: ${o.name} ironman=${String(o.ironman)} reason=${String(o.reason)} on ${o.boards.length} all-players boards`);
         for (const b of iron) console.log(`iron ${b.board.padEnd(12)} #1 ${b.rows[0] ? `${b.rows[0].name} lvl ${b.rows[0].level} ${b.rows[0].ticks} ticks` : 'empty'} of ${b.total}`);
     }
     for (const b of out) {

@@ -7,6 +7,7 @@
 // exact point of that account's progress on the board.
 import { xpForLevel } from './curve';
 import { MAX_QP } from './haggis/model';
+import { fetchIronmanStatus, ironmanStatusUrl } from '../../core/src/ironman-status';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import { HISCORE_SKILLS, type BoardRow } from './scout';
 
@@ -23,7 +24,69 @@ const MAX_SKILL_LEVEL = 99;
 export interface IronBoard { board: string; category: number; total: number; rows: BoardRow[] }
 /** points[category][account] = [level, ticks][], oldest first, one per level. */
 export type Points = Record<string, Record<string, [number, number][]>>;
-export interface IronSnapshot { base: string; takenAt: string; boards: IronBoard[]; points: Points }
+/**
+ * A tracked account that the Iron Man boards do not list, with its Iron Man status from /api/ironman (null when the
+ * server did not answer) and its rows on the all-players boards. A save from before Iron Man tracking loads as
+ * legacy (rs-sdk PlayerLoading.ts), and the Iron Man boards list only accounts the server holds as Iron Man.
+ */
+export interface OtherAccount { name: string; ironman: boolean | null; reason: string | null; boards: { category: number; rank: number; level: number; ticks: number }[] }
+export interface IronSnapshot { base: string; takenAt: string; boards: IronBoard[]; points: Points; others?: OtherAccount[] }
+
+export const RUNNER_SCRIPT = 'scripts/ironman-live-run/live-runner.ts';
+
+/** The accounts of the enabled swarm.json jobs that run the Ironman live runner, in job order. */
+export function ironmanAccounts(swarm: unknown): string[] {
+    const jobs = (swarm as { jobs?: unknown })?.jobs;
+    if (!Array.isArray(jobs)) return [];
+    const out: string[] = [];
+    for (const j of jobs as { account?: unknown; script?: unknown; enabled?: unknown; args?: unknown }[]) {
+        if (j?.script !== RUNNER_SCRIPT || j.enabled !== true) continue;
+        const args = Array.isArray(j.args) ? j.args.map(String) : [];
+        const at = args.indexOf('--account');
+        const account = at >= 0 && args[at + 1] && !args[at + 1]!.startsWith('--') ? args[at + 1]! : typeof j.account === 'string' ? j.account : null;
+        if (account && !out.includes(account)) out.push(account);
+    }
+    return out;
+}
+
+/** The accounts of `accounts` that the Iron Man Overall board does not list. Each account with XP has an Overall row. */
+export function accountsOffIronBoards(boards: readonly IronBoard[], accounts: readonly string[]): string[] {
+    const overall = boards.find(b => b.category === OVERALL_CATEGORY);
+    return accounts.filter(a => !overall?.rows.some(r => r.name === a.toLowerCase()));
+}
+
+/** Reads the `player` row of an all-players API page asked with `player=`; null when the board does not list it. */
+export function parsePlayerRank(json: unknown): BoardRow | null {
+    const p = (json as { player?: any })?.player;
+    if (p === null) return null;
+    if (!Number.isSafeInteger(p?.rank) || typeof p?.username !== 'string' || !Number.isSafeInteger(p?.level) || !Number.isSafeInteger(p?.playtime)) {
+        throw Error('hiscore API page has no player row');
+    }
+    return { rank: p.rank, name: p.username.toLowerCase(), level: p.level, ticks: p.playtime };
+}
+
+/** The Iron Man status and all-players rows of one account: one request for the status, one for each board. */
+export async function fetchOtherAccount(base: string, name: string, request: typeof fetch = fetch, pause = () => Bun.sleep(1000)): Promise<OtherAccount> {
+    const account = name.toLowerCase();
+    const status = await fetchIronmanStatus(ironmanStatusUrl(base, account), request);
+    const boards: OtherAccount['boards'] = [];
+    for (const { category } of ironmanBoards()) {
+        const url = `${base}/api/hiscores?category=${category}&profile=main&limit=1&player=${encodeURIComponent(account)}`;
+        const res = await request(gameDialAddress(url), { signal: AbortSignal.timeout(15_000), cache: 'no-store' });
+        if (!res.ok) throw Error(`all-players hiscores ${category}: HTTP ${res.status}`);
+        const row = parsePlayerRank(await res.json());
+        if (row) boards.push({ category, rank: row.rank, level: row.level, ticks: row.ticks });
+        await pause();
+    }
+    return { name: account, ironman: status?.ironman ?? null, reason: status ? status.reason : null, boards };
+}
+
+/** Why an account is not on the Iron Man boards, in the words of the now.ts line. */
+export function offBoardNote(o: OtherAccount): string {
+    if (o.ironman === null) return 'not on Iron Man boards (Iron Man status not known)';
+    if (o.ironman) return 'an Iron Man that no Iron Man board lists';
+    return o.reason === 'legacy' ? 'legacy, not on Iron Man boards' : `not an Iron Man (${o.reason || 'no reason given'}), not on Iron Man boards`;
+}
 
 /** The 21 boards in hiscore page order: Overall, the skills with a board, Quest Points. */
 export function ironmanBoards(): { board: string; category: number }[] {
@@ -189,7 +252,13 @@ export function ironmanBoardLines(snapshot: IronSnapshot | null, accounts: reado
         const verdicts = boardVerdicts(snapshot, account, ours, planned, boardTimeNow(snapshot, account));
         const listed = verdicts.filter(v => v.us);
         if (!listed.length) {
-            lines.push(`ironman-boards ${account} on no Iron Man board (snapshot ${age})`);
+            const other = snapshot.others?.find(o => o.name === account.toLowerCase());
+            if (!other) lines.push(`ironman-boards ${account} on no Iron Man board (snapshot ${age})`);
+            else {
+                const label = (c: number) => ironmanBoards().find(b => b.category === c)?.board ?? String(c);
+                const ranks = other.boards.map(b => `${label(b.category)} ${b.rank} (${b.level})`).join(', ');
+                lines.push(`ironman-boards ${account} ${offBoardNote(other)}; all players: ${ranks || 'no row'} (snapshot ${age})`);
+            }
             continue;
         }
         const first = listed.filter(v => v.us!.rank === 1).map(v => v.board);
