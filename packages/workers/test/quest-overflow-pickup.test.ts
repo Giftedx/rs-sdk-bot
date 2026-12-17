@@ -1,0 +1,235 @@
+import { describe, expect, test } from 'bun:test';
+import { attachOwnKillLootGuard } from '../../core/src/loot/own-kill';
+import { freeSlotPlan, OverflowPiles, watchQuestOverflow, type PackItem } from '../src/quest/overflow-pickup';
+
+// Nulodion's room (nulodion.rs2:22-23 gives notes 3 and mould 4); 385 is a shark.
+const AT = { x: 3011, z: 3453, level: 0 };
+const NOTES = 3, MOULD = 4, SHARK = 385;
+const pile = (id: number, x = AT.x, z = AT.z) => ({ id, x, z, count: 1 });
+
+describe('OverflowPiles', () => {
+    // Baseline read, then the player stands still on AT while a talk is armed.
+    const ready = (o: OverflowPiles, before: ReturnType<typeof pile>[] = []) => {
+        o.observe(before, 100, AT, 0);
+        o.arm(101);
+        o.observe(before, 101, AT, 0);
+    };
+
+    test('names a pile that a give drops on the player tile while the pack is full', () => {
+        const o = new OverflowPiles();
+        ready(o);
+        o.observe([pile(NOTES), pile(MOULD)], 104, AT, 0);
+        expect(o.pending([pile(NOTES), pile(MOULD)]).map(p => p.id)).toEqual([NOTES, MOULD]);
+    });
+
+    test('names every copy of a non-stackable give', () => {
+        const o = new OverflowPiles();
+        ready(o);
+        const six = Array.from({ length: 6 }, () => pile(14));
+        o.observe(six, 104, AT, 0);
+        expect(o.pending(six)).toEqual([{ id: 14, x: AT.x, z: AT.z, count: 1 }]);
+    });
+
+    test('refuses a public pile that lay on the tile before the talk, and a new pile of the same item there', () => {
+        const o = new OverflowPiles();
+        // Another player's revealed drop: on the tile at the baseline read.
+        ready(o, [pile(NOTES)]);
+        o.observe([pile(NOTES), pile(NOTES), pile(MOULD)], 104, AT, 0);
+        // A pickup takes the first notes pile on the tile, which can be the public one: only the mould is taken.
+        expect(o.pending([pile(NOTES), pile(NOTES), pile(MOULD)]).map(p => p.id)).toEqual([MOULD]);
+    });
+
+    test('refuses a pile that comes while the pack has room', () => {
+        const o = new OverflowPiles();
+        ready(o);
+        o.observe([pile(NOTES)], 104, AT, 1);
+        expect(o.pending([pile(NOTES)])).toEqual([]);
+    });
+
+    test('refuses a pile on another tile', () => {
+        const o = new OverflowPiles();
+        ready(o);
+        const beside = pile(NOTES, AT.x + 1, AT.z);
+        o.observe([beside], 104, AT, 0);
+        expect(o.pending([beside])).toEqual([]);
+    });
+
+    test('refuses a pile when no talk or loc op is armed', () => {
+        const o = new OverflowPiles();
+        o.observe([], 100, AT, 0);
+        o.observe([], 101, AT, 0);
+        o.observe([pile(NOTES)], 104, AT, 0);
+        expect(o.pending([pile(NOTES)])).toEqual([]);
+    });
+
+    test('names a tile for the loot guard only while armed and standing still', () => {
+        const o = new OverflowPiles();
+        expect(o.observe([], 100, AT, 0)).toBeUndefined();
+        expect(o.observe([], 101, AT, 0)).toBeUndefined();
+        o.arm(102, 5);
+        expect(o.observe([], 102, AT, 0)).toEqual(AT);
+        // The same tile is named once per arm.
+        expect(o.observe([], 103, AT, 0)).toBeUndefined();
+        o.arm(104, 5);
+        expect(o.observe([], 104, { ...AT, x: AT.x + 1 }, 0)).toBeUndefined();
+        expect(o.observe([], 105, { ...AT, x: AT.x + 1 }, 0)).toEqual({ ...AT, x: AT.x + 1 });
+        expect(o.observe([], 120, AT, 0)).toBeUndefined();
+        expect(o.observe([], 121, AT, 0)).toBeUndefined();
+    });
+
+    test('refuses a pile after the armed window ends', () => {
+        const o = new OverflowPiles();
+        o.observe([], 100, AT, 0);
+        o.arm(101, 5);
+        o.observe([], 101, AT, 0);
+        o.observe([pile(NOTES)], 107, AT, 0);
+        expect(o.pending([pile(NOTES)])).toEqual([]);
+    });
+
+    test('refuses a pile on the tile the player just walked onto', () => {
+        const o = new OverflowPiles();
+        o.observe([], 100, { ...AT, x: AT.x + 2 }, 0);
+        o.arm(101);
+        // First tick on AT: the walk ended this tick, so AT is not yet a give tile.
+        o.observe([pile(NOTES)], 101, AT, 0);
+        expect(o.pending([pile(NOTES)])).toEqual([]);
+    });
+
+    test('the first read is a baseline: a pile under the player then is never taken', () => {
+        const o = new OverflowPiles();
+        o.arm(100);
+        o.observe([pile(NOTES)], 100, AT, 0);
+        o.observe([pile(NOTES)], 101, AT, 0);
+        expect(o.pending([pile(NOTES)])).toEqual([]);
+    });
+
+    test('release leaves an item on the floor', () => {
+        const o = new OverflowPiles();
+        ready(o);
+        o.observe([pile(14), pile(MOULD)], 104, AT, 0);
+        o.release(new Set([14]));
+        expect(o.pending([pile(14), pile(MOULD)]).map(p => p.id)).toEqual([MOULD]);
+    });
+});
+
+describe('freeSlotPlan', () => {
+    const eat = [{ text: 'Eat', opIndex: 1 }];
+    const pack: PackItem[] = [
+        { id: 379, slot: 0, name: 'Lobster', optionsWithIndex: eat },
+        { id: SHARK, slot: 1, name: 'Shark', optionsWithIndex: eat },
+        { id: SHARK, slot: 2, name: 'Shark', optionsWithIndex: eat },
+        { id: 1511, slot: 3, name: 'Logs' },
+        { id: 2970, slot: 4, name: 'Mort myre fungus', optionsWithIndex: eat },
+    ];
+    test('eats the most plentiful quest food', () => {
+        expect(freeSlotPlan(pack, { food: [379, SHARK] })).toEqual({ kind: 'eat', id: SHARK, slot: 1, opIndex: 1 });
+    });
+    test('keeps reserved food and food that is not on the quest list', () => {
+        expect(freeSlotPlan(pack, { food: [379, SHARK], reserved: { [SHARK]: 2, 379: 1 } })).toEqual({ kind: 'drop', id: 1511, slot: 3 });
+    });
+    test('never frees the slot with an item the overflow holds or the caller keeps', () => {
+        expect(freeSlotPlan(pack, { food: [SHARK], floor: new Set([SHARK]), keep: new Set([1511]) })).toBeNull();
+    });
+});
+
+// A pack of 28 with one shark per slot past the given items, and a server that drops a give that does not fit.
+function world(opts: { guard?: boolean; publicPile?: boolean } = {}) {
+    let tick = 100;
+    const listeners = new Set<() => void>();
+    const inventory: any[] = Array.from({ length: 28 }, (_, slot) => ({ id: SHARK, slot, count: 1, name: 'Shark', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }));
+    const groundItems: any[] = opts.publicPile ? [pile(MOULD)] : [];
+    const player = { name: 'HaggisIron', worldX: AT.x, worldZ: AT.z, level: 0, combat: { targetType: 'none', targetIndex: -1 } };
+    const sent: any[] = [];
+    const give = (id: number) => {
+        if (inventory.length < 28) inventory.push({ id, slot: [...Array(28).keys()].find(i => !inventory.some(x => x.slot === i))!, count: 1, name: String(id) });
+        else groundItems.push(pile(id));
+    };
+    const client: any = {
+        executeBotAction(a: any) {
+            sent.push(a);
+            if (a.type === 'useInventoryItem') inventory.splice(inventory.findIndex(i => i.slot === a.slot), 1);
+            if (a.type === 'pickupItem') {
+                const i = groundItems.findIndex(g => g.id === a.itemId && g.x === a.x && g.z === a.z);
+                if (i >= 0 && inventory.length < 28) { groundItems.splice(i, 1); give(a.itemId); }
+            }
+            return { success: true };
+        },
+    };
+    const s: any = {
+        name: 'HaggisIron', client,
+        tick: () => tick,
+        sdk: { getState: () => ({ tick, player, inventory: [...inventory], groundItems: [...groundItems], nearbyNpcs: [], nearbyPlayers: [] }) },
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: (a: any) => Promise.resolve(s.client.executeBotAction(a)),
+    };
+    const step = () => { tick++; for (const cb of [...listeners]) cb(); };
+    if (opts.guard) attachOwnKillLootGuard(s, { guard: undefined, log: () => {} });
+    return { s, step, give, inventory, groundItems, sent };
+}
+
+// Steps ticks while `p` runs.
+async function pumped<T>(w: { step(): void }, p: Promise<T>): Promise<T> {
+    let done = false;
+    const out = p.finally(() => { done = true; });
+    for (let i = 0; i < 200 && !done; i++) { await new Promise(r => setTimeout(r, 0)); if (!done) w.step(); }
+    return out;
+}
+
+describe('watchQuestOverflow', () => {
+    test('eats a shark per pile and takes the notes and the mould back (the Nulodion talk loop)', async () => {
+        const w = world();
+        const lines: string[] = [];
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: l => lines.push(l) });
+        o.arm(60);
+        w.step(); w.step();
+        w.give(NOTES); w.give(MOULD);
+        w.step();
+        expect(o.pending().map(p => p.id)).toEqual([NOTES, MOULD]);
+        expect(await pumped(w, o.recover('nulodion'))).toBe(2);
+        expect(w.inventory.filter(i => i.id === NOTES || i.id === MOULD)).toHaveLength(2);
+        expect(w.groundItems).toEqual([]);
+        expect(w.sent.filter(a => a.type === 'useInventoryItem')).toHaveLength(2);
+        expect(lines.filter(l => l.startsWith('QUEST_OVERFLOW_PICKUP'))).toHaveLength(2);
+        o.stop();
+    });
+
+    test('under the Iron Man loot guard the overflow is taken and the public pile is not', async () => {
+        const before = process.env.IRONMAN_ELIGIBLE;
+        process.env.IRONMAN_ELIGIBLE = '1';
+        try {
+            const w = world({ guard: true, publicPile: true });
+            const o = watchQuestOverflow(w.s, { food: [SHARK], log: () => {} });
+            o.arm(60);
+            w.step(); w.step();
+            w.give(NOTES); w.give(MOULD);
+            w.step();
+            expect(o.pending().map(p => p.id)).toEqual([NOTES]);
+            expect(await pumped(w, o.recover('nulodion'))).toBe(1);
+            expect(w.inventory.some(i => i.id === NOTES)).toBe(true);
+            // Both moulds stay: the public one lay there first, and a pickup could take either.
+            expect(w.groundItems.filter(g => g.id === MOULD)).toHaveLength(2);
+            expect(w.sent.some(a => a.type === 'pickupItem' && a.itemId === MOULD)).toBe(false);
+            // The guard itself refuses a direct pickup of the mould tile too.
+            const r = await w.s.direct({ type: 'pickupItem', x: AT.x, z: AT.z, itemId: MOULD, reason: 'SDK' });
+            expect(r.success).toBe(false);
+            o.stop();
+        } finally {
+            if (before === undefined) delete process.env.IRONMAN_ELIGIBLE; else process.env.IRONMAN_ELIGIBLE = before;
+        }
+    });
+
+    test('takes nothing and reports when no slot can be freed', async () => {
+        const w = world();
+        for (const i of w.inventory) { i.id = 1265; i.name = 'Bronze pickaxe'; delete i.optionsWithIndex; }
+        const lines: string[] = [];
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: l => lines.push(l) });
+        o.arm(60);
+        w.step(); w.step();
+        w.give(NOTES);
+        w.step();
+        expect(await pumped(w, o.recover('nulodion'))).toBe(0);
+        expect(lines.some(l => l.startsWith('QUEST_OVERFLOW_STUCK'))).toBe(true);
+        expect(w.sent).toEqual([]);
+        o.stop();
+    });
+});
