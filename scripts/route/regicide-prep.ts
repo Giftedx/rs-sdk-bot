@@ -138,7 +138,8 @@ export function regicideFloatBuy(
     const runes = lundailHeldShort(bank, float.held);
     if (laws === 0 && runes.length === 0) return undefined;
     const bankCoins = bank[REGICIDE_PREP_ITEMS.coins] ?? 0;
-    const coins = lundailCoinTake(bankCoins, runes, regicideShort + laws + lundailTravelLaws(bank), 0);
+    // The same lines as the buy in acquireCosmicRunes: every law short plus the travel laws they replace, and the runes.
+    const coins = lundailCoinTake(bankCoins, [{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
     if (bankCoins - coins < float.coinReserve) return undefined;
     return { laws, runes, coins };
 }

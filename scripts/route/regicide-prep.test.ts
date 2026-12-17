@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
@@ -137,8 +137,8 @@ test('the Regicide Lundail visit also buys the teleport float, and keeps the run
     // 1 held + 4 for Regicide + 26 float = 31 laws; air and cosmic are short of RUNES_HELD.
     expect(buy.laws).toBe(26);
     expect(buy.runes.map((r) => [r.id, r.short])).toEqual([[556, 7], [564, 4]]);
-    // Twice the rune value: 80 x 30 laws + 8 x 7 air + 30 x 4 cosmic.
-    expect(buy.coins).toBe(80 * 30 + 8 * 7 + 30 * 4);
+    // The coins carried are lundailCoinTake of the buy's lines: 30 laws, 7 air, 4 cosmics.
+    expect(buy.coins).toBe(lundailCoinTake(49_317, [{ id: law, short: 30 }, { id: 556, short: 7 }, { id: 564, short: 4 }]));
     expect(bank[coins]! - buy.coins).toBeGreaterThanOrEqual(32_000);
     // The float adds no trip, and never spends the reserve.
     expect(regicideFloatBuy(bank, 0, float)).toBeUndefined();

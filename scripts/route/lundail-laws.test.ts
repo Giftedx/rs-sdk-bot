@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { lundailCoinTake } from '../../packages/workers/src/quest/legends-prep';
+import { LUNDAIL_COIN_MARGIN, LUNDAIL_COIN_SPARE, LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailCoinTake, lundailShelfCost } from '../../packages/workers/src/quest/legends-prep';
+import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
 
 test('lundail-laws takes an account and a law count of 1 to 250 (the Lundail shelf)', () => {
@@ -50,13 +52,45 @@ test('NATURES_TO_LEVEL buys the natures for High Alchemy casts to the level, at 
 });
 
 test('the nature buy takes every banked coin: IronKilt banks 14,456 of 19,682 for 209 natures (16,630 coins)', () => {
-    // 1,500 + 100 x 209 = 22,400 asks for more than the bank holds, so the trip withdraws the whole stack. The 5,226 pack
-    // coins stay in the pack (openBankChecked deposits nothing), so the trip carries all 19,682.
-    expect(lundailCoinTake(14_456, [{ short: 209 }])).toBe(14_456);
-    expect(lundailCoinTake(14_456, [{ short: 209 }]) + 5_226).toBe(19_682);
-    expect(lundailCoinTake(50_000, [{ short: 209 }])).toBe(22_400);
-    expect(lundailCoinTake(50_000, [])).toBe(1_500);
-    expect(lundailCoinTake(0, [{ short: 209 }])).toBe(0);
+    // 209 natures cost 16,630 from a full shelf, more than the bank holds, so the trip withdraws the whole stack. The 5,226
+    // pack coins stay in the pack (openBankChecked deposits nothing), so the trip carries all 19,682.
+    const nature = 561;
+    expect(lundailShelfCost(nature, 209)).toBe(16_630);
+    expect(lundailCoinTake(14_456, [{ id: nature, short: 209 }])).toBe(14_456);
+    expect(lundailCoinTake(14_456, [{ id: nature, short: 209 }]) + 5_226).toBe(19_682);
+    expect(lundailCoinTake(50_000, [{ id: nature, short: 209 }])).toBe(Math.ceil(16_630 * LUNDAIL_COIN_MARGIN) + LUNDAIL_COIN_SPARE);
+    expect(lundailCoinTake(50_000, [])).toBe(0);
+    expect(lundailCoinTake(0, [{ id: nature, short: 209 }])).toBe(0);
+});
+
+test('the teleport float takes the coins of its runes, not the whole bank, into the Wilderness', () => {
+    // HaggisIron before lundail-runes: 8,950 banked coins, 24 air, 5 fire, 3 water, 10 earth. The float buys 24 laws and
+    // the runes short of RUNES_HELD (83 air, 4 fire, 4 water): 2,015 coins from a full shelf.
+    const lines = [{ id: 563, short: 24 }, { id: 556, short: 83 }, { id: 554, short: 4 }, { id: 555, short: 4 }];
+    const price = lines.reduce((n, l) => n + lundailShelfCost(l.id, l.short), 0);
+    expect(price).toBe(2_015);
+    expect(lundailCoinTake(8_950, lines)).toBe(Math.ceil(price * LUNDAIL_COIN_MARGIN) + LUNDAIL_COIN_SPARE);
+    expect(lundailCoinTake(8_950, lines)).toBeLessThan(3_200);
+    // The margin covers a law shelf that other players bought 30 units down: 24 laws from 220 cost more than from 250.
+    const shelf = LUNDAIL_SHELF[563]!;
+    let bought = 0;
+    for (let k = 0; k < 24; k++) bought += shopUnitPrice(shelf.cost, LUNDAIL_SELL, LUNDAIL_DELTA, shelf.base - 30 - k, shelf.base);
+    expect(bought - lundailShelfCost(563, 24) + price).toBeLessThan(lundailCoinTake(8_950, lines));
+    // Lundail sells no unit past its shelf count.
+    expect(lundailShelfCost(564, 25)).toBe(lundailShelfCost(564, 20));
+    expect(lundailShelfCost(995, 10)).toBe(0);
+});
+
+test('LUNDAIL_SHELF matches the content: mage_arena.inv stock, item cost, the npc sell and delta', () => {
+    const [rule] = shopRules(/^lundail$/i, { x: 2536, z: 4719 });
+    expect(rule?.inv).toBe('magearena_runeshop');
+    expect([rule!.sell, rule!.delta]).toEqual([LUNDAIL_SELL, LUNDAIL_DELTA]);
+    const items = loadItems();
+    for (const [id, line] of Object.entries(LUNDAIL_SHELF)) {
+        const item = items.find((i) => i.id === Number(id))!;
+        expect([item.debugname, item.cost, rule!.stock.get(item.debugname)]).toEqual([item.debugname, line.cost, line.base]);
+    }
+    expect(Object.keys(LUNDAIL_SHELF).length).toBe(rule!.stock.size);
 });
 
 test('RUNES_HELD buys the teleport runes the bank lacks on the same trip, one stock line for each rune', () => {
@@ -83,11 +117,4 @@ test('with RUNES_HELD the trip buys that list and not the preset runes; without 
     const ids = (rs: { id: number; short: number }[]) => rs.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!);
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, held))).toEqual([[fire, 4], [water, 4], [air, 83]]);
     expect(ids(lundailTripRunes(bank, PRESETS as any, 0, undefined, {})).some(([id]) => id === death)).toBe(true);
-});
-
-test('a Lundail trip with no cosmic carries twice the value of the runes it buys, laws included', () => {
-    // 24 laws (value 40) and 7 air (value 4), no cosmic: 1,920 + 56, not 1,500 + 700.
-    expect(lundailCoinTake(50_000, [{ id: 556, short: 7 }], 24, 0)).toBe(1_976);
-    // The cosmic budget stays when cosmic runes are bought.
-    expect(lundailCoinTake(50_000, [], 2, 4)).toBe(1_660);
 });
