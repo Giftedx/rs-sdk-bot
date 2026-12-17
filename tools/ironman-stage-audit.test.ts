@@ -333,7 +333,7 @@ test('deadXpFindings flags rows that put most board ticks on boards they do not 
         row(0, 'before', 9000, { quests: ['Q0'] }),
         row(1, 'qp-only', 3000, { quests: ['Merlin', 'Nope'] }),
         // A whole quest row takes its measured XP before its planner XP and the reward table.
-        row(2, 'measured', 3000, { quests: ['Heroes'], xp: { fishing: 999 }, measured: { xp: { attack: 90, mining: 60, sailing: 7 }, src: 'live receipts K plan-09-heroes' } }),
+        row(2, 'measured', 3000, { quests: ['Heroes'], xp: { fishing: 999 }, measured: { xp: { attack: 90, mining: 60, sailing: 7 }, src: 'live receipts K plan-09-heroes', quests: ['Heroes'] } }),
         // Merlin is done (row 1): only Legends counts, from the table; its planner XP is for the whole row.
         row(3, 'legends', 3000, { quests: ['Legends', 'Merlin'], xp: { attack: 50 } }),
         // A quest done before: the table XP of the other quests (Merlin counts once), no measured or planner XP.
@@ -357,6 +357,11 @@ test('deadXpFindings flags rows that put most board ticks on boards they do not 
     ]);
     expect(deadXpFindings(rows, 1, account, rewards, model, 20001).map(f => f.stage)).toEqual(['plan-07-nonquest']);
     expect(account.xp.mining).toBe(50);
+    // A measure from an older shape of the row (other quests) gives way to the planner XP.
+    for (const old of [['Merlin', 'Other'], ['Other']]) {
+        const split = row(0, 'split', 20000, { quests: ['Merlin'], xp: { attack: 5 }, measured: { xp: { cooking: 50 }, src: 'm', quests: old } });
+        expect(deadXpFindings([split], 0, account, rewards, model).map(f => f.evidence)).toEqual(['planRowTicks(split); ironman-boards.json split']);
+    }
     // With every skill at 99, Overall is complete too: only the Quest Points board is open.
     const maxed: XpAccount = { xp: Object.fromEntries(skills.map(s => [s, 100])), questsDone: new Set() };
     expect(deadXpFindings([row(0, 'late', 20000, { xp: { attack: 5 } })], 0, maxed, rewards, model).map(f => f.text.split(';')[0]))
@@ -364,8 +369,8 @@ test('deadXpFindings flags rows that put most board ticks on boards they do not 
 });
 
 test('measuredRowXp takes the XP between receipts of the latest account run that passed the row', () => {
-    const r = (account: string, stage: string, finishedAt: string, skills?: Record<string, number>, pass = true): ReceiptLike =>
-        ({ account, stage, finishedAt, pass, ...(skills ? { state: { skills } } : {}) });
+    const r = (account: string, stage: string, finishedAt: string, skills?: Record<string, number>, pass = true, quests?: string[]): ReceiptLike =>
+        ({ account, stage, finishedAt, pass, ...(skills ? { state: { skills } } : {}), ...(quests ? { outputs: { questsComplete: quests } } : {}) });
     const got = measuredRowXp([
         r('A', 'plan-00-start', '1', { Attack: 0, Mining: 10 }),
         r('A', 'plan-05-heroes', '2', { Attack: 30, Mining: 10 }, false),
@@ -373,7 +378,7 @@ test('measuredRowXp takes the XP between receipts of the latest account run that
         r('A', 'plan-06-crest', '4', { Attack: 60, Mining: 15 }, false),
         r('A', 'plan-07-x', '5'),
         r('A', 'plan-08-y', '6', { Attack: 70, Mining: 5 }),
-        r('B', 'plan-09-heroes', '9', { Attack: 20, Mining: 0 }),
+        r('B', 'plan-09-heroes', '9', { Attack: 20, Mining: 0 }, true, ['Heroes']),
         r('B', 'plan-00-start', '1', { Attack: 0 }),
         r('B', 'plan-10-ghost', '8', { Attack: 5 }),
         r('B', 'plan-10-ghost', '85', { Attack: 7 }, false),
@@ -381,7 +386,7 @@ test('measuredRowXp takes the XP between receipts of the latest account run that
         r('C', 'plan-04-heroes', '0', { Attack: 0 }),
     ]);
     expect(Object.fromEntries(got)).toEqual({
-        heroes: { xp: { attack: 13 }, src: 'live receipts B plan-09-heroes' },
+        heroes: { xp: { attack: 13 }, src: 'live receipts B plan-09-heroes', quests: ['Heroes'] },
         ghost: { xp: { attack: 7 }, src: 'live receipts B plan-10-ghost' },
         y: { xp: { attack: 10 }, src: 'live receipts A plan-08-y' },
     });
