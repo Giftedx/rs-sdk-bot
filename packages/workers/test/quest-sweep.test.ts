@@ -301,7 +301,7 @@ test('Heckel stages the southern gate, observes the north side, and names a fail
  const io:HeckelIO={pos:()=>pos,held:()=>0,coins:()=>106,
   travel:async to=>{calls.push(`travel ${to.x},${to.z},${to.level}`);pos=to;return{ok:true};},
   gate:async()=>{calls.push('gate');if(gateFail)throw Error('Femi unresolved');if(gateMoves)pos={x:2461,z:3385,level:0};},
-  walk:async()=>({ok:false}),climb:async()=>{},open:async()=>false,row:()=>undefined,buy:async()=>{},close:async()=>{},wait:async ok=>ok()};
+  walk:async()=>({ok:false}),climb:async()=>{},open:async()=>false,row:()=>undefined,buy:async()=>{},close:async()=>{},wait:async ok=>ok(),stock:async()=>false};
  await fetchHeckelDust(io);
  expect(calls).toEqual(['travel 2461,3382,0','gate','travel 2493,3488,0']);
  calls.length=0;pos={x:2493,z:3488,level:0};await fetchHeckelDust(io);
@@ -323,7 +323,7 @@ test('Heckel dust from his own counter upstairs takes no gate, ground or ladder 
   walk:async to=>{calls.push(`walk ${to.x},${to.z},${to.level}`);pos={...to};return{ok:true};},
   climb:async up=>{calls.push(up?'up':'down');pos={x:2466,z:3494,level:up?1:0};},
   open:async()=>true,row:()=>({id:1975,count:5}),
-  buy:async()=>{held++;coins-=2;},close:async()=>{},wait:async ok=>ok()};
+  buy:async()=>{held++;coins-=2;},close:async()=>{},wait:async ok=>ok(),stock:async()=>true};
  expect(await fetchHeckelDust(io)).toEqual({ok:true});
  expect(calls).toEqual(['walk 2493,3488,1','walk 2466,3494,1','down']);
  expect(held).toBe(1);
@@ -2398,9 +2398,15 @@ test('Heckel dust purchase observes travel, both floors, one item and coin debit
   climb:async up=>{ops.push(up?1:3);pos={x:2466,z:3494,level:up?1:0};},
   open:async()=>true,row:()=>stock?{id:1975,count:stock}:undefined,
   buy:async row=>{expect(row.id).toBe(1975);if(credit){held++;coins-=2;}},close:async()=>{},
-  wait:async(ok,ticks)=>{waits.push(ticks);if(ticks===110)stock=1;return ok();}};
+  wait:async(ok,ticks)=>{waits.push(ticks);return ok();},
+  stock:async ticks=>{waits.push(ticks);if(ticks===110)stock=1;return stock>0;}};
  expect(await fetchHeckelDust(io)).toEqual({ok:true});
  expect(held).toBe(1);expect(coins).toBe(104);expect(pos.level).toBe(0);expect(ops).toEqual([1,3]);expect(waits).toContain(110);
+ // A buy sent during the stock wait that took the unit: no second buy.
+ held=0;let buys=0;pos={x:2615,z:3332,level:0};
+ const won:HeckelIO={...io,buy:async()=>{buys++;},stock:async()=>{held++;coins-=2;return true;}};
+ expect(await fetchHeckelDust(won)).toEqual({ok:true});
+ expect(held).toBe(1);expect(buys).toBe(0);
  held=0;credit=false;
  expect(await fetchHeckelDust(io)).toMatchObject({ok:false,detail:expect.stringContaining('inventory credit unobserved')});
  travel=false;pos={x:2493,z:3488,level:0};
