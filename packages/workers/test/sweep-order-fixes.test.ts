@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { appendShopSeen } from '../../core/src/shop-seen';
+import { offlineWaitMs } from '../../core/src/wait-offline';
 import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes, swapNeed } from '../src/quest/sweep';
+import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes, swapNeed } from '../src/quest/sweep';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -116,4 +121,28 @@ test('a cast-rune buy at a shelf without the rune takes the next spell that the 
         [558, 80, 300],
     ]);
     expect(castSwaps('dragon', 565, 40, 99, new Map())).toEqual([]);
+});
+
+test('a cast rune that the last guild open showed at 0 has no shelf on the next entry', () => {
+    const base = mkdtempSync(join(tmpdir(), 'cast-shelf-'));
+    try {
+        const varrock = { x: 3252, z: 3420, level: 0 };
+        const at = 1_797_527_601_918;
+        // No open on record: the blood shelf counts as open.
+        expect(castShelfEmpty('IronKilt', 565, 40, varrock, at, base)).toBe(false);
+        // Live IronKilt plan-70: the guild open showed 0 blood, 0 death and 1000 chaos.
+        appendShopSeen('live', { at, tick: 424, bot: 'IronKilt', shop: 'magic-guild-store', items: [
+            { id: 565, name: 'Blood rune', count: 0 }, { id: 560, name: 'Death rune', count: 0 }, { id: 562, name: 'Chaos rune', count: 1000 },
+        ] }, base);
+        // The next entry, 815 s later in a new process (no shop memory): blood has no shelf, chaos has one.
+        expect(castShelfEmpty('IronKilt', 565, 40, varrock, at + 815_000, base)).toBe(true);
+        expect(castShelfEmpty('IronKilt', 562, 75, varrock, at + 815_000, base)).toBe(false);
+        // 40 units at 300 ticks a unit restock the shelf in 12,000 ticks.
+        expect(castShelfEmpty('IronKilt', 565, 40, varrock, at + offlineWaitMs(12_000) - 1, base)).toBe(true);
+        expect(castShelfEmpty('IronKilt', 565, 40, varrock, at + offlineWaitMs(12_000), base)).toBe(false);
+        // The plan then takes the next spell down: death has three sellers, Betty and Aubury not seen, so Fire Blast.
+        expect(hauntedMineCastRunes(40, 99, () => 0, 55_099, (id) => castShelfEmpty('IronKilt', id, HAUNTED_CASTS[id]!.casts, varrock, at + 815_000, base)).rune).toBe(560);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });
