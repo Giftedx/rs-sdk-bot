@@ -9,6 +9,16 @@ import { planProgressiveSkiller } from '../aio-skiller';
 import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
+/** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
+const ERRAND_PROOFS: readonly (readonly [string, number, number, number, number])[] = [
+    ['cabbage-from-qp-free-early', 1965, 1, 3209, 3390],
+    ['jug-water-from-qp-free-early', 1937, 1, 3301, 3163],
+    ['lit-candle-from-qp-early-xp', 33, 1, 2605, 3209],
+    ['doogle-leaves-from-qp-early-xp', 1573, 1, 3150, 3410],
+    ['bucket-sand-from-qp-early-xp', 1783, 1, 2439, 3187],
+    ['swamp-tar-from-qp-mid-skilling', 1939, 2, 3144, 3203],
+];
+
 /** Varps that complete quests worth at least `minQp` quest points, largest first: each quest's varp (pack/varp.pack)
  *  at its complete value (knowledge/quests.json). Quests that share a varp stay out. Empty when a file is missing. */
 export function questPointVarps(minQp: number): Record<number, number> {
@@ -835,6 +845,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // that row: at 10 Hitpoints the route harm check refuses the walk past the Draynor Manor tree.
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1550', '1', 'TICKS=400'], { presetConfig: { position: { x: 3109, z: 3353, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 40, Hitpoints: 60 } } }), key: 'extra:garlic-from-draynor-manor' },
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['231', '3', 'TICKS=800'], { presetConfig: { position: { x: 2945, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Ranged: 99, Prayer: 70, Magic: 81 } } }), key: 'extra:snape-grass-from-falador' },
+    // The stacked errand steps (scripts/ironman-live-run/errand-stack.ts errandStep) that HaggisIron's plan rows 33, 34
+    // and 36 host, each from the host step's start tile with the account's combat levels. The case ticks are the errand
+    // cost: walk to the source, take the item, bank it.
+    ...ERRAND_PROOFS.map(([key, id, count, x, z]) => ({ ...skiller('foraging', 'spawn', 'fresh_lumbridge', [String(id), String(count), 'TICKS=400'],
+        { presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }), key: `extra:errand-${key}` })),
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
