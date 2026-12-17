@@ -635,6 +635,15 @@
         }
       },
       "evidence": "MEASURED",
+      "strict": {
+        "segment": "ironman-plan-stages 39-fletch-40-unlock",
+        "run": "50012270084",
+        "ticks": [
+          981,
+          887,
+          860
+        ]
+      },
       "source": "Fletching 40 is the minLevel of fletch-banked-willows and fletch-willow. Without this row only arrows-own (after smith-iron-furnace) or qp-frem-ikov-misc (after heroes-quest) reach it, which holds Fletching 99 late. Step: scripts/aio-skiller.ts woodcutting fresh45 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=40 (scripts/ironman-live-run/plan-stages.ts)."
     },
     {
