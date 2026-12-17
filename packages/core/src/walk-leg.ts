@@ -16,6 +16,24 @@ export function withoutReserveCounts(a: Account, reserve: Readonly<Record<string
     return { ...a, counts, items: a.items.filter(n => (counts[n] ?? 0) > 0) };
 }
 
+/**
+ * WALK_RESERVE_COUNTS=<item name>:<count>,...: stock that a later row needs, which every walk in this process keeps
+ * (plan-row-live.ts sets it, e.g. the Telekinetic Grab laws of the glass row). Added to the walk's own reserve.
+ */
+export function envReserveCounts(
+    env: Readonly<Record<string, string | undefined>> = process.env,
+    own?: Readonly<Record<string, number>>,
+): Readonly<Record<string, number>> | undefined {
+    const out: Record<string, number> = { ...own };
+    for (const part of (env.WALK_RESERVE_COUNTS ?? '').split(',').filter(Boolean)) {
+        const [name, count] = part.split(':');
+        const n = Number(count);
+        if (!name || !Number.isSafeInteger(n) || n < 0) throw Error(`WALK_RESERVE_COUNTS=${env.WALK_RESERVE_COUNTS}: expected <item name>:<count>,...`);
+        out[name] = (out[name] ?? 0) + n;
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
 /** Session surface needed to walk or interact along a single route leg. */
 export interface Walker extends TickSource {
     client?:unknown;

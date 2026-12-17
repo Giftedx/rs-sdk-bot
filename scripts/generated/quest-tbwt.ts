@@ -28,21 +28,39 @@ import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-kara
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
 
-/** Picks the nearest reachable, uncontested NPC matching `pred` (keeping our active combat target). */
-export function selectUncontestedTbwtNpc<T extends { index: number; distance?: number; reachable?: boolean; inCombat?: boolean }>(
+/**
+ * Keeps our active combat target while it lives; else picks the nearest reachable, uncontested, living NPC matching
+ * `pred`. A free NPC nearer than the target must not take the next click: the click ends the current fight.
+ */
+export function selectUncontestedTbwtNpc<T extends { index: number; distance?: number; reachable?: boolean; inCombat?: boolean; hp?: number | null }>(
     npcs: readonly T[],
     pred: (npc: T) => boolean,
     myTargetIndex: number | undefined,
     skipUntil: ReadonlyMap<number, number>,
     nowTick: number,
 ): T | undefined {
-    return npcs
-        .filter(n =>
-            pred(n)
-            && n.reachable !== false
-            && (!n.inCombat || n.index === myTargetIndex)
-            && (skipUntil.get(n.index) ?? 0) <= nowTick)
-        .sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999))[0];
+    const free = npcs.filter(n =>
+        pred(n)
+        && n.hp !== 0
+        && n.reachable !== false
+        && (!n.inCombat || n.index === myTargetIndex)
+        && (skipUntil.get(n.index) ?? 0) <= nowTick);
+    return free.find(n => n.index === myTargetIndex) ?? free.sort((a, b) => (a.distance ?? 999) - (b.distance ?? 999))[0];
+}
+
+/**
+ * The 9 hobgoblin_unarmed spawns of the Crafting Guild peninsula (maps/m45_50.jm2, m45_51.jm2) lie on a line from
+ * 2905,3295 to 2920,3266. From this tile each spawn is 15 tiles or nearer, inside the 20-tile target range; from the
+ * north end (2908,3290) the 2 south spawns are not.
+ */
+export const TBWT_PENINSULA_HOBS = { x: 2912, z: 3280 } as const;
+
+/**
+ * The log line for a spear first seen on the ground at the hobgoblins. `own` is the loot guard's verdict on that tick:
+ * false means no own kill or own drop covers the pile, so the run leaves it (another player's drop).
+ */
+export function tbwtDropLine(g: { id: number; x: number; z: number; distance?: number }, tick: number, own: boolean, at: { x: number; z: number }): string {
+    return `[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${tick} dist=${g.distance ?? -1} me=${at.x},${at.z} own=${own}`;
 }
 
 /**
@@ -448,9 +466,9 @@ try {
     }
 
     if (!heldSpear() && !heldKpSpear()) {
-        // Crafting Guild Peninsula (2908,3290) holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
+        // The Crafting Guild peninsula holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
         const usePeninsula = q.cnt(ITEM.coins) >= 60;
-        const hobSpot = usePeninsula ? { x: 2908, z: 3290 } : { x: 2791, z: 3013 };
+        const hobSpot = usePeninsula ? { ...TBWT_PENINSULA_HOBS } : { x: 2791, z: 3013 };
         const cross = async (outbound: boolean) => {
             const id = outbound ? 'npc:customs_officer:port-sarim@2953,3147' : 'npc:captain_tobias:karamja-musa-point@3028,3216';
             const boat = loadTravel().find(t => t.id === id);
@@ -469,7 +487,13 @@ try {
         const skipH = new Set<number>();
         let curH = -1, hCasts = 0, hXp = q.xp('Magic'), hLast = -100;
         const skipReach = new Map<number, number>();
-        const spearEnd = q.T() + 9000;
+        // A kill-rate bench (aio-bench case extra:tbwt-hob-rate) fights a fixed number of ticks and takes no spear.
+        const hobWindow = Number(process.env.TBWT_HOB_WINDOW ?? 0);
+        const spearStart = q.T();
+        const spearEnd = spearStart + (hobWindow || 9000);
+        const meleeXp0 = q.xp('Attack') + q.xp('Strength') + q.xp('Defence');
+        let clicks = 0, kills = 0, lastTgt = -1;
+        const deadAt = new Map<number, number>();
         while (q.T() < spearEnd && !heldSpear() && !heldKpSpear()) {
             await q.guard('hobgoblins');
             for (const g of q.st()?.groundItems ?? []) {
@@ -477,11 +501,11 @@ try {
                     const dk = `${g.id}:${g.x},${g.z}`;
                     if (!loggedDrops.has(dk)) {
                         loggedDrops.add(dk);
-                        console.log(`[TBWT_DROP] id=${g.id} at=${g.x},${g.z} tick=${q.T()}`);
+                        console.log(tbwtDropLine(g, q.T(), canLootDrop(g), { x: x(), z: z() }));
                     }
                 }
             }
-            const gSpear = SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25 && canLootDrop(g))).find(Boolean);
+            const gSpear = hobWindow ? undefined : SPEARS.map(id => (q.st()?.groundItems ?? []).find((g: any) => g.id === id && g.distance <= 25 && canLootDrop(g))).find(Boolean);
             if (gSpear && await tryPickup(gSpear, () => !!heldSpear(), 14)) {
                 break;
             }
@@ -489,12 +513,16 @@ try {
                 const unarmedHob = (n: any) => (n.id === 122 || (n.id === undefined && /^hobgoblin$/i.test(n.name ?? '') && (n.combatLevel ?? 28) <= 30));
                 const combat = (q.pos() as any)?.combat;
                 const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
-                const tgt = selectUncontestedTbwtNpc(q.st()?.nearbyNpcs ?? [], (n: any) => unarmedHob(n) && n.distance <= 20, myTarget, skipReach, q.T());
+                const npcsNow: any[] = q.st()?.nearbyNpcs ?? [];
+                if (myTarget !== undefined && myTarget >= 0 && (deadAt.get(myTarget) ?? -100) < q.T() - 10) lastTgt = myTarget;
+                if (lastTgt >= 0 && npcsNow.some(n => n.index === lastTgt && n.hp === 0)) { kills++; deadAt.set(lastTgt, q.T()); lastTgt = -1; }
+                const tgt = selectUncontestedTbwtNpc(npcsNow, (n: any) => unarmedHob(n) && n.distance <= 20, myTarget, skipReach, q.T());
                 if (tgt) {
                     if (myTarget === tgt.index) {
                         await q.waitTicks(1);
                     } else if (q.T() - hLast >= 4) {
                         hLast = q.T();
+                        clicks++;
                         const busy0 = q.msgCount(/can't reach that|someone else is fighting that/i);
                         await q.s.direct({ type: 'interactNpc', npcIndex: tgt.index, optionIndex: 2, reason: 'SDK' });
                         await q.waitTicks(1);
@@ -540,7 +568,15 @@ try {
             }
             await q.waitTicks(1);
         }
-        if (!heldSpear()) await q.fail('hobgoblins missing non-bronze spear');
+        const meleeXp = q.xp('Attack') + q.xp('Strength') + q.xp('Defence') - meleeXp0;
+        console.log(`TBWT_SPEAR ${JSON.stringify({ ticks: q.T() - spearStart, kills, clicks, meleeXp, spear: heldSpear() ?? null })}`);
+        if (!heldSpear() && !hobWindow) await q.fail('hobgoblins missing non-bronze spear');
+        // A bench of the spear loop alone (aio-bench cases extra:tbwt-spear-peninsula and extra:tbwt-hob-rate) ends here.
+        if (process.env.TBWT_UNTIL === 'spear') {
+            off();
+            await q.end(true, 'spear');
+            return;
+        }
         if (usePeninsula) {
             if (process.env.IRONMAN_LIVE_STAGE === '1') await cross(false);
             await q.travel('return to karamja banana', { ...T.banana, tol: 3 });

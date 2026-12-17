@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, bankPassWork, carryGathers, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, bankPassWork, carryGathers, netBankPass, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -434,6 +434,42 @@ test('a bank pass with nothing to deposit, withdraw or make room for skips the b
     // A coin withdrawal for fares keeps the bank.
     expect(bankPassWork({ deposits: [], withdraw: [{ id: 995, count: 5 }], free: 15, required: 12 })).toBe('withdraw');
     expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6 })).toBe('capacity');
+});
+
+test('a deposit that only makes room for a withdrawal of the same item nets out, so the bank view skips the bank', () => {
+    const salmon = 329, feather = 314, pickaxe = 1265;
+    // IronKilt's gobdip rerun after a Wydin shop wait: 5 salmon deposited, 5 withdrawn, 217 ticks to Draynor Bank.
+    const pack = [...Array(5).fill({ id: salmon, count: 1 }), { id: pickaxe, count: 1 }];
+    const gobdip = netBankPass([{ id: salmon, count: 5 }], [{ id: salmon, count: 5 }], pack);
+    expect(gobdip).toEqual({ deposits: [], withdraw: [] });
+    expect(bankPassWork({ ...gobdip, free: 13, required: 9 })).toBeNull();
+    // The coal rerun of elemental: 2 salmon deposited and 1 withdrawn leave 1 to deposit; the feathers stay a withdrawal.
+    expect(netBankPass([{ id: salmon, count: 2 }], [{ id: salmon, count: 1 }, { id: feather, count: 4 }], pack))
+        .toEqual({ deposits: [{ id: salmon, count: 1 }], withdraw: [{ id: feather, count: 4 }] });
+    // More withdrawn than deposited leaves the difference to withdraw, summed over split rows of one item.
+    expect(netBankPass([{ id: salmon, count: 2 }], [{ id: salmon, count: 3 }, { id: salmon, count: 1 }], pack))
+        .toEqual({ deposits: [], withdraw: [{ id: salmon, count: 2 }] });
+    // A deposit of all counts the pack's holding: 5 salmon against 3 withdrawn leaves 2 to deposit.
+    expect(netBankPass([{ id: salmon, count: -1 }], [{ id: salmon, count: 3 }], pack))
+        .toEqual({ deposits: [{ id: salmon, count: 2 }], withdraw: [] });
+    // Items on one side only pass through unchanged, a deposit of all included.
+    expect(netBankPass([{ id: pickaxe, count: -1 }], [{ id: salmon, count: 4 }], pack))
+        .toEqual({ deposits: [{ id: pickaxe, count: -1 }], withdraw: [{ id: salmon, count: 4 }] });
+});
+
+test('the bank view decides on the netted pass and keeps the planned pass when the bank has work', () => {
+    const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+    const net = src.indexOf('const net = netBankPass(planDeposits, p.withdraw, pack());');
+    const decide = src.indexOf('const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw');
+    expect(net).toBeGreaterThan(0);
+    expect(decide).toBeGreaterThan(net);
+    // The capacity check reads the netted withdrawals through inputRows().
+    const netted = src.indexOf('p.withdraw = net.withdraw;');
+    expect(netted).toBeGreaterThan(net);
+    expect(netted).toBeLessThan(decide);
+    expect(src.indexOf('if (work) p.withdraw = planned;')).toBeGreaterThan(decide);
+    // A skipped bank leaves no deposit for the pass to send away from a bank.
+    expect(src.indexOf('else planDeposits.length = 0;')).toBeGreaterThan(decide);
 });
 
 test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {

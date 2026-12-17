@@ -288,6 +288,15 @@ const RUNTIME_QUEST_LOCS = new Set([
     'troll_climbingrocks_bottom',
     'troll_mountain_shortcut_climbingrocks1',
     'troll_mountain_shortcut_climbingrocks2',
+    // The ungated ways out of the Troll Stronghold (quest_troll.rs2:116-118, :201-220): the stairs between its
+    // three floors, the back exit and the top exits. A quest row that ends inside (Troll Romance ends on floor 1) walks
+    // out by them.
+    'troll_stronghold_stairs',
+    'troll_stronghold_stairstop',
+    'troll_stronghold_exit',
+    'troll_stronghold_top_exit_left',
+    'troll_stronghold_top_exit_mid',
+    'troll_stronghold_top_exit_right',
 ]);
 
 export function filterRuntimeShortcutEdges(edges: readonly ShortcutEdge[]): ShortcutEdge[] {

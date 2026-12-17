@@ -941,6 +941,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
+    // The fire-talisman row of the Ironman route for an account with maxed melee: HaggisIron's levels and kit at that
+    // row (Prayer 81, Magic 65, Excalibur, Dragonfire shield, Beads of the dead) and its trout and salmon.
+    { key: 'extra:dark_wizard-maxed-melee', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
+      pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 }, equipment: [{ id: 616, count: 1, slot: 2 }, { id: 35, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }], bank: [{ id: 333, count: 300 }, { id: 329, count: 190 }] } },
     // A run that starts in the Yanille town dungeon walks out by the world router: the stairs cell west of the druid room
     // (2604,9476) and inside the room (2613,9485), out through the room door that opens from the room side only. The one
     // kill is at the Dark Wizards' Tower on the surface. An empty UNTIL_ITEM clears the profile's talisman target.
@@ -1487,6 +1492,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:walk-off-hudon-island', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2522', '3494', '0'], pass: ok, presetConfig: { position: { x: 2512, z: 3477, level: 0 } } },
     { key: 'extra:walk-out-of-witch-basement', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2900', '3480', '0'], pass: ok, timeoutMs: 300_000, presetConfig: { position: { x: 2907, z: 9873, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-ikov-pocket', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2619', '3332', '0'], pass: ok, timeoutMs: 600_000, presetConfig: { position: { x: 2639, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99 } } },
+    // Troll Romance ends on floor 1 of the Troll Stronghold (route-chain 50032824594 s7: no route from 2840,10049,1).
+    // The way out is the stronghold stairs and a top exit (UNGATED_QUEST_PASSAGES), then Trollheim to the target.
+    ...([['varrock', '3212', '3424'], ['legends-guild', '2728', '3348']] as const).map(([to, x, z]) => ({
+        key: `extra:walk-out-of-troll-stronghold-${to}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', x, z, '0'], pass: ok,
+        timeoutMs: 600_000,
+        presetConfig: { position: { x: 2840, z: 10049, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 50 }, varps: { 317: 50 } },
+    })),
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
@@ -1768,6 +1780,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
+    // HaggisIron's row-31 Lundail buy right after its knight farm: the farm's coins are in the pack, the bank holds the
+    // rest (route chain 50026144190 seed 7: 12,805 in the pack, 4,484 banked, and the trip bought 0 of 126 laws).
+    { key: 'extra:lundail-laws-pack-coins', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,"laws":(12[6-9]|1[3-9]\d|2\d\d),/.test(s),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
+        inventory: [{ id: 995, count: 12805 }],
+        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),

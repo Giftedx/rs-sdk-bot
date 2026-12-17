@@ -165,6 +165,22 @@ describe('crowd and danger rule', () => {
         expect(crowdDanger(hits, 190, { hp: 30, retreatAt: 10, foodHeal: 160, attackers: 1 }).leave).toBe(false);
     });
 
+    test('a low pack that a bank trip refills is a resupply, not a dangerous spot', () => {
+        // fighter:dark_wizard seed 7 (run 50027082723): 47 damage a minute, 125 cover with 7 lobsters left. Full
+        // 60 Hitpoints above the retreat line 9 and the 16-lobster load give 51 + 192 = 243.
+        const hits = Array.from({ length: 47 }, (_, i) => ({ tick: 1000 + i * 2, damage: 1 }));
+        const low = { hp: 41, retreatAt: 9, foodHeal: 84 + 9, attackers: 1 };
+        const out = crowdDanger(hits, 1095, { ...low, fullCover: 243 });
+        expect(out).toMatchObject({ leave: true, kind: 'resupply', damagePerMinute: 47 });
+        expect(out.reason).toContain('a bank trip gives 243');
+        // A full load that does not cover the rate is a dangerous spot.
+        expect(crowdDanger(hits, 1095, { ...low, fullCover: 140 })).toMatchObject({ leave: true, kind: 'crowd' });
+        // With no full cover the rule is the crowd rule.
+        expect(crowdDanger(hits, 1095, low)).toMatchObject({ leave: true, kind: 'crowd' });
+        // Too many attackers is a crowd at any cover.
+        expect(crowdDanger([], 100, { hp: 50, retreatAt: 10, foodHeal: 100, attackers: 3, fullCover: 1000 }).kind).toBe('crowd');
+    });
+
     test('old hits leave the window', () => {
         const hits = [{ tick: 0, damage: 50 }];
         expect(crowdDanger(hits, 150, { hp: 30, retreatAt: 10, foodHeal: 0, attackers: 1 }).damagePerMinute).toBe(0);
