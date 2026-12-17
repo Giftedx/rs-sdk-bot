@@ -1,7 +1,9 @@
-// Empties shop shelves for the next step of a bench chain: buys the whole stock of each item from one seller
-// (buyFromShops), then drops the items and the pack's coins. The next step starts at a shelf that reads 0, with none
+// Empties shop shelves for the next step of a bench chain: buys the whole stock of each item from each seller in turn
+// (buyFromShops), then drops the items and the pack's coins. The next step starts at shelves that read 0, with none
 // of the items held and only the bank's coins. The practice world keeps the shelves (scope=shared) between steps.
-// Usage: bun scripts/measure/shop-drain.ts <bot> <npcId> <x> <z> <level> <itemId,...>
+// With --seen, the script opens each drained shop once more, so the account's shop-seen record shows the empty shelf
+// (the live state of an account that read 0 at a seller before).
+// Usage: bun scripts/measure/shop-drain.ts <bot> [--seen] <npcId> <x> <z> <level> <itemId,...> [<npcId> <x> <z> <level> <itemId,...>]...
 import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { sellerShelf } from '../../packages/core/src/shop-index';
@@ -10,30 +12,42 @@ import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import { COINS } from '../../packages/workers/src/quest/sweep-needs';
 import { catalogItem } from '../../packages/workers/src/quest/sweep-plan';
 
-const [bot, npcArg, xArg, zArg, levelArg, itemsArg] = process.argv.slice(2);
-const npcId = Number(npcArg);
-const seller = { npc: 'Seller', npcId, tile: { x: Number(xArg), z: Number(zArg), level: Number(levelArg ?? 0) } };
-const ids = (itemsArg ?? '').split(',').filter(Boolean).map(Number);
-const s = await openBot(bot!);
+const [bot, ...rest] = process.argv.slice(2);
+const seen = rest.includes('--seen');
+const args = rest.filter((a) => a !== '--seen');
+if (!bot || args.length === 0 || args.length % 5 !== 0) throw Error('usage: shop-drain.ts <bot> [--seen] (<npcId> <x> <z> <level> <itemId,...>)...');
+const groups = Array.from({ length: args.length / 5 }, (_, g) => args.slice(g * 5, g * 5 + 5));
+const s = await openBot(bot);
 try {
     const world = await getWorld();
-    const buys = ids.map((id) => {
-        const it = catalogItem(id);
-        const full = it ? sellerShelf(npcId, it.debugname) : null;
-        if (!it || !full || full.stock < 1) throw Error(`npc ${npcId} does not stock item ${id}`);
-        return { id, name: it.name, count: full.stock, ...seller };
-    });
-    const why = await buyFromShops(s, world, buys);
-    if (why) throw Error(`shelf buy-out: ${why}`);
-    const bought = Object.fromEntries(ids.map((id) => [id, countById(s.sdk.getInventory(), id)]));
-    for (const id of [...ids, COINS]) {
-        const item = s.sdk.getInventory().find((i) => i.id === id);
-        if (item) await s.bot.dropItem(item, 'all');
+    const bought: Record<string, Record<number, number>> = {};
+    for (const [npcArg, xArg, zArg, levelArg, itemsArg] of groups) {
+        const npcId = Number(npcArg);
+        const seller = { npc: `Seller ${npcId}`, npcId, tile: { x: Number(xArg), z: Number(zArg), level: Number(levelArg) } };
+        const ids = itemsArg!.split(',').filter(Boolean).map(Number);
+        const buys = ids.map((id) => {
+            const it = catalogItem(id);
+            const full = it ? sellerShelf(npcId, it.debugname) : null;
+            if (!it || !full || full.stock < 1) throw Error(`npc ${npcId} does not stock item ${id}`);
+            return { id, name: it.name, count: full.stock, ...seller };
+        });
+        const why = await buyFromShops(s, world, buys);
+        if (why) throw Error(`shelf buy-out at npc ${npcId}: ${why}`);
+        bought[npcId] = Object.fromEntries(ids.map((id) => [id, countById(s.sdk.getInventory(), id)]));
+        // The open of this buy prints the full shelf; one more open prints it empty. Its 0-stock result is expected.
+        if (seen) await buyFromShops(s, world, buys.map((b) => ({ ...b, count: 1 })));
+        for (const id of ids) {
+            const item = s.sdk.getInventory().find((i) => i.id === id);
+            if (item) await s.bot.dropItem(item, 'all');
+        }
         // The next step reads the shelf itself: no drained mark from this buy-out.
-        clearShopItemDrained(npcId, id);
+        for (const id of ids) clearShopItemDrained(npcId, id);
     }
-    const left = [...ids, COINS].filter((id) => countById(s.sdk.getInventory(), id) > 0);
-    console.log(`SHOP_DRAIN ${JSON.stringify({ npcId, bought, left })}`);
+    const coins = s.sdk.getInventory().find((i) => i.id === COINS);
+    if (coins) await s.bot.dropItem(coins, 'all');
+    const ids = [...new Set(groups.flatMap((g) => g[4]!.split(',').map(Number))), COINS];
+    const left = ids.filter((id) => countById(s.sdk.getInventory(), id) > 0);
+    console.log(`SHOP_DRAIN ${JSON.stringify({ bought, seen, left })}`);
     await finish([s], left.length === 0, `shop-drain ${JSON.stringify(bought)}${left.length ? ` left ${left.join(',')}` : ''}`);
 } catch (e) {
     await finish([s], false, String(e));

@@ -903,3 +903,33 @@ test('a seller walk that hits the live route-plan limit ends the short buy with 
         resetDrainedShopsForTest();
     }
 });
+
+// Live IronKilt plan-70: the Magic Guild door left the bot outside, then Betty and Aubury read 0 death, and the buy ended
+// "bought 0 of 22 Death rune from 2 sellers wait_offline=150" with the guild not tried again.
+test('a seller whose walk failed is tried once more before the buy ends with a logged-out wait', async () => {
+    resetDrainedShopsForTest();
+    const shops = deathRuneShops({ 583: 50, 461: 0, 553: 0 });
+    shops.goTo(DEATH_BUY.alts[1]!.tile);
+    // Every route to Betty fails until a walk toward the Magic Guild has started: the first Betty walk fails whole.
+    let guildTried = false;
+    const tries: string[] = [];
+    shops.world.route = (_from: unknown, to: { x: number; z: number; level: number }) => {
+        if (to.x < 2700) guildTried = true;
+        const betty = to.x === DEATH_BUY.tile.x && to.z === DEATH_BUY.tile.z;
+        if (betty) tries.push(guildTried ? 'ok' : 'fail');
+        if (betty && !guildTried) return { ok: false, reason: 'no-route', detail: 'test: no route' };
+        shops.goTo(to);
+        return { ok: true, cost: 0, legs: [] };
+    };
+    try {
+        const err = await buyFromShops(shops.s, shops.world, [DEATH_BUY], false, undefined, undefined, undefined, () => false, () => false);
+        expect(tries[0]).toBe('fail');
+        expect(tries.at(-1)).toBe('ok');
+        expect(err).toBeNull();
+        expect(shops.opened).toEqual([553, 583]);
+        expect(shops.death()).toBe(9);
+    } finally {
+        shops.stop();
+        resetDrainedShopsForTest();
+    }
+});

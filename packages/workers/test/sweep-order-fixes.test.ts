@@ -7,6 +7,7 @@ import { offlineWaitMs } from '../../core/src/wait-offline';
 import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { castShelfEmpty, castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes, swapNeed } from '../src/quest/sweep';
+import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -145,4 +146,38 @@ test('a cast rune that the last guild open showed at 0 has no shelf on the next 
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
+});
+
+test('a seller whose last seen shelf was short goes after the sellers not seen short', () => {
+    // Live IronKilt plan-70 at Varrock east bank: 44 chaos runes. Aubury (0 chaos 103 s before) and Betty (0 chaos
+    // 190 s before) were planned before the Magic Guild (1000 chaos).
+    const aubury = { npc: 'Aubury', npcId: 553, tile: { x: 3253, z: 3402, level: 0 } };
+    const betty = { npc: 'Betty', npcId: 583, tile: { x: 3012, z: 3259, level: 0 } };
+    const guild = { npc: 'Magic Store owner', npcId: 461, tile: { x: 2595, z: 3087, level: 1 } };
+    const here = { x: 3254, z: 3420, level: 0 };
+    const none = () => false;
+    const seen = new Set([553, 583]);
+    const order = (o: Partial<Parameters<typeof sellerOrder>[1]>) => sellerOrder([aubury, betty, guild], { open: none, drained: none, seenShort: none, here, ...o }).map((c) => c.npc);
+    expect(order({ seenShort: (id) => seen.has(id) })).toEqual(['Magic Store owner', 'Aubury', 'Betty']);
+    // With no shelf seen short, the nearest seller in reach still comes first.
+    expect(order({})).toEqual(['Aubury', 'Betty', 'Magic Store owner']);
+    // The open shop and the drain marks still rank before a seen shelf.
+    expect(order({ seenShort: (id) => seen.has(id), open: (id) => id === 553 })[0]).toBe('Aubury');
+    expect(order({ seenShort: (id) => id === 553, drained: (id) => id === 461 })).toEqual(['Betty', 'Aubury', 'Magic Store owner']);
+});
+
+test('a seller seen short of the buy keeps its place when a swap rune is on its shelf', () => {
+    // Haunted Mine chaos with the Fire Strike swap: 100 mind runes and 225 air runes.
+    const b = { id: 562, count: 75, swaps: [{ id: 558, count: 100, name: 'Mind rune', with: [{ id: 556, count: 225 }] }] };
+    const shelves: Record<number, Set<number>> = { 553: new Set([562]), 583: new Set([562, 558]), 461: new Set() };
+    const short = (npcId: number, itemId: number) => shelves[npcId]!.has(itemId);
+    // Aubury short of chaos, mind and air seen in stock: the swap serves the buy there.
+    expect(seenShortForBuy(b, 553, short)).toBe(false);
+    // Betty short of chaos and mind (live IronKilt plan-70): short.
+    expect(seenShortForBuy(b, 583, short)).toBe(true);
+    // The swap's air rune short too: short.
+    expect(seenShortForBuy(b, 553, (npcId, itemId) => itemId === 562 || itemId === 556)).toBe(true);
+    // Not short of the buy itself.
+    expect(seenShortForBuy(b, 461, short)).toBe(false);
+    expect(seenShortForBuy({ id: 562, count: 75 }, 553, short)).toBe(true);
 });

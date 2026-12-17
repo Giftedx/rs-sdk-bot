@@ -1482,14 +1482,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const flags = questFlags(s.client);
             const vikingComplete = flags?.find((f) => f.name === QUEST_NAMES.viking)?.state === 'complete';
             const watchtowerComplete = flags?.find((f) => f.name === QUEST_NAMES.watchtower)?.state === 'complete';
-            const ranked = (d: string, at: Tile) =>
-                empty.has(itemIdOf(d) ?? -1)
-                    ? []
-                    : sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
-                          .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)))
-                          .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock }));
+            // With a count, a seller whose last seen shelf was short of it (shelfShortSinceSeen) goes after the others: live
+            // IronKilt plan-70 planned 44 chaos from Aubury and Betty, both seen at 0 chaos, before the Magic Guild.
+            const ranked = (d: string, at: Tile, count?: number) => {
+                if (empty.has(itemIdOf(d) ?? -1)) return [];
+                const id = itemIdOf(d);
+                const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
+                    .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)));
+                const short = (n: (typeof list)[number]) => count !== undefined && id !== undefined && shelfShortSinceSeen(account, n.title, id, count, n.restockTicks);
+                return [...list.filter((n) => !short(n)), ...list.filter(short)]
+                    .map((n) => ({ npc: n.npc, npcId: n.npcId, tile: n.tile, title: n.title, stock: n.stock }));
+            };
             const shops = (items: readonly Item[]) =>
-                shopPlan(items, here(), catalogItem, (d, at) => ranked(d, at)[0] ?? null, ranked, (d, seller, cost) => keeperUnitPrice(seller.npc, seller.tile, d, cost));
+                shopPlan(items, here(), catalogItem, (d, at, count) => ranked(d, at, count)[0] ?? null, ranked, (d, seller, cost) => keeperUnitPrice(seller.npc, seller.tile, d, cost));
             const sellerAt = (id: number) => {
                 const it = catalogItem(id);
                 const n = it && id !== COINS ? ranked(it.debugname, here())[0] : null;

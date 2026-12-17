@@ -554,6 +554,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       output: /LEDGER ticks=(\d+)[^\r\n]*\r?\n[^\r\n]*RESULT (?:ok qp=|fail quest-sweep)/,
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| QUEST_SWEEP_CAST_SWAP \{"from":565,"to":562,/m.test(s)
         && /^ {2}\| RESULT ok qp=2 [^\r\n]*\bdied=false\b/m.test(s) },
+    // Live IronKilt plan-70 at Aubury: the account had read 0 chaos, 0 death and 0 mind at Aubury and Betty, and 0 blood
+    // and 0 death at the Magic Guild, which held 1000 chaos. shop-drain.ts --seen empties those shelves and opens each
+    // one more time, so the practice shop-seen record shows them empty, and ends at Aubury. The sweep plans chaos; the
+    // sellers seen short (shelfShortSinceSeen) go after the guild, in the plan and in the buy order. The mind-stocked
+    // variant keeps Aubury's and Betty's mind runes: Aubury serves the Fire Strike swap (seenShortForBuy) where the bot stands.
+    ...([['', '560,562,558'], ['-mind-stocked', '560,562']] as const).map(([variant, runes]) =>
+      ({ key: `extra:ironman-hauntedmine-seen-short-sellers${variant}`, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 600_000,
+        scriptArgs: [`scripts/measure/shop-drain.ts --seen 461 2595 3087 1 565,560 583 3012 3259 0 ${runes} 553 3253 3402 0 ${runes}`, 'scripts/aio-quester.ts sweep hauntedmine'],
+        presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 2613, z: 3093, level: 0 }, coins: 1_500_000,
+          equipment: [{ id: 1153, slot: 0 }, { id: 1287, slot: 3 }, { id: 1115, slot: 4 }, { id: 1191, slot: 5 }, { id: 1067, slot: 7 }].map(i => ({ ...i, count: 1 })),
+          inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
+          bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 385, count: 14 }, { id: 329, count: 20 }, { id: 995, count: 55_099 }] },
+        output: /LEDGER ticks=(\d+)[^\r\n]*\r?\n[^\r\n]*RESULT (?:ok qp=|fail quest-sweep)/,
+        pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s)
+          && /^ {2}\| RESULT ok qp=2 [^\r\n]*\bdied=false\b/m.test(s) } as BenchCase)),
     // The Treus pack that morytania-prep treusSharkShortfall leaves an account with 167 salmon and no sharks: 8 sharks
     // and 13 salmon in place of the 21 sharks (mealPlan fill), from the cart-end ladder through the boss fight.
     { key: 'extra:hauntedmine-treus-salmon-pack', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine_lift', scriptArgs: ['hauntedmine', 'HM_FROM=lift'], timeoutMs: 180_000,
