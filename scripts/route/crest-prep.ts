@@ -546,6 +546,13 @@ export function shiloGemStep(spot: RuniteSpot, nowMs: number, idle: number): Shi
     return { action: 'leave', waitTicks: Math.max(1, due - SNIPE_LEAD_TICKS), next };
 }
 
+/**
+ * The player count that scales the gem rock respawn to `respawnTicks` (scale_by_playercount: base * (4000 - players)
+ * / 4000, truncated): live IronKilt measured 143 ticks, so 1140 players.
+ */
+export const shiloPlayersFor = (respawnTicks: number): number =>
+    Math.max(1, Math.min(2000, 4000 - Math.ceil((respawnTicks * 4000) / SHILO_GEM_RESPAWN_TICKS)));
+
 export const shiloGemsEmptyText = (gems: number, wait: number) =>
     `crest-prep shilo gem rocks contested, all mined after ${gems} gems this login ${waitOfflineText(wait)}`;
 
@@ -555,7 +562,7 @@ export const shiloGemsEmptyText = (gems: number, wait: number) =>
  * `idleTicks` without a gem. A test replaces `mine`.
  */
 export const shiloGemMiner = {
-    async mine(q: QuestPrepHandle, o: { keep: readonly number[]; knife: boolean; stop: () => boolean; idleTicks: number }): Promise<{ gems: number; end: string }> {
+    async mine(q: QuestPrepHandle, o: { keep: readonly number[]; knife: boolean; stop: () => boolean; idleTicks: number; respawnTicks?: number }): Promise<{ gems: number; end: string }> {
         const xp0 = q.xp('Mining');
         let end = 'done';
         try {
@@ -569,6 +576,10 @@ export const shiloGemMiner = {
                     MINING_KNIFE: o.knife ? '1' : '0',
                     MINING_KEEP: o.keep.join(','),
                     IDLE_TICKS: String(o.idleTicks),
+                    // Race the rival for the rocks it stands by, and time the knife prime and the walk to the next rock
+                    // by the measured respawn, not the 1-player 200 ticks.
+                    MINING_CONTEST: '1',
+                    ...(o.respawnTicks ? { MINING_PLAYERS: String(shiloPlayersFor(o.respawnTicks)) } : {}),
                 },
             }), o.stop);
             if (!r.ok) end = r.detail;
@@ -675,7 +686,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 const keep = [CREST_PREP_ITEMS.uncutRuby, ...[...SHILO_GEM_JUNK].filter(id => !legendsDone && 28 - q.inv().length > 2
                     && LEGENDS_GEM_PAIRS.some(([cut, uncut]) => uncut === id && (bank[cut] ?? 0) + (bank[uncut] ?? 0) + q.cnt(cut) + q.cnt(uncut) === 0))];
                 const packKept = () => keep.some(id => id !== CREST_PREP_ITEMS.uncutRuby && q.cnt(id) > 0);
-                const r = await shiloGemMiner.mine(q, { keep, knife: Boolean(kit), stop: () => held() >= want || packKept(), idleTicks: SHILO_IDLE_TICKS });
+                const r = await shiloGemMiner.mine(q, { keep, knife: Boolean(kit), stop: () => held() >= want || packKept(), idleTicks: SHILO_IDLE_TICKS, respawnTicks: spot.respawnTicks });
                 gems += r.gems;
                 if (r.gems > 0) idleFrom = q.s.tick();
                 if (!SHILO_MINE_ENDS.test(r.end)) await q.fail(`crest-prep shilo gem mining: ${r.end}`);

@@ -18,6 +18,7 @@ import {
     shiloGemSpot,
     shiloGemStep,
     shiloGemsEmptyText,
+    shiloPlayersFor,
     shiloGemUp,
     type CrestPrepHandle,
 } from './crest-prep';
@@ -1050,3 +1051,10 @@ test('the merchant skip reads the live record by account, with no session server
     expect(ardougneRubyGone(last, at + 2_451_011)).toBe(true);
 });
 
+
+test('the measured gem rock respawn gives the player count that scales the rotation to it', async () => {
+    const { respawnTicks } = await import('../../packages/workers/src/gather/mining-rotation');
+    // Live IronKilt measured 143 ticks at the Shilo rocks.
+    expect(shiloPlayersFor(143)).toBe(1140);
+    for (const r of [120, 143, 150, 199]) expect(respawnTicks(SHILO_GEM_RESPAWN_TICKS, shiloPlayersFor(r))).toBe(r);
+});
