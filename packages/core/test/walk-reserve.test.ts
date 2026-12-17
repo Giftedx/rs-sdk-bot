@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { envReserveCounts, withoutReserveCounts } from '../src/walk-leg';
-import { withoutSpells } from '../src/walk';
+import { castAccount, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
 test('WALK_RESERVE_COUNTS keeps a later row\'s laws out of every walk', () => {
@@ -19,4 +19,18 @@ test('WALK_RESERVE_COUNTS keeps a later row\'s laws out of every walk', () => {
     const masked = withoutReserveCounts(only, reserve);
     expect(masked.items).not.toContain('lawrune');
     expect(masked.counts?.lawrune ?? 0).toBe(withoutSpells(only).counts?.lawrune ?? 0);
+});
+
+test('a cast spends the staged pack runes while a later row holds bank runes', () => {
+    // The sweep staged one Camelot Teleport (5 airs, 1 law) with WALK_RESERVE_COUNTS=lawrune:102,airrune:102 set.
+    const prev = process.env.WALK_RESERVE_COUNTS;
+    process.env.WALK_RESERVE_COUNTS = 'lawrune:102,airrune:102';
+    try {
+        const pack = { items: ['lawrune', 'airrune'], counts: { lawrune: 1, airrune: 5 } } as unknown as Account;
+        expect(castAccount(pack, {}).counts).toMatchObject({ lawrune: 1, airrune: 5 });
+        // The caller's own reserve still applies to the pack.
+        expect(castAccount(pack, { reserveCounts: { airrune: 5 } }).items).not.toContain('airrune');
+    } finally {
+        if (prev === undefined) delete process.env.WALK_RESERVE_COUNTS; else process.env.WALK_RESERVE_COUNTS = prev;
+    }
 });
