@@ -197,14 +197,18 @@ describe('carried errands', () => {
         expect(carryStep('scripts/aio-quester.ts sweep fluffs', [])).toBe('scripts/aio-quester.ts sweep fluffs');
     });
 
-    test('the plan carries doogle leaves for Big Chompy Bird Hunting on the Gertrude\'s Cat sweep', () => {
-        const at = planStages().find(s => planRowInfo(s.id)?.row === 'qp-early-xp')!;
+    // Gertrude's Cat (fluffs) is in qp-early-late, after Big Chompy Bird Hunting (qp-mid-skilling): only a place before
+    // the consumer hosts its errand, so no sweep carries the doogle leaves and the errand stays with its quest. When an
+    // order puts the fluffs sweep first again, test its carry here (QUEST_SWEEP_CARRY=1573:1).
+    test('no plan stage carries doogle leaves while the Gertrude\'s Cat sweep runs after Big Chompy Bird Hunting', () => {
+        const rowOf = (id: string) => planRowInfo(id)?.row;
+        const stages = planStages();
+        const fluffs = stages.findIndex(s => (planRowInfo(s.id)?.spec as { steps?: { text: string }[] }).steps?.some(st => st.text === 'scripts/aio-quester.ts sweep fluffs'));
+        const chompy = stages.findIndex(s => rowOf(s.id) === 'qp-mid-skilling');
+        expect(rowOf(stages[fluffs]!.id)).toBe('qp-early-late');
+        expect(fluffs).toBeGreaterThan(chompy);
         const view = { skills: {} as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() };
-        const steps = (planRowInfo(at.id)!.spec as { steps: { text: string }[] }).steps;
-        const doogle = hostErrands(at.id, view).find(e => e.id === 1573)!;
-        expect(steps[doogle.before]!.text).toBe('scripts/aio-quester.ts sweep fluffs');
-        expect(doogle.carry).toBe(true);
-        expect(carryStep(steps[doogle.before]!.text, [doogle])).toBe('scripts/aio-quester.ts sweep fluffs QUEST_SWEEP_CARRY=1573:1');
+        expect(stages.filter(s => hostErrands(s.id, view).some(e => e.id === 1573)).map(s => s.id)).toEqual([]);
     });
 });
 
