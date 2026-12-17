@@ -5,6 +5,7 @@ import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
+import { readShopShelves, recordShopShelf, shelfKey } from '../../packages/core/src/shop-shelf';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -17,7 +18,7 @@ import {
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-helpers';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { waitOfflineText } from '../../packages/core/src/wait-offline';
+import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 
 export const CREST_PREP_ITEMS = {
     coins: 995,
@@ -499,6 +500,37 @@ const inShilo = (q: QuestPrepHandle) => {
     return Boolean(p && p.worldX >= 2815 && p.worldX <= 2875 && p.worldZ <= 3015);
 };
 
+// The Ardougne gem merchant (npc 570 at 2669,3303, maps/m41_51.jm2) keeps 1 cut ruby and restocks it each 60000
+// ticks (ardougne_east.inv ardougnegemstall). A buy of stocked goods keeps Iron Man status (Player.ironmanShopBuy
+// disqualifies only unstocked goods). Live IronKilt plan-50 found all 7 Shilo rocks mined (loc 452, rocks2) at 5
+// logins in a row, though a mined rock comes back within 200 ticks: another player mines them. When they are all
+// mined, the merchant's ruby comes first: the planner route is Vigroy's cart, the Brimhaven ship and a walk.
+const GEM_MERCHANT = { x: 2669, z: 3303 };
+const GEM_MERCHANT_NPC = /^gem merchant$/i;
+const GEM_MERCHANT_SHOP = 'ardougnegemstall';
+export const ARDOUGNE_RUBY_RESTOCK_TICKS = 60_000;
+/** True when an account saw the merchant's ruby shelf empty within one restock: the walk would find it empty. */
+export const ardougneRubyGone = (seen: { count: number; at: number } | undefined, now: number) =>
+    Boolean(seen && seen.count < 1 && now - seen.at < offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS));
+
+async function buyArdougneRuby(q: QuestPrepHandle): Promise<boolean> {
+    const server = q.s.lifecycle?.server ?? '';
+    const key = shelfKey(CREST_PREP_ITEMS.ruby, GEM_MERCHANT_SHOP);
+    const seen = server ? readShopShelves(server, Date.now(), undefined, offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS))[key] : undefined;
+    if (ardougneRubyGone(seen, Date.now())) {
+        console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ skipped: 'seen empty', seen })}`);
+        return false;
+    }
+    await q.travel('to ardougne gem merchant', { x: GEM_MERCHANT.x, z: GEM_MERCHANT.z, tol: 2 });
+    await buyFromNpcShop(q, GEM_MERCHANT_NPC, [{ id: CREST_PREP_ITEMS.ruby, pattern: /^ruby$/i, wantTotal: 1 }]);
+    const got = q.cnt(CREST_PREP_ITEMS.ruby) >= 1;
+    if (!got && server && isShopItemDrained(GEM_MERCHANT_NPC, CREST_PREP_ITEMS.ruby)) {
+        recordShopShelf(server, GEM_MERCHANT_SHOP, [{ id: CREST_PREP_ITEMS.ruby, count: 0 }]);
+    }
+    console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ got, seen: seen ?? null })}`);
+    return got;
+}
+
 async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     if (q.cnt(CREST_PREP_ITEMS.ruby) >= 1) return;
     if (!inShilo(q)) {
@@ -536,6 +568,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 const atRocks = locs.filter((l: any) => SHILO_GEM_TILES.some(([x, z]) => l.x === x && l.z === z))
                     .map((l: any) => [l.x, l.z, l.id]);
                 console.log(`SHILO_GEM_EMPTY ${JSON.stringify({ locs: locs.length, atRocks, gems, tick: q.s.tick() - arrived })}`);
+                if (await buyArdougneRuby(q)) return;
                 await q.fail(shiloGemsEmptyText(gems, shiloGemRespawnWait(firstMineTick, q.s.tick())));
             }
             await q.waitTicks(2);
