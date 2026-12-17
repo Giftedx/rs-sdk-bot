@@ -127,14 +127,18 @@ describe('freeSlotPlan', () => {
     test('keeps reserved food and food that is not on the quest list', () => {
         expect(freeSlotPlan(pack, { food: [379, SHARK], reserved: { [SHARK]: 2, 379: 1 } })).toEqual({ kind: 'drop', id: 1511, slot: 3 });
     });
+    test('drops the food at full hitpoints: a meal heals nothing and waits out the last one', () => {
+        expect(freeSlotPlan(pack, { food: [379, SHARK], healed: true })).toEqual({ kind: 'drop', id: SHARK, slot: 1 });
+    });
     test('never frees the slot with an item the overflow holds or the caller keeps', () => {
         expect(freeSlotPlan(pack, { food: [SHARK], floor: new Set([SHARK]), keep: new Set([1511]) })).toBeNull();
     });
 });
 
 // A pack of 28 with one shark per slot past the given items, and a server that drops a give that does not fit.
-function world(opts: { guard?: boolean; publicPile?: boolean } = {}) {
-    let tick = 100;
+function world(opts: { guard?: boolean; publicPile?: boolean; hp?: number; eatDelay?: boolean } = {}) {
+    let tick = 100, eatDelay = -1;
+    const skills = [{ name: 'Hitpoints', level: opts.hp ?? 80, baseLevel: 97 }];
     const listeners = new Set<() => void>();
     const inventory: any[] = Array.from({ length: 28 }, (_, slot) => ({ id: SHARK, slot, count: 1, name: 'Shark', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }));
     const groundItems: any[] = opts.publicPile ? [pile(MOULD)] : [];
@@ -147,7 +151,15 @@ function world(opts: { guard?: boolean; publicPile?: boolean } = {}) {
     const client: any = {
         executeBotAction(a: any) {
             sent.push(a);
-            if (a.type === 'useInventoryItem') inventory.splice(inventory.findIndex(i => i.slot === a.slot), 1);
+            // consume.rs2: a meal inside the last one's 3 ticks does nothing.
+            if (a.type === 'useInventoryItem' && !(opts.eatDelay && eatDelay >= tick)) {
+                inventory.splice(inventory.findIndex(i => i.slot === a.slot), 1);
+                eatDelay = tick + 2;
+            }
+            if (a.type === 'dropItem') {
+                const [item] = inventory.splice(inventory.findIndex(i => i.slot === a.slot), 1);
+                groundItems.push(pile(item.id));
+            }
             if (a.type === 'pickupItem') {
                 const i = groundItems.findIndex(g => g.id === a.itemId && g.x === a.x && g.z === a.z);
                 if (i >= 0 && inventory.length < 28) { groundItems.splice(i, 1); give(a.itemId); }
@@ -158,7 +170,7 @@ function world(opts: { guard?: boolean; publicPile?: boolean } = {}) {
     const s: any = {
         name: 'HaggisIron', client,
         tick: () => tick,
-        sdk: { getState: () => ({ tick, player, inventory: [...inventory], groundItems: [...groundItems], nearbyNpcs: [], nearbyPlayers: [] }) },
+        sdk: { getState: () => ({ tick, player, skills, inventory: [...inventory], groundItems: [...groundItems], nearbyNpcs: [], nearbyPlayers: [] }) },
         onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
         direct: (a: any) => Promise.resolve(s.client.executeBotAction(a)),
     };
@@ -190,6 +202,34 @@ describe('watchQuestOverflow', () => {
         expect(w.groundItems).toEqual([]);
         expect(w.sent.filter(a => a.type === 'useInventoryItem')).toHaveLength(2);
         expect(lines.filter(l => l.startsWith('QUEST_OVERFLOW_PICKUP'))).toHaveLength(2);
+        o.stop();
+    });
+
+    test('an eat inside the last meal\'s 3 ticks goes again', async () => {
+        const w = world({ eatDelay: true });
+        const lines: string[] = [];
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: l => lines.push(l) });
+        o.arm(60);
+        w.step(); w.step();
+        w.give(NOTES); w.give(MOULD);
+        w.step();
+        expect(await pumped(w, o.recover('nulodion'))).toBe(2);
+        expect(lines.some(l => l.startsWith('QUEST_OVERFLOW_STUCK'))).toBe(false);
+        o.stop();
+    });
+
+    test('at full hitpoints it drops sharks and leaves them on the floor', async () => {
+        const w = world({ hp: 97 });
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: () => {} });
+        o.arm(60);
+        w.step(); w.step();
+        w.give(NOTES); w.give(MOULD);
+        w.step();
+        expect(await pumped(w, o.recover('nulodion'))).toBe(2);
+        expect(w.sent.filter(a => a.type === 'dropItem')).toHaveLength(2);
+        expect(w.sent.filter(a => a.type === 'useInventoryItem')).toHaveLength(0);
+        expect(w.groundItems.map(g => g.id)).toEqual([SHARK, SHARK]);
+        expect(o.pending()).toEqual([]);
         o.stop();
     });
 

@@ -8,10 +8,10 @@
 // window, on a tick with no free pack slot, is the overflow. Every other pile is never taken: a pile seen before the
 // window, a pile on another tile, a pile that came while the pack had room, and a tile that also holds a pile the step
 // cannot name as its own (ironman-ground.ts OwnGroundPiles: a pickup takes the first pile of an item on a tile).
-// After the talk the step frees a slot (eats a quest food beyond its reserve, else drops raw junk) and takes each pile.
+// After the talk the step frees a slot (a quest food beyond its reserve, eaten when hurt and dropped at full hitpoints,
+// else a raw junk item dropped) and takes each pile.
 
 import { OwnGroundPiles, type GroundPile } from '../../../core/src/ironman-ground';
-import { countById } from '../../../core/src/inventory-count';
 import { ownKillLootGuardOf } from '../../../core/src/loot/own-kill';
 import { JUNK } from '../../../core/src/randomevents/model';
 import { waitUntil, type TickSource } from '../../../core/src/ticks';
@@ -130,8 +130,10 @@ export type FreeSlotPlan =
 /**
  * The pack slot to free for an overflow pickup: a quest food beyond its reserve (the most plentiful one), else a raw
  * junk item (randomevents JUNK: logs, ores, raw food, uncut gems) that is not reserved, kept or lying in the overflow.
+ * At full hitpoints (`healed`) the food is dropped, not eaten: a meal heals nothing then, and a drop needs no wait,
+ * while each eat waits out the last one (consume.rs2 player_consume_item: %eat_delay, one meal in 3 ticks).
  */
-export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly number[]; reserved?: Readonly<Record<number, number>>; keep?: ReadonlySet<number>; floor?: ReadonlySet<number> }): FreeSlotPlan | null {
+export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly number[]; reserved?: Readonly<Record<number, number>>; keep?: ReadonlySet<number>; floor?: ReadonlySet<number>; healed?: boolean }): FreeSlotPlan | null {
     const counts = new Map<number, number>();
     for (const i of pack) counts.set(i.id, (counts.get(i.id) ?? 0) + (i.count ?? 1));
     const spare = (id: number): number => (counts.get(id) ?? 0) - Math.max(0, o.reserved?.[id] ?? 0);
@@ -141,7 +143,7 @@ export function freeSlotPlan(pack: readonly PackItem[], o: { food: readonly numb
         if (!food.has(i.id) || o.keep?.has(i.id) || o.floor?.has(i.id)) continue;
         const op = i.optionsWithIndex?.find(x => /^eat$/i.test(x.text));
         if (!op || spare(i.id) <= bestSpare) continue;
-        best = { kind: 'eat', id: i.id, slot: i.slot, opIndex: op.opIndex };
+        best = o.healed ? { kind: 'drop', id: i.id, slot: i.slot } : { kind: 'eat', id: i.id, slot: i.slot, opIndex: op.opIndex };
         bestSpare = spare(i.id);
     }
     if (best) return best;
@@ -160,6 +162,10 @@ export interface OverflowPolicy {
 }
 
 const freeSlotsOf = (st: any): number => PACK_SLOTS - ((st?.inventory ?? []) as unknown[]).length;
+const healed = (st: any): boolean => {
+    const hp = (st?.skills ?? []).find((k: any) => k?.name === 'Hitpoints');
+    return !!hp && hp.level >= hp.baseLevel;
+};
 const tileOf = (st: any): Tile | undefined => {
     const p = st?.player;
     return p && typeof p.worldX === 'number' && typeof p.worldZ === 'number' ? { x: p.worldX, z: p.worldZ, level: p.level ?? 0 } : undefined;
@@ -195,25 +201,32 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
             const pack: PackItem[] = st?.inventory ?? [];
             let freed = '';
             if (freeSlotsOf(st) <= 0) {
-                const plan = freeSlotPlan(pack, { food: policy.food, reserved: policy.reserved?.(), keep: opts.keep, floor: new Set(all.map(p => p.id)) });
+                const plan = freeSlotPlan(pack, { food: policy.food, reserved: policy.reserved?.(), keep: opts.keep, floor: new Set(all.map(p => p.id)), healed: healed(st) });
                 if (!plan) {
                     log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label, id: next.id, x: next.x, z: next.z, why: 'no food or junk to free a slot' })}`);
                     break;
                 }
-                const r = await s.direct(plan.kind === 'eat'
-                    ? { type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' }
-                    : { type: 'dropItem', slot: plan.slot, reason: 'SDK' });
-                if (r?.success === false || !(await waitFor(() => freeSlotsOf(s.sdk.getState()) > 0, 4))) {
+                // An eat inside the last meal's 3 ticks does nothing (%eat_delay): it goes again after the wait.
+                let ok = false;
+                for (let send = 0; send < 3 && !ok; send++) {
+                    const r = await s.direct(plan.kind === 'eat'
+                        ? { type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' }
+                        : { type: 'dropItem', slot: plan.slot, reason: 'SDK' });
+                    if (r?.success === false) break;
+                    ok = await waitFor(() => freeSlotsOf(s.sdk.getState()) > 0, 3);
+                }
+                if (!ok) {
                     log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label, id: next.id, why: `${plan.kind} ${plan.id} freed no slot` })}`);
                     break;
                 }
                 freed = `${plan.kind} ${plan.id}`;
             }
-            const held0 = countById(s.sdk.getState()?.inventory ?? [], next.id);
             const there = (): number => ((s.sdk.getState()?.groundItems ?? []) as GroundPile[]).filter(g => g.id === next.id && g.x === next.x && g.z === next.z).length;
             const there0 = there();
             const r = await s.direct({ type: 'pickupItem', x: next.x, z: next.z, itemId: next.id, reason: 'SDK' });
-            const took = r?.success !== false && await waitFor(() => countById(s.sdk.getState()?.inventory ?? [], next.id) > held0 || there() < there0, 6);
+            // The pile leaves the ground list, at times a tick after the item shows in the pack: the next round must not
+            // read it as still there.
+            const took = r?.success !== false && await waitFor(() => there() < there0, 6);
             log(`QUEST_OVERFLOW_PICKUP ${JSON.stringify({ label, id: next.id, x: next.x, z: next.z, count: next.count, freed: freed || undefined, ok: took, tick: s.tick() })}`);
             if (!took) break;
             picked++;
