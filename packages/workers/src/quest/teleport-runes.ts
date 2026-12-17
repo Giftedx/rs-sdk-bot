@@ -58,6 +58,29 @@ export function staffRunes(worn: readonly string[], staffs: readonly Staff[] = l
     return out;
 }
 
+let staffRuneIds: Map<number, number[]> | undefined;
+// Every elemental staff of server data (magic_staff.dbrow) by item id, with the rune ids it stands in for: a combination
+// staff (lava) gives two.
+export function elementalStaffRunes(): ReadonlyMap<number, readonly number[]> {
+    if (staffRuneIds) return staffRuneIds;
+    const idOf = new Map<string, number>();
+    for (const [id, item] of itemsById()) if (item.debugname) idOf.set(item.debugname, id);
+    const out = new Map<number, number[]>();
+    for (const s of load().staffs) {
+        const rune = idOf.get(s.rune);
+        if (rune === undefined) continue;
+        for (const name of s.staffs) {
+            const id = idOf.get(name);
+            if (id === undefined) continue;
+            const runes = out.get(id) ?? [];
+            if (!runes.includes(rune)) runes.push(rune);
+            out.set(id, runes);
+        }
+    }
+    staffRuneIds = out;
+    return out;
+}
+
 const RUNE_NAMES: Record<number, string> = { 554: 'firerune', 555: 'waterrune', 556: 'airrune', 557: 'earthrune', 563: 'lawrune' };
 
 // The Magic level a spell needs; null for a component no teleport spell has.

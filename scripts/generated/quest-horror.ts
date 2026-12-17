@@ -68,11 +68,6 @@ const MOTHER_SPELLS: Record<number, readonly { comp: string; level: number; rune
         { comp: 'magic:fire_strike', level: 13, runes: [[558, 1], [554, 3], [556, 2]] },
     ],
 };
-const STAFF_RUNES: Record<number, number> = {
-    1381: 556, 1383: 555, 1385: 557, 1387: 554,
-    1393: 554, 1395: 555, 1397: 556, 1399: 557,
-    1401: 554, 1403: 555, 1405: 556, 1407: 557,
-};
 const PROTECT_MISSILES = 13;
 
 const STAGES = ['start', 'in', 'cave', 'fight', 'mother'] as const;
@@ -263,15 +258,12 @@ try {
                 const attackLvl = q.s.sdk.getSkill('Attack')?.baseLevel ?? q.s.sdk.getSkill('Attack')?.level ?? 1;
                 const strengthLvl = q.s.sdk.getSkill('Strength')?.baseLevel ?? q.s.sdk.getSkill('Strength')?.level ?? 1;
                 const magicLvl = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
-                const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
+                // A worn or packed elemental staff stands in for its runes (q.castsWith); q.wieldCastStaff wields it.
+                const JR_BLAST = [[554, 5], [556, 4]] as const, JR_BOLT = [[554, 4], [556, 3]] as const;
                 const jrSpell = () => {
                     if (attackLvl >= 60 && strengthLvl >= 60) return undefined;
-                    if (magicLvl >= 59 && (q.cnt(560) > 20) && (unlimited.has(554) || q.cnt(554) >= 5) && (unlimited.has(556) || q.cnt(556) >= 4)) {
-                        return 'magic:fire_blast';
-                    }
-                    if (magicLvl >= 35 && q.cnt(562) > 25 && (unlimited.has(554) || q.cnt(554) >= 4) && (unlimited.has(556) || q.cnt(556) >= 3)) {
-                        return 'magic:fire_bolt';
-                    }
+                    if (magicLvl >= 59 && (q.cnt(560) > 20) && q.castsWith(JR_BLAST)) return { comp: 'magic:fire_blast', runes: JR_BLAST };
+                    if (magicLvl >= 35 && q.cnt(562) > 25 && q.castsWith(JR_BOLT)) return { comp: 'magic:fire_bolt', runes: JR_BOLT };
                     return undefined;
                 };
                 let jrAtkAt = -10;
@@ -285,9 +277,10 @@ try {
                         const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
                         if (spell && q.T() - jrAtkAt >= 5) {
                             jrAtkAt = q.T();
-                            await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                            if (await q.wieldCastStaff(spell.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
                         } else if (!spell && (!inCombat || q.T() - jrAtkAt >= 5)) {
                             jrAtkAt = q.T();
+                            await q.wieldWeaponBack();
                             await q.attack(n);
                         }
                     }
@@ -310,10 +303,9 @@ try {
             // own style (npc_combat.rs2:402-437).
             let lastCast = -10, lastKite = -10, kiteIdx = -1, casts = 0, absent = 0, recalls = 0;
             const KITE_PTS = [{ x: 2515, z: 4636 }, { x: 2526, z: 4636 }, { x: 2528, z: 4651 }, { x: 2515, z: 4651 }];
-            const motherSpell = (id: number): string | undefined => {
+            const motherSpell = (id: number) => {
                 const magic = q.s.sdk.getSkill('Magic')?.baseLevel ?? q.s.sdk.getSkill('Magic')?.level ?? 1;
-                const unlimited = new Set((q.st()?.equipment ?? []).map((e: any) => STAFF_RUNES[e?.id]).filter(Boolean));
-                return (MOTHER_SPELLS[id] ?? []).find(s => magic >= s.level && s.runes.every(([r, c]) => unlimited.has(r) || q.cnt(r) >= c))?.comp;
+                return (MOTHER_SPELLS[id] ?? []).find(s => magic >= s.level && q.castsWith(s.runes));
             };
             const minSegDist = (ax: number, az: number, bx: number, bz: number, px: number, pz: number) => {
                 let best = Infinity;
@@ -386,10 +378,11 @@ try {
                 const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
                 if (spell && q.T() - lastCast >= 5 && edgeDist >= 2) {
                     lastCast = q.T(); casts++;
-                    await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell), reason: 'SDK' });
+                    if (await q.wieldCastStaff(spell.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
                 } else if (n.id === NPC.melee) {
                     if ((!inCombat || q.T() - lastCast >= 4) && !q.dialogOpen()) {
                         lastCast = q.T();
+                        await q.wieldWeaponBack();
                         await q.attack(n);
                     }
                 } else if (target.kite && q.T() - lastCast >= 1 && (q.T() === kitePickedAt || q.T() - lastCast === 1 || q.T() - lastKite >= 3)) {
