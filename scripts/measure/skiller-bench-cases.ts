@@ -40,6 +40,29 @@ export function questPointVarps(minQp: number): Record<number, number> {
     } catch { return {}; }
 }
 
+/** Varps that complete every quest whose varp (knowledge/quests.json) is not listed in `open` and no other quest shares. */
+export function completeQuestVarps(open: readonly string[]): Record<number, number> {
+    const ids = new Map(readFileSync(new URL('../../vendor/rs-sdk/server/content/pack/varp.pack', import.meta.url), 'utf8')
+        .split(/\r?\n/).map(l => l.split('=')).map(([id, name]) => [name!, Number(id)]));
+    const quests = JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string; complete: number }[];
+    const shared = new Set(quests.filter((q, i) => quests.findIndex(o => o.varp === q.varp) !== i).map(q => q.varp));
+    const out: Record<number, number> = {};
+    for (const q of quests) {
+        const id = ids.get(q.varp);
+        if (id !== undefined && !shared.has(q.varp) && !open.includes(q.varp) && Number.isSafeInteger(q.complete)) out[id] = q.complete;
+    }
+    return out;
+}
+
+/** IronKilt at the plan-70 qp-morytania-chain restart: at Canifis after In Search of the Myreque, Haunted Mine open. */
+const IRONKILT_MORYTANIA_RESUME = () => {
+    const state = JSON.parse(readFileSync(new URL('./ironkilt-morytania-resume.json', import.meta.url), 'utf8')) as {
+        position: { x: number; z: number; level: number }; skills: Record<string, number>;
+        equipment: { id: number; count: number; slot: number }[]; inventory: { id: number; count: number }[]; bank: { id: number; count: number }[];
+    };
+    return { ...state, varps: completeQuestVarps(['hauntedmine']) };
+};
+
 const COOK_JOB_PATH = '.practice/sim/aio-bench/aio-cook-job.json';
 const CUT_JOB_PATH = '.practice/sim/aio-bench/aio-cut-job.json';
 
@@ -2310,6 +2333,38 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s),
     })),
+    // A restart of the prep in Morytania from IronKilt's state at the plan-70 restart. 'stay': the held kit and meals
+    // cover Haunted Mine, so the prep reads the Canifis bank and stays. 'leave': without the chisel the prep leaves through
+    // Paterdomus (the walker has no link west of the Salve) and buys it in Varrock.
+    ...(['stay', 'leave'] as const).map(mode => ({
+      key: `extra:morytania-prep-resume-${mode}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/morytania-prep.ts',
+      preset: 'fresh_lumbridge' as const,
+      scriptArgs: [],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: (() => {
+        const st = IRONKILT_MORYTANIA_RESUME();
+        return mode === 'stay' ? st : { ...st, bank: st.bank.filter(i => i.id !== 1755) };
+      })(),
+      pass: (s: string) => ok(s) && (mode === 'stay'
+        ? /^MORYTANIA_PREP_FROM_MORYTANIA \{"work":\[\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)
+        : /^MORYTANIA_PREP_FROM_MORYTANIA \{"work":\["chisel"\],/m.test(s) && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"ticks":\d+\}$/m.test(s)),
+    })),
+    // The rest of the plan-70 qp-morytania-chain row from IronKilt's restart state: the prep stays, the 4 complete quests
+    // skip, Haunted Mine runs with 19 sharks, and the exit step leaves Morytania to the Varrock east bank.
+    {
+      key: 'extra:morytania-chain-resume-row',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
+      timeoutMs: 900_000,
+      presetConfig: IRONKILT_MORYTANIA_RESUME(),
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts".*stayed/m.test(s)
+        && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts exit.*RESULT ok morytania-exit/m.test(s),
+    },
     // A live Ironman coal gather from the Varrock east bank toward the Elemental Workshop (HaggisIron's sweep): 6 coal,
     // more than the 4 Barbarian Village rocks hold before they respawn.
     {
