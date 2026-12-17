@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from 'bun:test';
 import * as pf from '../../../vendor/rs-sdk/sdk/pathfinding';
 import type { DoorInfo } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import { blockUncrossedStartDoors, releaseStartDoors, START_DOOR_BLOCK_MS, uncrossedStartDoors, type StartDoorPathQuery } from '../src/walk-start-doors';
+import { walkLeg } from '../src/walk-leg';
 import { blockedDoorsNear } from '../src/world';
 import type { Account, Tile } from '../src/world-types';
 
@@ -123,4 +124,31 @@ test('the walk ends its start door blocks, so a later walk from the same place c
     expect(house.list.active()).toEqual([]);
     expect(house.ttls.at(-1)).toEqual([3088, 3258, 0]);
     expect(near(await out())).toBe(true);
+});
+
+// Route chain 50104535293 seeds 7 and 8: with the release in walkTo's finally only, the same walk still left the door
+// blocked. checked() ends the leg on the tile and aborts its context, and walkTo then need not settle.
+test('the walk leg ends its start door blocks when the leg ends, though walkTo never settles', async () => {
+    const AGGIE_DOOR_SIDE = { x: 3087, z: 3258, level: 0 }, AGGIE = { x: 3086, z: 3259, level: 0 };
+    const house = sdkAt(AGGIE_DOOR_SIDE, true);
+    let at = AGGIE_DOOR_SIDE, tick = 0, walks = 0;
+    const listeners = new Set<() => void>();
+    const s = {
+        sdk: { ...house, getState: () => ({ tick, player: { worldX: at.x, worldZ: at.z, level: at.level } }) },
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        bot: {
+            walkTo: () => { walks++; return new Promise<unknown>(() => {}); },
+            interactLoc: async () => ({}),
+        },
+    };
+    const leg = walkLeg(s, AGGIE, {}, 0);
+    for (let i = 0; i < 20 && walks === 0; i++) await Bun.sleep(1);
+    expect(walks).toBe(1);
+    expect(house.list.active().map(d => [d.x, d.z])).toEqual([[3088, 3258]]);
+    at = AGGIE;
+    tick++;
+    for (const cb of [...listeners]) cb();
+    expect(await leg).toMatchObject({ ok: true });
+    expect(house.list.active()).toEqual([]);
 });
