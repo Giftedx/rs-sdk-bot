@@ -9,6 +9,7 @@ import { freemem, setPriority } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { Account, Tile } from '../packages/core/src/world';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
+import { PLAN_CACHE_NEAR_TILES } from '../packages/core/src/plan-cache';
 import { PLACE_HUBS } from './ironman-travel';
 
 const root = resolve(import.meta.dir, '..');
@@ -316,7 +317,25 @@ export function collectPrewarmWalks(opts: {
         }
     }
     // The next row's walks first: a prewarm that runs out of budget leaves the later rows cold.
-    return [...best.values()].sort((a, b) => (a.row ?? Infinity) - (b.row ?? Infinity) || b.ms - a.ms);
+    return dropNearStarts([...best.values()].sort((a, b) => (a.row ?? Infinity) - (b.row ?? Infinity) || b.ms - a.ms));
+}
+
+/**
+ * The walks less each walk whose plan an earlier one gives: the same account, goal and stock, from a start on the same
+ * level at most PLAN_CACHE_NEAR_TILES away. The route service answers such a trip with the earlier walk's plan
+ * (plan-cache.ts), so the prewarm budget goes to another goal.
+ */
+export function dropNearStarts(walks: readonly SlowWalk[]): SlowWalk[] {
+    const kept: SlowWalk[] = [];
+    const goal = (w: SlowWalk) => `${w.bot}|${w.to.level},${w.to.x},${w.to.z}${w.stock === false ? '|nostock' : ''}`;
+    const byGoal = new Map<string, SlowWalk[]>();
+    for (const w of walks) {
+        const same = byGoal.get(goal(w)) ?? [];
+        if (same.some(k => k.from.level === w.from.level && Math.max(Math.abs(k.from.x - w.from.x), Math.abs(k.from.z - w.from.z)) <= PLAN_CACHE_NEAR_TILES)) continue;
+        kept.push(w);
+        byGoal.set(goal(w), [...same, w]);
+    }
+    return kept;
 }
 
 /** Fallback Account profile for Ironman seed walks when no live status snapshot exists yet. */

@@ -220,29 +220,31 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 // flees when hurt, so many shots miss or fall short).
 // `each`: the mean count of one drop, for a drop that lands as a stack (default 1).
 // `chanceBy`: a higher chance for some of the NPC ids (their own drop table); `chance` stays the lowest, for the budget.
-export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number }> = {
-    2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1 },
-    2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
+// `magic`, `magicDefence`: the first NPC's magic level (default 1) and magicdefence param (default 0) in all.npc, for the
+// strike's hit chance (castsPerKill).
+export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number; magic?: number; magicDefence?: number }> = {
+    2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
+    2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
     // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.
-    526: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 },
+    526: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
     // Feathers: 15 on 32 of 128 rolls and 5 on 32 (chicken.rs2), a drop on half the kills, 10 a drop. A strict account
     // counts the feather shelves as empty (IrnBru's live logs found Gerrant's empty), and The Tourist Trap needs 40.
-    314: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 / 2, each: 10 },
+    314: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 / 2, each: 10, magicDefence: -42 },
     2134: { npcs: [86, 87, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
     2136: { npcs: [105, 106], name: 'bear', combat: 21, hp: 27, chance: 1 },
     // The Goblin Village goblins (298, 299: goblin_greenarmour, goblin_redarmour) roll goblin_village_drop_table, where
     // goblin mail is 96 to 105 of 128 (goblin.rs2:61-62, 119-120).
-    288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 } },
+    288: { npcs: [100, 101, 298, 299], name: 'goblin', combat: 5, hp: 5, chance: 5 / 128, chanceBy: { 298: 10 / 128, 299: 10 / 128 }, magicDefence: -15 },
     // Imp Catcher's beads (imp.rs2:10-19): one roll of 128 a kill, five faces each for black, red, white and yellow.
-    1470: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128 },
-    1472: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128 },
-    1474: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128 },
-    1476: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128 },
+    1470: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
+    1472: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
+    1474: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
+    1476: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
     // Bat bones from a giant bat every kill (all.npc [bat] death_drop); they roost around Keep Le Faye and Hemenster.
-    530: { npcs: [78], name: 'giant bat', combat: 27, hp: 32, chance: 1, arrows: 15 },
+    530: { npcs: [78], name: 'giant bat', combat: 27, hp: 32, chance: 1, arrows: 15, magicDefence: 10 },
     // Unidentified ranarr weed from Chaos druids (chaos_druid.rs2: 35/128 1x + 11/128 2x randomherb; 11/128 ranarr).
-    207: { npcs: [181], name: 'chaos druid', combat: 13, hp: 20, chance: (57 / 128) * (11 / 128), minAttempts: 120 },
+    207: { npcs: [181], name: 'chaos druid', combat: 13, hp: 20, chance: (57 / 128) * (11 / 128), minAttempts: 120, magic: 10 },
 };
 export const EASY_KILL = 6;
 

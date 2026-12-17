@@ -340,7 +340,9 @@ The whole pipeline is code, re-runnable on each revision bump. Validate it again
 
 **Claim: host location was their largest gain.** The write-up says each reaction landed 2-3 ticks late from California, and on the next tick from an AWS us-east-1 VPS. Conditions: their script, their client. Evidence: write-up only, no raw data.
 
-**Claim: from this PC, a request to the game app takes 100-370 ms.** Conditions: this PC, HTTPS `GET /` to `rs-sdk-demo.fly.dev`. The Fly edge is London (`fly-request-id` ends `-lhr`, two `via: fly.io` hops), so the game app is elsewhere. TCP connect to the edge took 25-58 ms (8 runs). On one reused connection, 11 requests took 100-301 ms to first byte (median 175 ms). Gap: the game socket can differ from `GET /`. Reaction delay in ticks is not measured live. `research/agility.md` lost 1 tick per click, but that was practice (local, 150 ms tick).
+**Claim: from this PC, a request to the game app takes 100-370 ms.** Conditions: this PC, HTTPS `GET /` to `rs-sdk-demo.fly.dev`. The Fly edge is London (`fly-request-id` ends `-lhr`, two `via: fly.io` hops), so the game app is elsewhere. TCP connect to the edge took 25-58 ms (8 runs). On one reused connection, 11 requests took 100-301 ms to first byte (median 175 ms). Gap: the game socket can differ from `GET /`; the next claim measures the game socket in ticks.
+
+**Claim: from this PC, 96.1% of live clicks take effect on the next server tick, the fastest possible.** Conditions: IronHaggis on `rs-sdk-demo.fly.dev`, run host this PC, 7 live tick records (`herb-druids` 5, `aio-fighter` 1, `aio-skiller` Runecraft at the Yanille fire altar 1), about 85,000 logged-in ticks; clicks the server applies on the tick it reads them (bank withdraw and deposit, drop, use an item, a prayer toggle alone in its tick). Evidence: `bun tools/measure/click-delay.ts` (reads `.practice/ticks/`, no login): 1,486 clicks, 1,428 at 1 tick, 58 at 2 ticks, none later; by type, bank deposit 95.3% and bank withdraw 94.4% on time, drop, use and prayer 100%. 48 of the 58 late clicks are the Runecraft bank turnaround (a deposit sent in one tick with a withdraw or a close and a walk); that same pattern lands on time 527 of 574 times, so the late tail is network timing, not a server rule. A host near the server can win back at most the late share: about 0.04 ticks a click, 47 ticks in the 45,336-tick Runecraft record (0.1%). So Cairn's host move bought the 1-tick reaction that this PC already gets. Gap: one account over about one day (records are kept 3 days, `RECORD_MAX_AGE_MS`); walk, NPC and loc clicks are not measured because their effect tick depends on the path. Rerun the tool on new records after a network or host change.
 
 **Their failures to guard against:** logout refused while under attack; rings delivered as notes; prayer at 0 among poison spiders; two orders to the same account at once (operator "log out" against coordinator "takeover"), which left the body undriven and dead.
 
@@ -441,7 +443,7 @@ Checked and not relevant to process: 157 forks of MaxBittker/rs-sdk listed with 
 | Sessions and recovery | operator and main by hand; one death from two orders | gateway lease plus `--takeover` | admission, recovery and permit code, 1,016 lines (`packages/core/src/session-*.ts`), waits up to the server's 200 s lost-session drop (`worker-release.ts:124`) | theirs are simpler; a takeover server skips the wait (change 4) |
 | Accounts and RAM | one scored account, helpers on one VPS | one main bot, workers | accounts on three fleet sides (this PC's cap 17, `AGENTS.md`); 137 MB a bot in one host against 547 MB alone (`research/bot-host.md`) | ours is ahead on fleet density |
 | Method choice | thread per question, engine code reads | measured XP/h per method against a floor | planner rows with MEASURED and ESTIMATE labels (`packages/planner/src/haggis-boards.json`) | ours is ahead on a whole-run model; theirs measure more methods live |
-| Run host | us-east-1, 3 ms | local | this PC, 100-370 ms to the Fly edge (section 7) | Cairn's; already a plan item |
+| Run host | us-east-1, 3 ms | local | this PC, 100-370 ms to the Fly edge; 96.1% of live clicks land on the next tick (section 7) | even: both get 1-tick reactions; no host move |
 | Model use | ~180 agents average, six Max plans | one conductor plus subagents | one Claude and Codex coordinator plus one session per plan lane (`docs/plans/joined-plan.md` Lanes) | Cairn's by about 36 times (`research/rival-rune-fast.md`) |
 
 Where we are ahead: paired receipts and reconciled assets; fleet sides with cross-side orders; one bot host process for many bots; pinned-content knowledge (`packages/knowledge`); a whole-run planner priced against Cairn's route (`packages/planner/src/cairn-cli.ts`); guards for the failures that ended Cairn attempts 1, 2 and 5 (logout under attack, noted deliveries, one controller per account).
@@ -459,7 +461,7 @@ Where we are ahead: paired receipts and reconciled assets; fleet sides with cros
    - Also in this pin range: upstream `fly.toml` sets `NODE_TICKRATE` 400 and `MAX_PLAYERS_PER_IP` 50 (`58ff80def`); bank 576 slots and 12 GE offer slots (`3e86cdb01`). The demo server's actual tick length was not measured here.
 5. **Make review non-blocking for builds inside their owned files, backed by tick replay.** Record each worker run's observations and sent commands; a replay runs changed code on the record and reports the first different command (UberMouse `replay.ts`, about 2.8 MB an hour). Run the practice qualification and the bounded pilot at once with review, and block only on the review's concrete-defect list. Evidence: Cairn's `build` recipe merged 910 times with no review agent; our contract requires one review per build (`docs/script-contract.md` "Review"), and the coordinator pairs every build with a fresh reviewer (`packages/router/src/coordinator-planner.ts:107`). Files: `docs/script-contract.md`, `packages/core/src/{bot,act,ticks}.ts`, `packages/router/src/coordinator-worker.ts`, `packages/router/src/coordinator-planner.ts`. Check: time from build done to first live pilot, before and after, on the next three builds. This changes the acceptance contract, so it is an owner decision.
 
-Not ranked because it is already in the plan: a us-east run host (Cairn's largest stated gain). The lockstep engine in use is the one adapted from rs-stun-toolkit (`research/aio-bench.md`); the Supalosa lockstep clock is not needed.
+Not ranked: a us-east run host (Cairn's largest stated gain). Live clicks from this PC already land on the next tick 96.1% of the time (section 7), so a host move wins back at most about 0.04 ticks a click. The lockstep engine in use is the one adapted from rs-stun-toolkit (`research/aio-bench.md`); the Supalosa lockstep clock is not needed.
 
 ### 8.7 Leads from the parallel Codex pass
 
@@ -474,7 +476,7 @@ Not ranked because it is already in the plan: a us-east run host (Cairn's larges
 | Codex priority | Decision and evidence |
 |---|---|
 | Stage supplies from existing coin wealth | confirmed as plan work, not a loop change: 75,500 coins and 125 sharks banked with no consumer; bank staging 5/73 (`docs/plans/joined-plan.md`) |
-| Measure action-to-effect latency from this PC against a host near the server | confirmed, already in the Main lane; edge latency 100-370 ms measured, ticks per reaction not measured (section 7) |
+| Measure action-to-effect latency from this PC against a host near the server | measured: 96.1% of 1,486 live clicks land on the next tick, 3.9% one tick late, none later (`tools/measure/click-delay.ts`, section 7); the run host stays on this PC |
 | Rehearse a record route's early segments on practice | confirmed; merged into change 3 |
 | Measure overlapping skills against standalone runs | not in this list: in-game method measurement for the in-game session; the contract already requires three matched runs per condition |
 | Deterministic qualified job transitions so a model outage does not stop proven chains | confirmed; change 2 |
@@ -705,3 +707,17 @@ Raw copies are in `.practice/rival-archive/` (67 files, untracked). rune.fast ha
 | Hard leather bodies have no delay: 875 XP at 25x, level 28 | RuneBench crafting run | Confirmed: `leather.rs2:116-133` | no row | cheaper supply fallback than gems for levels 28-55 |
 
 RuneBench rates are 15-second peaks on an 8x server and do not compare directly. No skill method beat a row of ours. Team results are not public. Their other failure causes: poison during a long carrier wait with no death check, a single Search click with no resend, a hand-off one slot short for unequipping, helpers expiring on a long wait, and a Protect prayer off for 12 ticks.
+
+### 9.13 Ecosystem survey claims checked against our code
+
+An outside survey of the rs-sdk ecosystem repeats most sources above. Its new claims, each checked against the pinned engine and our code:
+
+| Claim | Check | Decision |
+|---|---|---|
+| `stat_random` passes with chance `(1 + floor((low*(99-L) + high*(L-1))/98))/256` | Wrong by up to 1/256: the engine floors each term apart (`vendor/rs-sdk/server/engine/src/engine/script/handlers/PlayerOps.ts:596`). Our copies use the engine form (`packages/knowledge/src/method-model/rates.ts:16`) | keep ours |
+| Within a tick npcs move and attack before players, so a chasing npc aims at the player's start-of-tick tile | Confirmed: `World.ts:504` reads client packets, `:516` runs npcs, `:527` runs players; npcs chase by `findNaivePath` (`Npc.ts:158`, `PathingEntity.ts:488`) | fact for kiting and safespot code |
+| A computed safespot finder (naive chase path plus line of sight) | No consumer: the Ironman Ranged row camps one measured tile (`packages/workers/src/combat/ranged.ts:2514`) checked by `hasLineOfSight`; the vendored `rsmod-pathfinder` exports `findNaivePath` for a new row that needs one | reject until a row needs it |
+| Exact kill time from an absorbing Markov chain over remaining hitpoints; mean damage over-states the rate on small monsters | Formula sound; damage is `randominc(max)` and capped at the npc's hitpoints (`player_melee.rs2:20-23`). Every Ironman combat row is MEASURED (`packages/planner/src/ironman-boards.json`). The one live path that guesses kill time is the quest rune budget `castsPerKill` (`packages/core/src/gather/combat.ts`) | adopt for `castsPerKill` only |
+| A host next to the server cuts reactions from 2-3 ticks to 1 | 96.1% of our live clicks already land on the next tick (section 7) | no host move |
+| Five actions a tick, wine relogs, Charge with no cooldown | Known (`research/rival-rune-fast.md`, `research/botting-ecosystem-2026-10-23.md` main finding 1); five-action ticks run in the bank, prayer and combat workers (`packages/workers/src/combat/prayer-flick.ts`) | nothing new |
+| Low-RAM headless clients, market-maker bots, EHP and Elo scores, LLM action catalogues | Our bot host runs headless clients in one process (`research/bot-host.md`); our score is the sum of board times, not EHP, Elo or a 15-second peak (`research/runebench-and-harbor.md`) | not our objective |

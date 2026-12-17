@@ -29,4 +29,4 @@ Their measured techniques against our default AIO routes (`SKILLER_ROUTES` in `s
 | Helper-carried cannon | measured only | `scripts/measure/combat-melee.ts` |
 | Relog world on the first tick (20 to 1) | not measured here | `scripts/measure/relog-bench.ts` |
 
-**Gap:** our run host latency is unmeasured; their scale is about 36 times our concurrent agents.
+**Gap:** their scale is about 36 times our concurrent agents. Host latency is not a gap: 96.1% of our live clicks land on the next tick ([community-and-upstream.md section 7](community-and-upstream.md#7-cairn-record-run-and-live-network-delay)), the 1-tick reaction their us-east host bought.

@@ -123,7 +123,7 @@ export function startEatGuard(s: EatGuardSession, o: EatGuardOptions = {}) {
     const stats: EatGuardStats = { eats: 0, urgent: 0, holds: 0, waits: 0, refused: 0, resends: 0, late: 0, healed: 0, yielded: false };
     const own = new WeakSet<object>();
     const fightOnly = o.fightOnly ?? true;
-    let stopped = false, fought = false, holders = 0, ateAt = -Infinity, damageAt = -Infinity, inputsAt = -Infinity, inputs = 0;
+    let stopped = false, fought = false, holders = 0, holdGeneration = 0, ateAt = -Infinity, damageAt = -Infinity, inputsAt = -Infinity, inputs = 0;
     let pending: Pending = { kind: 'none' };
     let lastHp: number | undefined, hpFirst: number | undefined, hpMin: number | undefined;
     let lastX = NaN, lastZ = NaN, lastLevel = NaN, hpIdx = -1;
@@ -268,9 +268,14 @@ export function startEatGuard(s: EatGuardSession, o: EatGuardOptions = {}) {
     const hold = () => {
         holders++;
         let held = true;
-        return { ateAt, release: () => { if (held) { held = false; holders--; } } };
+        const generation = holdGeneration;
+        return { ateAt, release: () => { if (held) { held = false; if (generation === holdGeneration) holders--; } } };
     };
-    registerSessionEater(s.sdk, hold);
+    // Ends every hold at once, as a fresh login would: a quest worker holds the guard with no release (quest/sweep.ts),
+    // and a session that goes on into a stage with no quest needs its guard back. A release of an older hold after
+    // this changes nothing.
+    const restore = () => { holders = 0; holdGeneration++; };
+    registerSessionEater(s.sdk, hold, restore);
     void s.ended?.then(stop);
-    return { stop, hold, stats: () => ({ ...stats }), note };
+    return { stop, hold, restore, stats: () => ({ ...stats }), note };
 }

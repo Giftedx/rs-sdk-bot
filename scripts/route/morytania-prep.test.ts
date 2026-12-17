@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip } from './morytania-prep';
+import { bankAndWorn, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, morttonTableAvailable, steelOreBatch, tarrominTrip } from './morytania-prep';
 
 test('two gems in the second steel batch keep the 18-bar job at three trips without losing ore', () => {
     expect(steelOreBatch(18, 25, 0, 0)).toEqual({ ready: 0, bars: 8, ironNeeded: 8, coalNeeded: 16 });
@@ -30,6 +30,15 @@ test('tarromin hunts match herb IDs, see internal deposits and reserve the bank 
     expect(trip.returnAfterLoot()).toBe(false);
     items.push({id:203,count:1});
     expect(trip.returnAfterLoot()).toBe(true);
+});
+
+test('a worn staff of fire counts as owned, so the prep buys no second staff at Zaff', () => {
+    const bank = (id: number) => (id === 329 ? 163 : 0);
+    expect(planMorytaniaPrep(bank, 99, 99, new Set(), true).needFireStaff).toBe(true);
+    const owned = bankAndWorn(bank, [{ id: 1387, count: 1 }, { id: 1478 }]);
+    expect(owned(1387)).toBe(1);
+    expect(owned(329)).toBe(163);
+    expect(planMorytaniaPrep(owned, 99, 99, new Set(), true).needFireStaff).toBe(false);
 });
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
