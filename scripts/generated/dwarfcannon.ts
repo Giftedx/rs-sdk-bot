@@ -85,6 +85,16 @@ export const railingRefusal = (hp: number, baseHp: number, meal: boolean): strin
 export const railingsGiven = (railings0: number, railings: number, sawGive: boolean): boolean => sawGive || railings > railings0;
 export const GIVE_RAILINGS = /gives you six railings|replace them with these new ones|how are you doing with those railings/i;
 
+// The banks where a start far from the commander takes the teleport runes: Ardougne North, and Seers' Village beside
+// the Camelot Teleport landing. Live IronKilt began the quest at the landing after Legends with laws and airs but no
+// water rune (legends-helpers.ts shiloSwapLoadout 'E'), skipped the Falador Teleport and walked 382 ticks to Nulodion.
+export const RUNE_BANKS = [{ x: 2615, z: 3332 }, { x: 2726, z: 3492 }] as const;
+export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number }): { x: number; z: number } | undefined => {
+    const d = (b: { x: number; z: number }) => Math.max(Math.abs(b.x - x), Math.abs(b.z - z));
+    if (d(lawgof) <= 60) return undefined;
+    return RUNE_BANKS.filter(b => d(b) <= 80).sort((a, b) => d(a) - d(b))[0];
+};
+
 export async function runDwarfCannon(opts: DwarfCannonOptions = {}): Promise<{ ok: boolean; craftingXp: number; detail: string }> {
 const owned = !opts.session;
 const CAP = opts.cap ?? 3000;
@@ -304,9 +314,11 @@ try {
     // account passed (a MILESTONE line of the run that stopped). Only 0 and 8 are resume points.
     if (FROM !== 0 && FROM !== 8) await fail(`FROM=${FROM}: only 0 and 8 are resume points`);
     if (FROM < 8) {
+    const runeBank = runeBankFor(pos()?.worldX ?? LAWGOF.x, pos()?.worldZ ?? LAWGOF.z, LAWGOF);
     if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
-        && (!has(563) || cnt(556) < 8 || !has(555)) && cheb(LAWGOF.x, LAWGOF.z) > 60 && near(2615, 3332, 80)) {
-        await walk('to ardougne bank', [{ x: 2615, z: 3332, tol: 2 }]);
+        && (!has(563) || cnt(556) < 8 || !has(555)) && runeBank) {
+        console.log(`DC_RUNE_BANK ${JSON.stringify({ bank: runeBank, law: cnt(563), air: cnt(556), water: cnt(555) })}`);
+        await walk('to rune bank', [{ x: runeBank.x, z: runeBank.z, tol: 2 }]);
         const o = await s.bot.openBank();
         if (o.success) {
             const need: [RegExp, number][] = [[/^law rune$/i, 2 - cnt(563)], [/^air rune$/i, 8 - cnt(556)], [/^water rune$/i, 1 - cnt(555)]];
