@@ -990,6 +990,8 @@ async function farmCampDrops(
         const self = resolveSelfSlot(st, q.s.client);
         const resume = interruptedCampTarget(st, camp, lastTarget, self, now, retryAt);
         if (!resume && campFightActive(st, lastTarget, self)) {
+            // A fight with misses gives no XP but is not idle: a refused attack starts no fight.
+            lastProgressTick = now;
             await q.waitTicks(1);
             continue;
         }

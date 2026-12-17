@@ -42,7 +42,7 @@ describe('Legends ranarr druid sites', () => {
         expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS - 1, siteStartTick: 0, lastProgressTick: 95, refusals: 10 })).toBeNull();
         expect(campLeaveReason({ now: CAMP_CONTEST_SAMPLE_TICKS, siteStartTick: 0, lastProgressTick: 95, refusals: 4 })).toBe('contested');
         // No XP and no loot for a full druid respawn and more: idle, well before the 120-tick live watch abort.
-        expect(campLeaveReason({ now: 59, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBeNull();
+        expect(campLeaveReason({ now: CAMP_IDLE_LEAVE_TICKS - 1, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBeNull();
         expect(campLeaveReason({ now: CAMP_IDLE_LEAVE_TICKS, siteStartTick: 0, lastProgressTick: 0, refusals: 0 })).toBe('idle');
     });
 

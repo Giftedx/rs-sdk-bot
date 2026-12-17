@@ -120,10 +120,11 @@ export function legendsDruidSiteOrder(o: { agility: number; thieving: number; lo
 }
 
 // A chaos druid respawns 50 ticks after its death (all.npc respawnrate=50), so at a site with no other player a druid
-// stands up within 50 ticks of the last kill. The live watch (scripts/ironman-live-run/live-watch.ts) aborts a run
-// after 120 ticks with no progress in a small box (RUBBER_BAND) or 180 (STALL_HIGH_IDLE). Live IronKilt plan-61 stood
-// 850 ticks in the contested Ardougne tower for 13 kills before RUBBER_BAND and STALL_HIGH_IDLE ended it.
-export const CAMP_IDLE_LEAVE_TICKS = 60;
+// stands up within 50 ticks of the last kill; the 20 more ticks cover the walk to it and the first swings. The live
+// watch (scripts/ironman-live-run/live-watch.ts) aborts a run after 120 ticks with no progress in a small box
+// (RUBBER_BAND) or 180 (STALL_HIGH_IDLE). Live IronKilt plan-61 stood 850 ticks in the contested Ardougne tower for 13
+// kills before RUBBER_BAND and STALL_HIGH_IDLE ended it.
+export const CAMP_IDLE_LEAVE_TICKS = 70;
 // The refusal sample of a camp: shorter than the druid worker's CONTEST_SAMPLE_SITE_TICKS, because a Legends farm
 // wants 1 or 2 ranarrs, not a Herblore level.
 export const CAMP_CONTEST_SAMPLE_TICKS = 100;
@@ -131,7 +132,7 @@ export const CAMP_CONTEST_SAMPLE_TICKS = 100;
 export type CampLeave = 'idle' | 'contested';
 
 /**
- * Why a camp should end now: 'idle' after CAMP_IDLE_LEAVE_TICKS with no combat XP and no loot, 'contested' when the
+ * Why a camp should end now: 'idle' after CAMP_IDLE_LEAVE_TICKS with no combat XP, no fight and no loot, 'contested' when the
  * "Someone else is fighting that." refusals reach the druid worker's switch rate (isSiteContested) after the sample.
  */
 export function campLeaveReason(o: { now: number; siteStartTick: number; lastProgressTick: number; refusals: number }): CampLeave | null {
