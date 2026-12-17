@@ -1,16 +1,21 @@
 // Compare the static Ironman Master Guide order against the 21-board mathematically optimized schedule.
 // Usage: bun packages/planner/src/ironman-cli.ts [snapshotPath] [--mode=realistic|floor] [--order] [--levers] [--json]
-//        [--no-seed] [--write-seed] [--candidates] [--account <name> --keep <n> | --next] [--write-account]
+//        [--no-seed] [--write-seed] [--candidates] [--account <name> --keep <n> [--status <file> | --from-new] | --next]
+//        [--write-account]
 // The optimizer also searches the mode's stored best order (ironman-seeds.json); --no-seed leaves it out, and
 // --write-seed stores this run's best order for the mode. --candidates adds the candidate rows (ironman-candidates.json)
 // and also seeds the search with the best order found without them; it refuses --write-seed, because no stage plays a
-// candidate row.
+// candidate row. --account searches from the account's live state: its status file (.practice/live/status/<name>.json,
+// or --status <file>) gives the skill XP, coins and law runes after the kept rows. --from-new searches from a new account
+// that played the kept rows; --write-account refuses that start without --from-new, because a new account's XP and coins
+// can differ from the live account's and give it a worse order.
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defaultHiscoresPath, type Mode } from './haggis';
 import { RELOG_PENALTY_TICKS, type BoardId } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
-    loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail,
+    liveStartFromStatus, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail,
     rankOptimizationLevers, writeIronmanAccountOrder, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
@@ -55,7 +60,7 @@ function summarize(name: string, r: IronmanScheduleResult) {
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const mode = parseCliMode(args);
-    const snapArg = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--account' && args[i - 1] !== '--keep');
+    const snapArg = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--account' && args[i - 1] !== '--keep' && args[i - 1] !== '--status');
     const snapPath = snapArg ? resolve(snapArg) : defaultHiscoresPath();
 
     const withCandidates = args.includes('--candidates');
@@ -78,8 +83,18 @@ if (import.meta.main) {
     if (account !== undefined && (!/^[A-Za-z0-9_]+$/.test(account) || !Number.isInteger(keep) || keep < 1)) {
         throw new Error('Use --account <name> --keep <rows played, at least 1>');
     }
+    const fromNew = args.includes('--from-new');
+    let live: ReturnType<typeof liveStartFromStatus> | undefined;
+    if (account !== undefined && !fromNew) {
+        const statusFile = args.includes('--status')
+            ? resolve(args[args.indexOf('--status') + 1] ?? '')
+            : resolve(import.meta.dir, '..', '..', '..', '.practice', 'live', 'status', `${account}.json`);
+        if (!existsSync(statusFile)) throw new Error(`No live status ${statusFile}: give --status <file>, or --from-new to search from a new account`);
+        live = liveStartFromStatus(JSON.parse(readFileSync(statusFile, 'utf8')), keep);
+        console.error(`Live start: ${statusFile} after ${keep} rows: ${live.coins.toLocaleString('en-US')} coins, ${live.laws} laws`);
+    }
     const optimized = account !== undefined
-        ? optimizeIronmanTail(activities, snapshot, mode, loadIronmanAccountOrder(account) ?? seeds[0] ?? [], keep, seeds)
+        ? optimizeIronmanTail(activities, snapshot, mode, loadIronmanAccountOrder(account) ?? seeds[0] ?? [], keep, seeds, live)
         : optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--next') ? [...seeds, ...(loadIronmanNextOrder() ? [loadIronmanNextOrder()!] : [])] : seeds);
     if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
     if (args.includes('--write-account')) {

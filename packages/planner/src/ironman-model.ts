@@ -14,6 +14,7 @@ import {
     KICK_RANDOM_SEED,
     KICK_SPAN,
     KICK_WINDOW,
+    LiveStart,
     MAX_SEARCH_PASSES,
     MIN_ACTIVITY_VALUE,
     OptimizationLever,
@@ -443,9 +444,14 @@ function compileFastSim(
     activities: readonly IronmanActivity[],
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    live?: LiveStart,
 ) {
     const N = activities.length;
     const S = SKILLS.length;
+    // LiveStart (trySimulate): the account's own XP, coins and laws replace the simulated ones before row liveAt.
+    const liveAt = live ? live.at : -1;
+    const liveXp = new Float64Array(S).fill(NaN);
+    if (live) for (let s = 0; s < S; s++) liveXp[s] = live.xp[SKILLS[s]!] ?? NaN;
     const idToIdx = new Map<string, number>();
     for (let i = 0; i < N; i++) idToIdx.set(activities[i]!.id, i);
 
@@ -952,6 +958,15 @@ function compileFastSim(
 
         let joinedK = -1;
         for (let k = k0; k < N; k++) {
+            if (k === liveAt) {
+                for (let s = 0; s < S; s++) {
+                    if (Number.isNaN(liveXp[s]!)) continue;
+                    workXp[s] = liveXp[s]!;
+                    workSkillFinish[s] = workXp[s]! >= XP99 ? (workSkillFinish[s]! >= 0 ? workSkillFinish[s]! : t) : -1;
+                }
+                coins = live!.coins;
+                if (live!.laws !== undefined) laws = live!.laws;
+            }
             if (tail && k > kEnd && joinsAt(tail, k)) { joinedK = k; break; }
             if (recordCk) {
                 saveState(recordCk, k);
@@ -1586,8 +1601,9 @@ export function fastSimulateForTest(
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
     baseIds?: readonly string[],
+    live?: LiveStart,
 ): FastScore {
-    return compileFastSim(activities, snapshot, mode).evalForTest(orderedIds, baseIds);
+    return compileFastSim(activities, snapshot, mode, live).evalForTest(orderedIds, baseIds);
 }
 
 /**
@@ -1599,6 +1615,7 @@ export function optimizeIronmanSchedule(
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
     seeds: readonly (readonly string[])[] = [],
+    live?: LiveStart,
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
@@ -1614,7 +1631,7 @@ export function optimizeIronmanSchedule(
         // the gated rows. It is searched with the smallest block size.
         if (activities.some(a => a.minLevel)) {
             const relaxed = activities.map(a => (a.minLevel ? { ...a, minLevel: undefined } : a));
-            const relaxedSim = compileFastSim(relaxed, snapshot, mode);
+            const relaxedSim = compileFastSim(relaxed, snapshot, mode, live);
             const relaxedSearched = relaxedSim.searchFrom(buildGreedySmithOrder(relaxed, mode), BLOCK_SIZES[0]);
             const slid = relaxedSearched ? slideToFeasible(relaxedSim.idsOf(relaxedSearched.order), byId, mode) : null;
             if (slid) candidates.push({ order: slid, sizes: [BLOCK_SIZES[0]] });
@@ -1630,7 +1647,7 @@ export function optimizeIronmanSchedule(
         if (fitted) candidates.push({ order: fitted, sizes: [BLOCK_SIZES[0]] });
     }
 
-    const sim = compileFastSim(activities, snapshot, mode);
+    const sim = compileFastSim(activities, snapshot, mode, live);
     let best: { order: Int32Array; unfin: number; rank: number; board: number; overall: number; qp: number; end: number } | null = null;
     // Local search stops at different optima from different seeds and block sizes; keep the best of every pair, so a
     // larger search is never worse than the Smith seed with 3-step blocks alone.
@@ -1646,7 +1663,7 @@ export function optimizeIronmanSchedule(
     if (!best) throw new Error('No feasible Ironman schedule among the seed orders');
     const kicked = sim.kickAndFocus(best.order, best.unfin, best.rank, best.board, best.overall, best.qp, best.end);
 
-    const annotated = trySimulate(sim.idsOf(kicked), byId, snapshot, mode, true);
+    const annotated = trySimulate(sim.idsOf(kicked), byId, snapshot, mode, true, undefined, undefined, live);
     if (!annotated.ok) throw new Error(annotated.reason);
     return annotated.result;
 }
@@ -1664,7 +1681,9 @@ export function optimizeIronmanTail(
     base: readonly string[],
     keep: number,
     seeds: readonly (readonly string[])[] = [],
+    live?: LiveStart,
 ): IronmanScheduleResult {
+    if (live && live.at !== keep) throw new Error(`optimizeIronmanTail: the live state is after ${live.at} rows, not the ${keep} kept rows`);
     const ids = new Set(activities.map(a => a.id));
     const kept = base.slice(0, keep);
     if (kept.length !== keep || kept.some(id => !ids.has(id))) throw new Error(`optimizeIronmanTail: the first ${keep} rows of the base order are not all known rows`);
@@ -1675,10 +1694,34 @@ export function optimizeIronmanTail(
         return extra.length ? { ...a, requires: [...(a.requires ?? []), ...extra] } : a;
     });
     const tail = (order: readonly string[]) => [...kept, ...order.filter(id => ids.has(id) && !keptSet.has(id))];
-    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)]);
+    const result = optimizeIronmanSchedule(pinned, snapshot, mode, [tail(base), ...seeds.map(tail)], live);
     const order = result.order.map(s => s.id);
     if (order.slice(0, keep).join() !== kept.join()) throw new Error('optimizeIronmanTail: the search moved a kept row');
-    return simulateIronmanSchedule(order, activities, snapshot, mode);
+    return simulateIronmanSchedule(order, activities, snapshot, mode, live);
+}
+
+const COINS = 995, LAW_RUNE = 563;
+
+/**
+ * The LiveStart of a live account from its status file (packages/core/src/status.ts): the skill XP, and the coins and
+ * law runes in its bank and pack, after its first `at` rows. A status that has not read the bank refuses: its coins are
+ * not known.
+ */
+export function liveStartFromStatus(status: unknown, at: number): LiveStart {
+    const s = status as { skills?: { name?: unknown; xp?: unknown }[]; bank?: { id?: unknown; count?: unknown }[] | null; inventory?: { id?: unknown; count?: unknown }[] | null };
+    if (!Number.isSafeInteger(at) || at < 0) throw new Error(`liveStartFromStatus: invalid row count ${at}`);
+    if (!Array.isArray(s?.skills)) throw new Error('liveStartFromStatus: the status has no skills');
+    if (!Array.isArray(s.bank)) throw new Error('liveStartFromStatus: the status has not read the bank, so its coins are not known');
+    const xp: Partial<Record<Skill, number>> = {};
+    for (const row of s.skills) {
+        const name = String(row.name ?? '').toLowerCase() as Skill;
+        if ((SKILLS as readonly string[]).includes(name) && typeof row.xp === 'number' && Number.isFinite(row.xp)) xp[name] = row.xp;
+    }
+    const missing = SKILLS.filter(k => xp[k] === undefined);
+    if (missing.length) throw new Error(`liveStartFromStatus: the status has no XP for ${missing.join(', ')}`);
+    const held = (id: number) => [...s.bank!, ...(Array.isArray(s.inventory) ? s.inventory : [])]
+        .reduce((n, i) => n + (i.id === id && typeof i.count === 'number' ? i.count : 0), 0);
+    return { at, xp, coins: held(COINS), laws: held(LAW_RUNE) };
 }
 
 /** Rank activities by multi-board leverage (how many downstream board clocks benefit per tick cut). */
