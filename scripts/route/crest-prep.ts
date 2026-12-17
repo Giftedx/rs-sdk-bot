@@ -5,7 +5,7 @@ import { gameTextWatch } from '../../packages/core/src/game-messages';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { isShopItemDrained } from '../../packages/core/src/shop-memory';
-import { readShopSeen, type ShopSeen } from '../../packages/core/src/shop-seen';
+import { readShopSeenFor, type ShopSeen } from '../../packages/core/src/shop-seen';
 import {
     bankCounts,
     buyFromNpcShop,
@@ -602,11 +602,19 @@ export const CREST_RUBIES = 2;
 export const ardougneRubyGone = (last: ShopSeen | undefined, now: number) =>
     Boolean(last && (last.items.find(i => i.id === CREST_PREP_ITEMS.ruby)?.count ?? 0) < 1
         && now - last.at < offlineWaitMs(ARDOUGNE_RUBY_RESTOCK_TICKS));
+/**
+ * The account's last open of the merchant's shop. readShopSeenFor picks the world by the account, as the quest sweep
+ * does: live IronKilt plan-50 walked to the stall twice in one login with no skip, though the open 41 minutes before
+ * showed no ruby: the read by the session's lifecycle server found no record.
+ */
+export const lastArdougneRubyOpen = (account: string, base?: string): ShopSeen | undefined =>
+    readShopSeenFor(account, GEM_MERCHANT_SEEN, base).at(-1);
+/** The repository root the merchant record is read under: mutable so a test reads a temp folder. */
+export const ardougneRubySeen: { base?: string } = {};
 
 /** Buys the merchant's ruby toward `want` rubies held; true when the pack then holds them (cut or uncut). */
 async function buyArdougneRuby(q: QuestPrepHandle, want: number): Promise<boolean> {
-    const server = q.s.lifecycle?.server ?? '';
-    const last = server ? readShopSeen(server, GEM_MERCHANT_SEEN).at(-1) : undefined;
+    const last = q.s.name ? lastArdougneRubyOpen(q.s.name, ardougneRubySeen.base) : undefined;
     if (ardougneRubyGone(last, Date.now())) {
         console.log(`CREST_ARDOUGNE_RUBY ${JSON.stringify({ skipped: 'seen empty', at: last!.at })}`);
         return false;

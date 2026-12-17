@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
     ARDOUGNE_RUBY_RESTOCK_TICKS,
     ardougneRubyGone,
+    ardougneRubySeen,
+    lastArdougneRubyOpen,
     CREST_PREP_ITEMS,
     CREST_RUBIES,
     SHILO_GEM_RESPAWN_TICKS,
@@ -19,6 +21,9 @@ import {
     shiloGemUp,
     type CrestPrepHandle,
 } from './crest-prep';
+
+// The merchant skip reads the live shop record: the tests read an empty temp root, not this checkout's .practice.
+ardougneRubySeen.base = mkdtempSync(join(tmpdir(), 'crest-root-'));
 import { SNIPE_LEAD_TICKS, SNIPE_ONLINE_MAX_TICKS, rockSpotter, type RuniteSpot } from '../../packages/workers/src/gather/runite-spot';
 import { isContestedWait, parseWaitOffline, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { clearShopItemDrained } from '../../packages/core/src/shop-memory';
@@ -924,7 +929,7 @@ const MINED_ROCKS = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [28
 
 // A rerun that logs in at the Shilo rocks with all 7 mined: the Ardougne gem merchant's ruby comes first, then a
 // logged-out wait for the rocks when the merchant's shelf is empty.
-async function shiloRerun(rubyStock: number, rubiesHeld: number) {
+async function shiloRerun(rubyStock: number, rubiesHeld: number, name?: string) {
     freshSpot();
     const pos = { worldX: 2823, worldZ: 3001, level: 0 };
     const inv = new Map<number, number>([[CREST_PREP_ITEMS.chisel, 1], [CREST_PREP_ITEMS.ruby, rubiesHeld]]);
@@ -938,6 +943,7 @@ async function shiloRerun(rubyStock: number, rubiesHeld: number) {
     const merchant = { index: 7, name: 'Gem merchant', distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] };
     const fake = {
         s: {
+            name,
             tick: () => tick,
             client: undefined,
             bot: {
@@ -998,6 +1004,24 @@ test('a rerun at mined-out Shilo rocks holding 1 ruby waits logged out when the 
     expect(r.banks).toBe(0);
 });
 
+test('a live rerun skips the stall walk when the account\'s last open of it showed no ruby', async () => {
+    const saved = ardougneRubySeen.base;
+    const base = mkdtempSync(join(tmpdir(), 'crest-live-'));
+    const dir = join(base, '.practice', 'live', 'shop-seen');
+    mkdirSync(dir, { recursive: true });
+    const row = { at: Date.now() - 2_451_011, tick: 65, bot: 'IronKilt', shop: 'ardougne-gem-stall', items: [{ id: CREST_PREP_ITEMS.ruby, name: 'Ruby', count: 0 }] };
+    writeFileSync(join(dir, 'ardougne-gem-stall.jsonl'), `${JSON.stringify(row)}\n`);
+    ardougneRubySeen.base = base;
+    try {
+        const r = await shiloRerun(1, 1, 'IronKilt');
+        expect(r.trips).toEqual([]);
+        expect(r.err).toContain('crest-prep shilo gem rocks contested');
+        expect(parseWaitOffline(r.err!)).toBe(SHILO_GEM_RESPAWN_TICKS - SNIPE_LEAD_TICKS);
+    } finally {
+        ardougneRubySeen.base = saved;
+    }
+});
+
 test('a rerun at mined-out Shilo rocks with no ruby stays for the rocks: the merchant\'s 1 ruby cannot make 2', async () => {
     const r = await shiloRerun(1, 0);
     expect(r.trips).toEqual([]);
@@ -1012,5 +1036,17 @@ test('the gem merchant ruby counts as gone for one 60000-tick restock after an o
     expect(ardougneRubyGone(open(1, now - 1000), now)).toBe(false);
     expect(ardougneRubyGone(open(0, now - 1000), now)).toBe(true);
     expect(ardougneRubyGone(open(0, now - ARDOUGNE_RUBY_RESTOCK_TICKS * 400), now)).toBe(false);
+});
+
+test('the merchant skip reads the live record by account, with no session server', () => {
+    const base = mkdtempSync(join(tmpdir(), 'crest-seen-'));
+    const dir = join(base, '.practice', 'live', 'shop-seen');
+    mkdirSync(dir, { recursive: true });
+    const at = 10_000_000_000;
+    const row = { at, tick: 65, bot: 'IronKilt', shop: 'ardougne-gem-stall', items: [{ id: CREST_PREP_ITEMS.ruby, name: 'Ruby', count: 0 }] };
+    writeFileSync(join(dir, 'ardougne-gem-stall.jsonl'), `${JSON.stringify(row)}\n`);
+    const last = lastArdougneRubyOpen('IronKilt', base);
+    expect(last?.at).toBe(at);
+    expect(ardougneRubyGone(last, at + 2_451_011)).toBe(true);
 });
 
