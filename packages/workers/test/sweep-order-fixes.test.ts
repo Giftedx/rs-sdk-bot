@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
-import { countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
+import { castSwapAt, countItems, hopRouteLength, hopsTo, plannedWalkFirst, presetFor, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes } from '../src/quest/sweep';
+import { castSwaps, HAUNTED_CASTS, hauntedMineCastRunes, horrorChaosCoins, resolveHorrorCastRunes, swapNeed } from '../src/quest/sweep';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -85,4 +85,35 @@ test('Haunted Mine buys a cast rune only from a shelf that can supply it', () =>
     expect(hauntedMineCastRunes(40, 99, ironKilt, 49_000, (id) => id === 565).rune).toBe(560);
     // Owned runes need no shelf.
     expect(hauntedMineCastRunes(40, 99, owned({ 565: 40 }), 0, () => true)).toEqual({ rune: 565, count: 40, air: 200 });
+});
+
+test('a cast-rune buy at a shelf without the rune takes the next spell that the same shelf sells', () => {
+    const map = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+    // Live IronKilt plan-70: Magic 99, 200 air held, the Magic Guild shelf with 0 blood, 0 death and 1000 chaos.
+    const need = new Map([[565, 40], [556, 200]]);
+    const swaps = castSwaps('hauntedmine', 565, 40, 99, need);
+    expect(swaps.map((w) => [w.id, w.count, w.with])).toEqual([
+        [560, 50, [{ id: 556, count: 200 }]],
+        [562, 75, [{ id: 556, count: 225 }]],
+        [558, 100, [{ id: 556, count: 200 }]],
+    ]);
+    const guild = map({ 556: 3000, 558: 2805, 562: 1000, 565: 0, 560: 0 });
+    const held = map({ 556: 200 });
+    const swap = castSwapAt({ id: 565, swaps }, 40, guild, held);
+    expect(swap?.id).toBe(562);
+    swapNeed(need, 565, swap!);
+    expect([...need]).toEqual([[556, 225], [562, 75]]);
+    // A shelf that fills the rest of the buy takes no swap; a shelf with neither the rune nor its air takes none.
+    expect(castSwapAt({ id: 565, swaps }, 40, map({ 565: 40, 562: 1000, 556: 3000 }), held)).toBeNull();
+    expect(castSwapAt({ id: 565, swaps }, 40, map({ 562: 1000 }), map({ 556: 100 }))).toBeNull();
+    // Fire Bolt's 75 casts keep the margin over the 29 Fire Blast casts that the live fight with a reset spent
+    // (max hit 12 against 16): 29 x 16 / 12 = 39.
+    expect(HAUNTED_CASTS[562]!.casts).toBeGreaterThan((29 * 16) / 12 * 1.5);
+    // The Magic level gates each spell; Horror from the Deep swaps only to chaos or mind with its elemental runes.
+    expect(castSwaps('hauntedmine', 565, 40, 58, new Map()).map((w) => w.id)).toEqual([562, 558]);
+    expect(castSwaps('horror', 560, 60, 99, new Map([[556, 300]])).map((w) => [w.id, w.count, w.with.find((i) => i.id === 556)?.count])).toEqual([
+        [562, 60, 300],
+        [558, 80, 300],
+    ]);
+    expect(castSwaps('dragon', 565, 40, 99, new Map())).toEqual([]);
 });

@@ -84,6 +84,7 @@ import {
     nextBuyIndex,
     requeueAlts,
     requeueBuy,
+    castSwapAt,
     REQUEUE_REACH,
     UNDERGROUND,
     STAIRS_DOWN,
@@ -2578,6 +2579,7 @@ export async function buyFromShops(
             let tried = 0;
             let slowWait = 0;
             let requeued = false;
+            let swapped = false;
             // The first seller walk that hit the live route-plan limit, with the leg the runner plans offline.
             let timedOut: { text: string; trip: ColdTrip | undefined } | null = null;
             for (const [k, c] of sellers.entries()) {
@@ -2676,6 +2678,28 @@ export async function buyFromShops(
                     }
                     openNpcId = c.npcId;
                 }
+                // A cast rune that this shelf cannot fill: buy the next spell's runes here, with no restock wait.
+                const shelfNow = (id: number): number => (st()?.shop?.shopItems ?? []).find((x: any) => x.id === id)?.count ?? 0;
+                // The open interface can arrive a tick before its items (core/src/shop-seen.ts).
+                if (b.swaps?.length && !(st()?.shop?.shopItems ?? []).length) await waitUntil(s, () => (st()?.shop?.shopItems ?? []).length > 0, { timeoutTicks: 3 });
+                const swap = castSwapAt(b, target - held(b.id), shelfNow, held);
+                if (swap) {
+                    if (shelfNow(b.id) <= 0) markEmpty(c.npcId, b.id, target - held(b.id));
+                    const coinsBefore = held(COINS);
+                    for (const i of [{ id: swap.id, count: swap.count }, ...swap.with]) {
+                        const had = held(i.id), want = i.count - had;
+                        const row = (st()?.shop?.shopItems ?? []).find((x: any) => x.id === i.id);
+                        if (want <= 0 || !row) continue;
+                        await s.bot.buyFromShop(row, want);
+                        await waitUntil(s, () => held(i.id) >= had + want, { timeoutTicks: 10 });
+                    }
+                    const short = [{ id: swap.id, count: swap.count }, ...swap.with].filter((i) => held(i.id) < i.count);
+                    console.log(`QUEST_SWEEP_CAST_SWAP ${JSON.stringify({ from: b.id, to: swap.id, count: swap.count, with: swap.with, npc: c.npc, shelf: shelfNow(b.id), coinsBefore, coins: held(COINS), short })}`);
+                    if (short.length) return `bought ${held(swap.id)} of ${swap.count} ${swap.name} in place of ${b.name}: short ${short.map((i) => `${i.id}:${i.count - held(i.id)}`).join(',')}`;
+                    b.onSwap?.(swap);
+                    swapped = true;
+                    break;
+                }
                 tried++;
                 const magicLv = s.sdk.getSkill('Magic')?.level ?? 1;
                 const hasNextSeller = sellers.slice(k + 1).some((alt) =>
@@ -2739,6 +2763,7 @@ export async function buyFromShops(
                     openNpcId = null;
                 }
             }
+            if (swapped) continue;
             if (requeued) {
                 if (st()?.shop?.isOpen) await s.bot.closeShop();
                 openNpcId = null;

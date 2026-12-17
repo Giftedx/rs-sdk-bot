@@ -159,6 +159,7 @@ import {
     bankPassWork,
     netBankPass,
     questPickupSlots,
+    type CastSwap,
 } from './sweep-plan';
 import {
     amikIO,
@@ -414,6 +415,40 @@ export function resolveHorrorCastRunes(
         }
     }
     return out;
+}
+
+const CAST_RUNE_ORDER = [565, 560, 562, 558] as const;
+const CAST_RUNE_LEVEL: Readonly<Record<number, number>> = { 565: 75, 560: 59, 562: 35, 558: 13 };
+const CAST_RUNE_NAME: Readonly<Record<number, string>> = { 565: 'Blood rune', 560: 'Death rune', 562: 'Chaos rune', 558: 'Mind rune' };
+// The elemental runes that resolveHorrorCastRunes stages with chaos or mind runes.
+const HORROR_ELEMENTALS = [[554, 120], [555, 100], [557, 100], [556, 200]] as const;
+
+/**
+ * The spells down from a quest fight's cast rune `from` that the Magic level casts, for a buy at a shelf without the
+ * rune (buyFromShops castSwapAt). Haunted Mine takes the HAUNTED_CASTS count and air runes of each spell. Horror from the
+ * Deep takes the counts and elemental runes of resolveHorrorCastRunes. `need` gives the pack totals that the swap
+ * keeps. Other quests and other runes have no swap.
+ */
+export function castSwaps(quest: string, from: number, count: number, magic: number, need: ReadonlyMap<number, number>): CastSwap[] {
+    const at = CAST_RUNE_ORDER.indexOf(from as (typeof CAST_RUNE_ORDER)[number]);
+    if (at < 0 || (quest !== 'hauntedmine' && quest !== 'horror')) return [];
+    const keep = (id: number, n: number): Item => ({ id, count: Math.max(need.get(id) ?? 0, n) });
+    return CAST_RUNE_ORDER.slice(at + 1)
+        .filter((id) => magic >= CAST_RUNE_LEVEL[id]! && (quest === 'hauntedmine' || id === 562 || id === 558))
+        .map((id) => {
+            if (quest === 'hauntedmine') {
+                const spec = HAUNTED_CASTS[id]!;
+                return { id, count: spec.casts, name: CAST_RUNE_NAME[id]!, with: [keep(556, spec.casts * spec.air)] };
+            }
+            return { id, count: Math.max(id === 562 ? 50 : 80, count), name: CAST_RUNE_NAME[id]!, with: HORROR_ELEMENTALS.map(([e, n]) => keep(e, n)) };
+        });
+}
+
+/** The need after a cast swap: the swap's rune in place of `from`, and its other runes at their swap totals. */
+export function swapNeed(need: Map<number, number>, from: number, to: CastSwap): void {
+    need.delete(from);
+    need.set(to.id, Math.max(need.get(to.id) ?? 0, to.count));
+    for (const i of to.with) need.set(i.id, Math.max(need.get(i.id) ?? 0, i.count));
 }
 
 export function apiOptions(quest: string, value: unknown): SweepApiOptions {
@@ -1644,6 +1679,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_ROUTE_PRESTAGE ${JSON.stringify({ quest, next: upcomingQuests[0], buys: routeShop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })) })}`);
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
+            }
+            for (const b of shop.buys) {
+                const swaps = castSwaps(quest, b.id, need.get(b.id) ?? b.count, baseLevel('Magic'), need);
+                if (!swaps.length) continue;
+                b.swaps = swaps;
+                b.onSwap = (to) => swapNeed(need, b.id, to);
             }
             if (shop.coins) {
                 const plannedCoins = p.withdraw.find((w) => w.id === COINS)?.count ?? 0;

@@ -1365,7 +1365,32 @@ export type Buy = {
     tile: Tile;
     alts?: { npc: string; npcId: number; tile: Tile }[];
     atLeast?: number;
+    /** Cast runes that this buy takes in its place at an open shelf without the rest of the count (castSwapAt). */
+    swaps?: readonly CastSwap[];
+    /** Called after buyFromShops bought a swap, so that the caller changes its need to the swap's runes. */
+    onSwap?: (to: CastSwap) => void;
 };
+
+/**
+ * The next spell down for a quest fight: its cast rune and count, and the pack totals of its other runes (`with`).
+ * Live IronKilt plan-70 (Haunted Mine): the Magic Guild shelf read 0 blood and 1000 chaos, and the sweep ended
+ * `bought 0 of 40 Blood rune from 1 sellers wait_offline=1500`, which costs a relog.
+ */
+export type CastSwap = { readonly id: number; readonly count: number; readonly name: string; readonly with: readonly Item[] };
+
+/**
+ * The first swap that the open shelf and the pack can fill, or null. A buy takes a swap only when the shelf has fewer
+ * of its own item than the `short` count. `shelf` is the open shop's count of an item and `held` the pack's count.
+ */
+export function castSwapAt(
+    b: Pick<Buy, 'id' | 'swaps'>,
+    short: number,
+    shelf: (id: number) => number,
+    held: (id: number) => number,
+): CastSwap | null {
+    if (short <= 0 || !b.swaps?.length || shelf(b.id) >= short) return null;
+    return b.swaps.find((w) => [{ id: w.id, count: w.count }, ...w.with].every((i) => held(i.id) + shelf(i.id) >= i.count)) ?? null;
+}
 
 export function scorpionCureJourney(from: Tile, b: Pick<Buy, 'id' | 'count' | 'npcId' | 'tile'>): 'sarim' | 'ardougne' | null {
     if (b.id !== 175 || b.count !== 1 || b.npcId !== 560 || b.tile.level !== 0 || b.tile.x !== JIMINUA.x || b.tile.z !== JIMINUA.z || from.level !== 0) {
