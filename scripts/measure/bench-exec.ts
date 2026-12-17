@@ -9,7 +9,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { parseStep } from '../../packages/core/src/chain-step';
 import { parsePracticeSave, SAVE_FINGERPRINT_VERSION, saveClock, saveFingerprint, waitPracticeSave } from '../../packages/core/src/player-save';
-import { simBenchDir, simBotsDir } from '../../packages/core/src/practice-paths';
+import { simBenchDir, simBotsDir, simStatusDir } from '../../packages/core/src/practice-paths';
 import { killTree } from '../../packages/core/src/proc';
 import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { releaseFiles, workerEntries, type ReleaseMemo } from '../../packages/core/src/worker-release';
@@ -459,6 +459,14 @@ export function caseHashPrefix(c: BenchCase, ctx: CaseHashEnv, harness: string, 
   return h.update(harness).update(sdk);
 }
 
+/**
+ * The status row of a bench account that has seen its bank (BenchCase.bankSeen): the fields status.ts reads back as the
+ * bank view of a later login on the same server. A row with no observed quests leaves the journal unknown.
+ */
+export function bankSeenRow(name: string, server: string, bank: readonly { id: number; count: number }[], at: number) {
+  return { name, server, at, bankAt: at, bank: bank.filter(i => i.count > 0).map(i => ({ id: i.id, name: `item ${i.id}`, count: i.count })) };
+}
+
 function pinLoopbackToIpv4(envPath: string, enginePort = 8888) {
   const text = readFileSync(envPath, 'utf8');
   const next = text
@@ -522,6 +530,10 @@ export async function runBenchCase(
         if (start && !partner) { mkdirSync(dirname(playerSavePath(name)), { recursive: true }); writeFileSync(playerSavePath(name), start); }
         else await applyPreset(name, conf);
         pinLoopbackToIpv4(account.envPath, enginePort);
+        if (c.bankSeen && !partner) {
+          mkdirSync(simStatusDir(), { recursive: true });
+          writeFileSync(join(simStatusDir(), `${name}.json`), JSON.stringify(bankSeenRow(name, `127.0.0.1:${enginePort}`, conf.bank ?? [], Date.now())));
+        }
       }),
       run: (script, name, timeoutMs, args = []) => timed('scriptMs', async () => {
         const fill = (text: string) => text
