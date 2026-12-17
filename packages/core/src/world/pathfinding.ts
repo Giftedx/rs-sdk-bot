@@ -443,6 +443,23 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
     // findLongPath lengths on 4,773 of 4,773 walks of a search. It keeps only the distances to the route graph's tiles
     // (addTargets), so a few hundred floods stay in memory. A start gets its flood on its second measured walk.
     const FLOOD_R = 420, FLOOD_SIDE = 2 * FLOOD_R + 1, FLOOD_KEEP = 512, FLOOD_AFTER = 2;
+    // A walk with a tolerance of 1 or 2 to a goal it cannot stand on: findLongPath (shape -1 reaches only the goal
+    // tile) then ends on the visited tile with the smallest squared distance to the goal, and of those on the nearest
+    // (rsmod-pathfinder pathfinder.rs find_closest_approach_point). Every tile within 2 of the goal has a smaller squared
+    // distance than every tile farther out, so the walk ends in the first of these rings, ordered by squared distance,
+    // that it can reach, and its length is the distance to the nearest tile of that ring: one reverse flood seeded on
+    // the ring gives it for every start. NEAR_RING_COUNT[tol] rings lie within tol of the goal.
+    const NEAR_RINGS: readonly (readonly [number, number][])[] = (() => {
+        const byD2 = new Map<number, [number, number][]>();
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+            const d2 = dx * dx + dz * dz, ring = byD2.get(d2);
+            if (ring) ring.push([dx, dz]); else byD2.set(d2, [[dx, dz]]);
+        }
+        return [...byD2.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
+    })();
+    const NEAR_RING_COUNT = [1, 3, 6];
+    // Set when floodLength read a walk's length from a ring beside its goal: the walk does not end on its goal.
+    let floodNear = false;
     type Flood = { keys: Int32Array; dists: Uint16Array; complete: boolean; targets: number };
     const floods = new Map<string, Flood>(), floodMisses = new Map<string, number>();
     const revFloods = new Map<string, Flood>(), revFloodMisses = new Map<string, number>();
@@ -748,7 +765,7 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         const c = cheb(from, to);
         if (c > FLOOD_R) return undefined;
         const goal = pack(to.level, to.x, to.z), startKey = pack(from.level, from.x, from.z);
-        const goalTid = targetSet.get(goal), startTid = tol === 0 ? targetSet.get(startKey) : undefined;
+        const goalTid = targetSet.get(goal), startTid = tol < NEAR_RING_COUNT.length ? targetSet.get(startKey) : undefined;
         if (goalTid === undefined && startTid === undefined) return undefined;
         const scopeId = `${blocked.length ? idOf(blocked) : 0}:${idOf(activeDanger() ?? noDanger)}`;
         const fKey = `${scopeId}:${from.level},${from.x},${from.z}`;
@@ -765,15 +782,50 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
             if (d !== undefined) return d <= 2 * (FLOOD_R + 1) - c ? d : undefined;
             return rf.complete ? null : undefined;
         };
+        // The rings beside the goal, nearest first (NEAR_RINGS). The goal's own flood (ring 0, the flood of a walk with
+        // no tolerance) waits for its second miss like every flood; the rings of a goal that has it are built at once.
+        const nearLength = (): number | null | undefined => {
+            for (let g = 0; g < NEAR_RING_COUNT[tol]!; g++) {
+                const key = g === 0 ? rKey : `${scopeId}:n${g}:${to.level},${to.x},${to.z}`;
+                let rf = revFloods.get(key);
+                if (rf && startTid! < rf.targets) cacheFloodHit(revFloods, key, rf);
+                else {
+                    if (g === 0 && !noteMiss(revFloodMisses, key)) return undefined;
+                    const seeds = NEAR_RINGS[g]!.map(([dx, dz]) => [to.x + dx, to.z + dz] as [number, number]);
+                    rf = scoped(blocked, () => reverseFloodFrom(to, seeds));
+                    floodsBuilt++;
+                    cacheFloodPut(revFloods, key, rf);
+                }
+                const d = lookupFloodDist(rf, startKey);
+                if (d !== undefined) {
+                    // A path that leaves the box is at least 2 * (FLOOD_R + 1) - c - tol long to a ring tile.
+                    if (d > 2 * (FLOOD_R + 1) - c - tol || d >= WAYPOINT_LIMIT) return undefined;
+                    floodNear = g > 0;
+                    return d;
+                }
+                if (!rf.complete) return undefined;
+            }
+            return null;
+        };
+        let fwdRead = false;
         if (goalTid !== undefined) {
             const f = floods.get(fKey);
-            if (f && goalTid < f.targets) { cacheFloodHit(floods, fKey, f); return readFwd(f); }
+            if (f && goalTid < f.targets) {
+                cacheFloodHit(floods, fKey, f);
+                const v = readFwd(f);
+                if (v !== undefined || tol === 0) return v;
+                fwdRead = true;
+            }
         }
         if (tol === 0 && startTid !== undefined) {
             const rf = revFloods.get(rKey);
             if (rf && startTid < rf.targets) { cacheFloodHit(revFloods, rKey, rf); return readRev(rf); }
         }
-        if (goalTid !== undefined && noteMiss(floodMisses, fKey)) {
+        if (tol > 0 && startTid !== undefined) {
+            const v = nearLength();
+            if (v !== undefined) return v;
+        }
+        if (!fwdRead && goalTid !== undefined && noteMiss(floodMisses, fKey)) {
             const f = scoped(blocked, () => floodFrom(from));
             floodsBuilt++;
             cacheFloodPut(floods, fKey, f);
@@ -859,8 +911,9 @@ export async function rsPathLength(opts: { legs?: LegCache; lazyLabels?: boolean
         reachedGoal = false;
         const same = from.x === to.x && from.z === to.z;
         if (!interaction && !same && process.env.ROUTE_FLOOD !== '0') {
+            floodNear = false;
             const v = floodLength(from, to, blocked, tol);
-            if (v !== undefined) { reachedGoal = v !== null; return v; }
+            if (v !== undefined) { reachedGoal = v !== null && !floodNear; return v; }
         }
         if (interaction && process.env.ROUTE_FLOOD !== '0') {
             const v = floodInteractionLength(from, to, blocked, interaction);
