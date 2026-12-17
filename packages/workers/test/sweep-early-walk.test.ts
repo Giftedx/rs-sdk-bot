@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 // A quest-sweep walk walks its ground hops while a slow plan searches (core/src/walk/early-walk.ts). The route-plan
 // module is mocked in a child process, so the mock does not reach other test files. A walk click moves the account to
 // its tile on the next 40 ms tick.
-function probe(planBody: string, checks: string): string {
+function probe(planBody: string, checks: string, goalX = 3300): string {
     return `
         import assert from 'node:assert/strict';
         import { mock } from 'bun:test';
@@ -51,7 +51,7 @@ function probe(planBody: string, checks: string): string {
         const world = { ...createWorld({ transports: [], doors: [], travel: [], pathLength: () => 5 }), offThread: true };
         const t0 = performance.now();
         try {
-            const r = await walkFar(session, world, { x: 3300, z: 3200, level: 0 }, 150);
+            const r = await walkFar(session, world, { x: ${goalX}, z: 3200, level: 0 }, 150);
             const ms = performance.now() - t0;
             ${checks}
         } finally {
@@ -95,5 +95,20 @@ test('a sweep plan inside the grace decides the walk as before', () => {
         `assert.ok(!logs.some(l => l.startsWith('QUEST_SWEEP_EARLY')), logs.join(' | '));
          assert.ok(logs.some(l => l.startsWith('QUEST_SWEEP_SPELL ') && l.includes('"noRoute":true') && !l.includes('spliced')), logs.join(' | '));
          assert.equal(pos.worldX, 3200);`,
+    ));
+}, 15_000);
+
+test('a shortcut plan that comes after the account walked past 64 tiles leaves the walk going: no second search', () => {
+    // Hosted probe run 50005966708: a Spirit tree plan came 150-250 tiles into the hops, stopped them, and goTo searched
+    // again from there (WALK_PLAN_SLOW, then WALK_FAIL "route-service timeout" at seed 8).
+    run(probe(
+        `if (planCalls === 1) while (Math.max(Math.abs(pos.worldX - 3200), Math.abs(pos.worldZ - 3200)) <= 80) await new Promise(r => setTimeout(r, 10));
+         return { status: 'ok', plan: { cost: 10, legs: [] } };`,
+        `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
+         assert.ok(logs.some(l => l.startsWith('QUEST_SWEEP_EARLY_END ') && l.includes('"ok":true')), logs.join(' | '));
+         assert.ok(!logs.some(l => l.startsWith('QUEST_SWEEP_SPELL ')), logs.join(' | '));
+         assert.equal(planCalls, 1, 'no second search');
+         assert.equal(pos.worldX, 3600);`,
+        3600,
     ));
 }, 15_000);

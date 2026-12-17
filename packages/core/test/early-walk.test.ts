@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EARLY_WALK_GRACE_MS, settle, spliceWorth, SPLICE_MARGIN, unwrap, walkWhilePlanning } from '../src/walk';
+import { EARLY_WALK_GRACE_MS, nearPlanStart, settle, spliceWorth, SPLICE_MARGIN, SPLICE_NEAR_TILES, unwrap, walkWhilePlanning } from '../src/walk';
 
 // A plan promise that the test resolves by hand.
 function later<T>() {
@@ -104,10 +104,36 @@ describe('spliceWorth', () => {
         expect(spliceWorth({ cost: 100 }, 100 + SPLICE_MARGIN + 1)).toBe(true);
         expect(spliceWorth({ cost: 100 }, 100 + SPLICE_MARGIN)).toBe(false);
         expect(spliceWorth(null, 1000)).toBe(false);
+        const start = { x: 3092, z: 3245, level: 0 }, here = { x: 2945, z: 3370, level: 0 };
+        // Seed 8 of hosted probe run 50005966708: 147 tiles into a 451-tile walk, a 493-cost Spirit tree plan (its tree
+        // 3184,3508 is no nearer from here) is no splice.
+        const tree = { cost: 493, legs: [{ kind: 'walk' as const, to: { x: 3184, z: 3508, level: 0 } }] };
+        expect(spliceWorth(tree, 451, start, here)).toBe(false);
+        // A teleport casts from anywhere: only the tiles walked count. 451 - 147 = 304 tiles of walk left.
+        const spell = (cost: number) => ({ cost, legs: [{ kind: 'travel' as const, at: null }] });
+        expect(spliceWorth(spell(304 - SPLICE_MARGIN - 1), 451, start, here)).toBe(true);
+        expect(spliceWorth(spell(304 - SPLICE_MARGIN), 451, start, here)).toBe(false);
+        // A first walk leg that is nearer from here costs less: 3092,3245 -> 2900,3245 is 192, from here 125.
+        const west = { cost: 250, legs: [{ kind: 'walk' as const, to: { x: 2900, z: 3245, level: 0 } }] };
+        expect(spliceWorth({ ...west, cost: 350 }, 451, start, here)).toBe(true);
+        expect(spliceWorth({ ...west, cost: 351 }, 451, start, here)).toBe(false);
+        // A travel leg that starts at a tile (a Spirit tree, a boat) counts that tile like a walk leg.
+        const boat = { cost: 350, legs: [{ kind: 'travel' as const, at: { x: 2900, z: 3245, level: 0 } }] };
+        expect(spliceWorth(boat, 451, start, here)).toBe(true);
+        expect(spliceWorth({ ...boat, legs: [{ kind: 'travel' as const, at: { x: 3184, z: 3508, level: 0 } }] }, 451, start, here)).toBe(false);
     });
 });
 
 test('unwrap returns the value or throws the error', () => {
     expect(unwrap({ ok: true, value: 3 })).toBe(3);
     expect(() => unwrap({ ok: false, error: new Error('x') })).toThrow('x');
+});
+
+test('nearPlanStart: a plan is walked from a tile within SPLICE_NEAR_TILES of its start, on the same level', () => {
+    const start = { x: 3092, z: 3245, level: 0 };
+    expect(nearPlanStart({ x: 3092 - SPLICE_NEAR_TILES, z: 3245, level: 0 }, start)).toBe(true);
+    expect(nearPlanStart({ x: 3092, z: 3245 + SPLICE_NEAR_TILES + 1, level: 0 }, start)).toBe(false);
+    expect(nearPlanStart({ x: 3092, z: 3245, level: 1 }, start)).toBe(false);
+    // The seed-8 splice tile of hosted probe run 50005966708.
+    expect(nearPlanStart({ x: 2945, z: 3370, level: 0 }, start)).toBe(false);
 });

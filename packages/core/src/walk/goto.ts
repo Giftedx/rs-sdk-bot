@@ -10,7 +10,7 @@ import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, typ
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
 import { earnKaramjaFare, needsKaramjaFareEscape } from './karamja-fare';
-import { EARLY_WALK_GRACE_MS, SPLICE_NEAR_TILES, settle, spliceWorth, unwrap, walkWhilePlanning } from './early-walk';
+import { EARLY_WALK_GRACE_MS, nearPlanStart, settle, spliceWorth, unwrap, walkWhilePlanning } from './early-walk';
 import { walkRoute } from './legs';
 import { leaveMineJail } from './mine-jail';
 import { expandPath, type PathTile } from './path';
@@ -378,9 +378,8 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     };
     const sameTile = (a: Tile, b: Tile) => a.x === b.x && a.z === b.z && a.level === b.level;
     // A plan made before a walk that stopped part way (early-walk.ts) is walked from a near tile.
-    const near = (a: Tile, b: Tile) => a.level === b.level && Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) <= SPLICE_NEAR_TILES;
     const pre = !fareToppedUp && !opts.noJewelry && opts.precomputedPlan && sameTile(opts.precomputedPlan.to, to)
-        && (sameTile(opts.precomputedPlan.from, from) || (opts.precomputedPlan.near === true && near(opts.precomputedPlan.from, from)))
+        && (sameTile(opts.precomputedPlan.from, from) || (opts.precomputedPlan.near === true && nearPlanStart(from, opts.precomputedPlan.from)))
         ? opts.precomputedPlan.plan
         : null;
     let r = pre ?? (await tryShortSinglePlaneBypass());
@@ -395,7 +394,10 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const early = await walkWhilePlanning({
             planned,
             graceMs: EARLY_WALK_GRACE_MS,
-            wants: p => spliceWorth(p, ground?.cost ?? 0),
+            wants: p => {
+                const q = s.sdk.getState()?.player;
+                return spliceWorth(p, ground?.cost ?? 0, from, q ? { x: q.worldX, z: q.worldZ, level: q.level } : undefined);
+            },
             walk: async signal => {
                 ground = await surface;
                 if (!ground || opts.signal?.aborted) return null;

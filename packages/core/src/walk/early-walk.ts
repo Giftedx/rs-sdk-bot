@@ -61,7 +61,32 @@ export async function walkWhilePlanning<P, W extends { ok: boolean }>(opts: {
     return { kind: 'walked', walked };
 }
 
-/** Whether a plan that came part way through a ground walk of `groundCost` tiles is worth stopping that walk. */
-export function spliceWorth(plan: { cost: number } | null, groundCost: number): boolean {
-    return !!plan && plan.cost + SPLICE_MARGIN < groundCost;
+type Spot = { x: number; z: number; level: number };
+type FirstLeg = { kind: 'walk'; to: Spot } | { kind: 'transport' | 'travel'; at: Spot | null };
+const cheb = (a: Spot, b: Spot) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+/**
+ * Whether a plan that came part way through a ground walk of `groundCost` tiles is worth stopping that walk. The plan
+ * was made from `start`; the account stands at `here`. The rest of the ground walk is shorter by the tiles walked, and
+ * the plan's first leg now starts from `here`: a walk to a farther tile (a Spirit tree behind the account) costs more,
+ * a spell cast from anywhere costs the same. A hosted probe with plans held back 2.5 s (run 50005966708) spliced a
+ * Spirit tree plan 150-250 tiles from its start.
+ */
+export function spliceWorth(
+    plan: { cost: number; legs?: readonly FirstLeg[] } | null,
+    groundCost: number,
+    start?: Spot,
+    here?: Spot,
+): boolean {
+    if (!plan) return false;
+    if (!start || !here || start.level !== here.level) return plan.cost + SPLICE_MARGIN < groundCost;
+    const first = plan.legs?.[0];
+    const need = first ? (first.kind === 'walk' ? first.to : first.at) : null;
+    const shift = need && need.level === here.level ? cheb(here, need) - cheb(start, need) : 0;
+    return plan.cost + shift + SPLICE_MARGIN < groundCost - cheb(start, here);
+}
+
+/** Whether a tile is near enough to a plan's start for goTo to walk that plan from it (precomputedPlan `near`). */
+export function nearPlanStart(at: { x: number; z: number; level: number }, start: { x: number; z: number; level: number }): boolean {
+    return at.level === start.level && Math.max(Math.abs(at.x - start.x), Math.abs(at.z - start.z)) <= SPLICE_NEAR_TILES;
 }

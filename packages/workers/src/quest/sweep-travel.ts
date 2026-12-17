@@ -19,7 +19,7 @@ import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
-import { EARLY_WALK_GRACE_MS, goTo, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
+import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
@@ -1593,7 +1593,9 @@ async function walkFarLegs(
             : await walkWhilePlanning({
                 planned: planning,
                 graceMs: EARLY_WALK_GRACE_MS,
-                wants: (o) => o.noRoute || shortcut(o),
+                // goTo walks the plan only from near its start (precomputedPlan near): farther on, a shortcut would
+                // be searched again from there, so the walk goes on.
+                wants: (o) => o.noRoute || (shortcut(o) && nearPlanStart(atTile(s), curPos)),
                 walk: async (stop) => {
                     const outer = signal;
                     signal = outer ? AbortSignal.any([outer, stop]) : stop;

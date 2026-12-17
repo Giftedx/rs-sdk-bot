@@ -85,11 +85,24 @@ test('a plan slower than the grace: the account walks the ground path and arrive
 test('a much cheaper plan that comes mid-walk stops the ground walk and is walked from where the account stands', () => {
     run(probe(
         `await new Promise(r => setTimeout(r, 1300));
-         return { status: 'ok', plan: { cost: 40, legs: [{ kind: 'walk', to: { x: 3250, z: 3150, level: 0 } }, { kind: 'walk', to }] } };`,
+         return { status: 'ok', plan: { cost: 10, legs: [{ kind: 'walk', to: { x: 3250, z: 3150, level: 0 } }, { kind: 'walk', to }] } };`,
         `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
          assert.equal(planCalls, 1);
          assert.ok(logs.some(l => l.startsWith('WALK_EARLY_END ') && l.includes('"end":"splice"')), logs.join('\\n'));
          assert.ok(targets.some(t => t.z < 3200), 'walked the plan legs: ' + JSON.stringify(targets));
+         assert.ok(Math.abs(pos.worldX - 3300) <= 2, 'at the goal: ' + pos.worldX);`,
+    ));
+}, 15_000);
+
+test('a plan that comes after the walk went 40 tiles, with its first leg back at the start, leaves the walk going', () => {
+    // 40 + 40 back + 20 margin is not under the 60 tiles left. Hosted probe run 50005966708 spliced such plans and
+    // walked back.
+    run(probe(
+        `while (Math.max(Math.abs(pos.worldX - 3200), Math.abs(pos.worldZ - 3200)) < 40) await new Promise(r => setTimeout(r, 5));
+         return { status: 'ok', plan: { cost: 40, legs: [{ kind: 'walk', to: { x: 3200, z: 3200, level: 0 } }, { kind: 'walk', to }] } };`,
+        `assert.equal(r.ok, true, JSON.stringify(r) + ' ' + logs.join(' | '));
+         assert.equal(planCalls, 1);
+         assert.ok(logs.some(l => l.startsWith('WALK_EARLY_END ') && l.includes('"end":"arrived"')), logs.join('\\n'));
          assert.ok(Math.abs(pos.worldX - 3300) <= 2, 'at the goal: ' + pos.worldX);`,
     ));
 }, 15_000);
