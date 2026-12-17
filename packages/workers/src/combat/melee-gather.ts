@@ -100,6 +100,11 @@ export function combatLoadoutWanted(o: { asked: boolean; target: string; telegra
     return o.asked || !o.equipment.some(i => i?.slot === 3);
 }
 
+/** The worn weapon at a fight's start and after each bank, so a log shows whether the fight is armed. */
+export function combatKitLine(at: 'start' | 'bank', equipment: readonly { slot?: number; name?: string }[]): string {
+    return `COMBAT_KIT ${JSON.stringify({ at, weapon: equipment.find(i => i?.slot === 3)?.name ?? null })}`;
+}
+
 export function cowProfile(bankProfile = 'south', foodMode = 'held', maximum = 5) {
     if (!['south', 'north'].includes(bankProfile) || !['held', 'banked'].includes(foodMode) || (foodMode === 'banked' && bankProfile !== 'north')) {
         throw Error('cow prerequisite: unsupported bank/food profile');
@@ -3234,6 +3239,7 @@ export async function runGenericCombatSession(
                     strict: false,
                     label: `${TARGET_KEY} loadout`,
                 })).weaponChanged;
+                console.log(combatKitLine('bank', s.sdk.getState()?.equipment ?? []));
             }
             const extras = await prepareGenericCombatBankExtras(s, targetConf);
             // A trip that leaves no food in the pack ends the run: the run does not fight with no food. The final bank
@@ -3274,6 +3280,7 @@ export async function runGenericCombatSession(
             });
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
+        console.log(combatKitLine('start', s.sdk.getState()?.equipment ?? []));
         const needInitialBank = needsBankPrep() || needInitLoadoutBank || (foodWant > 0 && combatFoodHeld(s.sdk.getInventory()) < foodWant);
         const nearestBank = nearestUntilBankSpot(pos(), conf.bankSpot);
         const startPos = pos();
@@ -3841,6 +3848,7 @@ export async function runMeleeGatherCli(
                     strict: false,
                     label: `${TARGET_KEY} loadout`,
                 })).weaponChanged;
+                console.log(combatKitLine('bank', s.sdk.getState()?.equipment ?? []));
             }
             await prepareGenericCombatBankExtras(s, targetConf);
 
@@ -3878,6 +3886,7 @@ export async function runMeleeGatherCli(
             });
             needInitLoadoutBank = initGear.bankBetter || !initGear.loadout.worn.weapon || (loadoutStyle === 'ranged' && rangedAmmoLeft((s.sdk.getState()?.equipment ?? [])) < 1);
         }
+        console.log(combatKitLine('start', s.sdk.getState()?.equipment ?? []));
         console.log(`START combat gatherer ${botName} target=${TARGET_KEY} at=${pos()?.worldX},${pos()?.worldZ}`);
         if (dungeonGiant && bankPack && allowBury && prayerGoal === 99 && !untilTargets) {
             walkTicks += await rechargeGiantDeparture(s, () => travelStop() || lifeDied());

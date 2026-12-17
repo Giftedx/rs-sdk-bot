@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+    combatKitLine,
     combatLoadoutWanted,
     AMMO_REACH,
     AMMO_WORTH,
@@ -2389,4 +2390,9 @@ test('combatLoadoutWanted wears the best kit when no weapon is worn, except for 
     expect(combatLoadoutWanted({ asked: true, target: 'giant', telegrab: false, equipment: armed })).toBe(true);
     expect(combatLoadoutWanted({ asked: false, target: 'cow', telegrab: false, equipment: [] })).toBe(false);
     expect(combatLoadoutWanted({ asked: true, target: 'giant', telegrab: true, equipment: [] })).toBe(false);
+});
+
+test('combatKitLine names the worn weapon, or null when the fight is unarmed', () => {
+    expect(combatKitLine('start', [{ slot: 0, name: 'Gas mask' }])).toBe('COMBAT_KIT {"at":"start","weapon":null}');
+    expect(combatKitLine('bank', [{ slot: 3, name: 'Mithril scimitar' }])).toBe('COMBAT_KIT {"at":"bank","weapon":"Mithril scimitar"}');
 });

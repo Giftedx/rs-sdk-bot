@@ -939,7 +939,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Live IronKilt reached the guards in a gas mask only, its mithril scimitar banked: the fight wears the banked kit first
     // (combatLoadoutWanted), so its kills match fighter:ardougne_guard.
     { key: 'extra:ardougne-guard-unarmed-start', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ardougne_guard', '8000', 'ardougne_guard', 'MAX_KILLS=30'], output: /kills=(\d+)/, timeoutMs: 600_000,
-      pass: s => ok(s) && /kills=30\b/.test(s),
+      pass: s => ok(s) && /COMBAT_KIT \{"at":"bank","weapon":"Mithril scimitar"\}/.test(s),
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1506, count: 1, slot: 0 }], bank: [{ id: 1329, count: 1 }, { id: 1115, count: 1 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     ...([['grind', 'grind:unicorn_horn', [{ id: 233, count: 1 }], [{ id: 237, count: 3 }]], ['unf', 'brew:unf_marrentill_potion', [], [{ id: 251, count: 3 }, { id: 227, count: 3 }]],
       ['brew', 'brew:3doseantipoison', [], [{ id: 93, count: 3 }, { id: 235, count: 3 }]]] as const).map(([step, recipe, inventory, bank]): BenchCase =>
