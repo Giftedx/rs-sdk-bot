@@ -1,8 +1,8 @@
 // Prints the state of this PC and the fleet on one screen. A session reads it first, so that it starts from the
 // facts: free memory, the heavy jobs, stop files, the controllers, the swarm, Fleet Brain, alerts, the
-// board, the fleet sides, the open pull requests, the game progress of the last 24 h (tools/progress.ts), the
-// fast-fail loops of the main checkout's results (tools/fail-loops.ts), and this checkout and the main checkout
-// against origin/master.
+// board, the fleet sides, the open pull requests, the live Ironman runs (tools/ironman-now.ts), the game progress of
+// the last 24 h (tools/progress.ts), the fast-fail loops of the main checkout's results (tools/fail-loops.ts), and this
+// checkout and the main checkout against origin/master.
 // It reads the local dashboard (http://127.0.0.1:<DASH_PORT>/api/state) for the fleet. It reads by itself what must
 // be fresh or what the dashboard does not hold: the process list, the stop files, the git state and the SDK patch.
 // It changes nothing.
@@ -18,6 +18,7 @@ import {LEASE_MAX_AGE_MS,SIDE_NAME} from '../packages/core/src/fleet';
 import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
+import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
 
 type BrainChain = { account: string; goal?: string; step?: string };
 type Bot={name:string;job?:{enabled?:boolean;state?:string}|null};
@@ -44,8 +45,9 @@ export type DashState={
     fleetSides?:{sides:{side:string;at:number|null;late:boolean}[]}|null;
     prs?:{number:number;branch:string;draft:boolean;state:string}[];
 };
-// One bun or node process: the script files that its command line names, and how long it has run.
-export type Proc={scripts:string[];up:number};
+// One bun or node process: the script files that its command line names, how long it has run, and the value of its
+// `--account` argument when it has one.
+export type Proc={scripts:string[];up:number;account?:string};
 export type Checkout={path:string;branch:string;head:string;dirty:number;behind:number|null;ahead:number|null;fetchedAt:number|null;patch:'applied'|'not applied'|'no vendor/rs-sdk'};
 // `procs` is null when the process scan failed. Then the heavy jobs and the controllers are not known.
 // `loops`: the fast-fail loops of the main checkout's results (tools/fail-loops.ts); null when they were not read.
@@ -56,7 +58,9 @@ export type SyncedLease={side:string;pid:number|null;at:number|null};
 export type LoopStallSummary={count:number;accounts:string[]};
 export type LoopLagSummary={count:number;maxLagMs:number;tiers:Record<string,number>;phases:string[]};
 export type DeadSummary={total:number;helpers:number;protectedCount:number;lumbridgeHelpers:string[];otherHelpers:string[]};
-export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null};
+// `ironman`: the lines and alerts of the live Ironman runs (tools/ironman-now.ts); null when they could not be read.
+// `ironmanBoards`: the Iron Man hiscore lines and alerts (tools/ironman-boards.ts); null when they could not be read.
+export type Local={uptimeSec:number;procs:Proc[]|null;stops:{file:string;text:string}[];here:Checkout;main:Checkout|null;loops?:FailLoop[]|null;repeats?:CrossAccountFault[]|null;noops?:NoOpRecord[]|null;syncedLeases?:SyncedLease[]|null;progress?:ProgressReport|null;logins?:LoginBlocker[]|null;loopStalls?:LoopStallSummary|null;loopLag?:LoopLagSummary|null;dead?:DeadSummary|null;ironman?:{lines:string[];alerts:string[]}|null;ironmanBoards?:{lines:string[];alerts:string[]}|null;audits?:StageAuditSummary[]|null};
 
 // Fleet-data mirrors are a saved observation, not a remote process or network health check.
 export function readSyncedLeases(dir:string):SyncedLease[]|null{
@@ -173,7 +177,10 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
         add('alerts',()=>{
             const alerts=(state.alerts??[]).filter(a=>!a.practice).map(a=>({key:a.kind,name:a.name}));
-            return alerts.length?'alerts  '+tally(alerts):null;
+            // tools/ironman-stage-audit.ts saves one summary for each account it audits.
+            const audit=stageAuditAlert(local.audits??[],now);
+            const parts=[alerts.length?tally(alerts):null,audit,...(local.ironman?.alerts??[]),...(local.ironmanBoards?.alerts??[])].filter(Boolean);
+            return parts.length?'alerts  '+parts.join('; '):null;
         });
         add('ticks',()=>{
             const th=state.tickHealth;
@@ -216,7 +223,13 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
             const prs=(state.prs??[]).filter(p=>p.state==='OPEN');
             return `prs     ${prs.length} open`+(prs.length?': '+prs.map(p=>`${p.number} ${p.branch}${p.draft?' (draft)':''}`).join(', '):'');
         });
-    }else out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
+    }else{
+        out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');
+        add('alerts',()=>{const parts=[stageAuditAlert(local.audits??[],now),...(local.ironman?.alerts??[]),...(local.ironmanBoards?.alerts??[])].filter(Boolean);return parts.length?'alerts  '+parts.join('; '):null;});
+    }
+    add('ironman',()=>local.ironman===undefined?null:local.ironman===null?'ironman not known: the live runs could not be read'
+        :local.ironman.lines.length?local.ironman.lines:'ironman no enabled live runner job');
+    add('ironman-boards',()=>local.ironmanBoards===undefined?null:local.ironmanBoards===null?'ironman-boards not known: swarm.json or the Iron Man hiscore snapshot could not be read':local.ironmanBoards.lines);
     add('progress',()=>local.progress===undefined?null:local.progress===null?'progress not known: tools/progress.ts did not finish':progressLine(local.progress));
     // One blocker that idles many accounts is a fault of shared code or a fleet-wide hold, not of one account.
     add('idle',()=>{
@@ -293,8 +306,13 @@ async function scanProcsAsync(now:number):Promise<Proc[]|null>{
     if(r.exitCode!==0)return null;
     const rows=procRows(r.stdout,windows,now);
     // This process is a bun process. A list without it means that the scan did not see the processes.
-    return rows.some(row=>row.pid===process.pid)?rows.filter(row=>row.pid!==process.pid).map(({scripts,up})=>({scripts,up})):null;
+    return rows.some(row=>row.pid===process.pid)?rows.filter(row=>row.pid!==process.pid).map(({pid:_,...p})=>p):null;
 }
+// The value of the `--account` argument of a command line, or undefined.
+export function accountOf(commandLine:string):string|undefined{
+    return /\s--account(?:=|\s+)"?([^\s"]+)/.exec(commandLine)?.[1];
+}
+const withAccount=(p:Proc&{pid:number},commandLine:string)=>{const account=accountOf(commandLine);return account?{...p,account}:p;};
 // The bun and node processes of one scan output, in the format of `scanProcs` for that system.
 export function procRows(text:string,windows:boolean,now:number):(Proc&{pid:number})[]{
     const out:(Proc&{pid:number})[]=[];
@@ -303,11 +321,11 @@ export function procRows(text:string,windows:boolean,now:number):(Proc&{pid:numb
             const [pid,created,...cmd]=line.trim().split('|');
             const pidNum=Number(pid),startedMs=Date.parse(created??'');
             if(pid&&created&&Number.isSafeInteger(pidNum)&&pidNum>0&&Number.isFinite(startedMs)){
-                out.push({pid:pidNum,scripts:scriptsOf(cmd.join('|')),up:now-startedMs});
+                out.push(withAccount({pid:pidNum,scripts:scriptsOf(cmd.join('|')),up:now-startedMs},cmd.join('|')));
             }
         }else{
             const m=/^\s*(\d+)\s+(\d+)\s+(\S+)(.*)$/.exec(line);
-            if(m&&/(?:^|\/)(?:bun|node)$/.test(m[3]!))out.push({pid:Number(m[1]),scripts:scriptsOf(m[3]!+m[4]!),up:Number(m[2])*1000});
+            if(m&&/(?:^|\/)(?:bun|node)$/.test(m[3]!))out.push(withAccount({pid:Number(m[1]),scripts:scriptsOf(m[3]!+m[4]!),up:Number(m[2])*1000},m[3]!+m[4]!));
         }
     }
     return out;
@@ -463,9 +481,22 @@ if(import.meta.main){
     const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
     const dead=readDeadSummary(fleetStateFile(main));
+    let audits:StageAuditSummary[]|null=null;
+    try{audits=readStageAudits(stageAuditDir(main));}catch{/* unreadable audits hide only that part of the alerts line */}
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
-    const [state,procs,hereCheckout,mainCheckout,progress]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise]);
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead},Date.now()))console.log(line);
+    // A dynamic import: tools/ci-gate.ts imports this file, and the board lines load the planner.
+    const boardsPromise=import('./ironman-boards').then(m=>m.readIronmanBoards(main,Date.now())).catch(()=>null);
+    // A dynamic import: tools/ci-gate.ts imports this file, and the Ironman rows load the planner.
+    const ironmanPromise=import('./ironman-now').catch(()=>null);
+    const [state,procs,hereCheckout,mainCheckout,progress,ironmanMod,ironmanBoards]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise,ironmanPromise,boardsPromise]);
+    let ironman:{lines:string[];alerts:string[]}|null=null;
+    try{
+        if(ironmanMod){
+            const runners=procs===null?null:new Set(procs.filter(p=>p.scripts.includes('live-runner.ts')&&p.account).map(p=>p.account!.toLowerCase()));
+            ironman=ironmanMod.ironmanLines(ironmanMod.readIronmanRows(main,runners,Date.now()));
+        }
+    }catch{/* unreadable runs print as not known */}
+    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironman,ironmanBoards,audits},Date.now()))console.log(line);
 }

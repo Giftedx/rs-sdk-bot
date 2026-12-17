@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { keptProfiles, parseScoutArgs, snapshotIsFresh } from './scout-cli';
+import { ironmanSnapshotIsFresh, keptProfiles, parseScoutArgs, snapshotIsFresh } from './scout-cli';
 
 const BASE = 'https://rs-sdk-demo.fly.dev';
 const NOW = 1_800_000_000_000, MIN = 60_000;
@@ -40,4 +40,16 @@ test('keptProfiles keeps the earlier observations that this run does not replace
     expect(keptProfiles(old, BASE, [fresh])).toEqual([profiles[0], fresh]);
     expect(keptProfiles(old, 'http://localhost:8888', [fresh])).toEqual([fresh]);
     expect(keptProfiles(null, BASE, [])).toEqual([]);
+});
+
+test('parseScoutArgs reads --ironman-out, and ironmanSnapshotIsFresh keeps only a young Iron Man snapshot of the same base', () => {
+    expect(parseScoutArgs(['--out=a.json', '--ironman-out=b.json']).ironmanOutput).toBe('b.json');
+    expect('ironmanOutput' in parseScoutArgs(['--out=a.json'])).toBe(false);
+    expect(ironmanSnapshotIsFresh(snap(10 * MIN), BASE, 50 * MIN, NOW)).toBe(true);
+    expect(ironmanSnapshotIsFresh(snap(50 * MIN), BASE, 50 * MIN, NOW)).toBe(false);
+    expect(ironmanSnapshotIsFresh(snap(-MIN), BASE, 50 * MIN, NOW)).toBe(false);
+    expect(ironmanSnapshotIsFresh(snap(10 * MIN), 'http://localhost:8888', 50 * MIN, NOW)).toBe(false);
+    expect(ironmanSnapshotIsFresh({ ...snap(10 * MIN), boards: [] }, BASE, 50 * MIN, NOW)).toBe(false);
+    expect(ironmanSnapshotIsFresh({ ...snap(10 * MIN), takenAt: 'never' }, BASE, 50 * MIN, NOW)).toBe(false);
+    expect(ironmanSnapshotIsFresh(null, BASE, 50 * MIN, NOW)).toBe(false);
 });

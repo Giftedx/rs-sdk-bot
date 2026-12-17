@@ -6,7 +6,7 @@ import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, ty
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { freemem } from 'node:os';
+import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
@@ -23,7 +23,7 @@ import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQu
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
-import { liveHold, livePair, stageAlt } from './owner-hold';
+import { liveHold, livePair, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
     EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeIndex, sourceRevision, stateFileFor,
@@ -351,6 +351,27 @@ function parseStageTelemetry(logText: string): StageTelemetry {
     return { ledgers, results, warnCount, warnSample, discrepancyCount };
 }
 
+// A partner pre-stage runs in its own process, with its own log, beside the main account's stage. Its output stays out
+// of the runner's stdout: the swarm log of the main account holds only the main account's lines.
+async function runPartnerPrestage(
+    pre: PartnerPrestage, env: Record<string, string | undefined>, logPath: string,
+): Promise<{ code: number; text: string }> {
+    const line = `PARTNER_PRESTAGE start ${JSON.stringify(pre)}`;
+    console.log(`[live-runner] ${line}`);
+    appendFileSync(logPath, `\n=== [${new Date().toISOString()}] ${line} ===\n`);
+    try {
+        const proc = Bun.spawn(['bun', resolve(ROOT, pre.argv[0]!), ...pre.argv.slice(1)], {
+            cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
+        });
+        const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+        appendFileSync(logPath, out + err);
+        return { code, text: out + err };
+    } catch (e) {
+        appendFileSync(logPath, `PARTNER_PRESTAGE error ${String(e)}\n`);
+        return { code: -1, text: String(e) };
+    }
+}
+
 async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: string): Promise<{ code: number; text: string }> {
     const stream = createWriteStream(logPath, { flags: 'a' });
     const chunks: string[] = [];
@@ -675,6 +696,7 @@ async function main(): Promise<void> {
     const stageSessions = new Set<Session>();
     installSafeProcessHooks(() => [...new Set([...stageSessions, ...(carriedSession ? [carriedSession] : [])])]);
 
+    const prestages = new Map<string, Promise<{ code: number; text: string }>>();
     try {
         const stallReruns = new Map<string, number>();
         for (let idx = 0; idx < plan.length; idx++) {
@@ -736,6 +758,25 @@ async function main(): Promise<void> {
             });
             if (carriedSession && !canCarry) {
                 await settleCarried(true, `session boundary before ${stage.id}`);
+            }
+
+            // Partner pre-stages (owner-hold.ts partnerPrestages) start while the main account plays the stages before
+            // and finish before the partner stage logs the main in. A partner stage never carries the main's session
+            // (session-plan.ts canShareLiveSession), so the wait for one costs no logged-in tick.
+            for (const pre of partnerPrestages(plan, idx, alt, arravAlt)) {
+                if (prestages.has(pre.stageId) || liveHold(account, pre.alt)) continue;
+                const target = plan.find(s => s.id === pre.stageId)!;
+                prestages.set(pre.stageId, runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
+                    join(LOGS_DIR, `${pre.stageId}.partner-prestage.log`)));
+            }
+            const prestage = prestages.get(stage.id);
+            if (prestage) {
+                if (carriedSession) await settleCarried(true, `partner pre-stage before ${stage.id}`);
+                const waitStart = Date.now();
+                const { code: preCode, text: preText } = await prestage;
+                const verdict = prestageVerdict(preCode, preText);
+                console.log(`[live-runner] PARTNER_PRESTAGE ${JSON.stringify({ stage: stage.id, code: preCode, waitMs: Date.now() - waitStart, ...verdict })}`);
+                if (verdict.block) throw new StageFailure(`Stopped before ${stage.id}: ${verdict.reason}`, false);
             }
 
             // The release check and session settlement can both wait across an owner pause.
@@ -924,7 +965,22 @@ export function runnerFailureResult(err: unknown): string | null {
     return isWorkerReleaseHold(line) ? line : null;
 }
 
+/**
+ * Raises the live runner above normal CPU priority. The fleet watchdog is a scheduled task at Windows priority 7
+ * (below normal), and every child inherits it, so a live HaggisIron runner ran below agents' test runs: 3-tick
+ * fishing logged LOOP_LAG severe stalls of 2.5-3.2 s at 79% CPU. Stage processes the runner starts inherit the class.
+ */
+export function raiseLivePriority(set: (pid: number, priority: number) => void = setPriority, pid = process.pid): string {
+    try {
+        set(pid, osConstants.priority.PRIORITY_ABOVE_NORMAL);
+        return 'LIVE_PRIORITY above-normal';
+    } catch (err) {
+        return `LIVE_PRIORITY unchanged: ${err instanceof Error ? err.message : String(err)}`;
+    }
+}
+
 if (import.meta.main) {
+    console.log(raiseLivePriority());
     await main().catch((err: unknown) => {
         console.error('[live-runner]', err instanceof Error ? err.message : err);
         const result = runnerFailureResult(err);
