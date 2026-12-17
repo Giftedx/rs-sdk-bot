@@ -85,7 +85,7 @@ export function compareFrames(actions: string, accounts: string[], streams: Stre
 }
 
 export function auditFrames(root: string) {
-    return planRouteSegments(true).map((segment, i) => {
+    return planRouteSegments({ staged: true }).map((segment, i) => {
         const group = String(i).padStart(2, '0') + '-' + segment.id;
         const dir = join(root, 'trace', group);
         const files = readdirSync(dir);

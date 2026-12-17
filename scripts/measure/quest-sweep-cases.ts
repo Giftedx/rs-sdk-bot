@@ -78,6 +78,14 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
           { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
       pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,}),/m.test(s) },
+    // Regicide prep after Underground Pass with no summons: every other item is banked, so the prep goes to the messenger
+    // wait at once (live IronKilt plan-59 run 2). The login after Underground Pass starts the messenger timer (400-1200
+    // ticks); the watcher or the declared wait takes the summons.
+    { key: 'extra:regicide-prep-messenger', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, varps: { ...PRESETS.quest_regicide!.varps, 328: 0 }, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
+          { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: s => ok(s) && /^LOGIN_TRIGGER \{"id":"regicide-messenger","action":"armed"/m.test(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) },
     // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS) from live IronKilt's bank before plan-59:
     // 1 law, 100 air, 0 cosmic, 49,317 coins. It holds 31 laws, 107 air and 4 cosmics after Lundail and keeps the 32,000
     // pickaxe coins.
@@ -287,6 +295,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
       pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
+    // Dwarf Cannon from the repaired cannon (%mcannon 8, FROM=8) with a full pack: Nulodion's notes and mould both drop
+    // on the floor (nulodion.rs2:22-23) and his next talk gives the notes again. 2 water runes keep the Falador
+    // Teleport from freeing a slot. The overflow step takes both back (packages/workers/src/quest/overflow-pickup.ts).
+    { key: 'extra:dwarfcannon-full-pack-nulodion', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon', 'FROM=8'], timeoutMs: 600_000,
+      presetConfig: (() => {
+        const p = PRESETS.quest_dwarfcannon!;
+        const inventory = (p.inventory ?? []).map(i => i.id === 555 ? { ...i, count: 2 } : i);
+        return { ...p, varps: { ...p.varps, 0: 8 }, inventory: [...inventory, ...Array.from({ length: 28 - inventory.length }, () => ({ id: 385, count: 1 }))] };
+      })(),
+      pass: s => ok(s) && /^MILESTONE 10 /m.test(s) && /^QUEST_OVERFLOW_PICKUP .*"ok":true/m.test(s) },
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,

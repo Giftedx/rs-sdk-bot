@@ -3,6 +3,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { activePlannedWait } from '../../packages/core/src/planned-wait';
 
 export type AnomalyCode =
     | 'SAME_TICK_CONFLICT'
@@ -238,7 +239,11 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const slowGatherGrace =
         /fish|shark|harpoon|lobster|swordfish|monkfish|woodcut|yew|magic|chop|min(e|ing)|coal|mithril|adamant|runite|runecraft|smelt|cook/i.test(skillContextText) &&
         ticksSinceProgress < 240;
-    const longWaitGrace = /runite|rune-axe|quest-hero|quest-arrav/i.test(skillContextText) && ticksSinceProgress < 2600;
+    // A wait the script declared on its status row, with its own bound (packages/core/src/status.ts declarePlannedWait),
+    // or one of the named long waits. Idle outside them stays an anomaly.
+    const plannedWait = activePlannedWait(cur?.plannedWait, tick);
+    const longWaitGrace = plannedWait !== null ||
+        (/runite|rune-axe|quest-hero|quest-arrav/i.test(skillContextText) && ticksSinceProgress < 2600);
     const hpRecoveryGrace =
         hpNow !== undefined &&
         hpMax !== undefined &&
@@ -342,7 +347,7 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
         .slice(0, 4)
         .map(([k, v]) => `${k}:${v}`)
         .join(' ');
-    const baseInfo = `tick=${tick} pos=${posStr} hp=${hpNow ?? '?'}/${hpMax ?? '?'} inv=${invCount}/28 idle=${idlePct}% combos=[${topCombos}]`;
+    const baseInfo = `tick=${tick} pos=${posStr} hp=${hpNow ?? '?'}/${hpMax ?? '?'} inv=${invCount}/28 idle=${idlePct}% combos=[${topCombos}]${plannedWait ? ` wait=${plannedWait.reason}<=${plannedWait.until}` : ''}`;
     const summaryLine = anomalies.length === 0
         ? `[LIVE_HEALTH] ${baseInfo}`
         : `[LIVE_ANOMALY] ${anomalies.map(a => `${a.code}(${a.detail})`).join(' | ')} :: ${baseInfo}`;

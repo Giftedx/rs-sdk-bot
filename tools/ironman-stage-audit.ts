@@ -489,23 +489,27 @@ export interface XpRow {
     xp?: Readonly<Record<string, number>>;
     qp?: number;
     /** XP a live run gained in the row (measuredRowXp), lowercase skills: the quest rewards and the fights inside them. */
-    measured?: { xp: Readonly<Record<string, number>>; src: string };
+    measured?: { xp: Readonly<Record<string, number>>; src: string; quests?: readonly string[] };
 }
 
 /** A live stage receipt (live-runner.ts writeReceipt): `state.skills` is the skill XP at the end of the stage. */
-export interface ReceiptLike { stage: string; account: string; finishedAt: string; pass?: boolean; state?: { skills?: Readonly<Record<string, number>> } }
+export interface ReceiptLike {
+    stage: string; account: string; finishedAt: string; pass?: boolean; state?: { skills?: Readonly<Record<string, number>> };
+    /** The row's quests when the stage ran (StageDef outputs): a later split of the row changes them. */
+    outputs?: { questsComplete?: readonly string[] };
+}
 
 /**
  * The XP each plan row gained in live runs. For each account in finish order, a receipt's skill XP minus that of the
  * receipt before it is the XP of the receipt's row; a row's failed attempts add to it. A row takes the latest account
  * run that passed it, so the measure follows the current scripts.
  */
-export function measuredRowXp(receipts: readonly ReceiptLike[]): Map<string, { xp: Record<string, number>; src: string }> {
-    const latest = new Map<string, { xp: Record<string, number>; src: string; at: string }>();
+export function measuredRowXp(receipts: readonly ReceiptLike[]): Map<string, { xp: Record<string, number>; src: string; quests?: readonly string[] }> {
+    const latest = new Map<string, { xp: Record<string, number>; src: string; at: string; quests?: readonly string[] }>();
     const accounts = [...new Set(receipts.map(r => r.account))];
     for (const account of accounts) {
         const own = receipts.filter(r => r.account === account && r.state?.skills).sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
-        const runs = new Map<string, { xp: Record<string, number>; pass: boolean; at: string; stage: string }>();
+        const runs = new Map<string, { xp: Record<string, number>; pass: boolean; at: string; stage: string; quests?: readonly string[] }>();
         let prev: Readonly<Record<string, number>> | null = null;
         for (const r of own) {
             const skills = r.state!.skills!;
@@ -519,16 +523,17 @@ export function measuredRowXp(receipts: readonly ReceiptLike[]): Map<string, { x
                 run.pass ||= r.pass === true;
                 run.at = r.finishedAt;
                 run.stage = r.stage;
+                if (r.outputs?.questsComplete) run.quests = r.outputs.questsComplete;
                 runs.set(row, run);
             }
             prev = skills;
         }
         for (const [row, run] of runs) {
             if (!run.pass || (latest.get(row)?.at ?? '') >= run.at) continue;
-            latest.set(row, { xp: run.xp, src: `live receipts ${account} ${run.stage}`, at: run.at });
+            latest.set(row, { xp: run.xp, src: `live receipts ${account} ${run.stage}`, at: run.at, ...(run.quests ? { quests: run.quests } : {}) });
         }
     }
-    return new Map([...latest].map(([row, { xp, src }]) => [row, { xp, src }]));
+    return new Map([...latest].map(([row, { at: _, ...m }]) => [row, m]));
 }
 /** A quest's reward at the server's XP rate (packages/dashboard/client-assets/quest-rewards.json, from stat_advance). */
 export interface QuestReward { qp: number; xp: readonly (readonly [string, number])[] }
@@ -565,7 +570,9 @@ export function deadXpFindings(
         // A whole quest row gives its measured XP, else its planner XP; a row with a quest done before gives the table
         // XP of its other quests.
         const whole = r.quests.length > 0 && !r.train && r.quests.every(q => !done.has(q));
-        const rowXp = whole ? (r.measured ?? (r.xp ? { xp: r.xp, src: `ironman-boards.json ${r.row}` } : undefined)) : undefined;
+        // A measure from an older shape of the row (other quests) does not count: the row's split moved them.
+        const sameShape = !r.measured?.quests || (r.measured.quests.length === r.quests.length && r.quests.every(q => r.measured!.quests!.includes(q)));
+        const rowXp = whole ? ((sameShape ? r.measured : undefined) ?? (r.xp ? { xp: r.xp, src: `ironman-boards.json ${r.row}` } : undefined)) : undefined;
         for (const q of r.quests) {
             if (done.has(q)) continue;
             done.add(q);
