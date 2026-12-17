@@ -3,7 +3,11 @@
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
-import { getWorld, randomEventsOf } from '../../packages/core/src/bot';
+import { canRelog, finish, getWorld, openBot, randomEventsOf, relogSession } from '../../packages/core/src/bot';
+import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { declarePlannedWait } from '../../packages/core/src/status';
+import { waitUntil } from '../../packages/core/src/ticks';
 import { isAnyWindowOpen } from '../../packages/core/src/windows';
 import { createPickpocketTickTracker, DMG, KNIGHT, KNIGHT_SPOT, knightGuardFloor, knightPickSafe } from '../../packages/workers/src/gather/thieving';
 import { gatherItems } from '../../packages/core/src/gather';
@@ -356,6 +360,40 @@ export function summonsKnight(q: QuestPrepHandle, banked: number) {
     };
 }
 
+/** The Kings messenger's npc id (quest_regicide.npc regicide_kings_messenger; pack/npc.pack 1210). */
+export const KINGS_MESSENGER = 1210;
+// The messenger timer repeats at one interval of 400-1200 ticks from the login (regicide_kings_messenger.rs2:1-13;
+// Player.ts processTimers sets the clock back at each fire). So every window of 1200 ticks holds a fire, wherever the
+// prep stood when the earlier one came. A NORMAL timer waits while the player is busy (canAccess: a delay or a modal),
+// which the extra ticks cover: a pickpocket stun or a dialog.
+export const MESSENGER_INTERVAL_MAX = 1200;
+export const MESSENGER_WAIT_TICKS = MESSENGER_INTERVAL_MAX + 100;
+
+/**
+ * Logs each Kings messenger near the player (REGICIDE_MESSENGER seen, then gone with its ticks in view) and the summons,
+ * so a failed wait shows whether a messenger came and was missed. Returns a stop function.
+ */
+export function watchKingsMessenger(s: Pick<Session, 'tick' | 'onTick' | 'sdk'>, log: (line: string) => void = l => console.log(l)): () => void {
+    let seen: { index: number; tick: number } | null = null;
+    let received = false;
+    const pos = () => { const p = s.sdk.getState()?.player; return p ? `${p.worldX},${p.worldZ},${p.level}` : '?'; };
+    return s.onTick(() => {
+        const st = s.sdk.getState();
+        const npc = (st?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /^kings? messenger$/i.test(n.name ?? ''));
+        if (npc && seen?.index !== npc.index) {
+            seen = { index: npc.index, tick: s.tick() };
+            log(`REGICIDE_MESSENGER ${JSON.stringify({ event: 'seen', tick: s.tick(), at: pos(), distance: npc.distance ?? null })}`);
+        } else if (!npc && seen) {
+            log(`REGICIDE_MESSENGER ${JSON.stringify({ event: 'gone', tick: s.tick(), at: pos(), inView: s.tick() - seen.tick })}`);
+            seen = null;
+        }
+        if (!received && (st?.inventory ?? []).some((i: any) => i.id === REGICIDE_PREP_ITEMS.summons)) {
+            received = true;
+            log(`REGICIDE_MESSENGER ${JSON.stringify({ event: 'received', tick: s.tick(), at: pos() })}`);
+        }
+    });
+}
+
 // Eadgar's Ruse needs ten grain. Use only unfilled slots while the login timer runs.
 export function grainDuringSummons(target: number, owned: number, occupied: number): number {
     return target === 10 ? Math.max(0, Math.min(10 - owned, 27 - occupied)) : 0;
@@ -518,17 +556,20 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 });
         const pick = fund ? summonsKnight(q, stored) : undefined;
         const waiting = q.s.tick();
-        for (let t = 0; t < 1300; t++) {
-            if (received()) break;
+        // A declared wait (packages/core/src/planned-wait.ts): the live stall guard holds for its bound only.
+        const endWait = declarePlannedWait(q.s, 'regicide-messenger', MESSENGER_WAIT_TICKS + 20);
+        let talkedAt = -99;
+        while (!received() && q.s.tick() - waiting < MESSENGER_WAIT_TICKS) {
             if (q.dialogOpen()) {
                 await drainDialogs(q);
             } else {
-                const msg = (q.st()?.nearbyNpcs ?? []).find((n: any) => /messenger/i.test(n.name ?? ''));
-                if (msg && t % 4 === 0) await q.talkTo(msg);
+                const msg = (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /messenger/i.test(n.name ?? ''));
+                if (msg && q.s.tick() - talkedAt >= 4) { talkedAt = q.s.tick(); await q.talkTo(msg); }
                 else if (!msg && pick) await pick();
             }
             await q.waitTicks(1);
         }
+        endWait(received() ? 'received' : 'timeout');
         if (pick) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: q.cnt(REGICIDE_PREP_ITEMS.coins) - before }));
         await drainDialogs(q);
     }
@@ -565,18 +606,39 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
 }
 
 export async function runRegicidePrep(account?: string, existingSession?: Session): Promise<void> {
+    // Only a login starts the messenger timer, and only after Underground Pass (login-triggers.ts regicide-messenger).
+    // A session that logged in before Underground Pass was complete, or a takeover, has no timer: the messenger never
+    // comes. Then the prep logs in again here, before its shop trips, so the 400-1200 tick timer runs during them. The
+    // relog costs 6 ticks for each open board (Playtime.ts RELOG_PENALTY_TICKS) and the login; the wait it replaces
+    // has no end.
+    const opened = existingSession ?? await openBot(account ?? process.argv[2]!);
+    let session: Session;
+    try {
+        session = await rearmLoginTrigger(opened, 'regicide-messenger', {
+            canRelog, relog: relogSession, log: l => console.log(l),
+            settle: async s => { await waitUntil(s, () => questFlags((s as any).client)?.some(f => f.name === 'Regicide' && f.state !== 'unknown') ?? false, { timeoutTicks: 10 }); },
+        });
+    } catch (e) {
+        if (existingSession) throw e;
+        await finish([opened], false, `regicide-prep relog for the messenger timer: ${String(e)}`);
+        return;
+    }
     const q = await openQuest({
         cap: Number(process.env.CAP ?? 20000),
         eatAt: 50,
         food: [...FOOD_TIERS],
         ...(account ? { name: account } : {}),
-        ...(existingSession ? { session: existingSession } : {}),
+        session,
+        ownsSession: !existingSession,
     });
+    const stopWatch = watchKingsMessenger(q.s);
     try {
         await ensureRegicidePrep(prepHandle(q));
+        stopWatch();
         if (existingSession) return;
         await q.end(true, 'regicide-prep');
     } catch (e) {
+        stopWatch();
         if (existingSession) throw e;
         await q.fail(String(e));
     }
