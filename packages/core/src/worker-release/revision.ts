@@ -100,8 +100,11 @@ const releaseKey = (entries: readonly string[], base: string) => {
 
 export function computeReleaseRecord(entries: readonly string[], base = root): ReleaseCacheRecord {
     const { fullEntries, key } = releaseKey(entries, base);
+    return computeRecord(fullEntries, key, base, new Set());
+}
+function computeRecord(fullEntries: readonly string[], key: string, base: string, stops: ReadonlySet<string>): ReleaseCacheRecord {
     const memo: ReleaseMemo = new Map();
-    const sourceFiles = releaseFiles(fullEntries, base, memo);
+    const sourceFiles = releaseFiles(fullEntries, base, memo, stops);
     const files = [...new Set([...sourceFiles, ...[...memo].filter(([k]) => k.startsWith('dirs:')).flatMap(([, v]) => v as string[])])];
     const stamp = releaseStamp(base, files);
     const value = revisionOf(base, sourceFiles, memo);
@@ -159,7 +162,20 @@ export function cachedReleaseFiles(entries: readonly string[], base = root): rea
     return releaseByEntries.get(releaseKey(entries, base).key)?.files ?? [];
 }
 export function cachedReleaseFor(entries: readonly string[], base = root, opts: { ttlMs?: number; now?: number } = {}): string {
-    const { key } = releaseKey(entries, base);
+    const { fullEntries, key } = releaseKey(entries, base);
+    return cachedRecordValue(fullEntries, key, base, new Set(), opts);
+}
+
+// The revision of only `entries` and the files they name, with no worker launchers, where a file in `stops` is hashed
+// but the files that it names are not (closure.ts releaseFiles). Kept on the same stamp-checked caches as
+// cachedReleaseFor.
+export function cachedClosureRevision(entries: readonly string[], stops: readonly string[], base = root): string {
+    const key = JSON.stringify([resolve(base), 'closure', entries, [...stops].sort(), RELEASE_DIGEST_VERSION]);
+    return cachedRecordValue(entries, key, base, new Set(stops), {});
+}
+
+function cachedRecordValue(fullEntries: readonly string[], key: string, base: string, stops: ReadonlySet<string>,
+    opts: { ttlMs?: number; now?: number }): string {
     const now = opts.now ?? Date.now();
     const ttlMs = opts.ttlMs ?? 0;
     const hit = releaseByEntries.get(key);
@@ -179,7 +195,7 @@ export function cachedReleaseFor(entries: readonly string[], base = root, opts: 
             releaseByEntries.set(key, { files: disk.files, stamp: disk.stamp, value: disk.value, verifiedAt: now }); return disk.value;
         }
     } catch { /* no record, or a changed or missing file: recompute */ }
-    const record = computeReleaseRecord(entries, base);
+    const record = computeRecord(fullEntries, key, base, stops);
     releaseByEntries.set(key, { ...record, verifiedAt: now });
     return record.value;
 }

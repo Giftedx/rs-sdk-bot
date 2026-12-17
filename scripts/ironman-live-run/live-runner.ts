@@ -19,7 +19,7 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -612,6 +612,12 @@ async function runInProcessStage(
 }
 
 async function main(): Promise<void> {
+    // The release of the modules this process loaded: the static imports above loaded them before main() ran. Hash it
+    // now, before the route prewarm (up to minutes). A hash taken after the prewarm missed a deploy that landed during
+    // it: live IronKilt plan-60 then loaded the new sweep.ts beside the old sweep-plan.ts and threw
+    // "Export named 'netBankPass' not found".
+    const loadedRelease = cachedReleaseForAsync([], ROOT);
+    loadedRelease.catch(() => {}); // --help returns before the await below; the await still sees a failure
     const args = process.argv.slice(2);
     // --plan optimized (default): one stage for each row of the planner's optimized order (plan-stages.ts).
     const stagePlan = parseStagePlan(args);
@@ -662,8 +668,9 @@ async function main(): Promise<void> {
     let carriedSession: Session | null = null;
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
-    // The release of the modules this process loaded. settleCarried resets initialRelease: this one never changes.
-    const startRelease = await cachedReleaseForAsync([], ROOT);
+    // The release of the modules this process loaded (loadedRelease). settleCarried resets initialRelease: this one never changes.
+    const startRelease = await loadedRelease;
+    setLoadedRelease(startRelease);
     let prevStage: StageDef | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;
