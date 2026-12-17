@@ -19,6 +19,7 @@ import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, stageGameplay, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 import { buildReceipt, lastReceiptState, sourceRevision, stageDrift, stageForScript, type StageReceipt, type StageState } from './stage-receipt';
+import { abortFlagPath, plannedLowHpPath } from './live-flags';
 
 export type { OpenQuestFn, OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
 
@@ -28,9 +29,6 @@ const SKILL_NAMES = [
 ] as const;
 
 const ROOT = resolve(import.meta.dir, '..', '..');
-const ABORT_FLAG_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
-// Same path as session-safety.ts GRACEFUL_ABORT_FLAG / live-runner.ts PLANNED_LOW_HP_PATH: live-runner.ts skips HP_EMERGENCY while this file exists.
-const PLANNED_LOW_HP_PATH = resolve(ROOT, '.practice', 'ironman-live-run', 'planned-low-hp.flag');
 // live-runner.ts writeReceipt appends each stage receipt here; the first login of a stage compares against the last.
 const RECEIPTS_FILE = resolve(ROOT, '.practice', 'ironman-live-run', 'receipts', 'receipts.jsonl');
 
@@ -121,7 +119,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const isLoop = args.includes('--is-loop');
     const rowArg = flagValue(args, '--row');
     const emit = opts.onLine ?? ((line: string) => console.log(line));
-    const abortFlagPath = opts.abortFlagPath ?? ABORT_FLAG_PATH;
+    const abortFlag = opts.abortFlagPath ?? abortFlagPath(account);
     const abortGraceMs = opts.abortGraceMs ?? 15_000;
 
     if (!scriptArg) throw new Error('Missing --script <path>');
@@ -169,8 +167,8 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
 
     const setPlannedLowHp = (on: boolean): void => {
         try {
-            if (on) writeFileSync(PLANNED_LOW_HP_PATH, `${account}\n`);
-            else rmSync(PLANNED_LOW_HP_PATH, { force: true });
+            if (on) writeFileSync(plannedLowHpPath(account), `${account}\n`);
+            else rmSync(plannedLowHpPath(account), { force: true });
         } catch { /* the watcher then treats low HP as an emergency, which is the safe side */ }
     };
     const onExit = () => setPlannedLowHp(false);
@@ -182,9 +180,9 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     const activeAbort = (): Promise<void> | null => anomalyAbortPromise;
 
     const readAbortReason = (): string | null => {
-        if (!existsSync(abortFlagPath)) return null;
+        if (!existsSync(abortFlag)) return null;
         try {
-            return readFileSync(abortFlagPath, 'utf8').trim() || 'graceful abort flag present';
+            return readFileSync(abortFlag, 'utf8').trim() || 'graceful abort flag present';
         } catch {
             return 'graceful abort flag present';
         }

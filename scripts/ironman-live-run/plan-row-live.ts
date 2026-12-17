@@ -349,7 +349,7 @@ const flag = (args: readonly string[], name: string) => {
 };
 
 const ROOT = resolve(import.meta.dir, '..', '..');
-const ABORT_FLAG = resolve(ROOT, '.practice', 'ironman-live-run', 'graceful-abort.flag');
+import { abortFlagPath } from './live-flags';
 const PROVISION_DIR = resolve(ROOT, '.practice', 'ironman-live-run', 'provision');
 
 let cachedLogoutCompId: number | undefined;
@@ -1172,6 +1172,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     if ('gap' in info.spec) throw new Error(`PLAN_ROW_GAP ${stage.id}: ${info.spec.gap}`);
 
     const emit = opts.onLine ?? ((line: string) => RAW_CONSOLE.log(line));
+    const ABORT_FLAG = abortFlagPath(ctx.account);
     const statusPath = statusFileFor(ctx.account);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);

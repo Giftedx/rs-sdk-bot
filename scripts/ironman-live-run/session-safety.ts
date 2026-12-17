@@ -13,6 +13,7 @@ import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/p
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
 import { countWhere } from '../../packages/core/src/inventory-count';
+import { abortFlagPath } from './live-flags';
 
 export type OpenQuestFn = typeof import('../../scripts/generated/quest-lib')['openQuest'];
 export type OpenQuestOpts = Parameters<OpenQuestFn>[0];
@@ -515,13 +516,11 @@ export async function safeSettleSessions(
 let processHooksInstalled = false;
 let shutdownInFlight: Promise<void> | null = null;
 
-const LIVE_RUN_DIR = resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run');
-const GRACEFUL_ABORT_FLAG = join(LIVE_RUN_DIR, 'graceful-abort.flag');
-
 /**
  * Installs signal and unhandled-error hooks once per process so abnormal exits still escape combat and confirm logout.
+ * `watchAbortFor` names the account whose anomaly abort flag (live-flags.ts) ends the process.
  */
-export function installSafeProcessHooks(getSessions: () => Session[], opts: { watchAbortFlag?: boolean } = {}): void {
+export function installSafeProcessHooks(getSessions: () => Session[], opts: { watchAbortFor?: string } = {}): void {
     if (processHooksInstalled) return;
     processHooksInstalled = true;
 
@@ -551,12 +550,13 @@ export function installSafeProcessHooks(getSessions: () => Session[], opts: { wa
     process.on('SIGTERM', () => cleanupAndExit('SIGTERM'));
     process.on('uncaughtException', err => cleanupAndExit('uncaughtException', err));
     process.on('unhandledRejection', err => cleanupAndExit('unhandledRejection', err));
-    if (opts.watchAbortFlag) {
+    if (opts.watchAbortFor) {
+        const flag = abortFlagPath(opts.watchAbortFor);
         const timer = setInterval(() => {
-            if (!existsSync(GRACEFUL_ABORT_FLAG)) return;
+            if (!existsSync(flag)) return;
             clearInterval(timer);
             let reason = 'graceful abort flag present';
-            try { reason = readFileSync(GRACEFUL_ABORT_FLAG, 'utf8').trim() || reason; } catch { /* flag text optional */ }
+            try { reason = readFileSync(flag, 'utf8').trim() || reason; } catch { /* flag text optional */ }
             cleanupAndExit(`LIVE_ANOMALY_ABORT: ${reason}`);
         }, 2_000);
         timer.unref();
