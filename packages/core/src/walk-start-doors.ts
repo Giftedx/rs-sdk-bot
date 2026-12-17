@@ -21,8 +21,8 @@ type Step = { x: number; z: number };
 export type StartDoorPathQuery = (shut: readonly DoorInfo[]) => Promise<ReadonlyArray<Step>>;
 export type DoorLookup = (level: number, x: number, z: number) => DoorInfo | undefined;
 
-// Long enough for walkTo to pass the waypoints near the start. The walk ends the block when walkTo returns
-// (releaseStartDoors): on the lockstep bench 15 s are many ticks, and a later walk from the same place can need the door.
+// Long enough for walkTo to pass the waypoints near the start. The walk leg ends the block when it ends (walk-leg.ts,
+// releaseStartDoors): on the lockstep bench 15 s are many ticks, and a later walk from the same place can need the door.
 export const START_DOOR_BLOCK_MS = 15_000;
 
 const pathEnd = (from: Tile, path: ReadonlyArray<Step>) => {
@@ -95,9 +95,9 @@ export async function blockUncrossedStartDoors(sdk: DoorBlockingSdk, to: Tile, r
     return doors;
 }
 
-// Ends the blocks of blockUncrossedStartDoors once the walk is over. Live-route chain 50101257592 seeds 7 and 9: a walk
-// inside Aggie's house at 3087,3258 blocked its only door, 3088,3258; the Goblin Diplomacy sweep's next walk, 3 NPC
-// talks later, found no way out and failed "walk rejected 3 times".
+// Ends the blocks of blockUncrossedStartDoors once the walk is over. Route chain 50101257592 seeds 7 and 9: a walk inside
+// Aggie's house at 3087,3258 blocked its only door, 3088,3258. The Goblin Diplomacy sweep's next walk, 3 NPC talks
+// later, found no way out and failed "walk rejected 3 times".
 export function releaseStartDoors(sdk: Pick<DoorBlockingSdk, 'blockDoorTemporarily'>, doors: readonly DoorInfo[]): void {
     for (const d of doors) sdk.blockDoorTemporarily?.(d.level, d.x, d.z, 0);
 }
