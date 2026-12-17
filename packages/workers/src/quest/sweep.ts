@@ -856,12 +856,24 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     await handOver(s, script, fresh);
                     return;
                 }
-                const start = resumeStart(r, questName, stage);
+                const p = st()?.player;
+                const holds = [...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count }));
+                const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id) } : undefined;
+                const start = resumeStart(r, questName, stage, at);
                 const logged = start.kind === 'resume'
-                    ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra }
+                    ? { quest, stage, spent: start.spent, from: start.from, held: start.held, extra: start.extra, ...(start.inPlace ? { inPlace: true, at: at?.here } : {}) }
                     : { quest, stage, kind: start.kind, reason: start.reason };
                 console.log(`QUEST_SWEEP_RESUME ${JSON.stringify(logged)}`);
                 if (start.kind === 'refuse') return fail(start.reason);
+                // The script goes on where the account stands: the bank pass would leave an area with no way back in.
+                if (start.inPlace) {
+                    (s as { questFrom?: number }).questFrom = start.from;
+                    observeQuestFlags(s);
+                    handed = true;
+                    await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
+                    await handOver(s, script, fresh);
+                    return;
+                }
                 for (const id of start.spent) {
                     base.delete(id);
                     food.delete(id);
@@ -1466,9 +1478,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             let gather = gatherWith(mkit ? skill('Magic') : 1);
             // Kills take melee when the strike's runes would cost more coins than the account owns: Fire Strike for Demon
-            // Slayer's 25 chicken bones asked 4,220 coins of runes of a strict account holding 621.
+            // Slayer's 25 chicken bones is 47 casts at Magic 13 (about 2,600 coins of runes at 56 a cast), more than the 621
+            // a strict account held.
             if (mkit && gather.gathers.some((g) => g.kit === 'magic')) {
-                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0);
+                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit, skill('Magic')), 0);
                 const cost = Object.entries(mkit.runes).reduce((n, [id, per]) => n + Math.max(0, per * casts - countItems(owned, Number(id))) * (catalogItem(Number(id))?.cost ?? 0), 0);
                 const melee = gatherWith(1);
                 if (cost > countItems(owned, COINS) && melee.gathers.every((g) => g.how !== 'kill' || g.kit === undefined)) {
@@ -1490,7 +1503,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const questCasts = mkit && !questArrows && skill('Magic') > skill('Attack') ? QUEST_CASTS[quest] ?? 0 : 0;
             if (mkit && (gather.gathers.some((g) => g.kit === 'magic') || questCasts)) {
-                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit), 0) + questCasts;
+                const casts = gather.gathers.filter((g) => g.kit === 'magic').reduce((n, g) => n + castsFor(g.id, g.count, mkit.maxhit, skill('Magic')), 0) + questCasts;
                 if (mkit.staff !== undefined) gather.tools.push({ id: mkit.staff, count: 1 });
                 for (const [id, n] of Object.entries(mkit.runes)) gather.tools.push({ id: Number(id), count: n * casts });
             }

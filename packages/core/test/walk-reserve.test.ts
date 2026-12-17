@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { envReserveCounts, withoutReserveCounts } from '../src/walk-leg';
-import { withoutSpells } from '../src/walk/goto';
+import { withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
 test('WALK_RESERVE_COUNTS keeps a later row\'s laws out of every walk', () => {

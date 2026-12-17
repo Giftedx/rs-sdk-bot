@@ -1,4 +1,5 @@
 // Combat kit selection, cast/arrow budgeting, and kill-style checks for gathered drops.
+import { npcHitChance } from '../combat-admission';
 import { magicKit, type MagicKit } from '../magic-kit';
 import {
     ARROWS,
@@ -22,20 +23,63 @@ function countOwned(owned: readonly Item[]): Map<number, number> {
     return counts;
 }
 
-// Casts a kill takes: the animal's hitpoints over half the spell's max hit (the mean of a hit), at three hits in five,
-// plus one; the strike goes out every five ticks whether or not the last one landed.
-export const castsPerKill = (id: number, maxhit: number) => {
+// The chance that a strike hits the animal: randominc(attack roll) > randominc(defence roll) (player_combat.rs2:55).
+// Attack roll (Magic + 8 + 1 style bonus) * (magic bonus + 64) (player_combat_stat.rs2:75,89); defence roll (npc magic
+// + 9) * (magicdefence + 64) (npc_combat.rs2 npc_defence_roll_specific), the same shape as npcHitChance's.
+export const strikeHitChance = (id: number, magic: number, magicBonus = 0): number => {
     const src = KILL_SOURCES[id];
-    return src ? Math.ceil(src.hp / (maxhit / 2) / 0.6) + 1 : 0;
+    if (!src) return 0;
+    return npcHitChance((Math.max(1, magic) + 9) * (magicBonus + 64), src.magic ?? 1, src.magicDefence ?? 0);
 };
 
-// Casts for the series: a chance drop's kills are the attempts the drop may take, so the plan buys runes for the series;
-// a fight asks castsPerKill, one animal's casts, so a series that has spent most of its budget still takes its next animal.
-export const castsFor = (id: number, count: number, maxhit: number) => {
+// Mean and variance of the casts one kill takes. A hit deals randominc(maxhit) (pvm_combat_damage.rs2:85), so a cast
+// deals k in 1..maxhit with chance p/(maxhit+1) each and 0 otherwise; the animal dies at the cast whose damage reaches
+// its hitpoints left, so damage past that is wasted (player_magic.rs2:224 caps it). Over the hitpoints left h:
+// E[h] = (1 + sum_{k<h} q_k E[h-k]) / (1 - q_0) and E[T^2][h] = (2 E[h] - 1 + sum_{k<h} q_k E[T^2][h-k]) / (1 - q_0).
+// Dividing hitpoints by the mean hit leaves this overkill out: it under-counts small animals.
+export function killCastMoments(hp: number, maxhit: number, pHit: number): { mean: number; variance: number } {
+    const m = Math.max(0, Math.floor(maxhit));
+    if (hp <= 0) return { mean: 0, variance: 0 };
+    if (pHit <= 0 || m === 0) return { mean: Infinity, variance: Infinity };
+    const qk = pHit / (m + 1);
+    const q0 = 1 - pHit + qk;
+    const e = [0], s = [0];
+    for (let h = 1; h <= hp; h++) {
+        let se = 0, ss = 0;
+        for (let k = 1; k <= Math.min(m, h - 1); k++) { se += qk * e[h - k]!; ss += qk * s[h - k]!; }
+        e[h] = (1 + se) / (1 - q0);
+        s[h] = (2 * e[h]! - 1 + ss) / (1 - q0);
+    }
+    return { mean: e[hp]!, variance: Math.max(0, s[hp]! - e[hp]! ** 2) };
+}
+
+// Two standard deviations over the mean: about 1 series in 40 runs short and takes a refill trip.
+const CAST_BUDGET_SD = 2;
+
+// Casts for `kills` kills: the mean plus two standard deviations of the sum. Default Magic 1 and no magic bonus price the
+// worst hit chance. The strike goes out every five ticks whether or not the last one landed.
+export function castsForKills(id: number, kills: number, maxhit: number, magic = 1, magicBonus = 0): number {
+    const src = KILL_SOURCES[id];
+    if (!src || kills <= 0) return 0;
+    const { mean, variance } = killCastMoments(src.hp, maxhit, strikeHitChance(id, magic, magicBonus));
+    return Math.max(kills, Math.ceil(kills * mean + CAST_BUDGET_SD * Math.sqrt(kills * variance)));
+}
+
+// Casts a kill takes on average: the runes a fight asks before it starts, so a series that has spent most of its budget
+// still takes its next animal. The series budget (castsFor) holds the margin.
+export const castsPerKill = (id: number, maxhit: number, magic = 1, magicBonus = 0) => {
+    const src = KILL_SOURCES[id];
+    if (!src) return 0;
+    return Math.max(1, Math.ceil(killCastMoments(src.hp, maxhit, strikeHitChance(id, magic, magicBonus)).mean));
+};
+
+// Casts for the series: a chance drop's kills are the attempts the drop may take, so the plan buys runes for the series.
+// The series sums its kills' casts, so its margin grows with the square root of the kills, not with the kills.
+export const castsFor = (id: number, count: number, maxhit: number, magic = 1, magicBonus = 0) => {
     const src = KILL_SOURCES[id];
     if (!src) return 0;
     const kills = src.chance < 1 ? killAttempts(id, count) : count;
-    return kills * castsPerKill(id, maxhit);
+    return castsForKills(id, kills, maxhit, magic, magicBonus);
 };
 
 // The arrows are the kind owned in the greatest number (UnderMyKilt: 21 bronze, 19 iron): the shortfall for a long kill

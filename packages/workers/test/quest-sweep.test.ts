@@ -2257,13 +2257,14 @@ test('a strike spell kit is the strongest strike the runes allow, and the highes
  expect(killStyle(2134,69,1,99,1)).toBe('magic');expect(killStyle(2134,69,1,1,1)).toBe('melee');
  expect(killStyle(2136,68,97,99,68)).toBe('magic');
  expect(killStyle(2136,68,97,1,68)).toBe('ranged');
- // Casts: the hitpoints over half the max hit at three in five, plus one: four Fire Strikes or ten Wind Strikes a
- // goblin (5 hitpoints), thirteen Fire Strikes a bear (27), three a chicken (3), four a giant rat (5).
- expect(castsFor(288,3,8)).toBe(4*killAttempts(288,3));
- expect(castsFor(288,3,2)).toBe(10*killAttempts(288,3));
- expect(castsFor(2136,1,8)).toBe(13);expect(castsFor(2138,1,8)).toBe(3);expect(castsFor(2134,1,8)).toBe(4);
- // A chance drop's fight asks one goblin's casts, not the series' (one goblin mail: a series of casts planned, four a fight).
- expect(castsPerKill(288,8)).toBe(4);expect(castsFor(288,1,8)).toBe(4*killAttempts(288,1));expect(castsFor(288,1,8)).toBeGreaterThan(100);
+ // Casts: the series' mean plus two standard deviations at the server's hit chance, Magic 1 by default. 119 goblin
+ // attempts (5 hitpoints) take 392 Fire Strikes or 1,116 Wind Strikes; Magic 99 needs 244 Fire Strikes. One bear (27)
+ // takes 26 Fire Strikes at Magic 1 and 12 at Magic 99, a chicken (3) 4, a giant rat (5) 9.
+ expect(killAttempts(288,3)).toBe(119);
+ expect(castsFor(288,3,8)).toBe(392);expect(castsFor(288,3,2)).toBe(1116);expect(castsFor(288,3,8,99)).toBe(244);
+ expect(castsFor(2136,1,8)).toBe(26);expect(castsFor(2136,1,8,99)).toBe(12);expect(castsFor(2138,1,8)).toBe(4);expect(castsFor(2134,1,8)).toBe(9);
+ // A chance drop's fight asks one goblin's mean casts, not the series' (one goblin mail: a series of casts planned, three a fight).
+ expect(castsPerKill(288,8)).toBe(3);expect(castsPerKill(288,8,99)).toBe(2);expect(castsFor(288,1,8)).toBe(149);expect(castsFor(288,1,8)).toBeGreaterThan(100);
  const plan=gatherPlan([{id:288,count:3}],{x:3014,z:3204,level:0},()=>[],()=>Infinity,undefined,69,1,undefined,99,1);
  expect(plan.gathers).toEqual([{id:288,count:3,how:'kill',kit:'magic'}]);
 });

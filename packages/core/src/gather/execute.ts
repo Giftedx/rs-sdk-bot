@@ -645,7 +645,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     if (g.kit === 'magic') {
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         const magic = st()?.skills?.find((k: any) => k.name === 'Magic')?.baseLevel ?? 1;
-        spell = magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, Math.max(1, castsPerKill(g.id, 8)));
+        spell = magicKit([...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count })), magic, Math.max(1, castsPerKill(g.id, 8, magic)));
         if (!spell) return { error: `magic kill of ${npc.name} needs a strike spell's runes in the pack` };
         const staff = spell.staff === undefined ? undefined : (st()?.inventory ?? []).find((i: any) => i.id === spell!.staff);
         if (staff && !worn().includes(spell.staff!)) {
