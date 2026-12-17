@@ -10,7 +10,7 @@ export const UPASS_STAGES = [
 ] as const;
 export type UpassStage = (typeof UPASS_STAGES)[number];
 
-export const UPASS_ITEM = { doll: 1492, staff: 1409, robeTop: 1035, robeBottom: 1033, gauntlets: 1495, dove: 1496 } as const;
+export const UPASS_ITEM = { doll: 1492, staff: 1409, zamrobetop: 1035, zamrobebottom: 1033, gauntlets: 1495, dove: 1496 } as const;
 
 type Tile = { readonly x: number; readonly z: number; readonly level: number };
 const inBox = (t: Tile, level: number, x0: number, x1: number, z0: number, z1: number): boolean =>
@@ -50,7 +50,7 @@ export function upassInPlace(stage: number, here: Tile, held: (id: number) => nu
     if (stage !== 2) return undefined;
     if (held(UPASS_ITEM.staff) > 0) return inUpassUpper(here) ? 'out' : 'lathas';
     if (held(UPASS_ITEM.doll) > 0) {
-        if (inUpassTemple(here) && held(UPASS_ITEM.robeTop) > 0 && held(UPASS_ITEM.robeBottom) > 0) return 'altar';
+        if (inUpassTemple(here) && held(UPASS_ITEM.zamrobetop) > 0 && held(UPASS_ITEM.zamrobebottom) > 0) return 'altar';
         if (inUpassTempleSide(here)) return 'temple';
         if (inUpassNorth(here)) return 'dove';
         if (inUpassLower(here)) return 'lower';

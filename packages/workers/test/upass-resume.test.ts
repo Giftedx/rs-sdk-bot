@@ -9,14 +9,14 @@ const QUEST = 'vendor/rs-sdk/server/content/scripts/quests/quest_upass';
 const r = QUEST_RESUME.upass!;
 const tile = (x: number, z: number, level = 0) => ({ x, z, level });
 const holding = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
-const { doll, staff, robeTop, robeBottom } = UPASS_ITEM;
+const { doll, staff, zamrobetop, zamrobebottom } = UPASS_ITEM;
 const at = (stage: UpassStage) => UPASS_STAGES.indexOf(stage);
 
 describe('underground pass resume in place', () => {
     // IronKilt plan-58: "RESULT fail temple reward space ... at=2162,4653,1" after the disciple, robes worn, and the retry
     // "refused: Underground Pass journal stage 2 has no resume from the start tile" (.practice/swarm-logs/IronKilt.log).
     test('the live stop south of the temple bridges goes on at the temple block, with no bank pass', () => {
-        const live = { here: tile(2162, 4653, 1), held: holding(doll, robeTop, robeBottom) };
+        const live = { here: tile(2162, 4653, 1), held: holding(doll, zamrobetop, zamrobebottom) };
         expect(resumeStart(r, 'Underground Pass', 2, live)).toEqual({ kind: 'resume', from: at('temple'), spent: [], held: [], extra: [], inPlace: true });
         expect(resumeStart(r, 'Underground Pass', 2)).toEqual({ kind: 'refuse', reason: 'refused: Underground Pass journal stage 2 has no resume from the start tile' });
     });
@@ -25,9 +25,9 @@ describe('underground pass resume in place', () => {
         const withDoll = holding(doll);
         expect(upassInPlace(2, tile(2162, 4653, 1), withDoll)).toBe('temple');
         expect(upassInPlace(2, tile(2162, 4660, 1), withDoll)).toBe('temple');
-        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, robeTop, robeBottom))).toBe('altar');
-        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, robeTop))).toBe('temple');
-        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, robeBottom))).toBe('temple');
+        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, zamrobetop, zamrobebottom))).toBe('altar');
+        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, zamrobetop))).toBe('temple');
+        expect(upassInPlace(2, tile(2140, 4647, 1), holding(doll, zamrobebottom))).toBe('temple');
         expect(upassInPlace(2, tile(2113, 4729, 1), withDoll)).toBe('dove');
         expect(upassInPlace(2, tile(2134, 4701, 1), withDoll)).toBe('dove');
         expect(upassInPlace(2, tile(2162, 4666, 1), withDoll)).toBe('dove');
@@ -89,7 +89,7 @@ describe('the doll search and the server', () => {
 
     test('the item ids and the tiles are the server ones', () => {
         const obj = readFileSync(join(REPO_ROOT, 'vendor/rs-sdk/server/content/pack/obj.pack'), 'utf8');
-        for (const [id, name] of [[doll, 'ibandoll'], [staff, 'ibanstaff'], [robeTop, 'zamrobetop'], [robeBottom, 'zamrobebottom'], [UPASS_ITEM.gauntlets, 'klanks_gauntlets'], [UPASS_ITEM.dove, 'ibansdove']] as const) {
+        for (const [id, name] of [[doll, 'ibandoll'], [staff, 'ibanstaff'], [zamrobetop, 'zamrobetop'], [zamrobebottom, 'zamrobebottom'], [UPASS_ITEM.gauntlets, 'klanks_gauntlets'], [UPASS_ITEM.dove, 'ibansdove']] as const) {
             expect(obj).toContain(`\n${id}=${name}\n`);
         }
         const src = readFileSync(join(REPO_ROOT, QUEST, 'scripts/quest_upass.rs2'), 'utf8');
