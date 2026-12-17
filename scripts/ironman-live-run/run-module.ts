@@ -513,7 +513,7 @@ async function practiceSession(account: string, start: string, end: string, part
     const { installSafeProcessHooks, safeSettleSessions } = await import('./session-safety');
     const group = sessionSpan(planStages(), start, end);
     // Each partner row names its partner (ironman-plan-route.ts PARTNER_SUFFIXES), as the live runner passes --alt.
-    if (!group.length || group.some(s => s.needsAlt !== partners.has(s.args![1]!))) throw Error('Invalid session boundaries');
+    if (!sessionBoundariesValid(group, partners)) throw Error('Invalid session boundaries');
     // The live runner sets each stage's gameplay env (live-runner.ts liveStageEnv): a partner stage has its own stall limit.
     const base = { ...process.env };
     const active = new Set<Session>();
@@ -589,6 +589,12 @@ async function practiceSession(account: string, start: string, end: string, part
 export function sessionSpan(stages: readonly StageDef[], start: string, end?: string): StageDef[] {
     const first = stages.findIndex(s => s.args?.[1] === start), last = stages.findIndex(s => s.args?.[1] === (end ?? start));
     return first >= 0 && last >= first ? stages.slice(first, last + 1) : [];
+}
+
+/** A practice session plays at least one stage, and names a partner for each partner stage and for no other. */
+export function sessionBoundariesValid(group: readonly StageDef[], partners: ReadonlyMap<string, string>): boolean {
+    return group.length > 0 && group.every(s => !!s.needsAlt === partners.has(s.args![1]!))
+        && [...partners.keys()].every(row => group.some(s => s.args![1] === row));
 }
 
 const STAGED_HELPER: Readonly<Record<string, string>> = { 'qp-free-early': 'quest_arrav_staged', 'heroes-quest': 'quest_hero_assist' };

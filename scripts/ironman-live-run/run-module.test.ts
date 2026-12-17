@@ -137,7 +137,7 @@ describe('runStageModule', () => {
 
 describe('a practice session that carries the main through partner rows', () => {
     test('names each partner row and checks each staged partner against the span', async () => {
-        const { partnerSuffixes, sessionSpan, stagedHelpersValid } = await import('./run-module');
+        const { partnerSuffixes, sessionBoundariesValid, sessionSpan, stagedHelpersValid } = await import('./run-module');
         const { planStages } = await import('./plan-stages');
         const stages = planStages();
         const ids = stages.map(s => s.args![1]!);
@@ -154,12 +154,22 @@ describe('a practice session that carries the main through partner rows', () => 
         expect([...partnerSuffixes('qp-free-early=p,heroes-quest=q')]).toEqual([['qp-free-early', 'p'], ['heroes-quest', 'q']]);
         expect(partnerSuffixes(undefined).size).toBe(0);
         expect(() => partnerSuffixes('qp-free-early=pp')).toThrow('Invalid --partners');
+        // The first chain segment (plan-00-start .. plan-01-cooks-assistant) has no partner row.
+        const opening = sessionSpan(stages, ids[0]!, ids[1]!);
+        expect(opening.length).toBe(2);
+        expect(sessionBoundariesValid(opening, new Map())).toBe(true);
+        expect(sessionBoundariesValid(opening, new Map([[ids[0]!, 'p']]))).toBe(false);
+        expect(sessionBoundariesValid([], new Map())).toBe(false);
+        const both = partnerSuffixes('qp-free-early=p,heroes-quest=q');
+        expect(sessionBoundariesValid(span, both)).toBe(true);
+        expect(sessionBoundariesValid(span, partnerSuffixes('qp-free-early=p'))).toBe(false);
+        expect(sessionBoundariesValid(sessionSpan(stages, 'heroes-quest'), both)).toBe(false);
     });
 
     test('sets each stage its own gameplay env and partner, as the live runner does', () => {
         const src = readFileSync(join(import.meta.dir, 'run-module.ts'), 'utf8');
         const body = src.slice(src.indexOf('async function practiceSession('), src.indexOf('export function sessionSpan('));
-        expect(body).toContain('group.some(s => s.needsAlt !== partners.has(s.args![1]!))');
+        expect(body).toContain("if (!sessionBoundariesValid(group, partners)) throw Error('Invalid session boundaries');");
         expect(body).toContain('for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base)))');
         expect(body).toContain("...(partner ? ['--alt', account + partner] : [])");
     });
