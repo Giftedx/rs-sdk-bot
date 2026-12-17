@@ -318,6 +318,28 @@ test('gatherItems climbs down from an upstairs shop before walking to ground cho
     expect(inv.some(i => i.id === 257)).toBe(true);
 });
 
+test('a kill gather upstairs with no way down in view walks to a ground source', async () => {
+    // Route chain 50066689913 seed 8: the pineapple chunks combine at Heckel Funch (Grand Tree, 2489,3488,1), then the
+    // raw chicken kill found no source on floor 1 and failed with no walk.
+    let ticks = 0;
+    const session = {
+        sdk: {
+            getState: () => ({ inventory: [], player: { worldX: 2489, worldZ: 3488, level: 1 }, groundItems: [], nearbyLocs: [], nearbyNpcs: [] }),
+            getEquipment: () => [],
+            getSkill: () => ({ level: 50, baseLevel: 50 }),
+        },
+        tick: () => ticks,
+        onTick: (fn: () => void) => { const t = setInterval(() => { ticks++; fn(); }, 1); return () => clearInterval(t); },
+        bot: {},
+    } as unknown as Session;
+    const walks: { x: number; z: number; level: number }[] = [];
+    const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: 2138, count: 5, how: 'kill' }],
+        async to => { walks.push(to); return { ok: false, detail: 'stop' }; });
+    expect(result).toContain('gathered 0 of 5 item 2138 (kill)');
+    expect(walks.length).toBeGreaterThan(0);
+    expect(walks.every(w => w.level === 0)).toBe(true);
+});
+
 test('kill gather with active OwnKillLootGuard skips pre-existing unowned drops and kills for own drop', async () => {
     const RAW_CHICKEN = 2138;
     const CHICKEN_TILE = { x: 3235, z: 3298 };

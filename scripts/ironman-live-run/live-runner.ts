@@ -19,7 +19,7 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -708,6 +708,7 @@ async function main(): Promise<void> {
     installSafeProcessHooks(() => [...new Set([...stageSessions, ...(carriedSession ? [carriedSession] : [])])]);
 
     const prestages = new Map<string, Promise<{ code: number; text: string }>>();
+    const prestagesDone = new Set<string>();
     try {
         const stallReruns = new Map<string, number>();
         for (let idx = 0; idx < plan.length; idx++) {
@@ -775,17 +776,19 @@ async function main(): Promise<void> {
             }
 
             // Partner pre-stages (owner-hold.ts partnerPrestages) start while the main account plays the stages before
-            // and finish before the partner stage logs the main in. A partner stage never carries the main's session
-            // (session-plan.ts canShareLiveSession), so the wait for one costs no logged-in tick.
+            // and finish before the partner stage logs the main in. A carried session goes on into the partner stage only
+            // when its pre-stage has finished, so the wait for one costs no logged-in tick (session-plan.ts partnerWaitLogsOut).
             for (const pre of partnerPrestages(plan, idx, alt, arravAlt)) {
                 if (prestages.has(pre.stageId) || liveHold(account, pre.alt)) continue;
                 const target = plan.find(s => s.id === pre.stageId)!;
-                prestages.set(pre.stageId, runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
-                    join(LOGS_DIR, `${pre.stageId}.partner-prestage.log`)));
+                const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
+                    join(LOGS_DIR, `${pre.stageId}.partner-prestage.log`));
+                prestages.set(pre.stageId, run);
+                void run.finally(() => prestagesDone.add(pre.stageId)).catch(() => {});
             }
             const prestage = prestages.get(stage.id);
             if (prestage) {
-                if (carriedSession) await settleCarried(true, `partner pre-stage before ${stage.id}`);
+                if (partnerWaitLogsOut(!!carriedSession, prestagesDone.has(stage.id))) await settleCarried(true, `partner pre-stage before ${stage.id}`);
                 const waitStart = Date.now();
                 const { code: preCode, text: preText } = await prestage;
                 const verdict = prestageVerdict(preCode, preText);

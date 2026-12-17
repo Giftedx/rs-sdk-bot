@@ -150,7 +150,9 @@ export function usableService(info: ServiceInfo | null, rev: string, dataKey: st
 }
 
 // Route service runs lean GC/WASM thread settings while keeping DFG JIT enabled and avoiding a low bot RAM cap,
-// and never inherits host credential/vault/token secrets.
+// and never inherits host credential/vault/token secrets. The JIT memory is 16 MiB, as in a host pool: with the lean
+// 2 MiB the route code runs in the interpreter, and a scope label build took 10.6 s in place of 0.9 s and a plan's 33 leg
+// measures 3,064 ms in place of 209 ms (the live service took 9 to 15 s for each build, service.log ROUTE_PLAN_SLOW).
 export function routeServiceEnv(env: Record<string, string | undefined> = process.env): Record<string, string | undefined> {
     const out = leanBunEnv(stripSensitiveEnv({
         ...env,
@@ -159,6 +161,7 @@ export function routeServiceEnv(env: Record<string, string | undefined> = proces
         BUN_JSC_numberOfGCMarkers: '2',
         UV_THREADPOOL_SIZE: '4',
         BUN_JSC_useDFGJIT: '1',
+        BUN_JSC_jitMemoryReservationSize: '16777216',
     }));
     for (const key of EXTRA_STRIPPED_ENV) delete out[key];
     return out;

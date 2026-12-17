@@ -769,8 +769,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fishing-contest': { steps: [sweep('fishingcompo', 'Fishing Contest')], evidence: 'quest-fishingcompo.ts 415t' },
     'craft-flax': {
-        steps: [{ text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=40000', trains: { skill: 'Crafting', level: 99 } }],
-        evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99)',
+        steps: [{ text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=40000 TELEGRAB=1', trains: { skill: 'Crafting', level: 99 } }],
+        evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99); extra:craft-entrana-glass-telegrab-99 (Telekinetic Grab of the two water seaweed spawns)',
     },
     'water-talisman': {
         steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"' }], items: ['Water talisman'],

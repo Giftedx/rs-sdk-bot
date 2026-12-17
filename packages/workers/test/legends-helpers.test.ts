@@ -17,7 +17,8 @@ import { enterLegendsOctagram, prepareLegendsSummon } from '../src/quest/legends
 import { behindYanilleWeb, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
-import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE } from '../src/quest/legends-prep';
+import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
+import { exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
 import { CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campLeaveReason, legendsDruidSiteOrder } from '../src/quest/legends-helpers';
 import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
@@ -408,13 +409,16 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
 
 describe('ensurePrayerPots', () => {
     // A fake account at the Ardougne south bank. Thieving 60 and Agility 50 leave out the Yanille room, so the farm
-    // tries Taverley, then Ardougne. At a site in `contested` each attack gets "Someone else is fighting that." and
-    // no XP; elsewhere each attack drops a grimy ranarr and gives XP.
-    const druidFarm = (contested: ReadonlySet<'taverley' | 'ardougne'>) => {
+    // tries Taverley, then Ardougne; Thieving 99 and Agility 99 try the Yanille room first. At a site in `contested`
+    // each attack gets "Someone else is fighting that." and no XP; elsewhere each attack drops a grimy ranarr and
+    // gives XP. As on live IronKilt plan-61, the quest corridor (q.travel) finds no walk to or from a tile in the
+    // Yanille dungeon; the scene walk (legendsDruidWalk.sceneGround) does.
+    type FarmSite = 'yanille' | 'taverley' | 'ardougne';
+    const druidFarm = (contested: ReadonlySet<FarmSite>, levels = { thieving: 60, agility: 50 }) => {
         let tick = 0;
         let xp = 0;
         let obs = 0;
-        const attacks = { taverley: 0, ardougne: 0 };
+        const attacks = { yanille: 0, taverley: 0, ardougne: 0 };
         const moves: Array<{ label: string; x: number; z: number; tick: number }> = [];
         let bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
             { id: 1523, name: 'Lockpick', count: 1, slot: 0 },
@@ -433,16 +437,24 @@ describe('ensurePrayerPots', () => {
                 { id: 2554, name: 'Door', x: 2565, z: 3356, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }, { text: 'Picklock', opIndex: 2 }] },
                 { id: 1759, name: 'Ladder', x: 2884, z: 3397, distance: 1, optionsWithIndex: [{ text: 'Climb-down', opIndex: 1 }] },
                 { id: 1755, name: 'Ladder', x: 2884, z: 9797, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+                { id: 1733, name: 'Staircase', x: 2603, z: 3078, distance: 1, optionsWithIndex: [{ text: 'Climb-down', opIndex: 1 }] },
+                { id: 1734, name: 'Staircase', x: 2603, z: 9478, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
+                { id: 2559, name: 'Door', x: 2601, z: 9482, distance: 1, optionsWithIndex: [{ text: 'Open', opIndex: 1 }, { text: 'Pick Lock', opIndex: 2 }] },
             ],
             groundItems: [] as Array<{ id: number; name: string; x: number; z: number; distance: number; count: number }>,
             gameMessages: [] as Array<{ text: string; observationId: number; tick: number }>,
         };
-        const site = () => (state.player.worldZ > 9700 ? 'taverley' : 'ardougne') as 'taverley' | 'ardougne';
+        const site = (): FarmSite => (state.player.worldZ > 9700 ? 'taverley' : state.player.worldZ > 9400 ? 'yanille' : 'ardougne');
+        const druidAt: Record<FarmSite, { index: number; x: number; z: number }> = {
+            yanille: { index: 31, x: 2613, z: 9485 },
+            taverley: { index: 21, x: 2933, z: 9849 },
+            ardougne: { index: 11, x: 2562, z: 3356 },
+        };
         Object.defineProperty(state, 'nearbyNpcs', {
-            get: () => [site() === 'taverley'
-                ? { index: 21, id: 181, name: 'Chaos druid', x: 2933, z: 9849, distance: 1, inCombat: false, reachable: true }
-                : { index: 11, id: 181, name: 'Chaos druid', x: 2562, z: 3356, distance: 1, inCombat: false, reachable: true }],
+            get: () => [{ ...druidAt[site()], id: 181, name: 'Chaos druid', distance: 1, inCombat: false, reachable: true }],
         });
+        const dungeonTravels: string[] = [];
+        const sceneMoves: Array<{ x: number; z: number }> = [];
         const reindex = () => {
             state.inventory = state.inventory.map((it: any, idx: number) => ({ ...it, slot: idx }));
             state.bank.items = bankItems.filter((b) => b.count > 0);
@@ -494,7 +506,7 @@ describe('ensurePrayerPots', () => {
                     getInventory: () => state.inventory,
                     getEquipment: () => state.equipment,
                     getNearbyLocs: () => state.nearbyLocs,
-                    getSkill: (name: string) => ({ baseLevel: name === 'Thieving' ? 60 : name === 'Prayer' ? 47 : 50 }),
+                    getSkill: (name: string) => ({ baseLevel: name === 'Thieving' ? levels.thieving : name === 'Agility' ? levels.agility : name === 'Prayer' ? 47 : 50 }),
                     sendUseEquipmentItem: async (slot: number) => {
                         const eq = state.equipment.find((e: any) => e.slot === slot);
                         if (eq) {
@@ -525,6 +537,8 @@ describe('ensurePrayerPots', () => {
                     interactLoc: async (loc: any) => {
                         if (loc.id === 1759) Object.assign(state.player, { worldX: 2884, worldZ: 9797 });
                         else if (loc.id === 1755) Object.assign(state.player, { worldX: 2884, worldZ: 3397 });
+                        else if (loc.id === 1733) Object.assign(state.player, { worldX: 2603, worldZ: 9479 });
+                        else if (loc.id === 1734) Object.assign(state.player, { worldX: 2603, worldZ: 3080 });
                         return { success: true };
                     },
                 },
@@ -552,6 +566,10 @@ describe('ensurePrayerPots', () => {
                     } else if (cmd.type === 'walkTo') {
                         state.player.worldX = cmd.x;
                         state.player.worldZ = cmd.z;
+                    } else if (cmd.type === 'interactLoc' && cmd.locId === 2559) {
+                        // A Pick Lock from the stairs cell lets the account in to the door tile; Open from inside lets it out.
+                        if (cmd.optionIndex === 2 && state.player.worldZ === 9481) Object.assign(state.player, { worldX: 2601, worldZ: 9482 });
+                        else if (cmd.optionIndex === 1 && state.player.worldZ >= 9482) Object.assign(state.player, { worldX: 2601, worldZ: 9481 });
                     }
                     return { success: true };
                 },
@@ -569,6 +587,10 @@ describe('ensurePrayerPots', () => {
             guard: async () => undefined,
             xp: () => xp,
             travel: async (label: string, to: { x: number; z: number }) => {
+                if ((to.z > 9400 && to.z < 9600) || (state.player.worldZ > 9400 && state.player.worldZ < 9600)) {
+                    dungeonTravels.push(label);
+                    throw new Error(`walk ${label}: quest corridor exhausted bounded retries`);
+                }
                 moves.push({ label, x: to.x, z: to.z, tick });
                 state.player.worldX = to.x;
                 state.player.worldZ = to.z;
@@ -608,7 +630,13 @@ describe('ensurePrayerPots', () => {
             fail: async (msg: string) => { throw new Error(msg); },
         };
 
-        return { q, moves, attacks, listeners };
+        const sceneGround = async () => async (gx: number, gz: number) => {
+            sceneMoves.push({ x: gx, z: gz });
+            tick += 2;
+            Object.assign(state.player, { worldX: gx, worldZ: gz });
+            return true;
+        };
+        return { q, moves, attacks, listeners, sceneGround, sceneMoves, dungeonTravels };
     };
     const FARM_BANK = { 1523: 1, 385: 10, 1333: 1, 227: 2, 231: 2 };
 
@@ -628,6 +656,64 @@ describe('ensurePrayerPots', () => {
         } finally {
             h.listeners.clear();
         }
+    });
+
+    test('the Yanille room trip walks the dungeon legs as the druid worker does, not by the quest corridor', async () => {
+        const h = druidFarm(new Set(), { thieving: 99, agility: 99 });
+        const real = legendsDruidWalk.sceneGround;
+        legendsDruidWalk.sceneGround = h.sceneGround as typeof real;
+        try {
+            const outBank = await ensurePrayerPots(h.q, FARM_BANK, 3);
+            expect(h.dungeonTravels).toEqual([]);
+            // Stairs down, the stairs cell south of the door, Pick Lock, the room; out by the door and the stairs.
+            expect(h.sceneMoves).toContainEqual({ x: 2601, z: 9481 });
+            expect(h.sceneMoves).toContainEqual({ x: 2613, z: 9485 });
+            expect(h.attacks.yanille).toBeGreaterThan(0);
+            expect(h.attacks.taverley + h.attacks.ardougne).toBe(0);
+            expect(h.q.pos().worldZ).toBeLessThan(6400);
+            expect(outBank[139]).toBe(2);
+        } finally {
+            legendsDruidWalk.sceneGround = real;
+            h.listeners.clear();
+        }
+    });
+
+    // Live IronKilt plan-61 logged in on 2600,9481 and walked "to monkeybars back": "no route to 2599,9489,0".
+    const leaveTownDungeon = async (start: { x: number; z: number }, run: (q: any) => Promise<void>) => {
+        const h = druidFarm(new Set());
+        Object.assign(h.q.st().player, { worldX: start.x, worldZ: start.z });
+        const real = legendsDruidWalk.sceneGround;
+        legendsDruidWalk.sceneGround = h.sceneGround as typeof real;
+        try {
+            await run(h.q);
+        } finally {
+            legendsDruidWalk.sceneGround = real;
+            h.listeners.clear();
+        }
+        return h;
+    };
+
+    test('from the stairs cell the exit climbs loc 1734, not the monkey bars', async () => {
+        const h = await leaveTownDungeon({ x: 2600, z: 9481 }, q => exitYanilleAgilityDungeon(q));
+        expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
+        expect(h.sceneMoves[0]).toEqual({ x: 2602, z: 9478 });
+        expect(h.q.pos()).toMatchObject({ worldX: 2612, worldZ: 3093 });
+    });
+
+    test('from the druid room the exit opens the door, then climbs the stairs', async () => {
+        const h = await leaveTownDungeon({ x: 2611, z: 9481 }, q => exitYanilleAgilityDungeon(q));
+        expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
+        expect(h.sceneMoves.slice(0, 2)).toEqual([{ x: 2601, z: 9482 }, { x: 2602, z: 9478 }]);
+        expect(h.q.pos()).toMatchObject({ worldX: 2612, worldZ: 3093 });
+    });
+
+    test('the solo start leaves the stairs cell before its first bank walk', async () => {
+        const h = await leaveTownDungeon({ x: 2600, z: 9481 }, async q => {
+            await prepSoloSegA(q).catch(() => undefined);
+        });
+        expect(h.dungeonTravels).toEqual([]);
+        expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
+        expect(h.sceneMoves[0]).toEqual({ x: 2602, z: 9478 });
     });
 
     test('a contested site blocks the refused druid, then the farm moves to the next site', async () => {
@@ -721,9 +807,21 @@ describe('pickYanilleBars', () => {
 });
 
 describe('inYanilleAgilityDungeon', () => {
-    test('the live stop tile south of the monkey bars is inside; Yanille town and other dungeons are not', () => {
-        expect(inYanilleAgilityDungeon({ worldX: 2611, worldZ: 9481, level: 0 })).toBe(true);
-        expect(inYanilleAgilityDungeon({ worldX: 2598, worldZ: 9489, level: 0 })).toBe(true);
+    test('the town dungeon cell and druid room are not in it; the far side of the bars and the ledge are', () => {
+        // maps/m40_148.jm2 with door loc_2559 shut: the cell is x 2599-2604, z 9476-9481; the room holds the bars' south end.
+        for (const [px, pz] of [[2600, 9481], [2603, 9479], [2599, 9477], [2604, 9476]]) {
+            expect(inYanilleStairsCell({ worldX: px, worldZ: pz, level: 0 })).toBe(true);
+            expect(inYanilleAgilityDungeon({ worldX: px, worldZ: pz, level: 0 })).toBe(false);
+        }
+        for (const [px, pz] of [[2611, 9481], [2613, 9485], [2601, 9482], [2598, 9489], [2621, 9496]]) {
+            expect(inYanilleDruidRoom({ worldX: px, worldZ: pz, level: 0 })).toBe(true);
+            expect(inYanilleAgilityDungeon({ worldX: px, worldZ: pz, level: 0 })).toBe(false);
+        }
+        expect(inYanilleTownDungeon({ worldX: 2600, worldZ: 9481, level: 1 })).toBe(false);
+        expect(inYanilleDruidRoom({ worldX: 2600, worldZ: 9481, level: 0 })).toBe(false);
+        expect(inYanilleAgilityDungeon({ worldX: 2599, worldZ: 9494, level: 0 })).toBe(true);
+        expect(inYanilleAgilityDungeon({ worldX: 2580, worldZ: 9512, level: 0 })).toBe(true);
+        expect(inYanilleAgilityDungeon({ worldX: 2615, worldZ: 9571, level: 0 })).toBe(true);
         expect(inYanilleAgilityDungeon({ worldX: 2606, worldZ: 3093, level: 0 })).toBe(false);
         expect(inYanilleAgilityDungeon({ worldX: 2534, worldZ: 4714, level: 0 })).toBe(false);
     });
