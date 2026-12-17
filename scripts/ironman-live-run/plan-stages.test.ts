@@ -7,7 +7,7 @@ import { questDefinitions } from '../../packages/core/src/quest-status';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
-import { planReceiptPassed } from '../measure/ironman-plan-route';
+import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
 import { STAGE_GUARDS } from './plan-stages';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
@@ -318,8 +318,8 @@ describe('the optimized-order stage plan', () => {
     test('every planner row is wired into the practice route with zero gaps', () => {
         const gaps = planGaps();
         expect(gaps).toEqual([]);
-        expect(IRONMAN_PLAN_STAGES.segments.map(s => s.id)).toEqual(rows());
-        expect(IRONMAN_PLAN_STAGES.segments[1]!.args).toEqual([
+        expect(IRONMAN_PLAN_STAGES.segments.flatMap(s => s.rows ?? [s.id])).toEqual(rows());
+        expect(planRouteSegments({ perRow: true })[1]!.args).toEqual([
             '--script',
             PLAN_ROW_SCRIPT,
             '--row',

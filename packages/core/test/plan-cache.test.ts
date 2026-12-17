@@ -118,3 +118,41 @@ test('an empty answer serves only its own start, and a near plan ends with its T
     off.put(req, { plan });
     expect(off.get({ ...req, from: { x: 11, z: 0, level: 0 } })).toBeUndefined();
 });
+
+test('a dumped plan cache loads into a new cache with its near starts, TTL and limit, and skips bad entries', () => {
+    let t = 0;
+    const first = createPlanCache({ graph, ttlMs: 1000, now: () => t });
+    const req = { from, to, acct };
+    const plan = { cost: 50, legs: [{ kind: 'walk' as const, to }] };
+    first.put(req, { plan });
+    t = 500;
+    first.put({ ...req, to: from }, { plan: null, reason: 'no_route' });
+    expect(first.changes()).toBe(2);
+    const saved = JSON.parse(JSON.stringify(first.dump()));
+    expect(saved.map((e: { at: number }) => e.at)).toEqual([0, 500]);
+
+    t = 900;
+    const second = createPlanCache({ graph, ttlMs: 1000, now: () => t });
+    expect(second.load([...saved, null, { key: 'k' }, { ...saved[0], key: 'x', from: { x: 1 } }, { ...saved[0], key: 'y', value: { plan: { cost: 'a', legs: [] } } }])).toBe(2);
+    expect(second.changes()).toBe(0);
+    expect(second.get(req)).toEqual({ plan });
+    expect(second.get({ ...req, from: { x: 12, z: 0, level: 0 } })).toEqual({ plan: { cost: 52, legs: [{ kind: 'walk', to }] }, near: { from, tiles: 2 } });
+    expect(second.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
+    // A plan kept already is not overwritten; a plan past its TTL is not loaded.
+    second.put(req, { plan: { cost: 7, legs: [] } });
+    expect(second.load(saved)).toBe(0);
+    expect(second.get(req)).toEqual({ plan: { cost: 7, legs: [] } });
+    t = 1200;
+    const third = createPlanCache({ graph, ttlMs: 1000, limit: 1, now: () => t });
+    expect(third.load(saved)).toBe(1);
+    expect(third.get(req)).toBeUndefined();
+    expect(third.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
+    expect(third.load('not a list')).toBe(0);
+    // The limit holds on a load: the older plan goes. A search over budget is never kept, saved or not.
+    t = 900;
+    const small = createPlanCache({ graph, ttlMs: 1000, limit: 1, now: () => t });
+    expect(small.load(saved)).toBe(2);
+    expect(small.size()).toBe(1);
+    expect(small.get({ ...req, to: from })).toEqual({ plan: null, reason: 'no_route' });
+    expect(createPlanCache({ graph, now: () => t }).load([{ ...saved[1], value: { plan: null, reason: 'budget' } }])).toBe(0);
+});

@@ -16,6 +16,7 @@ import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { countById } from '../../packages/core/src/inventory-count';
+import { watchQuestOverflow, type QuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 
 const LOC = {
     towerLadder: { id: 1747, x: 2570, z: 3441 },     // ladders.rs2:52, 0_40_53_10_49 (needs %mcannon >= 2)
@@ -76,8 +77,8 @@ export const railingRefusal = (hp: number, baseHp: number, meal: boolean): strin
 // The commander's first talk is done when he gave railings: a railing came into the pack, or his "gives you six
 // railings" page showed. inv_add drops the railings that do not fit on the floor (InvOps.ts INV_ADD), so a pack with
 // fewer than 6 free slots never holds 6. A railing fix only reads the quest bits and its inv_del removes no railing
-// when none is held (railings.rs2), so the quest needs no railing in the pack. The worker never picks up the dropped
-// railings: an Iron Man account must not take a floor item it did not earn.
+// when none is held (railings.rs2), so the quest needs no railing in the pack, and the overflow step leaves the dropped
+// railings on the floor (it would spend a meal and a pickup on each).
 // An account that took the railings in an earlier run gets "How are you doing with those railings?" instead
 // (lawgof2.rs2 lawgof2_how_goes_fixing_those_fences, with one more railing when it holds none): the quest is past
 // the first talk, so that page also ends it.
@@ -93,6 +94,7 @@ const s = opts.session ?? await openBot(opts.bot ?? process.argv[2]!);
 // A quest session uses explicit healing thresholds. Release on exit when sharing a caller session.
 const eatHold = holdSessionEater(s.sdk);
 let off: (() => void) | undefined;
+let overflow: QuestOverflow | undefined;
 try {
     if (owned) await waitTicks(s, 3);
     const st = (): any => s.sdk.getState();
@@ -169,6 +171,15 @@ try {
             if (food) { eats++; void s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' }); }
         }
     });
+    // Nulodion's notes and mould drop on the floor from a full pack, and his next talk gives the notes again
+    // (nulodion.rs2:22-23, 33-37): talk() and step() take the overflow back (overflow-pickup.ts).
+    const watch = overflow = watchQuestOverflow(s, { food: MEALS });
+    const takeOverflow = async (label: string, skip?: ReadonlySet<number>): Promise<void> => {
+        if (skip) watch.release(skip);
+        if (dialogOpen() || !watch.pending().length) return;
+        await watch.recover(label, { stopped: halted });
+        await guard(label);
+    };
 
     const detail = (): string => {
         const p = pos();
@@ -177,6 +188,7 @@ try {
     };
     const fail = async (why: string): Promise<never> => {
         off?.();
+        overflow?.stop();
         const msg = `${why} ${detail()}`;
         if (!owned) throw Error(msg);
         return finish([s], false, msg);
@@ -200,8 +212,10 @@ try {
         for (let i = 0; i < tries; i++) {
             await guard(label);
             if (ok()) return;
+            watch.arm(ticks + 5);
             await send();
             await waitUntil(s, () => ok() || died, { timeoutTicks: ticks });
+            await takeOverflow(label);
             if (ok()) return;
             const d: any = s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting) await s.sdk.sendClickDialog(0);
@@ -225,12 +239,14 @@ try {
     };
     // Talk until ok(); then wait until the dialog closes (3 shut ticks) so the next click is not dropped.
     // The NPC list only covers about 15 tiles, so the bot walks toward `home` (the spawn) when the NPC is not in it.
-    const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, maxTicks = 60, home = LAWGOF): Promise<void> => {
+    // skip: items a give may drop that the quest needs no more of, left on the floor.
+    const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, maxTicks = 60, home = LAWGOF, skip?: ReadonlySet<number>): Promise<void> => {
         for (let i = 0; i < 3; i++) {
             await guard(label);
             if (!npc(re)) await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 6 }]);
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
+            watch.arm(8 * 25 + maxTicks);
             // A click the server drops (inside a p_delay) is sent again after 2 ticks with no step and no dialog.
             for (let k = 0; k < 8 && !dialogOpen() && !died; k++) {
                 const m = npc(re) ?? n;
@@ -248,6 +264,7 @@ try {
                 let shut = 0;
                 await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && !dialogOpen()) || shut >= 3; }, maxTicks);
             }
+            await takeOverflow(label, skip);
             if (ok()) return;
         }
         await fail(`talk ${label}`);
@@ -300,7 +317,7 @@ try {
     }
     // 1. Commander: "Yeah, I'd love to help." sets 1 and gives six railings (lawgof2.rs2:30-41).
     const railings0 = cnt(ITEM.railing);
-    await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => railingsGiven(railings0, cnt(ITEM.railing), sawText(GIVE_RAILINGS)));
+    await talk('commander 1', /^dwarf commander$/i, [/love to help/i], () => railingsGiven(railings0, cnt(ITEM.railing), sawText(GIVE_RAILINGS)), 60, LAWGOF, new Set([ITEM.railing]));
     milestone(1);
 
     // 2. Six broken railings. Each try: two 2-tick searches, a choice, 2 ticks, then a Crafting roll (railings.rs2:66-91).
@@ -496,6 +513,7 @@ try {
     throw e;
 } finally {
     off?.();
+    overflow?.stop();
     eatHold.release();
 }
 }

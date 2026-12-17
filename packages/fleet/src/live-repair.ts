@@ -17,7 +17,7 @@ export const isLiveIronmanScript = (script: string | undefined): boolean =>
     !!script && script.trim().replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase() === LIVE_IRONMAN_SCRIPT;
 
 export type LiveRepairKind =
-    | 'release-refusal' | 'release-reload' | 'login-refused' | 'route-service' | 'lease-held' | 'low-ram' | 'offline-wait'
+    | 'release-refusal' | 'release-reload' | 'login-refused' | 'route-service' | 'lease-held' | 'low-ram' | 'offline-wait' | 'transient-stage'
     | 'owner-hold' | 'died' | 'repeat-failure' | 'stage-failure' | 'unknown';
 
 export interface LiveRepair {
@@ -48,9 +48,17 @@ const RETRY: ReadonlyArray<[LiveRepairKind, RegExp]> = [
     ['login-refused', /\blogin(?: refused|: | failed| timed? ?out)|already logged in|ECONNREFUSED|ECONNRESET|connect(?:ion)? (?:refused|timed? ?out|failed)/i],
 ];
 
-const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
+// An owner stop and a repeated failure hold before any retry rule.
+const OWNER: ReadonlyArray<[LiveRepairKind, RegExp]> = [
     ['owner-hold', /stop file present|^RESULT ok held before \S+|^RESULT fail stop file\b|Aborted before \S+: .*\b(?:hold|paused)\b/i],
     ['repeat-failure', /\bREPEAT_FAILURE\b/],
+];
+
+// The runner's own verdict on a failed stage (live-runner.ts, stage-receipt.ts isTransientStageFailure): a stage that
+// failed for a cause that clears by itself retries, every other failed stage holds.
+const TRANSIENT_STAGE = /Stage \S+ failed \(.*\); transient launch failure, safe to retry/;
+
+const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
     ['stage-failure', /PLAN_ROW_STEP_FAILED|LIVE_ANOMALY_ABORT|IRONMAN_LOST|Stage \S+ failed/],
 ];
 
@@ -62,6 +70,12 @@ const HOLD: ReadonlyArray<[LiveRepairKind, RegExp]> = [
 export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine?: string }): LiveRepair {
     if (/^died\b/.test(o.reason)) return { kind: 'died', retry: false, why: 'the account died; the route or the food plan needs a repair' };
     const texts = [o.result, o.runnerLine].filter((t): t is string => !!t && t.trim() !== '');
+    for (const text of texts) {
+        for (const [kind, re] of OWNER) if (re.test(text)) return { kind, retry: false, why: text.slice(0, 200) };
+    }
+    for (const text of texts) {
+        if (TRANSIENT_STAGE.test(text)) return { kind: 'transient-stage', retry: true, why: text.slice(0, 200) };
+    }
     for (const text of texts) {
         for (const [kind, re] of HOLD) if (re.test(text)) return { kind, retry: false, why: text.slice(0, 200) };
     }

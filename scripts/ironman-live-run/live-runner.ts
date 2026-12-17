@@ -19,7 +19,7 @@ import {
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { canShareLiveSession, releaseMovedSinceStart, runsInProcess, stageUsesQuest, installLiveStepArgvGetter } from './session-plan';
+import { carriesSessionInto, inProcessStartLine, keepsSessionAfter, releaseMovedSinceStart, runsInProcess, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -753,7 +753,9 @@ async function main(): Promise<void> {
             initialRelease ??= release;
 
             const useInProcess = runsInProcess(stage, release, initialRelease);
-            const canCarry = !!carriedSession && !!prevStage && useInProcess && canShareLiveSession(prevStage, stage, {
+            const canCarry = carriesSessionInto(prevStage, stage, {
+                carried: !!carriedSession,
+                inProcess: useInProcess,
                 releaseMatches: release === initialRelease,
                 sessionUsedQuest,
                 eatGuardRestorable: !!carriedSession && canRestoreSessionEater(carriedSession.sdk),
@@ -801,12 +803,11 @@ async function main(): Promise<void> {
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
-            const willUseQuest: boolean = sessionUsedQuest || stageUsesQuest(stage);
             // The session to keep is checked again at the next stage edge (canCarry), once it exists.
-            const keepOpenAfter: boolean = useInProcess && !!nextStage && release === initialRelease && canShareLiveSession(stage, nextStage, {
-                releaseMatches: true,
-                sessionUsedQuest: willUseQuest,
-                eatGuardRestorable: true,
+            const keepOpenAfter: boolean = keepsSessionAfter(stage, nextStage, {
+                inProcess: useInProcess,
+                releaseMatches: release === initialRelease,
+                sessionUsedQuest,
                 nextHasGap: nextGap,
                 nextHasStopFile: !!nextStop,
             });
@@ -819,13 +820,13 @@ async function main(): Promise<void> {
             let text: string;
             try {
                 if (useInProcess) {
-                    console.log(`\n[live-runner] >>> Starting ${stage.id} in-process (${carriedSession ? 'reusing session' : 'fresh session'}${keepOpenAfter ? ', keeping session open' : ''})`);
+                    console.log(`\n[live-runner] ${inProcessStartLine(stage.id, !!carriedSession, keepOpenAfter)}`);
                     const res = await runInProcessStage(stage, account, altOf(stage) ?? alt, env, logPath, carriedSession, keepOpenAfter, s => stageSessions.add(s))
                         .finally(() => stageSessions.clear());
                     code = res.code;
                     text = res.text;
                     carriedSession = res.session;
-                    sessionUsedQuest = keepOpenAfter ? (sessionUsedQuest || res.usedQuest) : false;
+                    sessionUsedQuest = sessionQuestAfter(sessionUsedQuest, keepOpenAfter, res.usedQuest);
                 } else {
                     const cmd = stage.kind === 'standalone'
                         ? ['bun', resolve(ROOT, stage.script), account, ...(stage.needsAlt ? [altOf(stage)!] : []), ...(stage.args ?? [])]

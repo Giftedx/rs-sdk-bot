@@ -128,10 +128,7 @@ export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3
 /** The lundail-runes buy: the teleport float and the Telekinetic Grab runes. Regicide's float stays LUNDAIL_FLOAT. */
 export const LUNDAIL_ROW_BUY = {
     law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
-    held: {
-        ...LUNDAIL_FLOAT.held,
-        556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air,
-    },
+    held: { ...LUNDAIL_FLOAT.held, 556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air },
 } as const;
 const LAW_RUNE = 563;
 // Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
@@ -225,7 +222,7 @@ export const REGICIDE_BANK_LAWS = 5;
  * (core/src/walk/goto.ts withoutSpells) and the sweeps stage teleport laws from it (sweep.ts spendableLaws), so the
  * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
  * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
- * comes before every `from` row, or is not in the order, keeps nothing.
+ * comes before every `from` row keeps nothing.
  */
 export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string }
 export const RUNE_HOLDS: readonly RuneHold[] = [
@@ -244,10 +241,9 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
     const out: Record<string, number> = {};
     if (at < 0) return out;
     for (const h of holds) {
-        // An order without the row that spends the runes keeps nothing back for it.
         const until = order.indexOf(h.until);
-        const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
-        if (!starts.length || at <= Math.min(...starts) || at >= until) continue;
+        const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && (until < 0 || i < until));
+        if (!starts.length || at <= Math.min(...starts) || (until >= 0 && at >= until)) continue;
         out[h.name] = (out[h.name] ?? 0) + h.count;
     }
     return out;

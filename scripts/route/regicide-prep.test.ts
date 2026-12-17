@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
 import { buildRegicidePrepPlan, grainDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
@@ -146,4 +147,45 @@ test('the Regicide Lundail visit also buys the teleport float, and keeps the run
     expect(regicideFloatBuy(bank, 4, undefined)).toBeUndefined();
     expect(regicideFloatFromEnv({ EADGAR_GRAIN: '10' })).toBeUndefined();
     expect(() => regicideFloatFromEnv({ FLOAT_LAWS: 'x' })).toThrow();
+});
+
+test('the messenger log shows each messenger seen, gone and the summons', () => {
+    let t = 0;
+    const listeners = new Set<() => void>();
+    const state: any = { player: { worldX: 2620, worldZ: 3295, level: 0 }, nearbyNpcs: [], inventory: [] };
+    const s: any = { tick: () => t, sdk: { getState: () => state }, onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); } };
+    const lines: string[] = [];
+    const stop = watchKingsMessenger(s, l => lines.push(l));
+    const step = () => { t++; for (const l of [...listeners]) l(); };
+    step();
+    state.nearbyNpcs = [{ index: 4, id: KINGS_MESSENGER, name: 'Kings messenger', distance: 2 }];
+    step(); step();
+    state.nearbyNpcs = [];
+    step();
+    state.nearbyNpcs = [{ index: 9, id: KINGS_MESSENGER, name: 'Kings messenger', distance: 1 }];
+    step();
+    state.inventory = [{ id: REGICIDE_PREP_ITEMS.summons, count: 1 }];
+    step(); step();
+    stop();
+    step();
+    expect(listeners.size).toBe(0);
+    expect(lines.map(l => JSON.parse(l.replace(/^REGICIDE_MESSENGER /, '')))).toEqual([
+        { event: 'seen', tick: 2, at: '2620,3295,0', distance: 2 },
+        { event: 'gone', tick: 4, at: '2620,3295,0', inView: 2 },
+        { event: 'seen', tick: 5, at: '2620,3295,0', distance: 1 },
+        { event: 'received', tick: 6, at: '2620,3295,0' },
+    ]);
+});
+
+test('the messenger wait covers one whole timer interval and stays under the planned-wait cap', async () => {
+    const { PLANNED_WAIT_MAX_TICKS } = await import('../../packages/core/src/planned-wait');
+    // regicide_kings_messenger.rs2: settimer(spawn_kings_messenger, ~random_range(400, 1200)).
+    const server = await Bun.file(new URL('../../vendor/rs-sdk/server/content/scripts/quests/quest_regicide/scripts/regicide_kings_messenger.rs2', import.meta.url)).text();
+    expect(server).toContain(`~random_range(400, ${MESSENGER_INTERVAL_MAX})`);
+    expect(MESSENGER_WAIT_TICKS).toBeGreaterThan(MESSENGER_INTERVAL_MAX);
+    expect(MESSENGER_WAIT_TICKS + 20).toBeLessThanOrEqual(PLANNED_WAIT_MAX_TICKS);
+    // The wait is declared and bounded by ticks, not by loop turns.
+    const src = await Bun.file(new URL('./regicide-prep.ts', import.meta.url)).text();
+    expect(src).toMatch(/declarePlannedWait\(q\.s, 'regicide-messenger', MESSENGER_WAIT_TICKS \+ 20\)/);
+    expect(src).toMatch(/q\.s\.tick\(\) - waiting < MESSENGER_WAIT_TICKS/);
 });

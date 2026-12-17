@@ -39,6 +39,7 @@ import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
 import { RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
+import { trackLoginTriggers } from '../login-triggers';
 
 const NO_GUARD_SCRIPT_RE = /^quest|microbot/i;
 export const isNoGuardOpenScript = (scriptFile: string): boolean => NO_GUARD_SCRIPT_RE.test(basename(scriptFile));
@@ -410,6 +411,8 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     );
     statuses.set(s, status);
     s.bankView = status.bankView;
+    // Which login-only timers this login started (login-triggers.ts): a script relogs for a trigger the login missed.
+    trackLoginTriggers(s);
     // No more game ticks arrive after disconnect. End a script waiting on them
     // through its own session owner, while planned logout/stop keeps its result.
     watchUnexpectedEnd(s, () => settling.has(s), () => stopping, detail =>

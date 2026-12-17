@@ -131,6 +131,33 @@ test('genie: talk at once, click through the chat, then rub the lamp on the skil
     w.stop();
 });
 
+// Live IronKilt plan-59: the messenger came during the prep's walks and teleports, was left behind, and the wait at
+// the bank aborted. The watcher must stop the script at once and take the summons.
+test('Kings messenger: hold the walk, talk to it, click through the summons, then let the walk go', async () => {
+    const f = fake(base(2620, 3295));
+    const w = f.watch();
+    await f.step();
+    f.state.nearbyNpcs = [npc(31, 1210, 'Kings messenger', 2622, 3295, { targetIndex: 32768 + 5, distance: 2, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }] })];
+    await f.step();
+    expect(f.lines.some(l => /^EVENT kings_messenger seen/.test(l))).toBe(true);
+    expect(f.sent.at(-1)).toMatchObject({ type: 'interactNpc', npcIndex: 31, optionIndex: 1 });
+    expect(w.busy()).toBe(true);
+    let walked = false;
+    void f.s.direct({ type: 'walkTo', x: 2613, z: 3294 }).then(() => { walked = true; });
+    await f.step();
+    expect(walked).toBe(false);
+    f.state.dialog = { isOpen: true, text: 'King Lathas sent this message for you.', options: [{ index: 1, text: 'Click here to continue' }] };
+    await f.step();
+    expect(f.sent.at(-1)).toMatchObject({ type: 'clickDialogOption', optionIndex: 1 });
+    f.state.dialog = { isOpen: false };
+    f.state.inventory = [{ slot: 0, id: 3206, name: "King's message", count: 1 }];
+    await f.step(4);
+    expect(f.lines.some(l => /^EVENT kings_messenger done/.test(l))).toBe(true);
+    expect(w.busy()).toBe(false);
+    expect(walked).toBe(true);
+    w.stop();
+});
+
 test('lost axe (worn): unequip the handle, pick up the head, join them, wield the axe', async () => {
     const f = fake(base(3233, 3244));
     f.state.equipment = [{ slot: 3, id: 492, name: 'Axe handle', count: 1 }];
