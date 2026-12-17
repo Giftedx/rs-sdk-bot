@@ -14,10 +14,11 @@ export const CLOCKED_BOARDS: readonly BoardId[] = [...SKILLS, 'overall', 'questp
 // test fixture) pays the flat fallback.
 const FALLBACK_TRAVEL_TICKS: Record<Mode, number> = { floor: 18, realistic: 32 };
 const IRONMAN_TRAVEL_FILE = join(import.meta.dir, 'ironman-travel.json');
-export type TravelMatrix = { tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>> };
+export type TravelMatrix = { tiles: Record<string, Record<string, number>>; fixed: Record<string, Record<string, number>>; laws?: Record<string, Record<string, number>> };
 let travelData: (TravelMatrix & {
     ticksPerTile: Record<Mode, number>;
     teleport: TravelMatrix & { laws: Record<string, Record<string, number>> };
+    teleportEarly?: TravelMatrix & { laws: Record<string, Record<string, number>> };
     levels?: (TravelMatrix & { after: string[] })[];
 }) | undefined;
 // Law runes come only from kills (`lawRunes`): the Magic Guild law shelf reads empty in every live snapshot. Chaos druids
@@ -28,13 +29,22 @@ export const TELEPORT_SHOP_COINS_PER_LAW = 10;
 // The teleport matrix casts with every quest done and skills 99 (tools/ironman-travel.ts); its highest-level standard
 // teleport is Trollheim, Magic 61 (magic_spells.dbrow).
 export const TELEPORT_MAGIC_LEVEL = 61;
+// Before every quest is done, a move casts the standard teleports that need no quest (ironman-travel.json
+// teleportEarly): Varrock, Lumbridge, Falador and Camelot, the highest Camelot at Magic 45 (magic_spells.dbrow). The
+// Lundail row (plan-stages.ts LUNDAIL_FLOAT_STEP) buys its runes only at Magic 45.
+export const EARLY_TELEPORT_MAGIC_LEVEL = 45;
 /**
  * Ticks and law runes from one place to another, walking or (teleport) with law and elemental runes held. With `done`, a walk
  * uses the highest `levels` matrix whose shortcut quests are all done; without it, the all-quest matrix.
  */
-export function regionTravel(from: string, to: string, mode: Mode, teleport = false, done?: ReadonlySet<string>): { ticks: number; laws: number } {
+export function regionTravel(from: string, to: string, mode: Mode, teleport = false, done?: ReadonlySet<string>, early = false): { ticks: number; laws: number } {
     if (from === to) return { ticks: 0, laws: 0 };
-    return travelIn(teleport ? loadTravel().teleport : walkMatrix(done), from, to, mode, teleport);
+    return travelIn(teleport ? teleportMatrix(early) : walkMatrix(done), from, to, mode, teleport);
+}
+/** The teleport matrix: every quest done, or (early) none done (EARLY_TELEPORT_MAGIC_LEVEL). */
+export function teleportMatrix(early: boolean): TravelMatrix {
+    const d = loadTravel();
+    return early ? d.teleportEarly ?? d.teleport : d.teleport;
 }
 export function loadTravel(): NonNullable<typeof travelData> {
     return travelData ??= JSON.parse(readFileSync(IRONMAN_TRAVEL_FILE, 'utf8'));
@@ -57,11 +67,16 @@ export function travelIn(m: TravelMatrix, from: string, to: string, mode: Mode, 
     if (tiles === undefined) return { ticks: FALLBACK_TRAVEL_TICKS[mode], laws: 0 };
     return {
         ticks: Math.ceil(tiles * travelData!.ticksPerTile[mode] + (m.fixed[from]?.[to] ?? 0)),
-        laws: teleport ? (travelData!.teleport.laws[from]?.[to] ?? 0) : 0,
+        laws: teleport ? (m.laws?.[from]?.[to] ?? 0) : 0,
     };
 }
 export function regionTravelTicks(from: string, to: string, mode: Mode, done?: ReadonlySet<string>): number {
     return regionTravel(from, to, mode, false, done).ticks;
+}
+/** The laws held after a step: its kills add `lawRunes.count`, and a shop float (`float`) tops the laws up to it. */
+export function lawsAfter(laws: number, a: Pick<IronmanActivity, 'lawRunes'>): number {
+    const l = a.lawRunes;
+    return !l ? laws : l.float ? Math.max(laws, l.count) : laws + l.count;
 }
 export const XP_LEVELS = Array.from({ length: 100 }, (_, i) => xpForLevel(i));
 export const STUN_HOST_MAX_DEAD_SHARE = 0.4;
@@ -113,7 +128,7 @@ export interface IronmanActivity {
      *  this much `train` XP. A coin farm at the step relogs at its rate per work tick (farmRelogTicks). */
     relogs?: { count?: Range; xpPerRelog?: number; evidence: Evidence; source: string };
     /** Law runes this step's kills drop. Later moves may teleport (ironman-travel.json `teleport`) while they last. */
-    lawRunes?: { count: number; evidence: Evidence; source: string };
+    lawRunes?: { count: number; evidence: Evidence; source: string; /** A shop float: the step tops the laws held up to `count`. */ float?: boolean };
     /** Other `train` rows whose kills can also drop this row's item. The live runner skips a row whose `items` are
      *  owned (plan-row-live.ts itemOnlySatisfied). Each supplier that ran earlier makes one try for each `unitXp` of
      *  its train XP after its first `ownedXp` (XP from owned supplies, no kill), at most `maxTries`; each try drops the
@@ -967,6 +982,19 @@ export function simCheckpoints(
     return trySimulate(order, byId, snapshot, mode, false, undefined, states).ok ? checkpointsOf(order, states) : undefined;
 }
 
+/**
+ * A live account's own state after its first `at` rows (liveStartFromStatus): its skill XP, coins and law runes. A
+ * run with it takes these in place of the simulated ones before row `at`, so the rows after it are priced from what the
+ * account holds, not from a new account that played the same rows. A skill at 99 keeps the simulated finish tick, or
+ * takes tick `at` when the simulation had not finished it.
+ */
+export interface LiveStart {
+    at: number;
+    xp: Partial<Record<Skill, number>>;
+    coins: number;
+    laws?: number;
+}
+
 export function trySimulate(
     orderedIds: readonly string[],
     byId: ReadonlyMap<string, IronmanActivity>,
@@ -975,6 +1003,7 @@ export function trySimulate(
     annotate = false,
     from?: SimCheckpoints,
     record?: SimState[],
+    live?: LiveStart,
 ): { ok: true; result: IronmanScheduleResult } | { ok: false; reason: string } {
     const all = annotate ? [...byId.values()] : [];
     if (orderedIds.length !== byId.size) {
@@ -1038,8 +1067,19 @@ export function trySimulate(
         return sameMap(spare.units, b.spareUnits) && sameMap(coinState.sold, b.sold) && sameMap(coinState.trained, b.trained);
     };
     let joined: SimState | undefined;
+    const applyLive = (l: LiveStart) => {
+        for (const sk of SKILLS) {
+            const v = l.xp[sk];
+            if (v === undefined) continue;
+            xp[sk] = v;
+            skillFinish[sk] = v >= XP99 ? (skillFinish[sk] ?? t) : null;
+        }
+        coins = l.coins;
+        if (l.laws !== undefined) laws = l.laws;
+    };
 
     for (let k = k0; k < n; k++) {
+        if (live && k === live.at) applyLive(live);
         if (tail && k > kEnd && joins(tail.states[k]!)) { joined = tail.states[k]!; break; }
         if (record) record.push(save());
         const id = orderedIds[k]!;
@@ -1089,8 +1129,9 @@ export function trySimulate(
         let travelTicks = 0;
         if (needsMove) {
             const walked = walk(currentPlace!, a.place!);
-            const canCast = laws > 0 && qp >= MAX_QP && levelForXp(xp.magic) >= TELEPORT_MAGIC_LEVEL;
-            const tele = canCast ? regionTravel(currentPlace!, a.place!, mode, true) : walked;
+            const early = qp < MAX_QP;
+            const canCast = laws > 0 && levelForXp(xp.magic) >= (early ? EARLY_TELEPORT_MAGIC_LEVEL : TELEPORT_MAGIC_LEVEL);
+            const tele = canCast ? regionTravel(currentPlace!, a.place!, mode, true, undefined, early) : walked;
             const teleCoins = tele.laws * TELEPORT_SHOP_COINS_PER_LAW;
             if (tele.ticks < walked.ticks && tele.laws <= laws && coins >= teleCoins) {
                 travelTicks = tele.ticks;
@@ -1158,7 +1199,7 @@ export function trySimulate(
 
         coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
         if (a.coins?.farm && (a.coins.perTick ?? 0) > 0) { farm.rate = a.coins.perTick!; farm.place = a.place; }
-        laws += a.lawRunes?.count ?? 0;
+        laws = lawsAfter(laws, a);
         done.add(id);
         if (levelQuestIds().has(id)) walkM = walkMatrix(done);
         const placed: Omit<PlacedIronmanStep, 'downstreamBoards'> = {
@@ -1258,10 +1299,11 @@ export function simulateIronmanSchedule(
     activities: readonly IronmanActivity[],
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
+    live?: LiveStart,
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
     const byId = new Map(activities.map(a => [a.id, a]));
-    const sim = trySimulate(orderedIds, byId, snapshot, mode, true);
+    const sim = trySimulate(orderedIds, byId, snapshot, mode, true, undefined, undefined, live);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;
 }

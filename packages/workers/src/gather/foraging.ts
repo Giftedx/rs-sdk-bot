@@ -6,7 +6,8 @@ import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessi
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import { openBankOrChest } from '../../../core/src/bank-trip';
-import { gatherItems, LOC_SOURCES, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
+import { gatherItems, KILL_SOURCES, LOC_SOURCES, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
+import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
@@ -1255,9 +1256,12 @@ export async function runFeathers(
 // 4. Ground Spawns (`foraging:spawn`)
 // ---------------------------------------------------------------------------
 // The way foraging:spawn takes an item: a loc that hands it out (Morgan's garlic cupboard) or a plant picked for it when
-// the gather tables name one, else a ground spawn.
-export function spawnGatherHow(id: number): 'loc' | 'pick' | 'spawn' {
-    return LOC_SOURCES[id] ? 'loc' : PICK_SOURCES[id] ? 'pick' : 'spawn';
+// the gather tables name one, else a ground spawn. An item with no ground spawn and a kill source (goblin mail: no map
+// OBJ line, goblin.rs2 drop tables) is taken by kills.
+export function spawnGatherHow(id: number, spawns: ReadonlyMap<number, readonly unknown[]> = objSpawns()): 'loc' | 'pick' | 'spawn' | 'kill' {
+    if (LOC_SOURCES[id]) return 'loc';
+    if (PICK_SOURCES[id]) return 'pick';
+    return KILL_SOURCES[id] && !spawns.get(id)?.length ? 'kill' : 'spawn';
 }
 
 export function tripSize(left: number, stackable: boolean, freeSlots: number): number {

@@ -1,6 +1,16 @@
-import { test, expect } from 'bun:test';
+import { afterAll, test, expect } from 'bun:test';
 import { classify, deathAccounts, keptHostLine, lastResults, runNonPoolHost, superviseHost } from '../src/supervise-host';
 import { CLAIM_AUTHORITY_PAUSE_MS, HELD_CLAIM_TRIES, lineKeeper, supervise } from '../src/supervise';
+
+// runHostPool installs the host globals (host.ts install). Left behind, they switch every later status.ts session in
+// this test process to asynchronous writes, and a test that reads its status file right after a tick fails.
+const globals = globalThis as { __rsBotHost?: Map<string, unknown>; __rsBotHostCurrent?: () => unknown };
+const priorHost = globals.__rsBotHost;
+const priorCurrent = globals.__rsBotHostCurrent;
+afterAll(() => {
+    if (!priorHost && globals.__rsBotHost?.size === 0) delete globals.__rsBotHost;
+    if (!priorCurrent && !globals.__rsBotHost) delete globals.__rsBotHostCurrent;
+});
 
 test('the host keeper holds the last RESULT and LEDGER line of each account and reads the same as the full output', () => {
     const full = ['[A] noise', '[A] LEDGER ticks=10', '[B] RESULT fail x', '[A] RESULT ok one', '[B] LEDGER ticks=400 idle=2', '[A] LEDGER ticks=900', '[A] RESULT ok two', 'bare line'].join('\n');
