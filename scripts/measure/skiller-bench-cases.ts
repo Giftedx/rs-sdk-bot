@@ -1,4 +1,5 @@
 // Skiller, fighter, boss, market, logistics, guard, same-job, and progression bench cases.
+import { readFileSync } from 'node:fs';
 import { agilityFixturePreset } from '../../packages/practice/src/agility-order-proof';
 import { firemakingFixture } from '../../packages/practice/src/firemaking-order-proof';
 import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
@@ -7,6 +8,27 @@ import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/
 import { planProgressiveSkiller } from '../aio-skiller';
 import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
+
+/** Varps that complete quests worth at least `minQp` quest points, largest first: each quest's varp (pack/varp.pack)
+ *  at its complete value (knowledge/quests.json). Quests that share a varp stay out. Empty when a file is missing. */
+export function questPointVarps(minQp: number): Record<number, number> {
+    try {
+        const ids = new Map(readFileSync(new URL('../../vendor/rs-sdk/server/content/pack/varp.pack', import.meta.url), 'utf8')
+            .split(/\r?\n/).map(l => l.split('=')).map(([id, name]) => [name!, Number(id)]));
+        const quests = JSON.parse(readFileSync(new URL('../../knowledge/quests.json', import.meta.url), 'utf8')) as { varp: string; complete: number; questPoints: number }[];
+        const shared = new Set(quests.filter((q, i) => quests.findIndex(o => o.varp === q.varp) !== i).map(q => q.varp));
+        const out: Record<number, number> = {};
+        let qp = 0;
+        for (const q of [...quests].sort((a, b) => b.questPoints - a.questPoints)) {
+            if (qp >= minQp) break;
+            const id = ids.get(q.varp);
+            if (id === undefined || shared.has(q.varp) || !Number.isSafeInteger(q.complete) || q.questPoints <= 0) continue;
+            out[id] = q.complete;
+            qp += q.questPoints;
+        }
+        return out;
+    } catch { return {}; }
+}
 
 const COOK_JOB_PATH = '.practice/sim/aio-bench/aio-cook-job.json';
 const CUT_JOB_PATH = '.practice/sim/aio-bench/aio-cut-job.json';
@@ -1734,6 +1756,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
       pass: s => ok(s) && /"casts":54,/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
+    // The ironman row magic-alch-lundail from HaggisIron's state before it (9,000 coins, no fire staff, no natures, 13
+    // iron platebodies and willow longbows banked, Thieving 99): the knight farm pays the staff and the 250 Lundail
+    // natures (plan-row-live.ts purchaseCost), then the row buys and alchs them. The row's stage receipt needs the plan's
+    // 109 quest points and nine 99s, so the preset completes quests and sets those skills.
+    { key: 'extra:alch-row-farm', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'], timeoutMs: 900_000,
+      pass: s => /^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s)
+        && ['Staff.of.fire', 'lundail-laws.ts', 'ALCH_ITEM=iron_platebody'].every(step => new RegExp(`^PLAN_ROW_STEP .*${step}.*"result":"RESULT ok`, 'm').test(s)),
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(109),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
+          Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
+        bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
     { key: 'extra:fletch-iron-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'iron'], pass: s => ok(s) && /mode=iron .*made=90 banked=90 /.test(s),
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 15 }, bank: [{ id: 53, count: 290 }, { id: 40, count: 90 }] } },
     { key: 'extra:fletch-rune-arrows', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['fletching', 'arrows', '600', 'native-arrows', 'rune'], pass: s => ok(s) && /"made":30,"banked":30,/.test(s),

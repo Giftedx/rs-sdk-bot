@@ -7,7 +7,7 @@ import { POTION_INPUT_DELAY, recordOpHeldInputDelay } from '../../../core/src/su
 
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { smithRecipe } from '../bank-artisan/recipes';
-import { shopUnitPrice } from '../market/shop-price';
+import { lundailShelfCost } from '../market/lundail-shelf';
 import { combatTargetFinished } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -420,22 +420,6 @@ export function lundailTravelLaws(bank: Readonly<Record<number, number>>): numbe
 // teleport on the way (Ardougne Teleport, 2 laws) spends carried laws, and the buy replaces them.
 export function lundailLawWantTotal(carried: number, held: number, needLaw: number): number {
     return Math.max(carried, held) + needLaw;
-}
-/** Lundail's shelf (mage_arena.inv magearena_runeshop; lundail npc shop_sell_multiplier 1000, shop_delta 30): the default
- *  count and the item cost of each rune. lundail-laws.test.ts holds it equal to the content. */
-export const LUNDAIL_SHELF: Readonly<Record<number, { base: number; cost: number }>> = {
-    554: { base: 200, cost: 4 }, 555: { base: 200, cost: 4 }, 556: { base: 200, cost: 4 }, 557: { base: 200, cost: 4 },
-    558: { base: 140, cost: 3 }, 559: { base: 140, cost: 3 }, 561: { base: 250, cost: 20 }, 562: { base: 250, cost: 15 },
-    563: { base: 250, cost: 40 }, 564: { base: 20, cost: 15 }, 560: { base: 250, cost: 30 },
-};
-export const LUNDAIL_SELL = 1000, LUNDAIL_DELTA = 30;
-/** The coins `units` runes cost from a full Lundail shelf, bought one at a time. Lundail sells no units past the shelf count. */
-export function lundailShelfCost(id: number, units: number): number {
-    const line = LUNDAIL_SHELF[id];
-    if (!line) return 0;
-    let coins = 0;
-    for (let k = 0; k < Math.min(units, line.base); k++) coins += shopUnitPrice(line.cost, LUNDAIL_SELL, LUNDAIL_DELTA, line.base - k, line.base);
-    return coins;
 }
 /** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
 export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
