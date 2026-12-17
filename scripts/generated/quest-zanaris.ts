@@ -7,7 +7,8 @@
 // areas/area_port_sarim/scripts/monk_of_entrana.rs2, areas/area_entrana/scripts/cave_monk.rs2 and entrana_dungeon.rs2,
 // drop tables/scripts/zombie.rs2:102-111 (the Entrana zombie drops a bronze axe 50/128).
 import { componentId } from '../../packages/core/src/logout';
-import { lostCityRoute } from '../quest-zanaris-plan';
+import { ENTRANA_VIAL, VIAL_IDS, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 import { walkTargetPersist, ZANARIS_SHED } from '../../packages/workers/src/logistics';
 
@@ -138,6 +139,22 @@ try {
         }
         if (!lvl0()) await q.fail(label);
     };
+    // A free vial for Hero's Quest (quest-zanaris-plan.ts ENTRANA_VIAL). A missed vial costs nothing more here: hero-prep
+    // still has its shop fallbacks.
+    const takeEntranaVial = async () => {
+        const hero = questFlags((q.s as any).client)?.find(f => f.name === "Hero's Quest")?.state;
+        const vials = VIAL_IDS.reduce((n, id) => n + q.cnt(id), 0);
+        if (!inEntranaIsland() || !wantsEntranaVial(hero, vials, (q.st()?.inventory ?? []).length)) return;
+        await q.walk('entrana vial', [{ x: ENTRANA_VIAL.x, z: ENTRANA_VIAL.z, tol: 2 }]);
+        for (let i = 0; i < 4 && q.cnt(VIAL_IDS[0]) === 0; i++) {
+            await q.guard('entrana vial');
+            const g = (q.st()?.groundItems ?? []).find((it: any) => it.id === VIAL_IDS[0] && it.x === ENTRANA_VIAL.x && it.z === ENTRANA_VIAL.z);
+            if (!g) break;
+            await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
+            await q.waitUntil(() => q.cnt(VIAL_IDS[0]) > 0, 6);
+        }
+        console.log(`ENTRANA_VIAL hero=${hero ?? 'unknown'} held=${q.cnt(VIAL_IDS[0])}`);
+    };
 
     if (!await q.waitUntil(() => (q.s.client as any)?.ingame === true && !!q.pos(), 20))
         await q.fail('zanaris entry state unobserved');
@@ -179,6 +196,7 @@ try {
 
         // 4. Hard survival gate before cave monk drains Prayer by 95% (cave_monk.rs2:3-15).
         if (!inEntranaDungeon()) {
+            await takeEntranaVial();
             const unsafe = validateEntranaDungeonEntry({
                 foodCount: q.cnt(385) + q.cnt(373) + q.cnt(379),
                 prayerBase: q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0,
