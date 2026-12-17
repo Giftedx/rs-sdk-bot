@@ -703,8 +703,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/route/lundail-laws.ts 1 NATURES_TO_LEVEL=99' },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
-            { text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } },
         ],
+        // The nature stock caps the row at 250 casts. magic-curse-99, a later row in every order, trains the rest.
         evidence: 'extra:magic-alch-platebody-banked (hosted run 48885279805) for the casts; lundail-laws.ts for the trip (live IronKilt Family Crest visit)',
     },
     'magic-curse-99': {

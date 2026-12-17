@@ -298,7 +298,9 @@ test('optimized schedule meets the board rules: every step feeds or unlocks a bo
         expect(audit.travelTicks).toBe(opt.order.reduce((sum, s) => sum + s.travelTicks, 0));
         expect(audit.notStrict).toEqual([]);
         // wc-36-unlock (an ESTIMATE rate) trains only when the order puts it before wc-3t-draynor (floor mode).
-        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock')).toEqual(['smith-15-unlock', 'magic-curse-99']);
+        // magic-curse-99 (an ESTIMATE setup) trains only the Magic that quest XP and the capped alch row leave: none at the
+        // floor alch rate.
+        expect(audit.unmeasured.filter(id => id !== 'wc-36-unlock')).toEqual(mode === 'floor' ? ['smith-15-unlock'] : ['smith-15-unlock', 'magic-curse-99']);
         // No ordering rule for quests that feed only the QP board: travel is priced by distance (ironman-travel.json), so a
         // small quest done while the account is already at its place can beat a later trip back, even when it delays a
         // board that finishes before QP (Cook's Assistant before Legends' Quest in the realistic schedule).
