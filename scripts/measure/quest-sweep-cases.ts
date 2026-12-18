@@ -995,6 +995,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_mm_s130!, position: { x: 2806, z: 2764, level: 0 }, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 4031, count: 1, slot: 3 }],
         inventory: [{ id: 4035, count: 1 }, { id: 1387, count: 1 }] },
       pass: (s: string) => ok(s) && /^NOTE battle wield 1387 at \d+/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
+    // Biohazard stopped after the chemist (%biohazard 12, varp 68), which the sweep refused: "Biohazard journal stage 12
+    // has no resume from the start tile". boys: the errand boys hold the vials (%bioerrand 69 = 126, every given and
+    // correct bit, quest_biohazard.constant:14-19), the sample and the touch paper in the pack at Rimmington. vials: the
+    // pack holds the three vials. elena: the boys hold the vials, the sample is lost; the sweep stages in Elena's house,
+    // she replaces the sample and the vials, and each boy keeps his own vial.
+    ...([
+      ['boys', { 69: 126 }, [418, 419], { x: 2933, z: 3216, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
+      ['vials', {}, [415, 416, 417, 418, 419], { x: 2933, z: 3216, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
+      ['elena', { 69: 126 }, [419], undefined, /^QUEST_SWEEP_RESUME \{"quest":"biohazard","stage":12,"spent":\[\],"from":12,"held":\[419\],"extra":\[\]\}$/m],
+    ] as const).map(([name, bits, add, position, resumed]) => ({
+      key: `extra:sweep-biohazard-resume-12-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['sweep', 'biohazard'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_biohazard!, ...(position ? { position } : {}), varps: { ...PRESETS.quest_biohazard!.varps, 68: 12, ...bits },
+        inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && resumed.test(s) && /^MILESTONE vials /m.test(s) && /^MILESTONE 14 /m.test(s)
+        && (name === 'elena') === /^MILESTONE sarim /m.test(s) } as BenchCase)),
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
       pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),
       timeoutMs: 600_000,
