@@ -557,6 +557,23 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             }
         }
     }
+    // A spell leg that failed (the runes gone, a cast the server did not take) is not tried again: the legs are planned
+    // once more from where the account stands for the pack it holds now, so the walk goes by foot, boat or a teleport
+    // that the pack pays. A spell that the pack still pays was refused by the server, so the replan casts no spell.
+    // This covers the legs after a bank stop as well (live: HaggisIron at Edgeville bank with 2 air runes and no law
+    // rune, "Camelot teleport: cannot cast now (needs 5 airrune, 1 lawrune)", failed its woodcutting bank route).
+    const replanCast = async (done: Outcome, legs: TripPlan['legs'], goal: Tile, part: 'route' | 'after-bank'): Promise<Outcome> => {
+        const spells = legs.flatMap(l => l.kind === 'travel' && l.travel.kind === 'spell' ? [l.travel] : []);
+        if (done.ok || done.reason === 'aborted' || opts.signal?.aborted || !spells.length) return done;
+        const { travelAllowed } = await import('../travel');
+        const q = s.sdk.getState()?.player, at = q ? { x: q.worldX, z: q.worldZ, level: q.level } : from;
+        const now = applyWalkMask(refreshAccount(s.sdk, acct), opts);
+        const grounded = spells.some(t => travelAllowed(t, now)) ? withoutSpells(now) : now;
+        const d: TripPlan | null = routePlanMod ? await routePlanMod.planTripOffThread(at, goal, grounded, undefined, budgetMs)
+            : (() => { const x = world.route(at, goal, grounded, { deadline: performance.now() + budgetMs }); return x.ok ? { cost: x.cost, legs: x.legs } as TripPlan : null; })();
+        console.log(`WALK_REPLAN_NO_SPELLS ${JSON.stringify({ from: at, to: goal, part, failed: done.detail, ok: !!d })}`);
+        return d ? walkRoute(s, d.legs, opts) : done;
+    };
     // Actor prerequisites are synchronous query masks, not long-lived refusal
     // walls: gear/stat changes and allowed exits must be re-evaluated.
     let first = await walkRoute(s, r.legs, opts);
@@ -568,20 +585,12 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const again = await goTo(s, world, to, acct, { ...opts, offPlanReplans: (opts.offPlanReplans ?? 0) + 1, precomputedPlan: undefined });
         return { ...again, ticks: s.tick() - started };
     }
-    // A spell leg that failed (the runes gone, a cast the server did not take) is not tried again: the route is planned
-    // once more for the account without its law runes, so the walk goes by foot and boat from where it stands.
-    if (!first.ok && first.reason !== 'aborted' && r.legs.some(l => l.kind === 'travel' && l.travel.kind === 'spell')) {
-        // A trip with a bank stop ends its first legs at the bank, so the replan heads there and the stop still follows.
-        const q = s.sdk.getState()?.player, at = q ? { x: q.worldX, z: q.worldZ, level: q.level } : from, goal = r.bank?.at ?? to, grounded = withoutSpells(acct);
-        const d: TripPlan | null = routePlanMod ? await routePlanMod.planTripOffThread(at, goal, grounded, undefined, budgetMs)
-            : (() => { const x = world.route(at, goal, grounded, { deadline: performance.now() + budgetMs }); return x.ok ? { cost: x.cost, legs: x.legs } as TripPlan : null; })();
-        console.log(`WALK_REPLAN_NO_SPELLS ${JSON.stringify({ from: at, to: goal, failed: first.detail, ok: !!d })}`);
-        if (d) first = await walkRoute(s, d.legs, opts);
-    }
+    // A trip with a bank stop ends its first legs at the bank, so a replan heads there and the stop still follows.
+    first = await replanCast(first, r.legs, r.bank?.at ?? to, 'route');
     if (!first.ok || !r.bank) return first;
     const took = await takeItems(banker, r.bank.coins, r.bank.items, n => waitTicks(s, n),
         { stop: () => opts.signal?.aborted === true, deadline: performance.now() + 30_000 });
     if (!took.ok) return { ok: false, reason: 'precondition', detail: `bank stop at ${r.bank.at.x},${r.bank.at.z}: ${took.detail}`, ticks: s.tick() - started };
-    const rest = await walkRoute(s, r.bank.then, opts);
-    return rest.ok ? { ok: true, ticks: s.tick() - started } : rest;
+    const rest = await replanCast(await walkRoute(s, r.bank.then, opts), r.bank.then, to, 'after-bank');
+    return { ...rest, ticks: s.tick() - started };
 }

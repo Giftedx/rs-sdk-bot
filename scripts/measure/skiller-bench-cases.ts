@@ -1630,6 +1630,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // in the arena below lands on the ground floor, login.rs2:77-79, so no case starts there.)
     { key: 'extra:walk-off-thorvald-balcony', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2727', '3492', '0'], pass: ok,
       timeoutMs: 300_000, presetConfig: { position: { x: 2667, z: 3692, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
+    // HaggisIron after the Miscellania sweep: Rellekka with 3 air, 1 fire and 1 law rune in the pack, the rest in the
+    // bank. A bank stop after a teleport takes the runes that the teleport spent (trip.ts runesSpent); the walk passes
+    // with no spell replan (walk/goto.ts WALK_REPLAN_NO_SPELLS).
+    { key: 'extra:walk-rellekka-to-seers-bank-runes', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2727', '3492', '0'],
+      timeoutMs: 300_000, bankSeen: true, pass: s => ok(s) && !s.includes('WALK_REPLAN_NO_SPELLS'),
+      presetConfig: {
+        position: { x: 2629, z: 3692, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 88, Agility: 85 },
+        equipment: [{ id: 3899, count: 1, slot: 3 }],
+        inventory: [{ id: 556, count: 3 }, { id: 554, count: 1 }, { id: 563, count: 1 }, { id: 995, count: 60 }, { id: 33, count: 1 }, { id: 946, count: 1 }],
+        bank: [{ id: 995, count: 4819 }, { id: 556, count: 100 }, { id: 554, count: 100 }, { id: 563, count: 28 }, { id: 557, count: 93 }, { id: 555, count: 87 }],
+      } },
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
