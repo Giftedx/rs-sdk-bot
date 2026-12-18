@@ -50,8 +50,9 @@ export const IMP_RERUN_COST_TICKS = 15;
 export const IMP_EMPTY_WALKS = 2;
 // Imps of the camp that can still live out of sight when the hunt counts the camp as empty. An imp teleports up to 20
 // tiles from where it stands (imp.rs2 npc_imp_teleport), so the last few drift away from the spawns, and each one costs
-// a long walk; a respawn puts it back on its spawn.
-export const IMP_OFFLINE_ALIVE = Number(process.env.STRICT_IMP_OFFLINE_ALIVE ?? 0);
+// a long walk; a respawn puts it back on its spawn. Probes of knight-coins from run 50062386793 (seeds 7-9): 4 gave
+// 21.2-22.8 charged ticks a kill against 24.1-25.0 with no logged-out wait; 0-3 gave 21.3-25.4.
+export const IMP_OFFLINE_ALIVE = Number(process.env.STRICT_IMP_OFFLINE_ALIVE ?? 4);
 
 /**
  * The logged-out wait for the camp's imps, or null to hunt on logged in. Called with no free imp in sight. The camp is
