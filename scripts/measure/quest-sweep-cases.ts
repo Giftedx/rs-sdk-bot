@@ -800,6 +800,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
         bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 562, count: 80 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s) && /^RESULT ok qp=2 /m.test(s) },
+    // Haunted Mine from a started journal (resume.ts hauntedmineJournalStage), %hauntedmine is varp 382 and its bits
+    // varp 383 (10 heard about the key, 22 the lift powered once). At 5 with nothing: no pickpocket and no valve, the
+    // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the boss key gives
+    // another. At 10 with the reward key banked. Before the reader, the sweep refused any started Haunted Mine.
+    ...([['5-lift', 5, [], []], ['6-fungus', 6, [4075], []], ['9-key', 9, [], []], ['10-door', 10, [], [4077]]] as const).map(([mode, stage, pack, banked]) => ({
+      key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_hauntedmine!, varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) },
+        inventory: [...(PRESETS.quest_hauntedmine!.inventory ?? []), ...pack.map(id => ({ id, count: 1 }))], bank: banked.map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && /^MILESTONE 11 /m.test(s)
+        && !/^MILESTONE key /m.test(s) && (stage === 5) === /^MILESTONE cart sent /m.test(s) && (stage >= 9) === !/^MILESTONE 9 /m.test(s) } as BenchCase)),
     // Live IronKilt plan-70: Magic 99, 55,099 coins, no blood, death or chaos runes, and the Magic Guild shelf with 0
     // blood, 0 death and 1000 chaos. shop-drain.ts buys out the guild's blood and death shelves first. The sweep plans
     // blood and, at the empty shelf, buys chaos for Fire Bolt there (buyFromShops castSwapAt) in place of a logged-out

@@ -900,6 +900,36 @@ export function eadgarHeld(stage: number): readonly number[] {
     return [];
 }
 
+// Haunted Mine: %hauntedmine (varp 382), quests/quest_hauntedmine/configs/hauntedmine.constant (the Zealot 1, the
+// secondary entrance 3, the lift found 4, the lift used 5, the dark stairs 6, the light stairs 7, the boss 8, the boss
+// killed 9, the reward door 10) and quest.constant:30 (complete 11). hauntedmine_journal.rs2 prints one page for each
+// stage, and one page for 7 and 8: the reader gives that page as 7, where the dark stairs still need a fungus
+// (hauntedmine_darkstairs.rs2:36). The highest stage is tested first, since each page repeats the lower ones.
+export function hauntedmineJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 11;
+    const stages: Array<[number, RegExp]> = [
+        [10, /I used this key to reach the legendary crystals, now I just need/i],
+        [9, /I should now find where to use this key/i],
+        [7, /I had to use a glowing fungus from the upper levels to light the way/i],
+        [6, /The mines are too dark to navigate at this level/i],
+        [5, /I managed to start the lift which allowed me to get to the lower levels/i],
+        [4, /I have found a lift that looks promising/i],
+        [3, /I managed to get into the mines via a thin tunnel/i],
+        [1, /I need to find some way, other than the sealed main entrance/i],
+        [0, /I can start this quest by speaking to the Saradominist/i],
+    ];
+    return stages.find(([, re]) => re.test(text))?.[0];
+}
+
+// The lift key opens the valve (hauntedmine_lift.rs2:72-91) until the lift is used (5), after which the lift needs no
+// power (:8-16); the Zealot gives another to a pickpocket whatever the bank holds (zealot.rs2:287-303). A glowing
+// fungus kept from before the relog lights the dark stairs to 7 (hauntedmine_darkstairs.rs2:36) and spares the cart
+// puzzle. The reward key opens the reward door (hauntedmine_crystals.rs2:6-29).
+export function hauntedmineHeld(stage: number): readonly number[] {
+    return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 && stage < 8 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
+}
+
 // Troll Romance: %troll_love (varp 385), quests/quest_troll_love/configs/quest_troll_love.constant (complete 45);
 // troll_love_journal.rs2 prints the current stage's line in @dbl@ after the struck-through ones.
 export function trollloveJournalStage(body: string): number | undefined {
@@ -1617,6 +1647,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
     crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },
+    hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
     // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The
     // cupboard gives a magnet and the fountain a shed key only when the pack and the bank hold none (:67-70, :163-165),
     // so the sweep withdraws a banked one.
