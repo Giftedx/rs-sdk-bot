@@ -107,8 +107,12 @@ try {
             await q.guard(label);
             if (z() > 9000 && !NO_UNDEAD_ACT.has(label)) await clearUndead(label);
             if (i > 0) q.stats.retries++;
-            await send();
-            await answer(pats, ok, ticks, onChoice);
+            // A send that the engine refuses goes again 2 ticks later (quest-lib sendUntil): the candle sent on the dig's
+            // last message tick waited the whole 15-tick try. An open dialog means the send took effect: it is answered.
+            const sentAt = q.T();
+            await q.sendUntil(send, (refused, left) => answer(pats, () => ok() || (refused() && !q.dialogOpen()), left(), onChoice),
+                () => ok() || q.dialogOpen(), ticks);
+            if (!ok() && q.dialogOpen()) await answer(pats, ok, Math.max(1, ticks - (q.T() - sentAt)), onChoice);
         }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 8);
         if (!ok()) await q.fail(label);
