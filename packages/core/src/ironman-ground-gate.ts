@@ -25,7 +25,7 @@ export const GROUND_ITEM_OPCODES: ReadonlySet<number> = new Set([
  * accounts gets the gate in every process, whatever the environment: the protection follows the account, not the tool
  * that logs it in.
  */
-export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['ironcaber', 'haggisiron', 'ironkilt']);
+export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['morehaggis', 'haggisiron', 'ironkilt']);
 
 export function isProtectedIronmanAccount(account: string | undefined, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
     return ironmanGroundRules(env) || (!!account && PROTECTED_IRONMAN_ACCOUNTS.has(account.trim().toLowerCase()));
