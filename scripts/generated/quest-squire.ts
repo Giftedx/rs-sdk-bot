@@ -32,11 +32,15 @@ const VYVIN_ROOM = [
 ].map(([x, z]) => ({ x: x!, z: z! }));
 const ITEM = {
     pie: 2325, bar: 2351, portrait: 666, sword: 667, blurite: 668,
-    rawPie: 2321, shell: 2315, dough: 1953, redberries: 1951, flour: 1933, water: 1929, bucket: 1925,
+    rawPie: 2321, shell: 2315, dough: 1953, redberries: 1951, flour: 1933, water: 1929, bucket: 1925, dish: 2313, burnt: 2329,
 };
 // Wydin's food store (npc 557 spawns at 3014,3204, maps/m47_50.jm2): the only redberry seller, 1 in stock and 1 more
 // each 100 ticks (port_sarim.inv stock5=redberries,1,100). The walk to Thurgo passes 3007,3220.
 const WYDIN = { x: 3014, z: 3205 };
+// The Port Sarim range (3019,3237) stands in a house shut by a door (loc 1530 at 3014,3237, maps/m47_50.jm2). The SDK
+// walk plans through it, but the client route of an item use does not: chain 50273785982 met "Cannot reach Range" on all
+// six seeds and cooked at Rimmington (2970,3209) instead.
+const RANGE_DOOR = { x: 3014, z: 3237 };
 const WYDIN_RESTOCK_TICKS = 110;
 const TO_THURGO = [{ x: 3007, z: 3320, tol: 3 }, { x: 3007, z: 3220, tol: 3 }, { x: 3002, z: 3160, tol: 3 }, { x: THURGO.x + 1, z: THURGO.z + 1, tol: 2 }];
 
@@ -110,6 +114,27 @@ try {
                     const why = await gatherItems(q.s, await getWorld(), dough);
                     if (why) await q.fail(`pie remake dough: ${why}`);
                 }
+            }
+            // After a burn the gather step empties the burnt pie and stops when the dough is short (chain 50273785982
+            // seed 12: "remaking 2315 needs 1953 and 2313 in the pack"), so the uncooked pie is made here from the dish.
+            if (!q.has(ITEM.rawPie)) {
+                const burnt = q.inv().find((it: any) => it.id === ITEM.burnt);
+                if (burnt) {
+                    await q.s.sdk.sendUseItem(burnt.slot, 1);
+                    await q.waitUntil(() => q.has(ITEM.dish), 5);
+                }
+                const pie: Gather[] = [
+                    ...(!q.has(ITEM.shell) ? [{ id: ITEM.shell, count: 1, how: 'combine' as const }] : []),
+                    { id: ITEM.rawPie, count: 1, how: 'combine' },
+                ];
+                const made = await gatherItems(q.s, await getWorld(), pie);
+                if (made) await q.fail(`pie remake: ${made}`);
+            }
+            if (!q.near(RANGE_DOOR.x, RANGE_DOOR.z, 2)) await q.walk('to range door', [{ x: RANGE_DOOR.x - 1, z: RANGE_DOOR.z, tol: 1 }]);
+            const door = q.findLoc(l => l.x === RANGE_DOOR.x && l.z === RANGE_DOOR.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)));
+            if (door) {
+                await q.opLoc(door, q.opIndex(door, /^open$/i));
+                await q.waitUntil(() => !q.findLoc(l => l.x === RANGE_DOOR.x && l.z === RANGE_DOOR.z && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text))), 5);
             }
             const why = await gatherItems(q.s, await getWorld(), [{ id: ITEM.pie, count: 1, how: 'use' }]);
             console.log(`SQUIRE_PIE ${JSON.stringify({ try: i + 1, pie: q.has(ITEM.pie), raw: q.cnt(ITEM.rawPie), why })}`);

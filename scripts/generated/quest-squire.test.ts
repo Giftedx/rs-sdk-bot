@@ -24,4 +24,17 @@ describe('quest-squire pie', () => {
         expect(pie.tiles).toContainEqual({ x: 3019, z: 3237, level: 0 });
         expect(pie.refill?.remake).toEqual([2315, 2321]);
     });
+    test('after a burn the pie is made again from the dish, and the range door is opened before the cook', () => {
+        // Chain 50273785982: "Cannot reach Range" at Port Sarim on all six seeds; seed 12 burnt the pie, the gather
+        // emptied it, stopped on "remaking 2315 needs 1953 and 2313 in the pack", and five more cooks had no uncooked pie.
+        const source = readFileSync('scripts/generated/quest-squire.ts', 'utf8');
+        const bake = source.slice(source.indexOf('const bakePie = async'), source.indexOf("await q.fail('no redberry pie after 6 cooks')"));
+        const cook = bake.lastIndexOf("{ id: ITEM.pie, count: 1, how: 'use' }");
+        expect(bake.indexOf('ITEM.burnt')).toBeGreaterThan(0);
+        expect(bake.indexOf("{ id: ITEM.shell, count: 1, how: 'combine' as const }")).toBeGreaterThan(bake.indexOf('ITEM.burnt'));
+        expect(bake.indexOf("{ id: ITEM.rawPie, count: 1, how: 'combine' }")).toBeLessThan(cook);
+        expect(bake.indexOf('RANGE_DOOR')).toBeGreaterThan(bake.indexOf("{ id: ITEM.rawPie, count: 1, how: 'combine' }"));
+        expect(bake.lastIndexOf('/^open$/i')).toBeLessThan(cook);
+        expect(source).toContain('const RANGE_DOOR = { x: 3014, z: 3237 };');
+    });
 });
