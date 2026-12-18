@@ -6,7 +6,7 @@ import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/da
 import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
-import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
+import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { questFoodDefinitions } from '../../../core/src/sustain';
@@ -1178,11 +1178,15 @@ export function questTravelItems(quest: string, at: Tile, start: Tile): Item[] {
     return (QUEST_TRAVEL_ITEMS[quest] ?? []).filter((g) => g.inside(start) && !g.inside(at)).map((g) => ({ id: g.id, count: 1 }));
 }
 
+// With `chance` (the live stock chance of each seller, sellerStockChance) the order is by shopVisitCost: the travel, then
+// a logged-out retry for each expected miss. A shelf that other players camp goes after a stocked one less than its
+// retry cost farther (Jatix's vial, 5 of 30 opens: 59 tiles). A seller with chance 0 goes last, by travel.
 export function sellersByTravel<S extends { tile: Tile }>(
     sellers: readonly S[],
     at: Tile,
     dest?: Tile,
     acct?: Pick<Account, 'skills'>,
+    chance?: (seller: S) => number,
 ): S[] {
     const magic = acct?.skills?.magic;
     const reachable = typeof magic === 'number' && magic < MAGIC_GUILD.magic && !inMagicGuild(at)
@@ -1196,7 +1200,9 @@ export function sellersByTravel<S extends { tile: Tile }>(
         (dest
             ? detour([at, dest], t) + SEA * Math.max(0, boats(at, t) + boats(t, dest) - boats(at, dest))
             : travelDistance(at, t) + SEA * boats(at, t));
-    return [...reachable].sort((a, b) => cost(a.tile) - cost(b.tile));
+    if (!chance) return [...reachable].sort((a, b) => cost(a.tile) - cost(b.tile));
+    const keyed = reachable.map((s) => ({ s, travel: cost(s.tile), reach: shopVisitCost({ chance: chance(s), travel: cost(s.tile) }) }));
+    return keyed.sort((a, b) => (a.reach === b.reach ? a.travel - b.travel : a.reach - b.reach)).map((k) => k.s);
 }
 
 export function nearestBank(at: Tile): Tile {
@@ -1862,7 +1868,9 @@ export const PROTECT_MELEE = { index: 14, level: 43 } as const;
 export const strictSources = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_STRICT_SOURCES === '1';
 // A shop whose open record shows the item often enough still wins: its distance becomes the reach past which the visit
 // pays (shopReach, from shouldLookInShop), and with no record that is Infinity. `chance` gives the stock chance at the
-// nearest seller (shopStockChance).
+// nearest seller (shopStockChance). A normal sweep with `live` (sellerStockChance at the nearest seller) prices a shop
+// with a live record by shopVisitCost, so a spawn wins over a shelf that other players camp when the spawn is nearer
+// than the shelf's expected retries; with too few opens the shop is its distance.
 // A seller at no detour (a shop the plan already visits, or one at the quest start: visitedShopSeller) is a source
 // unless the account's own open record shows the item out of stock. Its shop config stocks the item (sellersByDistance
 // lists only stock >= 1), and the shelves that read 0 live are in QUEST_SWEEP_EMPTY_SHOPS, which lists no seller at all.
@@ -1873,24 +1881,38 @@ export const gatherSeller = (
     env: Record<string, string | undefined> = process.env,
     chance: (id: number) => number = () => 0,
     knownEmpty: (id: number) => boolean = () => false,
+    live?: (id: number) => number,
 ) =>
     strictSources(env)
         ? (id: number) => {
               const detourTicks = seller(id);
               return detourTicks === 0 && !knownEmpty(id) ? 0 : shopReach({ chance: chance(id), detourTicks });
           }
-        : seller;
+        : live
+          ? (id: number) => {
+                // `live` (sellerStockChance) is 1 with too few opens on record: the plain distance.
+                const travel = seller(id), c = live(id);
+                return c >= 1 || !Number.isFinite(travel) ? travel : shopVisitCost({ chance: c, travel });
+            }
+          : seller;
 // Whether the account's recent opens of `title` (SHOP_SEEN_MIN_OPENS or more) never listed the item in stock.
 export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
     if (!title) return false;
-    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance <= 0;
 }
 // The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
 export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
     if (!title) return 0;
-    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
+}
+// The live stock chance of `title` for the seller ranking (sellersByTravel): 1 with too few opens on record, as a shop
+// that no account has opened is taken at its config stock.
+export function sellerStockChance(account: string | undefined, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+    if (!account || !title) return 1;
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
+    return opens >= SHOP_SEEN_MIN_OPENS ? chance : 1;
 }
 // A camped shelf: other players buy each restocked unit, so the world's record (SHOP_SEEN_MIN_OPENS or more opens in the
 // window) lists the item in stock on fewer than CAMPED_SHELF_CHANCE of the opens. Live shop-seen: Jatix's vial on 3 of
@@ -1898,7 +1920,7 @@ export function shopStockChance(account: string, title: string | undefined, id: 
 export const CAMPED_SHELF_CHANCE = 0.25;
 export function shelfCamped(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
     if (!title) return false;
-    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance < CAMPED_SHELF_CHANCE;
 }
 /**
