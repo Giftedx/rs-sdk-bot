@@ -114,8 +114,11 @@ describe('underground pass resume in place', () => {
     });
 
     test('a quest with no inPlace ignores the tile', () => {
-        expect(resumeStart(QUEST_RESUME.biohazard!, 'Biohazard', 12, { here: tile(2162, 4653, 1), held: holding(doll) }))
-            .toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 12 has no resume from the start tile' });
+        const held = holding(doll);
+        const murder = QUEST_RESUME.murder!;
+        expect(murder.inPlace).toBeUndefined();
+        expect(resumeStart(murder, 'Murder Mystery', 1, { here: tile(2162, 4653, 1), held }))
+            .toEqual(resumeStart(murder, 'Murder Mystery', 1, { here: tile(3222, 3218, 0), held }));
     });
 });
 

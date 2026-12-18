@@ -9,6 +9,7 @@
 // Untradeable (quest_biohazard.obj): birdfeed, pigeons, key, distillator, the three vials, sample, touch paper,
 // doctors' gown, so the bot collects them itself.
 import { openQuest, retreatTeleportsFor } from './quest-lib';
+import { biohazardMainland } from '../../packages/workers/src/quest/resume';
 
 const ELENA = { x: 2592, z: 3336 };
 const JERICO = { x: 2612, z: 3324 };
@@ -29,7 +30,8 @@ const KILRON = { x: 2556, z: 3266 };                       // npc 349 (maps/m39_
 const STAIRS_TOP = { id: 1740, x: 2543, z: 3325 };         // spiralstairstop, level 1
 const CHEMIST = { x: 2934, z: 3210 };
 const BOYS = { x: 2933, z: 3218 };                         // Hops 2931,3219; DeVinci 2933,3219; Chancy 2935,3219
-const INN = { x: 3271, z: 3390 };                          // Hops 3268,3389; Chancy 3270,3391; DeVinci 3274,3390
+const INN = { x: 3271, z: 3390 };
+const VGATE = { id: 2050, x: 3264, z: 3405 };                // guidorgatelclosed, west edge                          // Hops 3268,3389; Chancy 3270,3391; DeVinci 3274,3390
 const GUIDOR_DOOR = { id: 2032, x: 3282, z: 3382 };        // guidordoor, east edge
 const GUIDOR = { x: 3285, z: 3381 };
 const LATHAS = { x: 2578, z: 3293 };                       // level 1 of Ardougne castle
@@ -93,7 +95,13 @@ try {
     // resume.ts biohazardJournalStage), starts at that stage from the start tile in Elena's house. Omart takes the bot
     // over the wall again at stages 4-7 (omart.rs2:6-19). At stage 7 without the distillator the crate gives another
     // (quest_biohazard.rs2:147-156), so step 7 runs again from the nurse's cupboard.
-    const from = q.stageFrom('BH_FROM');
+    const stageFrom = q.stageFrom('BH_FROM');
+    // At 12 (resume.ts biohazardFrom) an account with the sample on the land from Rimmington to Varrock walks on from
+    // where it stands; one that the sweep staged in Elena's house, or that lost the sample, goes on from 10.
+    // Benches: extra:sweep-biohazard-resume-12-boys, extra:sweep-biohazard-resume-12-vials and
+    // extra:sweep-biohazard-resume-12-elena.
+    const onFoot12 = stageFrom === 12 && q.has(ITEM.sample) && biohazardMainland({ x: x(), z: z(), level: q.lvl() });
+    const from = stageFrom === 12 && !onFoot12 ? 10 : stageFrom;
     if (!q.has(ITEM.distillator) && from <= 7) {
         if (from <= 0) {
             // 1. Elena: "I'll try to retrieve it for you." sets 1 (elena.rs2:118-134).
@@ -296,15 +304,22 @@ try {
         await disembark('sarim gangplank');
         q.milestone('sarim');
         await q.walk('to rimmington', [{ x: 2932, z: 3214, tol: 1 }]);
-        await q.openDoor('chemist door', 2932, 3213);
-        await q.talk('chemist', /^chemist$/i, [/i'm elena's friend/i, /touch paper for a guy called guidor/i], () => q.has(ITEM.paper), CHEMIST, 120);
+        // At 12 (a resume from 10) the touch paper is held already.
+        if (!q.has(ITEM.paper)) {
+            await q.openDoor('chemist door', 2932, 3213);
+            await q.talk('chemist', /^chemist$/i, [/i'm elena's friend/i, /touch paper for a guy called guidor/i], () => q.has(ITEM.paper), CHEMIST, 120);
+        }
         q.milestone(12);
-        const give = async (label: string, re: RegExp, opt: RegExp, item: number): Promise<void> => {
-            await q.talk(label, re, [opt], () => !q.has(item), BOYS, 60);
+    }
+    if (from <= 12) {
+        // A boy who holds his vial already (a resume at 12) keeps it and says so (hops.rs2:6-9, chancy.rs2:7-10,
+        // devinci.rs2:8-11); the Varrock gate guard takes the spare. East of the gate a pack vial is a spare.
+        const give = async (label: string, re: RegExp, opt: RegExp, item: number, kept: RegExp): Promise<void> => {
+            if (x() < VGATE.x) await q.talk(label, re, [opt], () => !q.has(item) || q.sawText(kept), BOYS, 60);
         };
-        await give('hops', /^hops$/i, /vial of sulphuric broline/i, ITEM.broline);
-        await give('chancy', /^chancy$/i, /vial of liquid honey/i, ITEM.honey);
-        await give('devinci', /^devinci$/i, /vial of ethenea/i, ITEM.ethenea);
+        await give('hops', /^hops$/i, /vial of sulphuric broline/i, ITEM.broline, /i'd better get going/i);
+        await give('chancy', /^chancy$/i, /vial of liquid honey/i, ITEM.honey, /i'm not taking two/i);
+        await give('devinci', /^devinci$/i, /vial of ethenea/i, ITEM.ethenea, /contemplating the sublime/i);
         q.milestone('errands');
         // 10. The walk to Varrock (the sample again); the three vials back at the Dancing Donkey Inn; the priest gown and
         // robe worn open Guidor's door (quest_biohazard.rs2:1-15); Guidor (14, guidor.rs2:15-72).
@@ -312,8 +327,7 @@ try {
         // through the gate, and the gate guard searches the bot first (areas/area_varrock/scripts/east_gate.rs2:9-37).
         // In a trial the walker clicked the gate again after the search and went back in, three times, to the tick cap;
         // the bot clicks it once and waits.
-        const VGATE = { id: 2050, x: 3264, z: 3405 };
-        await q.walk('to varrock gate', [{ x: VGATE.x - 1, z: VGATE.z, tol: 0 }]);
+        if (x() < VGATE.x) await q.walk('to varrock gate', [{ x: VGATE.x - 1, z: VGATE.z, tol: 0 }]);
         for (let i = 0; i < 3 && x() < VGATE.x; i++) {
             await q.guard('varrock gate');
             if (!q.dialogOpen()) { const g = q.locAt(VGATE.x, VGATE.z) ?? VGATE; await q.opLoc(g, q.opIndex(g, /^open$/i)); }
@@ -328,14 +342,16 @@ try {
         q.milestone('vials');
         await wear('priest gown', ITEM.gown);
         await wear('priest robe', ITEM.robe);
-        await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
-        await cross('guidor door', GUIDOR_DOOR, /^open$/i, () => x() > GUIDOR_DOOR.x);
+        if (x() <= GUIDOR_DOOR.x) {
+            await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
+            await cross('guidor door', GUIDOR_DOOR, /^open$/i, () => x() > GUIDOR_DOOR.x);
+        }
         await q.talk('guidor', /^guidor$/i, [/assistance in stopping a plague/i, /sent by your old pupil elena/i, /that's why elena wanted you/i], () => q.sawText(/the only question is/i), GUIDOR, 120);
         q.milestone(14);
     }
     // 11. Ardougne teleport; Elena (15, elena.rs2:18-28); King Lathas: "I don't understand..." queues the completion
     // (king_lathas.rs2:41-68).
-    if (from <= 10) {
+    if (from <= 12) {
         if (canArdougneTele()) {
             await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
         }

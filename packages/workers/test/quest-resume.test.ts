@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -1044,10 +1044,11 @@ describe('biohazard resume', () => {
         expect(biohazardJournalStage('Biohazard')).toBeUndefined();
     });
 
-    test('stages 0-7, 10, 14 and 15 resume; 12 refuses; held follows the cupboards and the crate', () => {
-        expect([0, 1, 2, 3, 4, 5, 6, 7, 10, 14, 15].map(biohazardFrom)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 10, 14, 15]);
-        expect([12, 16].map(biohazardFrom)).toEqual([undefined, undefined]);
+    test('stages 0-7, 10, 12, 14 and 15 resume; held follows the cupboards, the crate and the touch paper', () => {
+        expect([0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 14, 15].map(biohazardFrom)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 10, 12, 14, 15]);
+        expect([8, 9, 11, 13, 16].map(biohazardFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
         expect([0, 1, 4, 10, 14, 15].map((s) => biohazardHeld(s))).toEqual([[], [], [], [], [], []]);
+        expect(biohazardHeld(12)).toEqual([419]);
         expect(biohazardHeld(2)).toEqual([422, 424]);
         expect(biohazardHeld(3)).toEqual([424]);
         expect(biohazardHeld(5)).toEqual([1984]);
@@ -1056,13 +1057,37 @@ describe('biohazard resume', () => {
         const r = QUEST_RESUME.biohazard!;
         expect(questEntry('biohazard', 'Biohazard', 'started')).toEqual({ kind: 'resume', resume: r });
         expect(resumeStart(r, 'Biohazard', 7)).toEqual({ kind: 'resume', from: 7, spent: [], held: [420, 430, 423], extra: [] });
-        expect(resumeStart(r, 'Biohazard', 12)).toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 12 has no resume from the start tile' });
+        expect(resumeStart(r, 'Biohazard', 12)).toEqual({ kind: 'resume', from: 12, spent: [], held: [419], extra: [] });
         expect(resumeStart(r, 'Biohazard', 16)).toEqual({ kind: 'refuse', reason: 'refused: Biohazard journal stage 16 is complete' });
+    });
+
+    test('at 12 the sample, the gown and the robe on the land from Rimmington to Varrock go on in place', () => {
+        const kit = (ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        const rimmington = { x: 2933, z: 3216, level: 0 };
+        expect(biohazardInPlace(12, rimmington, kit([418, 426, 428]))).toBe(12);
+        expect(biohazardInPlace(12, { x: 3271, z: 3390, level: 0 }, kit([418, 426, 428]))).toBe(12);
+        // No sample (a teleport destroys it), no priest kit, Ardougne, Karamja, or another stage: the bank pass and from.
+        expect(biohazardInPlace(12, rimmington, kit([426, 428]))).toBeUndefined();
+        expect(biohazardInPlace(12, rimmington, kit([418, 426]))).toBeUndefined();
+        expect(biohazardInPlace(12, { x: 2661, z: 3301, level: 0 }, kit([418, 426, 428]))).toBeUndefined();
+        expect(biohazardInPlace(12, { x: 2953, z: 3148, level: 0 }, kit([418, 426, 428]))).toBeUndefined();
+        expect(biohazardInPlace(10, rimmington, kit([418, 426, 428]))).toBeUndefined();
+        expect(QUEST_RESUME.biohazard!.inPlace).toBe(biohazardInPlace);
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-biohazard.ts'), 'utf8');
+        expect(src).toContain("const from = stageFrom === 12 && !onFoot12 ? 10 : stageFrom;");
+        // Each boy's line when he holds his vial already, so a resumed give does not wait on a vial he refuses.
+        for (const [boy, line] of [['hops', "I suppose I'd better get going."], ['chancy', "I'm not taking two."], ['devinci', 'contemplating the sublime.']]) {
+            const rs = readFileSync(join(REPO_ROOT, `${QUESTS}/quest_biohazard/scripts/${boy}.rs2`), 'utf8');
+            expect(rs).toContain(line);
+        }
+        expect(src).toContain('/i\'d better get going/i');
+        expect(src).toContain('/i\'m not taking two/i');
+        expect(src).toContain('/contemplating the sublime/i');
     });
 
     test('quest-biohazard.ts reads BH_FROM, and Elena replaces the kit at 10; the journal button and title are the server ones', () => {
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-biohazard.ts'), 'utf8');
-        expect(src).toContain("const from = q.stageFrom('BH_FROM');");
+        expect(src).toContain("const stageFrom = q.stageFrom('BH_FROM');");
         expect(src).toContain('if (!q.has(ITEM.distillator) && from <= 7) {');
         expect(src).toContain('} else if (from === 10) {');
         expect(src).toContain('/lost some of the stuff/i');

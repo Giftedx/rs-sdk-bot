@@ -1475,24 +1475,45 @@ export function biohazardJournalStage(body: string): number | undefined {
     return undefined;
 }
 
-// The BH_FROM value of quest-biohazard.ts. Stage 12 refuses: the errand boys hold the vials in %bioerrand bits that the
-// journal does not show (hops.rs2:6-9, chancy.rs2, devinci.rs2), and Elena replaces a vial that a boy holds as well
-// (elena.rs2:31-48), so the script cannot tell which boy still needs a vial or which pack vial is spare.
+// The BH_FROM value of quest-biohazard.ts. At 12 (the touch paper got) the errand boys may hold the vials in %bioerrand
+// bits that the journal does not show (hops.rs2:6-9, chancy.rs2:7-10, devinci.rs2:8-11). The script gives each boy the
+// vial the pack holds, and a boy who holds his vial already keeps it and says so; the Varrock gate guard takes a spare
+// (east_gate.rs2:13-31). Staged in Elena's house, the script goes on from 10: Elena replaces the sample and the vials
+// that the pack lacks (elena.rs2:29-54).
 export function biohazardFrom(stage: number): number | undefined {
     if (stage >= 0 && stage <= 7) return stage;
-    return stage === 10 || stage === 14 || stage === 15 ? stage : undefined;
+    return stage === 10 || stage === 12 || stage === 14 || stage === 15 ? stage : undefined;
+}
+
+// The land from Rimmington to Varrock that quest-biohazard.ts walks at 12: west of it the walk to Rimmington has no
+// planned path (the script sails from Ardougne), and Karamja is south of it.
+export function biohazardMainland(here: { x: number; z: number; level: number }): boolean {
+    return here.level === 0 && here.x >= 2880 && here.x <= 3330 && here.z >= 3200 && here.z <= 3520;
+}
+
+const BIO_SAMPLE = 418, BIO_PAPER = 419, BIO_PRIEST_GOWN = 426, BIO_PRIEST_ROBE = 428;
+
+// A stage-12 account on that land with the plague sample and the priest gown and robe walks on from where it stands: a
+// staging teleport would destroy the sample (teleport.rs2:94-97).
+export function biohazardInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const kit = held(BIO_SAMPLE) > 0 && held(BIO_PRIEST_GOWN) > 0 && held(BIO_PRIEST_ROBE) > 0;
+    return stage === 12 && kit && biohazardMainland(here) ? 12 : undefined;
 }
 
 const BIO_FEED = 422, BIO_PIGEONS = 424, BIO_APPLE = 1984, BIO_DOCTOR = 430, BIO_KEY = 423, BIO_DISTILLATOR = 420;
 
 // The cupboard refuses a second birdfeed while the bank holds one (quest_biohazard.rs2:44-60), and the nurse's
-// cupboard a second gown (:109-115): the sweep withdraws a banked one. At 10 Elena replaces the vials and the sample.
+// cupboard a second gown (:109-115): the sweep withdraws a banked one. At 10 and 12 Elena replaces the vials and the
+// sample.
 export function biohazardHeld(stage: number): readonly number[] {
     if (stage === 2) return [BIO_FEED, BIO_PIGEONS];
     if (stage === 3) return [BIO_PIGEONS];
     if (stage === 5) return [BIO_APPLE];
     if (stage === 6) return [BIO_DOCTOR, BIO_KEY];
     if (stage === 7) return [BIO_DISTILLATOR, BIO_DOCTOR, BIO_KEY];
+    // The chemist gives touch paper only when the pack, the bank and the worn slots have none (chemist.rs2:33-36,
+    // inv_procs.rs2 obj_gettotal).
+    if (stage === 12) return [BIO_PAPER];
     return [];
 }
 
@@ -1758,7 +1779,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         start: vikingStart,
     },
     elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
-    biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld },
+    biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
     elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld },
