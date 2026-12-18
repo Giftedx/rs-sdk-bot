@@ -539,12 +539,16 @@ export function duplicateBodies(files: readonly string[], read: Reader = repoRea
 // --- Bench cases and tools that nothing names ---------------------------------------------------------------------
 
 // The text files that can name a bench case or a tool: tracked files outside vendor/, knowledge/, node_modules/ and
-// .practice/.
+// .practice/, without the ratchet baselines.
 const CORPUS_EXT = /\.(?:ts|js|mjs|cjs|md|json|ya?ml|txt|sh|ps1|cmd|bat|tsv|csv|html|css|toml)$/;
+// The ratchet baselines list the unnamed items, so they never name one.
+// The registry and its generated blocks name the unnamed items too: a registry entry is not a caller.
+const CORPUS_SKIP = new Set<string>(['tools/unnamed-baseline.json', 'tools/duplicate-bodies.json', ...REGISTRY_FILES]);
+const withoutGeneratedBlocks = (text: string) => text.replace(/<!-- capabilities:([\w-]+) [\s\S]*?<!-- \/capabilities:\1 -->/g, '');
 export function corpusFiles(root = REPO): string[] {
     const r = Bun.spawnSync(['git', '-C', root, 'ls-files'], { stdout: 'pipe', stderr: 'pipe', windowsHide: true });
     return new TextDecoder().decode(r.stdout).split('\n').map(s => s.trim())
-        .filter(f => f && CORPUS_EXT.test(f) && !/^(?:vendor|knowledge|node_modules|\.practice)\//.test(f));
+        .filter(f => f && CORPUS_EXT.test(f) && !/^(?:vendor|knowledge|node_modules|\.practice)\//.test(f) && !CORPUS_SKIP.has(f));
 }
 
 // Bench case definition files: a key in one of them defines the case, and does not name it.
@@ -570,8 +574,9 @@ export function unnamedItems(caseKeys: readonly string[], files: readonly string
         else if (had !== f) tokenFiles.set(tok, '*');
     };
     for (const f of files) {
-        const text = read(f);
-        if (text === null) continue;
+        const raw = CORPUS_SKIP.has(f) ? null : read(f);
+        if (raw === null) continue;
+        const text = withoutGeneratedBlocks(raw);
         const definition = isCaseDefinition(f);
         for (const raw of text.matchAll(/[\w.:\-/]+/g)) {
             const tok = raw[0].replace(/[.:\-/]+$/, '');

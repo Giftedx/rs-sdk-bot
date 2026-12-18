@@ -86,7 +86,7 @@ test('nearestModules ranks a would-be fourth spotter next to the spotters that e
     }
 });
 
-test('a bench case is named by its key, its extra name, a family prefix or a bench pattern; a tool by its path or import', () => {
+test('a bench case is named by its key, its extra name, a family prefix or a bench pattern; a tool by its path or import; the registry names neither', () => {
     const files: Record<string, string> = {
         'scripts/measure/skiller-bench-cases.ts': "key: 'skiller:cooking:wine', key: 'extra:lonely-case', key: 'extra:solo'",
         'docs/a.md': 'Run `bun run bench skiller:cooking` and extra:clone-run1 on seed 7.',
@@ -96,13 +96,15 @@ test('a bench case is named by its key, its extra name, a family prefix or a ben
         'tools/lonely.ts': '// names tools/lonely.ts only in itself',
         'scripts/measure/by-name.ts': '',
         'docs/b.md': 'by-name.ts measures it.',
+        'docs/c.md': '<!-- capabilities:x generated -->\nextra:solo tools/lonely.ts\n<!-- /capabilities:x -->',
+        'tools/capability-registry.ts': "{ place: 'extra:solo', files: ['tools/lonely.ts'] }",
     };
     const read: Reader = f => files[f] ?? null;
     const keys = ['skiller:cooking:wine', 'skiller:cooking:food', 'extra:clone-run1-dagger', 'extra:pat-one', 'extra:pat-three', 'extra:lonely-case', 'extra:solo'];
     const found = unnamedItems(keys, Object.keys(files), read);
     expect(found.cases).toEqual(['extra:pat-three', 'extra:lonely-case', 'extra:solo']);
     // called.ts (import) and by-name.ts (file name) have a name; the other tools of the fixture have none.
-    expect(found.tools).toEqual(['scripts/measure/skiller-bench-cases.ts', 'tools/hosted-bench.ts', 'tools/caller.ts', 'tools/lonely.ts']);
+    expect(found.tools).toEqual(['scripts/measure/skiller-bench-cases.ts', 'tools/hosted-bench.ts', 'tools/caller.ts', 'tools/lonely.ts', 'tools/capability-registry.ts']);
 });
 
 test('the unnamed ratchet fails a new unnamed item and notes a listed item that gained a name', () => {
