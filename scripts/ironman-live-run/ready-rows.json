@@ -1,4 +1,96 @@
 {
  "about": "Plan rows that an Iron Man run with live-runner.ts --ready-only may play (scripts/ironman-live-run/ready-gate.ts). Each row: reviews (merged review PRs, \"#<number>\") and practice (the passing practice run). Only the coordinating session adds rows.",
- "rows": {}
+ "rows": {
+  "start": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2/2/2 ticks",
+   "note": "review A: no fix needed"
+  },
+  "cooks-assistant": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 257/257/255 ticks",
+   "note": "review A: no fix needed"
+  },
+  "restless-ghost": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 540/547/536 ticks",
+   "note": "review A: no fix needed"
+  },
+  "fm-30-unlock": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 290/258/302 ticks",
+   "note": "review A: no fix needed"
+  },
+  "tourist-trap": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1606/1576/2091 ticks",
+   "note": "review B: no fix needed; live HaggisIron 1089, IronKilt 1066"
+  },
+  "fm-willows": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1/1/1 ticks",
+   "note": "review B: skipped at Firemaking 99"
+  },
+  "wc-36-unlock": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1/1/1 ticks",
+   "note": "review B: skipped at the level"
+  },
+  "sea-slug": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 661/658/660 ticks",
+   "note": "review B: no fix needed; live 625/598"
+  },
+  "grand-tree": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1972/1973/1847 ticks",
+   "note": "review B: no fix needed; live 1376/1276"
+  },
+  "monkey-madness": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 3935/4007/3948 ticks",
+   "note": "review B: no fix needed; live 2626/2608"
+  },
+  "shilo-village": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 3063/3228/3187 ticks",
+   "note": "review B: no fix needed; live 2038/2071"
+  },
+  "fish-3t-shilo": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2742/3012/2835 ticks",
+   "note": "review B: no fix needed; live 2055/2010"
+  },
+  "cook-catherby": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2108/2139/2114 ticks",
+   "note": "review B: no fix needed; live 1448/1473"
+  }
+ }
 }
