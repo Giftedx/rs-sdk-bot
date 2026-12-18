@@ -5,6 +5,7 @@
 // brews 2x Agility potion(3) (3034) and decants them into Agility potion(4) (3032) -> banks at Ardougne North Bank.
 // Usage: bun scripts/route/tbwt-agility-potion.ts <account>
 // Bench: extra:tbwt-agility-potion-resume (live HaggisIron plan-66 logout state, inside the druid tower).
+//        extra:tbwt-agility-potion-arena (live HaggisIron plan-66 retry 3: inside the agility arena, Tamayu holds the potion).
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
