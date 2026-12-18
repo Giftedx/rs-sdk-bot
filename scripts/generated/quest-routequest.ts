@@ -186,10 +186,11 @@ try {
             q.milestone(55);
         }
         // 7. The door (60), the stalagmite to the members' room (routequest_hollow.rs2:1-29, routequest_myreque.rs2:118-136).
-        // The door (5060 and 5061 at 3509-3510,3447, maps/m54_53.jm2) has locs on the tiles south of it. A resume walked
-        // from the tree to 3508,3448, diagonal to the door, and Open did nothing there (hosted runs 50353068780 and
-        // 50353696529: 3 retries each). A resume past Curpile walks to the tile north of the door.
-        await q.walk('to door', [FROM >= 55 ? { x: 3509, z: 3448, tol: 0 } : { x: 3509, z: 3446, tol: 1 }]);
+        // The walker plans through doors (masked), so from the tree it went round to 3508,3448, north of the door, where
+        // Open does nothing (hosted runs 50353068780, 50353696529, 50354385947). A resume past Curpile walks to his tile
+        // south of the door first, as the talk does.
+        if (FROM >= 55) await q.walk('to curpile', [{ x: CURPILE.x, z: CURPILE.z, tol: 1 }]);
+        await q.walk('to door', [{ x: 3509, z: 3446, tol: 1 }]);
         await q.climb('door', () => q.findLoc(l => (l.id === 5060 || l.id === 5061) && l.distance <= 4) ?? DOOR, /open|enter/i, () => z() > 9000, 4);
         if (FROM < 60) q.milestone(60);
         // The stalagmite leads to the members' room on level 3 before the ambush and on level 0 from 80, where it summons
