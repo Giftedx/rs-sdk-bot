@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { InfraCircuitBreaker, classifyInfraFault } from '../src/infra-circuit-breaker';
-import { observeSwarmInfraFault } from '../src/swarm';
+import { observeSwarmInfraFault, observeSwarmStartFailure } from '../src/swarm';
+import { SessionAdmissionError } from '../../core/src/session-admission';
 import { recordAgentInfraResult } from '../src/fleet-agent';
 
 const dirs: string[] = [];
@@ -26,6 +27,11 @@ describe('classifyInfraFault', () => {
         expect(classifyInfraFault('fleet controller lease unavailable: push failed')).toBe('remote_git_claim');
         expect(classifyInfraFault('cannot lock ref refs/heads/fleet-trade-claim')).toBe('remote_git_claim');
         expect(classifyInfraFault('unable to access https://github.com/org/repo.git/: Could not resolve host')).toBe('remote_git_claim');
+
+        expect(classifyInfraFault('CONNECT 502 Bad Gateway from upstream')).toBe('proxy');
+        // A held session proof and a failed game login are not proxy faults.
+        expect(classifyInfraFault('account logout is not confirmed: IronKilt connect failed without an observed end')).toBeNull();
+        expect(classifyInfraFault('login: connect failed with a non-Error value (boom)')).toBeNull();
 
         expect(classifyInfraFault('RESULT died account bob ran out of hitpoints')).toBeNull();
         expect(classifyInfraFault('bad password or locked account')).toBeNull();
@@ -177,6 +183,15 @@ describe('InfraCircuitBreaker', () => {
 
         expect(observeSwarmInfraFault(breaker, 'BOT died during quest step')).toBe(false);
         expect(breaker.canProceed().allowed).toBe(true);
+
+        // One account's admission refusal holds that account only, even when its text reads like an infra fault.
+        const refusal = new SessionAdmissionError('IronKilt', new Error('account logout is not confirmed: IronKilt proxy refused'));
+        expect(String(refusal)).toBe('Error: account logout is not confirmed: IronKilt proxy refused');
+        expect(observeSwarmStartFailure(breaker, refusal)).toBe(false);
+        expect(breaker.canProceed('proxy').allowed).toBe(true);
+        expect(observeSwarmStartFailure(breaker, new Error('proxy refused the websocket'))).toBe(true);
+        expect(breaker.canProceed('proxy').allowed).toBe(false);
+        breaker.recordSuccess('proxy');
 
         expect(observeSwarmInfraFault(breaker, 'server is draining; disconnecting')).toBe(true);
         expect(breaker.canProceed('server_drain').allowed).toBe(false);

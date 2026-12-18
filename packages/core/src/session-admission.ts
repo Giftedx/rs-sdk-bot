@@ -35,31 +35,58 @@ export const SERVER_SESSION_DROP_MS=200_000;
 // ("Account already logged in" names an open session), a timeout and a missing packet observer come after the login
 // block was sent and prove nothing about the session, so those attempts stay held (session-lifecycle.ts attemptOutcome).
 const NO_GAME_SOCKET=/^(?:\[object WebSocket\]|Error: lite: GET \S+ failed with \d+)/;
-function isDeadPreConnectFailure(receipt:ReturnType<typeof readAttemptReceiptById> extends infer T ? T extends {receipt:infer R} ? R : never : never,account:string,alive:(pid:number)=>boolean,now:number):boolean{
- if(!receipt||receipt.account.toLowerCase()!==account.toLowerCase()||receipt.server!==LIVE_SERVER)return false;
+// A network error of a bootstrap request (session.ts startSession fetches /api/version, /crc, the archives and the loc
+// index only before GameConnection.connect, or after the server's reply 6). connectFailedDetail writes the first
+// sentence of the thrown error, then the observed requests; the request that threw is the last row, with that sentence.
+function bootstrapFetchFailed(detail:string):boolean{
+ const at=detail.indexOf(' http=');
+ if(at<=0)return false;
+ let rows:unknown;
+ try{rows=JSON.parse(detail.slice(at+6));}catch{return false;}
+ if(!Array.isArray(rows)||!rows.length)return false;
+ const last=rows[rows.length-1] as {url?:unknown;error?:unknown;status?:unknown}|null;
+ return typeof last?.url==='string'&&last.status===undefined&&last.error===detail.slice(0,at);
+}
+type Receipt=NonNullable<ReturnType<typeof readAttemptReceiptById>>['receipt'];
+function isDeadPreConnectFailure(receipt:Receipt,account:string,server:string,alive:(pid:number)=>boolean,now:number):boolean{
+ if(!receipt||receipt.account.toLowerCase()!==account.toLowerCase()||receipt.server!==server)return false;
  if(!Number.isFinite(receipt.owner?.pid)||receipt.owner.pid<=0||alive(receipt.owner.pid))return false;
  if(!receipt.events.every(e=>e.kind==='connecting'||e.kind==='connect-failed'||e.kind==='closed'))return false;
  const failed=receipt.events.filter(e=>e.kind==='connect-failed');
- return failed.length===1&&NO_GAME_SOCKET.test(failed[0]!.detail??'')&&now-receipt.updatedAt>=SERVER_SESSION_DROP_MS;
+ const detail=failed[0]?.detail??'';
+ return failed.length===1&&(NO_GAME_SOCKET.test(detail)||bootstrapFetchFailed(detail))&&now-receipt.updatedAt>=SERVER_SESSION_DROP_MS;
+}
+
+/** The session below the newest attempts of `account` when each of those opened no game socket, has a dead owner and is
+ * older than the server's session drop: the account is as that session's end left it. Null when the newest attempt is
+ * not such a failure, or the first other attempt has no `logged-out` or `disconnected` end. */
+export type SessionBelowDeadPreConnects={attemptId:string;createdAt:number;end:'logged-out'|'disconnected';endedAt:number};
+export function sessionBelowDeadPreConnects(account:string,server:string,lifecycle:{root?:string;base?:string},
+ alive:(pid:number)=>boolean,now:number):SessionBelowDeadPreConnects|null{
+ let skipped=0,result:SessionBelowDeadPreConnects|null=null;
+ scanAttemptsNewestFirst(account,server,entry=>{
+  const r=entry.receipt;
+  if(!r)return false;
+  if(isDeadPreConnectFailure(r,account,server,alive,now)){skipped++;return true;}
+  if(skipped===0||r.account.toLowerCase()!==account.toLowerCase()||r.server!==server)return false;
+  const end=r.events.find(e=>e.kind==='ended');
+  if(end?.detail==='logged-out'||end?.detail==='disconnected')result={attemptId:r.attemptId,createdAt:r.createdAt,end:end.detail,endedAt:end.at};
+  return false;
+ },lifecycle);
+ return result;
 }
 
 // Start admission only. The newest attempts opened no game socket, their owners are dead and the newest is older than
-// the server's session drop, so the account is as offline as the confirmed logout before them left it. The controller
-// accepts only the latest attempt as a repair proof (swarm.ts currentLogout), so a repair never takes this path.
-function priorConfirmedAfterDeadPreConnects(account:string,root:string,status:any,alive:(pid:number)=>boolean,now:number):ProducerProofRef|null{
- let skipped=0,result:ProducerProofRef|null=null;
- scanAttemptsNewestFirst(account,LIVE_SERVER,entry=>{
-  const r=entry.receipt;
-  if(!r)return false;
-  if(isDeadPreConnectFailure(r,account,alive,now)){skipped++;return true;}
-  if(skipped===0||r.account.toLowerCase()!==account.toLowerCase()||r.server!==LIVE_SERVER)return false;
-  const end=r.events.find(e=>e.kind==='ended');
-  if(end?.detail!=='logged-out')return false;
-  assertStatusCovered(status,account,r.attemptId,r.createdAt,end.at);
-  result={kind:'producer',attemptId:r.attemptId};
-  return false;
- },{root});
- return result;
+// the server's session drop, so the account is as offline as the confirmed logout before them left it. With `dropped`
+// (the swarm start of a live Ironman job), an older session that the server dropped counts as that end too: the
+// attempts after it changed nothing in the world, so the next login takes the dropped player over, as it would directly
+// after the drop. The controller accepts only the latest attempt as a repair proof (swarm.ts currentLogout), so a
+// repair never takes this path.
+function priorConfirmedAfterDeadPreConnects(account:string,root:string,status:any,alive:(pid:number)=>boolean,now:number,dropped:boolean):ProducerProofRef|null{
+ const below=sessionBelowDeadPreConnects(account,LIVE_SERVER,{root},alive,now);
+ if(!below||(below.end!=='logged-out'&&!dropped))return null;
+ assertStatusCovered(status,account,below.attemptId,below.createdAt,below.endedAt);
+ return{kind:'producer',attemptId:below.attemptId};
 }
 
 /** `dropped`: admit a held proof of a session that the server dropped (session-lifecycle.ts `ended disconnected`). */
@@ -85,7 +112,7 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
   // next login takes the player over (World.ts "Taking over existing session"), which is not a relog (Playtime.ts).
   // A session that is still open, a failed connect and an unknown end stay held for the session recovery.
   if(options.dropped&&proof.reason===DROPPED_SESSION_REASON)return{kind:'producer',attemptId:proof.attemptId};
-  const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,root,status,alive,now);
+  const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,root,status,alive,now,options.dropped===true);
   if(fallback)return fallback;
  }
  if(proof.state!=='none')throw Error('account logout is not confirmed: '+account+' '+proof.reason);
@@ -104,9 +131,22 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
  return null;
 }
 
+/** The refusal of one account's session admission. It is not an infrastructure fault: the swarm keeps it out of the
+ * shared infra circuit (infra-circuit-breaker.ts), which would otherwise hold the starts of every other account. */
+export class SessionAdmissionError extends Error {
+ readonly account:string;
+ constructor(account:string,cause:unknown){
+  super(cause instanceof Error?cause.message:String(cause),{cause});
+  this.account=account;
+ }
+}
+
 // Re-read every selected participant in the same synchronous turn as the launch.
 // This blocks stale controller admission and partial hosted/orchestrated connection attempts.
 export function withSessionAdmission<T>(accounts:readonly string[],base:string,launch:()=>T,options:LiveAdmissionOptions={}):T {
- for(const account of accounts)liveLogoutRef(account,base,false,Date.now(),pidAlive,options);
+ for(const account of accounts){
+  try{liveLogoutRef(account,base,false,Date.now(),pidAlive,options);}
+  catch(error){throw new SessionAdmissionError(account,error);}
+ }
  return launch();
 }

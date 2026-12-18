@@ -63,7 +63,8 @@ const PROXY_FAULT_PATTERNS: readonly RegExp[] = [
     /ERR_PROXY_CONNECTION_FAILED/i,
     /proxy\s+(?:connect(?:ion)?|tunnel|error|refused|timed?\s*out|unavailable|failed|auth)/i,
     /\bHTTP\s*407\b|407 Proxy Authentication Required/i,
-    /\bCONNECT\s+(?:502|503|504|failed)\b/i,
+    // The HTTP CONNECT method is upper case. "connect failed" in lower case names a game login or a held session proof.
+    /\bCONNECT\s+(?:502|503|504|failed)\b/,
     /\bsocks(?:5|4)?\b.*(?:refused|timed?\s*out|failed|unreachable|closed)/i,
     /HTTPS_PROXY|HTTP_PROXY|websocket proxy/i,
 ];
