@@ -346,6 +346,10 @@ export const TASK_MAP_HEADING = 'Choose and reuse';
 export const OWNER_WORDS_FILE = 'GLOSSARY.md';
 export const OWNER_WORDS_HEADING = 'Owner words';
 
+// The owner ideas table: each idea the owner gave, its whole scope, the code that serves it and where it is not used yet.
+export const OWNER_IDEAS_FILE = 'docs/plans/joined-plan.md';
+export const OWNER_IDEAS_HEADING = 'Owner ideas';
+
 // The rows of the table under the heading (the task map by default) that hold every word (any case), as Markdown table lines.
 export function capabilityRows(markdown: string, words: readonly string[], heading = TASK_MAP_HEADING): string[] {
  return tableRows(markdown, heading)
@@ -364,6 +368,9 @@ if (import.meta.main) {
   const owner = capabilityRows(readFileSync(join(repo, OWNER_WORDS_FILE), 'utf8'), words, OWNER_WORDS_HEADING);
   console.log(`# owner words rows in ${OWNER_WORDS_FILE} (${OWNER_WORDS_HEADING}): ${owner.length}`);
   for (const r of owner) console.log(r);
+  const ideas = capabilityRows(readFileSync(join(repo, OWNER_IDEAS_FILE), 'utf8'), words, OWNER_IDEAS_HEADING);
+  console.log(`# owner ideas rows in ${OWNER_IDEAS_FILE} (${OWNER_IDEAS_HEADING}): ${ideas.length}`);
+  for (const r of ideas) console.log(r);
   const rows = capabilityRows(readFileSync(join(repo, TASK_MAP_FILE), 'utf8'), words);
   console.log(`# task map rows in ${TASK_MAP_FILE} (${TASK_MAP_HEADING}): ${rows.length}`);
   for (const r of rows) console.log(r);
