@@ -1124,12 +1124,15 @@ export function planStages(): readonly StageDef[] {
         const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel } : undefined;
         const quests = spec && 'steps' in spec ? [...new Set(spec.steps.flatMap(s => (s.quest ? [s.quest] : [])))] : [];
         const items = spec && 'steps' in spec ? spec.items ?? [] : [];
+        const skipLevels = spec && 'steps' in spec ? spec.steps.map(s => s.skipAtLevel) : [];
+        const itemsUnlessLevel = skipLevels.length && skipLevels.every(l => l && l.skill === skipLevels[0]!.skill && l.level === skipLevels[0]!.level)
+            ? skipLevels[0] : undefined;
         add(i + 1, step.id, {
             qpAtLeast: qp,
             ...(at99.size ? { skillsAt99: [...at99] } : {}),
             ...(quests.length ? { questsComplete: quests } : {}),
             ...(train && train.level < 99 ? { levelsAtLeast: { [train.skill]: train.level } } : {}),
-            ...(items.length ? { itemsHeld: items } : {}),
+            ...(items.length ? { itemsHeld: items, ...(itemsUnlessLevel ? { itemsUnlessLevel } : {}) } : {}),
         }, train, act?.coins?.cost ?? 0);
     });
     cachedStages = stages;

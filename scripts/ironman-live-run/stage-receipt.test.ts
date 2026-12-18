@@ -6,9 +6,10 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
     EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
-    stageForScript, stateFileFor, type KeyedState, type StageDef,
+    stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
+import { planStages } from './plan-stages';
 
 const TEST_STAGES: readonly StageDef[] = [
     { id: 'plan-00-start', kind: 'module', script: 'scripts/ironman-live-run/plan-row-live.ts', args: ['--row', 'start'], outputs: { qpAtLeast: 0 } },
@@ -274,4 +275,23 @@ test('currentRowOf reads the running row of the newest state file of the account
     expect(currentRowOf(dir, 'IronKilt')).toBe('qp-morytania-chain');
     writeFileSync(join(dir, 'state-Bad-x.json'), '{');
     expect(currentRowOf(dir, 'Bad')).toBeNull();
+});
+
+describe('row items after the supply level', () => {
+    const maxedMagic = (items: Record<string, number>): StageState => ({ qp: 145, completedQuests: 0, skills: { Magic: XP_99 }, source: 'STAGE_STATE', items });
+    test('a curse supply row that skips at Magic 99 needs none of its items there', () => {
+        // Bench extra:curse-kit-row (run 50322741171): both steps skipped at Magic 99, then the receipt failed with
+        // "item Staff of earth not held; item Thread not held".
+        for (const id of ['curse-kit', 'water-talisman', 'body-talisman']) {
+            const stage = planStages().find(st => st.id.endsWith(`-${id}`))!;
+            expect(stage.outputs.itemsUnlessLevel).toEqual({ skill: 'Magic', level: 99 });
+            expect(evaluateStage(stage, maxedMagic({})).missing.filter(m => m.startsWith('item '))).toEqual([]);
+            expect(evaluateStage(stage, { ...maxedMagic({}), skills: { Magic: xpForLevel(60) } }).missing.some(m => m.startsWith('item '))).toBe(true);
+        }
+    });
+    test('a row with a step that always runs still needs its items', () => {
+        const stage = planStages().find(st => st.id.endsWith('-fire-talisman'))!;
+        expect(stage.outputs.itemsUnlessLevel).toBeUndefined();
+        expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Fire talisman not held');
+    });
 });
