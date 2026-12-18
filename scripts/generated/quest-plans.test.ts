@@ -160,6 +160,24 @@ describe('talk-plans.json integrity', () => {
         expect(src.match(/nextBite = q\.T\(\) \+ EAT_TICKS/g)?.length).toBe(3);
     });
 
+    test('a quest-mm loc op never goes out inside an eat delay, and the quest meals wait while one is pending', () => {
+        // Route chain 50264772666 seed 7: the bridge jump went again 1 tick after a tangled toads legs meal, inside its
+        // p_delay (consume_effects.rs2 message_delay 2), was lost, and the bot stood 18 ticks.
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        expect(src).toContain('const mealFree = async (): Promise<void> => { if (mealBusy()) await q.waitUntil(() => !mealBusy(), EAT_TICKS + 2); };');
+        // Both tick eaters hold while a loc op is pending.
+        expect(src.match(/if \(mealBusy\(\) \|\| locOpPending\) return;/g)?.length).toBe(2);
+        // locOp: no meal in flight before the op; the hold ends with the op's wait, also on a throw.
+        expect(src).toMatch(/await mealFree\(\);\s+const sentAt = q\.T\(\);\s+locOpPending = true;\s+try \{\s+await q\.opLoc/);
+        const cleared = src.slice(src.indexOf('if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {'));
+        expect(cleared.slice(0, cleared.indexOf('continue;'))).not.toContain('waitTicks(1)');
+        // sprintLoc: an op goes out only with no meal in flight, and the hold covers the whole sprint.
+        const sprint = src.slice(src.indexOf('const sprintLoc = async'), src.indexOf('if (inCell()) throw new Jailed(subLabel);', src.indexOf('const sprintLoc = async')));
+        expect(sprint).toContain('if ((!sent || dOpen || idleTicks >= 2) && !mealBusy()) {');
+        expect(sprint).toMatch(/locOpPending = true;\s+try \{/);
+        expect(sprint).toMatch(/\} finally \{\s+locOpPending = false;\s+\}/);
+    });
+
     test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);

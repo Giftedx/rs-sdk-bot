@@ -134,10 +134,17 @@ try {
     const mealBusy = () => q.T() < nextBite || hpFloorOf(q.s)?.mealInFlight();
     // True when an eat went out at or after `t`: each meal sets nextBite to its send tick plus EAT_TICKS.
     const mealSentSince = (t: number): boolean => nextBite - EAT_TICKS >= t;
+    // An eat clears a pending loc op (OpHeldHandler.ts clearPendingAction). A loc op sent during an eat's p_delay
+    // (consume_effects.rs2 message_delay: 2 ticks for the chocolate bomb and the tangled toads legs) is lost too: route
+    // chain 50264772666 seed 7 sent the bridge jump again 1 tick after a toads legs meal and stood 18 ticks. So a loc op
+    // goes out only with no meal in flight, and the quest's own meals wait while a loc op is pending. The session's HP
+    // floor (packages/core/src/hp-floor.ts) still eats at its line.
+    let locOpPending = false;
+    const mealFree = async (): Promise<void> => { if (mealBusy()) await q.waitUntil(() => !mealBusy(), EAT_TICKS + 2); };
     addTick(() => {
         if (sharks >= 0 && meals() < sharks) q.stats.eats++;
         sharks = -1;
-        if (mealBusy()) return;
+        if (mealBusy() || locOpPending) return;
         if (waiterTrading(!!q.st()?.shop?.isOpen, q.pos())) return;
         const eatAt = Math.max(MM_EAT_AT, gardenReserve - 1, atollEatAt(q.pos(), greegree()));
         const c = selectQuestFood(q.st(), { food: MEALS, eatAt });
@@ -384,7 +391,7 @@ try {
     // On the zoo walk use the same eating cooldown to heal and make room for teleport runes.
     let zooBites = 0;
     addTick(() => {
-        if (mealBusy()) return;
+        if (mealBusy() || locOpPending) return;
         if (!eatBananas || !walking || q.hp() <= 0 || q.dialogOpen() || !q.has(ITEM.banana)) return;
         if (q.hp() > 31 && (!zooBites || q.hp() + 2 > (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0))) return;
         if (zooBites) zooBites--;
@@ -1186,18 +1193,23 @@ try {
             if (i > 0) console.log(`NOTE ${label} try ${i} npcs=${(q.st()?.nearbyNpcs ?? []).filter((k: any) => k.distance <= 6).map((k: any) => `${k.name}@${k.x},${k.z}`).join(' ')}`);
             const l = q.findLoc(k => k.x === at.x && k.z === at.z && re.test(k.name)) ?? q.findLoc(k => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 2 && re.test(k.name) && (k.optionsWithIndex ?? []).some((o: any) => op.test(o.text)));
             if (!l) { console.log(`WARN ${label}: no loc at ${at.x},${at.z} near=${q.locs().filter((k: any) => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 4).map((k: any) => `${k.name}@${k.x},${k.z}[${(k.optionsWithIndex ?? []).map((o: any) => o.text).join("/")}]`).join(" ")}`); await walkStop(`${label} approach`, [{ x: at.x, z: at.z, tol: 3 }], inCell); if (inCell()) throw new Jailed(label); continue; }
+            await mealFree();
             const sentAt = q.T();
-            await q.opLoc(l, q.opIndex(l, op));
-            await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);
+            locOpPending = true;
+            try {
+                await q.opLoc(l, q.opIndex(l, op));
+                await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);
+            } finally {
+                locOpPending = false;
+            }
             if (inCell()) throw new Jailed(label);
             if (ok()) break;
-            // An eat clears the pending loc op (OpHeldHandler.ts clearPendingAction): op the loc again at once. Route chain
+            // A meal of the HP floor cleared the op: op the loc again when that meal is done (mealFree above). Route chain
             // 50261125121 waited 14 t at the bridge jump on every seed after a chocolate bomb in the op's tick.
             if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {
                 cleared++;
                 i--;
                 console.log(`NOTE ${label} op cleared by a meal at ${q.T()}`);
-                await q.waitTicks(1);
                 continue;
             }
             if (i === 0 && q.dialogOpen()) {
@@ -1302,22 +1314,28 @@ try {
         // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
         // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
         const sprintLoc = async (subLabel: string, id: number, xLoc: number, zLoc: number, nameRe: RegExp, maxTicks: number, done: () => boolean): Promise<void> => {
-            let lastX = -1, lastZ = -1, idleTicks = 0;
-            for (let t = 0; t < maxTicks && !done() && !inCell(); t++) {
-                await q.guard(subLabel);
-                const cur = q.pos();
-                const cx = cur?.worldX ?? -1, cz = cur?.worldZ ?? -1;
-                idleTicks = (cx === lastX && cz === lastZ) ? idleTicks + 1 : 0;
-                lastX = cx;
-                lastZ = cz;
-                const dOpen = q.dialogOpen();
-                if (dOpen) void q.s.sdk.sendClickDialog(0);
-                if (t === 0 || dOpen || idleTicks >= 2) {
-                    const loc = q.findLoc(l => l.x === xLoc && l.z === zLoc && nameRe.test(l.name)) ?? { id, x: xLoc, z: zLoc };
-                    await q.opLoc(loc, 1);
-                    idleTicks = 0;
+            let lastX = -1, lastZ = -1, idleTicks = 0, sent = false;
+            locOpPending = true;
+            try {
+                for (let t = 0; t < maxTicks && !done() && !inCell(); t++) {
+                    await q.guard(subLabel);
+                    const cur = q.pos();
+                    const cx = cur?.worldX ?? -1, cz = cur?.worldZ ?? -1;
+                    idleTicks = (cx === lastX && cz === lastZ) ? idleTicks + 1 : 0;
+                    lastX = cx;
+                    lastZ = cz;
+                    const dOpen = q.dialogOpen();
+                    if (dOpen) void q.s.sdk.sendClickDialog(0);
+                    if ((!sent || dOpen || idleTicks >= 2) && !mealBusy()) {
+                        const loc = q.findLoc(l => l.x === xLoc && l.z === zLoc && nameRe.test(l.name)) ?? { id, x: xLoc, z: zLoc };
+                        await q.opLoc(loc, 1);
+                        sent = true;
+                        idleTicks = 0;
+                    }
+                    await q.waitTicks(1);
                 }
-                await q.waitTicks(1);
+            } finally {
+                locOpPending = false;
             }
             if (inCell()) throw new Jailed(subLabel);
         };
