@@ -381,6 +381,16 @@ try {
     // 0. Pack: the karambwanji later need 21 free slots, so only the kit stays.
     const FROM = q.stageFrom('TBWT_FROM');
     let m = 0;
+    // A bench of the Cairn Isle crossing alone (aio-bench case extra:tbwt-cairn-climb): the rocks west, Tinsay, and back.
+    if (process.env.TBWT_UNTIL === 'cairn') {
+        await toCairn(T.tinsay);
+        const there = q.near(T.tinsay.x, T.tinsay.z, 2);
+        await fromCairn();
+        console.log(`TBWT_CAIRN ${JSON.stringify({ tick: q.T(), there, back: x() >= 2795, falls: q.msgCount(CLIMB_FALL) })}`);
+        off();
+        await q.end(there && x() >= 2795, 'cairn');
+        return;
+    }
     if (FROM < 3) {
     // 1. Timfraku: roving adventurer -> "Trufitus sent me." -> gratitude -> Yes sets %tbwt_main 3 (tbwt_timfraku.rs2:128-136).
     m = mark();
