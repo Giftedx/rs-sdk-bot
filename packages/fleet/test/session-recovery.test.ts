@@ -32,6 +32,7 @@ import {
     swarmWroteStopText,
     triedEnds,
     type StandaloneRecoveryRecord,
+    NEVER_RECOVERED,
 } from '../src/session-recovery';
 import { liveRoot } from '../../core/src/practice-paths';
 import { beginSessionAttempt } from '../../core/src/session-lifecycle';
@@ -854,4 +855,8 @@ test('recoveryBudgetExhaustedAccounts resets automatically when recoveryRelease 
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('queues no session recovery for an Iron Man run account: its live-runner job takes the session back', () => {
+    for (const name of ['morehaggis', 'haggisiron', 'ironkilt']) expect(NEVER_RECOVERED).toContain(name);
 });

@@ -4,6 +4,7 @@ import type { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
 import type { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync } from '../fleet-trade-claim';
 import { shareLocIndex } from '../loc-index-share';
+import { ironmanLoginRefusal, processEntry } from '../ironman-accounts';
 import { installIronmanGroundGate, isProtectedIronmanAccount, PROTECTED_IRONMAN_ACCOUNTS } from '../ironman-ground-gate';
 import { ironmanGroundRules } from '../ironman-ground';
 import { installIronmanLossGate } from '../ironman-loss-gate';
@@ -55,6 +56,10 @@ export async function connectInProcess(opts: {
     if (opts.lifecycleRoot && !isLocalServer(opts.server ?? 'localhost:8888')) throw Error('lifecycle root override is local-only');
     const server = opts.server ?? 'localhost:8888';
     const live = !isLocalServer(server);
+    // Every live login of every tool passes here. A protected Iron Man account logs in only from its live-runner: a
+    // Fleet Brain job, a fleet order, a recovery or a pool host is refused before any connection.
+    const ironmanRefusal = live ? ironmanLoginRefusal(opts.name, { entry: processEntry(), env: process.env }) : null;
+    if (ironmanRefusal) throw Error(`IRONMAN_LOGIN_GATE: ${ironmanRefusal}`);
     if (live && process.env.SIM_LOCKSTEP === '1') throw Error('lockstep requires a local practice server');
     if (!live && opts.trade) throw Error('fleet trade claim requires a live server');
     const swarm = live && !!process.env.SWARM_LEASE_HOLDER;
