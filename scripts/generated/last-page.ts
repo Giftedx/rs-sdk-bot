@@ -51,6 +51,15 @@ export function endsBlock(lines: readonly string[], at: number): boolean {
     let depth = 0;
     for (let i = at + 1; i < lines.length; i++) {
         const l = lines[i]!.trim();
+        // The other branches of the if-else chain or the other cases of the switch that holds the page do not run after
+        // it: skip them to the brace that closes the chain or the switch (quest_murder.rs2 [oploc2,quest_murder_beehive]
+        // shows one mesbox in each branch of an if-else, then returns).
+        if (depth <= 0 && (/^}\s*else\b/.test(l) || /^(?:case\b|default\b)/.test(l))) {
+            let d = /^}/.test(l) ? count(l, '{') - count(l, '}') + 1 : 1;
+            while (d > 0 && ++i < lines.length) d += count(lines[i]!, '{') - count(lines[i]!, '}');
+            depth -= 1;
+            continue;
+        }
         if (MAY_PAUSE.test(l)) return false;
         if (depth <= 0 && /^return\b/.test(l)) return true;
         depth += count(l, '{') - count(l, '}');
