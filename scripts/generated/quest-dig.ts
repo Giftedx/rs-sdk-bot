@@ -58,7 +58,10 @@ const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.uncutOpal, ITEM.chisel, 
 // A workman's pocket gives brushes, gloves and ropes again and again (digsite_workman.rs2:83-111); the quest needs one
 // brush, one pair of gloves and two ropes (the two winches, area_digsite.rs2:604 and :659). Route chain 50252742357
 // seed 7 kept 9 brushes, 4 gloves and 4 ropes, the pack filled, and the rock sample of the next 8 picks had no slot.
-const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };
+// A level 3 dig finds old boots 1 in 20 (area_digsite.rs2 level_3_dig_loot_table, leather_boots at 15): route chain
+// 50379890971 seed 7 kept 15 pairs, the pack filled after 120 digs with no talisman, and the server refused each dig
+// after that ("You don't have enough space"), so the sweep stopped on no progress.
+const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.boots]: 1, [ITEM.rope]: 2 };
 
 const q = await openQuest({ cap: 6000, burst: true });
 try {
