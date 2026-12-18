@@ -498,6 +498,33 @@ function closingBankFixture(credit: number) {
 test('a bank stop whose bank closes in the tick of the withdrawal reads the result from the pack', async () => {
     const f = closingBankFixture(1);
     expect(await takeItems(f.s as any, 0, { lawrune: 1 }, f.wait)).toEqual({ ok: true, detail: 'took 563x1' });
+    // Before, the wait ran its 5 ticks for a bank view that never came (tick 38820 to 38825).
+    expect(f.s.tick()).toBeLessThan(2);
+});
+
+test('a bank stop in the tick the walk left the bank sends a withdrawal of 1 at once', async () => {
+    // Route chain 03-thieve-knights, tick 38820: closeModal "leave bank", then bankWithdraw 1 of the law in the same
+    // tick. The server served the withdrawal before it closed the bank.
+    let tick = 38820, serverOpen = true, held = 0;
+    const row = { slot: 144, id: 563, count: 3 };
+    const log: string[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: () => () => {},
+        bankObservation: () => serverOpen ? { generation: 9, items: [row] } : null,
+        sdk: { getState: () => ({ tick, inventory: held ? [{ id: 563, count: held }] : [], bank: { isOpen: serverOpen, items: [row] } }) },
+        direct: async (a: { type: string }) => {
+            log.push(`${a.type}@${tick}`);
+            if (a.type === 'bankWithdraw') { held += 1; row.count -= 1; }
+            return { success: true };
+        },
+        bot: { openBank: async () => { log.push(`open@${tick}`); return { success: true }; }, withdrawItem: async () => ({ success: true }), closeBank: async () => {} },
+    };
+    await leaveBank(s);
+    const wait = async () => { tick++; serverOpen = false; };
+    expect(await takeItems(s as any, 0, { lawrune: 1 }, wait)).toEqual({ ok: true, detail: 'took 563x1' });
+    expect(log).toEqual(['closeModal@38820', 'bankWithdraw@38820']);
+    expect(tick).toBe(38821);
 });
 
 test('a bank stop whose bank closes with nothing in the pack still reports an unknown outcome', async () => {
