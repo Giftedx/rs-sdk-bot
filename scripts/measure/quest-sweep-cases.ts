@@ -6,7 +6,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -66,6 +66,9 @@ const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { i
 //   druid-tower-resume: a run that stopped inside the Ardougne chaos druid tower leaves through its locked door.
 //   lockpick: no lockpick and no Soul rune: the Magic Guild shelf, then the dungeon trip in (web, ledge from the north,
 //     monkey bars from the north end, the stairs down) to the lockpick spawn, and out.
+//   lockpick-plan-laws: lockpick with the plan's Legends laws (plan-stages.ts LEGENDS_BANK_LAWS) in place of 40. The
+//     trip carries 4, which meet the guild law target, so an empty guild law shelf (live HaggisIron plan-61) sends it
+//     to no Lundail trip; it reaches the gate with the wall laws and the teleport laws.
 //   troll-stronghold-resume: the Troll Romance end tile (2827,10065 level 1), where live IronKilt plan-61 chose the
 //     Mage Arena cellar bank for its start bank and found no route (prep-utils.ts nearestBankRecord). Troll Stronghold
 //     is complete (troll_quest varp 317 = 50), as Troll Romance needs: the way out climbs the Stronghold.
@@ -92,6 +95,9 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('yanille-stairs-cell-resume', { x: 2600, z: 9481 }, withPots, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-tower-resume', { x: 2562, z: 3356 }, withPots),
     prepCase('lockpick', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)),
+    { ...prepCase('lockpick-plan-laws', { x: 2612, z: 3092 }, withPots.filter(i => i.id !== LEGENDS_ITEMS.lockpick && i.id !== LEGENDS_ITEMS.soul)
+      .map(i => i.id === LEGENDS_ITEMS.law ? { id: i.id, count: LEGENDS_BANK_LAWS } : i)),
+      pass: (s: string) => atGate(s) && !/lundails-arena-side-rune-shop/.test(s) && Number(s.match(/\bgate=true laws=(\d+)/)?.[1] ?? 0) >= 2 },
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
     prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
@@ -120,11 +126,11 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
           { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }, { id: 536, count: 6 }, { id: 532, count: 400 }] },
       pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && /^FILLER \{"reason":"regicide-messenger","task":"prayer-bury".*"xp":[1-9]/m.test(s) },
-    // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS) from live IronKilt's bank before plan-59:
-    // 1 law, 100 air, 0 cosmic, 49,317 coins. It holds 31 laws, 107 air and 4 cosmics after Lundail and keeps the 32,000
-    // pickaxe coins.
+    // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS: the Lundail float and the Legends laws)
+    // from live IronKilt's bank before plan-59: 1 law, 100 air, 0 cosmic, 49,317 coins. It holds the float laws and
+    // Regicide's 5, 107 air and 4 cosmics after Lundail and keeps the 32,000 pickaxe coins.
     { key: 'extra:regicide-prep-lundail-float', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', timeoutMs: 900_000,
-      scriptArgs: ['FLOAT_LAWS=26', 'RUNES_HELD=554:9,555:7,556:107,557:3,564:4', 'FLOAT_COIN_RESERVE=32000'],
+      scriptArgs: REGICIDE_FLOAT_ARGS.split(' '),
       presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
         bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
           { id: 1759, count: 4 }, { id: 1329, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 },
@@ -134,7 +140,8 @@ function legendsPrepCases(): BenchCase[] {
         if (!ok(s) || !line) return false;
         const r = JSON.parse(line);
         const banked = (id: number) => r.float?.runes.find((x: { id: number; banked: number }) => x.id === id)?.banked ?? 0;
-        return r.laws >= 31 && r.float?.laws === 26 && banked(556) >= 107 && banked(564) >= 4
+        const floatLaws = LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS;
+        return r.laws >= floatLaws + 5 && r.float?.laws === floatLaws && banked(556) >= 107 && banked(564) >= 4
           && r.coinsAfter >= 32_000;
       } },
   ];
