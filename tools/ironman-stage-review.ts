@@ -27,8 +27,15 @@
 // one wall time the tool prints is the offline gap between the sessions of an attempt, in seconds, which costs no
 // board tick.
 //
+// With --shared (no row) it adds up the waste of every row of the plan order by part of the shared code (the walker,
+// shop buying, quest steps, banking, combat, gather), over the live tick records of the Iron Man run accounts and the
+// bench records of the traced runs, ranked by board-ticks (ironman-row-measure.ts sharedReport). It also counts the
+// causes that the stage logs and the route-chain segment logs name: route-service timeouts, no route, quest step
+// retries, shops at stock 0, depleted spawns, contested spots and waits offline.
+//
 // Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>]
 //          [--measure] [--trace <dir>]...
+//        bun tools/ironman-stage-review.ts --shared [--accounts HaggisIron,IronKilt] [--root <checkout>] [--trace <dir>]...
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { constants as zlibConstants, gunzipSync } from 'node:zlib';
@@ -37,7 +44,9 @@ import { parseLedgers } from '../scripts/measure/route-chain';
 import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
 import { parseStageLog } from './ironman-stage-audit';
-import { measureReport, measureSpan, rowSpans, type Attempt as MeasureAttempt, type PathSteps, type Span } from './ironman-row-measure';
+import { PROTECTED_IRONMAN_ACCOUNTS } from '../packages/core/src/ironman-ground-gate';
+import { listStageLogFiles } from '../scripts/ironman-live-run/stage-logs';
+import { measureReport, measureSpan, rowSpans, sharedReport, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
 
@@ -266,6 +275,7 @@ async function main(argv: string[]): Promise<void> {
     for (let t = value('--trace'); t; t = value('--trace')) traceDirs.push(resolve(t));
     const measure = argv.includes('--measure');
     const measured: MeasureAttempt[] = [];
+    if (argv.includes('--shared')) return shared(root, traceDirs, accountsArg?.split(','));
     const row = argv.find(a => !a.startsWith('--'));
     if (!row) throw Error('Usage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>]');
     const liveDir = join(root, '.practice', 'ironman-live-run');
@@ -379,18 +389,32 @@ async function pathSteps(): Promise<PathSteps | undefined> {
 
 /** The spans of `row` in a record. A record with no row mark is one stage process: all of it is the row when `whole`. */
 export function recordRowSpans(file: string, row: string, source: string, account: string, whole: boolean): Span[] {
+    return recordSpansByRow(file, source, account, whole ? row : null, row).get(row) ?? [];
+}
+
+/** The measured spans of a record by row: its row marks, or all of it as `wholeRow` when it has none; only `only` when set. */
+export function recordSpansByRow(file: string, source: string, account: string, wholeRow: string | null, only?: string): Map<string, Span[]> {
     const { lines } = readRecordLines(readFileSync(file));
     const meta = lines.find(l => l.k === 'meta') ?? {};
     const end = lines.find(l => l.k === 'end');
     const spans = rowSpans(lines);
     const marked = spans.some(s => s.row !== null);
-    const mine = spans.filter(s => s.row === row || (!marked && whole));
     const startedAt = Number(meta.startedAt ?? 0);
-    return mine.map(s => measureSpan(lines, s.from, s.to, {
+    const out = new Map<string, Span[]>();
+    for (const s of spans) {
+        const row = s.row ?? (marked ? null : wholeRow);
+        if (!row || (only !== undefined && row !== only)) continue;
+        out.set(row, [...(out.get(row) ?? []), measureSpanOf(lines, s, row)]);
+    }
+    return out;
+
+    function measureSpanOf(lines: any[], s: ReturnType<typeof rowSpans>[number], row: string): Span {
+        return measureSpan(lines, s.from, s.to, {
         source: source.replace(/\\/g, '/'), account: String(meta.account ?? account), row, file, login: s.login, startedAt, ...(s.steps ? { steps: s.steps } : {}),
         // The last write of the file is the wall time the session ended; ticks never give a wall time.
         ...(end ? { endedAt: statSync(file).mtimeMs } : {}),
-    }));
+        });
+    }
 }
 
 /** The seed folders of the downloaded hosted route-chain runs that hold tick records (route-chain.ts --trace). */
@@ -426,9 +450,151 @@ export function benchAttempts(seedDirs: readonly string[], row: string, root: st
     return out;
 }
 
+/** A cause that a log line names for the shared sum. `key` merges the lines of one event that a run prints more than once. */
+export function logLineCauses(line: string): { cause: string; n: number; key?: string }[] {
+    // A PLAN_ROW_STEP line repeats the RESULT line of its step.
+    if (line.startsWith('PLAN_ROW_STEP ')) return [];
+    if (line.startsWith('WALK_ROUTE_INFRA ')) return [{ cause: /"reason":"timeout"/.test(line) ? 'route-service timeout' : 'route service unavailable', n: 1 }];
+    // Route queries that do not walk (the altar pick, the quest corridor). QUEST_SWEEP_WALK_FAIL and QUEST_SWEEP_BANK_WALK
+    // repeat the WALK_ROUTE_INFRA line of their walk.
+    if (/^(ALTAR_PICK_NONE|QUEST_CORRIDOR_ROUTE) /.test(line)) {
+        const n = [...line.matchAll(/"(?:status|reason)":"timeout"/g)].length;
+        return n ? [{ cause: 'route-service timeout', n }] : [];
+    }
+    if (line.startsWith('WALK_NO_ROUTE ')) return [{ cause: 'walker: no route', n: 1 }];
+    if (line.startsWith('PLAN_ROW_WAIT_OFFLINE ')) return [{ cause: 'wait offline (a relog)', n: 1 }];
+    const out: { cause: string; n: number; key?: string }[] = [];
+    const shop = /short on (.+?) \(want \d+, stock 0\)/.exec(line);
+    if (shop) out.push({ cause: 'shop at stock 0', n: 1, key: shop[0] });
+    if (/\bcontested\b/.test(line)) out.push({ cause: 'contested spot', n: 1, key: line.replace(/\s+xp=.*$/, '').slice(-80) });
+    else if (/\bdepleted\b/.test(line)) out.push({ cause: 'spawn depleted', n: 1, key: line.replace(/\s+xp=.*$/, '').slice(-80) });
+    const retries = /^RESULT (?:ok|fail)\b.*\bretries=(\d+)/.exec(line);
+    if (retries && Number(retries[1]) > 0) out.push({ cause: 'quest step retries', n: Number(retries[1]) });
+    return out;
+}
+
+/** The log causes of one run's text, cut into rows by `rowOf` (null keeps the current row): one count per row and cause. */
+export function logCauses(text: string, run: string, rowOf: (line: string) => string | null | undefined, scale = 1): LogCause[] {
+    const counts = new Map<string, number>();
+    const seen = new Set<string>();
+    let row: string | null = null;
+    for (const line of text.split(/\r?\n/)) {
+        const next = rowOf(line);
+        if (next !== undefined) { row = next; seen.clear(); continue; }
+        if (!row) continue;
+        for (const c of logLineCauses(line)) {
+            if (c.key) { if (seen.has(`${c.cause}|${c.key}`)) continue; seen.add(`${c.cause}|${c.key}`); }
+            const k = `${row}\t${c.cause}`;
+            counts.set(k, (counts.get(k) ?? 0) + c.n * scale);
+        }
+    }
+    return [...counts].map(([k, count]) => { const [r, cause] = k.split('\t') as [string, string]; return { cause, row: r, run, count }; });
+}
+
+/** The shared sum over the plan order (the header): record waste by code part, then the causes of the logs. */
+async function shared(root: string, traceDirs: readonly string[], accounts?: readonly string[]): Promise<void> {
+    const { planSchedule } = await import('../scripts/ironman-live-run/plan-stages');
+    delete process.env.IRONMAN_PLAN_ACCOUNT;
+    const schedule = planSchedule();
+    const order = schedule.order.map(st => ({ row: st.id, openBoards: schedule.boards.filter(b => b.finish === null || b.finish > st.start).length }));
+    const want = new Set((accounts ?? [...PROTECTED_IRONMAN_ACCOUNTS]).map(a => a.toLowerCase()));
+    console.log(`SHARED order: the default plan order (${order.length} rows; MoreHaggis has no order of its own in ironman-seeds.json); accounts ${[...want].join(',')}`);
+
+    // Live: each record of an account, cut at its row marks, or all of it as the one row whose stage overlaps it. A stage
+    // runs from its START header in the stage logs to the next START header of the account (a running stage has no
+    // receipt yet).
+    const logFiles = listStageLogFiles(join(root, '.practice', 'ironman-live-run', 'logs'));
+    const starts = new Map<string, { stage: string; from: number }[]>();
+    for (const f of logFiles) {
+        for (const m of readFileSync(f.path, 'utf8').matchAll(/^=== \[([^\]]+)\] START (\S+) account=(\S+)/gm)) {
+            const list = starts.get(m[3]!) ?? [];
+            list.push({ stage: m[2]!, from: Date.parse(m[1]!) });
+            starts.set(m[3]!, list);
+        }
+    }
+    const stageSpans: { account: string; stage: string; from: number; to: number }[] = [];
+    for (const [account, list] of starts) {
+        list.sort((a, b) => a.from - b.from);
+        list.forEach((s, i) => stageSpans.push({ account, stage: s.stage, from: s.from, to: list[i + 1]?.from ?? Infinity }));
+    }
+    const attempts = new Map<string, MeasureAttempt[]>();
+    const add = (row: string, a: MeasureAttempt) => attempts.set(row, [...(attempts.get(row) ?? []), a]);
+    const ticksRoot = join(root, '.practice', 'ticks');
+    const liveSpans = new Map<string, Span[]>();
+    for (const dir of existsSync(ticksRoot) ? readdirSync(ticksRoot) : []) {
+        if (!statSync(join(ticksRoot, dir)).isDirectory()) continue;
+        for (const f of readdirSync(join(ticksRoot, dir)).filter(f => f.endsWith('.ticks.ndjson.gz'))) {
+            const m = /^(.+)-(\d+)\.ticks\.ndjson\.gz$/.exec(f);
+            if (!m || !want.has(m[1]!)) continue;
+            const file = join(ticksRoot, dir, f), start = Number(m[2]), end = statSync(file).mtimeMs;
+            const over = stageSpans.filter(r => r.account.toLowerCase() === m[1] && r.from <= end && r.to > start);
+            const name = over[0]?.account ?? m[1]!;
+            const rows = [...new Set(over.map(r => stageRowId(r.stage)))];
+            const byRow = recordSpansByRow(file, relative(root, file), name, rows.length === 1 ? rows[0]! : null);
+            if (!byRow.size) console.log(`SHARED live record ${relative(root, file).replace(/\\/g, '/')} not added: no row marks, and it spans ${rows.length ? `${rows.length} rows (${rows.join(', ')})` : 'no stage of the logs'}`);
+            for (const [row, spans] of byRow) {
+                const k = `${name}\t${row}`;
+                liveSpans.set(k, [...(liveSpans.get(k) ?? []), ...spans]);
+            }
+        }
+    }
+    for (const [k, spans] of liveSpans) {
+        const [account, row] = k.split('\t') as [string, string];
+        add(row, { label: `live ${account}`, kind: 'live', run: `live ${account}`, spans: spans.sort((a, b) => a.startedAt - b.startedAt || a.from - b.from) });
+    }
+    // Bench: one attempt per seed folder, row and main account.
+    const seedDirs = [...new Set([...traceDirs, ...tracedRuns(join(root, '.practice', 'route-runs'))])];
+    for (const dir of seedDirs) {
+        if (!existsSync(dir)) continue;
+        const byRow = new Map<string, Span[]>();
+        for (const f of (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort()) {
+            for (const [row, spans] of recordSpansByRow(join(dir, f), relative(root, join(dir, f)), '?', null)) byRow.set(row, [...(byRow.get(row) ?? []), ...spans]);
+        }
+        const names = new Set([...byRow.values()].flat().map(s => s.account));
+        const partner = (a: string) => [...names].some(n => n !== a && a.startsWith(n));
+        const label = relative(root, dir).replace(/\\/g, '/');
+        for (const [row, spans] of byRow) {
+            for (const account of [...new Set(spans.map(s => s.account))].filter(a => !partner(a))) {
+                add(row, { label: `bench ${label} ${account}`, kind: 'bench', run: 'bench', spans: spans.filter(s => s.account === account).sort((a, b) => a.startedAt - b.startedAt || a.from - b.from) });
+            }
+        }
+    }
+    const path = await pathSteps();
+    const rows: RowMeasure[] = order.map(o => ({ ...o, reports: attempts.has(o.row) ? measureReport(o.row, attempts.get(o.row)!, () => {}, path) : [] }));
+    const outside = [...attempts.keys()].filter(r => !order.some(o => o.row === r));
+    if (outside.length) console.log(`SHARED rows with records outside the order (not added): ${outside.join(', ')}`);
+
+    // Log causes: the live stage logs (each attempt header names its stage and account) and the bench segment logs.
+    const causes: LogCause[] = [];
+    for (const f of logFiles) {
+        const text = readFileSync(f.path, 'utf8');
+        const runs = new Set([...text.matchAll(/^=== \[[^\]]+\] START \S+ account=(\S+)/gm)].map(m => m[1]!));
+        for (const account of runs) {
+            if (!want.has(account.toLowerCase())) continue;
+            causes.push(...logCauses(text, `live ${account}`, line => {
+                const h = HEADER.exec(line);
+                return h ? (h[3]!.toLowerCase() === account.toLowerCase() ? stageRowId(h[2]!) : null) : undefined;
+            }));
+        }
+    }
+    // A segment log sits in its seed folder: seed-<n>/<nn>-<segment>.log (route-chain.ts), not under output/ or trace/.
+    const benchLogs = seedDirs.flatMap(d => (existsSync(d) ? (readdirSync(d, { recursive: true }) as string[]) : [])
+        .map(f => f.replace(/\\/g, '/')).filter(f => /(^|\/)seed-\d+\/\d+-[^/]+\.log$/.test(`seed-0/${f}`) && !f.endsWith('.bench.log') && !/(^|\/)(output|trace)\//.test(f))
+        .map(f => join(d, f)));
+    for (const f of benchLogs) {
+        causes.push(...logCauses(readFileSync(f, 'utf8'), 'bench', line => {
+            const m = /^PLAN_ROW_START (\{.*\})/.exec(line);
+            if (!m) return undefined;
+            try { return String(JSON.parse(m[1]!).row); } catch { return undefined; }
+        }, 1 / Math.max(1, seedDirs.length)));
+    }
+    sharedReport(rows, causes);
+}
+
 if (import.meta.main) {
     if (process.argv.includes('--help')) {
         console.log('Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>] [--measure] [--trace <dir>]...');
+        console.log('       bun tools/ironman-stage-review.ts --shared [--accounts HaggisIron,IronKilt] [--root <checkout>] [--trace <dir>]...');
         process.exit(0);
     }
     await main(process.argv.slice(2));

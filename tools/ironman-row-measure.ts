@@ -359,7 +359,8 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
     return out;
 }
 
-export interface Attempt { label: string; kind: 'bench' | 'live'; spans: Span[] }
+/** `run` names the run that played the attempt for the shared sum: `live <account>`, or `bench` for every seed. */
+export interface Attempt { label: string; kind: 'bench' | 'live'; spans: Span[]; run?: string }
 
 let opNames: Map<number, string> | undefined;
 /** The opcode names of the webclient's ClientProt (a const enum: read from its source text). */
@@ -379,12 +380,136 @@ const top = <K>(m: Map<K, number>, n: number, name: (k: K) => string = String) =
 
 export interface AttemptReport { attempt: Attempt; stats: Map<Phase, PhaseStat>; ticks: number; logins: number }
 
+/** The best seen of each phase: the least ticks of any attempt in which the phase ran. */
+export function bestSeen(reports: readonly AttemptReport[]): Map<Phase, number> {
+    const best = new Map<Phase, number>();
+    for (const r of reports) for (const [p, st] of r.stats) if (st.ticks > 0) best.set(p, Math.min(best.get(p) ?? Infinity, st.ticks));
+    return best;
+}
+
+/** A phase of an attempt against its floor: `n` ticks above it, the ticks of those that code can cut, and the margin. */
+export interface PhaseWaste { p: Phase; floor: number; floorLabel: string; n: number; cause: string; codeCut: number; margin: number }
+
+/** Each phase that ran, its floor (the rule floor, else the best seen) and its ticks above it, with the causes the record shows. */
+export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyMap<Phase, number>): PhaseWaste[] {
+    const out: PhaseWaste[] = [];
+    for (const p of PHASES) {
+        const st = stats.get(p)!;
+        if (!st.ticks && !st.commands) continue;
+        const floor = st.floor ?? best.get(p) ?? st.ticks;
+        const cause = [
+            st.refused.size ? `refused ${[...st.refused.values()].reduce((x, y) => x + y, 0)} (${top(st.refused, 2)})` : '',
+            st.rest ? `${st.rest} t of commands with no effect` : '',
+            st.botWait ? `${st.botWait} t the bot sent nothing` : '',
+            // Travel counts its timers (teleport, ladder and stair delays) in its floor.
+            p !== 'travel' && st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
+            p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
+            st.noRun ? `${st.noRun} t with no run energy` : '',
+            st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
+            st.ticks && st.players / st.ticks >= 1 ? `${(st.players / st.ticks).toFixed(1)} players near` : '',
+        ].filter(Boolean).join('; ');
+        out.push({
+            p, floor, floorLabel: st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`, n: Math.max(0, st.ticks - floor),
+            cause: cause || 'no cause in the record', codeCut: st.botWait + st.rest, margin: Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS),
+        });
+    }
+    return out;
+}
+
+// The shared sum (tools/ironman-stage-review.ts --shared): the waste of each phase is the waste of one part of the shared
+// code, added up over the rows. A tick above the floor costs one tick on each board still open at the row, so the sum
+// counts board-ticks: the waste times the open boards. Each row counts the mean over the runs that played it (a live
+// account's attempts add up, the bench seeds count as one run), as the cost to expect for the next run.
+export const CODE_PART: Record<Phase, string> = {
+    travel: 'walker and route service', bank: 'banking', shop: 'shop buying', dialogue: 'dialogue and quest steps',
+    combat: 'combat', action: 'gather and skill actions', wait: 'bot waits between commands',
+};
+
+/** RELOG_PENALTY_TICKS (vendor/rs-sdk/server/engine/src/util/Playtime.ts): the ticks a relog adds to each open board. */
+export const RELOG_TICKS = 6;
+
+/** A row of the plan order: the boards still open when it starts, and the reports of its measured attempts. */
+export interface RowMeasure { row: string; openBoards: number; reports: readonly AttemptReport[] }
+
+/** The count of a cause that log lines name, in one row of one run (a mean per seed for the bench). A log line holds no ticks. */
+export interface LogCause { cause: string; row: string; run: string; count: number }
+
+export interface SharedPart { phase: Phase; part: string; boardTicks: number; ticks: number; codeCut: number; rows: { row: string; ticks: number; openBoards: number }[] }
+
+const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
+
+/** Print the waste of each part of the shared code over all rows, ranked by board-ticks, then the causes of the logs. */
+export function sharedReport(rows: readonly RowMeasure[], causes: readonly LogCause[], log: (line: string) => void = console.log): SharedPart[] {
+    const parts = new Map<Phase, SharedPart & { refused: Map<string, number>; messages: Map<string, number> }>(
+        PHASES.map(p => [p, { phase: p, part: CODE_PART[p], boardTicks: 0, ticks: 0, codeCut: 0, rows: [], refused: new Map(), messages: new Map() }]));
+    const runRows = new Map<string, number>();
+    for (const r of rows) {
+        if (!r.reports.length) continue;
+        const best = bestSeen(r.reports);
+        const byRun = new Map<string, AttemptReport[]>();
+        for (const rep of r.reports) {
+            const run = rep.attempt.run ?? rep.attempt.kind;
+            byRun.set(run, [...(byRun.get(run) ?? []), rep]);
+        }
+        const sums = new Map<Phase, { n: number; cut: number }>();
+        for (const [run, reps] of byRun) {
+            bump(runRows, run);
+            const scale = reps[0]!.attempt.kind === 'bench' ? 1 / reps.length : 1;
+            for (const rep of reps) {
+                for (const w of phaseWaste(rep.stats, best)) {
+                    const sum = sums.get(w.p) ?? { n: 0, cut: 0 };
+                    sum.n += (w.n * scale) / byRun.size;
+                    sum.cut += (Math.min(w.n, w.codeCut) * scale) / byRun.size;
+                    sums.set(w.p, sum);
+                    const part = parts.get(w.p)!, st = rep.stats.get(w.p)!;
+                    if (w.n > 0) {
+                        for (const [k, c] of st.refused) bump(part.refused, k, c);
+                        for (const [k, c] of st.messages) bump(part.messages, k, c);
+                    }
+                }
+            }
+        }
+        for (const [p, sum] of sums) {
+            if (sum.n <= 0) continue;
+            const part = parts.get(p)!;
+            part.ticks += sum.n;
+            part.codeCut += sum.cut;
+            part.boardTicks += sum.n * r.openBoards;
+            part.rows.push({ row: r.row, ticks: sum.n, openBoards: r.openBoards });
+        }
+    }
+    const ranked = [...parts.values()].filter(p => p.ticks > 0).sort((a, b) => b.boardTicks - a.boardTicks);
+    log(`\n== shared waste: ${rows.filter(r => r.reports.length).length} of ${rows.length} row(s) measured; runs: ${[...runRows].map(([run, n]) => `${run} ${n} row(s)`).join(', ') || 'none'}`);
+    log('   board-ticks = the ticks above the floor x the boards open at the row, the mean over the runs that played the row (the bench seeds count as one run)');
+    for (const [i, p] of ranked.entries()) {
+        const rowsText = [...p.rows].sort((a, b) => b.ticks * b.openBoards - a.ticks * a.openBoards).slice(0, 5).map(x => `${x.row} ${fmt(x.ticks)} t x ${x.openBoards}`).join(', ');
+        const causeText = [p.refused.size ? `refused ${top(p.refused, 3)}` : '', p.messages.size ? `messages ${top(p.messages, 3)}` : ''].filter(Boolean).join('; ');
+        log(`SHARED ${i + 1} ${p.part} (${p.phase}): ${fmt(p.boardTicks)} board-t = ${fmt(p.ticks)} t over ${p.rows.length} row(s); code can cut ${fmt(p.codeCut)} t; rows: ${rowsText}${causeText ? `; ${causeText}` : ''}`);
+    }
+    const open = new Map(rows.map(r => [r.row, r.openBoards]));
+    const byCause = new Map<string, { count: number; weight: number; runs: Map<string, number>; rows: Map<string, number>; outside: number }>();
+    for (const c of causes) {
+        const e = byCause.get(c.cause) ?? { count: 0, weight: 0, runs: new Map(), rows: new Map(), outside: 0 };
+        e.count += c.count;
+        bump(e.runs, c.run, c.count);
+        bump(e.rows, c.row, c.count);
+        const boards = open.get(c.row);
+        if (boards === undefined) e.outside += c.count;
+        else e.weight += c.count * boards;
+        byCause.set(c.cause, e);
+    }
+    log(`\n== shared log causes: counts per run (a log line holds no ticks; a bench count is the mean per seed). A wait offline is a relog: ${RELOG_TICKS} t on each open board`);
+    for (const [cause, e] of [...byCause].sort((a, b) => b[1].weight - a[1].weight)) {
+        const relog = cause.startsWith('wait offline') ? `; ${fmt(e.weight * RELOG_TICKS)} board-t of relogs` : '';
+        log(`CAUSE ${cause}: ${fmt(e.count)} over ${e.rows.size} row(s) (${[...e.runs].map(([r, n]) => `${r} ${fmt(n)}`).join(', ')}); open-board weight ${fmt(e.weight)}${relog}${e.outside ? `; ${fmt(e.outside)} in rows outside the order` : ''}; rows: ${[...e.rows].sort((a, b) => b[1] * (open.get(b[0]) ?? 0) - a[1] * (open.get(a[0]) ?? 0)).map(([r, n]) => `${r} ${fmt(n)}`).join(', ')}`);
+    }
+    return ranked.map(({ refused: _r, messages: _m, ...p }) => p);
+}
+
 /** Print the measure of each attempt and the bench against live comparison (the header of this file). */
 export function measureReport(row: string, attempts: readonly Attempt[], log: (line: string) => void = console.log, path?: PathSteps): AttemptReport[] {
     const reports = attempts.map(a => ({ attempt: a, stats: phaseStats(a.spans, path), ticks: a.spans.reduce((n, s) => n + s.ticks.length, 0), logins: a.spans.filter(s => s.login).length }));
-    // The best seen of each phase: the least ticks of any attempt in which the phase ran.
-    const best = new Map<Phase, number>();
-    for (const r of reports) for (const [p, st] of r.stats) if (st.ticks > 0) best.set(p, Math.min(best.get(p) ?? Infinity, st.ticks));
+    const best = bestSeen(reports);
     log(`\n== measure ${row}: ${attempts.length} attempt(s) from tick records`);
     for (const r of reports) {
         const { attempt: a, stats } = r;
@@ -400,39 +525,20 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
                 log(`  STEP ${st.step}: ${ticks.length} t (${top(by, 4)})`);
             });
         }
-        const waste: { p: Phase; n: number; cause: string }[] = [];
-        for (const p of PHASES) {
-            const st = stats.get(p)!;
-            if (!st.ticks && !st.commands) continue;
-            const floor = st.floor ?? best.get(p) ?? st.ticks;
-            const floorLabel = st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`;
-            log(`  PHASE ${p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, rest ${st.rest}; ${floorLabel}`);
+        const phases = phaseWaste(stats, best);
+        for (const w of phases) {
+            const st = stats.get(w.p)!;
+            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, rest ${st.rest}; ${w.floorLabel}`);
             if (st.timer) log(`    timer rule: ${[...st.timerRules].join('; ')}`);
             if (st.toward.size) log(`    toward: ${top(st.toward, 8)}`);
             if (st.skills.size) log(`    by skill: ${[...st.skills].sort((x, y) => y[1].ticks - x[1].ticks).map(([k, v]) => `${k} ${v.ticks} t (${v.rewards} reward(s))`).join(', ')}`);
             log(`    packets ${st.packets}${st.ops.size ? `: ${top(st.ops, 6, op => opcodeName(op))}` : ' (none recorded: a record from before the n lines, or no command)'}`);
-            const cause = [
-                st.refused.size ? `refused ${[...st.refused.values()].reduce((x, y) => x + y, 0)} (${top(st.refused, 2)})` : '',
-                st.rest ? `${st.rest} t of commands with no effect` : '',
-                st.botWait ? `${st.botWait} t the bot sent nothing` : '',
-                // Travel counts its timers (teleport, ladder and stair delays) in its floor.
-                p !== 'travel' && st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
-                p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
-                st.noRun ? `${st.noRun} t with no run energy` : '',
-                st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
-                st.ticks && st.players / st.ticks >= 1 ? `${(st.players / st.ticks).toFixed(1)} players near` : '',
-            ].filter(Boolean).join('; ');
-            if (st.ticks > floor) waste.push({ p, n: st.ticks - floor, cause: cause || 'no cause in the record' });
         }
-        waste.sort((x, y) => y.n - x.n);
+        const waste = phases.filter(w => w.n > 0).sort((x, y) => y.n - x.n);
         log(`  WASTE ${waste.reduce((n, w) => n + w.n, 0)} t above floor: ${waste.map(w => `${w.p} +${w.n} (${w.cause})`).join(' | ') || 'none'}`);
         // The ready rule (tools/ironman-stage-review.ts header): each phase within max(10%, 20 t) of its floor. Bot waits,
         // commands with no effect and refused commands are ticks that code can cut.
-        const over = waste.flatMap(w => {
-            const st = stats.get(w.p)!, floor = st.floor ?? best.get(w.p) ?? st.ticks;
-            const margin = Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS);
-            return w.n > margin ? [`${w.p} +${w.n} over a margin of ${margin} (code can cut ${st.botWait + st.rest} t of it)`] : [];
-        });
+        const over = waste.filter(w => w.n > w.margin).map(w => `${w.p} +${w.n} over a margin of ${w.margin} (code can cut ${w.codeCut} t of it)`);
         log(`  READY_CHECK ${over.length ? `over margin: ${over.join('; ')}` : 'every phase within its margin'}`);
     }
     const bench = reports.filter(r => r.attempt.kind === 'bench'), live = reports.filter(r => r.attempt.kind === 'live');

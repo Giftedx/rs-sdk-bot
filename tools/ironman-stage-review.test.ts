@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, packetCommand, packetSum, readRecordLines, recordsIn, recordView,
+    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, packetCommand, packetSum, readRecordLines, recordsIn, recordView,
 } from './ironman-stage-review';
 
 const head = (stage: string, account: string, at: string) => `=== [${at}] START ${stage} account=${account} release=aaaaaaaaaaaa freeGB=9 ===`;
@@ -121,4 +121,27 @@ describe('ironman stage review', () => {
             rmSync(dir, { recursive: true, force: true });
         }
     });
+});
+
+test('log lines name the causes of the shared sum once per event', () => {
+    const shop = 'RESULT fail Error: Shop /^aubury$/i short on Air rune (want 240, stock 0)  xp= at=1,1,0 ticks=9 retries=2 died=false';
+    expect(logLineCauses('WALK_ROUTE_INFRA {"reason":"timeout","ms":2001}')).toEqual([{ cause: 'route-service timeout', n: 1 }]);
+    expect(logLineCauses('ALTAR_PICK_NONE {"tries":[{"altar":"A","status":"timeout","ms":2001},{"altar":"B","status":"timeout"}]}')).toEqual([{ cause: 'route-service timeout', n: 2 }]);
+    expect(logLineCauses('QUEST_SWEEP_WALK_FAIL {"reason":"timeout","detail":"route-service timeout (2001 ms)"}')).toEqual([]);
+    expect(logLineCauses(`PLAN_ROW_STEP {"result":"${shop}"}`)).toEqual([]);
+    expect(logLineCauses(shop).map(c => `${c.cause}:${c.n}`)).toEqual(['shop at stock 0:1', 'quest step retries:2']);
+    expect(logLineCauses('RESULT fail Error: runite: depleted after 0t wait_offline=2402 contested').map(c => c.cause)).toEqual(['contested spot']);
+    expect(logLineCauses('RESULT ok qp=1 retries=0 died=false')).toEqual([]);
+
+    const text = [
+        head('plan-17-mine-zoo-iron', 'IronKilt', '2026-12-16T04:00:00.000Z'), 'WALK_ROUTE_INFRA {"reason":"timeout"}', shop, `error: Error: ${shop.slice(17)}`,
+        head('plan-17-mine-zoo-iron', 'HaggisIron', '2026-12-16T05:00:00.000Z'), 'WALK_ROUTE_INFRA {"reason":"timeout"}',
+        head('plan-18-fm-30-unlock', 'IronKilt', '2026-12-16T06:00:00.000Z'), 'PLAN_ROW_WAIT_OFFLINE {"ticks":102}', shop,
+    ].join('\n');
+    const rowOf = (line: string) => { const m = /START (\S+) account=(\S+)/.exec(line); return m ? (m[2] === 'IronKilt' ? m[1]!.replace(/^plan-\d+-/, '') : null) : undefined; };
+    const got = logCauses(text, 'live IronKilt', rowOf).map(c => `${c.row} ${c.cause} ${c.count}`).sort();
+    expect(got).toEqual([
+        'fm-30-unlock quest step retries 2', 'fm-30-unlock shop at stock 0 1', 'fm-30-unlock wait offline (a relog) 1',
+        'mine-zoo-iron quest step retries 2', 'mine-zoo-iron route-service timeout 1', 'mine-zoo-iron shop at stock 0 1',
+    ]);
 });

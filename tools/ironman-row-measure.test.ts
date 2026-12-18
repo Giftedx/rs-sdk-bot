@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { measureReport, measureSpan, phaseStats, rowSpans, walkFloor, type Attempt } from './ironman-row-measure';
+import { bestSeen, measureReport, measureSpan, phaseStats, phaseWaste, rowSpans, sharedReport, walkFloor, type Attempt } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
@@ -111,4 +111,26 @@ test('the ready check names a phase over its margin and the ticks that code can 
     const out: string[] = [];
     measureReport('r', [{ label: 'live A', kind: 'live', spans: [measureSpan(lines, 0, 32, info)] }], l => out.push(l));
     expect(out.join('\n')).toContain('READY_CHECK over margin: wait +31 over a margin of 20 (code can cut 31 t of it)');
+});
+
+test('the shared sum takes the mean of the bench seeds and of the runs, times the boards open at the row', () => {
+    // Idle ticks with no command are bot waits: a wait phase with a floor of 0.
+    const idle = (n: number, label: string, kind: 'bench' | 'live', run: string): Attempt =>
+        ({ label, kind, run, spans: [measureSpan(record(Array.from({ length: n }, () => ({}))), 0, n, info)] });
+    const a = [idle(4, 'bench s7', 'bench', 'bench'), idle(8, 'bench s8', 'bench', 'bench'), idle(12, 'live IronKilt', 'live', 'live IronKilt')];
+    const reports = measureReport('r', a, () => {});
+    const waits = reports.map(r => phaseWaste(r.stats, bestSeen(reports)).find(w => w.p === 'wait')?.n ?? 0);
+    expect(waits[0]).toBeGreaterThan(0);
+    const lines: string[] = [];
+    const parts = sharedReport([{ row: 'r', openBoards: 21, reports }, { row: 'unplayed', openBoards: 20, reports: [] }],
+        [{ cause: 'wait offline (a relog)', row: 'r', run: 'live IronKilt', count: 2 }, { cause: 'route-service timeout', row: 'gone', run: 'bench', count: 1 }], l => lines.push(l));
+    const expected = ((waits[0]! + waits[1]!) / 2 + waits[2]!) / 2;
+    const wait = parts.find(p => p.phase === 'wait')!;
+    expect(wait.ticks).toBeCloseTo(expected);
+    expect(wait.boardTicks).toBeCloseTo(expected * 21);
+    expect(wait.codeCut).toBeCloseTo(expected);
+    expect(lines.some(l => l.includes('1 of 2 row(s) measured; runs: bench 1 row(s), live IronKilt 1 row(s)'))).toBe(true);
+    expect(lines.some(l => l.startsWith('SHARED 1 bot waits between commands (wait): '))).toBe(true);
+    expect(lines.find(l => l.startsWith('CAUSE wait offline'))).toContain('252 board-t of relogs');
+    expect(lines.find(l => l.startsWith('CAUSE route-service timeout'))).toContain('1 in rows outside the order');
 });
