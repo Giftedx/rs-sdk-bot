@@ -96,12 +96,27 @@ export function withBlocked(canStep: CanStep, blocked: ReadonlySet<number>): Can
     };
 }
 
-/** A step test with the shut door closed: no step into or out of its tile. */
+/**
+ * A step test with the shut door closed. The door is a straight wall on the east edge of its tile (m44_157.jm2 loc
+ * 3776 at 45 44, shape 0, rotation 2), so no step crosses between x 2861 and x 2862 from or to row 10092. The door
+ * tile is on the crate side: a player there when the door shuts (~open_door(500) closes it again) walks on west.
+ */
 export function withDoorShut(canStep: CanStep, shut: boolean): CanStep {
     if (!shut) return canStep;
-    const door = key(STOREROOM_DOOR);
-    return (x, z, dx, dz) => key({ x, z }) !== door && key({ x: x + dx, z: z + dz }) !== door && canStep(x, z, dx, dz);
+    const { x: wx, z: wz } = STOREROOM_DOOR;
+    return (x, z, dx, dz) => {
+        const crosses = (x <= wx) !== (x + dx <= wx);
+        if (crosses && (z === wz || z + dz === wz)) return false;
+        return canStep(x, z, dx, dz);
+    };
 }
+
+/** A crate loop wait (no take, no door op, no move) prints GOUTWEED_WAIT past this many ticks. */
+export const GOUTWEED_WAIT_LOG_TICKS = 5;
+/** With no guard-safe walk to the crate or the door for this many ticks, the loop ends 'stuck' and the trip goes to Sanfew. */
+export const GOUTWEED_NO_PLAN_TICKS = 20;
+/** With no progress at all for this many ticks (under the live 60-tick stall watchdog), the loop ends 'stuck'. */
+export const GOUTWEED_STUCK_TICKS = 45;
 
 /** Follows the patrol guards: the last tiles of each one and the loop entries that fit them. */
 export function createGuardTracker(canStep: CanStep) {
@@ -152,7 +167,7 @@ export interface CrateResult {
     /** The lowest HP the loop saw. */
     hpMin: number;
     ticks: number;
-    end: 'want' | 'full' | 'stop' | 'cap' | 'left' | 'hp';
+    end: 'want' | 'full' | 'stop' | 'cap' | 'left' | 'hp' | 'stuck';
 }
 
 /**
@@ -170,6 +185,8 @@ export async function runGoutweedCrate(s: Session, o: {
     const want = o.want ?? 28;
     const r: CrateResult = { goutweed: count(), takes: 0, patrolHits: 0, walks: 0, walkTicks: 0, runTicks: 0, doorOpens: 0, eats: 0, hpMin: 999, ticks: 0, end: 'cap' };
     let takeAt = -1, walkFrom = -1, lastTile = '', eatTick = -99;
+    // Waits: the tick of the last progress (a move, a take, a door op), the ticks with no plan, the last wait line.
+    let progressAt = start, noPlanFrom = -1, waitLogged = -1;
     for (;;) {
         const t = s.tick();
         r.ticks = t - start;
@@ -186,6 +203,7 @@ export async function runGoutweedCrate(s: Session, o: {
         const here = { x: p.worldX, z: p.worldZ };
         const tileKey = `${here.x},${here.z}`;
         // A knock-out puts the player on KNOCKOUT_TILE: after a take that is the plan, else a patrol guard hit.
+        if (tileKey !== lastTile) progressAt = t;
         if (tileKey !== lastTile && here.x === KNOCKOUT_TILE.x && here.z === KNOCKOUT_TILE.z && lastTile) {
             if (takeAt < 0) r.patrolHits++;
             takeAt = -1;
@@ -211,6 +229,7 @@ export async function runGoutweedCrate(s: Session, o: {
         if (takeAt >= 0) {
             // The take, the knock-out (2 ticks) and the teleport (1 tick): no patrol check hits meanwhile.
             if (t - takeAt > 8) takeAt = -1;
+            progressAt = t;
             await waitTicks(s, 1);
             continue;
         }
@@ -242,15 +261,30 @@ export async function runGoutweedCrate(s: Session, o: {
                 const opIndex = (door.optionsWithIndex ?? []).find((x: any) => /^open$/i.test(x.text))?.opIndex ?? 1;
                 await s.sdk.sendInteractLoc(door.x, door.z, door.id, opIndex);
                 r.doorOpens++;
+                progressAt = t;
                 await waitTicks(s, 1);
                 continue;
             }
             chosen = plan(DOOR_EAST);
         }
         const next = chosen?.plan.tiles[1];
-        if (next && (next.x !== here.x || next.z !== here.z)) {
+        const moving = !!next && (next.x !== here.x || next.z !== here.z);
+        if (moving) {
             if (chosen!.running) r.runTicks++;
-            await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: chosen!.running, reason: 'SDK' });
+            await s.direct({ type: 'walkTo', x: next!.x, z: next!.z, running: chosen!.running, reason: 'SDK' });
+        }
+        // Every wait past GOUTWEED_WAIT_LOG_TICKS prints its reason; a wait with no way on ends the loop for Sanfew.
+        noPlanFrom = chosen ? -1 : noPlanFrom < 0 ? t : noPlanFrom;
+        const waited = t - progressAt;
+        if (waited > GOUTWEED_WAIT_LOG_TICKS && (waitLogged < progressAt || t - waitLogged >= 30)) {
+            waitLogged = t;
+            const reason = !chosen ? 'no-plan' : moving ? 'no-move' : 'guard-window';
+            log(`GOUTWEED_WAIT ${JSON.stringify({ tick: t, reason, waited, at: here, door: door ? 'shut' : 'open', hp, goutweed: r.goutweed, guards: guards.length })}`);
+        }
+        if ((noPlanFrom >= 0 && t - noPlanFrom >= GOUTWEED_NO_PLAN_TICKS) || waited >= GOUTWEED_STUCK_TICKS) {
+            log(`GOUTWEED_WAIT ${JSON.stringify({ tick: t, reason: 'stuck', waited, noPlan: noPlanFrom >= 0 ? t - noPlanFrom : 0, at: here, door: door ? 'shut' : 'open' })}`);
+            r.end = 'stuck';
+            break;
         }
         await waitTicks(s, 1);
     }

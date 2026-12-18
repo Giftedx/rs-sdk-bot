@@ -6,7 +6,7 @@ import {
     type CanStep, type Tile,
 } from '../src/bank-artisan/goutweed-guards';
 import {
-    GOUTWEED_ID, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
+    GOUTWEED_ID, GOUTWEED_NO_PLAN_TICKS, KNOCKOUT_MAX_HIT, MIN_TAKE_HP, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked,
     goutweedEatChoice, goutweedFoodWithdraw, goutweedHealNeed, goutweedTripRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
@@ -90,11 +90,19 @@ describe('timed crate walk', () => {
         expect(worst).toBeLessThanOrEqual(25);
     });
 
-    test('a shut door closes its tile both ways', () => {
+    test('a shut door is a wall on the east edge of its tile: the door tile walks on west', () => {
         const shut = withDoorShut(open, true);
-        expect(shut(STOREROOM_DOOR.x + 1, STOREROOM_DOOR.z, -1, 0)).toBe(false);
-        expect(shut(STOREROOM_DOOR.x, STOREROOM_DOOR.z, -1, 0)).toBe(false);
-        expect(shut(STOREROOM_DOOR.x + 2, STOREROOM_DOOR.z, -1, 0)).toBe(true);
+        const { x, z } = STOREROOM_DOOR;
+        // Across the wall, both ways and on the diagonals into or out of the door row.
+        expect(shut(x + 1, z, -1, 0)).toBe(false);
+        expect(shut(x, z, 1, 0)).toBe(false);
+        expect(shut(x + 1, z - 1, -1, 1)).toBe(false);
+        expect(shut(x, z, 1, -1)).toBe(false);
+        // Live HaggisIron stood 287 ticks on the door tile after the door shut: its steps west and south stay open.
+        expect(shut(x, z, -1, 0)).toBe(true);
+        expect(shut(x, z, 0, -1)).toBe(true);
+        expect(shut(x, z, -1, -1)).toBe(true);
+        expect(shut(x + 2, z, -1, 0)).toBe(true);
         expect(withDoorShut(open, false)(STOREROOM_DOOR.x + 1, STOREROOM_DOOR.z, -1, 0)).toBe(true);
     });
 });
@@ -103,12 +111,12 @@ describe('timed crate walk', () => {
  * A storeroom that follows the server rules on the real map: input, then each guard's check (the player where the last
  * state showed it) and its step, then the player's queues, crate op and move (2 tiles running).
  */
-function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: number }[] } = {}) {
+function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: number }[]; start?: Tile; doorShut?: boolean } = {}) {
     const loops = Object.entries(GUARD_PATROLS).map(([id, pts], g) => {
         const loop = patrolLoop(pts, realStep);
         return { id: Number(id), index: 100 + g, pts, loop, k: (seed * (g + 5) * 11) % loop.length };
     });
-    let tick = 0, player: Tile = { ...KNOCKOUT_TILE }, goutweed = 0, dialog = false;
+    let tick = 0, player: Tile = { ...(o.start ?? KNOCKOUT_TILE) }, goutweed = 0, dialog = false;
     let target: { t: Tile; run: boolean } | null = null, op = false, teleportAt = -1, immuneUntil = -1;
     let hits = 0, energy = 10000;
     // HP: each take's knock-out does random(7) damage (a seeded stream); an eat heals the food's amount up to 99.
@@ -142,7 +150,7 @@ function storeroom(seed: number, o: { hp?: number; food?: { id: number; count: n
             getState: () => ({
                 player: { worldX: player.x, worldZ: player.z, level: 0, runEnergy: Math.floor(energy / 100), hp, maxHp: 99 },
                 nearbyNpcs: loops.map(l => ({ id: l.id, index: l.index, x: l.loop[l.k]!.x, z: l.loop[l.k]!.z, tileX: l.loop[l.k]!.x, tileZ: l.loop[l.k]!.z })),
-                nearbyLocs: [],
+                nearbyLocs: o.doorShut ? [{ id: 3776, x: STOREROOM_DOOR.x, z: STOREROOM_DOOR.z, options: ['Open'], optionsWithIndex: [{ text: 'Open', opIndex: 1 }] }] : [],
                 dialog: { isOpen: dialog, options: [] },
             }),
             getInventory: () => [
@@ -402,4 +410,31 @@ describe('goutweed HP budget', () => {
             expect(w.hpMin()).toBeGreaterThanOrEqual(MIN_TAKE_HP - KNOCKOUT_MAX_HIT);
         } finally { clearInterval(timer); }
     });
+});
+
+test('on the door tile with the door shut, the crate loop walks on to the crate (live HaggisIron stood 287 ticks)', async () => {
+    for (const seed of [1, 2, 3]) {
+        const w = storeroom(seed, { start: { ...STOREROOM_DOOR }, doorShut: true });
+        const lines: string[] = [];
+        const timer = setInterval(w.step, 0);
+        try {
+            const r = await runGoutweedCrate(w.s, { want: 1, canStep: realStep, maxTicks: 200, log: l => lines.push(l) });
+            expect(r.end).toBe('want');
+            expect(w.goutweed()).toBe(1);
+            expect(lines.some(l => /"reason":"(no-plan|stuck)"/.test(l))).toBe(false);
+        } finally { clearInterval(timer); }
+    }
+});
+
+test('with no walk to the crate or the door, the crate loop prints its wait and ends stuck for Sanfew', async () => {
+    const w = storeroom(1);
+    const lines: string[] = [];
+    const timer = setInterval(w.step, 0);
+    try {
+        const r = await runGoutweedCrate(w.s, { want: 5, canStep: () => false, maxTicks: 200, log: l => lines.push(l) });
+        expect(r.end).toBe('stuck');
+        expect(r.ticks).toBeLessThanOrEqual(GOUTWEED_NO_PLAN_TICKS + 2);
+        expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"no-plan"'))).toBe(true);
+        expect(lines.some(l => l.startsWith('GOUTWEED_WAIT') && l.includes('"reason":"stuck"'))).toBe(true);
+    } finally { clearInterval(timer); }
 });
