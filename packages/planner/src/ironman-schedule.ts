@@ -109,6 +109,9 @@ export interface IronmanActivity {
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
     minQp?: number;
+    /** The least combat level (combatLevel) the step runs at: an aggressive NPC on its path that attacks weaker
+     *  accounts stops hunting above twice its vislevel (Npc.ts huntAll, check_nottoostrong). */
+    minCombat?: number;
     ticks?: Range;
     train?: { skill: Skill; toLevel: number; xpPerTick: Range; side?: Partial<Record<Skill, number>> };
     xp?: Partial<Record<Skill, number>>;
@@ -460,6 +463,20 @@ function fastLevelForXp(xp: number): number {
     return lo;
 }
 
+/** The combat level of an account with `xpOf` XP in each skill (Player.ts getCombatLevel). */
+export function combatLevel(xpOf: (s: Skill) => number): number {
+    const lv = (s: Skill) => fastLevelForXp(xpOf(s));
+    const base = 0.25 * (lv('defence') + lv('hitpoints') + Math.floor(lv('prayer') / 2));
+    const melee = 0.325 * (lv('attack') + lv('strength'));
+    const range = 0.325 * (Math.floor(lv('ranged') / 2) + lv('ranged'));
+    const magic = 0.325 * (Math.floor(lv('magic') / 2) + lv('magic'));
+    return Math.floor(base + Math.max(melee, range, magic));
+}
+
+// A new account holds 25 coins: the tutorial banks them (tutorial.rs2 inv_add(bank, coins, 25)); HaggisIron held
+// 205 after its first Doric's Quest reward of 180.
+export const START_COINS = 25;
+
 // Fresh characters spawn with Hitpoints 10 (XP_LEVELS[10]), matching server player initialization.
 export const STARTING_XP: Readonly<Record<Skill, number>> = { ...(Object.fromEntries(SKILLS.map(s => [s, 0])) as Record<Skill, number>), hitpoints: XP_LEVELS[10]! };
 const NO_SKILL_FINISH: Readonly<Record<Skill, number | null>> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
@@ -531,6 +548,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 || (a.strict.travel !== undefined && (!Number.isInteger(a.strict.travel) || a.strict.travel < 0 || a.strict.travel >= Math.min(...a.strict.ticks)))) {
                 throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
             }
+        }
+        if (a.minCombat !== undefined && !(Number.isInteger(a.minCombat) && a.minCombat >= 3 && a.minCombat <= 126)) {
+            throw new Error(`Activity ${a.id} has out-of-range minCombat=${a.minCombat}`);
         }
         if (a.calibration) {
             const c = a.calibration;
@@ -888,6 +908,10 @@ export function canExecuteStep(
             return { ok: false, reason: `${a.id} requires ${sk} ${needLvl} (have ${haveLvl})` };
         }
     }
+    if (a.minCombat !== undefined) {
+        const have = combatLevel(sk => xp[sk]);
+        if (have < a.minCombat) return { ok: false, reason: `${a.id} requires combat ${a.minCombat} (have ${have})` };
+    }
     // The coin cost is checked last: a missing quest, QP or level gate is the cause to report first.
     if (cost > coins && farmRate <= 0) {
         return { ok: false, reason: `${a.id} requires ${cost} coins (have ${Math.floor(coins)})` };
@@ -987,7 +1011,8 @@ function unlockedBy(
         const level = (Object.entries(p.minLevel ?? {}) as [Skill, number][])
             .some(([sk, lvl]) => fastLevelForXp(xpBefore[sk]) < lvl && fastLevelForXp(xpAfter[sk]) >= lvl);
         const quest = p.minQp !== undefined && qpBefore < p.minQp && qpAfter >= p.minQp;
-        if (edge || level || quest) out.push(p.id);
+        const combat = p.minCombat !== undefined && combatLevel(sk => xpBefore[sk]) < p.minCombat && combatLevel(sk => xpAfter[sk]) >= p.minCombat;
+        if (edge || level || quest || combat) out.push(p.id);
     }
     return out;
 }
@@ -1140,7 +1165,7 @@ export function trySimulate(
 
     let qp = s0 ? s0.qp : 0;
     let laws = s0 ? s0.laws : 0;
-    let coins = s0 ? s0.coins : 0;
+    let coins = s0 ? s0.coins : START_COINS;
     const coinState: CoinState = s0 ? { sold: new Map(s0.sold), trained: new Map(s0.trained), restockAt: new Map(s0.restockAt) } : newCoinState();
     const farm: { rate: number; place?: string } = s0 ? { rate: s0.farmRate, place: s0.farmPlace } : { rate: 0 };
     // The farm step relogs as it farms. Only a farm step sets farm.rate, so its rate names it.

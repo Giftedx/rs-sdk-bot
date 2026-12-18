@@ -179,7 +179,7 @@
     {
       "id": "qp-free-early",
       "label": "Shield of Arrav and the Thread (Hero's Quest Gate)",
-      "guideOrder": 5,
+      "guideOrder": 14.5,
       "kind": "quest",
       "place": "varrock",
       "qp": 1,
@@ -189,7 +189,7 @@
         "realistic": 395
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late.",
+      "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late. Combat 13: Shield of Arrav walks past the Varrock muggers (npc mugger, huntmode cowardly, vislevel 6), which hunt an account at combat 12 or less (Npc.ts check_nottoostrong: combat > 2 x vislevel). As the first row (combat 3, 10 Hitpoints) it fled from Mugger#175 at 3229,3389 at seeds 8 and 9 and stalled at seed 7 (practice route chain 50225894880).",
       "coins": {
         "gain": 600,
         "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600"
@@ -228,7 +228,8 @@
           "floor": 392,
           "realistic": 395
         }
-      }
+      },
+      "minCombat": 13
     },
     {
       "id": "qp-free-late",
@@ -461,7 +462,7 @@
     {
       "id": "plague-city",
       "label": "Plague City",
-      "guideOrder": 13,
+      "guideOrder": 14.6,
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
@@ -543,6 +544,10 @@
           "floor": 2063,
           "realistic": 2078
         }
+      },
+      "coins": {
+        "cost": 75,
+        "source": "The Port Sarim-Karamja-Brimhaven-Ardougne boats, 60 coins (research/quest-strict.md), and Ned's rope, 15 coins (ned.rs2). HaggisIron's receipts: 205 coins after plan-03-dorics-quest, 130 after plan-04-waterfall."
       }
     },
     {

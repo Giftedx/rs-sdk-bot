@@ -7,7 +7,7 @@ import { parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, lawsAfter, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
-    compareSchedule, validateIronmanActivities,
+    calibratedWork, compareSchedule, validateIronmanActivities,
     type HiscoreEntry, type IronmanActivity, type IronmanScheduleResult,
 } from '../src/ironman-model';
 
@@ -189,11 +189,11 @@ test('slideToFeasible waits for the coins of a shelf purchase, as the simulator 
     const mini: IronmanActivity[] = [
         { id: 'fund', label: 'Fund', guideOrder: 1, kind: 'quest', qp: MAX_QP, ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
         { id: 'buy', label: 'Buy', guideOrder: 2, kind: 'skill', train: { skill: 'fletching', toLevel: 99, xpPerTick: rate },
-            coins: { shelf: { id: 'test-shelf', cost: 20, unitXp: XP99 }, source: 'test' }, evidence: 'ESTIMATE', source: 'test' } as IronmanActivity,
+            coins: { shelf: { id: 'test-shelf', cost: 40, unitXp: XP99 }, source: 'test' }, evidence: 'ESTIMATE', source: 'test' } as IronmanActivity,
         { id: 'more', label: 'More', guideOrder: 3, kind: 'prep', ticks: { floor: 10, realistic: 10 }, coins: { gain: 10, source: 'test' }, evidence: 'ESTIMATE', source: 'test' },
     ];
     const byId = new Map(mini.map(a => [a.id, a]));
-    // One 20-coin shelf item needs both 10-coin rewards first.
+    // One 40-coin shelf item needs both 10-coin rewards on top of the 25 start coins.
     const slid = slideToFeasible(['fund', 'buy', 'more'], byId, 'realistic');
     expect(slid).toEqual(['fund', 'more', 'buy']);
     expect(() => simulateIronmanSchedule(slid!, mini, snapshot, 'realistic')).not.toThrow();
@@ -247,8 +247,10 @@ test('setupTicks add foreground ticks to a train step only while it has XP to ga
         expect(bankedStep.xpGained.fletching).toBe(logs * 2075);
         expect(bankedStep.workTicks).toBe(Math.ceil(logs * 3.57));
         // wc-3t-draynor banks the logs fm-willows keeps and the spare ones.
-        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / activities.find(a => a.id === 'wc-3t-draynor')!.train!.xpPerTick.realistic);
-        expect(wc.workTicks).toBe(chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887));
+        // Its route chain calibration scales the chop and bank ticks.
+        const wcRow = activities.find(a => a.id === 'wc-3t-draynor')!;
+        const chopTicks = Math.ceil(wc.xpGained.woodcutting! / wcRow.train!.xpPerTick.realistic);
+        expect(wc.workTicks).toBe(calibratedWork(wcRow, 'realistic', chopTicks + Math.ceil((logs + Math.min(made, kept)) * 0.887)));
         expect(bankedStep.end).toBeLessThanOrEqual(r.order.find(s => s.id === 'fletch-willow')!.start);
     }
 
@@ -514,23 +516,24 @@ test('coins: a step waits for its cost, quest rewards and knight income pay for 
     const base = { label: 'X', guideOrder: 1, kind: 'quest' as const, ticks: { floor: 1, realistic: 1 }, evidence: 'ESTIMATE' as const, source: 'test' };
     expect(() => validateIronmanActivities([{ ...base, id: 'x', qp: MAX_QP, coins: { cost: -1, source: 's' } }])).toThrow(/invalid coins/);
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
-    const buy = { ...base, id: 'buy', qp: MAX_QP, coins: { cost: 10, source: 's' } };
-    expect(() => simulateIronmanSchedule(['buy'], [buy], snapshot, 'realistic')).toThrow(/requires 10 coins \(have 0\)/);
+    // A new account holds the 25 tutorial coins.
+    const buy = { ...base, id: 'buy', qp: MAX_QP, coins: { cost: 30, source: 's' } };
+    expect(() => simulateIronmanSchedule(['buy'], [buy], snapshot, 'realistic')).toThrow(/requires 30 coins \(have 25\)/);
 });
 
 test('coin farm: after a farm step, a shortfall is farmed at its rate before the costly step', () => {
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const base = { guideOrder: 1, kind: 'quest' as const, evidence: 'ESTIMATE' as const, source: 'test' };
     const farmStep = { ...base, id: 'farm', label: 'Farm', place: 'ardougne', ticks: { floor: 100, realistic: 100 }, coins: { perTick: 10, farm: true, source: 's' } };
-    const buy = { ...base, id: 'buy', label: 'Buy', guideOrder: 2, place: 'ardougne', qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, coins: { cost: 1500, source: 's' } };
+    const buy = { ...base, id: 'buy', label: 'Buy', guideOrder: 2, place: 'ardougne', qp: MAX_QP, ticks: { floor: 1, realistic: 1 }, coins: { cost: 1525, source: 's' } };
     const r = simulateIronmanSchedule(['farm', 'buy'], [farmStep, buy], snapshot, 'realistic');
     const step = r.order.find(s => s.id === 'buy')!;
-    // 100 ticks farm 1,000 coins; the other 500 take 50 more ticks at the farm before the purchase.
+    // The 25 start coins and 100 ticks of 1,000 coins; the other 500 take 50 more ticks at the farm before the purchase.
     expect(step.coinFarmTicks).toBe(50);
     expect(step.start).toBe(150);
     expect(step.coinsAfter).toBe(0);
     // With no farm step the purchase waits for coins that never come.
-    expect(() => simulateIronmanSchedule(['buy', 'farm'], [farmStep, buy], snapshot, 'realistic')).toThrow(/requires 1500 coins/);
+    expect(() => simulateIronmanSchedule(['buy', 'farm'], [farmStep, buy], snapshot, 'realistic')).toThrow(/requires 1525 coins/);
 });
 
 test('coins.shelf: units follow the XP still to gain on a shared shelf; coins.back stops at the units the producer made', () => {

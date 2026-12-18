@@ -31,8 +31,10 @@ import {
     UNLOCK_WEIGHT_PER_QP,
     UNRANKED_PENALTY,
     XP_LEVELS,
+    START_COINS,
     calibratedWork,
     canExecuteStep,
+    combatLevel,
     checkpointsOf,
     coinShelves,
     createStartingXp,
@@ -125,7 +127,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     const spare = spareState(new Map(activities.map(a => [a.id, a])), done);
     const xp = createStartingXp();
     let qp = 0;
-    let coins = 0;
+    let coins = START_COINS;
     let farmRate = 0;
     const coinState = newCoinState();
     let prevId: string | undefined;
@@ -163,7 +165,7 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
     const done = new Set<string>();
     const spare = spareState(byId, done);
     const xp = createStartingXp();
-    let qp = 0, coins = 0, farmRate = 0;
+    let qp = 0, coins = START_COINS, farmRate = 0;
     // The same coin bookkeeping as buildGreedySmithOrder: shelf and back-priced rows cost what stepCoins says at
     // their place, so a purchase waits until the coins are there instead of making the seed infeasible.
     const coinState = newCoinState();
@@ -564,6 +566,8 @@ function compileFastSim(
     const endPlaceIdx = new Int32Array(N);
     const qpGain = new Float64Array(N);
     const minQp = new Float64Array(N);
+    // Activity.minCombat (combatLevel), 0 with none.
+    const minCombatLvl = new Float64Array(N);
     const minLvlSkills: Int32Array[] = new Array(N);
     const minLvlXp: Float64Array[] = new Array(N);
     const fixedRawWork = new Float64Array(N);
@@ -638,6 +642,7 @@ function compileFastSim(
         endPlaceIdx[i] = a.endPlace ? placeToIdx.get(a.endPlace)! : placeIdx[i]!;
         qpGain[i] = a.qp ?? 0;
         minQp[i] = a.minQp ?? 0;
+        minCombatLvl[i] = a.minCombat ?? 0;
         const mls = skillEntries(a.minLevel);
         minLvlSkills[i] = Int32Array.from(mls.map(([sk]) => skillToIdx.get(sk)!));
         minLvlXp[i] = Float64Array.from(mls.map(([, lvl]) => (lvl > 99 ? Number.POSITIVE_INFINITY : lvl <= 1 ? Number.NEGATIVE_INFINITY : XP_LEVELS[lvl]!)));
@@ -935,7 +940,7 @@ function compileFastSim(
             workSold.fill(-1);
             workShelfAt.fill(-1);
             workTrained.fill(-1);
-            qp = 0; laws = 0; coins = 0; farmRate = 0; farmPlace = -1;
+            qp = 0; laws = 0; coins = START_COINS; farmRate = 0; farmPlace = -1;
             qpFinish = -1; t = 0; currentPlace = -1; walkLevel = 0;
             totalTravel = 0; totalAbsorbed = 0; travelLegs = 0; idleTicks = 0;
             prevIdIdx = -1; prevWorkTicks = 0; prevStart = 0; prevHostDead = 0;
@@ -1096,6 +1101,7 @@ function compileFastSim(
             for (let m = 0; m < mlSkills.length; m++) {
                 if (workXp[mlSkills[m]!]! < mlXp[m]!) return false;
             }
+            if (minCombatLvl[u]! > 0 && combatLevel(sk => workXp[skillToIdx.get(sk)!]!) < minCombatLvl[u]!) return false;
 
             // recordCoins
             if (need > 0) {
