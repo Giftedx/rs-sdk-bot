@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EARLY_WALK_GRACE_MS, nearPlanStart, settle, spliceWorth, SPLICE_MARGIN, SPLICE_NEAR_TILES, unwrap, walkWhilePlanning } from '../src/walk';
+import { EARLY_WALK_GRACE_MS, earlyWalkGraceMs, nearPlanStart, settle, spliceWorth, SPLICE_MARGIN, SPLICE_NEAR_TILES, unwrap, walkWhilePlanning } from '../src/walk';
 
 // A plan promise that the test resolves by hand.
 function later<T>() {
@@ -26,6 +26,24 @@ function walker() {
 }
 
 describe('walkWhilePlanning', () => {
+    test('on the lockstep engine the walk waits for its plan however long the search takes: no wall-clock grace', async () => {
+        expect(earlyWalkGraceMs({ SIM_LOCKSTEP: '1' })).toBe(Number.POSITIVE_INFINITY);
+        expect(earlyWalkGraceMs({})).toBe(EARLY_WALK_GRACE_MS);
+        const plan = later<{ cost: number }>(), w = walker();
+        const waits: number[] = [];
+        const run = walkWhilePlanning({
+            planned: settle(plan.promise), graceMs: earlyWalkGraceMs({ SIM_LOCKSTEP: '1' }), walk: w.walk, wants: () => true,
+            sleep: async ms => { waits.push(ms); },
+        });
+        // A slow search: a host where the wall-clock grace ran out first started the walk here.
+        await new Promise<void>(r => setTimeout(r, 30));
+        expect(w.started()).toBe(0);
+        plan.resolve({ cost: 500 });
+        expect(await run).toEqual({ kind: 'plan', plan: { ok: true, value: { cost: 500 } } });
+        expect(waits).toEqual([]);
+        expect(w.started()).toBe(0);
+    });
+
     test('a plan inside the grace is taken and no walk starts', async () => {
         const w = walker();
         const out = await walkWhilePlanning({

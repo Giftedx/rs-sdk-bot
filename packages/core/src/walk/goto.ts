@@ -10,7 +10,7 @@ import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, typ
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
 import { earnKaramjaFare, needsKaramjaFareEscape } from './karamja-fare';
-import { EARLY_WALK_GRACE_MS, nearPlanStart, settle, spliceWorth, unwrap, walkWhilePlanning } from './early-walk';
+import { earlyWalkGraceMs, nearPlanStart, settle, spliceWorth, unwrap, walkWhilePlanning } from './early-walk';
 import { walkRoute } from './legs';
 import { leaveMineJail } from './mine-jail';
 import { expandPath, type PathTile } from './path';
@@ -394,7 +394,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const planned = settle(plan(acct));
         const early = await walkWhilePlanning({
             planned,
-            graceMs: EARLY_WALK_GRACE_MS,
+            graceMs: earlyWalkGraceMs(),
             wants: p => {
                 const q = s.sdk.getState()?.player;
                 return spliceWorth(p, ground?.cost ?? 0, from, q ? { x: q.worldX, z: q.worldZ, level: q.level } : undefined);

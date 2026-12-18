@@ -5,6 +5,15 @@
 
 /** A plan that comes in this time is taken as before: most plans take under 100 ms. Two game ticks. */
 export const EARLY_WALK_GRACE_MS = 1_200;
+/**
+ * The grace that a walk gives its plan. On the lockstep practice engine (SIM_LOCKSTEP=1) a route search holds the game
+ * tick (inprocess/lockstep.ts), so the account loses no tick while it waits for the plan. There a grace on the wall
+ * clock made the choice of plan or walk follow the host's speed, and the same case gave different ticks on a fast and
+ * a slow runner. So the lockstep walk waits for its plan (no end), and a live walk keeps EARLY_WALK_GRACE_MS.
+ */
+export function earlyWalkGraceMs(env: Readonly<Record<string, string | undefined>> = process.env): number {
+    return env.SIM_LOCKSTEP === '1' ? Number.POSITIVE_INFINITY : EARLY_WALK_GRACE_MS;
+}
 /** A plan must be this many tiles cheaper than the ground walk to stop that walk part way. */
 export const SPLICE_MARGIN = 20;
 /** A plan made from a tile this near the account's tile is walked from where the account stands. */
@@ -30,7 +39,7 @@ export type EarlyWalk<P, W> =
     | { kind: 'splice'; plan: P };
 
 /**
- * Waits `graceMs` for `planned`. When it has not come, starts `walk` (which returns null when no walk can start) and
+ * Waits `graceMs` for `planned` (with no end when it is not finite). When it has not come, starts `walk` (which returns null when no walk can start) and
  * stops it through its signal when `planned` brings a plan that `wants` accepts. `planned` must be the settled plan
  * promise (settle), so a search that fails while the account walks is no unhandled rejection.
  */
@@ -41,6 +50,7 @@ export async function walkWhilePlanning<P, W extends { ok: boolean }>(opts: {
     wants: (plan: P) => boolean;
     sleep?: (ms: number) => Promise<void>;
 }): Promise<EarlyWalk<P, W>> {
+    if (!Number.isFinite(opts.graceMs)) return { kind: 'plan', plan: await opts.planned };
     const sleep = opts.sleep ?? (ms => new Promise<void>(r => setTimeout(r, ms)));
     const first = await Promise.race([opts.planned, sleep(opts.graceMs).then(() => null)]);
     if (first) return { kind: 'plan', plan: first };

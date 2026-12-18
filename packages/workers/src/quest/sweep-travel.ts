@@ -20,7 +20,7 @@ import type { TripPlan } from '../../../core/src/trip';
 import { loadTravel } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { relogBeatsWait } from '../../../core/src/relog-cost';
-import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
+import { earlyWalkGraceMs, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import { walkQuestCorridor } from './helpers';
@@ -1648,7 +1648,7 @@ async function walkFarLegs(
             ? { kind: 'plan' as const, plan: await planning }
             : await walkWhilePlanning({
                 planned: planning,
-                graceMs: EARLY_WALK_GRACE_MS,
+                graceMs: earlyWalkGraceMs(),
                 // goTo walks the plan only from near its start (precomputedPlan near): farther on, a shortcut would
                 // be searched again from there, so the walk goes on.
                 wants: (o) => o.noRoute || (shortcut(o) && nearPlanStart(atTile(s), curPos)),

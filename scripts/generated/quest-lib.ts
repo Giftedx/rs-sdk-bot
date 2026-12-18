@@ -12,7 +12,7 @@ import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/s
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
 import type { PlayerCombatState } from '../../vendor/rs-sdk/sdk/types';
-import { EARLY_WALK_GRACE_MS, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
+import { earlyWalkGraceMs, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkWhilePlanning, goTo, type PathPoint } from '../../packages/core/src/walk';
 import { componentId } from '../../packages/core/src/logout';
 import { messageTally } from '../../packages/core/src/message-tally';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
@@ -1227,7 +1227,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                         ? { kind: 'plan' as const, plan: await planning }
                         : await walkWhilePlanning({
                             planned: planning,
-                            graceMs: EARLY_WALK_GRACE_MS,
+                            graceMs: earlyWalkGraceMs(),
                             wants: (p) => {
                                 const at = pos();
                                 if (!fast(p) || !at) return false;
