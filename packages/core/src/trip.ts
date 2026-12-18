@@ -93,6 +93,16 @@ export function itemsFor(legs: Leg[], counts: Record<string, number>, worn?: rea
     return out;
 }
 
+// The runes that the casts of the legs take from the pack. A rune that a worn or held staff gives is not taken.
+export function runesSpent(legs: readonly Leg[], worn?: readonly string[], heldItems?: readonly string[]): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const l of legs) {
+        if (l.kind !== 'travel') continue;
+        for (const r of l.travel.runes) if (!staffCoversAny(r.item, worn, heldItems)) out[r.item] = (out[r.item] ?? 0) + r.count;
+    }
+    return out;
+}
+
 // The bank stand tiles from knowledge/banks.json (or haggis-travel.json fallback). Only open banks count: a record
 // whose every requirement set is non-empty (Fishing Guild, Zanaris, Canifis, ...) needs a skill, quest or item that
 // these callers do not check, and a walk there fails or wastes a route search.
@@ -215,12 +225,21 @@ export function planTripOutcome(world: World, from: Tile, to: Tile, acct: Accoun
         if (cap !== undefined && there.cost + BANK_STOP_COST >= cap) return null;
         if (routeOpts?.deadline !== undefined && performance.now() >= routeOpts.deadline) return 'budget';
         const onBound = cap !== undefined ? cap - BANK_STOP_COST - there.cost : undefined;
-        const on = world.route(bank, to, richer, onBound !== undefined ? { ...routeOpts, maxCost: onBound } : routeOpts);
+        // A cast on the way to the bank spends pack runes, so the legs after the bank count only the runes left. Live:
+        // HaggisIron with 3 air and 1 law cast Varrock Teleport to Edgeville bank, took 2 air for Camelot Teleport, and
+        // stood at the bank with 2 air and no law ("Camelot teleport: cannot cast now (needs 5 airrune, 1 lawrune)").
+        const spent = runesSpent(there.legs, acct.worn, acct.items);
+        const onCounts = { ...counts }, packLeft: Record<string, number> = { ...acct.counts };
+        for (const [i, n] of Object.entries(spent)) {
+            onCounts[i] = Math.max(0, (onCounts[i] ?? 0) - n);
+            packLeft[i] = Math.max(0, (packLeft[i] ?? 0) - n);
+        }
+        const on = world.route(bank, to, { ...richer, counts: onCounts }, onBound !== undefined ? { ...routeOpts, maxCost: onBound } : routeOpts);
         if (!on.ok) return on.reason === 'budget' ? 'budget' : null;
         foundCost = there.cost + BANK_STOP_COST + on.cost;
         bankRouteFound = true;
-        const want = itemsFor(on.legs, counts, acct.worn, acct.items), items: Record<string, number> = {};
-        for (const [i, n] of Object.entries(want)) { const short = n - (acct.counts?.[i] ?? 0); if (short > 0) items[i] = short; }
+        const want = itemsFor(on.legs, onCounts, acct.worn, acct.items), items: Record<string, number> = {};
+        for (const [i, n] of Object.entries(want)) { const short = n - (packLeft[i] ?? 0); if (short > 0) items[i] = short; }
         // Fares for the legs after the bank, twice over for the way back, within what the bank holds.
         const fares = on.legs.reduce((n, l) => n + (l.kind === 'travel' ? l.travel.coins : 0), 0);
         const bankCoins = Math.min(take, fares > 0 ? fareFloatTake(held, stock?.coins ?? 0, fares) : 0);

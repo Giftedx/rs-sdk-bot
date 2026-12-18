@@ -816,6 +816,34 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => /^ {2}\| ESSENCE_SHOP_PICKAXE .*"bought":true/m.test(s) && /^ {2}\| RESULT ok essence /m.test(s),
     },
+    // The plan row rune-pickaxe through the live path (plan-row-live.ts: funding bank read, then the aio-market
+    // shop-buy nurmof step) from the druid site banks that end herb-druids, with IronKilt's bank before the row: 54,146
+    // coins and the runes of 24 Falador Teleports (1 law, 3 air, 1 water). The stage receipt needs 145 quest points
+    // and the 18 skills at 99. questPointVarps gives 143: Horror from the Deep (2) is the varbit horrorquest, bits 0-10 of
+    // varp 351 deephorror (quest_horror.varbit), so the case sets it to 10. From Yanille the walk takes the
+    // runes at the bank and casts Falador Teleport, then goes down the Ice Mountain trapdoor (planner cost 255). From
+    // Edgeville it walks to the trapdoor (cost 231): the teleport route costs 245 before its bank stop. The pickaxe ends
+    // in the Falador east bank, the best end bank for fire-talisman (to the dark wizards: 145 from there, 204 from
+    // Falador west bank).
+    // The pass checks the law runes held after the row: 23 from Yanille (one Falador Teleport), 24 from Edgeville.
+    ...([['extra:rune-pickaxe-row-edgeville', { x: 3094, z: 3491 }, 24], ['extra:rune-pickaxe-row-yanille', { x: 2612, z: 3092 }, 23]] as const).map(([key, at, laws]) => ({
+      key,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-pickaxe'],
+      timeoutMs: 900_000,
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*shop-buy nurmof.*"result":"RESULT ok/m.test(s)
+        && new RegExp(`^PLAN_ROW_PROVISIONED .*"held":\\{[^}]*"563":${laws}[,}][^}]*"1275":1`, 'm').test(s),
+      presetConfig: {
+        position: { ...at, level: 0 },
+        varps: { ...questPointVarps(145), 351: 10 },
+        skills: Object.fromEntries(['Attack', 'Thieving', 'Mining', 'Strength', 'Hitpoints', 'Defence', 'Woodcutting', 'Firemaking', 'Fishing', 'Cooking',
+          'Crafting', 'Smithing', 'Fletching', 'Ranged', 'Magic', 'Agility', 'Prayer', 'Herblore'].map(skill => [skill, 99])),
+        equipment: [{ id: 1287, count: 1, slot: 3 }],
+        bank: [{ id: 995, count: 54146 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
+      },
+    })),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
@@ -1630,7 +1658,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // in the arena below lands on the ground floor, login.rs2:77-79, so no case starts there.)
     { key: 'extra:walk-off-thorvald-balcony', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2727', '3492', '0'], pass: ok,
       timeoutMs: 300_000, presetConfig: { position: { x: 2667, z: 3692, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
-    // Quest landings that only a quest loc leaves (knowledge/src/shortcuts/free-quest.ts): a stop or a restart there
+    // Quest landings that only a quest loc leaves (knowledge/src/free-quest.ts): a stop or a restart there
     // left the next row with no route. Each case walks from the landing to the nearest bank by that loc.
     { key: 'extra:walk-out-of-plague-sewer', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2655', '3283', '0'], pass: ok,
       timeoutMs: 300_000, presetConfig: { position: { x: 2562, z: 9737, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
@@ -1640,6 +1668,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 300_000, presetConfig: { position: { x: 2593, z: 9694, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
     { key: 'extra:walk-out-of-myreque-hideout', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3512', '3480', '0'], pass: ok,
       timeoutMs: 300_000, presetConfig: { position: { x: 3491, z: 9824, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } },
+    // HaggisIron after the Miscellania sweep: Rellekka with 3 air, 1 fire and 1 law rune in the pack, the rest in the
+    // bank. A bank stop after a teleport takes the runes that the teleport spent (trip.ts runesSpent); the walk passes
+    // with no spell replan (walk/goto.ts WALK_REPLAN_NO_SPELLS).
+    { key: 'extra:walk-rellekka-to-seers-bank-runes', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2727', '3492', '0'],
+      timeoutMs: 300_000, bankSeen: true, pass: s => ok(s) && !s.includes('WALK_REPLAN_NO_SPELLS'),
+      presetConfig: {
+        position: { x: 2629, z: 3692, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 88, Agility: 85 },
+        equipment: [{ id: 3899, count: 1, slot: 3 }],
+        inventory: [{ id: 556, count: 3 }, { id: 554, count: 1 }, { id: 563, count: 1 }, { id: 995, count: 60 }, { id: 33, count: 1 }, { id: 946, count: 1 }],
+        bank: [{ id: 995, count: 4819 }, { id: 556, count: 100 }, { id: 554, count: 100 }, { id: 563, count: 28 }, { id: 557, count: 93 }, { id: 555, count: 87 }],
+      } },
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
