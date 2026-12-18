@@ -1035,12 +1035,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
     // Direct runs stopped between the relic and the lever (quest-itwatchtower.ts gates each block on its stage;
     // watchtower-prep.ts stages the banked quest items first). Before, the script refused: "Watch Tower journal stage N
-    // has no resume". 4: the relic given, Grew's crystal held. 7: the mad skavid's crystal, a nightshade, the east gate
-    // paid (%gutanoth_gold 214 = 2). 10: the magic ogre potion held.
+    // has no resume". 4: the relic given, Grew's crystal held. 7: the skavid map, the mad skavid's crystal, a nightshade,
+    // the east gate paid (%gutanoth_gold 214 = 2). 10: the map, the crystals and the magic ogre potion held. Each entry
+    // to the enclave feeds the guard a nightshade, and the cave that gives the next one needs the map.
     ...([
       [4, [2380], [], (s: string) => s.includes('MILESTONE 6 ') && !s.includes('MILESTONE 3 ')],
-      [7, [2380, 2381, 2398], [560, 2357], (s: string) => s.includes('MILESTONE 8 ') && !s.includes('MILESTONE skavid ')],
-      [10, [2380, 2381, 2395], [560, 2357, 249, 227, 2391, 247], (s: string) => s.includes('MILESTONE 11 ') && !s.includes('MILESTONE 8 ')],
+      [7, [2376, 2380, 2381, 2398], [560, 2357], (s: string) => s.includes('MILESTONE 8 ') && !s.includes('MILESTONE skavid ')],
+      [10, [2376, 2380, 2381, 2395], [560, 2357, 249, 227, 2391, 247], (s: string) => s.includes('MILESTONE 11 ') && !s.includes('MILESTONE 8 ')],
     ] as const).map(([stage, add, spent, steps]) => ({
       key: `extra:watchtower-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_itwatchtower!,
