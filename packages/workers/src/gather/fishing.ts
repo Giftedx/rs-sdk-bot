@@ -4283,6 +4283,10 @@ function shiloSpotCandidates(s: BotWorldState, method: FishMethod, radius: numbe
 export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius = 40, cost?: (spot: NearbyNpc) => number | null): NearbyNpc | undefined {
     const list = shiloSpotCandidates(s, method, radius);
     if (!cost || list.length < 2) return list[0];
+    // A spot next to the player costs 0 steps (findPath has no path to the tile the player stands on).
+    const me = s.player;
+    const next = me && list.find(n => Math.abs(n.x - me.worldX) + Math.abs(n.z - me.worldZ) === 1);
+    if (next) return next;
     return list.map(n => ({ n, c: cost(n) ?? Infinity })).sort((a, b) => a.c - b.c)[0]!.n;
 }
 

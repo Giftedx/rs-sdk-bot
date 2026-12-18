@@ -3538,6 +3538,12 @@ test('pickShiloFishSpot with path costs takes the spot with the shortest path ov
     expect(pickShiloFishSpot(st, 'fly', 40)?.index).toBe(1);
     // A spot with no path goes last.
     expect(pickShiloFishSpot(st, 'fly', 40, n => (n.index === 2 ? null : 40))?.index).toBe(1);
+    // The spot next to the player wins with no cost call: findPath gives no path to the player's own tile, and hosted
+    // bench run 50261064079 seed 8 walked away from its spot 449 times when that spot cost Infinity.
+    const at = { ...st, player: { worldX: 2841, worldZ: 2970 } } as unknown as BotWorldState;
+    let calls = 0;
+    expect(pickShiloFishSpot(at, 'fly', 40, () => (calls++, null))?.index).toBe(1);
+    expect(calls).toBe(0);
 });
 
 test('shiloWalkRedirect stops a long walk when a spot with a shorter path comes into view', () => {
