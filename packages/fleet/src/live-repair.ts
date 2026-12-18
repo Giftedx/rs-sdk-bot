@@ -57,6 +57,27 @@ const OWNER: ReadonlyArray<[LiveRepairKind, RegExp]> = [
     ['repeat-failure', /\bREPEAT_FAILURE\b/],
 ];
 
+// live-runner.ts liveHold before a stage: `stop file present at <path>` for an account stop file (`stop-<account>`,
+// no extension). Another stop file (a chain stop, a `.held` file) has no account to check, so it holds as before.
+const PRE_STAGE_STOP = /stop file present at .*[\\/]stop-[A-Za-z0-9_ ]{1,12}\s*$/;
+
+/**
+ * True when a stop file holds `account` or a partner that its live-runner job names (ironman-accounts.ts
+ * ironmanPartners: partner name, lower case, to the Iron Man accounts that name it).
+ */
+export function liveStopFile(
+    account: string,
+    partners: ReadonlyMap<string, readonly string[]>,
+    stopped: (name: string) => boolean,
+): boolean {
+    if (stopped(account)) return true;
+    const lower = account.toLowerCase();
+    for (const [partner, owners] of partners) {
+        if (owners.some(o => o.toLowerCase() === lower) && stopped(partner)) return true;
+    }
+    return false;
+}
+
 // The runner's own verdict on a failed stage (live-runner.ts, stage-receipt.ts isTransientStageFailure): a stage that
 // failed for a cause that clears by itself retries, every other failed stage holds.
 const TRANSIENT_STAGE = /Stage \S+ failed \(.*\); transient launch failure, safe to retry/;
@@ -77,7 +98,14 @@ export function classifyLiveEnd(o: { reason: string; result?: string; runnerLine
     if (/^died\b/.test(o.reason)) return { kind: 'died', retry: false, why: 'the account died; the route or the food plan needs a repair' };
     const texts = [o.result, o.runnerLine].filter((t): t is string => !!t && t.trim() !== '');
     for (const text of texts) {
-        for (const [kind, re] of OWNER) if (re.test(text)) return failedStageRepair({ kind, retry: false, why: text.slice(0, 200) }, texts);
+        for (const [kind, re] of OWNER) {
+            if (!re.test(text)) continue;
+            const repair = failedStageRepair({ kind, retry: false, why: text.slice(0, 200) }, texts);
+            // A stop file that the runner saw before a stage (its own or a partner's) failed no stage: the run starts
+            // again once no stop file of the main or its partners is present (liveRepairStep stopFile). A partner's
+            // stop file ended live MoreHaggis "gave-up" before plan-19, and the end held after the file was removed.
+            return kind === 'owner-hold' && !repair.stage && PRE_STAGE_STOP.test(text) ? { ...repair, retry: true } : repair;
+        }
     }
     for (const text of texts) {
         if (TRANSIENT_STAGE.test(text)) return { kind: 'transient-stage', retry: true, why: text.slice(0, 200) };
