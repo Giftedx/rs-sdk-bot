@@ -8,6 +8,8 @@
 // (%murder_poisonproof_progress 3): the poison salesman's "Who did you sell Poison to at the house?" (1,
 // area_seers/scripts/poison_salesman.rs2:32-36), the murderer's "Why'd you buy poison the other day?" (2, anna.rs2:34-39
 // and the same in each suspect's script), and a search of the murderer's own loc (3, quest_murder.rs2:1-103).
+// A started journal runs this script again from the guard (packages/workers/src/quest/resume.ts murderJournalStage).
+// Benches: extra:sweep-murder-resume-anna, extra:sweep-murder-resume-elizabeth.
 import { openQuest, type PlanToken } from './quest-lib';
 
 // at: the tile to stand on; the barrels sit against walls and the client route can end on the wrong side (trial 1).
