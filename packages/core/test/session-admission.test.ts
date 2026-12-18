@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {beginSessionAttempt} from '../src/session-lifecycle';
-import {SessionAdmissionError,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
+import {SessionAdmissionError,liveAccountServer,liveLogoutRef,withSessionAdmission} from '../src/session-admission';
 const server='rs-sdk-demo.fly.dev';
 function fixture(){
  const base=mkdtempSync(join(tmpdir(),'launch-session-')),root=join(base,'.practice/session-lifecycle');
@@ -129,6 +129,34 @@ test('a live Ironman start admits a dropped session under dead pre-connect failu
   g.attempt('KiltOpen').record('connect-failed',CRC_FETCH_REFUSED);
   expect(()=>liveLogoutRef('KiltOpen',g.base,false,Date.now()+AGED,dead,{dropped:true})).toThrow('not confirmed');
  }
+});
+
+// Live HaggisIron logs in to rs-sdk.maxbittker.com (its bot.env SERVER), so its receipts and status rows sit under that
+// name. A read under LIVE_SERVER found none of them and admitted every start with no check.
+test('admission reads the receipts and status of the server that the account logs in to',()=>{
+ const f=fixture(),dial='rs-sdk.maxbittker.com';
+ const botEnv=(account:string,server:string)=>{
+  const dir=join(f.base,'vendor','rs-sdk','bots',account);
+  mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'bot.env'),'SERVER='+server+'\n');
+ };
+ const root=join(f.base,'.practice/session-lifecycle');
+ botEnv('Hag',dial);botEnv('Local','localhost:8888');
+ expect(liveAccountServer('Hag',f.base)).toBe(dial);
+ // A practice server, an unknown host and a missing bot.env read under LIVE_SERVER.
+ expect(liveAccountServer('Local',f.base)).toBe(server);
+ botEnv('Elsewhere','example.org');expect(liveAccountServer('Elsewhere',f.base)).toBe(server);
+ expect(liveAccountServer('NoEnv',f.base)).toBe(server);
+ // An open session on the account's own server refuses every start; a dropped one admits only a live Ironman start.
+ const open=beginSessionAttempt({account:'Hag',server:dial},{root});open.record('connected');open.record('ready');
+ expect(()=>liveLogoutRef('Hag',f.base,false,Date.now(),dead,{dropped:true})).toThrow('account logout is not confirmed: Hag session active');
+ open.record('ended','disconnected');
+ expect(()=>liveLogoutRef('Hag',f.base,false,Date.now(),dead)).toThrow('not confirmed');
+ expect(liveLogoutRef('Hag',f.base,false,Date.now(),dead,{dropped:true})).toEqual({kind:'producer',attemptId:open.attemptId});
+ // Its status row names the dial host: a newer uncovered row refuses.
+ const logged=beginSessionAttempt({account:'Hag',server:dial},{root});logged.record('connected');logged.record('ended','logged-out');
+ expect(liveLogoutRef('Hag',f.base,false,Date.now(),dead)).toEqual({kind:'producer',attemptId:logged.attemptId});
+ writeFileSync(join(f.base,'.practice/status','Hag.json'),JSON.stringify({name:'Hag',server:dial,started:Date.now()+10_000,sessionAttemptId:'other'}));
+ expect(()=>liveLogoutRef('Hag',f.base,false,Date.now(),dead)).toThrow('not covered');
 });
 
 test('an admission refusal names its account and keeps the text of the refusal',()=>{

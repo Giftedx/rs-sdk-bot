@@ -110,6 +110,28 @@ describe('the repair step', () => {
         expect(liveRepairLogoutOf('IronKilt', deps)).toBe('confirmed');
         expect(liveRepairLogoutOf('HaggisIron', { ...deps, read: () => { throw Error('unreadable'); } })).toBe('invalid');
     });
+
+    // Live IronKilt: a takeover login after a dropped session failed before any game socket, and the repair held on
+    // "logout held". Dead pre-connect attempts above a settled session take that session's logout state.
+    test('a held proof above a settled session takes the logout state of that session', () => {
+        const held = { state: 'held' as const, reason: 'connect failed without an observed end' };
+        const ends: Record<string, { end: 'logged-out' | 'disconnected' } | null> = {
+            'IronKilt@rs-sdk-demo.fly.dev': { end: 'disconnected' },
+            'HaggisIron@rs-sdk.maxbittker.com': { end: 'logged-out' },
+        };
+        const asked: string[] = [];
+        const below = (account: string, server: string) => { asked.push(`${account}@${server}`); return ends[`${account}@${server}`] ?? null; };
+        const deps = { serverOf: (a: string) => a === 'HaggisIron' ? 'rs-sdk.maxbittker.com' : null, fallback: 'rs-sdk-demo.fly.dev', read: () => held, below };
+        expect(liveRepairLogoutOf('IronKilt', deps)).toBe('dropped');
+        expect(liveRepairLogoutOf('HaggisIron', deps)).toBe('confirmed');
+        // An attempt that sent its login block (no settled session below) stays held, and so does a read with no rule.
+        expect(liveRepairLogoutOf('Other', deps)).toBe('held');
+        expect(liveRepairLogoutOf('IronKilt', { ...deps, below: undefined })).toBe('held');
+        // A proof that is not held never asks for the session below.
+        asked.length = 0;
+        expect(liveRepairLogoutOf('IronKilt', { ...deps, read: () => ({ state: 'confirmed' as const }) })).toBe('confirmed');
+        expect(asked).toEqual([]);
+    });
 });
 
 test('only the live runner script is a live Ironman job, and a passed stage or finished step is progress', () => {

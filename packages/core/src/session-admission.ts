@@ -1,7 +1,8 @@
-import { LIVE_SERVER } from './websocket-proxy';
+import { LIVE_SERVER, gameDialAddress } from './websocket-proxy';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {liveStatusDir,statusReadDirs} from './practice-paths';
+import {serverFromEnv} from './bot-env-server';
+import {liveStatusDir,resolveBotEnvPath,statusReadDirs} from './practice-paths';
 import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {pidAlive} from './session-takeover';
@@ -20,8 +21,19 @@ export const BOOTSTRAP_STATUS_AGE_MS=15*60*1000;
 // No log reconstruction: the producer owns every new connection attempt. Historical sessions need an
 // explicitly sealed legacy claim; a missing status or a RESULT string never proves their logout.
 // A repair (required) keeps the authenticated recovery path: it needs producer proof.
+// The live world has two names: LIVE_SERVER and the host that gameDialAddress dials for it.
+const isLiveWorld=(server:unknown):server is string=>typeof server==='string'&&gameDialAddress(server)===gameDialAddress(LIVE_SERVER);
+/** The server name that keys `account`'s live session receipts: the SERVER of its bot.env when that names the live
+ * world, else LIVE_SERVER. The session lifecycle keys each receipt by the server of the login, and live HaggisIron logs
+ * in to rs-sdk.maxbittker.com, so a read under LIVE_SERVER finds none of its proofs. */
+export function liveAccountServer(account:string,base:string):string{
+ let env:string;
+ try{env=readFileSync(resolveBotEnvPath(account,base),'utf8');}catch{return LIVE_SERVER;}
+ const server=serverFromEnv(env);
+ return isLiveWorld(server)?server:LIVE_SERVER;
+}
 function assertStatusCovered(status:any,account:string,attemptId:string,createdAt:number,loggedOutAt:number){
- if(status?.server!==LIVE_SERVER)return;
+ if(!isLiveWorld(status?.server))return;
  if(Number.isFinite(status.at)&&status.at>loggedOutAt&&!Number.isFinite(status.started)&&!status.sessionAttemptId)throw Error('latest status is not covered by the producer logout: '+account);
  if((Number.isFinite(status.started)&&status.started>loggedOutAt)
   ||(status.sessionAttemptId&&status.sessionAttemptId!==attemptId&&(!Number.isFinite(status.started)||status.started>=createdAt)))throw Error('latest status is not covered by the producer logout: '+account);
@@ -82,8 +94,8 @@ export function sessionBelowDeadPreConnects(account:string,server:string,lifecyc
 // attempts after it changed nothing in the world, so the next login takes the dropped player over, as it would directly
 // after the drop. The controller accepts only the latest attempt as a repair proof (swarm.ts currentLogout), so a
 // repair never takes this path.
-function priorConfirmedAfterDeadPreConnects(account:string,root:string,status:any,alive:(pid:number)=>boolean,now:number,dropped:boolean):ProducerProofRef|null{
- const below=sessionBelowDeadPreConnects(account,LIVE_SERVER,{root},alive,now);
+function priorConfirmedAfterDeadPreConnects(account:string,server:string,root:string,status:any,alive:(pid:number)=>boolean,now:number,dropped:boolean):ProducerProofRef|null{
+ const below=sessionBelowDeadPreConnects(account,server,{root},alive,now);
  if(!below||(below.end!=='logged-out'&&!dropped))return null;
  assertStatusCovered(status,account,below.attemptId,below.createdAt,below.endedAt);
  return{kind:'producer',attemptId:below.attemptId};
@@ -96,13 +108,14 @@ export const DROPPED_SESSION_REASON='ended disconnected';
 export function liveLogoutRef(account:string,base:string,required=false,now=Date.now(),
  alive:(pid:number)=>boolean=pidAlive,options:LiveAdmissionOptions={}):LiveLogoutRef|null{
  assertNoRecoveryLease(account,base);
- const root=resolveLifecycleRoot(account,LIVE_SERVER,base),proof=readLogoutProof(account,LIVE_SERVER,{root});
+ const server=liveAccountServer(account,base);
+ const root=resolveLifecycleRoot(account,server,base),proof=readLogoutProof(account,server,{root});
  const statusDirs=statusReadDirs(base);
  const statusPath=statusDirs.map(dir=>join(dir,account+'.json')).find(p=>existsSync(p))??join(liveStatusDir(base),account+'.json');
  let status:any=null;
  if(existsSync(statusPath))status=JSON.parse(readFileSync(statusPath,'utf8'));
  if(proof.state==='confirmed'){
-  const latest=readAttemptReceiptById(account,LIVE_SERVER,proof.attemptId,{root})?.receipt;
+  const latest=readAttemptReceiptById(account,server,proof.attemptId,{root})?.receipt;
   if(!latest)throw Error('producer logout receipt changed: '+account);
   assertStatusCovered(status,account,proof.attemptId,latest.createdAt,proof.loggedOutAt);
   return{kind:'producer',attemptId:proof.attemptId};
@@ -112,7 +125,7 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
   // next login takes the player over (World.ts "Taking over existing session"), which is not a relog (Playtime.ts).
   // A session that is still open, a failed connect and an unknown end stay held for the session recovery.
   if(options.dropped&&proof.reason===DROPPED_SESSION_REASON)return{kind:'producer',attemptId:proof.attemptId};
-  const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,root,status,alive,now,options.dropped===true);
+  const fallback=required?null:priorConfirmedAfterDeadPreConnects(account,server,root,status,alive,now,options.dropped===true);
   if(fallback)return fallback;
  }
  if(proof.state!=='none')throw Error('account logout is not confirmed: '+account+' '+proof.reason);
@@ -121,13 +134,13 @@ export function liveLogoutRef(account:string,base:string,required=false,now=Date
  const claimPath=existsSync(liveClaim)?liveClaim:legacyClaim;
  if(existsSync(claimPath)){
   const claim=JSON.parse(readFileSync(claimPath,'utf8'));
-  if(claim.account?.toLowerCase()!==account.toLowerCase()||claim.server!==LIVE_SERVER||claim.statusPath!==statusPath)throw Error('legacy logout claim identity mismatch: '+account);
+  if(claim.account?.toLowerCase()!==account.toLowerCase()||claim.server!==server||claim.statusPath!==statusPath)throw Error('legacy logout claim identity mismatch: '+account);
   const checked=verifyLegacyLogout(claim,{root});
   if(checked.state!=='legacy-confirmed')throw Error('legacy logout claim refused: '+account+' '+checked.reason);
   return claim;
  }
- if(!required&&status?.server===LIVE_SERVER&&Number.isFinite(status.at)&&status.at>0&&now-status.at>=BOOTSTRAP_STATUS_AGE_MS)return{kind:'bootstrap',account,statusAt:status.at};
- if(required||status?.server===LIVE_SERVER)throw Error('account needs an explicit legacy logout claim: '+account);
+ if(!required&&isLiveWorld(status?.server)&&Number.isFinite(status.at)&&status.at>0&&now-status.at>=BOOTSTRAP_STATUS_AGE_MS)return{kind:'bootstrap',account,statusAt:status.at};
+ if(required||isLiveWorld(status?.server))throw Error('account needs an explicit legacy logout claim: '+account);
  return null;
 }
 
