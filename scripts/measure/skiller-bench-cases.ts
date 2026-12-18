@@ -938,11 +938,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         { presetConfig: { position: { x: 2956, z: 3490, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 },
             equipment: [{ id: 35, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }] } }),
       key: 'extra:goblin-mail-3-village', timeoutMs: 900_000 },
-    // Shilo Village's three bones by chicken kills at Tai Bwo Wannai (spawns 2780,3064 to 2808,3067), as the zombiequeen
-    // sweep gathers them. QUEST_SWEEP_KILLS gives the ticks and the idle ticks of the series (gather/execute.ts nextKillPack).
-    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['526', '3', 'TICKS=600'],
-        { presetConfig: { position: { x: 2780, z: 3064, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } } }),
-      key: 'extra:bones-3-tai-bwo-chickens' },
     // HaggisIron plan-33's doogle leaves errand from where the step before it ended (Sheep Herder, 2617,3299), not from
     // the host's place. `far-held` has no NEAR: the nearest spawn is the Feldip one at 2562,2973, and the bank walk ends
     // past TICKS with the item held. `far-near` is the errand step as errand-stack.ts errandStep writes it. A pass banks

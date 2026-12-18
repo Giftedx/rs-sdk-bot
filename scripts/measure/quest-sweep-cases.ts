@@ -269,6 +269,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     },
     // Sheep Shearer at Fred with the 20 balls and no food (the sheep-shearer row after its bank-all): a no-fight quest
     // (sweep-plan.ts NO_FIGHT_QUESTS) walks to no bank for the preset's meals.
+    // The zombiequeen sweep's three bones by chicken kills at Tai Bwo Wannai (spawns 2780,3064 to 2808,3067), with no
+    // bones in the pack, from the pack where route chain 50298528624 seed 7 stood 23 ticks (gather/execute.ts
+    // nextKillPack). QUEST_SWEEP_KILLS gives the ticks and the idle ticks of the series.
+    { key: 'extra:zombiequeen-bones-tai-bwo', script: 'scripts/aio-quester.ts', preset: 'quest_zombiequeen', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'zombiequeen', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_zombiequeen!, position: { x: 2785, z: 3064, level: 0 },
+        inventory: (PRESETS.quest_zombiequeen!.inventory ?? []).filter(i => i.id !== 526) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS \{"item":526,/m.test(s) },
     { key: 'extra:sheep-sweep-no-food', script: 'scripts/aio-quester.ts', preset: 'quest_sheep', scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_sheep!, inventory: (PRESETS.quest_sheep!.inventory ?? []).filter(i => i.id === 1759) },
       pass: s => ok(s) && !/^QUEST_SWEEP_BANK /m.test(s) && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s) },
