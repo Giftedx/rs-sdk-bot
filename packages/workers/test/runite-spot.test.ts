@@ -244,3 +244,27 @@ test('the Shilo spotter ends when the account it serves completes Family Crest, 
     expect(SITE_WATCH['shilo-gems'].isUp([gem], { x: 2820, z: 2998, level: 0 })).toBe(true);
     expect(SITE_WATCH['shilo-gems'].isUp([{ ...gem, id: 452, optionsWithIndex: [] }], { x: 2820, z: 2998, level: 0 })).toBe(false);
 });
+
+test('the spotter goes to the first site row within reach of the served account, and leaves it once the account is past it', async () => {
+    const { nextSpotStop, rowPassed, siteOfStep } = await import('../src/gather/runite-spot');
+    expect(siteOfStep('scripts/route/crest-prep.ts')).toBe('shilo-gems');
+    expect(siteOfStep('scripts/route/rune-axe.ts CAP=5000')).toBe('heroes-runite');
+    expect(siteOfStep('scripts/aio-quester.ts sweep crest')).toBeNull();
+    const order = [
+        { row: 'a', steps: ['scripts/aio-quester.ts sweep a'] },
+        { row: 'b', steps: [] },
+        { row: 'rune-axe', steps: ['scripts/route/rune-axe.ts CAP=5000'] },
+        { row: 'c', steps: [] },
+        { row: 'family-crest', steps: ['scripts/aio-skiller.ts foraging', 'scripts/route/crest-prep.ts'] },
+    ];
+    expect(nextSpotStop(order, 'a', 1)).toBeNull();
+    expect(nextSpotStop(order, 'a', 2)).toEqual({ site: 'heroes-runite', row: 'rune-axe', rowsAway: 2 });
+    expect(nextSpotStop(order, 'rune-axe', 0)).toEqual({ site: 'heroes-runite', row: 'rune-axe', rowsAway: 0 });
+    expect(nextSpotStop(order, 'c', 3)).toEqual({ site: 'shilo-gems', row: 'family-crest', rowsAway: 1 });
+    // An account whose row is not in the order: no guess.
+    expect(nextSpotStop(order, 'gone', 9)).toBeNull();
+    expect(nextSpotStop(order, null, 9)).toBeNull();
+    expect(rowPassed(order, 'c', 'rune-axe')).toBe(true);
+    expect(rowPassed(order, 'rune-axe', 'rune-axe')).toBe(false);
+    expect(rowPassed(order, 'gone', 'rune-axe')).toBe(false);
+});

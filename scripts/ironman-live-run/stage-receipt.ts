@@ -3,7 +3,7 @@
 // points for a sweep, Runecraft and the other loop skills at 99 for a loop, and for a planner row (plan-stages.ts) its
 // quests, levels and items as well. The exit code alone never passes a stage.
 // This module makes no game calls, so the resume and pass rules are testable without a login.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 
@@ -197,6 +197,45 @@ export interface KeyedState {
     account: string;
     alt: string;
     stages: Record<string, StageRecordLike>;
+}
+
+export type CurrentStage = { stage: string; status: string; startedAt: number | null };
+
+/** The stage that runs, or else the stage that started last, of a runner state file. */
+export function currentStage(state: unknown): CurrentStage | null {
+    const stages = (state as { stages?: Record<string, { status?: unknown; startedAt?: unknown }> } | null)?.stages;
+    if (!stages || typeof stages !== 'object') return null;
+    let best: CurrentStage | null = null;
+    for (const [stage, rec] of Object.entries(stages)) {
+        const status = typeof rec?.status === 'string' ? rec.status : 'unknown';
+        const parsed = typeof rec?.startedAt === 'string' ? Date.parse(rec.startedAt) : NaN;
+        const cand = { stage, status, startedAt: Number.isFinite(parsed) ? parsed : null };
+        if (status === 'running') return cand;
+        if (!best || (cand.startedAt ?? -1) > (best.startedAt ?? -1)) best = cand;
+    }
+    return best;
+}
+
+/**
+ * The plan row that `account` runs now, or ran last: the current stage of its newest runner state file
+ * (`state-<account>-<partner>.json` in `liveDir`). Null with no readable state file.
+ */
+export function currentRowOf(liveDir: string, account: string): string | null {
+    const safe = account.replace(/[^A-Za-z0-9_-]/g, '_');
+    let best: { mtime: number; file: string } | null = null;
+    try {
+        for (const name of readdirSync(liveDir)) {
+            if (!name.startsWith(`state-${safe}-`) || !name.endsWith('.json')) continue;
+            const file = join(liveDir, name);
+            const mtime = statSync(file).mtimeMs;
+            if (!best || mtime > best.mtime) best = { mtime, file };
+        }
+        if (!best) return null;
+        const stage = currentStage(JSON.parse(readFileSync(best.file, 'utf8')));
+        return stage ? stageRow(stage.stage) : null;
+    } catch {
+        return null;
+    }
 }
 
 /** One state file for each account and partner pair, so one account never resumes from another's passes. */
