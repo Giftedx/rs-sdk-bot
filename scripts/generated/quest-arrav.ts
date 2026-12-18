@@ -28,6 +28,8 @@ import { openQuest } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { accountOnline } from '../../packages/core/src/bot';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 
 const MAIN = process.argv[2]!;
 const PREPARE = process.argv[3] === '--prepare-helper';
@@ -74,6 +76,20 @@ export const ARRAV_SPOTS = [
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
 type MainSession = NonNullable<NonNullable<Parameters<typeof openQuest>[0]>['session']>;
+
+/**
+ * Why a helper cannot do the Phoenix side, from its quest journal before its first walk (empty: it can). A complete
+ * Phoenix side leaves the chest empty (quest_blackarmgang.rs2:36), and Hero's Quest needs it complete (quest_hero.rs2:4),
+ * so a Hero's Quest Phoenix partner is no Arrav partner. The helper part starts at Reldo, which serves only a quest not
+ * started. A helper that holds the key and the Phoenix half did its part already. MoreHaggis plan-19-qp-free-early sent
+ * Mightyrod, the HaggisIron Hero's Quest Phoenix partner, to Reldo.
+ */
+export function arravPartnerRefusals(journal: string | undefined, key: number, half: number): string[] {
+    if (key >= 1 && half >= 1) return [];
+    if (journal === 'complete') return ['Shield of Arrav complete: the Phoenix chest gives no second half'];
+    if (journal === 'started') return ['Shield of Arrav started without the key and the Phoenix half: the helper part starts at Reldo'];
+    return [];
+}
 
 // Starts `start` at the first call and returns the same promise to every later call.
 export function onceStart<T>(start: () => Promise<T>): () => Promise<T> {
@@ -217,7 +233,7 @@ async function helperPart(q: Q): Promise<void> {
         }
         await q.s.bot.closeBank();
         await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
-        if (q.cnt(995) < 20) await q.fail(`helper needs 20 coins for Baraek (held=${q.cnt(995)})`);
+        if (q.cnt(995) < 20) await q.fail(`${PARTNER_KIT_MISSING} ["20 coins for Baraek"] helper needs 20 coins for Baraek (held=${q.cnt(995)})`);
     }
     await q.talk('reldo 1', NPC.reldo, [/in search of a quest/i], () => q.sawText(/a book called 'the shield of arrav'/i), AT.reldo);
     q.milestone('h-reldo');
@@ -266,6 +282,9 @@ async function helperPart(q: Q): Promise<void> {
 }
 
 try {
+    const journal = questFlags((h.s as any).client)?.find(f => f.name === 'Shield of Arrav')?.state;
+    const refusals = arravPartnerRefusals(journal, h.cnt(ITEM.key), h.cnt(ITEM.half1));
+    if (refusals.length) await h.fail(`${PARTNER_CANNOT_SERVE} ${JSON.stringify(refusals)}`);
     if (PREPARE) {
         await helperPart(h);
         const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);

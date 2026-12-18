@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_SPOTS, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
+import { ARRAV_SPOTS, arravPartnerRefusals, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -8,6 +8,16 @@ describe('Shield of Arrav quest script', () => {
     test('the helper sees the exact login in its displayed form', () => {
         expect(seesPartner([{ name: 'Iron Test' }], 'Iron_Test')).toBe(true);
         expect(seesPartner([{ name: 'IronTest' }, { name: 'Iron Test2' }], 'Iron_Test')).toBe(false);
+    });
+    test('a helper whose Phoenix side is done or started elsewhere refuses before its first walk', () => {
+        expect(arravPartnerRefusals('not started', 0, 0)).toEqual([]);
+        expect(arravPartnerRefusals(undefined, 0, 0)).toEqual([]);
+        expect(arravPartnerRefusals('unknown', 0, 0)).toEqual([]);
+        // Mightyrod: the HaggisIron Hero's Quest Phoenix partner, so its Phoenix side is complete.
+        expect(arravPartnerRefusals('complete', 0, 0)).toEqual(['Shield of Arrav complete: the Phoenix chest gives no second half']);
+        expect(arravPartnerRefusals('started', 1, 0)).toEqual(['Shield of Arrav started without the key and the Phoenix half: the helper part starts at Reldo']);
+        // A staged helper (a --prepare-helper pre-stage passed) holds both items: it serves.
+        expect(arravPartnerRefusals('started', 1, 1)).toEqual([]);
     });
     test('importing quest-arrav is side-effect free outside main or QUEST_SESSION', () => {
         expect(typeof runQuestArrav).toBe('function');

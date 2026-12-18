@@ -96,16 +96,42 @@ export function partnerPrestages(
     return out;
 }
 
-// A pre-stage prints this marker when the partner's bank lacks its kit (quest-hero.ts --prepare-helper).
+// A pre-stage prints this marker when the partner's bank lacks its kit (quest-hero.ts and quest-arrav.ts
+// --prepare-helper).
 export const PARTNER_KIT_MISSING = 'PARTNER_KIT_MISSING';
+// A pre-stage prints this marker when the partner's quest state rules it out (quest-arrav.ts arravPartnerRefusals).
+export const PARTNER_CANNOT_SERVE = 'PARTNER_CANNOT_SERVE';
 
 /**
- * What a finished pre-stage means for its stage. A missing kit stops the run before the main account logs in for a
- * stage the partner cannot serve. Any other failure lets the stage run: the stage's own partner run banks and walks.
+ * The partner's walk that has no route, when the pre-stage failed on the tile the walk started from: the stage's own
+ * partner run starts on that tile and the same search gives the same answer (workers/src/logistics/walk.ts
+ * noRouteResult). MoreHaggis plan-19-qp-free-early: Mightyrod had no route from 2782,3197 to Reldo in the pre-stage, and
+ * the stage ran anyway: the main banked and logged out, then the partner failed on the same walk.
+ */
+export function prestageNoRoute(text: string): string | null {
+    const walks = [...text.matchAll(/^WALK_NO_ROUTE (\{.*\})\s*$/gm)];
+    const ends = [...text.matchAll(/^RESULT fail .*?\bat=(\d+),(\d+),(\d+)\b/gm)];
+    if (!walks.length || !ends.length) return null;
+    let walk: { from?: { x: number; z: number; level: number }; to?: { x: number; z: number; level: number } };
+    try { walk = JSON.parse(walks[walks.length - 1]![1]!); } catch { return null; }
+    const end = ends[ends.length - 1]!;
+    const { from, to } = walk;
+    if (!from || !to || `${from.x},${from.z},${from.level}` !== `${end[1]},${end[2]},${end[3]}`) return null;
+    return `no route from ${from.x},${from.z},${from.level} to ${to.x},${to.z},${to.level}`;
+}
+
+/**
+ * What a finished pre-stage means for its stage. A missing kit, a quest state that rules the partner out, or a walk
+ * with no route from the partner's tile stops the run before the main account plays the first step of a stage the
+ * partner cannot serve. Any other failure lets the stage run: the stage's own partner run banks and walks.
  */
 export function prestageVerdict(code: number, text: string): { block: boolean; reason: string } {
     const kit = text.match(new RegExp(PARTNER_KIT_MISSING + ' (\\[[^\\]]*\\])'));
     if (kit) return { block: true, reason: 'partner kit missing ' + kit[1] };
+    const refused = text.match(new RegExp(PARTNER_CANNOT_SERVE + ' (\\[[^\\]]*\\])'));
+    if (refused) return { block: true, reason: 'partner cannot serve ' + refused[1] };
+    const noRoute = code !== 0 ? prestageNoRoute(text) : null;
+    if (noRoute) return { block: true, reason: 'partner ' + noRoute };
     if (code !== 0) return { block: false, reason: 'pre-stage exit ' + code + '; the stage stages the partner itself' };
     return { block: false, reason: 'partner staged' };
 }
