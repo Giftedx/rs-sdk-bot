@@ -709,7 +709,7 @@ async function stepNpc(ctx: GatherCtx, g: Gather, before: number): Promise<StepO
 // a kill, the next pack is the nearest spawn of the same source out of view and at most KILL_PACK_TILES away: the Tai
 // Bwo Wannai chickens spawn at 2780,3064 and 2808,3067, and a sweep that waited at 2790,3064 stood 23 ticks for a chicken
 // that was 21 tiles east (route chain 50298528624 seed 7, shilo-village). Goblin Village keeps its two measured packs in
-// m46_54. A move is made once per kill, so a failed walk never bounces between packs. Bench: extra:zombiequeen-bones-tai-bwo.
+// m46_54. A move is made once per kill, so a failed walk never bounces between packs. Bench: extra:jungle-zombiequeen-bone-kills.
 export const KILL_PACK_TILES = 40;
 export function nextKillPack(item: number, here: Tile, kills: number, switchedAt: number): Tile | undefined {
     if (kills <= switchedAt) return;
