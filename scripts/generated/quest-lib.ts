@@ -1464,6 +1464,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                         talkEarly++;
                         console.log(`TALK_EARLY ${label} t${s.tick()} tokens ${planned.length} drain ${drain}`);
                         activePlanTail = undefined; recording = null;
+                        // The page reads closed on this state, as after a continue on a last page: a talk that follows
+                        // clicks its npc now. While the page read open, the next talk took it for its own and sent its
+                        // plan into it (route chain 50378174471 seed 8, Goblin Diplomacy, wartface 3 at t1279-1281).
+                        closedAt = s.tick();
                         return;
                     }
                 }
