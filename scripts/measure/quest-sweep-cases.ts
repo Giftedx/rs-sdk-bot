@@ -393,11 +393,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
       })() },
     // Scorpion Catcher at journal stage 1 (Thormac gave the cage, %scorpcatcher 76 = 1) from the Camelot bank, the cage
-    // banked. Before the stage-1 resume, the sweep refused: "journal stage 1 has no resume from the start tile".
+    // banked with 1,000 coins. Before the stage-1 resume, the sweep refused: "journal stage 1 has no resume from the
+    // start tile".
     { key: 'extra:sweep-scorpion-resume-stage-1', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
       scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500'],
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2725, z: 3491, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 1 },
-        bank: [{ id: 456, count: 1 }] },
+        bank: [{ id: 456, count: 1 }, { id: 995, count: 1000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"quest":"scorpion","stage":1/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[456\]/m.test(s) },
     // The Barcrawl with no law rune: the walking bar order (quest-barcrawl.ts barcrawlTeleportOrder).
     { key: 'extra:scorpion-barcrawl-walk', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=5000'], pass: ok, timeoutMs: 1_200_000,
