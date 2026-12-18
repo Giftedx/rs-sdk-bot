@@ -19,6 +19,7 @@ import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-gu
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
 import { BRIMHAVEN_ARENA, inBrimhavenArena, inBrimhavenPit } from '../../packages/workers/src/agility/courses';
+import { ARDY_DRUID_STAND, ardyDruidRoomWalk } from '../../packages/workers/src/gather/thieving';
 import { createTaverleyTravel, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { countById } from '../../packages/core/src/inventory-count';
 import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
@@ -749,7 +750,7 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
     }
     if ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564) throw Error('Ardy druid tower door stayed shut');
 
-    await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+    await s.direct({ type: 'walkTo', x: ARDY_DRUID_STAND.x, z: ARDY_DRUID_STAND.z, running: true, reason: 'SDK' });
     await waitTicks(s, 2);
 
     const meleeProtect = protectSessionPrayer(s.sdk, PROTECT.melee);
@@ -815,10 +816,9 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
                 if (!atk.success) unreachableNpcUntil.set(druid.index, now + 15);
                 await waitTicks(s, 2);
             } else {
-                if (player && (player.worldX !== 2562 || player.worldZ !== 3356)) {
-                    await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
-                }
-                await waitTicks(s, 2);
+                const walk = ardyDruidRoomWalk(player);
+                if (walk) await s.direct({ type: 'walkTo', x: walk.x, z: walk.z, running: true, reason: 'SDK' });
+                await waitTicks(s, walk ? 2 : 1);
             }
         }
     } finally {

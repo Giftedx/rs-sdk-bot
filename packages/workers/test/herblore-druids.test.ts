@@ -453,3 +453,16 @@ describe('druid trip prayer restore', () => {
         expect(druidDrinkPrayerDose(3024, 68, 99)).toBe(false);
     });
 });
+
+// Live HaggisIron plan-69-herb-druids t1654-1723: with no free druid the loop walked to 2562,3356 every 2 ticks. The
+// ladder fills that tile, so no walk moved the player, and the stand watch ended the session.
+test('the Ardougne druid room wait sends no walk inside the room and never targets the ladder tile', async () => {
+    const { ARDY_DRUID_STAND, LADDER_DOWN, ardyDruidRoomWalk } = await import('../src/gather/thieving');
+    for (const [x, z] of [[2562, 3357], [2563, 3355], [2561, 3356], [2564, 3356], [2560, 3359]]) {
+        expect(ardyDruidRoomWalk({ worldX: x, worldZ: z, level: 0 })).toBeNull();
+    }
+    expect(ardyDruidRoomWalk({ worldX: 2566, worldZ: 3356, level: 0 })).toEqual(ARDY_DRUID_STAND);
+    expect(ardyDruidRoomWalk({ worldX: 2562, worldZ: 3356, level: 1 })).toEqual(ARDY_DRUID_STAND);
+    expect(ardyDruidRoomWalk(null)).toEqual(ARDY_DRUID_STAND);
+    expect(ARDY_DRUID_STAND).not.toEqual({ x: LADDER_DOWN.x, z: LADDER_DOWN.z });
+});

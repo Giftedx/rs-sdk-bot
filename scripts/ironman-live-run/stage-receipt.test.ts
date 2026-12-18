@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision,
     stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -294,4 +294,16 @@ describe('row items after the supply level', () => {
         expect(stage.outputs.itemsUnlessLevel).toBeUndefined();
         expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Fire talisman not held');
     });
+});
+
+// Live HaggisIron, plan-69-herb-druids: the stand watch ended the session in the Ardougne druid tower, and the runner
+// held the whole Herblore grind as a stage fault.
+test('a session that the stand watch ended is a rerun at once, not a stage fault', () => {
+    const stand = 'STAND stand: 25 ticks at 2561,3356,0 with 3 accepted commands and no move (first interactNpc at t1700) bot=HaggisIron\n'
+        + 'LOGOUT logged-out\nRESULT fail stand: 25 ticks at 2561,3356,0 with 3 accepted commands and no move (first interactNpc at t1700)\n'
+        + 'PLAN_ROW_STEP {"stage":"plan-69-herb-druids","step":"scripts/route/herb-druids.ts 99"}';
+    expect(isSessionStand(1, stand)).toBe(true);
+    expect(isSessionStand(0, stand)).toBe(false);
+    expect(isSessionStand(1, 'RESULT fail session ended: disconnected')).toBe(false);
+    expect(isSessionStand(1, 'RESULT fail Error: worker finished: stand still at the bank')).toBe(false);
 });

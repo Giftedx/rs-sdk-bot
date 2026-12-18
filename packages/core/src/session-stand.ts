@@ -1,13 +1,14 @@
 // A session stand: game ticks keep arriving and the bot keeps sending commands that the client accepts, but nothing
-// in the game answers. The player does not move, animate or change its pack or XP, no game message comes and no
+// in the game answers. The player does not move, animate or change its pack or XP, no game message, hit or combat target
+// comes, the server unsets no map flag (UNSET_MAP_FLAG, the server's answer to a walk or an op that it drops), and no
 // dialog or interface opens. Live tick records show such stands end in a disconnect after 28-48 ticks (HaggisIron
 // tbwt-agility-potion t468-512, regicide-prep t15269-15317, morytania-prep t37-65; IronKilt aio-skiller
 // t20670-20711). The tick-stall watch (tick-stall.ts) does not see them: the ticks do not stop.
 //
 // STAND_TICKS is priced from the 118 live tick records of MoreHaggis, HaggisIron and IronKilt (117,720 logged-in
 // ticks): the longest still stretch that a sign of life ended, with STAND_COMMANDS or more accepted commands in it,
-// is 23 ticks (HaggisIron dwarfcannon walks to 2562,3356); each stand that ended in a disconnect lasted 28 ticks or
-// more. Each tick of a stand costs every open board 1 tick, and the end of the session costs a relog (6 ticks on
+// is 23 ticks (walks to the ladder tile 2562,3356 in the Ardougne druid tower, which never move the player); each
+// stand that ended in a disconnect lasted 28 ticks or more. Each tick of a stand costs every open board 1 tick, and the end of the session costs a relog (6 ticks on
 // every open board, Playtime.ts RELOG_PENALTY_TICKS), so the watch ends a stand at the first tick count that no
 // legit stretch reached, with a margin of 2 ticks.
 import { isAnyWindowOpen } from './windows';
@@ -35,6 +36,11 @@ export interface StandView {
     pack: string;
     xp: number;
     messages: readonly string[];
+    /** Hits on or by the player (StateCollector combatEvents) and its combat target: server data. */
+    hits: readonly string[];
+    target: number;
+    /** UNSET_MAP_FLAG packets so far (opFeedback): the server answered a walk or an op. */
+    unsets: number;
     open: boolean;
 }
 
@@ -50,6 +56,9 @@ export function standView(st: any): StandView | null {
         pack: JSON.stringify(((st.inventory ?? []) as any[]).map(i => i && [i.id, i.count])),
         xp: ((st.skills ?? []) as any[]).reduce((s, k) => s + (k?.experience ?? 0), 0),
         messages: ((st.gameMessages ?? []) as any[]).map(m => `${m?.tick}:${m?.text}`),
+        hits: ((st.combatEvents ?? []) as any[]).map(e => `${e?.tick}:${e?.type}:${e?.damage}`),
+        target: p.combat?.targetIndex ?? -1,
+        unsets: st.opFeedback?.mapFlagUnsetCount ?? 0,
         open: isAnyWindowOpen(st),
     };
 }
@@ -70,7 +79,7 @@ export interface Stand {
  */
 export function createStandWatch(o: { limit?: number; commands?: number } = {}) {
     const limit = o.limit ?? STAND_TICKS, need = o.commands ?? STAND_COMMANDS;
-    let prev: StandView | null = null, seen = new Set<string>();
+    let prev: StandView | null = null, seen = new Set<string>(), seenHits = new Set<string>();
     let since = -1, count = 0, first = '', fired = false;
     let pending: { t: number; type: string; x?: number; z?: number }[] = [];
     const reset = () => { since = -1; count = 0; first = ''; fired = false; pending = []; };
@@ -83,9 +92,11 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
         tick(t: number, st: unknown): Stand | null {
             const v = standView(st);
             if (!v) return null;
-            const fresh = v.messages.some(m => !seen.has(m));
+            const fresh = v.messages.some(m => !seen.has(m)), hit = v.hits.some(h => !seenHits.has(h));
             seen = new Set(v.messages);
-            const sign = !prev || v.tile !== prev.tile || v.moving || v.pack !== prev.pack || v.xp !== prev.xp || fresh || v.open;
+            seenHits = new Set(v.hits);
+            const sign = !prev || v.tile !== prev.tile || v.moving || v.pack !== prev.pack || v.xp !== prev.xp || fresh || v.open
+                || hit || v.target !== prev.target || v.unsets !== prev.unsets;
             prev = v;
             if (sign) { reset(); return null; }
             for (const c of pending) {
@@ -108,7 +119,7 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
 
 /** One line for the session log. */
 export const standLine = (s: Stand): string =>
-    `stand: ${s.ticks} ticks at ${s.tile} with ${s.commands} accepted commands and no move, animation, pack, XP, message or dialog (first ${s.first} at t${s.since})`;
+    `stand: ${s.ticks} ticks at ${s.tile} with ${s.commands} accepted commands and no move, animation, pack, XP, message, hit, server answer or dialog (first ${s.first} at t${s.since})`;
 
 /**
  * Runs a stand watch on a session: each published state and each answered command go to createStandWatch, and
