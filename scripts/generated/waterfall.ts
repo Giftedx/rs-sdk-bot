@@ -358,10 +358,15 @@ try {
     let last = p0;
     const jumps: string[] = [];
     const done = new Set<number>();
+    // Prayer points, Hitpoints and food at each milestone: the drain of each phase, to size the prayer and food supply
+    // (route chain 50042455699 seed 9 reached the return crossing with 3 of 47 points and no food).
+    const prayerHp = (): string => {
+        return `pray=${s.sdk.getState()?.prayers?.prayerPoints ?? -1} hp=${hp()} food=${cnt(FOOD.id)}`;
+    };
     const milestone = (step: number): void => {
         if (done.has(step)) return;
         done.add(step);
-        console.log(`MILESTONE ${step} ${T()}`);
+        console.log(`MILESTONE ${step} ${T()} ${prayerHp()}`);
     };
 
     // Fire giants max hit 11 (str 65, bonus 31) against 10 HP. While `crossing` their room, eat at any lost HP.
@@ -1078,6 +1083,7 @@ try {
         // quest_waterfall.rs2:392 returns the raised chamber to the original room;
         // door2000:287 exits to the ledge, barrel:291 washes safely to2527,3413.
         await step('raised room key exit', () => useOnLoc(ITEM.baxKey, { id: 2002, x: 2604, z: 9900 }), () => inBox(2562,9894,2572,9901), 20, 4);
+        console.log(`MILESTONE return-crossing ${T()} ${prayerHp()}`);
         if (giantCover && (!canPfm() || !await waitUntil(s, pfmOn, { timeoutTicks: 4 }))) await fail('unconfirmed melee protection before the return crossing');
         await step('south key door return', () => useOnLoc(ITEM.baxKey, LOC.giantDoor), () => !findLoc(l => l.id === 2002 && l.x === LOC.giantDoor.x && l.z === LOC.giantDoor.z), 12, 4);
         await dash('return through giant room', [[2568,9891],[2565,9883]]);
