@@ -93,7 +93,8 @@ slow methods. **Conditions:** IrnBru, the Master Guide stage order (`scripts/iro
 loop-a, loop-c1, loop-b, loop-c2, loop-d) with shop runes, arrows and feathers where the shops had stock; the plan is the
 Guide Static order of `bun packages/planner/src/ironman-cli.ts --mode=realistic`, rows mapped to the stage that completed
 them. Hiscore time counts logged-in ticks only (`vendor/rs-sdk/server/engine/src/engine/World.ts` `advancePlaytime`
-for players in `playerLoop`). **Evidence:** the `LEDGER ticks=` lines of `.practice/ironman-live-run/logs/<stage>.log`
+for players in `playerLoop`). **Evidence:** the `LEDGER ticks=` lines of `.practice/ironman-live-run/logs/<account>/<stage>.log`
+(or the shared `logs/<stage>.log` of the runs before per-account logs)
 (equal to `telemetry.jsonl`):
 
 | Part | Plan ticks | Live ticks | Live / plan |

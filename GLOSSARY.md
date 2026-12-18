@@ -13,6 +13,8 @@ The owner asks in plain words. Each row maps those words to the glossary term an
 | "segment", "leg", "block" (of the route) | Route segment, Walk leg | `scripts/measure/ironman-plan-route.ts` |
 | "wasted ticks", "idle ticks", "no tick should be wasted" | Board-ticks, Tick waste | `bun scripts/ironman-live-run/stage-table.ts --account <name>` |
 | "keep watching both", "is it moving", "how's it going", "how far did it get" | Status check, Stage overrun | `bun tools/now.ts`, `bun scripts/ironman-live-run/live-watch.ts --account <name>` |
+| "review the stage", "what did the row cost", "ticks, actions and packets" | Stage review | `bun tools/ironman-stage-review.ts <row>` |
+| "only the ready stages", "play what is ready" | Ready gate | `bun scripts/ironman-live-run/live-runner.ts --account <name> --resume --ready-only` |
 | "plan walks before login", "prewarm", "route timeouts" | Route prewarm | `bun tools/route-prewarm.ts --ironman` |
 | "relog", "the log out thing", "6 extra ticks per log out" | Relog | `packages/workers/src/gather/thieving.ts` (`STUN_RELOG`) |
 | "snipe the ore", "watch the respawn", "gem rock timing", "NPC respawns" | Respawn spotter | `packages/workers/src/gather/runite-spot.ts`, `packages/workers/src/combat/npc-spot.ts` |
@@ -439,6 +441,16 @@ _Source_: `packages/core/src/ledger.ts`, `tools/tick-waste.ts`, `tools/route-led
 A plan stage that runs past twice its planner ticks (`STAGE_OVERRUN_FACTOR`). The live runner prints `STAGE_OVERRUN` once for it.
 _Avoid_: slow stage
 _Source_: `scripts/ironman-live-run/live-runner.ts` (`stageOverrunLine`)
+
+**Stage review**:
+The review of one plan row for each account that played it: the logged-in ticks, logins and relogs of each attempt from its receipts and stage logs, the planner's ticks, the hosted practice ticks, the idle share and longest idles of the `LEDGER` lines, and the commands, refusals and waits of the tick records. It prints the practice bench command that records the row's packet counts.
+_Avoid_: audit (`tools/ironman-stage-audit.ts` checks the open stages of one account)
+_Source_: `tools/ironman-stage-review.ts`
+
+**Ready gate**:
+The stop of an Iron Man run with `--ready-only` before the first stage of its order whose plan row is not in `scripts/ironman-live-run/ready-rows.json`. Each row there names its review PRs and its practice proof. The run stops logged out and ends with `RESULT ok`, so the swarm does not restart it.
+_Avoid_: whitelist
+_Source_: `scripts/ironman-live-run/ready-gate.ts`
 
 **Route prewarm**:
 The pass that plans slow walks before a bot walks them and saves the legs in the shared leg store. The live runner calls it before the first login. A live update calls it after a change to route code. `--ironman` plans the walks of the Ironman plan.

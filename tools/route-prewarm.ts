@@ -4,13 +4,14 @@
 // first takes 7.4 s against 107 s.
 // Usage: bun tools/route-prewarm.ts [--logs <dir>] [--hours 24] [--min-ms 5000] [--budget-ms 1200000] [--store <file>] [--root <checkout for status rows>] [--ironman] [--force] [--dry]
 // live-update (packages/fleet/src/live-update/reload.ts) starts it after an update that changes route code.
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { freemem, setPriority } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import type { Account, Tile } from '../packages/core/src/world';
 import { statusReadDirs } from '../packages/core/src/practice-paths';
 import { PLAN_CACHE_NEAR_TILES } from '../packages/core/src/plan-cache';
 import { PLACE_HUBS } from './ironman-travel';
+import { listStageLogFiles, stageLogsRoot } from '../scripts/ironman-live-run/stage-logs';
 
 const root = resolve(import.meta.dir, '..');
 export const PREWARM_FREE_GB = 7; // FREE_FLOOR_GB (4) plus one route world (about 2.5 GB) and a margin
@@ -214,7 +215,8 @@ export function ironmanSeedWalks(bot = IRONMAN_SEED_BOT): SlowWalk[] {
     return out;
 }
 
-// An Ironman stage log (.practice/ironman-live-run/logs/plan-*.log) is named for its stage, and each run of the stage
+// An Ironman stage log (.practice/ironman-live-run/logs/<account>/plan-*.log, or the shared logs/plan-*.log of earlier
+// runs, scripts/ironman-live-run/stage-logs.ts) is named for its stage, and each run of the stage
 // appends a START line that names its account, whose status gives the walk its skills, quests and bank. The walks of a
 // run belong to the account on the START line above them; a log with no START line (a fleet bot log) is named for its bot.
 const STAGE_ACCOUNT = /\bSTART (\S+) account=([A-Za-z0-9_]+)/;
@@ -234,12 +236,12 @@ export function stageRow(stage: string | undefined): string | undefined {
 }
 
 // The fleet bot logs and the Ironman stage logs: the Ironman run walks only in the second.
-export const DEFAULT_PREWARM_LOG_DIRS = [join(root, '.practice', 'swarm-logs'), join(root, '.practice', 'ironman-live-run', 'logs')];
+export const DEFAULT_PREWARM_LOG_DIRS = [join(root, '.practice', 'swarm-logs'), stageLogsRoot(join(root, '.practice', 'ironman-live-run'))];
 
-const logFiles = (dir: string): { path: string; name: string; mtimeMs: number }[] => {
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir).filter(f => f.endsWith('.log') && !f.startsWith('host-')).map(f => ({ path: join(dir, f), name: f, mtimeMs: statSync(join(dir, f)).mtimeMs }));
-};
+// The logs of a folder and of its account folders (the Ironman stage logs of each account). `name` is the file name:
+// a log with no START line counts for the bot it names.
+const logFiles = (dir: string): { path: string; name: string; mtimeMs: number }[] =>
+    listStageLogFiles(dir, { match: f => f.endsWith('.log') && !f.startsWith('host-') }).map(f => ({ ...f, name: basename(f.path) }));
 
 /** The time of the newest log in `dirs`, or 0 with none. */
 export function newestLogMs(dirs: readonly string[]): number {

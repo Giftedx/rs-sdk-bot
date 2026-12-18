@@ -155,7 +155,10 @@ test('readIronmanRows reads the status, the state file, the stage log tail and t
         writeFileSync(join(live, 'state-HaggisIron-Mightyrod.json'), JSON.stringify({ stages: { 'plan-24-wc-3t-draynor': { status: 'running', startedAt: '2026-12-17T06:48:43.245Z' } } }));
         writeFileSync(join(live, 'state-Held-Mightyrod.json'), JSON.stringify({ stages: { 'plan-02-b': { status: 'passed', startedAt: '2026-12-17T06:48:43.245Z' } } }));
         const s = 'plan-24-wc-3t-draynor';
-        writeFileSync(join(live, 'logs', `${s}.log`), [header(s, 'HaggisIron'), planRow(s, 'wc-3t-draynor'), 'START 3083 3239 0', health(s, 126, 30.2)].join('\n'));
+        // The shared log of earlier runs holds an old attempt; the account's own log (live-runner.ts writes it) wins.
+        writeFileSync(join(live, 'logs', `${s}.log`), [header(s, 'HaggisIron'), planRow(s, 'wc-3t-draynor'), 'START 3083 3239 0', health(s, 40, 9)].join('\n'));
+        mkdirSync(join(live, 'logs', 'HaggisIron'), { recursive: true });
+        writeFileSync(join(live, 'logs', 'HaggisIron', `${s}.log`), [header(s, 'HaggisIron'), planRow(s, 'wc-3t-draynor'), 'START 3083 3239 0', health(s, 126, 30.2)].join('\n'));
         writeFileSync(join(root, '.practice', 'stop-Held'), 'owner hold: wait\nsecond line\n');
         const rows = readIronmanRows(root, new Set(['haggisiron']), NOW);
         expect(rows.map(r => [r.account, r.online, r.runner, r.stage?.stage ?? null, r.tail?.ticks ?? null, r.done, r.hold])).toEqual([

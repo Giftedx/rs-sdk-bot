@@ -1,14 +1,16 @@
 // Writes review-summary.md for one account of the strict Ironman live run from its keyed state, telemetry and stage
 // logs.
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadKeyedState } from './stage-receipt';
 import { formatStageTable, readStageFiles, stageTable } from './stage-table';
+import { listStageLogFiles, stageLogsRoot } from './stage-logs';
 
 // Runtime output of the live run (state, logs, telemetry) stays under the ignored .practice tree.
 const LIVE_DIR = resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run');
-const LOGS_DIR = join(LIVE_DIR, 'logs');
+// The account's stage logs (logs/<account>/) and the shared logs of earlier runs (stage-logs.ts).
+const LOGS_DIR = stageLogsRoot(LIVE_DIR);
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
 const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const SUMMARY_PATH = join(LIVE_DIR, 'review-summary.md');
@@ -136,13 +138,12 @@ function readJsonLines<T>(path: string): T[] {
 }
 
 function scanLogSessions(): TelemetryRow[] {
-    if (!existsSync(LOGS_DIR)) return [];
     const rows: TelemetryRow[] = [];
-    const files = readdirSync(LOGS_DIR).filter(f => f.endsWith('.log')).sort();
+    const files = listStageLogFiles(LOGS_DIR, { accounts: [ACCOUNT] });
     const headerRe = /^=== \[([^\]]+)\] START (\S+)\s+(.*?)\s*===$/;
 
     for (const file of files) {
-        const lines = readFileSync(join(LOGS_DIR, file), 'utf8').split(/\r?\n/);
+        const lines = readFileSync(file.path, 'utf8').split(/\r?\n/);
         let cur: { startedAt: string; stage: string; release?: string; buf: string[] } | null = null;
         const flush = () => {
             if (!cur) return;
@@ -163,6 +164,9 @@ function scanLogSessions(): TelemetryRow[] {
             const m = headerRe.exec(line.trim());
             if (m) {
                 flush();
+                // The shared logs of earlier runs hold every account's attempts: keep this account's only.
+                const owner = /(?:^|\s)account=(\S+)/.exec(m[3] ?? '')?.[1];
+                if (owner && owner !== ACCOUNT) { cur = null; continue; }
                 const kv = parseKv(m[3] ?? '', new Set(['release']));
                 cur = {
                     startedAt: m[1]!,
@@ -362,7 +366,7 @@ function buildReport(): string {
     out.push('');
     // Section 1 reads the runner's stage logs only; this table also reads the manual and resume outputs (*.out).
     out.push('## 6. Ticks, XP and Board-Ticks per Stage (stage logs and manual or resume outputs)');
-    out.push(formatStageTable(stageTable(readStageFiles(LOGS_DIR), { account: state.account ?? ACCOUNT })));
+    out.push(formatStageTable(stageTable(readStageFiles(LOGS_DIR, [state.account ?? ACCOUNT]), { account: state.account ?? ACCOUNT })));
 
     return out.join('\n') + '\n';
 }

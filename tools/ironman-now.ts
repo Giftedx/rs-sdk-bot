@@ -10,6 +10,7 @@ import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 import { liveHold, stopped } from '../scripts/ironman-live-run/owner-hold';
 import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
 import { stateFileFor } from '../scripts/ironman-live-run/stage-receipt';
+import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 
 export { RUNNER_SCRIPT };
 // A status file written less than this long ago belongs to a logged-in session.
@@ -203,8 +204,11 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
         const stage = currentStage(state);
         let tail: StageTail | null = null;
         if (stage) {
-            const log = join(liveDir, 'logs', `${stage.stage}.log`);
-            try { if (existsSync(log)) tail = stageTail(readTail(log, LOG_TAIL_BYTES), job.account); } catch { /* unreadable log */ }
+            // The account's own stage log, or the shared log of the runs before per-account logs (stage-logs.ts).
+            try {
+                const log = stageLogsFor(liveDir, job.account, stage.stage).at(-1);
+                if (log) tail = stageTail(readTail(log, LOG_TAIL_BYTES), job.account);
+            } catch { /* unreadable log */ }
         }
         const row = tail?.row ?? stage?.stage.replace(/^plan-\d+-/, '') ?? null;
         let planned: number | null = null;
