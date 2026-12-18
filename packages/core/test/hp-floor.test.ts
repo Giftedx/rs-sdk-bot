@@ -29,7 +29,11 @@ function world(init: { hp?: number; max?: number; inventory?: any[]; at?: { x: n
     };
     const inbox: any[] = [];
     const listeners = new Set<() => void>();
+    // Splat slots as the client keeps them (own-hitsplats.ts): a type and an end cycle, 30 cycles a tick.
+    const splat = { damageTypes: [0, 0, 0, 0], damageCycles: [0, 0, 0, 0], next: 0 };
     const client = {
+        localPlayer: splat,
+        getClientCycle: () => tick * 30,
         executeBotAction(a: any) {
             w.sent.push(a);
             if (a.type === 'walkTo' && w.walls.has(`${a.x},${a.z}`)) return { success: false, reason: 'client_rejected', message: 'Failed to walk' };
@@ -71,8 +75,15 @@ function world(init: { hp?: number; max?: number; inventory?: any[]; at?: { x: n
         }
     };
     const hit = (n: number) => { w.hp = Math.max(0, w.hp - n); };
+    // A poison tick: the damage and a poison splat (hitmark_poison 2) that shows from the next tick on.
+    const poison = (n: number) => {
+        hit(n);
+        const i = splat.next++ % 4;
+        splat.damageTypes[i] = 2;
+        splat.damageCycles[i] = (tick + 3) * 30;
+    };
     const attacker = (over: Record<string, unknown> = {}) => ({ index: 3, id: 13, name: 'Wizard', combatLevel: 9, x: w.x + 1, z: w.z, distance: 1, targetIndex: 32768 + SELF, ...over });
-    return { w, s, client, advance, hit, attacker };
+    return { w, s, client, advance, hit, poison, attacker };
 }
 
 const start = (s: any, cfg: HpFloorConfig = {}) => {
@@ -298,6 +309,24 @@ test('an attacker the bot does not see (npc@-1) still sets the floor from the Hi
     hit(2);
     advance(1);
     expect(lines.some(l => /^HP_FLOOR escape hp=4\/10 floor=4 maxHit=2 food=0 .* by=unseen /.test(l))).toBe(true);
+});
+
+test('a poison tick with a big hit still in the window never escapes (route chain 50382762132 seed 7)', () => {
+    const { s, advance, hit, poison } = world({ hp: 99, max: 99 });
+    const { floor, lines, stops } = start(s);
+    advance(2);
+    hit(27);
+    advance(1);
+    expect(floor.line()).toEqual({ floor: 54, maxHit: 27 });
+    advance(40);
+    for (let k = 0; k < 6; k++) { poison(4); advance(30); }
+    expect(lines.some(l => l.startsWith('HP_FLOOR escape '))).toBe(false);
+    expect(floor.escaping()).toBe(false);
+    expect(stops).toEqual([]);
+    // An attacker's hit at the floor with no food still escapes.
+    hit(4);
+    advance(1);
+    expect(lines.some(l => /^HP_FLOOR escape hp=44\/99 floor=54 /.test(l))).toBe(true);
 });
 
 test('with no food the floor refuses script moves, walks back along its trail, and stops the run once calm', async () => {
