@@ -1,7 +1,6 @@
 import { LIVE_SERVER, gameDialAddress } from './websocket-proxy';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {serverFromEnv} from './bot/rules';
 import {liveStatusDir,resolveBotEnvPath,statusReadDirs} from './practice-paths';
 import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
 import {assertNoRecoveryLease} from './session-recovery-permit';
@@ -29,7 +28,9 @@ const isLiveWorld=(server:unknown):server is string=>typeof server==='string'&&g
 export function liveAccountServer(account:string,base:string):string{
  let env:string;
  try{env=readFileSync(resolveBotEnvPath(account,base),'utf8');}catch{return LIVE_SERVER;}
- const server=serverFromEnv(env);
+ // The SERVER line, as bot/rules.ts serverFromEnv reads it. That module is not imported here: through bot/rules.ts the
+ // session claim (fleet-trade-claim.ts imports this file) would join a module cycle with inprocess.ts.
+ const server=env.match(/^SERVER=(.*)$/m)?.[1]?.trim();
  return isLiveWorld(server)?server:LIVE_SERVER;
 }
 function assertStatusCovered(status:any,account:string,attemptId:string,createdAt:number,loggedOutAt:number){
