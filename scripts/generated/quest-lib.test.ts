@@ -10,6 +10,7 @@ import {
  CONTINUE_ROOTS,
  advancePlanTail,
  clickDialoguePage,
+ spareSlots,
  converseDialogue,
  createDialogueBurster,
  createQuestEngagement,
@@ -1461,4 +1462,25 @@ test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a r
   expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);');
   expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
  }
+});
+
+test('spareSlots drops the copies of a kept item past its cap, and every item not kept', () => {
+    // Route chain 50252742357 seed 7 (Dig Site): workman picks gave 9 brushes (670), 4 gloves (1059) and 4 ropes (954).
+    const inv = [
+        { id: 670, slot: 0 }, { id: 954, slot: 1 }, { id: 1059, slot: 2 }, { id: 952, slot: 3 },
+        { id: 670, slot: 4 }, { id: 954, slot: 5 }, { id: 954, slot: 6 }, { id: 1059, slot: 7 }, { id: 995, slot: 8 },
+    ];
+    const keep = new Set([670, 954, 1059, 995]);
+    expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([3, 4, 6, 7]);
+    // With no cap every kept copy stays: the pack filled this way.
+    expect(spareSlots(inv, keep)).toEqual([3]);
+    // The first copies in slot order stay, whatever order the list has.
+    expect(spareSlots([...inv].reverse(), keep, { 670: 1 })).toEqual([3, 4]);
+});
+
+test('the Dig Site drop caps the brush, gloves and ropes a workman gives', () => {
+    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+    const src = readFileSync(resolve(import.meta.dir, 'quest-dig.ts'), 'utf8');
+    expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };');
+    expect(src).toContain('for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX))');
 });
