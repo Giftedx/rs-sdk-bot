@@ -878,12 +878,27 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
     await waitUntil(s, () => open() || !shut(), { timeoutTicks: 15 });
 }
 
+/**
+ * Whether a gather past its needed count can take a spare without more travel or waiting: a spawn decides by what is in
+ * view (stepSpawn), a use, combine or identify by its inputs in the pack. A kill, mine, chop, pick or NPC trade costs
+ * ticks for each unit, so it stops at the needed count.
+ */
+export function spareOnHand(g: Pick<Gather, 'id' | 'how'>, held: (id: number) => number): boolean {
+    if (g.how === 'spawn') return true;
+    if (g.how === 'use') return USE_SOURCES[g.id]!.uses.every(id => held(id) > 0);
+    if (g.how === 'combine') return COMBINE_SOURCES[g.id]!.every(id => held(id) > 0);
+    if (g.how === 'identify') return held(IDENTIFY_SOURCES[g.id]!.from) > 0;
+    return false;
+}
+
 const SPAWN_WAIT_TICKS = 100;
 const SPAWN_VIEW_TILES = 10;
-async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean): Promise<StepOutcome> {
+async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean, floor = Infinity): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= SPAWN_VIEW_TILES);
+    // A spare is the one in view: no respawn wait online or offline for it.
+    if (ctx.held(g.id) >= floor && !available()) return 'break';
     if (rotate && ctx.held(g.id) > onArrival && !available()) return 'break';
     if (offlineRespawn && ctx.held(g.id) > onArrival && !available()) {
         const ask = offlineRespawnAsk({ waitTicks: SPAWN_WAIT_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
@@ -975,6 +990,10 @@ export async function gatherItems(
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
     const targets = new Map<number, number>();
     const goals = planned.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
+    // The count each gather must reach: its goal less the spares of its id so far (Item `spare`). A spare is taken
+    // only when on hand (spareOnHand), so a drained spawn or an empty pack ends the gather at this count.
+    const spares = new Map<number, number>();
+    const floors = planned.map((g, i) => { const n = (spares.get(g.id) ?? 0) + (g.spare ?? 0); spares.set(g.id, n); return goals[i]! - n; });
     const start = here(), destination = opts.destination, gathers = planned;
     const tourSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
     const blockedGround = new Set<string>();
@@ -987,7 +1006,7 @@ export async function gatherItems(
     const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack };
 
     for (const [i, g] of gathers.entries()) {
-        const target = goals[i]!;
+        const target = goals[i]!, floor = floors[i]!;
         let sources = gatherSources(g, here(), skillLevel);
         // An upstairs shop buy (e.g. Magic Store owner on level 1) leaves here().level > 0; descend first when ground sources exist.
         if (!sources.length && here().level > 0) {
@@ -1033,7 +1052,8 @@ export async function gatherItems(
         let walks = 0;
         for (let k = 0; k < sources.length; k++) {
             const at = sources[k]!;
-            if (held(g.id) >= target || walks >= SOURCE_WALKS) break;
+            // No walk to a source for a spare alone.
+            if (held(g.id) >= target || held(g.id) >= floor || walks >= SOURCE_WALKS) break;
             if (bare.some(u => sameCluster(u, at))) continue;
             if (unreachable.some(u => sameCluster(u, at))) continue;
             walks++;
@@ -1068,6 +1088,7 @@ export async function gatherItems(
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
+                if (before >= floor && !spareOnHand(g, held)) break;
                 const coalNext = () => walks < SOURCE_WALKS
                     ? nextMineSite(sources.slice(k + 1), here(), [...unreachable, ...bare], toGo) : null;
                 const offline: CoalOffline | null = g.how === 'mine' && opts.offlineRespawn
@@ -1085,7 +1106,7 @@ export async function gatherItems(
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)
                         : g.how === 'loc' ? await stepLoc(ctx, g)
-                        : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1);
+                        : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1, floor);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }
@@ -1102,8 +1123,8 @@ export async function gatherItems(
         }
         // The route search plans from the ground floor: come down from an upstairs source.
         await climbDownToGround(s, st, here);
-        console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target })}`);
-        if (held(g.id) < target) return `gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
+        console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target, ...(floor < target ? { floor } : {}) })}`);
+        if (held(g.id) < floor) return `gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
     }
     return null;
 }
