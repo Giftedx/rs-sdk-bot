@@ -228,6 +228,45 @@ export function crestHeld(stage: number): readonly number[] {
     return [];
 }
 
+// Throne of Miscellania: %misc_quest (varp 359; quest_misc.constant: King 10, Sigrid 20, King 30, Sigrid 40, Brand's
+// anthem 50, Ghrim's anthem 60, Sigrid's treaty 70, the treaty given 80, the King signed 90; complete 100). Two counters
+// in %misc_varbit_1 (varp 361) are hidden: Princess Astrid's affection (misc_journal.rs2 marriage_sub_quest shows only
+// "agreed to marry me", %misc_affection 40) and the approval (shown only at 90, while below 96 of 127). The stage is
+// %misc_quest, plus 1 when Astrid has agreed, plus 2 at 90 when the approval is 96 or more. quest-misc.ts courts Astrid
+// before the weeding and the peace, so a journal past 10 has her agreement; a stop inside her three sets (hidden
+// per-answer varbits, princess_astrid.rs2) has no resume. A second weeding is safe: at full approval the gardener says
+// "Don't trouble yourself further" and the herbs add nothing (weed_herbs.rs2).
+export const MISC_AGREED = 1;
+export const MISC_SUPPORTED = 2;
+export function miscJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 100;
+    const quest = /I gave the King the giant pen, and he signed the treaty/i.test(text) ? 90
+        : /I gave the King the treaty\./i.test(text) ? 80
+        : /Queen Sigrid gave me the treaty for the King to sign/i.test(text) ? 70
+        : /Advisor Ghrim made a better version/i.test(text) ? 60
+        : /Prince Brand composed an anthem/i.test(text) ? 50
+        : /national anthem\. I talked to Queen Sigrid/i.test(text) ? 40
+        : /sovereign nation\. I talked to King Vargas/i.test(text) ? 30
+        : /I talked to Queen Sigrid\./i.test(text) ? 20
+        : /I offered to become the new ruler of Miscellania/i.test(text) ? 10
+        : /I can start this quest by talking to King Vargas/i.test(text) ? 0
+        : undefined;
+    if (quest === undefined || quest === 0) return quest;
+    return quest + (/agreed to marry me/i.test(text) ? MISC_AGREED : 0)
+        + (quest === 90 && !/I need to get the support of the population/i.test(text) ? MISC_SUPPORTED : 0);
+}
+// Astrid's flowers, bow and ring after she agrees; the iron bar and the logs after the pen signed the treaty. Held:
+// the item that each peace stage hands on (prince_brand.rs2, advisor_ghrim.rs2, queen_sigrid.rs2, derrik.rs2).
+export function miscSpent(stage: number): readonly number[] {
+    if ((stage & MISC_AGREED) === 0) return [];
+    return stage >= 90 ? [2472, 841, 1635, 2351, 1511] : [2472, 841, 1635];
+}
+export function miscHeld(stage: number): readonly number[] {
+    const quest = stage - (stage % 10);
+    return quest === 50 ? [3894] : quest === 60 ? [3895] : quest === 70 ? [3896] : quest === 80 ? [3897, 3898] : [];
+}
+
 // Witch's House: %ballquest (varp 226), quests/quest_ball/configs/quest_ball.constant:1-6 and quest.constant:5. The
 // active lines of ball_journal.rs2, from the highest stage down. Stages 3 and 5 (the diary read after the mouse) show
 // one text (ball_journal.rs2:30-33): the parser names 3, and quest-ball.ts runs both alike.
@@ -1482,6 +1521,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             const sea = stage >= 3 ? seaslugAtSea(here) : undefined;
             return sea && (stage !== 5 || sea === 'island') ? stage : undefined;
         },
+    },
+    misc: {
+        key: 'misc', title: /Throne of Miscellania/i, stage: miscJournalStage, complete: 100, spent: miscSpent, held: miscHeld,
+        from: (stage) => ((stage & MISC_AGREED) !== 0 ? stage : undefined),
     },
     tbwt: {
         key: 'tbwt',
