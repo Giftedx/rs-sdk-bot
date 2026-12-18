@@ -787,3 +787,15 @@ test('walkPath walks straight past a harmless live hunter and dodges it once the
         else expect(f.nearest()).toBeGreaterThan(spider.r);
     }
 });
+
+// shilo-village (route chain 50247987017, seeds 8 and 9): an Undead One stood on 2892,9480, beside the walk's goal
+// 2892,9481 (the tomb door). The walk held at the edge of its square for HOLD (30) ticks, then walked in anyway.
+test('walkPath does not hold for a hunter whose square holds the walk\'s own goal', async () => {
+    const hunter = { x: 3040, z: 3200, r: 2 };
+    const f = field({ hunter, road: true });
+    const r = await walkField(f, { x: 3041, z: 3200 });
+    expect(r.ok).toBe(true);
+    expect(f.pos).toEqual({ x: 3041, z: 3200 });
+    // 41 tiles at 2 tiles a tick, with no 30-tick hold at the square's edge.
+    expect(r.ticks).toBeLessThan(30);
+});

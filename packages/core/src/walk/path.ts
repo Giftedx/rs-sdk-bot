@@ -343,10 +343,13 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
     // Live hunters (deps.hunters): each square within two lookaheads is closed for each plan; one further away moves
     // before the bot gets there. A square that holds the bot shrinks to just inside the bot's distance, so no step
     // goes nearer that monster (seed 5: dropping it let the bot run on to a giant spider), and the bot never holds.
+    // A square that holds every tile that ends the walk is left out: the walk must go in to finish, so a hold only
+    // waited HOLD ticks and then walked in (shilo-village, route chain 50247987017: an Undead One on the tile beside
+    // the tomb door held the walk 31 ticks, seeds 8 and 9).
     let squares: HunterSquare[] = [];
     let inside = false;
     const seen = (p: PathTile) => {
-        ({ squares, inside } = collectHunterSquares(deps.hunters?.(), p, look));
+        ({ squares, inside } = collectHunterSquares(deps.hunters?.().filter(h => d8(h, goal) + goalTol > h.r), p, look));
         return squares;
     };
     // Plans round the live squares; when that finds no plan, plans without them (the walk goes on as before).
