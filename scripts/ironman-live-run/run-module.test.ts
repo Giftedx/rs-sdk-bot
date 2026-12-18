@@ -10,7 +10,7 @@ import { dirname } from 'node:path';
 import { questJournalNames } from '../../packages/core/src/quest-status';
 import { rowSkipsOffline, statusFileFor } from './plan-row-live';
 import { planStageForRow } from './plan-stages';
-import { runStageModule, stageStateFromStatus } from './run-module';
+import { offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
 import { XP_99, evaluateStage } from './stage-receipt';
 
 describe('runStageModule', () => {
@@ -345,4 +345,12 @@ describe('a practice session that carries the main through partner rows', () => 
         expect(body).toContain('for (const [k, v] of Object.entries(stageGameplay(!!stage.needsAlt, base)))');
         expect(body).toContain("...(partner ? ['--alt', account + partner] : [])");
     });
+});
+
+test('an offline row run ends with a RESULT line for chain.ts', () => {
+    // extra:curse-kit-row: PLAN_ROW_OFFLINE, a passing receipt, then chain.ts "fail RESULT fail no result".
+    const script = 'scripts/ironman-live-run/plan-row-live.ts';
+    expect(offlineResultLine({ ok: true, offline: true }, script)).toBe(`RESULT ok live ${script} complete offline`);
+    expect(offlineResultLine({ ok: true }, script)).toBeUndefined();
+    expect(offlineResultLine({ ok: false, offline: true }, script)).toBeUndefined();
 });

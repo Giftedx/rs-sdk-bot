@@ -878,6 +878,52 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 54146 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
       },
     })),
+    // MoreHaggis's rows 67, 70 and 73-76 (ironman-seeds.json) as the route comes to them, through the live row runner.
+    // The state follows extra:rune-pickaxe-row-yanille (row 69): the 18 skills at 99 but Herblore before herb-druids
+    // (row 68, 34 from herb-34-unlock), Magic 99 from magic-alch-lundail (row 48), 145 quest points after row 67.
+    ...(() => {
+      const maxed = (except: Record<string, number> = {}) => ({
+        ...Object.fromEntries(['Attack', 'Thieving', 'Mining', 'Strength', 'Hitpoints', 'Defence', 'Woodcutting', 'Firemaking', 'Fishing', 'Cooking',
+          'Crafting', 'Smithing', 'Fletching', 'Ranged', 'Magic', 'Agility', 'Prayer', 'Herblore'].map(skill => [skill, 99])), ...except,
+      });
+      const row = (key: string, rowId: string, pass: (s: string) => boolean, presetConfig: Record<string, unknown>) => ({
+        key, engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', rowId], timeoutMs: 900_000, pass, presetConfig,
+      });
+      const done = (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s);
+      const yanille = { position: { x: 2612, z: 3092, level: 0 }, varps: { ...questPointVarps(145), 351: 10 }, skills: maxed(),
+        equipment: [{ id: 1287, count: 1, slot: 3 }], bank: [{ id: 995, count: 20000 }, { id: 1275, count: 1 }, { id: 563, count: 23 }] };
+      // Rows 73-76 (body-talisman, curse-kit, water-talisman, magic-66-curse) supply or train Magic, which is 99 by
+      // then: each step skips (plan-stages.ts CURSE_SUPPLY_DONE, trains Magic 66), the receipt asks for none of the row's
+      // items (itemsUnlessLevel), and the row costs no tick of play. A row decides from the account's status row, which
+      // a fresh bench account lacks, so a bank-all at the Yanille bank writes it first, as the route's last row did live.
+      // An idle row plays offline and prints no RESULT line (chain.ts then reports "no result"): the pass reads the row's
+      // own lines and its receipt.
+      const skipped = (s: string) => /^\s*\|?\s*PLAN_ROW_OFFLINE /m.test(s) && /^\s*\|?\s*PLAN_ROW_DONE .*"ran":0,/m.test(s)
+        && /"evaluation":\{"pass":true/.test(s);
+      const skipRow = (id: string) => ({
+        key: `extra:${id}-row`, engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+        scriptArgs: ['scripts/aio-logistics.ts bank-all 2613 3092 0', `scripts/ironman-live-run/run-module.ts --script scripts/ironman-live-run/plan-row-live.ts --row ${id}`],
+        pass: skipped, presetConfig: yanille,
+      });
+      return [
+        // Row 67: Fishing Contest after qp-early-late, whose last quest (Black Knights' Fortress) ends by Falador. The
+        // quest varp (11, fishingcompo) stays at 0.
+        row('extra:fishing-contest-row', 'fishing-contest', s => done(s) && /^PLAN_ROW_STEP .*sweep fishingcompo.*"result":"RESULT ok/m.test(s), {
+          position: { x: 2946, z: 3368, level: 0 }, varps: { ...questPointVarps(144), 351: 10, 11: 0 }, skills: maxed({ Herblore: 34 }),
+          equipment: [{ id: 1287, count: 1, slot: 3 }], bank: [{ id: 995, count: 60000 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
+        }),
+        // Row 70: the dark wizards until a Fire talisman, from the Falador east bank where rune-pickaxe (row 69) ends. The
+        // food is the Shilo fish left after Cooking 99 (fish-3t-shilo, cook-catherby): HaggisIron's live bank at row 66
+        // held 289 trout and 182 salmon.
+        row('extra:fire-talisman-row', 'fire-talisman', s => done(s) && /^PLAN_ROW_STEP .*dark_wizard.*"result":"RESULT ok/m.test(s), {
+          position: { x: 3013, z: 3355, level: 0 }, varps: { ...questPointVarps(145), 351: 10 }, skills: maxed(),
+          equipment: [{ id: 1287, count: 1, slot: 3 }],
+          bank: [{ id: 995, count: 22146 }, { id: 1275, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 387 }, { id: 555, count: 21 }, { id: 333, count: 289 }, { id: 329, count: 182 }],
+        }),
+        ...(['body-talisman', 'curse-kit', 'water-talisman', 'magic-66-curse'] as const).map(skipRow),
+      ];
+    })(),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
