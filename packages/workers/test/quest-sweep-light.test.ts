@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, carryGathers, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, inputsLeaveFirst, carryGathers, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
@@ -486,6 +486,21 @@ test('a deposit that only makes room skips the bank when the pack holds the inpu
     expect(bankPassWork({ deposits: [], withdraw: [], free: 3, required: 6, pickupSlots: 2 })).toBe('capacity');
 });
 
+test('a quest whose inputs leave before its first give needs room for the larger of the two, not their sum', () => {
+    const logs = 1511, tools = [{ id: 2357, count: -1 }, { id: 1059, count: -1 }, { id: 1265, count: -1 }];
+    // Route run 50062386793 and live IronKilt and HaggisIron: Tree Gnome Village from Fight Arena with 6 free, 6 logs and
+    // 3 slots of gives walked 357 plan ticks by Ardougne South Bank to the log spawn, 103 tiles away direct.
+    expect(inputsLeaveFirst('tree', [{ id: logs }])).toBe(true);
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 6, required: 6, pickupSlots: 3, inputsFirst: true })).toBeNull();
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 6, required: 6, pickupSlots: 3 })).toBe('deposit');
+    // The gives alone can need more than the inputs: 3 slots of gives and 2 logs need 3 free.
+    expect(bankPassWork({ deposits: tools, withdraw: [], free: 2, required: 2, pickupSlots: 3, inputsFirst: true })).toBe('deposit');
+    // An input that stays in the pack (a shop buy, food) or another quest sums the two.
+    expect(inputsLeaveFirst('tree', [{ id: logs }, { id: 379 }])).toBe(false);
+    expect(inputsLeaveFirst('arena', [{ id: logs }])).toBe(false);
+    expect(inputsLeaveFirst('tree', [])).toBe(false);
+});
+
 test('questPickupSlots keeps the hard minimum and the gives of the quest folder', () => {
     // Tree Gnome Village gives 3 slots, Fight Arena 5, Cook's Assistant none (the minimum of 2).
     expect(questPickupSlots('tree')).toBe(3);
@@ -515,7 +530,7 @@ test('the bank view gives the pickup slots only when every deposit came from dep
     expect(room).toBeLessThan(cakes);
     const slots = src.indexOf('const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;');
     expect(slots).toBeGreaterThan(cakes);
-    expect(src.indexOf('required: inputSlots(s, inputRows()), pickupSlots });')).toBeGreaterThan(slots);
+    expect(src.indexOf('required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) });')).toBeGreaterThan(slots);
 });
 
 test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {

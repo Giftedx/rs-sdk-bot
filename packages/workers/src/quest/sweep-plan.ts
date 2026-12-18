@@ -1016,14 +1016,28 @@ export function questPickupSlots(quest: string): number | undefined {
 }
 
 /**
+ * The quest inputs that leave the pack before the quest's first give (an `inv_add` of its folder). Tree Gnome Village
+ * hands the six logs to Montai at ^tree_given_logs_montai; its first give, the orb, comes at ^tree_retrieved_orb after
+ * the ballista (quest_tree.rs2:85), then the orbs (khazard_warlord.rs2:46) and the amulet (quest_tree.rs2:97).
+ */
+export const INPUTS_BEFORE_GIVES: Readonly<Record<string, readonly number[]>> = { tree: [1511] };
+
+/** Whether every input row of a bank pass leaves the pack before the quest's first give (INPUTS_BEFORE_GIVES). */
+export const inputsLeaveFirst = (quest: string, rows: readonly { id: number }[]): boolean =>
+    rows.length > 0 && rows.every((r) => INPUTS_BEFORE_GIVES[quest]?.includes(r.id) ?? false);
+
+/**
  * The work that a bank pass planned from the bank view has at the bank, or null when it has none: then the pass skips
  * the bank, and its shops and gathers start where the account stands. `pickupSlots` is set when every deposit only makes
  * room in the pack (depositPlan): the soft reserve of QUEST_PICKUP_SLOTS asks for them, and the quest needs fewer. A pass
  * with nothing to withdraw whose free slots hold the inputs and those pickup slots skips the bank (a Tree Gnome Village
  * pass walked 90 tiles to Ardougne North Bank to deposit 4 tools with 9 slots free, 6 inputs and 3 slots of gives).
+ * `inputsFirst` (inputsLeaveFirst) says every input leaves the pack before the first give: then the pass needs room for
+ * the larger of the two, not their sum.
  */
-export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number }): string | null {
-    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= pass.required + pass.pickupSlots;
+export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number; inputsFirst?: boolean }): string | null {
+    const room = pass.inputsFirst ? Math.max(pass.required, pass.pickupSlots ?? 0) : pass.required + (pass.pickupSlots ?? 0);
+    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= room;
     if (pass.deposits.length && !roomOnly) return 'deposit';
     if (pass.withdraw.length) return 'withdraw';
     if (pass.free < pass.required) return 'capacity';
