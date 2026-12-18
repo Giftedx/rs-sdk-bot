@@ -128,6 +128,11 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     let commands = 0;
     const indexes = new Map<string, number>();
     const listeners = new Set<() => void>();
+    // Each command the client answered, with the tick it was sent on (session-stand.ts reads them).
+    const commandListeners = new Set<(sentAt: number, action: unknown, result: unknown) => void>();
+    const answered = (sentAt: number, action: unknown, result: unknown) => {
+        for (const cb of commandListeners) { try { cb(sentAt, action, result); } catch { /* a watch must not stop the queue */ } }
+    };
     let listenersDirty = false;
     // A click the server would drop after a loc op's teleport waits for the first tick it accepts (landing-hold.ts).
     const hold = createLandingHold();
@@ -423,6 +428,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         if (!next) return;
         running = true;
         let result: unknown;
+        let sentAt = -1;
         try {
             if (next.action.type === 'wait') {
                 // The executor does not time waits (ActionExecutor.ts:48); the runner counts ticks.
@@ -435,6 +441,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 if (ready > tick) await untilTick(ready);
                 if (stopped) return;
                 hold.sent(next.action, tick);
+                sentAt = tick;
                 const pending = execute(next.action);
                 if (pending && typeof (pending as { then?: unknown }).then === 'function') {
                     lockstep.setActionPending(true);
@@ -448,6 +455,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         if (stopped) return;
         const index = indexes.get(next.actionId);
         if (index !== undefined) { indexes.delete(next.actionId); recorder?.result(tick, index, result); }
+        if (sentAt >= 0) answered(sentAt, next.action, result);
         deliver({ type: 'sdk_action_result', actionId: next.actionId, result });
         if (next.action.type !== 'wait' && next.action.type !== 'none' && next.action.type !== 'scanNearbyLocs' && next.action.type !== 'scanGroundItems') {
             pushState();
@@ -524,12 +532,19 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 if (stopped) return { success: false, message: 'session stopped' };
             }
             hold.sent(action, tick);
-            if (!recorder) return execute(action);
+            const sentAt = tick;
+            if (!recorder) { const result = await execute(action); if (!stopped) answered(sentAt, action, result); return result; }
             const index = commands++, own = recorder;
             own.action(tick, index, action, true);
             const result = await execute(action);
             own.result(tick, index, result);
+            if (!stopped) answered(sentAt, action, result);
             return result;
+        },
+        onCommand(cb) {
+            const listener = (sentAt: number, action: unknown, result: unknown) => cb(sentAt, action, result);
+            commandListeners.add(listener);
+            return () => commandListeners.delete(listener);
         },
         record(next) {
             if (recorder && recorder !== next) recorder.end(tick, 'record replaced');
