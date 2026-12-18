@@ -52,6 +52,15 @@ const LEGENDS_STRICT_BANK: ReadonlyArray<{ id: number; count: number }> = [
 ];
 const PRAYER_POTION_4 = 2434;
 const SNAPE_GRASS = 231;
+
+// The rune door stop of live HaggisIron plan-61 (extra:legends-wall-resume cases).
+const QUEST_SWEEP_LEGENDS_WALL = { ...PRESETS.quest_legends_c!,
+    position: { level: 0, x: 2780, z: 9305 },
+    varps: { ...PRESETS.quest_legends_c!.varps, 139: 10, 140: 0b111 | 0b111000 | (0b1111 << 7) },
+    skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+    equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
+    inventory: [975, 715, 716, 726, 1523, 1275, 1609, 1611, 1613, 1607, 1601, 1603, 1605, 2434, 2434, ...Array(10).fill(329)].map(id => ({ id, count: 1 })),
+    bank: [{ id: 563, count: 2 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] };
 // The pack of live IronKilt at the plan-61 start bank (its DEPOSIT_RECEIPT lines), less the lockpick, which the case
 // keeps in the bank: 4 salmon, a rune axe, a mithril scimitar and an anti-dragon shield.
 const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }];
@@ -895,14 +904,15 @@ export function buildQuestSweepCases(): BenchCase[] {
     // bank, and goes back to the wall, which takes the second law first (LEGENDS_WALL_RESUME placed 4).
     { key: 'extra:legends-wall-resume', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
-      pass: (s: string) => /LEGENDS_CAVE_ESCAPE \{"step":"jagged"/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
-      presetConfig: { ...PRESETS.quest_legends_c!,
-        position: { level: 0, x: 2780, z: 9305 },
-        varps: { ...PRESETS.quest_legends_c!.varps, 139: 10, 140: 0b111 | 0b111000 | (0b1111 << 7) },
-        skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
-        equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
-        inventory: [975, 715, 716, 726, 1523, 1275, 1609, 1611, 1613, 1607, 1601, 1603, 1605, 2434, 2434, ...Array(10).fill(329)].map(id => ({ id, count: 1 })),
-        bank: [{ id: 563, count: 2 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] } },
+      pass: (s: string) => ok(s) && /LEGENDS_CAVE_ESCAPE \{"step":"jagged"/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: QUEST_SWEEP_LEGENDS_WALL },
+    // The same stop with no law anywhere, as live HaggisIron: the resume buys the wall laws at Lundail first
+    // (LEGENDS_WALL_LAWS), with the coins and the slash weapon in the bank.
+    { key: 'extra:legends-wall-resume-laws', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 1_200_000,
+      pass: (s: string) => ok(s) && /LEGENDS_WALL_LAWS \{"bank":0/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
+      presetConfig: { ...QUEST_SWEEP_LEGENDS_WALL,
+        bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] } },
     ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,

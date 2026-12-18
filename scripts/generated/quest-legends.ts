@@ -694,6 +694,8 @@ try {
         await (await loadPrep()).soloSwapB(q as any, { wallLaws: 2 });
         q.keepForQuest(LEGENDS_RUNE_WALL);
         await beltSouth('wall resume in');
+        // The belt empties the bowl both ways (jungle_tree.rs2), so it fills at the pool as in segment B.
+        if (!q.has(ITEM.bowlPure)) await pureWater();
         await segBCave(true);
     };
 
@@ -983,7 +985,7 @@ try {
         await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)}`);
     } else {
         const here = { x: x(), z: z(), level: q.lvl() };
-        if (SOLO && FROM === 0 && legendsWallResume(here, legendsCaveEscapeStep(here, canWalkTo), q.has(ITEM.bowlPure), q.has(ITEM.book))) {
+        if (SOLO && FROM === 0 && legendsWallResume(here, legendsCaveEscapeStep(here, canWalkTo), q.has(ITEM.bowlPure) || q.has(ITEM.bowlBless), q.has(ITEM.book))) {
             await segBWallResume();
             for (let i = 2; i <= TO; i++) await segs[i]!();
         } else {

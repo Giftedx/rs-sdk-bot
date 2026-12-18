@@ -1628,8 +1628,12 @@ export async function soloSwapB(q: QuestPrepHandle, opts: { wallLaws?: number } 
         // The whole pack goes in first: the Lundail trip takes its slash weapon (the rune axe can be one) from the bank.
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
-        console.log(`LEGENDS_WALL_LAWS ${JSON.stringify({ bank: bank[LEGENDS_ITEMS.law] ?? 0, want: wallLaws })}`);
-        await acquireCosmicRunes(q, bank, 0, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0));
+        // The SDK reads no varps, so the run cannot see which runes the wall holds (%legends_bits): the same trip buys a
+        // soul, mind and earth rune that the bank lacks, and 2 laws cost the same trip as 1.
+        const wallExtra = ([[LEGENDS_ITEMS.soul, /^soul rune$/i], [LEGENDS_ITEMS.mind, /^mind rune$/i], [LEGENDS_ITEMS.earth, /^earth rune$/i]] as const)
+            .map(([id, pattern]) => ({ id, pattern, short: (bank[id] ?? 0) > 0 ? 0 : 1 }));
+        console.log(`LEGENDS_WALL_LAWS ${JSON.stringify({ bank: bank[LEGENDS_ITEMS.law] ?? 0, want: wallLaws, extra: wallExtra.filter(e => e.short).map(e => e.id) })}`);
+        await acquireCosmicRunes(q, bank, 0, wallLaws - (bank[LEGENDS_ITEMS.law] ?? 0), wallExtra);
         bank = await openBankChecked(q, 'post lundail wall laws', undefined, LAW_TRAVEL_RESERVE);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);

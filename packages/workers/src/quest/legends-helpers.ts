@@ -671,8 +671,9 @@ export function legendsCaveEscapeStep(p: { x: number; z: number; level?: number 
     if (canWalk(t.creviceIn.x, t.creviceIn.z)) return p.z < 9332 ? 'trials' : 'crevice';
     return 'unknown';
 }
-// A run that stopped inside the trials before the Book of Binding, holding the bowl of pure water, resumes at the rune
-// wall instead of segment A: the quest is at stage 11 and the wall keeps the runes already placed (%legends_bits).
-export function legendsWallResume(p: { x: number; z: number; level?: number }, step: LegendsCaveStep, hasPureBowl: boolean, hasBook: boolean): boolean {
-    return inLegendsTrialCave(p) && step !== 'none' && step !== 'exit' && hasPureBowl && !hasBook;
+// A run that stopped inside the trials before the Book of Binding, holding the blessed golden bowl (pure water or empty),
+// resumes at the rune wall instead of segment A: the quest is at stage 10 and the wall keeps the runes already placed
+// (%legends_bits).
+export function legendsWallResume(p: { x: number; z: number; level?: number }, step: LegendsCaveStep, hasBlessedBowl: boolean, hasBook: boolean): boolean {
+    return inLegendsTrialCave(p) && step !== 'none' && step !== 'exit' && hasBlessedBowl && !hasBook;
 }
