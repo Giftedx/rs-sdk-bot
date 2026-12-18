@@ -113,6 +113,19 @@ export function heroHelperAssists(forced: boolean, heroState: string | undefined
 }
 
 // The side room behind pete_sidedoor: the arrow slit tile 2780,3198 is the one line of fire at Grip.
+/** Where the drinks cabinet sends Grip: npc_walk(0_43_49_25_62) (brimhaven_scarface_mansion.rs2 summon_grip). */
+export const GRIP_LURE_TILE = { x: 2777, z: 3198 } as const;
+
+/**
+ * True when a lure has lapsed: Grip reached the lure tile and then left it alive. summon_grip holds him there only
+ * while the player's p_delay(6) runs, then npc_setmode(null) lets him wander. Route chain 50373523891 seed 8 saw him
+ * leave 2 ticks after he arrived, and the main waited 32 t of its 40 t before it opened the cabinet again.
+ */
+export function gripLureLapsed(reached: boolean, grip: { x: number; z: number; hp?: number } | undefined): boolean {
+    if (!reached || !grip || grip.hp === 0) return false;
+    return grip.x !== GRIP_LURE_TILE.x || grip.z !== GRIP_LURE_TILE.z;
+}
+
 export function inHeroSideRoom(pos: { worldX: number; worldZ: number; level?: number } | undefined): boolean {
     return !!pos && (pos.level ?? 0) === 0 && pos.worldZ >= 3197 && pos.worldZ <= 3200 && pos.worldX >= 2780 && pos.worldX <= 2782;
 }
@@ -967,7 +980,14 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
             await q.waitUntil(() => q.dialogOpen(), 12);
             if (q.dialogOpen()) await q.converse([/won't notice me/i], () => !q.dialogOpen(), 20);
             set('b-cabinet');
-            await q.waitUntil(() => flags.has('grip-dead') || !!ground(q, ITEM.gripKeys), 40);
+            let reached = false;
+            await q.waitUntil(() => {
+                if (flags.has('grip-dead') || ground(q, ITEM.gripKeys)) return true;
+                const grip = npcsOf(q, [NPC.grip])[0];
+                if (grip && grip.x === GRIP_LURE_TILE.x && grip.z === GRIP_LURE_TILE.z) reached = true;
+                return gripLureLapsed(reached, grip);
+            }, 40);
+            if (!flags.has('grip-dead') && !ground(q, ITEM.gripKeys) && reached) console.log(`NOTE grip lure lapsed at ${q.T()}`);
             if (ground(q, ITEM.gripKeys)) set('grip-dead');
         }
         if (!flags.has('grip-dead')) await q.fail('grip not killed');
