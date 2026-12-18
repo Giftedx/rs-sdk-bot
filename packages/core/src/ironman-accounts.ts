@@ -12,8 +12,12 @@ export function isProtectedIronmanName(account: string | undefined): boolean {
     return !!account && PROTECTED_IRONMAN_ACCOUNTS.has(account.trim().toLowerCase());
 }
 
-/** The only entry script that may log a protected Iron Man account in to the live server. */
-export const IRONMAN_LIVE_RUNNER = 'scripts/ironman-live-run/live-runner.ts';
+/**
+ * The only entry script that may log a protected Iron Man account in to the live server: the Iron Man live-runner.
+ * A pattern, not a path string: the release of a worker follows each path literal in its imports
+ * (worker-release/closure.ts literalPaths), and every worker imports this module through its login.
+ */
+export const IRONMAN_LIVE_RUNNER_PATTERN = /(^|\/)scripts\/ironman-live-run\/live-runner\.ts$/;
 
 /**
  * The account of the live-runner that started this process. live-runner.ts sets it before its first stage, and its
@@ -22,6 +26,9 @@ export const IRONMAN_LIVE_RUNNER = 'scripts/ironman-live-run/live-runner.ts';
 export const IRONMAN_RUN_ACCOUNT_ENV = 'IRONMAN_RUN_ACCOUNT';
 
 const normalPath = (path: string) => path.trim().replace(/\\/g, '/').toLowerCase();
+
+/** True when the path (relative or absolute, either slash) names the Iron Man live-runner. */
+export const isIronmanLiveRunner = (path: string | undefined): boolean => !!path && IRONMAN_LIVE_RUNNER_PATTERN.test(normalPath(path));
 
 /** The entry script of this process: Bun.main. live-runner.ts replaces process.argv for its in-process steps. */
 export function processEntry(): string {
@@ -39,9 +46,8 @@ export function ironmanLoginRefusal(
     opts: { entry?: string; env?: Readonly<Record<string, string | undefined>> } = {},
 ): string | null {
     if (!isProtectedIronmanName(account)) return null;
-    const entry = normalPath(opts.entry ?? '');
-    if (entry === IRONMAN_LIVE_RUNNER || entry.endsWith('/' + IRONMAN_LIVE_RUNNER)) return null;
+    if (isIronmanLiveRunner(opts.entry)) return null;
     const runAccount = opts.env?.[IRONMAN_RUN_ACCOUNT_ENV];
     if (runAccount && runAccount.trim().toLowerCase() === account.trim().toLowerCase()) return null;
-    return `Iron Man account ${account.trim()} logs in only through ${IRONMAN_LIVE_RUNNER}, not ${opts.entry || 'an unknown entry'}`;
+    return `Iron Man account ${account.trim()} logs in only through the Iron Man live-runner, not ${opts.entry || 'an unknown entry'}`;
 }

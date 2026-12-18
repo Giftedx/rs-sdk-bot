@@ -2,12 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    IRONMAN_LIVE_RUNNER, IRONMAN_RUN_ACCOUNT_ENV, ironmanLoginRefusal, isProtectedIronmanName, PROTECTED_IRONMAN_ACCOUNTS, processEntry,
+    IRONMAN_RUN_ACCOUNT_ENV, ironmanLoginRefusal, isIronmanLiveRunner, isProtectedIronmanName, PROTECTED_IRONMAN_ACCOUNTS, processEntry,
 } from '../src/ironman-accounts';
 import { PROTECTED_IRONMAN_ACCOUNTS as GROUND_GATE_ACCOUNTS } from '../src/ironman-ground-gate';
 import { connectInProcess } from '../src/inprocess';
+import { releaseFiles } from '../src/worker-release';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
+const IRONMAN_LIVE_RUNNER = 'scripts/ironman-live-run/live-runner.ts';
 const RUNNER_WIN = 'F:\\dev-on-f\\rs-sdk-bot\\scripts\\ironman-live-run\\live-runner.ts';
 
 describe('Iron Man login gate', () => {
@@ -25,7 +27,7 @@ describe('Iron Man login gate', () => {
             '/repo/packages/fleet/src/host-pool.ts',
             '',
         ]) {
-            expect(ironmanLoginRefusal('MoreHaggis', { entry, env: {} })).toContain(`logs in only through ${IRONMAN_LIVE_RUNNER}`);
+            expect(ironmanLoginRefusal('MoreHaggis', { entry, env: {} })).toContain("logs in only through the Iron Man live-runner");
         }
     });
 
@@ -64,4 +66,11 @@ describe('Iron Man login gate', () => {
         // Each stage process gets the runner's environment (liveStageEnv spreads it).
         expect(runner).toMatch(/export function liveStageEnv\([\s\S]*?return \{\s*\.\.\.baseEnv,/);
     });
+});
+
+test('the gate names the runner by a pattern, so no worker release takes the runner in', () => {
+    expect(isIronmanLiveRunner(RUNNER_WIN)).toBe(true);
+    expect(isIronmanLiveRunner('/repo/scripts/ironman-live-run/live-runner.test.ts')).toBe(false);
+    // connect.ts imports ironman-accounts.ts, and the release of each worker follows every path literal in its imports.
+    expect(releaseFiles(['packages/core/src/inprocess/connect.ts'], ROOT)).not.toContain(IRONMAN_LIVE_RUNNER);
 });

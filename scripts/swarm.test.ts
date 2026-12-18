@@ -1421,7 +1421,7 @@ test('a protected Iron Man account starts only its live-runner job (MoreHaggis g
     const pick = (script: string) => holdCandidates({ start: ['MoreHaggis', 'Packhorse'], blocked: {} }, script, []);
     const walk = pick('scripts/aio-logistics.ts');
     expect(walk.start).toEqual(['Packhorse']);
-    expect(walk.blocked.MoreHaggis).toBe('refused: Iron Man account MoreHaggis runs only scripts/ironman-live-run/live-runner.ts');
+    expect(walk.blocked.MoreHaggis).toBe('refused: Iron Man account MoreHaggis runs only the Iron Man live-runner');
     for (const name of ['HaggisIron', 'IronKilt']) {
         expect(holdCandidates({ start: [name], blocked: {} }, 'scripts/fleet-trade.ts', []).start).toEqual([]);
     }
