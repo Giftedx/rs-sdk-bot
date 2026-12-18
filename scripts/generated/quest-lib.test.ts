@@ -10,6 +10,7 @@ import {
  CONTINUE_ROOTS,
  advancePlanTail,
  clickDialoguePage,
+ killSettled,
  spareSlots,
  converseDialogue,
  createDialogueBurster,
@@ -1550,4 +1551,16 @@ test('talk returns on the state before a plan last batch reaches the server (rou
     expect([487, 488, 489, 490].map(t => planLastBatchNext(t, 487, 3))).toEqual([false, false, true, false]);
     // A plan of one batch has no early return.
     expect(planLastBatchNext(487, 487, 1)).toBe(false);
+});
+
+test('killSettled ends a kill on 0 hitpoints, on the target leaving view, or on an attack that did not land', () => {
+ const st = (npcs: { index: number; hp?: number | null }[], inCombat: boolean) => ({ nearbyNpcs: npcs, player: { combat: { inCombat } } });
+ // Route chain 50284592498 seed 8, Lumbridge chickens: the attack goes out at 13725.
+ expect(killSettled(st([{ index: 2919, hp: null }], true), 2919, 13725, 13726)).toBe(false);
+ expect(killSettled(st([{ index: 2919, hp: 1 }], true), 2919, 13725, 13727)).toBe(false);
+ expect(killSettled(st([{ index: 2919, hp: 0 }], true), 2919, 13725, 13727)).toBe(true);
+ expect(killSettled(st([], false), 2919, 13725, 13728)).toBe(true);
+ // Out of combat with the chicken alive and unhit: the attack did not land (13730, not the 10-tick bound at 13735).
+ expect(killSettled(st([{ index: 2919, hp: null }], false), 2919, 13725, 13726)).toBe(false);
+ expect(killSettled(st([{ index: 2919, hp: null }], false), 2919, 13725, 13730)).toBe(true);
 });
