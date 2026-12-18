@@ -9,13 +9,14 @@
 // A run that ends after a movement gives one edge; its forks become requirements, sides and conditions.
 // Runs that the interpreter does not understand become `gaps` records, never guessed edges.
 import { buildShortcuts, loadInput, movingScripts, runShortcutsCli } from './shortcuts/build';
-import { parseCoord, parseScripts, stripComments } from './shortcuts/parser';
+import { astOf, parseCoord, parseScripts, stripComments } from './shortcuts/parser';
 
 export type {
     BuildInput,
     BuildOutput,
     Coord,
     Ctx,
+    Expr,
     Failure,
     ItemNeed,
     Line,
@@ -25,9 +26,10 @@ export type {
     ShortcutGap,
     ShortcutKind,
     SkillNeed,
+    Stmt,
     VarpNeed,
 } from './shortcuts/types';
-export { buildShortcuts, loadInput, movingScripts, parseCoord, parseScripts, stripComments };
+export { astOf, buildShortcuts, loadInput, movingScripts, parseCoord, parseScripts, stripComments };
 
 if (import.meta.main) {
     runShortcutsCli(process.argv.slice(2));

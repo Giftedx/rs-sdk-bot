@@ -1,0 +1,85 @@
+// Holds a click that the server would drop after a loc op's landing.
+//
+// A loc script that teleports the player and then runs p_delay(n) (knowledge/landing-holds.json, built by
+// packages/knowledge/src/landing-holds.ts) leaves the player delayed for the landing tick and n more. The server drops
+// each op packet that a delayed player sends (OpLocHandler.ts:14, "cannot interact while delayed", and the other client
+// handlers that check player.delayed), and the script that sent the click then waits its own retry time. Live HaggisIron
+// plan-61 lost 14 ticks at each of 7 Kharazi belt crossings (jungle_tree.rs2:161-162, p_delay(0)) and 5-7 ticks at each
+// cave boulder (quest_legends.rs2:549-552, p_delay(2)) that way.
+//
+// The in-process shim (inprocess/shim.ts) tells this hold what it sends and when the server places the local player by
+// teleport. After a listed loc op, the first teleport that moves the player sets the first tick the server accepts a
+// click: the landing tick + 1 + n. A click sent before that tick waits for it. A teleport the table does not list, and a
+// trigger with a path that moves with no delay (`free`), set no hold.
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export interface LandingHoldEntry { delay: number; free?: true }
+export type LandingHoldTable = Readonly<Record<string, LandingHoldEntry>>;
+
+// The client actions whose packets the server drops while the player is delayed: OpLoc*, OpNpc*, OpObj*, OpPlayer*,
+// OpHeld*, InvButton* (bank, shop and worn items) and MoveClick. Dialogue, interface buttons and prayers are not held.
+export const HELD_WHILE_DELAYED: ReadonlySet<string> = new Set([
+    'interactLoc', 'useItemOnLoc', 'spellOnLoc', 'interactNpc', 'talkToNpc', 'useItemOnNpc', 'spellOnNpc', 'pickupItem',
+    'interactGroundItem', 'spellOnGroundItem', 'interactPlayer', 'spellOnPlayer', 'useInventoryItem', 'useItemOnItem',
+    'spellOnItem', 'dropItem', 'useEquipmentItem', 'bankDeposit', 'bankWithdraw', 'shopBuy', 'shopSell', 'walkTo',
+]);
+
+// The ticks a listed loc op stays armed for its landing: the walk to the loc and the script's own ticks before it moves
+// the player. A repeat of the same op arms it again.
+export const LANDING_ARM_TICKS = 30;
+
+let loaded: LandingHoldTable | null = null;
+export function landingHoldTable(): LandingHoldTable {
+    if (loaded) return loaded;
+    try {
+        const file = join(resolve(import.meta.dir, '..', '..', '..'), 'knowledge', 'landing-holds.json');
+        loaded = (JSON.parse(readFileSync(file, 'utf8')) as { holds: LandingHoldTable }).holds ?? {};
+    } catch {
+        loaded = {};
+    }
+    return loaded;
+}
+
+type Action = { type?: string; locId?: unknown; optionIndex?: unknown; [k: string]: unknown } | null | undefined;
+
+// The table key of a loc op: `<loc id>:<op>`, the op 1-5, u (item on the loc) or t (spell on the loc).
+export function locOpKey(action: Action): string | null {
+    if (!action || typeof action.locId !== 'number') return null;
+    if (action.type === 'interactLoc' && typeof action.optionIndex === 'number') return `${action.locId}:${action.optionIndex}`;
+    if (action.type === 'useItemOnLoc') return `${action.locId}:u`;
+    if (action.type === 'spellOnLoc') return `${action.locId}:t`;
+    return null;
+}
+
+export interface LandingHold {
+    /** Notes an action that goes to the server in `tick`. */
+    sent(action: Action, tick: number): void;
+    /** Notes a published tick: `teleported` when the server placed the local player by teleport, `moved` when its tile changed. */
+    tick(tick: number, teleported: boolean, moved: boolean): void;
+    /** The first tick `action` may go out: `tick` itself unless the server would drop it. */
+    readyAt(action: Action, tick: number): number;
+}
+
+export function createLandingHold(table: LandingHoldTable = landingHoldTable()): LandingHold {
+    let armed: { delay: number; at: number } | null = null;
+    let until = -Infinity;
+    return {
+        sent(action, tick) {
+            const key = locOpKey(action);
+            if (key) {
+                const e = table[key];
+                armed = e && !e.free ? { delay: e.delay, at: tick } : null;
+            } else if (action?.type && HELD_WHILE_DELAYED.has(action.type)) {
+                armed = null;
+            }
+        },
+        tick(tick, teleported, moved) {
+            if (armed && tick - armed.at > LANDING_ARM_TICKS) armed = null;
+            if (armed && teleported && moved) until = Math.max(until, tick + 1 + armed.delay);
+        },
+        readyAt(action, tick) {
+            return action?.type && HELD_WHILE_DELAYED.has(action.type) && tick < until ? until : tick;
+        },
+    };
+}
