@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797594299107,
+ "at": 1797601742447,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -105,9 +105,7 @@
     "--plan",
     "optimized",
     "--resume",
-    "--ready-only",
-    "--retry-repeat",
-    "plan-09-thieve-knights"
+    "--ready-only"
    ],
    "enabled": true,
    "repeat": false,
@@ -126,7 +124,9 @@
     "Billionaire",
     "--plan",
     "optimized",
-    "--resume"
+    "--resume",
+    "--retry-repeat",
+    "plan-66-qp-mid-late"
    ],
    "enabled": true,
    "repeat": false,
