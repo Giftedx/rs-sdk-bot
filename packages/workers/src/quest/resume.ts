@@ -505,15 +505,17 @@ const DRUID_ENCHANTED_MEATS = [522, 523, 524, 525];
 // Ernest the Chicken: %haunted (varp 32), quests/quest_haunted/configs/quest_haunted.constant (Veronica 1, Oddenstein's
 // story 2) and complete 3 (veronica.rs2:17). The parts come at any stage (quest_haunted.rs2). At 2 haunted_journal.rs2
 // marks each part in the inventory struck through (@str@) and each missing one red (@dre@); the reader returns 2 plus
-// a HAUNTED_PART bit per part held. complete is 100 so those bits fit below it.
+// a HAUNTED_PART bit per part held. complete is 100 so those bits fit below it. The engine's line split puts @bla@
+// after a @str@ that follows a coloured line (FontType.split), so colour tags may stand between @str@ and the words.
 export const HAUNTED_PART = { oil: 4, gauge: 8, tube: 16 } as const;
 export const HAUNTED_COMPLETE = 100;
+const hauntedHeldPart = (body: string, part: string) => new RegExp(`@str@(?:@[a-z]{3}@)*1 ${part}`, 'i').test(body);
 export function hauntedJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return HAUNTED_COMPLETE;
     if (/I've spoken to Dr Oddenstein/i.test(text)) {
-        return 2 + (/@str@1 Oil Can/i.test(body) ? HAUNTED_PART.oil : 0) + (/@str@1 Pressure Gauge/i.test(body) ? HAUNTED_PART.gauge : 0)
-            + (/@str@1 Rubber Tube/i.test(body) ? HAUNTED_PART.tube : 0);
+        return 2 + (hauntedHeldPart(body, 'Oil Can') ? HAUNTED_PART.oil : 0) + (hauntedHeldPart(body, 'Pressure Gauge') ? HAUNTED_PART.gauge : 0)
+            + (hauntedHeldPart(body, 'Rubber Tube') ? HAUNTED_PART.tube : 0);
     }
     if (/I need to find Ernest/i.test(text)) return 1;
     if (/I can start this quest by speaking to Veronica/i.test(text)) return 0;

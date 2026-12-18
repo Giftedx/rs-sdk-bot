@@ -53,6 +53,9 @@ describe('Ernest the Chicken resume', () => {
         expect(hauntedJournalStage(serverPage(2))).toBe(2);
         expect(hauntedJournalStage(serverPage(2, ['pressure_gauge']))).toBe(2 + HAUNTED_PART.gauge);
         expect(hauntedJournalStage(serverPage(2, ['oil_can', 'rubber_tube']))).toBe(2 + HAUNTED_PART.oil + HAUNTED_PART.tube);
+        // The page as the client gets it: the engine's line split (FontType.split) puts @bla@ after a @str@ that follows
+        // a coloured line (hosted run 50348843276 read stage 2 with the oil and the tube held).
+        expect(hauntedJournalStage(serverPage(2, ['oil_can', 'rubber_tube']).replace(/@str@/g, '@str@@bla@'))).toBe(2 + HAUNTED_PART.oil + HAUNTED_PART.tube);
         expect(hauntedJournalStage(serverPage(3))).toBe(HAUNTED_COMPLETE);
     });
 
