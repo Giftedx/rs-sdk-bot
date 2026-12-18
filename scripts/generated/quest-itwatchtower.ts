@@ -67,7 +67,8 @@ const startStage = async (): Promise<number> => {
 };
 const FROM = await startStage();
 const ALL_OPEN: WatchtowerOgreTasks = { og: 'open', grew: 'open', toban: 'open' };
-// From 3 (the relic made) the three ogre tasks are done. Benches: extra:watchtower-resume-4, -7 and -10.
+// From 3 (the relic made) the three ogre tasks are done. Benches: extra:watchtower-resume-4, extra:watchtower-resume-7
+// and extra:watchtower-resume-10.
 const ALL_DONE: WatchtowerOgreTasks = { og: 'done', grew: 'done', toban: 'done' };
 const tasks: WatchtowerOgreTasks = FROM === 2 ? await readQuestJournalStage(q, 'itwatchtower', /Watch Tower/i, itwatchtowerOgreTasks) : FROM >= 3 ? ALL_DONE : ALL_OPEN;
 console.log(`WT_FROM ${FROM} og=${tasks.og} grew=${tasks.grew} toban=${tasks.toban}`);
