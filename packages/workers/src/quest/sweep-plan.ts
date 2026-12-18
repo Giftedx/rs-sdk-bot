@@ -1164,12 +1164,14 @@ export function hopRouteLength(from: Tile, to: Tile, hops: readonly Tile[]): num
 /**
  * Whether a long surface walk follows its route plan (`planCost` tiles) in place of the ground walk. A plan with a
  * travel edge, or 20 tiles shorter than the straight line, wins. Past MAX_HOP the ground walk goes through bank hubs
- * (hopsTo), and a plan shorter than that hub route wins too. The hub walk Varrock palace -> Edgeville bank -> Falador
- * castle is 276 tiles against 243 straight (plan-11 QUEST_SWEEP_HOP); Druidic Ritual's is 307 against 271 (plan-24).
+ * (hopsTo), and the plan wins there too: it is the shortest walk on the same tiles, and the hub walk can only be
+ * longer. hopRouteLength is a Chebyshev lower bound of the hub walk, not its length: heroes-quest's hub walk Varrock
+ * west bank -> Edgeville bank -> Falador took 389 tiles against a 259-tile plan and a 239-tile bound, and
+ * rune-mysteries' Varrock -> Wizards' Tower hub walk took 549 tiles against a 343-tile plan and a 237-tile bound.
  */
 export function plannedWalkFirst(planCost: number, travel: boolean, from: Tile, to: Tile, hops: readonly Tile[]): boolean {
     if (travel || planCost + 20 < cheb(from, to)) return true;
-    return hops.length > 0 && planCost < hopRouteLength(from, to, hops);
+    return hops.length > 0;
 }
 
 export const UNDERGROUND = 6400;
