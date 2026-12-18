@@ -4,6 +4,14 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Session } from '../inprocess';
 import { ironmanGroundRules, OwnGroundPiles, OWN_DROP_WINDOW_TICKS } from '../ironman-ground';
+import {
+    approveGroundOp,
+    clearGroundApproval,
+    drainRevealedGround,
+    hasIronmanGroundGate,
+    revealLedgerInstalled,
+    setGroundDecider,
+} from '../ironman-ground-gate';
 import { waitTicks } from '../ticks';
 
 export interface FixedGroundSpawn {
@@ -234,6 +242,10 @@ export interface OwnKillLootGuard {
     expectScriptSpawn?(x: number, z: number, level: number, tick: number, itemId: number | undefined, piles: number, windowTicks?: number): void;
     recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number): void;
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
+    /** The client got ObjReveal for this pile: another player's drop turned public on the tile. */
+    noteRevealed?(id: number, x: number, z: number, level: number, tick: number): void;
+    /** Iron Man: the account's death pile may be taken back only while it is the one pile of the item and none turned public there. */
+    canTakeDeathPile?(st: any, item: { id: number; x: number; z: number }, nowTick: number): boolean;
     canLoot(
         st: any,
         item: { id: number; x: number; z: number; reachable?: boolean },
@@ -656,6 +668,16 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             killSpots.push({ npcIndex, npcId, x, z, size: Math.max(1, size), level, killedAtTick: tick, seenGroundCountsBefore });
         },
 
+        noteRevealed(id: number, x: number, z: number, _level: number, tick: number): void {
+            own?.markRevealed(x, z, id, tick);
+        },
+
+        canTakeDeathPile(st, item, nowTick): boolean {
+            if (!own) return true;
+            own.observe(st?.groundItems ?? [], nowTick, playerTile(st));
+            return !own.isRevealed(item) && own.pilesAt(item) <= 1;
+        },
+
         canLoot(st, item, nowTick, canOpts = {}): boolean {
             if (!item || (!canOpts.allowUnreachable && item.reachable === false)) return false;
             const level = st?.player?.level ?? 0;
@@ -663,7 +685,8 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 own.observe(st?.groundItems ?? [], nowTick, playerTile(st));
                 // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
                 // there, one may be another player's drop, unless the account's own script added them all.
-                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return own.pilesAt(item) <= 1 || own.isOwn(item);
+                // A pile that turned public on the spawn tile is another player's drop, even while the spawn is taken.
+                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return !own.isRevealed(item) && (own.pilesAt(item) <= 1 || own.isOwn(item));
                 if (!own.isOwn(item)) return false;
             } else if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
 
@@ -809,6 +832,8 @@ export async function pickupSafeGroundItem(
 
 const sessionGuards = new WeakMap<object, OwnKillLootGuard>();
 const sessionGuardExtraAllowlist = new WeakMap<object, readonly FixedGroundSpawn[] | undefined>();
+// Feeds the reveals the session's client recorded into its guard before the guard reads the ground.
+const sessionGuardDrains = new WeakMap<OwnKillLootGuard, (tick: number) => void>();
 
 // A plan-row step gets a Proxy of the guarded session (borrowSession) that shares its client, so a lookup
 // falls back to the guard key of the client.
@@ -834,13 +859,15 @@ export function canSessionLootGroundItem(
 ): boolean {
     const key = guardKeyOf(s);
     const guard = key ? sessionGuards.get(key) : undefined;
-    if (!key || !guard) return true;
+    // An Iron Man account's session with no guard takes nothing: its gate would refuse the packet anyway.
+    if (!key || !guard) return !hasIronmanGroundGate((s as { client?: unknown }).client);
     const sess = s as Partial<Pick<Session, 'sdk' | 'tick'>>;
     const st = sess.sdk?.getState?.();
-    if (!st?.player) return true;
+    if (!st?.player) return !hasIronmanGroundGate((s as { client?: unknown }).client);
     const now = typeof sess.tick === 'function' ? sess.tick() : (st.tick ?? 0);
     const level = st.player.level ?? 0;
     const extraAllowlist = sessionGuardExtraAllowlist.get(key);
+    sessionGuardDrains.get(guard)?.(now);
     guard.observe(st, now);
     const allowUnreachable = Boolean(opts.allowUnreachable) || isAllowlistedGroundSpawn(item, level, extraAllowlist);
     return guard.canLoot(st, item, now, { allowUnreachable, extraAllowlist });
@@ -884,30 +911,45 @@ export function attachOwnKillLootGuard(
     const existing = ownKillLootGuardOf(s);
     if (existing) return { guard: existing, stop: () => {} };
 
+    const guardClient = s.client && typeof s.client === 'object' ? s.client as object : undefined;
+    // The session of a protected Iron Man account carries the ground gate from its login (inprocess/connect.ts).
+    const gated = hasIronmanGroundGate(guardClient);
     const guard = opts.guard ?? createOwnKillLootGuard({
         maxKillAgeTicks: opts.maxKillAgeTicks,
         maxSelfTileAgeTicks: opts.maxSelfTileAgeTicks,
         maxFiredAmmoAgeTicks: opts.maxFiredAmmoAgeTicks,
+        ...(gated ? { ironman: true } : {}),
     });
     sessionGuards.set(s, guard);
     sessionGuardExtraAllowlist.set(s, opts.extraAllowlist);
-    const guardClient = s.client && typeof s.client === 'object' ? s.client as object : undefined;
     if (guardClient && !sessionGuards.has(guardClient)) {
         sessionGuards.set(guardClient, guard);
         sessionGuardExtraAllowlist.set(guardClient, opts.extraAllowlist);
     }
     const log = opts.log ?? ((line: string) => console.log(line));
     let stopped = false;
+    const ironmanRules = () => gated || ironmanGroundRules();
+
+    const drainReveals = (tick: number) => {
+        for (const r of drainRevealedGround(guardClient)) guard.noteRevealed?.(r.id, r.x, r.z, r.level, tick);
+    };
+    sessionGuardDrains.set(guard, drainReveals);
 
     const tickNow = (st: any) => (typeof s.tick === 'function' ? s.tick() : (st?.tick ?? 0));
 
-    const inspectAction = (action: unknown): { blocked: boolean; reason?: string; message?: string } => {
+    // Why an approved ground action may still not leave the client on an Iron Man account.
+    const gateRefusal = (): string | null => gated && !revealLedgerInstalled()
+        ? 'the client does not record ObjReveal (headless-slim zone.ts rewrite missing), so another player\'s public drop cannot be told apart'
+        : null;
+
+    const inspectAction = (action: unknown): { blocked: boolean; reason?: string; message?: string; approve?: { x: number; z: number; id: number; basis: string } } => {
         if (stopped || !action || typeof action !== 'object') return { blocked: false };
         const a = action as Record<string, unknown>;
         const st = s.sdk?.getState?.();
         if (!st?.player) return { blocked: false };
         const now = tickNow(st);
         const level = st.player.level ?? 0;
+        drainReveals(now);
 
         if (a.type === 'interactNpc' || a.type === 'spellOnNpc') {
             const idx = a.npcIndex;
@@ -957,12 +999,24 @@ export function attachOwnKillLootGuard(
         }
 
         // On an Iron Man stage, lighting a log on the ground counts like taking it: another player's log ends the status.
-        if (a.type === 'pickupItem' || a.type === 'spellOnGroundItem' || (a.type === 'interactGroundItem' && ironmanGroundRules())) {
-            if (a.reason === 'death-recovery') return { blocked: false };
+        if (a.type === 'pickupItem' || a.type === 'spellOnGroundItem' || (a.type === 'interactGroundItem' && ironmanRules())) {
             const itemId = typeof a.itemId === 'number' ? a.itemId : -1;
             const x = typeof a.x === 'number' ? a.x : NaN;
             const z = typeof a.z === 'number' ? a.z : NaN;
             if (itemId < 0 || !Number.isFinite(x) || !Number.isFinite(z)) return { blocked: false };
+            const refuse = (why: string) => {
+                log(`OWN_KILL_LOOT_BLOCKED ${JSON.stringify({ id: itemId, x, z, level, tick: now, type: a.type, why })}`);
+                return { blocked: true, reason: 'own_kill_loot_guard', message: `OwnKillLootGuard blocked ground item ${itemId} at ${x},${z},${level}: ${why}` };
+            };
+            const gateWhy = gateRefusal();
+            if (gateWhy) return refuse(gateWhy);
+            if (a.reason === 'death-recovery') {
+                // The account's own death pile: on an Iron Man account only while no other pile of the item lies there.
+                if (ironmanRules() && guard.canTakeDeathPile && !guard.canTakeDeathPile(st, { id: itemId, x, z }, now)) {
+                    return refuse('death pile tile also holds a pile that is not the account\'s own');
+                }
+                return { blocked: false, approve: { x, z, id: itemId, basis: 'death-recovery' } };
+            }
             guard.observe(st, now);
             const matched = (st.groundItems ?? []).find((g: any) => g && g.id === itemId && g.x === x && g.z === z);
             const allowUnreachable = a.type === 'spellOnGroundItem' || isAllowlistedGroundSpawn({ id: itemId, x, z }, level, opts.extraAllowlist);
@@ -972,14 +1026,8 @@ export function attachOwnKillLootGuard(
                 now,
                 { allowUnreachable, extraAllowlist: opts.extraAllowlist },
             );
-            if (!allowed) {
-                log(`OWN_KILL_LOOT_BLOCKED ${JSON.stringify({ id: itemId, x, z, level, tick: now, type: a.type })}`);
-                return {
-                    blocked: true,
-                    reason: 'own_kill_loot_guard',
-                    message: `OwnKillLootGuard blocked non-own-kill ground item ${itemId} at ${x},${z},${level}`,
-                };
-            }
+            if (!allowed) return refuse('not a pile of the account\'s own kill, drop or a fixed spawn');
+            return { blocked: false, approve: { x, z, id: itemId, basis: String(a.reason ?? a.type) } };
         }
         return { blocked: false };
     };
@@ -987,16 +1035,49 @@ export function attachOwnKillLootGuard(
     const offTick = s.onTick(() => {
         if (stopped) return;
         const st = s.sdk?.getState?.();
-        if (st) guard.observe(st, tickNow(st));
+        if (!st) return;
+        const now = tickNow(st);
+        drainReveals(now);
+        guard.observe(st, now);
+    });
+
+    // A raw ground packet (OPOBJU, op-obj-u.ts) has no bot action: the gate asks the guard here.
+    const offDecider = setGroundDecider(guardClient, (op) => {
+        if (stopped) return 'loot guard stopped';
+        const gateWhy = gateRefusal();
+        if (gateWhy) return gateWhy;
+        const st = s.sdk?.getState?.();
+        if (!st?.player) return 'no game state';
+        const now = tickNow(st);
+        drainReveals(now);
+        guard.observe(st, now);
+        const ok = guard.canLoot(st, { id: op.id, x: op.x, z: op.z }, now, { allowUnreachable: true, extraAllowlist: opts.extraAllowlist });
+        return ok ? null : 'not a pile of the account\'s own kill, drop or a fixed spawn';
     });
 
     const client = s.client as { executeBotAction?: (action: unknown) => unknown } | undefined;
     const origExec = client?.executeBotAction;
+    const runApproved = (check: ReturnType<typeof inspectAction>, send: () => unknown): unknown => {
+        if (!check.approve || !gated) return send();
+        approveGroundOp(guardClient, check.approve, check.approve.basis);
+        let result: unknown;
+        try {
+            result = send();
+        } catch (e) {
+            clearGroundApproval(guardClient);
+            throw e;
+        }
+        if (result && typeof (result as { then?: unknown }).then === 'function') {
+            return (result as Promise<unknown>).finally(() => clearGroundApproval(guardClient));
+        }
+        clearGroundApproval(guardClient);
+        return result;
+    };
     const execWrapper = typeof origExec === 'function'
         ? function (this: unknown, action: unknown) {
             const check = inspectAction(action);
             if (check.blocked) return { success: false, reason: check.reason, message: check.message };
-            return origExec.call(this, action);
+            return runApproved(check, () => origExec.call(this, action));
         }
         : undefined;
     if (client && execWrapper) client.executeBotAction = execWrapper;
@@ -1006,7 +1087,7 @@ export function attachOwnKillLootGuard(
         ? async function (this: unknown, action: Parameters<Session['direct']>[0]) {
             const check = inspectAction(action);
             if (check.blocked) return { success: false, reason: check.reason, message: check.message };
-            return origDirect.call(this, action);
+            return runApproved(check, () => origDirect.call(this, action));
         }
         : undefined;
     if (directWrapper) (s as { direct: Session['direct'] }).direct = directWrapper as Session['direct'];
@@ -1027,6 +1108,8 @@ export function attachOwnKillLootGuard(
         if (stopped) return;
         stopped = true;
         offTick();
+        offDecider();
+        sessionGuardDrains.delete(guard);
         if (client && execWrapper && client.executeBotAction === execWrapper) {
             client.executeBotAction = origExec;
         }

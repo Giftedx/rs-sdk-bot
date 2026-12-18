@@ -52,6 +52,12 @@ const keyOf = (x: number, z: number, id: number) => `${x},${z},${id}`;
  */
 export const OUT_OF_VIEW_TILES = 16;
 
+/**
+ * Ticks a reveal mark stays when the account never sees the pile. A dropped item lies for at most a few hundred ticks,
+ * so a pile seen later than this on the tile is not that revealed pile.
+ */
+export const REVEAL_MARK_TICKS = 1000;
+
 export class OwnGroundPiles {
     private seen = new Map<string, number>();
     private own = new Map<string, number>();
@@ -59,6 +65,18 @@ export class OwnGroundPiles {
     private expects: Expect[] = [];
     private ownUntil = new Map<string, number>();
     private parked = new Map<string, { count: number; until: number }>();
+    private revealed = new Map<string, number>();
+
+    /**
+     * The server sent ObjReveal for this item on this tile: another player's drop turned public there. The server keeps
+     * that player as the owner, so the tile and item stay foreign until no pile of the item lies there.
+     */
+    markRevealed(x: number, z: number, id: number, tick: number): void {
+        const key = keyOf(x, z, id);
+        this.revealed.set(key, tick);
+        this.foreign.add(key);
+        this.parked.delete(key);
+    }
 
     /** The account's kill died on (x, z) at `tick`, or it dropped an item there: one new pile of each item id is its own. */
     expectDrop(x: number, z: number, tick: number, ids?: Iterable<number>, windowTicks = OWN_DROP_WINDOW_TICKS): void {
@@ -74,6 +92,12 @@ export class OwnGroundPiles {
     observe(piles: readonly GroundPile[], tick: number, at?: { x: number; z: number }): void {
         this.expects = this.expects.filter(e => tick <= e.until);
         for (const [key, p] of this.parked) if (tick > p.until) this.parked.delete(key);
+        for (const [key, at] of this.revealed) {
+            if (tick - at > REVEAL_MARK_TICKS && !this.seen.has(key)) {
+                this.revealed.delete(key);
+                this.foreign.delete(key);
+            }
+        }
         const now = new Map<string, number>();
         for (const p of piles) {
             const key = keyOf(p.x, p.z, p.id);
@@ -83,6 +107,11 @@ export class OwnGroundPiles {
             const before = this.seen.get(key) ?? 0;
             if (n <= before) continue;
             const [x, z, id] = key.split(',').map(Number) as [number, number, number];
+            if (this.revealed.has(key)) {
+                this.parked.delete(key);
+                this.foreign.add(key);
+                continue;
+            }
             const back = this.parked.get(key);
             if (back && before === 0 && n <= back.count) {
                 this.parked.delete(key);
@@ -118,6 +147,7 @@ export class OwnGroundPiles {
                 this.own.delete(key);
                 this.ownUntil.delete(key);
                 this.foreign.delete(key);
+                this.revealed.delete(key);
             } else if (this.own.has(key) && !this.foreign.has(key)) {
                 this.own.set(key, Math.min(this.own.get(key)!, n));
             }
@@ -132,6 +162,12 @@ export class OwnGroundPiles {
         this.expects = [];
         this.ownUntil.clear();
         this.parked.clear();
+        this.revealed.clear();
+    }
+
+    /** True when a pile of this item on this tile turned public (ObjReveal) and has not left the tile since. */
+    isRevealed(p: GroundPile): boolean {
+        return this.revealed.has(keyOf(p.x, p.z, p.id));
     }
 
     /** Number of visible piles of this item on this tile. */
