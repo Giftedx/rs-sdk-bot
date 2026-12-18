@@ -130,9 +130,9 @@ try {
     };
     const topUp = async (hpTo: number) => {
         for (let i = 0; i < 8 && q.hp() < hpTo; i++) {
-            const f = q.inv().find((e: any) => FOOD.includes(e.id));
+            const f = q.meal();
             if (!f) break;
-            await q.s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'SDK' });
+            await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
     };

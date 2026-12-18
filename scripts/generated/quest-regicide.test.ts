@@ -108,6 +108,9 @@ describe('Regicide cooked rabbit', () => {
         expect(returnMeals(25, pack, bank).requests).toEqual([{ id: 329, amount: 11 }]);
         expect(returnMeals(99, [...pack, ...Array(8).fill({id:329, count:1})], bank).requests).toEqual([]);
         expect(returnMeals(99, [{id:3228,count:1}], bank).supply).toBe(99);
+        // The sweep stages cakes (sweep-plan MEALS) when the fish run short. The eater eats them, so they are supply.
+        const cakes = Array.from({ length: 4 }, () => ({ id: 1891, count: 1 }));
+        expect(returnMeals(50, cakes, {}).supply).toBe(50 + 4 * 12);
         const fish = Array.from({length: 4}, () => ({id:329, count:1}));
         expect(returnMeals(54, [...pack,...fish], bank).requests).toEqual([{id:329,amount:7}]);
         expect(returnMeals(64, [...pack,...fish.slice(1)], bank).requests).toEqual([{id:329,amount:8}]);

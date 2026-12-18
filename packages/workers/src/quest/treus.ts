@@ -1,4 +1,4 @@
-import { totalAvailableHeal } from '../../../core/src/sustain';
+import { resolveQuestFood, totalAvailableHeal } from '../../../core/src/sustain';
 import { journalText } from '../../../core/src/quest-journal';
 
 export const MINE_FOOD = [385, 379, 373, 361, 329, 333, 315];
@@ -106,7 +106,8 @@ export function treusWaypoints(x: number, z: number, path: Array<[number, number
 // The ghost can fade on the final hit without advancing the quest. Reserve
 // healing for the walk to the east door even during a long round.
 export function treusReserve(hp: number, pack: readonly {id: number; count: number}[], starting: boolean) {
-    const effective = hp + totalAvailableHeal(pack, MINE_FOOD);
+    // Every meal the quest eater takes counts: MINE_FOOD first, then the bass and cakes the sweep stages (sweep-plan MEALS).
+    const effective = hp + totalAvailableHeal(pack, resolveQuestFood(MINE_FOOD));
     return { effective, leave: effective < (starting ? 155 : 95) };
 }
 

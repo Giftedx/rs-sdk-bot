@@ -18,7 +18,7 @@
 // Tirannwn traps (pits, the woodspring, the tripwire) trigger on their tiles (regicide_zones.rs2); the legs below come
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { openQuest } from './quest-lib';
+import { openQuest, resolveQuestFood } from './quest-lib';
 import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -93,7 +93,8 @@ export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [ITEM.
 // Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
 export const QUICKLIME_RESERVE = 45 + 8 + 1;
 export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = 165) {
-    const supply = hp + totalAvailableHeal(pack, REGICIDE_FOOD, REGICIDE_RESERVED_FOOD);
+    // Supply counts every meal the eater takes, cakes and bread included. The bank refill keeps the fish list.
+    const supply = hp + totalAvailableHeal(pack, resolveQuestFood(REGICIDE_FOOD), REGICIDE_RESERVED_FOOD);
     let short = target - supply, free = 28 - pack.length - 5;
     const requests: { id: number; amount: number }[] = [];
     for (const id of REGICIDE_FOOD) {
@@ -321,11 +322,11 @@ try {
             // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
             // eat one meal, or at full HP drop one.
             if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                const meal = selectQuestFood(q.st(), { food: [...REGICIDE_FOOD], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
+                const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
                 const before = q.inv().length;
                 if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
                 else {
-                    const it = q.inv().find((e: any) => REGICIDE_FOOD.includes(e.id) && e.id !== ITEM.rabbit);
+                    const it = q.inv().find((e: any) => q.food.includes(e.id) && e.id !== ITEM.rabbit);
                     if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
                 }
                 await q.waitUntil(() => q.inv().length < before, 4);
@@ -663,7 +664,7 @@ try {
         if (returnMeals(q.hp(), q.inv(), {}).supply < 165) {
             await q.walk('return provisions', [{ x: 2655, z: 3283, tol: 1 }]);
             // Use a meal before banking so its slot can carry another fish through the pass.
-            const meal = selectQuestFood(q.st(), { food: [...REGICIDE_FOOD], eatAt: 79, reserved: REGICIDE_RESERVED_FOOD });
+            const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 79, reserved: REGICIDE_RESERVED_FOOD });
             if (meal) {
                 const before = q.hp();
                 await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });

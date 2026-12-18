@@ -480,9 +480,9 @@ try {
         // (viking_peer.rs2:18-45,160-215).
         // Peer banks the food and Koschei's first 3 forms cost up to 45 hp; only form 4 ends in the trial's safe death.
         for (let i = 0; i < 4 && q.hp() < 80; i++) {
-            const foodId = VIKING_FOOD_IDS.find(id => q.has(id));
-            if (!foodId) break;
-            await q.s.direct({ type: 'useInventoryItem', slot: q.slot(foodId)!, optionIndex: 1, reason: 'SDK' });
+            const f = q.meal();
+            if (!f) break;
+            await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
         await talk('peer start', 'peer', [BECOME, YES], () => (q.inv().length === 0) && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0));

@@ -7,7 +7,8 @@ import { hasSessionPrayerGuard, holdSessionPrayer, protectSessionPrayer, PROTECT
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
-import { startQuestSustain, selectQuestFood, questFoodDefinitions, defaultEatAt } from '../../packages/core/src/sustain';
+import { startQuestSustain, selectQuestFood, defaultEatAt, resolveQuestFood } from '../../packages/core/src/sustain';
+export { resolveQuestFood } from '../../packages/core/src/sustain';
 import { holdSessionEater, type QuestInputLock } from '../../packages/core/src/sustain';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { arenaContactTick, atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../../packages/workers/src/quest/helpers';
@@ -550,14 +551,6 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
     return ok ? { ok, methods, ticks: io.tick() - t0 } : { ok, detail: `no drop in ${ticks} ticks`, methods, ticks: io.tick() - t0 };
 }
 
-/** Build the quest food list: preferred IDs first with remaining edible foods as fallback unless strictFood or empty. */
-export function resolveQuestFood(food?: readonly number[], strictFood = false): number[] {
-    const all = [...questFoodDefinitions().keys()];
-    if (food === undefined) return all;
-    if (strictFood || food.length === 0) return [...food];
-    const preferred = new Set(food);
-    return [...food, ...all.filter(id => !preferred.has(id))];
-}
 
 function defaultFleetFriends(): ReadonlySet<string> {
     try {
@@ -924,7 +917,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned });
     // Food is what the eater would eat: the quest's food list and its later forms, beyond the reserved counts. A shrimp in
     // the pack of a lobster-only quest is not food and does not hold the retreat back.
-    const foodLeft = (): boolean => !!selectQuestFood(st(), { food: FOOD, eatAt: Number.MAX_SAFE_INTEGER, reserved: reservedNow() });
+    // The meal the eater would take now at any hitpoints. A quest's own top-up and food count use it, so the cakes and
+    // bread the sweep stages (sweep-plan MEALS) count as food even when the quest's list names only fish.
+    const meal = () => selectQuestFood(st(), { food: FOOD, eatAt: Number.MAX_SAFE_INTEGER, reserved: reservedNow() });
+    const foodLeft = (): boolean => !!meal();
     let retreating = false, lastHitAt = -1;
     // A step whose content takes the bot to low hitpoints with no harm (Koschei in The Fremennik Trials ends at 0 hp
     // and the trial passes) switches the retreat off for its length.
@@ -1703,7 +1699,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         prayerGuardOn, protectPrayer, holdPrayer,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
-        castsWith, staffRunes, wieldCastStaff, wieldWeaponBack,
+        castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
         waitUntil: async (f: () => boolean, ticks: number) => {const reached=await waitUntil(s, () => f() || stats.died||retreating||T()>CAP, { timeoutTicks: ticks,signal:sustain.aborted });await guard('wait condition');return reached;},
     };
