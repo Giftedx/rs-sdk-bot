@@ -17,6 +17,8 @@
 //   bot wait  the last command had its effect and the bot sent nothing: the phase `wait` (waits online)
 //   respawn   a bot wait for the target of the next command (an npc, a loc or a ground item) that was not in view and
 //             appears: the phase `wait`, a wait on the world that code cannot cut
+//   script    a bot wait inside a server script that holds the player (p_delay, then a teleport or forcemove, such as
+//             the cutscenes of quest_arena): the phase `wait`, which code cannot cut. See serverScripts.
 //   rest      the last command was refused, or had no effect for longer than a server delay: the command's phase
 // Waits offline are the wall time between the sessions of an attempt: they cost no board ticks.
 //
@@ -34,7 +36,7 @@ import { join } from 'node:path';
 
 export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
 export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
-export type IdleKind = 'timer' | 'botWait' | 'rest' | 'respawn';
+export type IdleKind = 'timer' | 'botWait' | 'rest' | 'respawn' | 'script';
 
 /** The server rule of the action delay of each skill (vendor/rs-sdk/server/content/scripts/...). */
 export const TIMER_RULES: Record<string, string> = {
@@ -76,6 +78,8 @@ export interface Tick {
     skill?: string;
     /** A tick whose only effect is the world's: a loc next to the player changed, or a server message came. */
     world?: 'loc' | 'message';
+    /** A timer tick of the action delay that the last action set (engineGaps). */
+    engine?: boolean;
 }
 
 export interface Span {
@@ -211,6 +215,8 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
     worldPhases(ticks);
     classifyIdle(ticks, commands);
     respawnWaits(ticks, commands, states);
+    serverScripts(ticks, commands);
+    engineGaps(ticks, commands);
     loopTicks(ticks);
     return { ...info, from, to, ticks, commands, packets };
 }
@@ -246,6 +252,69 @@ export function respawnWaits(ticks: Tick[], commands: readonly Command[], states
                 ticks[n]!.idle = 'respawn';
             }
         }
+        j = e;
+    }
+}
+
+/** Commands that neither move the player nor act on the world: a prayer flick goes on through a cutscene. */
+const NO_ACT = new Set(['togglePrayer']);
+
+/**
+ * Bot waits inside a server script. A move (a step or a jump) is the server's when the bot sent no command since the
+ * player last stood still: a teleport or forcemove of a script that holds the player with p_delay (quest_arena
+ * jeremy_servil.rs2 ogre_attack_justin, hengrad.rs2). A stretch of bot waits with no command in it is a wait on the
+ * script (idle `script`) when the server moves the player at its end, or when it starts right after a server move and
+ * the effect at its end came with no command.
+ */
+export function serverScripts(ticks: Tick[], commands: readonly Command[]): void {
+    const acts = commands.filter(c => !NO_ACT.has(c.type));
+    const sent = (from: number, to: number) => acts.some(c => c.t >= from && c.t < to);
+    const moves = (k: Tick) => k.moved > 0 || k.jump;
+    const server = new Set<number>();
+    let still: number | null = null;
+    for (const k of ticks) {
+        if (!moves(k)) { still = k.t; continue; }
+        if (still !== null && !sent(still, k.t)) server.add(k.t);
+    }
+    for (let j = 0; j < ticks.length; j++) {
+        if (ticks[j]!.idle !== 'botWait') continue;
+        let e = j;
+        while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
+        // The effect at the end of the stretch: past any timer ticks (a prayer flick starts one with no effect).
+        let a = e + 1;
+        while (a < ticks.length && ticks[a]!.idle === 'timer') a++;
+        const first = ticks[j]!, after = ticks[a], before = ticks[j - 1];
+        const quiet = after && !sent(first.t - 1, after.t);
+        if (quiet && (server.has(after.t) || (before && server.has(before.t)))) for (let n = j; n <= e; n++) ticks[n]!.idle = 'script';
+        j = e;
+    }
+}
+
+/** The ticks after an action in which the next action cannot start: firemaking.rs2:62 sets %action_delay to +4. */
+export const ACTION_DELAY_TICKS = 4;
+
+const INTERACTION = /^(interact|useItemOn(Loc|Npc|GroundItem)$|pickupItem$)/;
+
+/**
+ * Bot waits of 1-2 ticks inside the action delay (idle `timer`, `engine`). A skill action sets %action_delay
+ * (firemaking.rs2:62 map_clock + 4 on a lit fire, woodcut.rs2:59, mining.rs2:77), and the next action of any skill waits
+ * for it, so a bot that sends sooner gains no tick. The stretch follows an action tick, and the next action tick comes
+ * within ACTION_DELAY_TICKS of it. Also the tick between the arrival at a loc and the first action of the interaction
+ * that walked there: an op runs the tick after arrival.
+ */
+export function engineGaps(ticks: Tick[], commands: readonly Command[]): void {
+    for (let j = 1; j < ticks.length; j++) {
+        if (ticks[j]!.idle !== 'botWait') continue;
+        let e = j;
+        while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
+        const before = ticks[j - 1]!, first = ticks[j]!;
+        const len = e - j + 1;
+        const next = ticks.slice(e + 1, e + 1 + ACTION_DELAY_TICKS).find(k => k.phase === 'action' && !k.idle);
+        const inDelay = len <= 2 && before.phase === 'action' && !before.jump && !!next && next.t - before.t <= ACTION_DELAY_TICKS;
+        const last = commands.filter(c => c.t < first.t && !NO_ACT.has(c.type)).at(-1);
+        const arrival = len === 1 && before.moved > 0 && !before.jump && ticks[e + 1]?.phase === 'action' && !!last && INTERACTION.test(last.type)
+            && !commands.some(c => c.t === first.t && c.type === 'walkTo');
+        if (inDelay || arrival) for (let n = j; n <= e; n++) Object.assign(ticks[n]!, { idle: 'timer' as IdleKind, phase: 'action' as Phase, engine: true });
         j = e;
     }
 }
@@ -323,6 +392,8 @@ export interface PhaseStat {
     timer: number; botWait: number; rest: number;
     /** Bot waits for the target of the next command to respawn (respawnWaits). */
     respawn: number;
+    /** Bot waits inside a server script that holds the player (serverScripts). */
+    script: number;
     floor: number | null; floorRule: string; timerRules: Set<string>;
     /** Timer ticks by the skill of the effect that ended them (a chance roll that failed, or a delay longer than the least seen). */
     timerBy: Map<string, number>;
@@ -350,7 +421,7 @@ export function walkFloor(level: number, a: { x: number; z: number }, b: { x: nu
 /** Ticks, commands, packets, idle split and rule floor of each phase of the spans of one attempt. */
 export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase, PhaseStat> {
     const out = new Map<Phase, PhaseStat>(PHASES.map(p => [p, {
-        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, floor: 0, floorRule: '', timerRules: new Set(), timerBy: new Map(),
+        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, script: 0, floor: 0, floorRule: '', timerRules: new Set(), timerBy: new Map(),
         refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(),
     }]));
     // A stretch is a run of rewards of one skill at most MAX_TIMER_TICKS apart: n rewards take (n - 1) x k + 1 ticks.
@@ -367,7 +438,7 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
         for (const k of span.ticks) {
             const st = out.get(k.phase)!;
             st.ticks++; st.players += k.players;
-            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++;
+            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++; else if (k.idle === 'script') st.script++;
             for (const m of k.messages) bump(st.messages, m.slice(0, 70));
             if (k.page) pages++;
             if (k.jump) st.jumps++;
@@ -396,6 +467,11 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
         for (let j = 0; j < span.ticks.length; j++) {
             const k = span.ticks[j]!;
             if (k.idle !== 'timer') continue;
+            if (k.engine) {
+                out.get(k.phase)!.timerRules.add('the action delay of the last action: skill_firemaking/scripts/firemaking.rs2:62 %action_delay = calc(map_clock + 4)');
+                bump(out.get(k.phase)!.timerBy, 'action delay');
+                continue;
+            }
             const end = span.ticks.slice(j + 1).find(n => !n.idle);
             const rule = end?.xpSkill ? TIMER_RULES[end.xpSkill] ?? `${end.xpSkill}: no rule tabled, the gap seen` : end?.jump ? 'teleport, ladder or stair delay seen' : 'effect seen with no new command';
             out.get(k.phase)!.timerRules.add(rule);
@@ -484,12 +560,15 @@ function uncutCause(p: Phase, st: PhaseStat, uncut: number): string {
     if (!uncut) return '';
     if (p === 'combat') return `combat hit rolls ${uncut} t`;
     if (p === 'travel') return `walks above the path floor ${uncut} t`;
-    const timer = Math.min(st.timer, uncut), respawn = Math.min(st.respawn, uncut - timer);
+    const timer = Math.min(st.timer, uncut), respawn = Math.min(st.respawn, uncut - timer), script = Math.min(st.script, uncut - timer - respawn);
     // A timer that ends in a skill's effect is that skill's chance roll; one with no new command is a server delay.
-    const skills = [...st.timerBy].filter(([k]) => k !== 'no new command').sort((a, b) => b[1] - a[1]).map(([k]) => k);
-    const parts = timer ? [`${skills.length ? `${skills.join(', ')} chance timers` : 'server delays'} ${timer} t`] : [];
+    const skills = [...st.timerBy].filter(([k]) => k !== 'no new command' && k !== 'action delay').sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const delay = Math.min(st.timerBy.get('action delay') ?? 0, timer), chance = timer - delay;
+    const parts = chance ? [`${skills.length ? `${skills.join(', ')} chance timers` : 'server delays'} ${chance} t`] : [];
+    if (delay) parts.push(`action delays ${delay} t`);
     if (respawn) parts.push(`respawn waits ${respawn} t`);
-    if (uncut > timer + respawn) parts.push(`${uncut - timer - respawn} t with no named cause`);
+    if (script) parts.push(`server script waits ${script} t`);
+    if (uncut > timer + respawn + script) parts.push(`${uncut - timer - respawn - script} t with no named cause`);
     return parts.join(', ');
 }
 
@@ -505,6 +584,7 @@ export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyM
             st.rest ? `${st.rest} t of commands with no effect` : '',
             st.botWait ? `${st.botWait} t the bot sent nothing` : '',
             st.respawn ? `${st.respawn} t waiting for a respawn` : '',
+            st.script ? `${st.script} t inside a server script` : '',
             // Travel counts its timers (teleport, ladder and stair delays) in its floor.
             p !== 'travel' && st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
             p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
@@ -667,7 +747,7 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         const phases = phaseWaste(stats, best);
         for (const w of phases) {
             const st = stats.get(w.p)!;
-            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, respawn ${st.respawn}, rest ${st.rest}; ${w.floorLabel}`);
+            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, respawn ${st.respawn}, script ${st.script}, rest ${st.rest}; ${w.floorLabel}`);
             if (st.timer) log(`    timer rule: ${[...st.timerRules].join('; ')}`);
             if (st.toward.size) log(`    toward: ${top(st.toward, 8)}`);
             if (st.skills.size) log(`    by skill: ${[...st.skills].sort((x, y) => y[1].ticks - x[1].ticks).map(([k, v]) => `${k} ${v.ticks} t (${v.rewards} reward(s))`).join(', ')}`);
