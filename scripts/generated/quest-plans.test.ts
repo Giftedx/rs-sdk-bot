@@ -149,6 +149,17 @@ describe('talk-plans.json integrity', () => {
         expect(src).toMatch(/talkChoose\('waydar lumdo'.*cut2.*postWait: 10/);
     });
 
+    test('a quest-mm loc op cleared by a meal is sent again at once, not after the 15-tick wait', () => {
+        // Route chain 50261125121: a chocolate bomb in the bridge jump's tick cleared the op (OpHeldHandler.ts
+        // clearPendingAction) and the jump waited 14 t on every seed.
+        const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+        expect(src).toContain('const mealSentSince = (t: number): boolean => nextBite - EAT_TICKS >= t;');
+        expect(src).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);');
+        expect(src).toMatch(/if \(mealSentSince\(sentAt\) && !q\.dialogOpen\(\) && cleared < 4\) \{\s+cleared\+\+;\s+i--;/);
+        // Every meal path stamps nextBite when it sends the eat.
+        expect(src.match(/nextBite = q\.T\(\) \+ EAT_TICKS/g)?.length).toBe(3);
+    });
+
     test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);
