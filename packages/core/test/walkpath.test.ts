@@ -819,3 +819,29 @@ test('a door open answered "I can\'t reach that!" goes out again 2 ticks later, 
     expect(opens.length).toBe(2);
     expect(opens[1]! - opens[0]!).toBe(2);
 });
+
+// Route chain 50275719974 seed 7, monkey-madness t14124-14130: a plan that ends short of the goal (at a spider's
+// square) brings the bot to its last tile. On the first still tick the click went to that tile, which moved nothing;
+// on the second the walk planned again.
+test('a walk to the tile the bot stands still on is not sent while the player is idle', async () => {
+    const result = async (idle: boolean | undefined) => {
+        const w = road();
+        let plans = 0;
+        w.deps.plan = (_l, _f, to) => (plans++ === 0 ? [{ x: 3010, z: 3200 }] : [{ x: to.x, z: to.z }]);
+        if (idle !== undefined) w.deps.idle = () => idle;
+        const own: number[] = [];
+        const walk = w.deps.walk;
+        w.deps.walk = (x, z) => { if (x === w.at()) own.push(w.tick()); return walk(x, z); };
+        const r = await run(w, 3030);
+        return { ok: r.ok, ticks: r.ticks, own, plans };
+    };
+    const sent = await result(undefined);
+    expect(sent.ok).toBe(true);
+    expect(sent.own.length).toBe(1);
+    expect((await result(false)).own.length).toBe(1);
+    const skipped = await result(true);
+    expect(skipped.ok).toBe(true);
+    expect(skipped.own).toEqual([]);
+    expect(skipped.ticks).toBe(sent.ticks);
+    expect(skipped.plans).toBe(sent.plans);
+});
