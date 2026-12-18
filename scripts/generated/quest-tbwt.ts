@@ -25,6 +25,7 @@ import { leaveJogreCave } from './jogre-cave';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
 import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-karambwan';
+import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
 
@@ -81,6 +82,17 @@ const ITEM = {
     loaded: 3159, vessel: 3157, manual: 3161, coins: 995, mind: 558, fire: 554, air: 556, nature: 561,
     knife: 946, tinderbox: 590, staffFire: 1387,
 };
+// The melee weapon for the jogres and the hobgoblins: 'worn' when one is worn, else the one to wield from the pack, else
+// undefined. It is the weapon that the sweep takes from the bank (sweep-plan.ts fireMeleeWeapon). A fixed list of ids
+// left out the adamant sword that the sweep took: HaggisIron plan-66 stood 154 ticks at the jogre spawn (2834,9513) with
+// the sword in the pack, and the stage stopped on STALL_HIGH_IDLE.
+export function tbwtMeleeChoice(pack: readonly { id: number; count?: number }[], worn: readonly { id: number; count?: number }[],
+    level: (skill: string) => number): 'worn' | number | undefined {
+    const items = (l: readonly { id: number; count?: number }[]) => l.map(i => ({ id: i.id, count: i.count ?? 1 }));
+    if (fireMeleeWeapon(items(worn), level) !== undefined) return 'worn';
+    return fireMeleeWeapon(items(pack), level);
+}
+
 const SPEARS = [1239, 1241, 1243, 1245, 1247];
 const KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };
@@ -400,15 +412,18 @@ try {
         }
     };
 
-    const MELEE_IDS = [4587, 1305, 1434, 1333, 1303, 1215, 35, 1329, 1325, 2402, 1353, 1323, 1321];
+    const level = (skill: string) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
     const equipMelee = async () => {
-        if (MELEE_IDS.some(id => hasWorn(id))) return true;
-        const w = MELEE_IDS.map(id => q.inv().find((i: any) => i.id === id)).find(Boolean);
+        const pick = tbwtMeleeChoice(q.inv(), q.s.sdk.getEquipment?.() ?? [], level);
+        if (pick === 'worn') return true;
+        const w = pick === undefined ? undefined : q.inv().find((i: any) => i.id === pick);
         if (!w) return false;
         await q.s.bot.equipItem(w);
         await q.waitUntil(() => hasWorn(w.id), 5);
         return hasWorn(w.id);
     };
+    // The melee weapons in the pack, kept by the trims: a weapon is kept at any level.
+    const meleeInPack = (): number[] => q.inv().filter((i: any) => fireMeleeWeapon([{ id: i.id, count: 1 }], () => 99) !== undefined).map((i: any) => i.id);
     const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
 
     if (FROM < 4) {
@@ -455,7 +470,8 @@ try {
                         await q.waitTicks(2);
                     }
                 } else {
-                    await q.waitTicks(2);
+                    // With no melee weapon nothing here can change: stop at once, not after the 600-tick bound.
+                    await q.fail(`no melee weapon for the jogres (pack ${q.inv().map((i: any) => i.id).join(',')})`);
                 }
             }
             if (!q.has(ITEM.jogre)) await q.fail('missing jogre bones');
@@ -463,6 +479,13 @@ try {
         } finally {
             pfm.release();
         }
+    }
+    // A bench of the jogre bones alone (aio-bench case extra:tbwt-jogre-sword) ends here.
+    if (process.env.TBWT_UNTIL === 'jogre') {
+        console.log(`TBWT_JOGRE ${JSON.stringify({ tick: q.T(), bones: q.has(ITEM.jogre), worn: (q.s.sdk.getEquipment?.() ?? []).map((e: any) => e.id) })}`);
+        off();
+        await q.end(true, 'jogre');
+        return;
     }
 
     if (!heldSpear() && !heldKpSpear()) {
@@ -594,7 +617,7 @@ try {
             ITEM.rawK, ITEM.poorK, ITEM.pPaste, ITEM.pestle, ...KP_SPEARS, ...SPEARS, ITEM.agility, ITEM.net,
             ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
             ITEM.loaded, ITEM.vessel, ITEM.coins, ITEM.mind, ITEM.fire, ITEM.air, ITEM.tinderbox,
-            ITEM.staffFire, ...MELEE_IDS, 772, 562, ITEM.nature,
+            ITEM.staffFire, ...meleeInPack(), 772, 562, ITEM.nature,
         ]);
         await drop('pre-lubufu trim', keepKji);
         await fishKji(20);
@@ -769,7 +792,7 @@ try {
     await q.walk('to holy lake', [{ ...T.lake, tol: 3 }]);
     if (!q.has(ITEM.vessel) || q.inv().length >= 27) {
         const keepFish = new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
-            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...MELEE_IDS, 772,
+            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...meleeInPack(), 772,
             ...(q.has(ITEM.vessel) ? [ITEM.air, ITEM.mind, ITEM.fire, 562, ITEM.nature] : [])]);
         await drop('before fishing', keepFish);
     }
