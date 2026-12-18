@@ -907,12 +907,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /LEGENDS_CAVE_ESCAPE \{"step":"jagged"/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
       presetConfig: QUEST_SWEEP_LEGENDS_WALL },
     // The same stop with no law anywhere, as live HaggisIron: the resume buys the wall laws at Lundail first
-    // (LEGENDS_WALL_LAWS), with the coins and the slash weapon in the bank.
+    // (LEGENDS_WALL_LAWS), with the coins in the bank and the worn rune axe as the only slash weapon.
     { key: 'extra:legends-wall-resume-laws', script: 'scripts/aio-quester.ts', preset: 'quest_legends_c',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 1_200_000,
       pass: (s: string) => ok(s) && /LEGENDS_WALL_LAWS \{"bank":0/.test(s) && /LEGENDS_WALL_RESUME \{"placed":4/.test(s) && /MILESTONE book\b/.test(s),
       presetConfig: { ...QUEST_SWEEP_LEGENDS_WALL,
-        bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }, { id: 1333, count: 1 }] } },
+        bank: [{ id: 995, count: 5000 }, { id: 329, count: 60 }, { id: 2434, count: 4 }] } },
     ...legendsPrepCases(),
     // Ironman row heroes-quest at the planner's levels for its step (ironman-cli --json: Attack, Strength, Defence,
     // Hitpoints, Fishing, Cooking, Woodcutting, Firemaking 99, Prayer 81, Magic 87, Crafting 82, Smithing 90, Agility 82,
