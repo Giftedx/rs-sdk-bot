@@ -269,6 +269,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     },
     // Sheep Shearer at Fred with the 20 balls and no food (the sheep-shearer row after its bank-all): a no-fight quest
     // (sweep-plan.ts NO_FIGHT_QUESTS) walks to no bank for the preset's meals.
+    // The zombiequeen bones as Shilo Village's row gathers them: the jungle potion sweep, chained to zombiequeen, from
+    // Varrock West with both kits banked and no bones. It kills the Tai Bwo Wannai chickens (spawns 2780,3064 to
+    // 2808,3067), where route chain 50298528624 seed 7 stood 23 ticks for one out of view (gather/execute.ts
+    // nextKillPack). QUEST_SWEEP_KILLS gives the ticks and the idle ticks of the series.
+    { key: 'extra:zombiequeen-bones-tai-bwo', script: 'scripts/aio-quester.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'junglepotion', 'QUEST_CHAIN_NEXT=zombiequeen', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
+        skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => i.id !== 526),
+          { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS \{"item":526,/m.test(s) },
     { key: 'extra:sheep-sweep-no-food', script: 'scripts/aio-quester.ts', preset: 'quest_sheep', scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_sheep!, inventory: (PRESETS.quest_sheep!.inventory ?? []).filter(i => i.id === 1759) },
       pass: s => ok(s) && !/^QUEST_SWEEP_BANK /m.test(s) && /^RESULT ok qp=1 woolLeft=0\b[^\r\n]*\bdied=false\b/m.test(s) },
