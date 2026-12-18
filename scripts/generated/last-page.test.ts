@@ -1,0 +1,115 @@
+import { expect, test } from 'bun:test';
+import { endsBlock, isLastPage, lastPages, literalPattern, parseBlocks } from './last-page';
+import { converseDialogue } from './quest-lib';
+
+const CONTENT = `
+[oploc2,vine]
+~herb("vine", unidentified_snake_weed);
+
+[proc,herb](string $str, namedobj $unid)
+mes("You search the <$str>...");
+if (inv_freespace(inv) = 0) {
+    ~objbox($unid, "You find a herb, but you have no place to store it.", 250, 0, 0);
+    return;
+}
+inv_add(inv, $unid, 1);
+~objbox($unid, "You find a herb in the jungle.", 250, 0, 0);
+
+[oploc2,crate]
+~mesbox("You climb inside the crate and wait.");
+p_teleport(0_43_153_26_47);
+~mesbox("You feel the crate being put down.");
+@leave_crate;
+
+[label,leave_crate]
+~mesbox("You climb out of the crate and look around.");
+
+[opnpc1,guard]
+~chatnpc("Halt! Who goes there, stranger?");
+if (%quest = 1) {
+    ~chatplayer("Just a friend of the king, sir.");
+}
+
+[opheld1,book]
+def_int $page = 0;
+while ($page < 2) {
+    ~mesbox("You read a page of the old book.");
+    $page = calc($page + 1);
+}
+
+[opheld2,bones]
+~mesbox("You find a herb in the jungle.");
+~mesbox("Another page follows this one.");
+`;
+
+test('a page is the last when nothing after it in its script can show a page or pause', () => {
+    const last = lastPages(parseBlocks(CONTENT));
+    // Each call of the proc ends its script (the vine's oploc), so both proc pages are last. "You find a herb in the
+    // jungle." is also a middle page of the bones script: a text shown as a middle page anywhere is not last.
+    expect(last.get('You find a herb, but you have no place to store it.')).toBe(true);
+    expect(last.get('You find a herb in the jungle.')).toBe(false);
+    // A teleport is no pause, but a page and a jump follow.
+    expect(last.get('You climb inside the crate and wait.')).toBe(false);
+    expect(last.get('You feel the crate being put down.')).toBe(false);
+    expect(last.get('You climb out of the crate and look around.')).toBe(true);
+    // The guard's page has a page after it in a branch; the player's page ends the script.
+    expect(last.get('Halt! Who goes there, stranger?')).toBe(false);
+    expect(last.get('Just a friend of the king, sir.')).toBe(true);
+    // A page in a loop shows again.
+    expect(last.get('You read a page of the old book.')).toBe(false);
+});
+
+test('endsBlock stops at a return and sees a pause on the same line after the call', () => {
+    expect(endsBlock(['~mesbox("A long enough text.");', 'return;', '~mesbox("Never shown here.");'], 0)).toBe(true);
+    expect(endsBlock(['~mesbox("A long enough text."); ~mesbox("Next page.");'], 0)).toBe(false);
+    expect(endsBlock(['~mesbox("A long enough text.");', '%quest = 2;', 'inv_del(inv, coins, 1);'], 0)).toBe(true);
+});
+
+test('a page literal matches its page with interpolations, line breaks and the continue text', () => {
+    const re = literalPattern('You hand <$name> the <oc_name($obj)>.|Thanks!')!;
+    expect(re.test('You hand Bob the bucket of milk. Thanks!')).toBe(true);
+    expect(re.test('You hand Bob the bucket of milk. Thanks! More text')).toBe(false);
+    expect(literalPattern('Ok.')).toBeNull();
+    const table = [{ re: literalPattern('You find a herb.')!, last: true }];
+    expect(isLastPage('You find a herb. Click here to continue', table)).toBe(true);
+    expect(isLastPage('You find a herb.', [...table, { re: literalPattern('You find a herb.')!, last: false }])).toBe(false);
+    expect(isLastPage('Some other page entirely.', table)).toBe(false);
+});
+
+test('the content holds the jungle potion herb page as a last page, and the crate ride pages as middle pages', () => {
+    // quest_junglepotion.rs2 junglepotion_pick_herb ends on this objbox; quest_arthur.rs2's crate ride jumps after its page.
+    expect(isLastPage('You find a herb. Click here to continue')).toBe(true);
+    expect(isLastPage('You feel the crate being put down. Click here to continue')).toBe(false);
+});
+
+test('converse returns on the state of the last page click, not a tick later', async () => {
+    let tick = 0, open = true, closedAt = -1;
+    const ok = await converseDialogue({
+        tick: () => tick, stopped: () => false, guard: async () => {},
+        dialog: () => ({ isOpen: open, isWaiting: false, options: [{ text: 'Click here to continue' }] }),
+        live: () => undefined,
+        click: async () => ({ success: true }),
+        wait: async () => { tick++; open = false; },
+        fail: async msg => { throw Error(msg); }, log: () => {},
+        planGrace: () => false,
+        clicked: () => { closedAt = tick; },
+        closedEarly: () => closedAt === tick,
+    }, [], () => !open || closedAt === tick, 10);
+    expect(ok).toBe(true);
+    expect(tick).toBe(0);
+});
+
+test('converse without the early close waits a tick for the closed state', async () => {
+    let tick = 0, open = true;
+    const ok = await converseDialogue({
+        tick: () => tick, stopped: () => false, guard: async () => {},
+        dialog: () => ({ isOpen: open, isWaiting: false, options: [{ text: 'Click here to continue' }] }),
+        live: () => undefined,
+        click: async () => ({ success: true }),
+        wait: async () => { tick++; open = false; },
+        fail: async msg => { throw Error(msg); }, log: () => {},
+        planGrace: () => false,
+    }, [], () => !open, 10);
+    expect(ok).toBe(true);
+    expect(tick).toBe(1);
+});
