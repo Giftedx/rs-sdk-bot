@@ -3,12 +3,12 @@ import { bestSeen, codeCheck, commandTarget, measureReport, measureSpan, phaseSt
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
-type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[] };
+type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; delayed?: boolean };
 /** Record lines with a full state on each tick (a delta line may hold every key). */
 function record(states: S[], extra: any[] = []): any[] {
     const lines: any[] = [{ k: 'meta', v: 1, account: 'Fixture', row: 'r' }];
     states.forEach((s, i) => lines.push({ k: 's', t: i + 1, d: {
-        player: { worldX: s.x ?? 3200, worldZ: s.z ?? 3200, level: s.level ?? 0, animId: s.anim ?? -1, runEnergy: 100, combat: { inCombat: false } },
+        player: { worldX: s.x ?? 3200, worldZ: s.z ?? 3200, level: s.level ?? 0, animId: s.anim ?? -1, runEnergy: 100, combat: { inCombat: false }, ...(s.delayed !== undefined ? { delayed: s.delayed } : {}) },
         skills: [{ name: 'Mining', experience: s.mining ?? 0 }], inventory: [{ slot: 0, id: 440, count: s.inv ?? 0 }],
         bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog ? { isOpen: true, text: s.dialog, options: [] } : { isOpen: false },
         nearbyPlayers: [], gameMessages: (s.msgs ?? []).map(text => ({ tick: i + 1, text })),
@@ -236,4 +236,15 @@ test('1-2 tick bot waits inside the action delay and on arrival are engine time;
     const fireLines = record(fire, [...cmd(0, 0, { type: 'useItemOnItem', slot: 1 }), ...cmd(3, 1, tree), ...cmd(9, 2, tree)]);
     const f = measureSpan(fireLines, 0, 10, info);
     expect([3, 6, 9].map(t => at(f, t))).toEqual(['timer engine', 'botWait', 'botWait']);
+});
+
+test('ticks after a state with player.delayed are server script waits; with no delayed field the measure is as before', () => {
+    // fight-arena seed 7 t1894-1907 in short: the bot continues General Khazard's dialog (t1), ogre_attack_justin holds
+    // the player still with p_delay for 12 ticks (state delayed at t2-t12), and the bot walks on at t14.
+    const states = (delayed: boolean): S[] => [{ dialog: 'Quick, help him!', delayed: delayed ? false : undefined },
+        ...Array.from({ length: 12 }, (_, i) => ({ delayed: delayed ? i < 11 : undefined })), { delayed: delayed ? false : undefined }, { x: 3201 }];
+    const extra = [{ k: 'a', t: 14, i: 0, a: { type: 'walkTo', x: 3201, z: 3200 } }, { k: 'r', t: 14, i: 0, r: { success: true } }];
+    const kinds = (delayed: boolean) => measureSpan(record(states(delayed), extra), 0, 15, info).ticks.filter(k => k.t >= 2 && k.t <= 14).map(k => k.idle);
+    expect(kinds(true)).toEqual(['botWait', ...Array(11).fill('script'), 'botWait']);
+    expect(kinds(false)).toEqual(Array(13).fill('botWait'));
 });

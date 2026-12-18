@@ -799,3 +799,23 @@ test('walkPath does not hold for a hunter whose square holds the walk\'s own goa
     // 41 tiles at 2 tiles a tick, with no 30-tick hold at the square's edge.
     expect(r.ticks).toBeLessThan(30);
 });
+
+// witchs-house (route chain 50247987017, every seed): the walk's open of the front door (2861) went out one tick after
+// the back door (2862), the client sent it with no route and the server answered "I can't reach that!". The walk
+// waited 6 ticks for no effect before it opened again.
+test('a door open answered "I can\'t reach that!" goes out again 2 ticks later, not after the 6-tick no-effect wait', async () => {
+    const w = road({ doorX: 3010, openDelay: 1 });
+    const msgs: { text: string; tick: number; observationId?: number }[] = [];
+    const open = w.deps.interactLoc;
+    const opens: number[] = [];
+    w.deps.messages = () => msgs;
+    w.deps.interactLoc = (l, op) => {
+        opens.push(w.tick());
+        if (opens.length === 1) { msgs.push({ text: "I can't reach that!", tick: w.tick() + 1, observationId: 7 }); return; }
+        return open(l, op);
+    };
+    const r = await run(w, 3060);
+    expect(r.ok).toBe(true);
+    expect(opens.length).toBe(2);
+    expect(opens[1]! - opens[0]!).toBe(2);
+});
