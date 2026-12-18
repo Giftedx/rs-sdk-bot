@@ -78,7 +78,10 @@ export function protectsActiveThreat(st: any, selfSlot: unknown, worn: number, o
 // player there: a hunt check stops it. The state does not show every such check: walls that block sight carry no
 // flag in the walker's collision data (Monkey Madness jail, mm_bamboo_wall between the monkey archers and the cell,
 // 0 targets in 724 cell ticks of hosted run 50295358473), and an NPC stops hunting an AFK player (check_afk). Such a
-// hunter is no threat until it or the player moves, or it targets someone.
+// hunter is no threat until it or the player moves, or it targets someone. A hunter outside its hunt range counts
+// the same way: the guard treats it as a threat because it can wander into range (activeHunterFor), and while it
+// stays on its tile it cannot hunt (the second monkey archer at 2774,2787, 7 tiles from the cell, practice chain
+// 50307881209 seed 9: 150 of 154 cell ticks with Protect from Missiles on).
 export const QUIET_MARGIN = 3;
 
 export class QuietHunters {
@@ -92,7 +95,7 @@ export class QuietHunters {
             const h = hunters.get(n.id);
             const x = n.tileX ?? n.x, z = n.tileZ ?? n.z;
             if (!h || (n.targetIndex ?? -1) >= 0 || typeof x !== 'number' || typeof z !== 'number') continue;
-            if (Math.max(Math.abs(x - p.worldX), Math.abs(z - p.worldZ)) > h.range) continue;
+            if (Math.max(Math.abs(x - p.worldX), Math.abs(z - p.worldZ)) > HUNT_VIEW) continue;
             const key = `${x},${z},${p.worldX},${p.worldZ},${p.level}`;
             const prev = this.seen.get(n.index);
             next.set(n.index, prev && prev.id === n.id && prev.key === key ? prev : { id: n.id, key, since: now });

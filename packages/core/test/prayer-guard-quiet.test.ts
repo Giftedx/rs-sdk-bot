@@ -63,11 +63,19 @@ describe('prayer guard quiet hunters', () => {
         expect(assessThreat(state(p, [aiming]), p, 0, opts, false).threatNow).toBe(true);
     });
 
-    test('a hunter outside its hunt range is not counted as quiet', () => {
-        const far = archer({ x: 2780, distance: 9 });
+    test('a hunter outside its hunt range that stays on its tile goes quiet too', () => {
+        // Practice chain 50307881209 seed 9: the second archer at 2774,2787, 7 tiles from the cell (range 6 + wander 2).
+        const far = archer({ index: 8, x: 2774, z: 2787, distance: 7 });
+        const { seen } = run(10, player(), far);
+        expect(seen.slice(0, 1 + QUIET_MARGIN).every(Boolean)).toBe(true);
+        expect(seen.slice(1 + QUIET_MARGIN).some(Boolean)).toBe(false);
+    });
+
+    test('an NPC beyond the guard view is not tracked', () => {
+        const away = archer({ x: 2790, distance: 19 });
         const quiet = new QuietHunters();
         const p = player();
-        for (let t = 0; t < 10; t++) quiet.update(state(p, [far]), p, hunters, t);
-        expect(quiet.quiet(far, hunters)).toBe(false);
+        for (let t = 0; t < 10; t++) quiet.update(state(p, [away]), p, hunters, t);
+        expect(quiet.quiet(away, hunters)).toBe(false);
     });
 });
