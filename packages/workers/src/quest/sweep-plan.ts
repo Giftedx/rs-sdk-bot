@@ -3,7 +3,7 @@ import { PASS_ORBS } from './upass-bow';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
@@ -1714,6 +1714,69 @@ export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: Rea
         (atStart ? late : early).push(b);
     }
     return { early, late };
+}
+
+// A step of the staging tour: the buys at one place in the tour, or the run of gathers up to the next buys.
+export type StageStep = { buys: Buy[] } | { gathers: Gather[] };
+
+// The staging tour of the early buys and the gathers as one tour. The gathers keep the order gatherItems gives them from
+// `start` (killTourOrder over `sets`, their gatherTourTiles from start and end). A buy of a gather input (`gatherInputs`)
+// stays before every gather. Each other buy goes, in plan order, to the place in the tour where tourCost (Chebyshev
+// tiles from `start` through one tile of each stop to `end`) is least. The split tour is every buy first, then the
+// gathers. The joint tour is used only when tourCost prices it at least STAGE_TOUR_MIN_GAIN tiles under the split tour.
+// Route chain 50221659778 seed 7, Dragon Slayer from the Ardougne market: the split tour bought at Catherby, Burthorpe
+// and Varrock, walked from Varrock to the planks north of Ardougne (planned cost 550), then to the Rimmington clay
+// (planned cost 686): 1,487 ticks to stage.
+export const STAGE_TOUR_MIN_GAIN = 20;
+export function stageTour(
+    buys: readonly Buy[],
+    gathers: readonly Gather[],
+    start: Tile,
+    end: Tile,
+    sets: readonly (readonly Tile[] | null)[],
+    gatherInputs: ReadonlySet<number>,
+): { steps: StageStep[]; split: number; joint: number } {
+    const order = killTourOrder(gathers, start, end, sets);
+    type Stop = { buy: Buy } | { gather: number };
+    const tiles = (stops: readonly Stop[]) => stops.map((x) => ('buy' in x ? [x.buy.tile] : sets[order[x.gather]!] ?? null));
+    const cost = (stops: readonly Stop[]) => tourCost(start, tiles(stops), end);
+    const gatherStops: Stop[] = order.map((_, i) => ({ gather: i }));
+    const splitStops: Stop[] = [...buys.map((buy) => ({ buy })), ...gatherStops];
+    const free = buys.filter((b) => !gatherInputs.has(b.id));
+    const insert = (base: readonly Stop[], buy: Buy): { stops: Stop[]; cost: number } => {
+        let best: Stop[] = [...base, { buy }], bestCost = Infinity;
+        for (let p = 0; p <= base.length; p++) {
+            const tried = [...base.slice(0, p), { buy }, ...base.slice(p)], c = cost(tried);
+            if (c < bestCost) { best = tried; bestCost = c; }
+        }
+        return { stops: best, cost: bestCost };
+    };
+    let stops: Stop[] = [...buys.filter((b) => gatherInputs.has(b.id)).map((buy) => ({ buy })), ...gatherStops];
+    for (const buy of free) stops = insert(stops, buy).stops;
+    // Each buy taken out and put back at its best place, until no move shortens the tour (at most a pass for each buy).
+    for (let pass = 0; pass <= free.length; pass++) {
+        let moved = false;
+        for (const buy of free) {
+            const now = cost(stops), again = insert(stops.filter((x) => !('buy' in x && x.buy === buy)), buy);
+            if (again.cost < now) { stops = again.stops; moved = true; }
+        }
+        if (!moved) break;
+    }
+    const split = cost(splitStops), joint = cost(stops);
+    const chosen = split - joint >= STAGE_TOUR_MIN_GAIN ? stops : splitStops;
+    const steps: StageStep[] = [];
+    for (const x of chosen) {
+        const last = steps[steps.length - 1];
+        if ('buy' in x) {
+            if (last && 'buys' in last) last.buys.push(x.buy);
+            else steps.push({ buys: [x.buy] });
+        } else {
+            const g = gathers[order[x.gather]!]!;
+            if (last && 'gathers' in last) last.gathers.push(g);
+            else steps.push({ gathers: [g] });
+        }
+    }
+    return { steps, split, joint };
 }
 
 // The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
