@@ -29,6 +29,7 @@ import {
     botWrapper, hostedCallableSource,
 } from '../../packages/core/src/host-rewrite';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
+import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { componentId } from '../../packages/core/src/logout';
@@ -1594,6 +1595,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
+    // The tick records of this process cut here (tick-record.ts markRecords): a carried session plays several rows.
+    markRecords(row);
     // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
     const reserve = runeHolds(row, planStages().map(s => String(s.args?.[1] ?? '')));
     if (Object.keys(reserve).length) {

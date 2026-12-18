@@ -9,6 +9,8 @@
 //   {k:'p',t,d,x?}  publication after an action result, same tick
 //   {k:'a',t,i,a,direct?}  command i sent (queued sdk_action, or a direct click such as logout)
 //   {k:'r',t,i,r}   result of command i
+//   {k:'n',t,ops}   the client packet opcodes encoded in tick t, in send order (inprocess/packet-counts.ts opcodeTap)
+//   {k:'m',t,row}   a plan row starts at tick t (markRecords); meta.row names the row open when the record starts
 //   {k:'cut',t,rawBytes}  raw size limit reached; nothing after this line
 //   {k:'end',t,reason,ticks,rawBytes,cpuMs}
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
@@ -31,13 +33,27 @@ const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const recordRoot = (root = repoRoot) => join(root, '.practice', 'ticks');
 let pruneChain: Promise<unknown> = Promise.resolve();
 
-export interface RecordMeta { account: string; server: string; script: string; argv: string[]; startedAt: number }
+export interface RecordMeta { account: string; server: string; script: string; argv: string[]; startedAt: number; row?: string }
 export interface TickRecorder {
     publish(tick: number, state: unknown, kind: 's' | 'p'): void;
     action(tick: number, index: number, action: unknown, direct: boolean): void;
     result(tick: number, index: number, result: unknown): void;
+    /** The client packet opcodes encoded in `tick`. */
+    packets(tick: number, ops: readonly number[]): void;
+    /** A plan row starts at the last published tick. */
+    mark(row: string): void;
     end(tick: number, reason: string): void;
     stats(): { ticks: number; rawBytes: number; cpuMs: number; cut: boolean };
+}
+
+// The plan row that runs now (plan-row-live.ts sets it at each PLAN_ROW_START) and the records that are open. A record
+// that starts later names the row in its meta line; an open record gets an `m` line. The stage review cuts a session
+// that carries several rows at these marks (tools/ironman-stage-review.ts).
+let currentRow: string | undefined;
+const openRecorders = new Set<TickRecorder>();
+export function markRecords(row: string): void {
+    currentRow = row;
+    for (const r of openRecorders) r.mark(row);
 }
 
 // Shallow delta against the previous publication: the JSON of each top-level key, compared as text.
@@ -117,7 +133,7 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void
     const max = opts.maxRawBytes ?? RECORD_MAX_RAW_BYTES;
     const clock = opts.now ?? (() => performance.now());
     const previous = new Map<string, string>();
-    let rawBytes = 0, cpuMs = 0, ticks = 0, cut = false, ended = false;
+    let rawBytes = 0, cpuMs = 0, ticks = 0, cut = false, ended = false, lastTick = 0;
     const writeLine = (line: string, tick: number) => {
         if (cut || ended) return;
         if (rawBytes + line.length > max) {
@@ -136,11 +152,14 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void
     };
     const timed = (f: () => void) => { const start = clock(); try { f(); } catch { /* a record must never stop the worker */ } cpuMs += clock() - start; };
     write({ k: 'meta', v: RECORD_VERSION, ...meta }, 0);
-    return {
-        publish(tick, state, kind) { timed(() => { if (kind === 's') ticks++; if (!cut && !ended) writeLine(serializeStateDeltaLine(previous, kind, tick, state), tick); }); },
+    const self: TickRecorder = {
+        publish(tick, state, kind) { timed(() => { if (Number.isFinite(tick)) lastTick = tick; if (kind === 's') ticks++; if (!cut && !ended) writeLine(serializeStateDeltaLine(previous, kind, tick, state), tick); }); },
         action(tick, index, action, direct) { timed(() => write(direct ? { k: 'a', t: tick, i: index, a: action, direct: true } : { k: 'a', t: tick, i: index, a: action }, tick)); },
         result(tick, index, result) { timed(() => write({ k: 'r', t: tick, i: index, r: result ?? null }, tick)); },
+        packets(tick, ops) { if (ops.length) timed(() => write({ k: 'n', t: tick, ops }, tick)); },
+        mark(row) { timed(() => write({ k: 'm', t: lastTick, row }, lastTick)); },
         end(tick, reason) {
+            openRecorders.delete(self);
             if (ended) return;
             timed(() => {
                 const line = JSON.stringify({ k: 'end', t: tick, reason, ticks, rawBytes, cpuMs: Math.round(cpuMs * 10) / 10 }) + '\n';
@@ -152,6 +171,8 @@ export function tickRecorder(meta: RecordMeta, sink: { write(line: string): void
         },
         stats: () => ({ ticks, rawBytes, cpuMs, cut }),
     };
+    openRecorders.add(self);
+    return self;
 }
 
 export const scriptKey = (script: string) => basename(script).replace(/\.[cm]?[jt]s$/, '');
@@ -164,7 +185,8 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
     if (env.TICK_RECORD === '0') return null;
     if (!isLocalServer(meta.server) && env.TICK_RECORD !== '1') return null;
     try {
-        const ticksRoot = recordRoot(opts.root);
+        // TICK_RECORD_DIR puts the records of a traced route-chain stage in its uploaded trace folder (route-chain.ts).
+        const ticksRoot = env.TICK_RECORD_DIR ? resolve(env.TICK_RECORD_DIR) : recordRoot(opts.root);
         const dir = join(ticksRoot, scriptKey(meta.script));
         mkdirSync(dir, { recursive: true });
         let stamp = meta.startedAt;
@@ -189,7 +211,8 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
         // A repo-relative script, so a replay in a build workspace runs that workspace's copy.
         const rel = relative(opts.root ?? repoRoot, meta.script);
         const script = isAbsolute(meta.script) && !rel.startsWith('..') && !isAbsolute(rel) ? rel.replace(/\\/g, '/') : meta.script;
-        return { file, flushed, ...tickRecorder({ ...meta, script }, { write: l => { gzip.write(l); }, close: () => { gzip.end(); } }) };
+        const recorder = tickRecorder({ ...meta, script, ...(currentRow && !meta.row ? { row: currentRow } : {}) }, { write: l => { gzip.write(l); }, close: () => { gzip.end(); } });
+        return { file, flushed, ...recorder };
     } catch {
         return null;
     }
