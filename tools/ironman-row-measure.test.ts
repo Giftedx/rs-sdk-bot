@@ -394,3 +394,26 @@ test('the toy timer after the bananas and the aunt in her garden are rule waits,
     const rule = (t: number) => { const k = span.ticks.find(k => k.t === t)!; return k.idle === 'rule' ? k.rule!.split(' ')[0] : k.idle ?? '-'; };
     expect([4, 50, 101, 103, 104, 105].map(rule)).toEqual(['mm_monkey_child.rs2:142', 'mm_monkey_child.rs2:142', 'mm_monkey_child.rs2:142', 'mm_monkeys_aunt.rs2:5-29', 'mm_monkeys_aunt.rs2:5-29', 'botWait']);
 });
+
+test('Big Chompy Bird Hunting: waits beside a placed toad and before Rantz misses are rule waits (route chain 50378174471 seed 8)', () => {
+    // Ticks 4131-4173 of the qp-mid-skilling row: three toads at 2633,2968-2969 and 2634,2968, the player on 2633,2968; a
+    // chompy lands at 2624,2963 in tick 4148 and Rantz's miss message comes 25 ticks later.
+    const toads: [string, number, number][] = [['Bloated Toad', 2633, 2968], ['Bloated Toad', 2633, 2969], ['Bloated Toad', 2634, 2968], ['Rantz', 2630, 2981]];
+    const chompy: [string, number, number] = ['Chompy bird', 2624, 2963];
+    // Tick 2: the toad leaves the pack (the effect of the command).
+    const states: S[] = [
+        { x: 2633, z: 2968, inv: 1 },
+        ...Array.from({ length: 5 }, (): S => ({ x: 2633, z: 2968, named: toads })),
+        ...Array.from({ length: 6 }, (): S => ({ x: 2633, z: 2968, named: [...toads, chompy] })),
+        { x: 2633, z: 2968, named: [...toads, chompy], msgs: ['Rantz keeps missing the chompy bird...'] },
+        { x: 2633, z: 2968, named: [...toads, chompy] },
+    ];
+    const span = measureSpan(record(states, [{ k: 'a', t: 1, i: 0, a: { type: 'useInventoryItem' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]), 1, states.length, info);
+    const rule = (t: number) => { const k = span.ticks.find(k => k.t === t)!; return k.idle === 'rule' ? k.rule!.split(' ')[0] : k.idle ?? '-'; };
+    // Ticks 3-6: toads, no chompy (the rolls). Ticks 7-12: the chompy is in view, Rantz has not shot yet. Tick 13: his
+    // message (a world effect). Tick 14: a wait after the shot is the bot's.
+    expect([3, 6, 7, 12, 13, 14].map(rule)).toEqual(['bloated_toad.rs2:89-117', 'bloated_toad.rs2:89-117', 'chompy_bird.rs2:12,221-253', 'chompy_bird.rs2:12,221-253', '-', 'botWait']);
+    // With no miss message (the player has the bow), a chompy in view is the bot's to kill: its waits stay bot waits.
+    const own = measureSpan(record(states.slice(0, 12), [{ k: 'a', t: 1, i: 0, a: { type: 'useInventoryItem' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]), 1, 12, info);
+    expect(own.ticks.filter(k => k.t >= 7).map(k => k.idle)).toEqual(Array(6).fill('botWait'));
+});
