@@ -62,6 +62,9 @@ export const MAX_TIMER_TICKS = 8;
 interface Snap {
     x: number; z: number; level: number; anim: number; run: number; players: number;
     xp: Map<string, number>; inv: string; bank: boolean; shop: boolean; dialog: string | null; combat: boolean;
+    /** The page that waits for the bot: its text, options, component texts and client page id; null while closed or
+     * after a continue click (isWaiting). */
+    page: string | null;
     messages: string[];
     /** The locs within LOC_NEAR tiles (id@x,z), the npc indexes in view, and the ground items in view (id@x,z). */
     near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
@@ -139,6 +142,12 @@ function snapOf(s: any, prev: Snap | null): Snap {
         xp, inv: JSON.stringify(((s.inventory ?? []) as any[]).map(i => [i.slot, i.id, i.count])),
         bank: !!s.bank?.isOpen, shop: !!s.shop?.isOpen,
         dialog: s.dialog?.isOpen ? JSON.stringify([s.dialog.text ?? '', (s.dialog.options ?? []).map((o: any) => o?.text ?? o)]) : null,
+        // A ~mesbox page (chat.rs2 mesbox_page) shows its lines in components: the dialog text is empty and the option
+        // is "Click here to continue" on each page, and two pages can repeat a line ("And wait...", quest_arthur.rs2:15-16),
+        // so the client page id tells them apart.
+        page: s.dialog?.isOpen && !s.dialog.isWaiting
+            ? JSON.stringify([s.dialog.text ?? '', (s.dialog.options ?? []).map((o: any) => o?.text ?? o), ((s.dialog.allComponents ?? []) as any[]).map(c => c?.text ?? '').filter(Boolean), s.dialog.pageId ?? null])
+            : null,
         combat: !!p.combat?.inCombat,
         // Server messages only: a message with a sender is another player's chat.
         messages: msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
@@ -235,7 +244,7 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
         const world = phase ? undefined : prev && !moved && !jump && s.near !== prev.near ? 'loc' as const
             : messages.some(m => !FAIL_MESSAGE.test(m)) ? 'message' as const : undefined;
         ticks.push({ t, phase: phase ?? 'wait', ...(phase || world ? {} : { idle: 'botWait' as IdleKind }), ...(world ? { world } : {}), jump, moved, x: s.x, z: s.z, level: s.level,
-            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages,
+            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.page && s.page !== prev?.page, messages,
             ...(prev?.delayed ? { held: true } : {}) });
         prev = s;
     }
@@ -596,7 +605,8 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
             if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++; else if (k.idle === 'script') st.script++;
             else if (k.idle === 'rule') { st.rule++; bump(st.ruleBy, k.rule ?? 'rule'); }
             for (const m of k.messages) bump(st.messages, m.slice(0, 70));
-            if (k.page) pages++;
+            // The dialogue floor counts the pages of dialogue ticks: a page on an XP tick (a level-up) is an action tick.
+            if (k.page && k.phase === 'dialogue') pages++;
             if (k.jump) st.jumps++;
             if (k.phase === 'travel' && k.moved > 0 && k.run <= 0) st.noRun++;
             if (k.phase === 'action') {
