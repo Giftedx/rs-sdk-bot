@@ -244,6 +244,8 @@ export interface PhaseStat {
     ticks: number; commands: number; packets: number; ops: Map<number, number>;
     timer: number; botWait: number; rest: number;
     floor: number | null; floorRule: string; timerRules: Set<string>;
+    /** Timer ticks by the skill of the effect that ended them (a chance roll that failed, or a delay longer than the least seen). */
+    timerBy: Map<string, number>;
     refused: Map<string, number>; messages: Map<string, number>; players: number; walkTicks: number; jumps: number;
     /** Travel ticks with no run energy: the player walks 1 tile a tick. */
     noRun: number;
@@ -268,7 +270,7 @@ export function walkFloor(level: number, a: { x: number; z: number }, b: { x: nu
 /** Ticks, commands, packets, idle split and rule floor of each phase of the spans of one attempt. */
 export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase, PhaseStat> {
     const out = new Map<Phase, PhaseStat>(PHASES.map(p => [p, {
-        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, floor: 0, floorRule: '', timerRules: new Set(),
+        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, floor: 0, floorRule: '', timerRules: new Set(), timerBy: new Map(),
         refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(),
     }]));
     // A stretch is a run of rewards of one skill at most MAX_TIMER_TICKS apart: n rewards take (n - 1) x k + 1 ticks.
@@ -317,6 +319,7 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
             const end = span.ticks.slice(j + 1).find(n => !n.idle);
             const rule = end?.xpSkill ? TIMER_RULES[end.xpSkill] ?? `${end.xpSkill}: no rule tabled, the gap seen` : end?.jump ? 'teleport, ladder or stair delay seen' : 'effect seen with no new command';
             out.get(k.phase)!.timerRules.add(rule);
+            bump(out.get(k.phase)!.timerBy, end?.xpSkill ?? (end?.jump ? 'teleport, ladder or stair' : 'no new command'));
         }
         // Travel floor: each walk between jumps (walkFloor); each jump at the ticks it took with its timer.
         let walk: { x: number; z: number; level: number; taken: number } | null = null, walks = 0, jumpTicks = 0;
@@ -387,8 +390,25 @@ export function bestSeen(reports: readonly AttemptReport[]): Map<Phase, number> 
     return best;
 }
 
-/** A phase of an attempt against its floor: `n` ticks above it, the ticks of those that code can cut, and the margin. */
-export interface PhaseWaste { p: Phase; floor: number; floorLabel: string; n: number; cause: string; codeCut: number; margin: number }
+/**
+ * A phase of an attempt against its floor: `n` ticks above it, the ticks of the phase that code can cut, and the margin.
+ * `cut` is the part of `n` that code can cut, and `uncut` the rest, which `uncutCause` names.
+ */
+export interface PhaseWaste {
+    p: Phase; floor: number; floorLabel: string; n: number; cause: string; codeCut: number; margin: number;
+    cut: number; uncut: number; uncutCause: string;
+}
+
+/** The cause of the ticks above the floor that code cannot cut: server chance timers, combat hit rolls, or the walk. */
+function uncutCause(p: Phase, st: PhaseStat, uncut: number): string {
+    if (!uncut) return '';
+    if (p === 'combat') return `combat hit rolls ${uncut} t`;
+    if (p === 'travel') return `walks above the path floor ${uncut} t`;
+    const timer = Math.min(st.timer, uncut);
+    const parts = timer ? [`${[...st.timerBy].sort((a, b) => b[1] - a[1]).map(([k]) => k).join(', ')} chance timers ${timer} t`] : [];
+    if (uncut > timer) parts.push(`${uncut - timer} t with no named cause`);
+    return parts.join(', ');
+}
 
 /** Each phase that ran, its floor (the rule floor, else the best seen) and its ticks above it, with the causes the record shows. */
 export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyMap<Phase, number>): PhaseWaste[] {
@@ -408,9 +428,11 @@ export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyM
             st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
             st.ticks && st.players / st.ticks >= 1 ? `${(st.players / st.ticks).toFixed(1)} players near` : '',
         ].filter(Boolean).join('; ');
+        const n = Math.max(0, st.ticks - floor), codeCut = st.botWait + st.rest, cut = Math.min(codeCut, n);
         out.push({
-            p, floor, floorLabel: st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`, n: Math.max(0, st.ticks - floor),
-            cause: cause || 'no cause in the record', codeCut: st.botWait + st.rest, margin: Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS),
+            p, floor, floorLabel: st.floor === null ? `best seen ${floor}` : `floor ${floor} (${st.floorRule})`, n,
+            cause: cause || 'no cause in the record', codeCut, margin: Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS),
+            cut, uncut: n - cut, uncutCause: uncutCause(p, st, n - cut),
         });
     }
     return out;
@@ -507,10 +529,40 @@ export function sharedReport(rows: readonly RowMeasure[], causes: readonly LogCa
     return ranked.map(({ refused: _r, messages: _m, ...p }) => p);
 }
 
+// The ready rule (tools/ironman-stage-review.ts header) has two checks. The CODE check: each phase passes when the ticks
+// of it that code can cut (bot waits, commands with no effect, refused commands) are within max(10%, 20 t) of its floor.
+// The rest of the ticks above the floor (server chance timers, combat hit rolls, walks above the path floor) do not
+// fail it, and the verdict names them. The METHOD check is the reviewer's: the "method" field of the row in
+// scripts/ironman-live-run/ready-rows.json records the evidence that the method (tool, gear, site, order) is the best
+// measured option for those ticks.
+
+/** The code check of one attempt: the phases whose cuttable ticks are over the margin, and the uncuttable ticks. */
+export function codeCheck(phases: readonly PhaseWaste[]): { pass: boolean; over: PhaseWaste[]; uncut: PhaseWaste[] } {
+    const over = phases.filter(w => w.cut > w.margin);
+    return { pass: !over.length, over, uncut: phases.filter(w => w.uncut > 0).sort((x, y) => y.uncut - x.uncut) };
+}
+
+/** The READY_CHECK line of one attempt. */
+export function readyCheckLine(phases: readonly PhaseWaste[]): string {
+    const { pass, over, uncut } = codeCheck(phases);
+    const fails = over.map(w => `${w.p} cut ${w.cut} t over a margin of ${w.margin} (+${w.n} above floor)`).join('; ');
+    const rest = uncut.map(w => `${w.p} ${w.uncut} t (${w.uncutCause})`).join('; ');
+    return `READY_CHECK code ${pass ? 'pass' : `fail: ${fails}`}; uncuttable: ${rest || 'none'}`;
+}
+
+/** The READY_ROW line: the code check over the attempts and the spread of their board cost, so luck shows as luck. */
+export function readyRowLine(row: string, reports: readonly AttemptReport[], code: readonly boolean[]): string {
+    const cost = reports.map(r => r.ticks + 6 * r.logins);
+    const lo = Math.min(...cost), hi = Math.max(...cost);
+    const passed = code.filter(Boolean).length;
+    return `READY_ROW ${row}: code ${passed === code.length ? 'pass' : 'fail'} on ${passed}/${code.length} attempt(s); board cost ${reports.map((r, i) => `${r.attempt.label} ${cost[i]}`).join(', ')}; spread ${lo}-${hi} t (${lo ? Math.round((hi - lo) / lo * 100) : 0}%); method: the reviewer's "method" in ready-rows.json`;
+}
+
 /** Print the measure of each attempt and the bench against live comparison (the header of this file). */
 export function measureReport(row: string, attempts: readonly Attempt[], log: (line: string) => void = console.log, path?: PathSteps): AttemptReport[] {
     const reports = attempts.map(a => ({ attempt: a, stats: phaseStats(a.spans, path), ticks: a.spans.reduce((n, s) => n + s.ticks.length, 0), logins: a.spans.filter(s => s.login).length }));
     const best = bestSeen(reports);
+    const code: boolean[] = [];
     log(`\n== measure ${row}: ${attempts.length} attempt(s) from tick records`);
     for (const r of reports) {
         const { attempt: a, stats } = r;
@@ -537,11 +589,10 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         }
         const waste = phases.filter(w => w.n > 0).sort((x, y) => y.n - x.n);
         log(`  WASTE ${waste.reduce((n, w) => n + w.n, 0)} t above floor: ${waste.map(w => `${w.p} +${w.n} (${w.cause})`).join(' | ') || 'none'}`);
-        // The ready rule (tools/ironman-stage-review.ts header): each phase within max(10%, 20 t) of its floor. Bot waits,
-        // commands with no effect and refused commands are ticks that code can cut.
-        const over = waste.filter(w => w.n > w.margin).map(w => `${w.p} +${w.n} over a margin of ${w.margin} (code can cut ${w.codeCut} t of it)`);
-        log(`  READY_CHECK ${over.length ? `over margin: ${over.join('; ')}` : 'every phase within its margin'}`);
+        log(`  ${readyCheckLine(phases)}`);
+        code.push(codeCheck(phases).pass);
     }
+    if (reports.length) log(readyRowLine(row, reports, code));
     const bench = reports.filter(r => r.attempt.kind === 'bench'), live = reports.filter(r => r.attempt.kind === 'live');
     if (bench.length && live.length) {
         const mean = (rs: AttemptReport[], f: (st: PhaseStat) => number, p: Phase) => rs.reduce((n, r) => n + f(r.stats.get(p)!), 0) / rs.length;
