@@ -1,15 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
+import { loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
 import { READY_ROWS_FILE, loadReadyRows, parseReadyRows, readyCut, readyStopLines, stageRowId } from './ready-gate';
 
 const ok = { reviews: ['#2630'], practice: 'hosted run 47615381221 seeds 7,8,9', method: 'bronze axe is the best axe owned at the row' };
 const plan = ['plan-00-start', 'plan-01-cooks-assistant', 'plan-02-waterfall', 'plan-03-fight-arena'].map(id => ({ id }));
 
 describe('ready gate', () => {
-    test('the committed file parses and starts with no row', () => {
-        expect(loadReadyRows(READY_ROWS_FILE).size).toBe(0);
-        expect(JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')).rows).toEqual({});
+    test('the committed file parses and names only rows of the fresh order', () => {
+        const rows = [...loadReadyRows(READY_ROWS_FILE).keys()];
+        const known = new Set(['start', ...(loadIronmanNextOrder() ?? [])]);
+        expect(rows.filter(r => !known.has(r))).toEqual([]);
+        expect(Object.keys(JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')).rows)).toEqual(rows);
     });
 
     test('stage ids map to plan rows', () => {
