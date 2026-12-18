@@ -20,6 +20,13 @@ describe('Iron Man status from the server', () => {
         expect(ironmanVerdict(null, status(false, 'legacy'))).toBe('legacy');
     });
 
+    test('a run that starts without the status has none to lose', () => {
+        // HaggisIron lost its status before this run: its stages go on as an unofficial run.
+        expect(ironmanVerdict(status(false, 'ground_pickup'), status(false, 'ground_pickup'))).toBe('unofficial');
+        expect(ironmanVerdict(status(false, 'trade'), status(false, 'trade'))).toBe('unofficial');
+        expect(ironmanVerdict(status(false, 'legacy'), status(false, 'legacy'))).toBe('legacy');
+    });
+
     test('the reply is read, and a bad reply is no status', async () => {
         const reply = (body: unknown, ok = true) => (async () => new Response(JSON.stringify(body), { status: ok ? 200 : 404 })) as unknown as typeof fetch;
         expect(await fetchIronmanStatus('http://x', reply({ username: 'kilt', ironman: false, reason: 'legacy', pvpXp: 0, shopAdvantageGp: 0, source: 'database' })))

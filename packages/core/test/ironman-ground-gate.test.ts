@@ -175,6 +175,8 @@ describe('protected Iron Man accounts', () => {
         expect(isProtectedIronmanAccount('Fisher', {})).toBe(false);
         expect(isProtectedIronmanAccount('Fisher', { IRONMAN_LIVE_STAGE: '1' })).toBe(true);
         expect(isProtectedIronmanAccount('Fisher', { IRONMAN_ELIGIBLE: '1' })).toBe(true);
-        expect(isProtectedIronmanAccount('HaggisIron', { IRONMAN_LEGACY: '1' })).toBe(false);
+        expect(isProtectedIronmanAccount('IronKilt', {})).toBe(true);
+        expect(isProtectedIronmanAccount('HaggisIron', { IRONMAN_LEGACY: '1' })).toBe(true);
+        expect(isProtectedIronmanAccount('Fisher', { IRONMAN_LEGACY: '1' })).toBe(false);
     });
 });

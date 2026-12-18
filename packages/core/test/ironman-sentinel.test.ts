@@ -80,4 +80,17 @@ describe('Iron Man sentinel', () => {
         expect(lost).toEqual(['shop_unstocked']);
         s.stop();
     });
+
+    test('an account that starts the run without the status never stops it', async () => {
+        const c = clock();
+        const lost: string[] = [];
+        const s = startIronmanSentinel({
+            account: 'HaggisIron', atStart: iron(false), read: async () => iron(false),
+            onLost: st => lost.push(st.reason), log: () => {}, periodMs: 60_000, ...c,
+        });
+        s.noteGroundOp({ op: 'take', x: 1, z: 2, id: 3, tick: 4 } as never);
+        await c.advance(180_000);
+        expect(lost).toEqual([]);
+        s.stop();
+    });
 });
