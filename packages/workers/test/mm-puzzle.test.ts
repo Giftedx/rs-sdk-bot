@@ -25,3 +25,20 @@ test('short panel solutions, malformed reads and unreachable permutations', () =
     [board[0], board[1]] = [2, 1];
     expect(solvePanel(board)).toBeNull();
 });
+
+test('the panel search keeps a scramble within 120 moves', () => {
+    // 115 moves (23 ticks at 5 clicks a tick) in route chain 50295358473 seed 8 with the old 4096-node search.
+    let seed = 11;
+    const next = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 2 ** 32;
+    let total = 0;
+    for (let i = 0; i < 4; i++) {
+        const start = scramble(255, next);
+        const board = start.slice();
+        const clicks = solvePanel(start)!;
+        expect(clicks.every(slot => applyClick(board, slot))).toBe(true);
+        expect(solved(board)).toBe(true);
+        expect(clicks.length).toBeLessThanOrEqual(120);
+        total += clicks.length;
+    }
+    expect(total / 4).toBeLessThan(100);
+});

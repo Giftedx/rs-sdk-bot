@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { findLongPath } from '../../../vendor/rs-sdk/sdk/pathfinding';
 import {
     dungeonStops,
+    childTalkTicks,
     sigilEntryHp,
     gardenEntryHp,
     atollEatAt,
@@ -421,4 +422,14 @@ describe('Monkey Madness pure helpers', () => {
         expect(auntGardenExitTicks(2746, 2796)).toBe(3);
         expect(auntGardenExitTicks(2741, 2793)).toBe(5);
     });
+});
+
+test('childTalkTicks: a planned stage takes its burst time, a fallback stage 2 ticks a page', () => {
+    // Route chain 50295358473 seed 8: stage 2 (12 pages) closed 3 ticks after its first page.
+    expect(childTalkTicks(12, true)).toBe(7);
+    expect(childTalkTicks(7, true)).toBe(6);
+    expect(childTalkTicks(4, true)).toBe(5);
+    expect(childTalkTicks(12, false)).toBe(24);
+    // The aunt's window for stage 2 from the child's corner (auntNeed: 0 in, 4 out): 11 ticks, not 28.
+    expect(childTalkTicks(12, true) + 4).toBeLessThanOrEqual(24);
 });
