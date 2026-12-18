@@ -5,7 +5,10 @@
 // out while another player stands at the site (waitSiteClear): a login that finds the rock camped costs a relog and a
 // scan, and the logged-out wait costs no board tick. Live census of 3 samples 20 s apart, 1,064 players online: 1 other
 // player at the Shilo gem rocks in each sample (combat 126), 0 at the Heroes' Guild runite rocks.
+import { loadOwners } from './fleet';
+import type { SpotRecord } from './gather';
 import { RosterFeed, type RosterRow } from './roster-feed';
+import { holdForSpot, isSpotSite, readSpotRecord, spotSitePath, type SpotHoldResult } from './spot-hold';
 import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from './websocket-proxy';
 
 export type { RosterRow };
@@ -117,9 +120,32 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
 }
 
 /**
- * The census gate of a rerun's login: null when the RESULT line names no site or the server is not live. `owned` gives
- * the lower-case names of the fleet's own accounts (tradeguard.ts ownedAccounts): an own spotter at the rocks does
- * not hold the gate, and neither does the account itself.
+ * The names the census of `site` does not count: the fleet's own accounts on this machine (`owned`, tradeguard.ts
+ * ownedAccounts), every account of each fleet side (fleet/owners.json), the spotter named in the site's fresh spot
+ * record, and the account itself. An own spotter at the rocks must not keep the Iron Man logged out.
+ */
+export function censusExclude(o: {
+    site: ResourceSite;
+    account: string;
+    owned: Iterable<string>;
+    sides?: () => Iterable<string>;
+    spotter?: () => string | undefined;
+}): Set<string> {
+    const exclude = new Set([...o.owned].map(n => n.toLowerCase()));
+    try {
+        for (const n of (o.sides ?? (() => loadOwners().keys()))()) exclude.add(n.toLowerCase());
+    } catch { /* an unreadable owners file: the machine's own accounts still count as own */ }
+    const by = (o.spotter ?? (() => isSpotSite(o.site) ? readSpotRecord(spotSitePath(o.site), Date.now())?.by : undefined))();
+    if (by) exclude.add(by.toLowerCase());
+    exclude.add(o.account.toLowerCase());
+    return exclude;
+}
+
+/**
+ * The census gate of a rerun's login: null when the RESULT line names no site or the server is not live. Another
+ * player at the site holds the login (waitSiteClear). Then, at a site with a spotter, the spotter's record holds it
+ * while every unit is down and none is due within the login lead (spot-hold.ts holdForSpot). With no live spotter the
+ * second hold ends at once.
  */
 export async function gateRerunLogin(o: {
     result: string;
@@ -130,14 +156,25 @@ export async function gateRerunLogin(o: {
     stop?: () => boolean;
     read?: () => Promise<RosterRow[]>;
     now?: () => number;
-}): Promise<(SiteGateResult & { site: ResourceSite }) | null> {
+    sides?: () => Iterable<string>;
+    readSpot?: (nowMs: number) => SpotRecord | null;
+}): Promise<(SiteGateResult & { site: ResourceSite; spot?: SpotHoldResult }) | null> {
     const site = gateSiteOf(o.result, o.server);
     if (!site) return null;
-    const exclude = new Set([...o.owned(o.server!)].map(n => n.toLowerCase()));
-    exclude.add(o.account.toLowerCase());
+    const now = o.now ?? Date.now;
+    const exclude = censusExclude({
+        site, account: o.account, owned: o.owned(o.server!),
+        ...(o.sides ? { sides: o.sides } : {}),
+        ...(o.readSpot ? { spotter: () => o.readSpot!(now())?.by } : {}),
+    });
     const gate = await waitSiteClear({
         site, exclude, sleep: o.sleep,
         ...(o.stop ? { stop: o.stop } : {}), ...(o.read ? { read: o.read } : {}), ...(o.now ? { now: o.now } : {}),
     });
-    return { site, ...gate };
+    if (gate.end === 'stopped' || !isSpotSite(site)) return { site, ...gate };
+    const spot = await holdForSpot({
+        site, account: o.account, sleep: o.sleep,
+        ...(o.stop ? { stop: o.stop } : {}), ...(o.readSpot ? { read: o.readSpot } : {}), ...(o.now ? { now: o.now } : {}),
+    });
+    return { site, ...gate, spot };
 }

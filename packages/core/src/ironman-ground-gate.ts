@@ -27,6 +27,32 @@ export const GROUND_ITEM_OPCODES: ReadonlySet<number> = new Set([
  */
 export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['morehaggis', 'haggisiron', 'ironkilt']);
 
+/**
+ * The party room (rs-sdk party_room_zones.dbrow: 0_42_54_41_4 to 0_42_54_58_20, both floors). Its balloons and Party
+ * Pete drop the chest's items here with the server's party room origin, and taking one ends Iron Man status
+ * (`ObjOrigin.PARTY_ROOM`). The gate refuses every ground action on these tiles, approved or not.
+ */
+export const PARTY_ROOM_AREA = { minX: 2729, maxX: 2746, minZ: 3460, maxZ: 3476 } as const;
+
+export function inPartyRoom(x: number, z: number): boolean {
+    return x >= PARTY_ROOM_AREA.minX && x <= PARTY_ROOM_AREA.maxX && z >= PARTY_ROOM_AREA.minZ && z <= PARTY_ROOM_AREA.maxZ;
+}
+
+/** True for a protected Iron Man account by its name alone, whatever the environment of the process. */
+export function isProtectedIronmanName(account: string | undefined): boolean {
+    return !!account && PROTECTED_IRONMAN_ACCOUNTS.has(account.trim().toLowerCase());
+}
+
+/**
+ * Why a fleet order between these accounts must not run, or null. A protected Iron Man account never gives or takes
+ * by fleet order: any trade item outside the partner quest hand-overs ends its status (rs-sdk InvOps.ts INV_TRANSFER),
+ * and its quest hand-overs run inside its own route stage.
+ */
+export function ironmanOrderRefusal(order: { from: string; to: string }): string | null {
+    const iron = [order.from, order.to].find(isProtectedIronmanName);
+    return iron ? `Iron Man account ${iron} never trades by fleet order` : null;
+}
+
 export function isProtectedIronmanAccount(account: string | undefined, env: Readonly<Record<string, string | undefined>> = process.env): boolean {
     return ironmanGroundRules(env) || (!!account && PROTECTED_IRONMAN_ACCOUNTS.has(account.trim().toLowerCase()));
 }
@@ -129,7 +155,7 @@ export function onGroundOp(client: unknown, cb: (e: GroundOpEvent) => void): () 
 export function sendRawGroundOp(client: unknown, op: GroundOp, kind: GroundOpKind, write: () => boolean): boolean {
     const g = client && typeof client === 'object' ? gates.get(client) : undefined;
     if (!g) return write();
-    const refusal = g.decider ? g.decider(op, kind) : 'no loot guard on the session';
+    const refusal = inPartyRoom(op.x, op.z) ? 'party room tile' : g.decider ? g.decider(op, kind) : 'no loot guard on the session';
     if (refusal !== null) {
         g.log(`IRONMAN_GROUND_REFUSED ${JSON.stringify({ account: g.account, kind, ...op, why: refusal })}`);
         return false;
@@ -203,8 +229,8 @@ export function installIronmanGroundGate(
             if (g.sending) return orig.call(this, x, z, id, ...rest);
             const approval = g.approval;
             g.approval = null;
-            if (!approval || !sameOp(approval, op)) {
-                const why = approval ? `approval names ${approval.id} at ${approval.x},${approval.z}` : 'no approval from the loot guard';
+            if (!approval || !sameOp(approval, op) || inPartyRoom(x, z)) {
+                const why = inPartyRoom(x, z) ? 'party room tile' : approval ? `approval names ${approval.id} at ${approval.x},${approval.z}` : 'no approval from the loot guard';
                 g.log(`IRONMAN_GROUND_REFUSED ${JSON.stringify({ account: g.account, kind, ...op, why })}`);
                 return { success: false, reason: 'ironman_ground_gate', message: `IronmanGroundGate refused ${kind} of ground item ${id} at ${x},${z}: ${why}` };
             }

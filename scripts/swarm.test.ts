@@ -1242,11 +1242,12 @@ test('a drain that waited DRAIN_STOP_MS asks only the swarm runs that hold it to
     const { drainStopAccounts } = await import('../packages/fleet/src/swarm');
     const { DRAIN_STOP_MS } = await import('../packages/core/src/live-update-pending');
     const now = 1_795_640_000_000, files = ['packages/core/src/gather.ts'];
-    const run = (accounts: string[], over: Partial<{ host: boolean; standing: boolean; trade: boolean; drained: string[] }> = {}) =>
+    const run = (accounts: string[], over: Partial<{ host: boolean; standing: boolean; trade: boolean; drained: string[]; ironman: boolean }> = {}) =>
         ({ accounts, host: false, standing: false, trade: false, drained: files, ...over });
+    // An Ironman live runner job runs its pinned release through the pull and moves at its own stage edge: no drain stop.
     const runs = [
         run(['MineYourBiz']), run(['Walker'], { drained: [] }), run(['Trader'], { trade: true }), run(['Standing'], { standing: true }),
-        run(['HostA', 'HostB'], { host: true }), run(['Recovering']), run(['haggis']),
+        run(['HostA', 'HostB'], { host: true }), run(['Recovering']), run(['haggis']), run(['IronKilt'], { ironman: true }),
     ];
     const mark = (since: number) => ({ at: now, target: 't', files, since });
     expect(drainStopAccounts(mark(now - DRAIN_STOP_MS), now, runs, ['recovering'])).toEqual(['MineYourBiz']);
@@ -1373,4 +1374,10 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(stats.pendingReserveMB).toBe(375);
     expect(stats.pendingReserveGB).toBe(0.375);
     expect(stats.pendingStartupUnits).toBe(1.5);
+});
+test('a drain run is an Ironman run only when its job runs the Ironman live runner', async () => {
+    const { ironmanJobAccount } = await import('../packages/core/src/worker-release');
+    expect(ironmanJobAccount({ script: 'scripts/ironman-live-run/live-runner.ts', args: ['--account', 'IronKilt', '--resume'] })).toBe('IronKilt');
+    expect(ironmanJobAccount({ script: 'scripts\\ironman-live-run\\live-runner.ts', account: 'HaggisIron' })).toBe('HaggisIron');
+    expect(ironmanJobAccount({ script: 'scripts/aio-logistics.ts', account: 'Trader' })).toBeNull();
 });

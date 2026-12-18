@@ -53,8 +53,10 @@ export { gatherPlan } from './gather/plan';
 export {
     GROUND_VIEW_TILES,
     OBJ_MAX_RESPAWN_TICKS,
+    dueTarget,
     measuredRespawn,
     nextDue,
+    respawnBound,
     objSpotter,
     objUp,
     raceObjTake,

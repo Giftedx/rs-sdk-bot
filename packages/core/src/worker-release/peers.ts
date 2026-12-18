@@ -10,6 +10,7 @@ import {
     listAttemptsSince, listAttemptsSinceAsync, readAttemptReceiptById, readLogoutProof, readLogoutProofAsync,
     resolveLifecycleRoot, type AttemptReceipt, type LogoutProof,
 } from '../session-lifecycle';
+import { activePin } from '../release-pin-load';
 import { COMPUTE_WORKER_URL } from './compute-worker';
 import { root, type ReleaseMemo } from './paths';
 import { cachedReleaseFor, cachedReleaseForAsync, onForgetReleaseMemory, releaseEntries } from './revision';
@@ -32,6 +33,14 @@ function attemptTimestampFloor(attemptId: string): number {
     return Number.isFinite(raw) && raw > 0 ? Math.max(0, raw - 1_000) : 0;
 }
 
+// A process that runs the launch release from a release pin (release-pin-load.ts) runs the pinned code whatever the
+// checkout holds: its release is the pin's while no file that stays on disk has changed. null when the process has no
+// pin or runs a WORKER_ENTRY release.
+export function pinnedReleaseHold(pin: string, env: Record<string, string | undefined>, held = activePin()): string | null | undefined {
+    if (!held || releaseEntries(env.WORKER_ENTRY).length) return undefined;
+    return held.release === pin && held.drift().length === 0 ? null : 'no worker progress: release source changed; live starts paused';
+}
+
 // The pin must equal the current release of the process's WORKER_ENTRY, or the launch release when it has none.
 export function assertWorkerRelease(
     env: Record<string, string | undefined> = process.env,
@@ -41,6 +50,8 @@ export function assertWorkerRelease(
 ): string {
     const pin = env.WORKER_RELEASE;
     if (!pin || !/^[a-f0-9]{64}$/.test(pin)) throw Error('no worker progress: release pin missing; live starts paused');
+    const pinned = pinnedReleaseHold(pin, env);
+    if (pinned !== undefined) { if (pinned) throw Error(pinned); return pin; }
     if (cachedReleaseFor(releaseEntries(env.WORKER_ENTRY), base, opts) !== pin) throw Error('no worker progress: release source changed; live starts paused');
     return pin;
 }
@@ -55,6 +66,8 @@ export async function assertWorkerReleaseAsync(
 ): Promise<string> {
     const pin = env.WORKER_RELEASE;
     if (!pin || !/^[a-f0-9]{64}$/.test(pin)) throw Error('no worker progress: release pin missing; live starts paused');
+    const pinned = pinnedReleaseHold(pin, env);
+    if (pinned !== undefined) { if (pinned) throw Error(pinned); return pin; }
     if (await cachedReleaseForAsync(releaseEntries(env.WORKER_ENTRY), base, opts) !== pin) {
         throw Error('no worker progress: release source changed; live starts paused');
     }
@@ -119,8 +132,8 @@ const openPeerRows = (server: string, statuses: readonly any[], now: number, clo
 // string: the release closure reads a path string as an input (worker-release/closure.ts literalPaths).
 const IRONMAN_RUNNER_SCRIPT = /(^|\/)scripts\/ironman-live-run\/live-runner\.ts$/;
 // The account a job of the Ironman live runner plays: its --account argument, else its account field (planner
-// ironman-hiscores.ts ironmanAccounts).
-function ironmanJobAccount(j: any): string | null {
+// ironman-hiscores.ts ironmanAccounts). null for any other job.
+export function ironmanJobAccount(j: any): string | null {
     if (typeof j?.script !== 'string' || !IRONMAN_RUNNER_SCRIPT.test(j.script.replace(/\\/g, '/'))) return null;
     const args: string[] = Array.isArray(j.args) ? j.args.map(String) : [], at = args.indexOf('--account');
     const named = at >= 0 ? args[at + 1] : undefined;

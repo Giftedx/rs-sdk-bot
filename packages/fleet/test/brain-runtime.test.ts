@@ -446,6 +446,10 @@ describe('packages/fleet/src/brain-runtime', () => {
             antiPingPong: { donorHoldsDemandForItems: false, cooldownWindowMs: 600_000 },
         };
         const orderDup: TransferOrder = { ...order1, id: 'xfer-brain-2' };
+        // A protected Iron Man account is never a party: the order is skipped and no file is written.
+        const iron = materializeBrainTransferOrders([{ ...order1, id: 'xfer-brain-iron', to: 'MoreHaggis' }], { fleetDir, side: 'local', world, now });
+        expect(iron).toEqual({ written: [], skipped: ['xfer-brain-iron'] });
+        expect(existsSync(join(fleetDir, 'orders', 'xfer-brain-iron.json'))).toBe(false);
 
         const first = materializeBrainTransferOrders([order1, orderDup], { fleetDir, side: 'local', world, now });
         expect(first.written).toEqual(['xfer-brain-1']);

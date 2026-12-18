@@ -51,6 +51,8 @@ const SPOTTER_MODULES = [
     'packages/workers/src/gather/runite-spot.ts',
     'packages/workers/src/combat/npc-spot.ts',
     'packages/core/src/site-census.ts',
+    'packages/core/src/spot-hold.ts',
+    'packages/core/src/watch-only-gate.ts',
 ] as const;
 
 export const CAPABILITIES: readonly Capability[] = [

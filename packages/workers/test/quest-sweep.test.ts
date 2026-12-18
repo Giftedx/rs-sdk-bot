@@ -3946,3 +3946,28 @@ test('a melee kill gather wields the best melee weapon owned, unless the account
  expect(armMeleeKills(plan(),[{id:1387,count:1},{id:841,count:1}],[],maxed)).toBeUndefined();
  expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
 });
+
+test('the staging tour puts each buy where the gather tour passes it, keeps gather inputs first, and keeps the split tour when it is shorter',async()=>{
+ const {stageTour}=await import('../src/quest/sweep');
+ const t=(x:number,z:number)=>({x,z,level:0});
+ const buy=(id:number,npc:string,tile:{x:number,z:number,level:number})=>({id,count:1,name:npc,npcId:id,npc,tile});
+ const names=(steps:any[])=>steps.map((x)=>('buys' in x?'B:'+x.buys.map((b:any)=>b.npc).join(','):'G:'+x.gathers.map((g:any)=>g.id).join(',')));
+ // Dragon Slayer from the Ardougne bank (route chain 50221659778 seed 7): planks and the clay chain near the bank, the
+ // Catherby and Burthorpe shops to the north, the bowl and Varrock on the way east to the start. The gathers keep
+ // their plan order.
+ const start=t(2655,3283),end=t(3190,3358);
+ const gathers=[{id:960,count:3,how:'spawn' as const},{id:434,count:1,how:'mine' as const},{id:1791,count:1,how:'use' as const}];
+ const sets=[[t(2556,3573)],[t(2629,3145)],[t(3087,3409)]];
+ const buys=[buy(1907,'Tostig',t(2906,3537)),buy(301,'Harry',t(2834,3445)),buy(950,'Thessalia',t(3207,3416))];
+ const tour=stageTour(buys,gathers,start,end,sets,new Set<number>());
+ expect(tour.joint).toBeLessThan(tour.split);
+ expect(names(tour.steps)).toEqual(['G:960,434','B:Harry,Tostig','G:1791','B:Thessalia']);
+ // A buy that a gather uses stays before every gather.
+ const tools=stageTour(buys,gathers,start,end,sets,new Set([950]));
+ expect('buys' in tools.steps[0]! && tools.steps[0].buys.some((b:any)=>b.npc==='Thessalia')).toBe(true);
+ // Every shop at the start: the joint tour gains less than STAGE_TOUR_MIN_GAIN tiles, and the split tour is kept.
+ const near=[buy(1907,'Tostig',t(2656,3283)),buy(301,'Harry',t(2657,3283))];
+ const split=stageTour(near,gathers,start,end,sets,new Set<number>());
+ expect(split.split-split.joint).toBeLessThan(20);
+ expect(names(split.steps)).toEqual(['B:Tostig,Harry','G:960,434,1791']);
+});

@@ -72,6 +72,7 @@ import {
     type WorldSnapshotDiagnostics,
 } from '../../brain/src/index';
 import { InfraCircuitBreaker } from './infra-circuit-breaker';
+import { ironmanOrderRefusal } from '../../core/src/ironman-ground-gate';
 import { recoveryBudgetExhaustedAccounts } from './session-recovery';
 import { dispatchAccountPlan, dispatchPlannedStep, type DispatchedAccountPlan } from './worker-dispatch';
 import {
@@ -1295,7 +1296,7 @@ export function materializeBrainTransferOrders(
     const consolidated: TransferOrder[] = [];
     const byPairHub = new Map<string, TransferOrder>();
     for (const order of orders) {
-        if (order.items.length === 0 || opts.now >= order.expiresAt) {
+        if (order.items.length === 0 || opts.now >= order.expiresAt || ironmanOrderRefusal(order)) {
             skipped.push(order.id);
             continue;
         }
