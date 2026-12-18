@@ -91,6 +91,7 @@ import {
     fluffsKittenGiven,
     foodShort,
     groundShopNeeds,
+    spareBuys,
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
@@ -1701,6 +1702,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
             }
+            // After the prestage merges, which can raise a count and its atLeast.
+            spareBuys(shop.buys, gather.still);
             for (const b of shop.buys) {
                 const swaps = castSwaps(quest, b.id, need.get(b.id) ?? b.count, baseLevel('Magic'), need);
                 if (!swaps.length) continue;
@@ -1971,6 +1974,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const again = short.length ? gatherWith(1, short) : undefined;
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
+                    if (again && reshop) spareBuys(reshop.buys, again.still);
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
                         const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, prepEnd) : null;

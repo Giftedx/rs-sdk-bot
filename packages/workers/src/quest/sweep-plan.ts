@@ -1224,6 +1224,21 @@ export const heckelDustNeed = (quest: string, missing: readonly Item[]) =>
 export const groundShopNeeds = (quest: string, missing: readonly Item[]) =>
     missing.filter((m) => !(heckelDustNeed(quest, missing) && m.id === 1975));
 
+/**
+ * A buy whose count holds spares (the gather plan's `still` items with `spare`, packages/core/src/gather/sources.ts)
+ * needs only the rest: `atLeast` ends the buy at a drained shelf with no restock wait (sweep-travel.ts buyFromShops).
+ * The Knight's Sword pie plans 3 Redberries for 1 pie; Wydin keeps 1.
+ */
+export function spareBuys<B extends { id: number; count: number; atLeast?: number }>(buys: B[], still: readonly { id: number; count: number; spare?: number }[]): B[] {
+    const spare = new Map<number, number>();
+    for (const m of still) if (m.spare) spare.set(m.id, (spare.get(m.id) ?? 0) + m.spare);
+    for (const b of buys) {
+        const n = spare.get(b.id);
+        if (n) b.atLeast = Math.max(0, Math.min(b.atLeast ?? b.count, b.count - n));
+    }
+    return buys;
+}
+
 export const JIMINUA: Tile = { x: 2767, z: 3122, level: 0 };
 export const KARAMJA: Pt[] = [
     [2774, 3228, 3],

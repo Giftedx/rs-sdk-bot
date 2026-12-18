@@ -4,9 +4,12 @@ import { wildernessLevel } from '../prayer-guard';
 import { onEntrana } from '../danger';
 import { countById } from '../inventory-count';
 
-export type Item = { id: number; count: number };
+// `spare`: how many of `count` cover a use that can fail (USE_SOURCES `spare`, gatherPlan). The account takes a spare
+// only when it is on hand: a shelf in stock, a spawn in view, inputs in the pack. A spare never waits for a restock or
+// a respawn, and never costs a relog (gatherItems, sweep-plan.ts spareBuys).
+export type Item = { id: number; count: number; spare?: number };
 export type Tile = { x: number; z: number; level: number };
-export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic' };
+export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic'; spare?: number };
 export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[] };
 
 export const count = (rows: readonly Item[], id: number) => countById(rows, id);
@@ -164,7 +167,10 @@ const GLASS_FURNACES: Tile[] = [
 // below (98 * (99 - L) / 98) + (452 * (L - 1) / 98) + 1 of 256 at Cooking L (cooking_generic.dbrow
 // cooking_generic_redberry_pie, engine STAT_RANDOM): 203 of 256 (79%) at Cooking 30, and never burns from Cooking 45.
 // Two spares: two burns in a row at Cooking 30 (4.4%) used up one spare (route run 47658414519 seed 7, knights-sword
-// QUEST_SWEEP_REMAKE ok then "remaking 2315 needs 1953 and 2313"); three burns are 0.9%.
+// QUEST_SWEEP_REMAKE ok then "remaking 2315 needs 1953 and 2313"); three burns are 0.9%. The spares are taken only
+// when on hand (Item `spare`): Wydin keeps 1 redberry and restocks 1 each 100 ticks (port_sarim.inv), and waiting for
+// two spare units logged the account out twice, plus once for a third bucket (route run 50062386793, all seeds, and
+// live IronKilt and HaggisIron plan-12). A burn with no spare left takes the sweep's one replan instead.
 // `refill`: a failed use that hands its container back. A burnt pie empties to a pie dish (pies.rs2 opheld1 burnt_pie),
 // so the spare is only the raw inputs (pastry dough and redberries), and a burn is remade from the returned dish:
 // empty `burnt`, then combine each of `remake` in turn. A second pie dish waited 98 ticks for the one palace spawn
