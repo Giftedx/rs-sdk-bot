@@ -16,6 +16,7 @@ import { canSlashLundail, acquireCosmicRunes } from '../../packages/workers/src/
 import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
+import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
 import { lundailLawTrip } from './regicide-prep';
 import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 
@@ -133,7 +134,8 @@ if (import.meta.main) {
         console.log('RESULT ok lundail-laws top-up skipped');
         process.exit(0);
     }
-    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [], name: parsed.account });
+    // The trip's food (acquireCosmicRunes takes 4 and tops HP up before the lever) is eaten at HP 50 in the Wilderness.
+    const q = await openQuest({ cap: Number(process.env.CAP ?? 3000), eatAt: 50, food: [...LEGENDS_FOOD_PRIORITY], strictFood: true, name: parsed.account });
     try {
         const handle: QuestPrepHandle = {
             ...q,

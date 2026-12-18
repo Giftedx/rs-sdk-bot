@@ -309,6 +309,23 @@ describe('goutweed trip', () => {
         } finally { fed.done(); }
     });
 
+    test('goutweed in the bank rides with the next trip to Sanfew', async () => {
+        // Live HaggisIron: the Lundail step banked 19 goutweed of a stopped trip (DEPOSIT_RECEIPT itemId 3261).
+        const runes = [{ id: 563, count: 9 }, { id: 554, count: 50 }, { id: 556, count: 50 }, { id: 555, count: 50 }];
+        const f = fake({ at: { x: 2946, z: 3368, level: 0 }, hp: 99, inv: [], bank: [...runes, { id: 329, count: 50 }, { id: GOUTWEED_ID, count: 19 }] });
+        try {
+            await runGoutweedTrip(f.s, f.deps, { bank: { x: 2946, z: 3368, level: 0 }, stop: () => true, log: () => {} }).catch(() => {});
+            // 24 slots: 19 banked goutweed and 5 takes, which need no food from HP 99.
+            expect(f.calls[1]).toBe(`withdraw 563x3,554x2,556x3,555x1,${GOUTWEED_ID}x19`);
+        } finally { f.done(); }
+        // At HP 25 with no food the banked goutweed still goes.
+        const low = fake({ at: { x: 2946, z: 3368, level: 0 }, hp: 25, inv: [], bank: [...runes, { id: GOUTWEED_ID, count: 19 }] });
+        try {
+            await runGoutweedTrip(low.s, low.deps, { bank: { x: 2946, z: 3368, level: 0 }, stop: () => true, log: () => {} }).catch(() => {});
+            expect(low.calls[1]).toBe(`withdraw 563x3,554x2,556x3,555x1,${GOUTWEED_ID}x19`);
+        } finally { low.done(); }
+    });
+
     test('goutweed in the pack goes to Sanfew: Falador teleport, the walk, the goutweed choice', async () => {
         const f = fake({ at: { x: 2865, z: 3800, level: 0 }, inv: [{ id: GOUTWEED_ID, count: 5 }], bank: [] });
         try {

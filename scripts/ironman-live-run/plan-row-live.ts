@@ -352,8 +352,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
     }
-    if (step.skipIfOwnedIds?.length && (step.skipIfOwnedMin ?? 1) > 1) {
-        const min = step.skipIfOwnedMin!;
+    const ownedMin = ownedMinToSkip(step, view);
+    if (step.skipIfOwnedIds?.length && ownedMin > 1) {
+        const min = ownedMin;
         const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
         if (have >= min) return { run: false, why: `items ${step.skipIfOwnedIds.join(',')} owned ${have} >= ${min}` };
     } else {
@@ -365,6 +366,14 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
     }
     return { run: true, why: 'outputs not met' };
+}
+
+/** The owned count of a step's skipIfOwnedIds that skips it: skipIfOwnedPerXp from the XP left, else skipIfOwnedMin (default 1). */
+export function ownedMinToSkip(step: RowStep, view: AccountView): number {
+    const per = step.skipIfOwnedPerXp;
+    if (!per) return step.skipIfOwnedMin ?? 1;
+    const left = Math.max(0, Math.min(xpForLevel(per.level), XP_99) - (view.skills[per.skill] ?? 0));
+    return Math.max(2, Math.ceil(left * per.perXp) + per.spare);
 }
 
 /**

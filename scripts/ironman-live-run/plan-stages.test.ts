@@ -23,7 +23,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
+    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -1402,4 +1402,22 @@ test('accountPlanSchedule and planRowTicks(row, account) read the account its ow
     } finally {
         if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV]; else process.env[PLAN_ACCOUNT_ENV] = before;
     }
+});
+
+test('the goutweed rune step buys laws only when the account owns fewer than the Herblore XP left uses', () => {
+    const runes = GOUTWEED_RUNES_STEP;
+    expect((PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps[0]).toBe(GOUTWEED_RUNES_STEP);
+    expect(parseStep(runes.text).script).toBe('scripts/route/lundail-laws.ts');
+    const at = (xp: number, laws: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Herblore', xp }], bank: [{ id: 563, name: 'Law rune', count: laws }] }, 'Iron');
+    // Live HaggisIron at the plan-69 restart: Herblore 458,370 XP, 52 laws. The Lundail walk bought 8 of them.
+    const left = XP_99 - 458_370;
+    const need = Math.ceil(left * 3 / (24 * 1580)) + 6;
+    expect(need).toBeLessThanOrEqual(52);
+    expect(stepDecision(runes, at(458_370, 52)).run).toBe(false);
+    expect(stepDecision(runes, at(458_370, need - 1)).run).toBe(true);
+    expect(stepDecision(runes, at(458_370, need)).run).toBe(false);
+    // Near 99 the 6 spare laws (2 trips) are enough.
+    expect(stepDecision(runes, at(XP_99 - 20_000, 8)).run).toBe(false);
+    expect(stepDecision(runes, at(XP_99 - 20_000, 7)).run).toBe(true);
+    expect(stepDecision(runes, at(XP_99, 0)).run).toBe(false);
 });

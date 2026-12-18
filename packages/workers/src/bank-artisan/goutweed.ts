@@ -333,24 +333,28 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
         const heldHeal = pack.filter(i => GOUTWEED_FOODS.includes(i.id)).reduce((n, i) => n + healOf(i.id) * i.count, 0);
         const runeSlots = need.filter(r => !pack.some(i => i.id === r.id)).length;
         const takes = Math.max(0, 28 - pack.length - runeSlots);
-        const healNeed = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes) - heldHeal);
-        if (need.length || healNeed > 0) {
+        // Goutweed in the bank (a stopped trip that a later step banked) rides with this trip to Sanfew.
+        const bankedGoutweed = () => (s.sdk.getBankItems?.() ?? []).find(b => b.id === GOUTWEED_ID)?.count ?? 0;
+        const healNeed0 = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes) - heldHeal);
+        if (need.length || healNeed0 > 0 || bankedGoutweed() > 0) {
             await deps.openBank(o.bank);
             const bank = s.sdk.getBankItems?.() ?? [];
+            const banked = Math.min(bankedGoutweed(), takes);
+            const healNeed = Math.max(0, goutweedHealNeed(Number(player()?.hp ?? 0), takes - banked) - heldHeal);
             const missing = need.filter(r => (bank.find(b => b.id === r.id)?.count ?? 0) < r.amount);
             if (missing.length) {
                 await deps.leaveBank();
                 throw Error(`goutweed trip: the bank has too few runes (${missing.map(m => `${m.id}x${m.amount}`).join(',')}): buy them first (shop-buy magic_guild)`);
             }
             // Eaten food frees its slot for a goutweed, so the food takes at most half of the pack.
-            const food = goutweedFoodWithdraw(healNeed, bank, Math.floor(takes / 2));
+            const food = goutweedFoodWithdraw(healNeed, bank, Math.floor((takes - banked) / 2));
             // With too little food a trip takes a few goutweed for a whole trip of travel: refuse it.
             const heal = Number(player()?.hp ?? 0) + heldHeal + food.reduce((n, f) => n + healOf(f.id) * f.amount, 0);
-            if (heal - MIN_TAKE_HP < 3 * GOUTWEED_MIN_TAKES) {
+            if (banked === 0 && heal - MIN_TAKE_HP < 3 * GOUTWEED_MIN_TAKES) {
                 await deps.leaveBank();
                 throw Error(`goutweed trip: hp and food heal ${heal} for under ${GOUTWEED_MIN_TAKES} takes: bank food first`);
             }
-            await deps.withdraw([...need, ...food]);
+            await deps.withdraw([...need, ...food, ...(banked > 0 ? [{ id: GOUTWEED_ID, amount: banked }] : [])]);
             await deps.leaveBank();
         }
         phase('bank');
