@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797578716194,
+ "at": 1797580587236,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -95,6 +95,24 @@
    "role": "quest"
   },
   {
+   "account": "MoreHaggis",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "args": [
+    "--account",
+    "MoreHaggis",
+    "--alt",
+    "Mightyrod",
+    "--plan",
+    "optimized",
+    "--resume",
+    "--ready-only"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Official Iron Man multi-hiscore speedrun, priority 1: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
+   "role": "rehearsal"
+  },
+  {
    "account": "HaggisIron",
    "script": "scripts/ironman-live-run/live-runner.ts",
    "args": [
@@ -112,21 +130,6 @@
    "repeat": false,
    "goal": "Unofficial Iron Man multi-hiscore speedrun (status lost: ground_pickup) via scripts/ironman-live-run/live-runner.ts --account HaggisIron --plan optimized, by official Iron Man rules",
    "role": "rehearsal"
-  },
-  {
-   "account": "MoreHaggis",
-   "script": "scripts/chain.ts",
-   "args": [
-    "scripts/aio-logistics.ts RECOVERY_TARGET_HUB=varrock_west -- walk-to 3185 3436 0 --or=2619,3332,0 --or-bank",
-    "scripts/aio-skiller.ts DEMAND_ID=goal:supply_chain:1779 BATCH_UNITS=28 -- foraging flax"
-   ],
-   "env": {
-    "ROUNDS": "1"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:1779",
-   "role": "auto"
   }
  ],
  "army": [
