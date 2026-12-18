@@ -141,6 +141,38 @@ export function druidJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Demon Slayer: %demonstart (varp 222), quests/quest_demon/configs/demon.constant (Aris 1, Prysin 2, Traiborn's bones 3,
+// one more per bone to 28, Silverlight 29) and quest.constant:15 (complete 30). demon_journal.rs2 shows one key-hunt
+// text for 2-28 and lists only the keys in the inventory; the reader returns 2 plus a bit per key shown:
+// DEMON_KEY.drain for the 1st key (silverlight_key_3, 2401, from the sewer), rovin for the 2nd (2400) and traiborn for
+// the 3rd (2399). Every key comes again: Rovin gives his on each talk (captain_rovin.rs2:27-45), the drain drops a new
+// one when none is held or banked (demon_slayer.rs2:27-41), and Traiborn asks for 25 more bones (traiborn.rs2:2-3, 77-80).
+export const DEMON_KEY = { drain: 1, rovin: 2, traiborn: 4 } as const;
+export const DEMON_KEY_ITEM = { drain: 2401, rovin: 2400, traiborn: 2399 } as const;
+export function demonJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 30;
+    if (/I reclaimed the magical sword Silverlight/i.test(text)) return 29;
+    if (/Now I have all 3 keys/i.test(text)) return 2 + DEMON_KEY.drain + DEMON_KEY.rovin + DEMON_KEY.traiborn;
+    if (/Sir Prysin needs 3 keys/i.test(text)) {
+        return 2 + (/I have the 1st Key with me/i.test(text) ? DEMON_KEY.drain : 0) + (/I have the 2nd Key with me/i.test(text) ? DEMON_KEY.rovin : 0)
+            + (/I have the 3rd Key with me/i.test(text) ? DEMON_KEY.traiborn : 0);
+    }
+    if (/I should ask Sir Prysin in Varrock Palace where it is/i.test(text)) return 1;
+    if (/I can start this quest by speaking to the Gypsy/i.test(text)) return 0;
+    return undefined;
+}
+
+// The 25 bones are for Traiborn's key only: spent once that key is held, and at Silverlight. A key in the bank does not
+// show in the journal, so the bones stay in the kit then. The sweep takes every banked key and Silverlight.
+export function demonSpent(stage: number): readonly number[] {
+    return stage === 29 || (stage >= 2 && stage < 29 && ((stage - 2) & DEMON_KEY.traiborn) !== 0) ? [526] : [];
+}
+export function demonHeld(stage: number): readonly number[] {
+    if (stage === 29) return [2402];
+    return stage >= 2 ? [DEMON_KEY_ITEM.drain, DEMON_KEY_ITEM.rovin, DEMON_KEY_ITEM.traiborn] : [];
+}
+
 // Fight Arena: %arenaquest (varp 17), quests/quest_arena/configs/quest_arena.constant and quest.constant:3 (complete 14
 // and 15). Each stage's own line of arena_journal.rs2, from the highest stage down: a stage's line comes back struck at
 // later stages, and journalText drops the colour tags that tell them apart.
@@ -1454,6 +1486,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     // The pack has no item that the quest takes: the barman's 5 coins come from the staged 20.
     arena: { key: 'arena', title: /Fight Arena/i, stage: arenaJournalStage, complete: 14, from: arenaFrom },
+    demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
     crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },

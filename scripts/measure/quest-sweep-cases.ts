@@ -654,6 +654,22 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10/m.test(s) && /^QUEST_SWEEP_CAST_STAFF .*"staff":1387.*"runes":\[554\]/m.test(s)
         && /^QUEST_CAST_STAFF .*"staff":1387/m.test(s) && !/^QUEST_SWEEP_SHOP_PLAN /m.test(s) && !/^QUEST_TELEPORT_WALK /m.test(s)
         && /^MILESTONE blasts /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
+    // Demon Slayer from a started journal (resume.ts demonJournalStage), %demonstart is varp 222. -2-drain: the sewer key
+    // banked, so Traiborn's key talk, Rovin and Sir Prysin. -12-banked: 10 bones given and Rovin's and the sewer key
+    // banked, so Traiborn takes the bones at once. -28-key1: Traiborn's key in the pack in place of the bones (the
+    // preset pack is full), so the bones are spent and Rovin and the drain follow. -29: Silverlight banked, so Delrith only. Before the reader, the sweep refused any
+    // started Demon Slayer.
+    ...([
+        ['2-drain', 2, 2, [], [2401]],
+        ['12-banked', 12, 2, [], [2400, 2401]],
+        ['28-key1', 28, 6, [2399], []],
+        ['29', 29, 29, [], [2402]],
+    ] as const).map(([name, stage, from, pack, bank]) => ({ key: `extra:sweep-demon-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_demon', timeoutMs: 900_000, scriptArgs: ['sweep', 'demon', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_demon!, varps: { ...PRESETS.quest_demon!.varps, 222: stage },
+        inventory: [...PRESETS.quest_demon!.inventory!.filter(i => pack.length === 0 || i.id !== 526), ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Murder Mystery from a started journal (resume.ts murderJournalStage): varp 192 %murderquest 1, 195 the murderer,
     // 193 the poison proof, 194 the evidence bits. Anna with every proof found and the dagger and her necklace in the
     // bank (a banked copy blocks a new one); Elizabeth with only the thread bit. Before the reader, the sweep refused
