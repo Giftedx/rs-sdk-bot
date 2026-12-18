@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { xpForLevel } from '../src/curve';
 import { MAX_QP, SKILLS, XP99 } from '../src/haggis/model';
-import { parseCliMode } from '../src/ironman-cli';
+import { cliSnapshotPaths, parseCliMode } from '../src/ironman-cli';
 import {
     auditBoardRules, coinShelves, fitIronmanSeed, gateChain, guideStaticOrder, loadFullHiscoreBoards, lawsAfter, loadIronmanActivities, loadIronmanSeeds, optimizeIronmanSchedule,
     projectedBoardRank, rankOptimizationLevers, regionTravel, regionTravelTicks, shelfUnitPrice, simulateIronmanSchedule, slideToFeasible,
@@ -343,6 +343,35 @@ test('projectedBoardRank places times strictly against top-21 rows and max-level
     expect(projectedBoardRank(rows, 9900)).toMatchObject({ rank: 19, top21: true });
     expect(projectedBoardRank(rows, 12000)).toMatchObject({ rank: 20, top21: true });
     expect(projectedBoardRank(rows, null)).toMatchObject({ rank: null, top21: false });
+});
+
+test('projectedBoardRank ranks against the top 21 rows of a full Iron Man board and below a short board', () => {
+    const maxed = (n: number): HiscoreEntry[] => Array.from({ length: n }, (_, i) => ({ rank: i + 1, name: `p${i + 1}`, level: 99, ticks: 1000 + i * 100 }));
+    // A board of 10 players: a finish after all of them is #11, inside the top 21, and the board has no #21 time.
+    expect(projectedBoardRank(maxed(10), 5000)).toMatchObject({ rank: 11, top21: true, top21Ticks: null, gapTo21: null });
+    expect(projectedBoardRank(maxed(10), 999)).toMatchObject({ rank: 1, top21: true });
+    // Every row of a 107-row board is read, and only the top 21 rank: a finish after #21 is outside the top 21.
+    const full = maxed(107);
+    expect(projectedBoardRank(full, 3050)).toMatchObject({ rank: null, top21: false, top21Ticks: 3000, gapTo21: 50 });
+    expect(projectedBoardRank(full, 2950)).toMatchObject({ rank: 21, top21: true, top21Ticks: 3000 });
+    // An Iron Man board lists accounts still training below the finished ones: their ticks are no #10 or #21 time.
+    const training = [...maxed(3), ...Array.from({ length: 20 }, (_, i) => ({ rank: i + 4, name: `t${i}`, level: 60, ticks: 400 + i }))];
+    expect(projectedBoardRank(training, 5000)).toMatchObject({ rank: 4, top21: true, leaderTicks: 1000, top10Ticks: null, top21Ticks: null });
+});
+
+test('cliSnapshotPaths ranks on the Iron Man boards first, the all-players boards second', () => {
+    const iron = join('/live', 'ironman-hiscores.json'), all = join('/live', 'hiscores.json');
+    const both = (p: string) => p === iron || p === all;
+    // A checkout with no live snapshot falls back to research/hiscores-live.json; the Iron Man one is not beside it.
+    expect(cliSnapshotPaths([], join('/repo', 'hiscores-live.json'), both)).toEqual({ main: join('/repo', 'hiscores-live.json'), board: 'all players', allPlayers: null });
+    expect(cliSnapshotPaths([], all, both)).toEqual({ main: iron, board: 'Iron Man', allPlayers: all });
+    expect(cliSnapshotPaths(['--all-players'], all, both)).toEqual({ main: all, board: 'all players', allPlayers: null });
+    expect(cliSnapshotPaths([], all, p => p === all)).toEqual({ main: all, board: 'all players', allPlayers: null });
+    expect(cliSnapshotPaths(['/x/ironman-hiscores.json', '--order'], all, both)).toMatchObject({ board: 'Iron Man', allPlayers: null });
+    const elsewhere = resolve('/y/ironman-hiscores.json');
+    expect(cliSnapshotPaths([elsewhere], all, p => p === join(dirname(elsewhere), 'hiscores.json')))
+        .toEqual({ main: elsewhere, board: 'Iron Man', allPlayers: join(dirname(elsewhere), 'hiscores.json') });
+    expect(cliSnapshotPaths(['/x/hiscores.json'], all, both)).toMatchObject({ board: 'all players', allPlayers: null });
 });
 
 test('rankOptimizationLevers weights early activities with high downstream board count above late grinds', () => {
