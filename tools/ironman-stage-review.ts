@@ -32,7 +32,7 @@ import { parseLedgers } from '../scripts/measure/route-chain';
 import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
 import { parseStageLog } from './ironman-stage-audit';
-import { measureReport, measureSpan, rowSpans, type Attempt as MeasureAttempt, type Span } from './ironman-row-measure';
+import { measureReport, measureSpan, rowSpans, type Attempt as MeasureAttempt, type PathSteps, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
 
@@ -350,7 +350,25 @@ async function main(argv: string[]): Promise<void> {
     if (measure) {
         measured.push(...benchAttempts([...traceDirs, ...tracedRuns(join(root, '.practice', 'route-runs'))], row, root));
         if (!measured.length) console.log(`MEASURE none: no tick record of ${row} (live: TICK_RECORD=1; bench: a route-chain run with --trace from this tool's commit on)`);
-        else measureReport(row, measured);
+        else measureReport(row, measured, console.log, await pathSteps());
+    }
+}
+
+/** The shortest path steps of the route data (the WASM pathfinder of the SDK, about 400 MB), or none when it fails to load. */
+async function pathSteps(): Promise<PathSteps | undefined> {
+    try {
+        const { loadPathfinding } = await import('../packages/core/src/pathcache');
+        await loadPathfinding();
+        const pf = await import('../vendor/rs-sdk/sdk/pathfinding');
+        const { expandPath } = await import('../packages/core/src/walk/path');
+        return (level, a, b) => {
+            const corners = pf.findLongPath(level, a.x, a.z, b.x, b.z, 500);
+            const end = corners.at(-1);
+            return end && end.x === b.x && end.z === b.z ? expandPath(a, corners).length : null;
+        };
+    } catch (e) {
+        console.log(`MEASURE the route data did not load (${String(e).slice(0, 120)}): travel floors use the straight line`);
+        return undefined;
     }
 }
 

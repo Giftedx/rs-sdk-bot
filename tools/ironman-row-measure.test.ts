@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { measureReport, measureSpan, phaseStats, rowSpans, type Attempt } from './ironman-row-measure';
+import { measureReport, measureSpan, phaseStats, rowSpans, walkFloor, type Attempt } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
@@ -51,6 +51,15 @@ test('the travel floor is the straight run between jumps; a jump counts at the t
     expect(travel.ticks).toBe(7);
     expect(travel.jumps).toBe(1);
     expect(travel.floor).toBe(5 + 1);
+});
+
+test('a walk floor uses the shortest path, capped by the steps taken and at least the straight line', () => {
+    const a = { x: 0, z: 0 }, b = { x: 10, z: 0 };
+    expect(walkFloor(0, a, b, 14)).toBe(5);
+    expect(walkFloor(0, a, b, 14, () => 12)).toBe(6);
+    expect(walkFloor(0, a, b, 14, () => 30)).toBe(7);
+    expect(walkFloor(0, a, b, 14, () => null)).toBe(5);
+    expect(walkFloor(0, a, b, 4, () => 12)).toBe(5);
 });
 
 test('dialogue pages set its floor, the bank has no rule floor, and packets go to the phase of their command', () => {

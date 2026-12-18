@@ -2,9 +2,11 @@
 // from tick records (packages/core/src/tick-record.ts). Each tick of a row gets one phase from the state and the
 // commands of the record, in this order:
 //   bank      the bank is open                      shop      a shop is open
-//   dialogue  a dialog is open                      combat    the player is in combat
+//   combat    the player is in combat
+//   action    a skill gave XP and the player did not jump (lighting a fire steps one tile and can open a level-up dialog)
+//   dialogue  a dialog is open
 //   travel    the player moved (a jump of more than 2 tiles or a level change is a teleport, ladder or stair)
-//   action    a skill gave XP, the inventory changed, or an animation played
+//   action    also: the inventory changed, or an animation played
 // A tick with none of these is idle, in one of three kinds:
 //   timer     inside a delay the server sets: the next effect came with no new command (a gather loop such as
 //             mining.rs2:77 `%action_delay = map_clock + $mining_rate`, or the delay of a teleport). The tick goes to
@@ -14,8 +16,10 @@
 // Waits offline are the wall time between the sessions of an attempt: they cost no board ticks.
 //
 // Floors (the least ticks the game rules allow), per phase:
-//   travel    for each walk between jumps, the Chebyshev distance / 2 tiles per tick (run), rounded up: a path round a
-//             wall is longer, so this is a lower bound; each jump with the timer ticks before it counts as seen
+//   travel    for each walk between jumps, its steps / 2 tiles per tick (run), rounded up. The steps are the shortest
+//             path of the route data (vendor/rs-sdk/sdk/pathfinding.ts findLongPath), but never more than the steps the
+//             player took (a door the pathfinder holds shut can make its path longer) and never less than the
+//             Chebyshev distance. Each jump with the timer ticks before it counts as seen.
 //   action    rewards x k: k is the least gap between two XP rewards of the skill seen in the span (the server delay)
 //   dialogue  one tick for each dialog page: a page shows for one tick at least
 //   wait      0: no rule makes the bot wait
@@ -155,8 +159,10 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
         if (prev) for (const [k, v] of s.xp) { const d = v - (prev.xp.get(k) ?? v); if (d > best) { best = d; xpSkill = k; } }
         const seen = new Set(prev?.messages ?? []);
         const messages = s.messages.filter(m => !seen.has(m)).map(m => m.slice(m.indexOf(':') + 1));
-        const phase: Phase | null = s.bank ? 'bank' : s.shop ? 'shop' : s.dialog ? 'dialogue' : s.combat ? 'combat'
-            : (moved > 0 || jump) ? 'travel' : (xpSkill || (prev && s.inv !== prev.inv) || s.anim !== -1) ? 'action' : null;
+        // An XP tick is an action, also with a step (lighting a fire steps one tile, firemaking.rs2) or the level-up
+        // dialog that the XP opens.
+        const phase: Phase | null = s.bank ? 'bank' : s.shop ? 'shop' : s.combat ? 'combat' : (xpSkill && !jump) ? 'action'
+            : s.dialog ? 'dialogue' : (moved > 0 || jump) ? 'travel' : ((prev && s.inv !== prev.inv) || s.anim !== -1) ? 'action' : null;
         ticks.push({ t, phase: phase ?? 'wait', ...(phase ? {} : { idle: 'botWait' as IdleKind }), jump, moved, x: s.x, z: s.z, level: s.level,
             run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages });
         prev = s;
@@ -249,8 +255,18 @@ export interface PhaseStat {
 
 const bump = <K>(m: Map<K, number>, k: K, n = 1) => m.set(k, (m.get(k) ?? 0) + n);
 
+/** The steps of the shortest path from `a` to `b` on one level, or null when the route data has no path. */
+export type PathSteps = (level: number, a: { x: number; z: number }, b: { x: number; z: number }) => number | null;
+
+/** The floor of one walk: its shortest steps, at most the steps taken and at least the Chebyshev distance, at 2 a tick. */
+export function walkFloor(level: number, a: { x: number; z: number }, b: { x: number; z: number }, taken: number, path?: PathSteps): number {
+    const chebyshev = Math.max(Math.abs(b.x - a.x), Math.abs(b.z - a.z));
+    const shortest = chebyshev > 0 && path ? path(level, a, b) : null;
+    return Math.ceil(Math.max(chebyshev, Math.min(shortest ?? chebyshev, Math.max(taken, chebyshev))) / 2);
+}
+
 /** Ticks, commands, packets, idle split and rule floor of each phase of the spans of one attempt. */
-export function phaseStats(spans: readonly Span[]): Map<Phase, PhaseStat> {
+export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase, PhaseStat> {
     const out = new Map<Phase, PhaseStat>(PHASES.map(p => [p, {
         ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, floor: 0, floorRule: '', timerRules: new Set(),
         refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(),
@@ -302,21 +318,22 @@ export function phaseStats(spans: readonly Span[]): Map<Phase, PhaseStat> {
             const rule = end?.xpSkill ? TIMER_RULES[end.xpSkill] ?? `${end.xpSkill}: no rule tabled, the gap seen` : end?.jump ? 'teleport, ladder or stair delay seen' : 'effect seen with no new command';
             out.get(k.phase)!.timerRules.add(rule);
         }
-        // Travel floor: each walk between jumps at 2 tiles a tick; each jump at the ticks it took with its timer.
-        let walk: { x: number; z: number } | null = null, walkFloor = 0, jumpTicks = 0;
-        let pos = span.ticks[0] ? { x: span.ticks[0].x, z: span.ticks[0].z } : null;
+        // Travel floor: each walk between jumps (walkFloor); each jump at the ticks it took with its timer.
+        let walk: { x: number; z: number; level: number; taken: number } | null = null, walks = 0, jumpTicks = 0;
+        let pos = span.ticks[0] ? { x: span.ticks[0].x, z: span.ticks[0].z, level: span.ticks[0].level } : null;
+        const close = () => { if (walk && pos) walks += walkFloor(walk.level, walk, pos, walk.taken, path); walk = null; };
         for (const k of span.ticks) {
-            if (k.phase === 'travel' && !k.jump && k.idle !== 'timer') { walk ??= pos; out.get('travel')!.walkTicks++; }
-            if (k.jump || (k.phase === 'travel' && k.idle === 'timer')) {
-                if (walk && pos) walkFloor += Math.ceil(Math.max(Math.abs(pos.x - walk.x), Math.abs(pos.z - walk.z)) / 2);
-                walk = null; jumpTicks++;
-            } else if (k.phase !== 'travel' && walk && pos) {
-                walkFloor += Math.ceil(Math.max(Math.abs(pos.x - walk.x), Math.abs(pos.z - walk.z)) / 2); walk = null;
+            if (k.phase === 'travel' && !k.jump && k.idle !== 'timer') {
+                walk ??= pos ? { ...pos, taken: 0 } : null;
+                if (walk) walk.taken += k.moved;
+                out.get('travel')!.walkTicks++;
             }
-            pos = { x: k.x, z: k.z };
+            if (k.jump || (k.phase === 'travel' && k.idle === 'timer')) { close(); jumpTicks++; }
+            else if (k.phase !== 'travel') close();
+            pos = { x: k.x, z: k.z, level: k.level };
         }
-        if (walk && pos) walkFloor += Math.ceil(Math.max(Math.abs(pos.x - walk.x), Math.abs(pos.z - walk.z)) / 2);
-        out.get('travel')!.floor! += walkFloor + jumpTicks;
+        close();
+        out.get('travel')!.floor! += walks + jumpTicks;
         // Action floor: the least gap between two rewards of a skill.
         const lastReward = new Map<string, number>();
         for (const k of span.ticks) {
@@ -329,7 +346,7 @@ export function phaseStats(spans: readonly Span[]): Map<Phase, PhaseStat> {
         }
     }
     const travel = out.get('travel')!;
-    travel.floorRule = `walks at 2 tiles a tick in a straight line, ${travel.jumps} jump(s) at the ticks seen`;
+    travel.floorRule = `walks at 2 tiles a tick on the ${path ? 'shortest path' : 'straight line (no route data loaded)'}, ${travel.jumps} jump(s) at the ticks seen`;
     const action = out.get('action')!;
     if (rewards.size) {
         const gap = (skill: string) => rewardGap.get(skill) ?? 1;
@@ -363,8 +380,8 @@ const top = <K>(m: Map<K, number>, n: number, name: (k: K) => string = String) =
 export interface AttemptReport { attempt: Attempt; stats: Map<Phase, PhaseStat>; ticks: number; logins: number }
 
 /** Print the measure of each attempt and the bench against live comparison (the header of this file). */
-export function measureReport(row: string, attempts: readonly Attempt[], log: (line: string) => void = console.log): AttemptReport[] {
-    const reports = attempts.map(a => ({ attempt: a, stats: phaseStats(a.spans), ticks: a.spans.reduce((n, s) => n + s.ticks.length, 0), logins: a.spans.filter(s => s.login).length }));
+export function measureReport(row: string, attempts: readonly Attempt[], log: (line: string) => void = console.log, path?: PathSteps): AttemptReport[] {
+    const reports = attempts.map(a => ({ attempt: a, stats: phaseStats(a.spans, path), ticks: a.spans.reduce((n, s) => n + s.ticks.length, 0), logins: a.spans.filter(s => s.login).length }));
     // The best seen of each phase: the least ticks of any attempt in which the phase ran.
     const best = new Map<Phase, number>();
     for (const r of reports) for (const [p, st] of r.stats) if (st.ticks > 0) best.set(p, Math.min(best.get(p) ?? Infinity, st.ticks));
@@ -398,6 +415,7 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
                 st.refused.size ? `refused ${[...st.refused.values()].reduce((x, y) => x + y, 0)} (${top(st.refused, 2)})` : '',
                 st.rest ? `${st.rest} t of commands with no effect` : '',
                 st.botWait ? `${st.botWait} t the bot sent nothing` : '',
+                st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
                 p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
                 st.noRun ? `${st.noRun} t with no run energy` : '',
                 st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
