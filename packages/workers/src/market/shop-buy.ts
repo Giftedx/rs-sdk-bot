@@ -3,6 +3,7 @@ import { bankShut, depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastB
 import { accountOf, countItems, getWorld, sessionDied } from '../../../core/src/bot';
 import { pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
 import { bankCargo, courierWaiting, exactItem } from '../../../core/src/cargo';
+import { packObserved } from '../../../core/src/container-observation';
 import { leaveCombat } from '../../../core/src/combat-end';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -531,7 +532,7 @@ export async function runShopBuy(
     const priceRules = shopRules(conf.npc, conf.npcSpot);
     if (!conf.items.length) throw new Error(`ITEMS=${cfg.items} matches no ${profileKey} item`);
 
-    await waitUntil(s, st => (st?.inventory?.length ?? 0) > 0, { timeoutTicks: 10 });
+    await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     const pos = () => s.sdk.getState()?.player;
     const coins = () => countItems(s, /^coins$/i);
     const t0 = s.tick();
