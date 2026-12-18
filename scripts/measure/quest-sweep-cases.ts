@@ -865,6 +865,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 2409, count: 1 }, { id: 2410, count: 1 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^BALL_FROM 2$/m.test(s) && /^MILESTONE 7 /m.test(s)
         && /^QUEST_SWEEP_RESUME .*"stage":2[,}]/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[2410\]/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
+    // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
+    { key: 'extra:sweep-eadgar-resume-71', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], coins: 0,
+        varps: { ...PRESETS.quest_eadgar!.varps, 335: 70, 336: 1 | (1 << 11), 337: 4, 338: 2 },
+        bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 2116 && i.id !== 2015), { id: 3264, count: 1 },
+          { id: 995, count: (PRESETS.quest_eadgar!.coins ?? 0) + 500 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":71[,}]/m.test(s)
+        && /^MILESTONE resume 71 [\s\S]*^MILESTONE 70 [\s\S]*^MILESTONE 80 /m.test(s) && !/^MILESTONE 60 /m.test(s) },
     ...([['tele', [{ id: 563, count: 1 }, { id: 556, count: 5 }]], ['walk', []]] as const).map(([mode, runes]) =>
       ({ key: `extra:sweep-elena-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
         presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },

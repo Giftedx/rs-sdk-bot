@@ -877,21 +877,22 @@ export function eadgarJournalStage(body: string): number | undefined {
 
 // quest-eadgar.ts STAGES: the debug stages, then the starts beside Parroty Pete for each journal stage.
 export const EADGAR_STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
-    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
+    'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j71', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
 export function eadgarFrom(stage: number): number | undefined {
     const at = EADGAR_STAGES.indexOf(`j${stage}` as (typeof EADGAR_STAGES)[number]);
     return at < 0 ? undefined : at;
 }
 const EA = { chunks: 2116, vodka: 2015, grain: 1947, chicken: 2138, parrot: 3266, ground: 3264, robe: 3267, potion: 3265, fakeMan: 3268, key: 3269, goutweed: 3261, burnt: 2146 };
 // The parrot is caught before Sanfew (quest-eadgar.ts start), Eadgar takes the grain and chickens at 60 -> 70
-// (quest_eadgar.rs2:224-357). The logs stay staged: a lost ground thistle needs a fire again.
+// (quest_eadgar.rs2:224-357). The logs stay staged: a lost ground thistle needs a fire again. At 71 Eadgar still owes
+// part of the grain or the chickens: the sweep stages the full counts, and Eadgar takes only the part that he owes.
 export function eadgarSpent(stage: number): readonly number[] {
-    if (stage >= 70) return [EA.chunks, EA.vodka, EA.grain, EA.chicken];
+    if (stage >= 70 && stage !== 71) return [EA.chunks, EA.vodka, EA.grain, EA.chicken];
     return stage >= 10 ? [EA.chunks, EA.vodka] : [];
 }
 export function eadgarHeld(stage: number): readonly number[] {
     if (stage >= 10 && stage <= 50) return [EA.parrot, EA.ground];
-    if (stage >= 60 && stage <= 70) return [EA.ground, EA.robe];
+    if (stage >= 60 && stage <= 71) return [EA.ground, EA.robe];
     if (stage === 80) return [EA.ground, EA.potion];
     if (stage === 86) return [EA.parrot];
     if (stage === 87) return [EA.fakeMan];
@@ -1710,8 +1711,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld },
-    // Stages 15 and 71 refuse. 15 never comes from quest-eadgar.ts. At 71 Eadgar still owes part of the items, the
-    // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
+    // Stage 15 refuses: it never comes from quest-eadgar.ts, which asks Burntmeat first.
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
     // The blanket that the account took from the den before a stop at 10.
