@@ -14,14 +14,14 @@ test('the witch walks 1 tile a tick and turns at each end of her row with no sto
     expect(witchXAfter(2917, -1, 52)).toBe(2917);
 });
 
-test('a known direction gives the witch x at k and k + 1 ticks', () => {
+test('a known direction gives the witch x at k ticks', () => {
     // Without a direction: every x she can reach either way by k + 1; not seen: her whole row.
     expect(witchRange(2917, 0, 4)).toEqual([2912, 2922]);
     expect(witchRange(undefined, 0, 4)).toEqual([2904, 2930]);
-    expect(witchRange(2917, 1, 4)).toEqual([2921, 2922]);
-    expect(witchRange(2917, -1, 4)).toEqual([2912, 2913]);
+    expect(witchRange(2917, 1, 4)).toEqual([2921, 2921]);
+    expect(witchRange(2917, -1, 4)).toEqual([2913, 2913]);
     // Across a turn at the east end: 2930 at k = 2, 2929 at k = 3.
-    expect(witchRange(2928, 1, 2)).toEqual([2929, 2930]);
+    expect(witchRange(2928, 1, 3)).toEqual([2929, 2929]);
 });
 
 test('sneakTarget runs while the plan moves 2 tiles a tick, then takes one last step of 1', () => {
@@ -49,4 +49,23 @@ test('the sneak goes behind the witch instead of waiting for her to pass (route 
     expect(8264 + plan.length - 1).toBe(8276);
     // With her x unknown, only cover tiles are safe: no way out of 2921.
     expect(planSneak(path, at, () => [2904, 2930])).toBeNull();
+});
+
+test('the sneak crosses the south corridor ahead of the witch when her walk allows it (route chain 50255275659 seed 9, t804-817)', () => {
+    // The 'to fountain' path: south along x 2901, east along z 3460 to 2933, north to 3466, west to 2912, the fountain tile.
+    const path: [number, number][] = [];
+    const run = (x0: number, z0: number, x1: number, z1: number) => {
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+        for (let i = path.length ? 1 : 0; i <= n; i++) path.push([x0 + Math.sign(x1 - x0) * i, z0 + Math.sign(z1 - z0) * i]);
+    };
+    run(2901, 3465, 2901, 3460); run(2901, 3460, 2933, 3460); run(2933, 3460, 2933, 3466); run(2933, 3466, 2912, 3466);
+    path.push([2912, 3467]);
+    const at = path.findIndex(([x, z]) => x === 2908 && z === 3460);
+    // At t804 the bot stood on 2908,3460 with the witch on 2920 going west (2921 at t803). With a margin of one tick it
+    // stopped on the hedge at 2909 and waited until t816, for her to pass.
+    const plan = planSneak(path, at, k => witchRange(2920, -1, k))!;
+    const seen = [2920, 2919, 2918, 2917, 2916, 2915];
+    expect(plan.filter((i, k) => seen[k] !== undefined && witchExposed(path[i]!, seen[k]!))).toEqual([]);
+    // 2910 at t805, 2912 at t806, then 2913 and the hedge at 2915 before she is within 3 tiles.
+    expect(plan.slice(0, 5).map(i => path[i]![0])).toEqual([2908, 2910, 2912, 2913, 2915]);
 });

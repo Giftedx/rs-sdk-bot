@@ -50,14 +50,14 @@ export function witchXAfter(x: number, dir: 1 | -1, k: number): number {
     u = (((u + k) % period) + period) % period;
     return WITCH_X0 + (u <= span ? u : period - u);
 }
-// The witch x positions a tile must be safe from `k` ticks from now. With her direction: her x at k and at k + 1 (a
-// walk command that lands a tick late keeps the player on a tile a tick longer). Without it: every x she can reach
-// either way by k + 1. Not seen: her whole row.
+// The witch x positions a tile must be safe from `k` ticks from now. With her direction: her x at k, as her patrol
+// gives it (a walk command lands the tick after the bot sends it: 25 of 25 walks of route chain 50255275659 seed 9
+// t798-869). Without it: every x she can reach either way by k + 1. Not seen: her whole row.
 export function witchRange(x: number | undefined, dir: 1 | -1 | 0, k: number): [number, number] {
     if (x === undefined) return [WITCH_X0, WITCH_X1];
     if (dir === 0) return [Math.max(WITCH_X0, x - k - 1), Math.min(WITCH_X1, x + k + 1)];
-    const a = witchXAfter(x, dir, k), b = witchXAfter(x, dir, k + 1);
-    return [Math.min(a, b), Math.max(a, b)];
+    const w = witchXAfter(x, dir, k);
+    return [w, w];
 }
 
 // Exposure (witch.rs2:4-8): within 3 tiles of the witch, not on her row, and no cover: a hedge on the tile toward her row
