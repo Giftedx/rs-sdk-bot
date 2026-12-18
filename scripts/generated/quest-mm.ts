@@ -254,6 +254,7 @@ try {
                     if (!q.npc(re)) break;
                     continue;
                 }
+                const refused = q.refusal();
                 const tr: any = await q.talkTo(live);
                 if (tr?.success === false) {
                     console.log(`WARN talk ${label}: ${tr.reason ?? ''} ${tr.message ?? ''}`);
@@ -263,7 +264,10 @@ try {
                     await q.waitTicks(2);
                     continue;
                 }
-                await q.waitUntil(() => q.dialogOpen() || ok(), 20);
+                // The server refuses a Talk-to sent in the tick the Grand Tree door lets the player in: route chain
+                // 50247987017 waited 20 ticks on all three seeds, then the next send opened the page in 2.
+                await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);
+                if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
             if (ok()) return;
             if (i === 0 && q.dialogOpen()) {

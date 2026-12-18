@@ -328,14 +328,24 @@ try {
     q.milestone(4);
     // 7. King Roald: one certificate, 600 coins, the quest (king_roald.rs2:9-28).
     await q.walk('to king', [{ x: AT.king.x, z: AT.king.z - 1, tol: 2 }]);
+    // 8. The second certificate to the helper. The king takes one certificate from each player in its own dialog
+    // (king_roald.rs2 [opnpc1,king_roald] is a player script), so a helper already in sight gets its certificate first
+    // and both talks run at once. Given after the main's quest, the main waited 16 ticks for the helper's talk
+    // (route chain 50247987017 seed 7: mainTicks=286, ticks=302).
+    const giveCert = async (): Promise<void> => {
+        const g2 = await q.s.bot.trade(exact(HELPER), { give: [{ item: /^certificate$/i, amount: 1 }], timeout: 60_000 });
+        if (!g2.success) console.log(`WARN certificate trade ${(g2 as any).message}`);
+    };
+    const certFirst = sees(q, HELPER) && q.cnt(ITEM.cert) >= 2;
+    if (certFirst) await giveCert();
     await q.talk('king', NPC.king, [], () => mainDone(), AT.king, 60, true);
     mainTicks = q.T();
     await q.converse([], () => !q.dialogOpen(), 10);
     q.milestone(5);
-    // 8. The second certificate to the helper (after the main's quest).
-    if (!(await q.waitUntil(() => sees(q, HELPER), 200))) await q.fail('helper not at the king');
-    const g2 = await q.s.bot.trade(exact(HELPER), { give: [{ item: /^certificate$/i, amount: 1 }], timeout: 60_000 });
-    if (!g2.success) console.log(`WARN certificate trade ${(g2 as any).message}`);
+    if (!certFirst) {
+        if (!(await q.waitUntil(() => sees(q, HELPER), 200))) await q.fail('helper not at the king');
+        await giveCert();
+    }
     let tailTimer: ReturnType<typeof setTimeout> | undefined;
     const tail = await Promise.race([
         helperTail,

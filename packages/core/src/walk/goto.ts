@@ -15,6 +15,7 @@ import { walkRoute } from './legs';
 import { leaveMineJail } from './mine-jail';
 import { expandPath, type PathTile } from './path';
 import { applyKnownDoorBlocks } from './session';
+import { hasWatchOnlyGate } from '../watch-only-gate';
 import { leaveDeck } from './travel';
 
 // Tracks quest journals already inspected for a client session so repeated fallback walk attempts
@@ -174,6 +175,13 @@ export const withoutJewelry = (a: Account): Account => {
 };
 export const withoutTeleports = (a: Account): Account => withoutJewelry(withoutSpells(a));
 export { withoutReserveCounts };
+/**
+ * True when a walk of this session may stop at a bank (trip.ts): it has a name for its bank snapshot and a bank to open.
+ * A watch-only session (a site spotter, watch-only-gate.ts) cannot open a bank or withdraw, so it plans with its pack.
+ */
+export function canBankStop(s: { name?: string; bot?: unknown; client?: unknown }): boolean {
+    return Boolean(s.name && typeof (s.bot as { openBank?: unknown } | undefined)?.openBank === 'function') && !hasWatchOnlyGate(s.client);
+}
 const applyWalkMask = (a: Account, opts: WalkOptions): Account => {
     let out = opts.noJewelry ? withoutJewelry(a) : a;
     if (opts.noSpells) out = withoutSpells(out);
@@ -258,7 +266,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     // A session with a bank snapshot may stop at a bank for fares first (trip.ts).
     const name = (s as { name?: string }).name, banker = s as unknown as Parameters<typeof import('../trip').takeItems>[0];
     if (opts.noJewelry) acct = withoutJewelry(acct);
-    const hasBank = Boolean(name && typeof (banker.bot as { openBank?: unknown }).openBank === 'function');
+    const hasBank = canBankStop(s);
     const [{ bankStock, planTripOutcome, planTrip, takeItems }, routePlanMod] = await Promise.all([
         import('../trip'),
         world.offThread ? import('../route-plan') : Promise.resolve(null),
@@ -569,11 +577,15 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const q = s.sdk.getState()?.player, at = q ? { x: q.worldX, z: q.worldZ, level: q.level } : from;
         const now = applyWalkMask(refreshAccount(s.sdk, acct), opts);
         const grounded = spells.some(t => travelAllowed(t, now)) ? withoutSpells(now) : now;
-        const d: TripPlan | null = routePlanMod ? await routePlanMod.planTripOffThread(at, goal, grounded, undefined, budgetMs)
-            : (() => { const x = world.route(at, goal, grounded, { deadline: performance.now() + budgetMs }); return x.ok ? { cost: x.cost, legs: x.legs } as TripPlan : null; })();
+        const d = await packRoute(at, goal, grounded);
         console.log(`WALK_REPLAN_NO_SPELLS ${JSON.stringify({ from: at, to: goal, part, failed: done.detail, ok: !!d })}`);
         return d ? walkRoute(s, d.legs, opts) : done;
     };
+    // A route for the pack alone: no bank stop.
+    async function packRoute(at: Tile, goal: Tile, pack: Account): Promise<TripPlan | null> {
+        return routePlanMod ? await routePlanMod.planTripOffThread(at, goal, pack, undefined, budgetMs)
+            : (() => { const x = world.route(at, goal, pack, { deadline: performance.now() + budgetMs }); return x.ok ? { cost: x.cost, legs: x.legs } as TripPlan : null; })();
+    }
     // Actor prerequisites are synchronous query masks, not long-lived refusal
     // walls: gear/stat changes and allowed exits must be re-evaluated.
     let first = await walkRoute(s, r.legs, opts);
@@ -590,7 +602,19 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     if (!first.ok || !r.bank) return first;
     const took = await takeItems(banker, r.bank.coins, r.bank.items, n => waitTicks(s, n),
         { stop: () => opts.signal?.aborted === true, deadline: performance.now() + 30_000 });
-    if (!took.ok) return { ok: false, reason: 'precondition', detail: `bank stop at ${r.bank.at.x},${r.bank.at.z}: ${took.detail}`, ticks: s.tick() - started };
+    if (!took.ok) {
+        const failed: Outcome = { ok: false, reason: 'precondition', detail: `bank stop at ${r.bank.at.x},${r.bank.at.z}: ${took.detail}`, ticks: s.tick() - started };
+        if (opts.signal?.aborted) return failed;
+        // A bank stop that took nothing or not all (a stale bank snapshot, a bank the session cannot use) does not end
+        // the walk: it goes on from the bank by a route for the pack it holds now, as the replan after a failed cast does.
+        // Live: the IronHaggis site spotter, "walk to shilo-gems: bank stop at 2947,3368: withdraw outcome unknown 556:0/5".
+        const q = s.sdk.getState()?.player, at = q ? { x: q.worldX, z: q.worldZ, level: q.level } : r.bank.at;
+        const d = await packRoute(at, to, applyWalkMask(refreshAccount(s.sdk, acct), opts));
+        console.log(`WALK_REPLAN_BANK_STOP ${JSON.stringify({ from: at, to, failed: took.detail, ok: !!d })}`);
+        if (!d) return failed;
+        const rest = await replanCast(await walkRoute(s, d.legs, opts), d.legs, to, 'after-bank');
+        return { ...rest, ticks: s.tick() - started };
+    }
     const rest = await replanCast(await walkRoute(s, r.bank.then, opts), r.bank.then, to, 'after-bank');
     return { ...rest, ticks: s.tick() - started };
 }

@@ -37,6 +37,24 @@
    "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: 12 ores mined on the walk to Doric; the Draynor bank stop is on the walk line; quest step 6 t; the excess is mining roll luck"
   },
+  "waterfall": {
+   "reviews": [
+    "#2622",
+    "#2648",
+    "#2651",
+    "#2662"
+   ],
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 19/16/16 t, server script holds 20/22/20 t)",
+   "method": "KEEP: travel is the stop order of the row (Draynor spawns, the Earth rune spawn at 3195,3515, Almera, the Gnome dungeon, Glarial's tomb); every waste left is 1-3 t; the Earth rune relog costs 6 a board against about 100 t online; the Hadley can't-reach is cut by #2648"
+  },
+  "fight-arena": {
+   "reviews": [
+    "#2622",
+    "#2662"
+   ],
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 5/6/5 t, server script holds 40/41/41 t)",
+   "method": "KEEP: quest sweep arena, 714/896/816 t; melee with the best owned weapon (bronze sword) under Protect from Melee, which sets the ogre, scorpion, Bouncer and Khazard melee damage to 0 (npc_combat_melee.rs2:44-45); prayer from the East Ardougne church altar on the walk past, no detour. Uncuttable: combat 307-485 t (hit rolls), server script holds 40-41 t, travel 26-27 t over the path floor. A bought weapon loses: an iron scimitar from Al Kharid saves 45 arena ticks (bench seeds 7/8/9, hosted run 50253644113) but its detour costs about 519 t, +10,014 board-ticks in the 21-board sum; no shop on the walk sells a better weapon within the coins held"
+  },
   "tree-gnome-village": {
    "reviews": [
     "#2622",
@@ -67,6 +85,15 @@
    "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: an iron smelt fails half the time (smelting.rs2 randominc); a 4-ore retry is within 1 t of the best retry size (286 t against 287/294)"
   },
+  "knights-sword": {
+   "reviews": [
+    "#2622",
+    "#2662",
+    "#2674"
+   ],
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2674: READY_ROW code pass on 3/3 seeds (bot waits 15/15/16 t, quest rule waits 0/11/0 t, quest_squire.rs2:212)",
+   "method": "KEEP: quest sweep squire, 1432/1455/1439 t; kit from the Falador west bank (2 iron bars from smith-15-unlock, bronze pickaxe, 12 air runes, 277 coins); Thurgo's redberry pie made on the way (Wydin flour and redberries, Falador bucket spawn, Varrock dish and range); blurite mined on the first Thurgo visit; the cupboard searched from a stand tile 2+ tiles from Sir Vyvin. Uncuttable: travel 89-95 t over the path floor of a 1297-1312 t walk, rule waits, cooking chance. Magic 13 here, so no Varrock or Falador teleport. Open lever, not measured: a bought redberry pie (no pie shop found on the route)"
+  },
   "druidic-ritual": {
    "reviews": [
     "#2622",
@@ -74,6 +101,81 @@
    ],
    "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP after #2636 (meat tour, -72 to -105 t)"
+  },
+  "thieve-knights": {
+   "reviews": [
+    "#2622",
+    "#2650"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP + #2650: Ardougne knights with shop bread, 14.6-16.0 coins a tick against 12.6-14.3 before; stun relogs priced in research/thieving-ladder.md"
+  },
+  "wc-3t-draynor": {
+   "reviews": [
+    "#2622",
+    "#2659"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: 3-tick woodcutting at Draynor with burn, 7445-7627 t; 3675 t is Woodcutting chance timers and action delays; steel axe at Bob's is 61 t of shop (measured); the rune axe comes later in the order and moving this row after it costs +47,163 board-ticks (#2659)"
+  },
+  "witchs-house": {
+   "reviews": [
+    "#2622",
+    "#2674",
+    "#2676"
+   ],
+   "practice": "hosted route chain 50256421439 (#2676 c9fa1ebee4, plan_account=MoreHaggis, seeds 7/8/9, --to witchs-house), measure #2674 (0702a3dbf0): READY_ROW code pass on 3/3 seeds (bot waits 19/18/18 t, witch rule waits 28/9/10 t, no catch)",
+   "method": "KEEP + #2676: the garden sneak plans its path from the witch's position and the witch.rs2 catch rule (3 tiles, hedge), so the player goes behind her instead of waiting for her to pass; board cost 551-625 t. The old sneak waited 28-45 t (chains 50250737461, 50255275659)"
+  },
+  "fletch-10-unlock": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: Lumbridge tree and shafts to Fletching 10, 610-616 t; 382 t of it is the walk; then strict-wool 161-167 t"
+  },
+  "mine-zoo-iron": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: zoo iron to Mining 99, 2286-2300 t, 1% spread; Mining action 2020-2033 t"
+  },
+  "fish-3t-shilo": {
+   "reviews": [
+    "#2622",
+    "#2670"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds; after chain 50252742357 (#2670, s7 rerun): code pass, s7 3511 -> 2944 t",
+   "method": "KEEP + #2670: 3-tick fly fishing at Shilo to Fishing 99, 2836-3027 t; the feather kit no longer sends the account to the Lumbridge chicken pen (s7 walk 743 -> 450 t). Open: s8 spent 337 t on 32 fishing-spot moves against 210 t before (spot rolls or run energy, not proved)"
+  },
+  "cook-catherby": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: Shilo cooking to 99, 1992-2018 t, Cooking action 1537-1561 t; bucket buy 30 t"
+  },
+  "fm-willows": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: skip, Firemaking is already 99 at this row, 1 t"
+  },
+  "wc-36-unlock": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: skip, Woodcutting is already 99 at this row, 1 t"
+  },
+  "flax-bowstrings": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: pick flax and spin, 2701-2718 t; Crafting chance timers 696 t, travel 16 t over its floor"
   }
  }
 }

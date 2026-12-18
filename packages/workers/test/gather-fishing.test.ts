@@ -52,12 +52,14 @@ import {
     knifeDelay,
     pickFishSpot,
     pickShiloFishSpot,
+    shiloWalkRedirect,
     runShiloFlyFishing,
     inShiloVillage,
     runStagedFishing,
     runVillageFishing,
     searchNativeCatherbyFishing,
     shiloNeededFeathers,
+    shiloLeastFeathers,
     shiloCookingShort,
     settleSharkOrder,
     sharkAssetCheck,
@@ -3525,6 +3527,43 @@ test('pickShiloFishSpot prefers south-bank Shilo spots (z <= 2973) over closer n
     expect(spot?.z).toBeLessThanOrEqual(2973);
 });
 
+const shiloSpot = (index: number, x: number, z: number, distance: number) =>
+    ({ index, id: 317, name: 'Fishing spot', x, z, distance, reachable: true, optionsWithIndex: [{ opIndex: 1, text: 'Lure' }, { opIndex: 3, text: 'Bait' }] });
+
+test('pickShiloFishSpot with path costs takes the spot with the shortest path over the south-bank rule', () => {
+    // On the north bank: the south-bank spot is 9 tiles away in a straight line but a walk around the river.
+    const st = { nearbyNpcs: [shiloSpot(1, 2841, 2971, 9), shiloSpot(2, 2860, 2976, 10)] } as unknown as BotWorldState;
+    const cost = (n: { index: number }) => (n.index === 1 ? 40 : 9);
+    expect(pickShiloFishSpot(st, 'fly', 40, cost)?.index).toBe(2);
+    expect(pickShiloFishSpot(st, 'fly', 40)?.index).toBe(1);
+    // A spot with no path goes last.
+    expect(pickShiloFishSpot(st, 'fly', 40, n => (n.index === 2 ? null : 40))?.index).toBe(1);
+    // The spot next to the player wins with no cost call: findPath gives no path to the player's own tile, and hosted
+    // bench run 50261064079 seed 8 walked away from its spot 449 times when that spot cost Infinity.
+    const at = { ...st, player: { worldX: 2841, worldZ: 2970 } } as unknown as BotWorldState;
+    let calls = 0;
+    expect(pickShiloFishSpot(at, 'fly', 40, () => (calls++, null))?.index).toBe(1);
+    expect(calls).toBe(0);
+});
+
+test('shiloWalkRedirect stops a long walk when a spot with a shorter path comes into view', () => {
+    // Route chain 50252742357 seed 8, t30216: the walk to the north-bank spot 1967 (2850,2976) went on for 15 ticks
+    // with the south-bank spot 1966 (2822,2969) 10 tiles away.
+    const target = { index: 1967, x: 2850, z: 2976 };
+    const st = { nearbyNpcs: [shiloSpot(1966, 2822, 2969, 10)] } as unknown as BotWorldState;
+    expect(shiloWalkRedirect(st, 'fly', target, 30, () => 9)).toMatchObject({ index: 1966 });
+    // Not when the rest of the walk is about as short.
+    expect(shiloWalkRedirect(st, 'fly', target, 11, () => 9)).toBeUndefined();
+    // Not when the spot in view has no path.
+    expect(shiloWalkRedirect(st, 'fly', target, 30, () => null)).toBeUndefined();
+    // The target in view at another tile: it moved.
+    const moved = { nearbyNpcs: [shiloSpot(1967, 2860, 2976, 12)] } as unknown as BotWorldState;
+    expect(shiloWalkRedirect(moved, 'fly', target, 30, () => 9)).toBe('moved');
+    // The target in view where it was: no stop.
+    const same = { nearbyNpcs: [shiloSpot(1967, 2850, 2976, 9)] } as unknown as BotWorldState;
+    expect(shiloWalkRedirect(same, 'fly', target, 30, () => 9)).toBeUndefined();
+});
+
 test('early Shilo covers the remaining Cooking XP with both species and a burn reserve', () => {
     expect(shiloCookingShort(9_450, 280, 237)).toBe(21);
     expect(shiloCookingShort(9_450, 301, 237)).toBe(0);
@@ -3537,6 +3576,22 @@ test('shiloNeededFeathers calculates remaining feather count with safety margin'
     expect(shiloNeededFeathers(998_458, 99)).toBe(0);
     expect(shiloNeededFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1250) + 10);
     expect(shiloNeededFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('shiloLeastFeathers is the all-salmon floor, below which a Shilo kit runs out for sure', () => {
+    // Route chain 50247987017 seed 7: 179,375 Fishing XP, 297 trout and 256 salmon to 99 (819,250 XP) for 553 feathers.
+    expect(shiloLeastFeathers(998_458, 99)).toBe(0);
+    expect(shiloLeastFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1750));
+    expect(shiloLeastFeathers(179_375, 99)).toBeLessThanOrEqual(553);
+    expect(shiloLeastFeathers(179_375, 99)).toBeLessThan(shiloNeededFeathers(179_375, 99));
+    expect(shiloLeastFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('the Shilo kit goes to the chicken pen only when the pack is short of the all-salmon floor', () => {
+    const src = readFileSync(join(import.meta.dir, '../src/gather/fishing.ts'), 'utf8');
+    const kit = src.slice(src.indexOf('const ensureShiloKit = async'), src.indexOf("throw Error(`shilo ${method}: strict feather acquisition failed"));
+    expect(kit).toContain('} else if (needMoreFeathers && held(profile.bait) < Math.max(shiloLeastFeathers(fishingXp(), untilLevel, target), cookingShort)) {');
+    expect(kit.indexOf('shiloLeastFeathers(')).toBeLessThan(kit.indexOf("pen: '3229,3298'"));
 });
 
 test('Shilo bank and river anchors use local walking only within the village', () => {

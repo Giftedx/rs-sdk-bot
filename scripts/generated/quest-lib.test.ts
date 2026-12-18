@@ -10,12 +10,14 @@ import {
  CONTINUE_ROOTS,
  advancePlanTail,
  clickDialoguePage,
+ spareSlots,
  converseDialogue,
  createDialogueBurster,
  createQuestEngagement,
  fightForDrop,
  isContinueOnlyOptions,
  liveDialoguePage,
+ mergeKeep,
  safeContinueRunLength,
  type DialoguePage,
 } from './quest-lib';
@@ -654,6 +656,62 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
  expect(out).toContain('QUEST_TELEPORT {"label":"lumbridge teleport","comp":"magic:lumbridge_teleport"');
  expect(out).toContain('"to":{"x":3221,"z":3218}');
  expect(out).toContain('TELEPORT_WALKTO_VERIFIED');
+});
+
+test('the quest keep reaches every router walk of travel and the teleport fallback, above a smaller own reserve', () => {
+ expect(mergeKeep(new Map([[563, 2], [566, 1]]), new Map([[563, 1_000_000]]), undefined)).toEqual(new Map([[563, 1_000_000], [566, 1]]));
+ expect(mergeKeep(new Map([[563, 0]]), undefined)).toBeUndefined();
+ const root = resolve(import.meta.dir, '../..');
+ const bot = pathToFileURL(resolve(root, 'packages/core/src/bot.ts')).href;
+ const sweep = pathToFileURL(resolve(root, 'packages/workers/src/quest/sweep-travel.ts')).href;
+ const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
+ const code = `import { mock } from 'bun:test';
+ import assert from 'node:assert/strict';
+ const botUrl = ${JSON.stringify(bot)}, sweepUrl = ${JSON.stringify(sweep)}, libraryUrl = ${JSON.stringify(library)};
+ const [actualBot, actualSweep] = await Promise.all([import(botUrl), import(sweepUrl)]);
+ let tick = 0;
+ const callbacks = new Set();
+ let player = { lifeId: 1, respawnCount: 0, worldX: 2853, worldZ: 2956, level: 0 };
+ const reserves = [];
+ mock.module(botUrl, () => ({ ...actualBot, getWorld: async () => ({}) }));
+ mock.module(sweepUrl, () => ({
+  ...actualSweep,
+  walkFar: async (_s, _w, to, _legs, opts) => {
+   reserves.push(opts.reserve ? Object.fromEntries(opts.reserve) : null);
+   player = { ...player, worldX: to.x, worldZ: to.z, level: to.level };
+   return { ok: true };
+  },
+ }));
+ const { openQuest } = await import(libraryUrl);
+ const state = () => ({ player, inventory: [{ id: 563, count: 2, slot: 0 }, { id: 556, count: 20, slot: 1 }], skills: [{ name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 }, { name: 'Magic', level: 1, baseLevel: 1, experience: 0 }], nearbyNpcs: [], nearbyLocs: [], recentDialogs: [], gameMessages: [] });
+ const session = {
+  name: 'KeepTestBot', tick: () => tick, ended: new Promise(() => {}),
+  onTick: cb => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: { getState: state, getInventory: () => state().inventory, getEquipment: () => [], getDialog: () => ({ isOpen: false }), getSkill: name => name === 'Magic' ? { level: 1, baseLevel: 1 } : { level: 10, baseLevel: 10 }, getSkillXp: () => 0 },
+  direct: async () => ({ success: true }),
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  await q.travel('no keep', { x: 2728, z: 3346 });
+  q.keepForQuest(new Map([[566, 1], [563, 2]]));
+  assert.deepEqual(q.keptForQuest(), new Map([[566, 1], [563, 2]]));
+  await q.travel('to legends guild gate', { x: 2853, z: 2956 });
+  await q.travel('law farm', { x: 2728, z: 3346 }, { reserve: new Map([[563, 1_000_000]]) });
+  await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+  q.keepForQuest();
+  await q.travel('after the wall', { x: 2853, z: 2956 });
+  assert.deepEqual(reserves, [null, { 566: 1, 563: 2 }, { 566: 1, 563: 1_000_000 }, { 566: 1, 563: 2 }, null]);
+  await q.dispose();
+  console.log('QUEST_KEEP_VERIFIED');
+ } finally {
+  clearInterval(timer);
+ }`;
+ const result = Bun.spawnSync(['bun', '-e', code], { cwd: root, env: { ...process.env, Q_BURST: '0' }, stdout: 'pipe', stderr: 'pipe', timeout: 30000, windowsHide: true });
+ if (result.exitCode !== 0) throw Error(result.stderr.toString() || result.stdout.toString());
+ const out = result.stdout.toString();
+ expect(out).toContain('QUEST_KEEP {"563":2,"566":1}');
+ expect(out).toContain('QUEST_KEEP_VERIFIED');
 });
 
 test('talk skips the 3-tick local NPC wait when far from home and keeps it when near home', () => {
@@ -1398,4 +1456,88 @@ test('the Waterfall step and the Gnome Stronghold gate end their wait on "I can\
  const gate = barcrawl.slice(barcrawl.indexOf('const gate = async'), barcrawl.indexOf('const treeDoor = async'));
  expect(gate).toContain("q.msgCount(/can't reach that/i) > unreached0, 10);");
  expect(gate).toContain("if (!through() && !q.dialogOpen() && q.msgCount(/can't reach that/i) > unreached0) { await q.waitTicks(1); continue; }");
+});
+
+test('refusal() sees a send the server refused: an opFeedback count or "I can\'t reach that!"', async () => {
+ const { openQuest } = await import('./quest-lib');
+ let tick = 0, rejected = 5938;
+ const messages: { type: number; text: string; tick: number; observationId: number }[] = [];
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'NarnodeBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 2465, worldZ: 3493, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], varps: {},
+    gameMessages: messages.filter(m => m.tick <= tick),
+    dialog: { isOpen: false, text: '', options: [] },
+    opFeedback: { opRejectedCount: rejected },
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async () => ({ success: true }),
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  // Route chain 50247987017, the Grand Tree: the Talk-to sent in the tick the tree door let the player in raised
+  // opRejectedCount 5938 -> 5940 one tick later, and no page opened.
+  const byCount = q.refusal();
+  expect(byCount()).toBe(false);
+  rejected += 2;
+  expect(byCount()).toBe(true);
+  const byMessage = q.refusal();
+  expect(byMessage()).toBe(false);
+  messages.push({ type: 0, text: "I can't reach that!", tick, observationId: 1 });
+  await q.waitTicks(1);
+  expect(byMessage()).toBe(true);
+  // A refusal taken after the refused send does not see it.
+  expect(q.refusal()()).toBe(false);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
+test('the Grand Tree and Monkey Madness talk loops end their 20-tick wait on a refused Talk-to', () => {
+ const { readFileSync } = require('node:fs') as typeof import('node:fs');
+ const { join } = require('node:path') as typeof import('node:path');
+ // Route chain 50247987017: King Narnode, 20 ticks after a refused Talk-to on every seed, in both rows.
+ for (const [file, from, to] of [['quest-grandtree.ts', 'const talkOnce = async', 'if (!ok()) await q.fail(`talk ${label}`);'], ['quest-mm.ts', 'const until = q.T() + TALK_PAGE_TICKS;', 'if (i === 0 && q.dialogOpen()) {']] as const) {
+  const src = readFileSync(join(import.meta.dir, file), 'utf8');
+  const loop = src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from)));
+  expect(loop).toContain('const refused = q.refusal();');
+  expect(loop).toContain('await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);');
+  expect(loop.indexOf('const refused = q.refusal();')).toBeLessThan(loop.indexOf('await q.talkTo('));
+ }
+});
+
+test('spareSlots drops the copies of a kept item past its cap, and every item not kept', () => {
+    // Route chain 50252742357 seed 7 (Dig Site): workman picks gave 9 brushes (670), 4 gloves (1059) and 4 ropes (954).
+    const inv = [
+        { id: 670, slot: 0 }, { id: 954, slot: 1 }, { id: 1059, slot: 2 }, { id: 952, slot: 3 },
+        { id: 670, slot: 4 }, { id: 954, slot: 5 }, { id: 954, slot: 6 }, { id: 1059, slot: 7 }, { id: 995, slot: 8 },
+    ];
+    const keep = new Set([670, 954, 1059, 995]);
+    expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([3, 4, 6, 7]);
+    // With no cap every kept copy stays: the pack filled this way.
+    expect(spareSlots(inv, keep)).toEqual([3]);
+    // The first copies in slot order stay, whatever order the list has.
+    expect(spareSlots([...inv].reverse(), keep, { 670: 1 })).toEqual([3, 4]);
+});
+
+test('the Dig Site drop caps the brush, gloves and ropes a workman gives', () => {
+    const { readFileSync } = require('node:fs') as typeof import('node:fs');
+    const src = readFileSync(resolve(import.meta.dir, 'quest-dig.ts'), 'utf8');
+    expect(src).toContain('const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };');
+    expect(src).toContain('for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX))');
 });

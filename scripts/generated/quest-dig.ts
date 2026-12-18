@@ -9,7 +9,7 @@
 // areas/area_varrock/scripts/curator.rs2. Map: maps/m52_52.jm2, m52_53.jm2 (surface), m52_153.jm2 (caves before the
 // blast), m52_152.jm2 (after).
 // DIG_FROM=errands|e2|e3|talisman|cave starts at that stage (debug presets quest_dig_<stage>).
-import { openQuest, type Loc } from './quest-lib';
+import { openQuest, spareSlots, type Loc } from './quest-lib';
 
 const ITEM = {
     tea: 1978, opal: 1609, uncutOpal: 1625, chisel: 1755, rope: 954, vial: 229, charcoal: 973, pestle: 233, tinderbox: 590,
@@ -55,6 +55,10 @@ const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.uncutOpal, ITEM.chisel, 
     ITEM.stamped, ITEM.jar, ITEM.brush, ITEM.s1, ITEM.s2, ITEM.s3, ITEM.trowel, ITEM.tray, ITEM.trayMud, ITEM.talisman,
     ITEM.invite, ITEM.tablet, ITEM.powder, ITEM.nitrate, ITEM.liquid, ITEM.nitro, ITEM.ground, ITEM.mix1, ITEM.mix2,
     ITEM.compound, ITEM.root, ITEM.key, ITEM.law, ITEM.air, ITEM.fire, ITEM.lobster, ITEM.gloves, ITEM.boots, 995]);
+// A workman's pocket gives brushes, gloves and ropes again and again (digsite_workman.rs2:83-111); the quest needs one
+// brush, one pair of gloves and two ropes (the two winches, area_digsite.rs2:604 and :659). Route chain 50252742357
+// seed 7 kept 9 brushes, 4 gloves and 4 ropes, the pack filled, and the rock sample of the next 8 picks had no slot.
+const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.rope]: 2 };
 
 const q = await openQuest({ cap: 6000, burst: true });
 try {
@@ -87,7 +91,7 @@ try {
     const closeDialog = () => q.converse([], () => !q.dialogOpen(), 10);
     const dropJunk = async (keepFree = 4): Promise<void> => {
         if (free() >= keepFree) return;
-        for (const it of q.inv().filter(i => !KEEP.has(i.id))) void q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+        for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX)) void q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
         await q.waitTicks(1);
     };
     const nearestSpawn = (id: number) => [...(SPAWNS[id] ?? [])].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;

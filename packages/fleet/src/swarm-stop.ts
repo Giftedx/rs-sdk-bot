@@ -124,6 +124,25 @@ export function failedScript(end: EndRecord): string | null {
     } catch { return null; }
 }
 
+// The script of a missionSignature() revision, and whether a brain plan built the job (brainJobFor sets
+// BRAIN_ACTIVITY_ID; no swarm.json job sets it). Null when the revision is not a signature.
+function revisionJob(revision: string | undefined): { script: string; brain: boolean } | null {
+    try {
+        const r = JSON.parse(revision ?? '');
+        if (!Array.isArray(r) || typeof r[0] !== 'string' || !r[0].trim()) return null;
+        const env: unknown[] = Array.isArray(r[3]) ? r[3] : [];
+        return { script: scriptKey(r[0]), brain: env.some(e => Array.isArray(e) && e[0] === 'BRAIN_ACTIVITY_ID') };
+    } catch { return null; }
+}
+
+// True when the end belongs to a different job than the one the account has now: another script, or a brain
+// job while the brain does not manage the account. That end does not hold the new job.
+function foreignEnd(revision: string | undefined, current: string | undefined, brainManaged: boolean): boolean {
+    if (!revision || !current || revision === current) return false;
+    const ended = revisionJob(revision), now = revisionJob(current);
+    return !!ended && !!now && (ended.script !== now.script || (ended.brain && !brainManaged));
+}
+
 export const RELEASE_PAUSE_BASE_MS = 15_000;
 export const RELEASE_PAUSE_MAX_MS = 60_000;
 
@@ -167,7 +186,8 @@ export function startable(
             }
             end = lowerMap.get(a.toLowerCase());
         }
-        const newMission = !!end?.revision && !!revision && end.revision !== revision && /^done(?: after \d+ runs)?$/.test(end.reason);
+        const newMission = !!end?.revision && !!revision && end.revision !== revision
+            && (/^done(?: after \d+ runs)?$/.test(end.reason) || (!/^died\b/.test(end.reason) && foreignEnd(end.revision, revision, !!brainManaged?.(a))));
         const brainSwitched = !!brainManaged?.(a) && !!end?.revision && !!revision && end.revision !== revision && !/^died\b/.test(end.reason);
         const releaseChanged = !!end?.release && !!release && end.release !== release && !/^died\b/.test(end.reason) && !successfulEnd(end.reason);
         const releaseWait = end && /^release-paused\b/.test(end.reason) ? (releasePauseWait?.(a) ?? 0) : 0;

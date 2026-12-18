@@ -1,6 +1,7 @@
 // Core Fleet Brain contracts: AccountState, WorldSnapshot, DemandEngine, Planner/Scheduler, and Dashboard/Operator seams.
 import { SIDE_NAME } from '../../core/src/fleet';
 import { MAX_ORDER_LINES } from '../../core/src/fleet-trade-settlement';
+import { PROTECTED_IRONMAN_ACCOUNTS } from '../../core/src/ironman-accounts';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import type { World } from '../../core/src/world';
 import {
@@ -690,7 +691,9 @@ export type OperatorCommand =
 
 const ACCOUNT_NAME = /^[A-Za-z0-9_ -]{1,12}$/;
 const COINS_ITEM_ID = 995;
-const PROTECTED_SET = new Set(RESERVED_ACCOUNTS.map((n) => n.toLowerCase()));
+// The main account, the specialists that wait for their launch, and the Iron Man run accounts: Fleet Brain plans,
+// assigns and starts no job on any of them. An Iron Man account plays only its live-runner swarm job.
+const PROTECTED_SET = new Set([...RESERVED_ACCOUNTS.map((n) => n.toLowerCase()), ...PROTECTED_IRONMAN_ACCOUNTS]);
 
 const ACCOUNT_LIFECYCLE_SET: ReadonlySet<string> = new Set(ACCOUNT_LIFECYCLES);
 const ACCOUNT_ROLE_SET: ReadonlySet<string> = new Set(ACCOUNT_ROLES);

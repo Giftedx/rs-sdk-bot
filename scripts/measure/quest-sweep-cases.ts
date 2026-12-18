@@ -471,6 +471,19 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_arena!.inventory ?? []), { id: 995, count: PRESETS.quest_arena!.coins ?? 0 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^ARENA_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s)
         && /^MILESTONE 4 /m.test(s) && /^MILESTONE complete /m.test(s) && !/^MILESTONE ([123]|armour again) /m.test(s) },
+    // The MoreHaggis fight-arena row in melee (route chain 50231091788 seed 7 STAGE_STATE: Attack and Strength 83,
+    // Hitpoints 10, Prayer 43, Defence and Magic 1; 130 coins; no food), from journal stage 3 with the Khazard armour
+    // worn. Only the weapon differs: the bronze sword it owns, and the best buys within its coins (iron sword 91 coins,
+    // Varrock; iron scimitar 112 coins, Al Kharid). The tick gap is the most a weapon buy can save before the detour.
+    ...([['bronze-sword', 1277], ['iron-sword', 1279], ['iron-scimitar', 1323]] as const).map(([name, id]): BenchCase => ({
+      key: `extra:arena-melee-weapon-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_arena', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'arena', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0,
+        skills: { Attack: 83, Strength: 83, Hitpoints: 10, Prayer: 43 }, varps: { ...PRESETS.quest_arena!.varps, 17: 3 },
+        equipment: [{ id, count: 1, slot: 3 }, { id: 74, count: 1, slot: 0 }, { id: 75, count: 1, slot: 4 }],
+        bank: [{ id: 995, count: 125 }, { id: 1205, count: 1 }] },
+      pass: (s: string) => ok(s) && /^ARENA_FROM 3$/m.test(s) && /^MILESTONE complete /m.test(s),
+    })),
     { key: 'extra:sweep-arena-resume-s6-refused', script: 'scripts/measure/quest-refusal-probe.ts', preset: 'quest_arena',
       scriptArgs: ['arena', 'journal stage 6 has no resume from the start tile'], timeoutMs: 120_000,
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2590, z: 3160, level: 0 }, varps: { ...PRESETS.quest_arena!.varps, 17: 6 } },

@@ -5,6 +5,7 @@
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
+import { IRONMAN_RUN_ACCOUNT_ENV } from '../../packages/core/src/ironman-accounts';
 import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
@@ -670,6 +671,8 @@ async function main(): Promise<void> {
     const { account, alt } = pair;
     // The account's own order (ironman-seeds.json accounts) when it has one; the stage processes inherit the choice.
     usePlanAccount(account);
+    // The login gate lets a protected Iron Man account in only from this runner or its stage processes (ironman-accounts.ts).
+    process.env[IRONMAN_RUN_ACCOUNT_ENV] = account;
     const stages = stageTable(stagePlan);
     if (args.includes('--help') || args.includes('-h')) {
         console.log(`Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state] [${RETRY_REPEAT_FLAG} <stage id>] [${READY_ONLY_FLAG}]`);

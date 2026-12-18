@@ -1407,7 +1407,7 @@ function reserveCountMap(reserve?: ReadonlyMap<number, number>): Record<string, 
     return Object.keys(out).length ? out : undefined;
 }
 
-function accountWithoutReserve(acct: Account, reserve?: ReadonlyMap<number, number>): Account {
+export function accountWithoutReserve(acct: Account, reserve?: ReadonlyMap<number, number>): Account {
     const map = reserveCountMap(reserve);
     if (!map) return acct;
     const counts = { ...(acct.counts ?? {}) };
