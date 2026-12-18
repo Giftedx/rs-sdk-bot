@@ -220,3 +220,14 @@ test('an account off the Iron Man boards prints its reason and its all-players r
         'ironman-boards Gone on no Iron Man board (snapshot 0 min old)',
     ]);
 });
+
+test('ironmanBoardLines reads each account its own plan finishes', () => {
+    const s = snap([board(COOK, [row(1, 'early', 99, 3000), row(2, 'us', 40, 20_000), row(3, 'kilt', 40, 20_000)])]);
+    const seen: string[] = [];
+    const got = ironmanBoardLines(s, ['us', 'kilt'], account => { seen.push(account); return new Map([[COOK, account === 'us' ? 60_000 : 90_000]]); }, null);
+    expect(seen).toEqual(['us', 'kilt']);
+    expect(got.lines.filter(l => l.includes('lost'))).toEqual([
+        'ironman-boards us rank 1 lost (a rival finished at a board time we passed): Cooking early 3,000 vs 60,000',
+        'ironman-boards kilt rank 1 lost (a rival finished at a board time we passed): Cooking early 3,000 vs 90,000',
+    ]);
+});

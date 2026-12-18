@@ -13,7 +13,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
-import { shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
+import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
@@ -22,7 +22,7 @@ import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../pac
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
-    PLAN_ACCOUNT_ENV, parseStagePlan, planGaps, planOrder, planRowInfo, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
+    PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
@@ -1376,4 +1376,23 @@ test('the bench case runs the tourist-trap weapon step before the Digsite sweep'
     const { buildQuestSweepCases } = await import('../measure/quest-sweep-cases');
     const c = buildQuestSweepCases().find((x) => x.key === 'extra:dig-from-trap-end-zeke')!;
     expect(c.scriptArgs![0]).toBe(FIRE_MELEE_WEAPON_STEP.text);
+});
+
+test('accountPlanSchedule and planRowTicks(row, account) read the account its own order, as its live run plays', () => {
+    const before = process.env[PLAN_ACCOUNT_ENV];
+    delete process.env[PLAN_ACCOUNT_ENV];
+    try {
+        const own = loadIronmanAccountOrder('MoreHaggis')!;
+        expect(own.length).toBeGreaterThan(0);
+        const schedule = accountPlanSchedule('MoreHaggis');
+        expect(schedule.order.map(s => s.id)).toEqual(simulateIronmanSchedule(own, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic').order.map(s => s.id));
+        expect(schedule.boards).not.toEqual(planSchedule().boards);
+        const row = own.find(r => planRowTicks(r) !== planRowTicks(r, 'MoreHaggis'))!;
+        const step = schedule.order.find(s => s.id === row)!;
+        expect(planRowTicks(row, 'MoreHaggis')).toBe(step.workTicks + step.travelTicks);
+        expect(accountPlanSchedule('NoSuchAccount').order.map(s => s.id)).toEqual(planOrder());
+        expect(process.env[PLAN_ACCOUNT_ENV]).toBeUndefined();
+    } finally {
+        if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV]; else process.env[PLAN_ACCOUNT_ENV] = before;
+    }
 });
