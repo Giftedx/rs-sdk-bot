@@ -10,7 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { DRAGON_CAKES } from '../../packages/workers/src/quest/sweep-plan';
+import { DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
@@ -447,7 +447,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'dragon-slayer': {
         steps: [
             { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
-            { text: `scripts/route/stall-cakes.ts ${DRAGON_CAKES}`, quest: 'Dragon Slayer' },
+            // The Baker's cakes only when the fish rows have not banked enough cooked fish: the Draynor repack
+            // (sweep-plan.ts dragonSailingMeals) takes fish then. The stall is contested: live HaggisIron waited 2400
+            // ticks logged out and lost the attempt, IronKilt waited 4 times and relogged 4 times.
+            {
+                text: `scripts/route/stall-cakes.ts ${DRAGON_CAKES}`, quest: 'Dragon Slayer',
+                skipIfOwnedIds: DRAGON_STALL_SKIP_FISH, skipIfOwnedMin: DRAGON_STALL_SKIP_MIN,
+            },
             strictSweep('dragon', 'Dragon Slayer'),
         ],
         evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',

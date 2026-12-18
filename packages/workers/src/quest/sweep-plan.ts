@@ -538,10 +538,20 @@ export function elvargApproach(
     return { x: 2847, z: 9634 };
 }
 
+// Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
+// fish-3t-shilo and cook-catherby, which bank about 190 salmon and 320 trout (live receipts of plan-30-cook-catherby).
+// The Draynor repack fills the slots that no gnome meal or cake takes with them.
+export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
+// The fish that make the baker's stall cakes unnecessary: 22 fish that heal 9 or more fill the 22 slots the Draynor
+// repack has (live DRAGON_SAIL: 22 meals) to 99 + 198 = 297 effective Hitpoints, above the 260 sailing floor of
+// quest-dragon.ts. Live Elvarg and Melzar took 66 and 71 (PRAYER_GUARD taken, IronKilt and HaggisIron).
+export const DRAGON_STALL_SKIP_FISH = DRAGON_FISH.filter(id => id !== 333);
+export const DRAGON_STALL_SKIP_MIN = 22;
+
 export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
     const requests: { id: number; amount: number }[] = [];
     let free = 26 - occupied;
-    for (const id of [...DRAGON_GNOME_MEALS, 1891]) {
+    for (const id of [...DRAGON_GNOME_MEALS, 1891, ...DRAGON_FISH]) {
         const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
         if (amount > 0) {
             requests.push({ id, amount });
