@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { backTileWatched, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
 
 test('the witch walks 1 tile a tick and turns at each end of her row with no stop', () => {
     // Route chain 50237482484 seed 7: 2929 at tick 8360 going east, 2930 at 8361, 2929 at 8362, 2917 at 8374.
@@ -90,4 +90,22 @@ test('with the late margin, a walk that lands a tick late still keeps every tile
     expect([caught(late, 0), caught(late, 1)]).toEqual([0, 0]);
     // It waits on the hedge at 2909 for her to pass: 11 ticks more than the plan without the margin.
     expect([tight.length - 1, late.length - 1]).toEqual([36, 47]);
+});
+
+test('the back door click waits while the witch can be on 2904 when the player stands inside the back door', () => {
+    // Clicked on state t, on the back door tile on t + 2, off it on t + 3 (t + 4 with a late walk). On 2907 going west she is
+    // on 2904 on t + 3: the click waits.
+    expect(backTileWatched(2907, -1, 0)).toBe(true);
+    expect(backTileWatched(2906, -1, 0)).toBe(true);
+    expect(backTileWatched(2908, -1, 0)).toBe(true);
+    // On 2909 going west she reaches 2904 on t + 5, after the player has left the tile; going east she never does.
+    expect(backTileWatched(2909, -1, 0)).toBe(false);
+    expect(backTileWatched(2905, 1, 0)).toBe(false);
+    // Seen 2 ticks ago on 2909 going west: on 2904 5 ticks after that, which is t + 3 from now. Seen 2 ticks ago on 2911:
+    // on 2904 on t + 5 from now.
+    expect(backTileWatched(2909, -1, 2)).toBe(true);
+    expect(backTileWatched(2911, -1, 2)).toBe(false);
+    // Recorded entries (route chain 50268358759): seed 7 clicked with her on 2908 going east, seed 9 on 2913 going east.
+    expect(backTileWatched(2908, 1, 0)).toBe(false);
+    expect(backTileWatched(2913, 1, 0)).toBe(false);
 });
