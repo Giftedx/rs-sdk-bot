@@ -363,6 +363,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
+    // Monk's Friend from a started journal (resume.ts drunkmonkJournalStage): at 10 the den trip for the blanket, at 50
+    // Cedric's cart (he took the water). Before the reader, the sweep refused any started Monk's Friend.
+    ...([10, 50] as const).map(stage => ({ key: `extra:sweep-drunkmonk-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_drunkmonk',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'drunkmonk', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_drunkmonk!, varps: { ...PRESETS.quest_drunkmonk!.varps, 30: stage },
+        inventory: (PRESETS.quest_drunkmonk!.inventory ?? []).filter(i => stage < 50 || i.id !== 1937) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
         const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);

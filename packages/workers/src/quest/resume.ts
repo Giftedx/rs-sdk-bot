@@ -692,6 +692,29 @@ export function fishingcompoFrom(stage: number): number | undefined {
     return stage === 1 || stage === 4 ? stage : undefined;
 }
 
+// Monk's Friend: %drunkmonkquest (quest_drunkmonk.constant: Omad 10, blanket 20, Cedric 30, water 40, given water 50,
+// fixing cart 60, fixed cart 70; quest.constant complete 80). drunkmonk_journal.rs2 shows the same text at 50 and 60,
+// and Cedric's talk handles both (brother_cedric.rs2 cedric_fix_cart, cedric_get_wood), so the reader returns 50.
+// The hidden ladder at the ring of stones appears on zone entry at 10 and later (quest_drunkmonk.rs2:11-13).
+export function drunkmonkJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 80;
+    if (/Brother Cedric said that I should tell Brother Omad/i.test(text)) return 70;
+    if (/He needs some wood for his cart/i.test(text)) return 50;
+    if (/I need to take him a jug of water/i.test(text)) return 40;
+    if (/I agreed to find Brother Cedric/i.test(text)) return 30;
+    if (/I found the secret cave and gave back the blanket/i.test(text)) return 20;
+    if (/I need to find a secret cave/i.test(text)) return 10;
+    if (/I can start this quest by speaking to Brother Omad/i.test(text)) return 0;
+    return undefined;
+}
+const DRUNKMONK_BLANKET = 90;
+const DRUNKMONK_WATER = 1937;
+const DRUNKMONK_LOGS = 1511;
+export function drunkmonkSpent(stage: number): readonly number[] {
+    return stage >= 70 ? [DRUNKMONK_WATER, DRUNKMONK_LOGS] : stage >= 50 ? [DRUNKMONK_WATER] : [];
+}
+
 // Sheep Shearer: %sheep (quest_sheep.constant: started 1, last wool 20; quest.constant complete 22). The journal names
 // the balls still owed: 20 - (%sheep - 1) (sheep_journal.rs2:13-15).
 export function sheepJournalStage(body: string): number | undefined {
@@ -1183,6 +1206,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
+    // The blanket that the account took from the den before a stop at 10.
+    drunkmonk: {
+        key: 'drunkmonk', title: /Monk's Friend/i, stage: drunkmonkJournalStage, complete: 80, spent: drunkmonkSpent,
+        held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
+    },
     // The pass for Morris's gate at 1; the trophy for the dwarf at 4, where the contest kit stays in the bank.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
