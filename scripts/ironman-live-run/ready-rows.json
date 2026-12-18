@@ -135,6 +135,16 @@
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: Lumbridge tree and shafts to Fletching 10, 610-616 t; 382 t of it is the walk; then strict-wool 161-167 t"
   },
+  "tourist-trap": {
+   "reviews": [
+    "#2622",
+    "#2660",
+    "#2674",
+    "#2710"
+   ],
+   "practice": "hosted route chain 50286488088 (#2710 head 47c5c0584a, plan_account=MoreHaggis, --to tourist-trap, seeds 7/8/9): READY_ROW code pass on 3/3 seeds (wait bot wait 14/16/15 t); board cost 1563/1527/1525 t",
+   "method": "KEEP: quest sweep desertrescue with the Agility and Smithing picks, then Zeke's mithril scimitar for the fire quests (80-86 t). Kit: 5 bronze bars from the Draynor bank, 50 feathers from the chicken pen at 3019,3285 on the walk south, and the hammer, 2 waterskins, pass and desert clothes from Shantay beside Irena. Feathers priced by rollTries (sweep-plan.ts ROLL_PACK): the dart passes 79/256 a try at Fletching 10, and 5 tries (50 feathers, about 186 t expected) is the least expected cost against 6 tries (about 187 t). 5 misses (about 16% of runs) send the bot to the Lumbridge chickens and back, about 460 t (chain 50284592498 seeds 8 and 9). Uncuttable: walks above the path floor 35-39 t, server script waits 26 t, Fletching chance timers 18-22 t. Rejected: Fletching 20 before the row (99/256 a try, 5 tries about 154 t expected) saves about 32 t, and Fletching 1 to 10 took about 230 t of fletching in fletch-10-unlock (610 t less 382 t of walk); 10 to 20 takes more XP than 1 to 10"
+  },
   "mine-zoo-iron": {
    "reviews": [
     "#2622"
