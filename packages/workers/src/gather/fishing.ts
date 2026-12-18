@@ -4284,6 +4284,19 @@ export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amou
     return Math.max(1, amount);
 }
 
+/**
+ * The fewest feathers Shilo fly fishing to `untilLevel` can use: every catch a salmon (70 XP, 1,750 at 25x). A pack with
+ * fewer runs out for sure; a pack with more can reach the level, as about half the catches are salmon. Route chain
+ * 50247987017 caught 553-563 fish for the 665 feathers shiloNeededFeathers asks.
+ */
+export function shiloLeastFeathers(fishingXp: number, untilLevel?: number, amount = 4000): number {
+    if (untilLevel !== undefined) {
+        const remXp = Math.max(0, xpForLevel(untilLevel) - fishingXp);
+        return Math.ceil(remXp / 1750);
+    }
+    return Math.max(1, amount);
+}
+
 // The early Shilo route starts Cooking before Gertrude and Chompy pay their XP.
 // Allow 40 failed trout cooks at the Catherby range. Count actual banked species
 // at each deposit, including stock on a resumed trip (cooking_generic.dbrow, 25x).
@@ -4711,7 +4724,11 @@ export async function runShiloFlyFishing(
                 if (held(profile.bait) < 1) {
                     throw Error(`shilo ${method}: fishing bait acquisition failed (${held(profile.bait)}/${neededFeathers}); Fernahei sells it for coins`);
                 }
-            } else if (needMoreFeathers) {
+            } else if (needMoreFeathers && held(profile.bait) < Math.max(shiloLeastFeathers(fishingXp(), untilLevel, target), cookingShort)) {
+                // The chicken pen is a Lumbridge trip. A pack short only of the worst case starts fishing: the run
+                // goes to the pen only when it runs out (the restock below). Route chain 50247987017 seed 7 bought 648
+                // of 665 feathers at Fernahei within the coin reserve, walked to the pen (about 550 ticks), then
+                // caught 553 fish.
                 const { runFeathers } = await import('./foraging');
                 const fRes = await runFeathers(s, {
                     pen: '3229,3298',

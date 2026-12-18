@@ -58,6 +58,7 @@ import {
     runVillageFishing,
     searchNativeCatherbyFishing,
     shiloNeededFeathers,
+    shiloLeastFeathers,
     shiloCookingShort,
     settleSharkOrder,
     sharkAssetCheck,
@@ -3537,6 +3538,22 @@ test('shiloNeededFeathers calculates remaining feather count with safety margin'
     expect(shiloNeededFeathers(998_458, 99)).toBe(0);
     expect(shiloNeededFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1250) + 10);
     expect(shiloNeededFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('shiloLeastFeathers is the all-salmon floor, below which a Shilo kit runs out for sure', () => {
+    // Route chain 50247987017 seed 7: 179,375 Fishing XP, 297 trout and 256 salmon to 99 (819,250 XP) for 553 feathers.
+    expect(shiloLeastFeathers(998_458, 99)).toBe(0);
+    expect(shiloLeastFeathers(179_375, 99)).toBe(Math.ceil((998_458 - 179_375) / 1750));
+    expect(shiloLeastFeathers(179_375, 99)).toBeLessThanOrEqual(553);
+    expect(shiloLeastFeathers(179_375, 99)).toBeLessThan(shiloNeededFeathers(179_375, 99));
+    expect(shiloLeastFeathers(179_375, undefined, 250)).toBe(250);
+});
+
+test('the Shilo kit goes to the chicken pen only when the pack is short of the all-salmon floor', () => {
+    const src = readFileSync(join(import.meta.dir, '../src/gather/fishing.ts'), 'utf8');
+    const kit = src.slice(src.indexOf('const ensureShiloKit = async'), src.indexOf("throw Error(`shilo ${method}: strict feather acquisition failed"));
+    expect(kit).toContain('} else if (needMoreFeathers && held(profile.bait) < Math.max(shiloLeastFeathers(fishingXp(), untilLevel, target), cookingShort)) {');
+    expect(kit.indexOf('shiloLeastFeathers(')).toBeLessThan(kit.indexOf("pen: '3229,3298'"));
 });
 
 test('Shilo bank and river anchors use local walking only within the village', () => {
