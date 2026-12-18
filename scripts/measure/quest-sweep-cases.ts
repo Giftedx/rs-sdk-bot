@@ -385,6 +385,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_vampire!, position: { x: 3092, z: 3243, level: 0 },
         inventory: (PRESETS.quest_vampire!.inventory ?? []).filter(i => i.id !== 2347 && i.id !== 1550) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,/m.test(s) && !/^QUEST_SWEEP_GATHER_WALK \{"item":2347,.*"ok":false/m.test(s) },
+    // Sea Slug from a started journal (resume.ts seaslugJournalStage), %seaslugquest is varp 159. From the start tile at 6
+    // (Kent done: the torch and upstairs) and at 10 (the crane; the sticks made again for the torch), and in place
+    // upstairs on the platform at 8. Before the reader, the sweep refused any started Sea Slug.
+    ...([6, 10] as const).map(stage => ({ key: `extra:sweep-seaslug-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_seaslug',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'seaslug', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_seaslug!, varps: { ...PRESETS.quest_seaslug!.varps, 159: stage },
+        inventory: (PRESETS.quest_seaslug!.inventory ?? []).filter(i => i.id !== 1941) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    { key: 'extra:sweep-seaslug-resume-8-platform', script: 'scripts/aio-quester.ts', preset: 'quest_seaslug',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'seaslug', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_seaslug!, position: { x: 2781, z: 3286, level: 1 }, varps: { ...PRESETS.quest_seaslug!.varps, 159: 8 },
+        inventory: (PRESETS.quest_seaslug!.inventory ?? []).filter(i => i.id !== 1941) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":8,.*"inPlace":true/m.test(s) } as BenchCase,
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
         const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);
@@ -583,7 +596,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2351), { id: 440, count: 16 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| RESULT ok mode=iron .*"made":2,"banked":2/m.test(s)
         && /^ {2}\| QUEST_SWEEP_WITHDRAW \{"id":2351,"count":2,/m.test(s) && /^ {2}\| QUEST_SWEEP_BANK_DONE /m.test(s) && /^ {2}\| MILESTONE 100 /m.test(s) && !/missing 2351/.test(s) },
-    { key: 'extra:sweep-arena-resume-s3', script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
+    // Observatory Quest from a started journal (resume.ts itgronigenJournalStage), %itgronigen is varp 112. At 2 with
+    // the bar and the glass; at 4 with the keep key in the bank (no chest: from the ladder to the keep gate); at 5 with
+    // the glass and the mould in the bank (no cavern trip before the lens). Before the reader, the sweep refused any
+    // started Observatory Quest.
+    ...([
+        ['2', 2, [2349, 1775], []],
+        ['4-key', 4, [], [601]],
+        ['5', 5, [], [1775, 602]],
+    ] as const).map(([name, stage, items, bank]) => ({ key: `extra:sweep-itgronigen-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_itgronigen',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'itgronigen', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_itgronigen!, varps: { ...PRESETS.quest_itgronigen!.varps, 112: stage },
+        inventory: (PRESETS.quest_itgronigen!.inventory ?? []).filter(i => ![960, 2349, 1775].includes(i.id) || (items as readonly number[]).includes(i.id)),
+        bank: bank.map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    { key: 'extra:sweep-arena-resume-s3',script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_arena!.varps, 17: 3 },
         equipment: [...(PRESETS.quest_arena!.equipment ?? []), { id: 74, count: 1, slot: 0 }, { id: 75, count: 1, slot: 4 }],
         bank: [...(PRESETS.quest_arena!.inventory ?? []), { id: 995, count: PRESETS.quest_arena!.coins ?? 0 }] },
@@ -618,7 +645,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10/m.test(s) && /^QUEST_SWEEP_CAST_STAFF .*"staff":1387.*"runes":\[554\]/m.test(s)
         && /^QUEST_CAST_STAFF .*"staff":1387/m.test(s) && !/^QUEST_SWEEP_SHOP_PLAN /m.test(s) && !/^QUEST_TELEPORT_WALK /m.test(s)
         && /^MILESTONE blasts /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
-    { key: 'extra:sweep-druid-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
+    // Murder Mystery from a started journal (resume.ts murderJournalStage): varp 192 %murderquest 1, 195 the murderer,
+    // 193 the poison proof, 194 the evidence bits. Anna with every proof found and the dagger and her necklace in the
+    // bank (a banked copy blocks a new one); Elizabeth with only the thread bit. Before the reader, the sweep refused
+    // any started Murder Mystery.
+    ...([
+        ['anna', 1, 3, 3, [1813, 1796]],
+        ['elizabeth', 5, 0, 1, []],
+    ] as const).map(([name, sus, poison, evidence, bank]) => ({ key: `extra:sweep-murder-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_murder',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'murder', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_murder!, varps: { ...PRESETS.quest_murder!.varps, 192: 1, 193: poison, 194: evidence, 195: sus },
+        bank: bank.map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) } as BenchCase)),
+    { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
@@ -1121,6 +1160,23 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3185, z: 3436, level: 0 }, coins: 0,
         equipment: [], inventory: [], bank: [{ id: 995, count: 1000 }] },
       pass: s => ok(s) && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE trade') },
+    // Shield of Arrav from a started journal (quest-arrav.ts arravJournalStage). The row's bank-all step banked the main's
+    // quest items, and the helper gave its key and half before (traded: %phoenixgang 9, nothing held). Before the
+    // resume, the helper refused: "started without the key and the Phoenix half".
+    ...([[3, [763]], [1, [759, 763]]] as const).map(([black, banked]) => ({
+      key: `extra:arrav-resume-black-${black}`, script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: black },
+        bank: banked.map(id => ({ id, count: 1 })) },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready',
+        presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
+      timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && s.includes(`ARRAV_RESUME {"black":${black},`) && s.includes('helperDone=true') && !s.includes('MILESTONE trade') } as BenchCase)),
+    // The helper's pre-stage after Baraek (%phoenixgang 4): it goes on at Straven, with no coins and no Reldo talk.
+    { key: 'extra:arrav-helper-resume-phoenix-4', script: 'scripts/generated/quest-arrav.ts', preset: 'quest_arrav_helper', scriptArgs: ['--prepare-helper'],
+      presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3218, z: 3434, level: 0 }, coins: 0, equipment: [], inventory: [],
+        varps: { ...PRESETS.quest_arrav_helper!.varps, 146: 4 } },
+      timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('ARRAV_HELPER_RESUME {"phoenix":4,') && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE h-reldo') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles
@@ -1292,6 +1348,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3124, level: 0 },
         inventory: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => i.id !== 2347), { id: 995, count: 645 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,"how":"spawn","count":1,"held":1/m.test(s) },
+    // Goblin Diplomacy from a started journal (resume.ts gobdipJournalStage), %goblinquest is varp 62. At 2 with the full
+    // kit, at 3 with two plain mails and the blue dye, at 5 with nothing. No goblin is killed for a mail that is not owed.
+    // Before the reader, the sweep refused any started Goblin Diplomacy.
+    ...([[2, 3, true, true], [3, 2, false, true], [5, 0, false, false]] as const).map(([stage, mails, orange, blue]) => ({
+      key: `extra:sweep-gobdip-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'gobdip', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_gobdip!, varps: { ...PRESETS.quest_gobdip!.varps, 62: stage },
+        inventory: [
+          ...(PRESETS.quest_gobdip!.inventory ?? []).filter(i => ![288, 1769, 1767].includes(i.id)),
+          ...Array.from({ length: mails }, () => ({ id: 288, count: 1 })),
+          ...(orange ? [{ id: 1769, count: 1 }] : []), ...(blue ? [{ id: 1767, count: 1 }] : []),
+        ] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_KILLS \{"item":288,/m.test(s) } as BenchCase)),
     // Goblin Diplomacy from the Draynor bank with no goblin mail: the three mail come from the Goblin Village goblins (10 of
     // 128, goblin.rs2 goblin_village_drop_table), not the nearer Lumbridge ones (5 of 128).
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,

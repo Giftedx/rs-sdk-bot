@@ -57,6 +57,22 @@ export function resumeFrom(resume: QuestResume, stage: number): number | undefin
     return resume.from ? resume.from(stage) : stage;
 }
 
+// Murder Mystery: %murderquest (varp 192) is 1 for the whole quest and 2 when complete (quest.constant). The proofs are
+// other varps that the client cannot read (193 poison proof, 194 evidence bits), so a resume runs the script again
+// from the guard: the window gives the thread again, the print match sets its bit again, and the salesman's question
+// sets the poison proof back to 1 before the murderer's talk and loc (poison_salesman.rs2, quest_murder.rs2). The
+// journal shows "indisputable evidence" once the poison proof is 3; the run is the same.
+export function murderJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 2;
+    if (/One of the guards has asked me for my help|I have indisputable evidence of who the murderer must be/i.test(text)) return 1;
+    if (/I can start this quest by speaking to one of the Guards/i.test(text)) return 0;
+    return undefined;
+}
+// A banked copy blocks a new one: the dagger's pickup checks the bank (quest_murder.rs2 opobj3,murderweapon), and each
+// suspect's barrel checks ~obj_gettotal (murderbarrela-f). The run uses the dagger and the two suspects of the thread.
+export const MURDER_HELD: readonly number[] = [1813, 1796, 1798, 1800, 1802, 1804, 1806];
+
 // Scorpion Catcher: %scorpcatcher (varp 76), quests/quest_scorpcatcher/configs/quest_scorpcatcher.constant and
 // quest.constant:51 (complete 6). The lines of scorpcatcher_journal.rs2 that only each stage shows, from the highest down.
 export function scorpionJournalStage(body: string): number | undefined {
@@ -87,6 +103,33 @@ export function squireJournalStage(body: string): number | undefined {
     if (/I can start this quest by talking to the Squire/i.test(text)) return 0;
     return undefined;
 }
+
+// Observatory Quest: %itgronigen (varp 112, quest_itgronigen.constant: 1 started, 2 planks, 3 bronze bar, 4 molten
+// glass, 5 lens mould, 6 lens; quest.constant complete 7). The lines of itgronigen_journal.rs2 that each stage adds,
+// from the highest down: stages 1-4 list the items given so far, 5 asks for the lens, 6 sends the player to the
+// observatory.
+export function itgronigenJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 7;
+    if (/has gone ahead to the Observatory\. He wants me to meet him/i.test(text)) return 6;
+    if (/Fine by me!/i.test(text)) return 5;
+    if (/1 lens mould/i.test(text)) return 4;
+    if (/1 molten glass/i.test(text)) return 3;
+    if (/1 bronze bar/i.test(text)) return 2;
+    if (/3 wooden planks/i.test(text)) return 1;
+    if (/I can start this quest by talking to the professor/i.test(text)) return 0;
+    return undefined;
+}
+const ITGRONIGEN_PLANK = 960, ITGRONIGEN_BRONZE = 2349, ITGRONIGEN_GLASS = 1775;
+const ITGRONIGEN_KEY = 601, ITGRONIGEN_MOULD = 602, ITGRONIGEN_LENS = 603;
+// The professor takes the planks at 1, the bar at 2 and the glass at 3; at 4 he keeps the mould and gives the glass
+// back, and at 5 he takes the lens (observatory_professor.rs2). A keep key or a mould from an earlier try saves the
+// cavern trip at 4; the glass and the mould (or the lens) are the lens at 5.
+export const itgronigenSpent = (stage: number): readonly number[] =>
+    stage >= 4 && stage !== 5 ? [ITGRONIGEN_PLANK, ITGRONIGEN_BRONZE, ITGRONIGEN_GLASS]
+        : stage >= 2 ? [ITGRONIGEN_PLANK, ...(stage >= 3 ? [ITGRONIGEN_BRONZE] : [])] : [];
+export const itgronigenHeld = (stage: number): readonly number[] =>
+    stage === 4 ? [ITGRONIGEN_KEY, ITGRONIGEN_MOULD] : stage === 5 ? [ITGRONIGEN_GLASS, ITGRONIGEN_MOULD, ITGRONIGEN_LENS] : [];
 
 // Druidic Ritual: %druidquest (varp 80), quests/quest_druid/configs/quest_druid.constant and quest.constant:19
 // (complete 4). Each branch of druid_journal.rs2, from the highest stage down: the struck lines of earlier stages come
@@ -261,6 +304,37 @@ export function grailSpent(stage: number): readonly number[] {
 
 export function grailExtra(stage: number): readonly { id: number; count: number }[] {
     return stage >= 2 && stage <= 7 ? [{ id: 995, count: 500 }] : [];
+}
+
+// Goblin Diplomacy: %goblinquest (varp 62; quest_gobdip.constant: bartender 1, orange asked 2, orange given 3, blue
+// given 4, brown given 5; quest.constant complete 6). Each stage's last journal line is its own; a later page keeps the
+// earlier lines struck through, so the reader checks the highest stage first. Wartface takes one armour a stage
+// (quest_gobdip.rs2 inv_del), and at 5 his greeting queues the reward (goblin_diplomacy_greet_player_reply case 5).
+export function gobdipJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 6;
+    if (/I should see if they liked the Brown Goblin Armour/i.test(text)) return 5;
+    if (/original Brown Goblin Armour to try out instead/i.test(text)) return 4;
+    if (/Blue Goblin Armour to try out instead/i.test(text)) return 3;
+    if (/I should bring the goblins some Orange Goblin Armour/i.test(text)) return 2;
+    if (/I should investigate before it turns into a full blown war/i.test(text)) return 1;
+    if (/I can start this quest by talking to the Bartender/i.test(text)) return 0;
+    return undefined;
+}
+const GOBDIP_MAIL = 288;
+const GOBDIP_ORANGE_DYE = 1769;
+const GOBDIP_BLUE_DYE = 1767;
+// The kit is 3 plain mails and both dyes. Each given colour drops its dye and one mail; spent removes every mail, extra
+// asks again for the mails still owed.
+export function gobdipSpent(stage: number): readonly number[] {
+    return stage >= 4 ? [GOBDIP_MAIL, GOBDIP_ORANGE_DYE, GOBDIP_BLUE_DYE] : stage === 3 ? [GOBDIP_MAIL, GOBDIP_ORANGE_DYE] : [];
+}
+export function gobdipExtra(stage: number): readonly { id: number; count: number }[] {
+    return stage === 4 ? [{ id: GOBDIP_MAIL, count: 1 }] : stage === 3 ? [{ id: GOBDIP_MAIL, count: 2 }] : [];
+}
+// A mail dyed before the stop (orange 286, blue 287) is taken from the bank.
+export function gobdipHeld(stage: number): readonly number[] {
+    return stage === 2 ? [286, 287] : stage === 3 ? [287] : [];
 }
 
 // Merlin's Crystal: %arthur (varp 14), quests/quest_arthur/configs/quest_arthur.constant:1-7 and quest.constant:4
@@ -763,6 +837,39 @@ export function drunkmonkSpent(stage: number): readonly number[] {
     return stage >= 70 ? [DRUNKMONK_WATER, DRUNKMONK_LOGS] : stage >= 50 ? [DRUNKMONK_WATER] : [];
 }
 
+// Sea Slug: %seaslugquest (quest_seaslug.constant: started 1, spoken Holgart 2, boat repaired 3, spoken Kennith 4, sailed
+// to Kent 5, spoken Kent 6, lit torch 7, Kennith needs an escape 8, panel opened 9, Kennith needs a path 10, saved
+// Kennith 11; quest.constant complete 12). The lines of seaslug_journal.rs2 that each stage adds, from the highest down.
+// The journal shows the same text at 4 and 5 and at 8 and 9: the reader returns the lower stage, and the script takes
+// both (quest-seaslug.ts: Holgart rows to the island at 4 and 5, the panel says "nothing interesting" at 9).
+export function seaslugJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 12;
+    if (/I need to take the boat back to shore and talk to Caroline/i.test(text)) return 11;
+    if (/Kennith can't get downstairs without some help/i.test(text)) return 10;
+    if (/I've created an opening to let Kenneth escape/i.test(text)) return 8;
+    if (/Kennith won't go near the Sea Slugs/i.test(text)) return 7;
+    if (/I should find a way of lighting this damp torch/i.test(text)) return 6;
+    if (/I've found Kennith, he's hiding behind some boxes/i.test(text)) return 4;
+    if (/I gave Holgart the Swamp Paste/i.test(text)) return 3;
+    if (/I've spoken to Holgart, but his boat is broken|I need to take the Swamp Paste to Holgart/i.test(text)) return 2;
+    if (/I need to talk to Holgart/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Caroline/i.test(text)) return 0;
+    return undefined;
+}
+const SEASLUG_PASTE = 1941;
+const SEASLUG_DRY_STICKS = 1468;
+const SEASLUG_TORCH = 596;
+// The paste goes to Holgart at 2. The dry sticks light the torch from 4 to 10 (the platform has more), and Bailey gives
+// a torch only from 6 to 9 (bailey.rs2), so at 10 the account needs its own (the boat puts a lit torch out).
+export const seaslugSpent = (stage: number): readonly number[] => (stage >= 3 ? [SEASLUG_PASTE] : []);
+export const seaslugHeld = (stage: number): readonly number[] =>
+    stage >= 4 && stage <= 10 ? [SEASLUG_DRY_STICKS, ...(stage >= 6 ? [SEASLUG_TORCH] : [])] : [];
+// The platform (two floors) and Kent's island lie in map square 43_51 (^seaslug_platform_coord, ^seaslug_island_coord).
+export const seaslugAtSea = (here: { x: number; z: number }): 'platform' | 'island' | undefined =>
+    here.x >= 2790 && here.x <= 2810 && here.z >= 3310 && here.z <= 3330 ? 'island'
+        : here.x >= 2755 && here.x <= 2792 && here.z >= 3266 && here.z <= 3296 ? 'platform' : undefined;
+
 // Sheep Shearer: %sheep (quest_sheep.constant: started 1, last wool 20; quest.constant complete 22). The journal names
 // the balls still owed: 20 - (%sheep - 1) (sheep_journal.rs2:13-15).
 export function sheepJournalStage(body: string): number | undefined {
@@ -1180,6 +1287,7 @@ export function waterfallLedgeKit(held: (id: number) => number): boolean {
 }
 
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
+    murder: { key: 'murder', title: /Murder Mystery/i, stage: murderJournalStage, complete: 2, held: () => MURDER_HELD },
     // quest-scorpion.ts goes on after the Seer (FROM 2): the three catches have no stage check
     // (quest_scorpcatcher.rs2:14-39), so journal stages 2 and 3 both go on there. With the Barcrawl card in the pack the
     // script signs the bars left from where the account stands, so the sweep stages it in place; without the card it
@@ -1219,6 +1327,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
+    itgronigen: {
+        key: 'itgronigen', title: /Observatory Quest/i, stage: itgronigenJournalStage, complete: 7, spent: itgronigenSpent, held: itgronigenHeld,
+    },
     druid: {
         key: 'druid', title: /Druidic Ritual/i, stage: druidJournalStage, complete: 4,
         spent: (stage) => (stage >= 3 ? DRUID_RAW_MEATS : []),
@@ -1245,6 +1356,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
+    gobdip: { key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld },
     ball: {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
@@ -1282,6 +1394,15 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         complete: 10,
         from: horrorFrom,
         spent: horrorSpent,
+    },
+    // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
+    // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
+    seaslug: {
+        key: 'seaslug', title: /Sea Slug/i, stage: seaslugJournalStage, complete: 12, spent: seaslugSpent, held: seaslugHeld,
+        inPlace: (stage, here) => {
+            const sea = stage >= 3 ? seaslugAtSea(here) : undefined;
+            return sea && (stage !== 5 || sea === 'island') ? stage : undefined;
+        },
     },
     tbwt: {
         key: 'tbwt',
