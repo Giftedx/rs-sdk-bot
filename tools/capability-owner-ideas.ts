@@ -3296,4 +3296,18 @@ export const OWNER_IDEAS: readonly Capability[] = [
         ],
         check: "bun tools/brief.ts OI-246", next: "none",
     },
+    {
+        id: "OI-247", title: "goutweed herb source for strict Herblore", harm: 3,
+        owner: [{ words: "Build goutweed worker", source: "owner, in reply to the Herblore 87-99 method prices (all 4 chaos druid sites contested on live HaggisIron)" }],
+        words: ["goutweed", "goutweed worker", "storeroom crate", "troll guard", "patrol guard", "Sanfew", "herb source", "Eadgar's Ruse herbs"],
+        scope: "Herbs for strict Herblore from the Troll Stronghold storeroom crate and Sanfew's swap, with the 8 patrol guards timed on the collision map, in each Iron Man run after Eadgar's Ruse.",
+        modules: ["packages/workers/src/bank-artisan/goutweed.ts", "packages/workers/src/bank-artisan/goutweed-guards.ts"],
+        places: [
+            { place: "The herb-druids row of the Iron Man plan (HERB_SOURCE=goutweed)", kind: "stage-row", files: ["scripts/ironman-live-run/plan-stages.ts"], match: "HERB_SOURCE=goutweed" },
+            { place: "The Herblore driver (herbSource goutweed)", kind: "worker", files: ["packages/workers/src/bank-artisan/herblore-druids.ts"], via: ["packages/workers/src/bank-artisan/goutweed.ts"] },
+            { place: "The goutweed bench case (extra:goutweed-trip)", kind: "tool", files: ["scripts/measure/goutweed-trip.ts"], via: ["packages/workers/src/bank-artisan/goutweed.ts"] },
+            { place: "A Herblore specialist after Eadgar's Ruse", kind: "account", files: [] },
+        ],
+        check: "bun test packages/workers/test/goutweed.test.ts", next: "A hosted extra:goutweed-trip run, then the herb-druids row live on HaggisIron",
+    },
 ];

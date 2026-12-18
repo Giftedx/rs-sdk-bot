@@ -70,6 +70,7 @@ test('stepFight reads the target, the dungeon giant filter, the kill cap and the
     const druids = stepFight('scripts/route/herb-druids.ts 99 CAP=150000', 0, TABLES)!;
     expect(druids.pickup!(item('Water talisman'))).toBe(true);
     expect(druids.pickup!(item('Fire talisman'))).toBe(false);
+    expect(stepFight('scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed', 0, TABLES)).toBeNull();
     expect(stepFight('scripts/route/ranged-dragons.ts 99 ARROW=iron_arrow', 0, TABLES)!.pickup).toBeNull();
     expect(stepFight('scripts/aio-fighter.ts ranged 30 RANGED_SITE=chickens RANGED_LOOT=0', 0, TABLES)!.pickup!(item('Thread'))).toBe(false);
     expect(stepFight('scripts/aio-fighter.ts ranged 30 RANGED_SITE=cows', 0, TABLES)).toBeNull();

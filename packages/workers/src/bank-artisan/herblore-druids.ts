@@ -66,6 +66,7 @@ import {
     type SiteMemory,
 } from './druid-site-contest';
 import { liveDruidSiteCensus } from './druid-site-census';
+import { runGoutweedTrip, type GoutweedTripDeps } from './goutweed';
 import {
     EDGEVILLE_GATE_NORTH,
     classifyDruidRefusal,
@@ -272,6 +273,9 @@ export type HerbloreDruidsOptions = {
     siteCensus?: SiteCensus['others'];
     useWizardsVials: boolean;
     shopSupplies?: boolean;
+    // HERB_SOURCE=goutweed: herbs from the Troll Stronghold storeroom crate and Sanfew's swap (goutweed.ts) in place of
+    // the druid trips. Needs Eadgar's Ruse and the trip's runes in the bank.
+    herbSource?: 'druids' | 'goutweed';
     reserveHighHerbsFor34: boolean;
     dropGuams: boolean;
     maxDruidTrips: number;
@@ -691,6 +695,8 @@ export function parseHerbloreDruidsOptions(
     const reserveHighHerbsFor34 = env.RESERVE_HIGH_HERBS === '1' || targetLevel <= 34;
     const dropGuams = env.DROP_GUAMS === '1';
     const maxDruidTrips = Number(env.MAX_DRUID_TRIPS ?? 400);
+    const herbSource = env.HERB_SOURCE === undefined || env.HERB_SOURCE === '' ? undefined : env.HERB_SOURCE;
+    if (herbSource !== undefined && herbSource !== 'druids' && herbSource !== 'goutweed') throw Error('invalid herblore-druids options (HERB_SOURCE druids or goutweed)');
     if (
         !Number.isSafeInteger(targetLevel) || targetLevel < 4 || targetLevel > 99
         || !Number.isSafeInteger(cap) || cap < 200
@@ -707,6 +713,7 @@ export function parseHerbloreDruidsOptions(
         ...(forceContestSite ? { forceContestSite } : {}),
         useWizardsVials,
         shopSupplies: env.HERB_SHOP_SUPPLIES === '1',
+        ...(herbSource === 'goutweed' ? { herbSource } : {}),
         reserveHighHerbsFor34,
         dropGuams,
         maxDruidTrips,
@@ -3167,6 +3174,28 @@ async function gatherEdgevilleDruidsTrip(
 
 // A failed cross-country bank query can leave a usable gathering site at the
 // departure bank. Only opt in for the actual bank pair and configured sites.
+/** The bank, walk and teleport steps of a goutweed trip (goutweed.ts runGoutweedTrip), on this driver's helpers. */
+export function createGoutweedDeps(s: Session, stop: () => boolean): GoutweedTripDeps {
+    return {
+        openBank: bank => openBankAt(s, bank, 'goutweed runes', stop),
+        withdraw: async items => {
+            await withdrawItemsBatchFast(s, items, { stop, timeoutTicks: 8 });
+            captureOpenBank(s);
+        },
+        leaveBank: () => leaveBank(s as any),
+        walk: (to, label) => walkToTile(s, to, label, stop, 1),
+        teleport: async spell => {
+            const p = s.sdk.getState()?.player;
+            if (!p) return false;
+            await s.direct({ type: 'clickComponent', componentId: componentId(nativeTeleport(spell).component), reason: 'SDK' });
+            return waitUntil(s, () => {
+                const cur = s.sdk.getState()?.player;
+                return stop() || (!!cur && (Math.abs(cur.worldX - p.worldX) > 20 || Math.abs(cur.worldZ - p.worldZ) > 20));
+            }, { timeoutTicks: 8 });
+        },
+    };
+}
+
 export function druidBankAlternative(sites: readonly DruidSite[] | undefined, key: string): DruidSite[] | undefined {
     if (!sites || sites.length < 2) return;
     const [x, z, plane, tx, tz, targetPlane] = key.split(',').map(Number);
@@ -3352,6 +3381,7 @@ export async function runHerbloreDruids(
         let lastSite: DruidSite | undefined;
         let tripStartXp = currentXp();
         let lastTripHerbs = 0;
+        const goutweedDeps = createGoutweedDeps(s, stop);
         // Eggs the last Edgeville druid trip with an egg want picked up (eggsInDruidTrip).
         let lastTripEggs: number | undefined;
         // The needs of chooseDruidSite: Yanille's door takes Thieving 82 (a missing lockpick is fetched) and Agility 57,
@@ -3417,7 +3447,7 @@ export async function runHerbloreDruids(
                 continue;
             }
             // At Edgeville the eggs lie next to the druids: a druid trip picks them up (druid-loop-steps.ts).
-            const eggWant = action.kind === 'gather_secondary' && siteEligible('edgeville')
+            const eggWant = action.kind === 'gather_secondary' && opts.herbSource !== 'goutweed' && siteEligible('edgeville')
                 && eggsInDruidTrip({ method: action.method, site: preferredSite, lastTripEggs })
                 ? action.want
                 : 0;
@@ -3443,6 +3473,13 @@ export async function runHerbloreDruids(
                 break;
             }
             druidTrips++;
+            if (opts.herbSource === 'goutweed') {
+                tripStartXp = currentXp();
+                const trip = await runGoutweedTrip(s, goutweedDeps, { bank: activeBank, stop });
+                lastTripHerbs = trip.herbs;
+                if (trip.herbs === 0 && trip.goutweed === 0 && !stop()) throw Error(`goutweed trip ${druidTrips} gave no herbs`);
+                continue;
+            }
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const trip = druidTrips;
             const site: DruidSite = action.kind === 'gather_druids' ? action.site : 'edgeville';

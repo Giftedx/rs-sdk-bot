@@ -172,6 +172,15 @@ export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
 };
+// The runes of the goutweed trips of herb-druids (goutweed.ts goutweedTripRunes): Trollheim Teleport (2 law, 2 fire)
+// to the stronghold and Falador Teleport (1 law, 3 air, 1 water) to Sanfew. Herblore 87 to 99 is 543,511 XP; one
+// ~randomherb (shared_droptables.rs2 weights) brews for about 1,580 XP (BREW_XP_25X), so about 344 herbs. A pack holds
+// about 22 goutweed beside the runes and 2 sharks: 16 trips, and GOUTWEED_TRIPS keeps 4 spare.
+export const GOUTWEED_TRIPS = 20;
+export const GOUTWEED_RUNES_STEP: RowStep = {
+    text: `scripts/route/lundail-laws.ts ${3 * GOUTWEED_TRIPS} RUNES_HELD=556:${3 * GOUTWEED_TRIPS},554:${2 * GOUTWEED_TRIPS},555:${GOUTWEED_TRIPS}`,
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 3 * GOUTWEED_TRIPS, skipAtLevel: { skill: 'Herblore', level: 99 },
+};
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
@@ -928,9 +937,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'magic_guild staff of fire, chaos and air runes, then magic npc fire_bolt banked into the Ardougne cow field (extra:magic-firebolt-shop-99-cast), then magic:own-curse for any rest',
     },
+    // Herbs from goutweed (HERB_SOURCE=goutweed, bank-artisan/goutweed.ts): the storeroom crate of Eadgar's Ruse (row
+    // qp-troll-chain) and Sanfew's swap give 1 ~randomherb a take, with no other player at the crate. All 4 chaos druid
+    // sites were contested on live HaggisIron (plan-69: about 1,359 ticks a herb). The runes come first (GOUTWEED_RUNES_STEP).
     'herb-druids': {
-        steps: [{ text: 'scripts/route/herb-druids.ts 99 CAP=150000 DRUID_SITE=yanille,edgeville,taverley,ardougne WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } }],
-        evidence: 'herblore-druids to Herblore 99 (the least contended chaos druid site of Yanille, Edgeville, Taverley and Ardougne, Wizards Guild vials, secondaries)',
+        steps: [
+            GOUTWEED_RUNES_STEP,
+            { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } },
+        ],
+        evidence: 'herblore-druids HERB_SOURCE=goutweed to Herblore 99 (extra:goutweed-trip: the timed storeroom walk, Sanfew, the Trollheim return), Wizards Guild vials, secondaries',
     },
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
