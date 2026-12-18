@@ -1697,6 +1697,18 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
 }
 
+/** A spot farther than this many tiles holds no NPC that the state can show: the bound is wider than the server's NPC view. */
+export const NPC_SHOW_TILES = 32;
+
+/**
+ * Whether a short wait for an NPC that the state does not show yet can find it: only when one of its spots is within
+ * NPC_SHOW_TILES (the NPC list can fill a tick late, after a climb). For a far NPC the wait finds nothing and costs its
+ * whole bound before the walk (dig-site, bench extra:dig-sweep-kharid-opal-kit: 3 such waits of 3 ticks each a seed).
+ */
+export function npcMayShow(spotDistances: readonly number[]): boolean {
+    return spotDistances.length === 0 || spotDistances.some(d => d <= NPC_SHOW_TILES);
+}
+
 /** The still ticks after which an op on an NPC with no dialog counts as missed (waitNpcContact). */
 export const CONTACT_STILL_TICKS = 3;
 

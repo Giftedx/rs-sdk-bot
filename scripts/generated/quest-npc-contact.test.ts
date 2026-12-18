@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CONTACT_STILL_TICKS, waitNpcContact } from './quest-lib';
+import { CONTACT_STILL_TICKS, NPC_SHOW_TILES, npcMayShow, waitNpcContact } from './quest-lib';
 
 // A player path, one tile a tick, then still; the dialog opens at tick `dialogAt` (never when undefined).
 function run(path: string[], dialogAt?: number) {
@@ -36,4 +36,14 @@ test('the timeout still bounds a player that keeps moving', async () => {
     const { d, ticks } = run(Array.from({ length: 40 }, (_, i) => String(i)));
     expect(await waitNpcContact(d, 20)).toBe(false);
     expect(ticks()).toBe(20);
+});
+
+// bench extra:dig-sweep-kharid-opal-kit seed 9 (run 50295585498): findNpc waited 3 ticks for the workman 51 tiles off,
+// for student 2 76 tiles off and for the expert 84 tiles off, then walked.
+test('a far NPC gets no wait before the walk; a near one or one with no known spot does', () => {
+    expect(npcMayShow([51, 60])).toBe(false);
+    expect(npcMayShow([84])).toBe(false);
+    expect(npcMayShow([76, NPC_SHOW_TILES])).toBe(true);
+    expect(npcMayShow([3])).toBe(true);
+    expect(npcMayShow([])).toBe(true);
 });
