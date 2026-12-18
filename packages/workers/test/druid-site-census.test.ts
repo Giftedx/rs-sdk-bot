@@ -79,6 +79,11 @@ test('the live site order reads the census before login; practice, one site and 
     });
     expect(lines[0]).toContain('"others":{"yanille":2,"edgeville":1,"taverley":0}');
     expect(lines[0]).toContain('"expectedTicksPerHerb":{"yanille":54.6,"edgeville":50.7,"taverley":58}');
+    // Live HaggisIron's bot.env names the dial host of the same world: plan-69-herb-druids logged no census.
+    expect(await liveDruidSiteCensus('IronHaggis', sites, 'rs-sdk.maxbittker.com', read, () => {})).toEqual({
+        order: ['edgeville', 'yanille', 'taverley'],
+        others: { yanille: 2, edgeville: 1, taverley: 0 },
+    });
     let reads = 0;
     const counted = async () => { reads++; return rows; };
     expect(await liveDruidSiteCensus('IronHaggis', sites, 'localhost:43594', counted, () => {})).toEqual({ order: [...sites] });

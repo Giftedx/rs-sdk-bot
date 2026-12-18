@@ -1,4 +1,4 @@
-import { LIVE_SERVER, gameDialAddress } from './websocket-proxy';
+import { LIVE_SERVER, isLiveWorld } from './websocket-proxy';
 import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {serverFromEnv} from './bot-env-server';
@@ -21,8 +21,6 @@ export const BOOTSTRAP_STATUS_AGE_MS=15*60*1000;
 // No log reconstruction: the producer owns every new connection attempt. Historical sessions need an
 // explicitly sealed legacy claim; a missing status or a RESULT string never proves their logout.
 // A repair (required) keeps the authenticated recovery path: it needs producer proof.
-// The live world has two names: LIVE_SERVER and the host that gameDialAddress dials for it.
-const isLiveWorld=(server:unknown):server is string=>typeof server==='string'&&gameDialAddress(server)===gameDialAddress(LIVE_SERVER);
 /** The server name that keys `account`'s live session receipts: the SERVER of its bot.env when that names the live
  * world, else LIVE_SERVER. The session lifecycle keys each receipt by the server of the login, and live HaggisIron logs
  * in to rs-sdk.maxbittker.com, so a read under LIVE_SERVER finds none of its proofs. */

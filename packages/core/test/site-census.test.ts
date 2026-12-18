@@ -24,6 +24,7 @@ test('a site token names a known site; the gate reads it on the live server only
     expect(parseSiteToken('runite: depleted website=heroes-runite')).toBeNull();
     expect(parseSiteToken('runite: depleted contested')).toBeNull();
     expect(gateSiteOf(text, LIVE_SERVER)).toBe('heroes-runite');
+    expect(gateSiteOf(text, 'rs-sdk.maxbittker.com')).toBe('heroes-runite');
     expect(gateSiteOf(text, 'localhost')).toBeNull();
     expect(gateSiteOf(text, undefined)).toBeNull();
 });
