@@ -22,6 +22,11 @@
 // random event. A phase whose floor is "best seen" passes only when the best attempt names the cause of its ticks.
 // Bot waits, refused commands and commands with no effect are causes that code can cut.
 //
+// Units. Every tick count comes from a tick record, a LEDGER line or a RESULT line, never from wall time (a live tick
+// is 400 ms, LIVE_TICK_MS in packages/core/src/websocket-proxy.ts, and a lockstep bench tick has no fixed length). The
+// one wall time the tool prints is the offline gap between the sessions of an attempt, in seconds, which costs no
+// board tick.
+//
 // Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>]
 //          [--measure] [--trace <dir>]...
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -381,10 +386,10 @@ export function recordRowSpans(file: string, row: string, source: string, accoun
     const marked = spans.some(s => s.row !== null);
     const mine = spans.filter(s => s.row === row || (!marked && whole));
     const startedAt = Number(meta.startedAt ?? 0);
-    const ticks = Math.max(0, ...lines.map(l => (typeof l.t === 'number' ? l.t : 0)));
     return mine.map(s => measureSpan(lines, s.from, s.to, {
         source: source.replace(/\\/g, '/'), account: String(meta.account ?? account), row, file, login: s.login, startedAt, ...(s.steps ? { steps: s.steps } : {}),
-        ...(end ? { endedAt: startedAt + ticks * 600 } : {}),
+        // The last write of the file is the wall time the session ended; ticks never give a wall time.
+        ...(end ? { endedAt: statSync(file).mtimeMs } : {}),
     }));
 }
 

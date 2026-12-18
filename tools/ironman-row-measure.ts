@@ -389,7 +389,7 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
     for (const r of reports) {
         const { attempt: a, stats } = r;
         const offline = a.spans.slice(1).reduce((n, s, i) => n + Math.max(0, (s.startedAt - (a.spans[i]!.endedAt ?? s.startedAt)) / 1000), 0);
-        log(`MEASURE ${a.label}: board cost ${r.ticks + 6 * r.logins} t = logged-in ${r.ticks} t + 6 x ${r.logins} login(s) in the row (a login after the account's first is a relog)${offline ? `; offline ${Math.round(offline)} s between sessions (no board ticks)` : ''}`);
+        log(`MEASURE ${a.label}: board cost ${r.ticks + 6 * r.logins} t = logged-in ${r.ticks} t + 6 x ${r.logins} login(s) in the row (a login after the account's first is a relog)${offline ? `; offline ${Math.round(offline)} s of wall time between sessions (no board ticks)` : ''}`);
         for (const span of a.spans) {
             const steps = span.steps ?? [];
             steps.forEach((st, i) => {

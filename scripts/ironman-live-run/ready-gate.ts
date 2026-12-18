@@ -10,6 +10,7 @@
 // ends the job as done (packages/practice/src/supervise.ts), so no restart and no login follows.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { stageRowId } from '../../packages/core/src/tick-record';
 
 export const READY_ONLY_FLAG = '--ready-only';
 export const READY_ROWS_FILE = resolve(import.meta.dir, 'ready-rows.json');
@@ -47,8 +48,7 @@ export function loadReadyRows(file = READY_ROWS_FILE): Map<string, ReadyRow> {
     return parseReadyRows(text, file);
 }
 
-/** The plan row of a stage id: plan-04-waterfall -> waterfall (plan-stages.ts names each stage plan-NN-<row>). */
-export const stageRowId = (stageId: string): string => stageId.replace(/^(?:plan|manual)-\d+[a-z]?-/, '');
+export { stageRowId };
 
 export interface ReadyStop { stage: string; row: string; index: number }
 
