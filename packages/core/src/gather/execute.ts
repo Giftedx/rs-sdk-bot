@@ -413,7 +413,9 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
         }
         if (held(g.id) <= before && curInv().length >= 28) return fullPack(ctx, full);
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), knife: true })}`);
-        return 'wait';
+        // The series sends no swing once it ends, so no ore can come: 'wait' held the gather loop 15 ticks for one
+        // (route chain 50247987017 seed 7, Dragon Slayer coal). With no ore, the next series starts at once.
+        return held(g.id) > before ? 'wait' : 'continue';
     }
     if (curInv().length >= 28) return fullPack(ctx, full);
     const r: any = await s.bot.interactLoc(rock, /^mine$/i);
