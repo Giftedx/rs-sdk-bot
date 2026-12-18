@@ -1340,6 +1340,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_desertrescue!, position: { x: 3304, z: 3124, level: 0 },
         inventory: [...(PRESETS.quest_desertrescue!.inventory ?? []).filter(i => i.id !== 2347), { id: 995, count: 645 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_GATHER \{"item":2347,"how":"spawn","count":1,"held":1/m.test(s) },
+    // Goblin Diplomacy from a started journal (resume.ts gobdipJournalStage), %goblinquest is varp 62. At 2 with the full
+    // kit, at 3 with two plain mails and the blue dye, at 5 with nothing. No goblin is killed for a mail that is not owed.
+    // Before the reader, the sweep refused any started Goblin Diplomacy.
+    ...([[2, 3, true, true], [3, 2, false, true], [5, 0, false, false]] as const).map(([stage, mails, orange, blue]) => ({
+      key: `extra:sweep-gobdip-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'gobdip', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_gobdip!, varps: { ...PRESETS.quest_gobdip!.varps, 62: stage },
+        inventory: [
+          ...(PRESETS.quest_gobdip!.inventory ?? []).filter(i => ![288, 1769, 1767].includes(i.id)),
+          ...Array.from({ length: mails }, () => ({ id: 288, count: 1 })),
+          ...(orange ? [{ id: 1769, count: 1 }] : []), ...(blue ? [{ id: 1767, count: 1 }] : []),
+        ] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_KILLS \{"item":288,/m.test(s) } as BenchCase)),
     // Goblin Diplomacy from the Draynor bank with no goblin mail: the three mail come from the Goblin Village goblins (10 of
     // 128, goblin.rs2 goblin_village_drop_table), not the nearer Lumbridge ones (5 of 128).
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
