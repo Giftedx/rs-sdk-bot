@@ -1,6 +1,7 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
+import { packObserved } from '../../../core/src/container-observation';
 import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -1419,7 +1420,7 @@ export async function runCatherbyGatherFish(s: Session, cfg: NormalizedGatherCon
     const requiredTool = isCage ? /lobster pot/i : /harpoon/i;
     const targetOp = isCage ? 'Cage' : 'Harpoon';
 
-    await waitUntil(s, st => (st?.inGame ?? false) && st?.player !== null && (st?.inventory?.length ?? 0) > 0, { timeoutTicks: 10 });
+    await waitUntil(s, st => (st?.inGame ?? false) && st?.player !== null && packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
     if (typeof s.sdk?.getSkill === 'function' && (s.sdk.getSkill('Fishing')?.baseLevel ?? 0) < 1) {
         await waitUntil(s, () => (s.sdk.getSkill('Fishing')?.baseLevel ?? 0) >= 1, { timeoutTicks: 10 });
     }
