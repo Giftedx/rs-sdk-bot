@@ -154,18 +154,15 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (!through()) await q.walk(`${label} approach`, [{ x: 2465, z: inside ? 3490 : 3494, tol: 1 }]);
         await q.step(label, () => { const d = q.findLoc(l => (l.id === 1967 || l.id === 1968) && l.z === 3492); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, through, 8, 4);
     };
-    // Blurberry: the Stronghold gate, the Grand Tree ladder, upstairs (2480,3490,1), and out again.
+    // Blurberry: the Stronghold gate, the Grand Tree ladder, upstairs (2480,3490,1). The walk to the next bar starts
+    // there: the world router takes the ladders, the tree door and the gate itself. A fixed way out (ladder down, tree
+    // door, gate) went south to the gate, and the route to the Jolly Boar then came back in by the same gate and climbed
+    // the same tree: route chain 50378174471 seed 8, Blurberry signed at t5150, the bot on the tree's level 3 at t5317.
     const blurberryIn = async (): Promise<void> => {
         await gate('gnome gate in', true);
         await treeDoor('tree door in', true);
         await q.walk('to blurberry ladder', [{ x: BLUR_LADDER.x, z: BLUR_LADDER.z - 1, tol: 1 }]);
         await q.climb('blurberry ladder', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text))), /climb-up/i, levelIs(1));
-    };
-    const blurberryOut = async (): Promise<void> => {
-        await q.walk('to ladder top', [{ x: BLUR_LADDER.x + 1, z: BLUR_LADDER.z - 1, tol: 2 }]);
-        await q.climb('blurberry ladder down', () => q.findLoc(l => /ladder/i.test(l.name) && Math.max(Math.abs(l.x - BLUR_LADDER.x), Math.abs(l.z - BLUR_LADDER.z)) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, levelIs(0));
-        await treeDoor('tree door out', false);
-        await gate('gnome gate out', false);
     };
     const toKaramja = () => sail('to karamja', /^(seaman lorris|seaman thresnor|captain tobias)$/i, [/^yes please/i], SARIM_SAILOR, MUSA_DECK);
     const toArdougne = () => sail('to ardougne', /^customs officer$/i, [/can i journey on this ship/i, /search away/i, /^ok\.?$/i], BRIM_CUSTOMS, ARDY_DECK);
@@ -179,7 +176,6 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
             if (name === 'blurberry') {
                 await blurberryIn();
                 await bar('blurberry');
-                await blurberryOut();
                 continue;
             }
             if (name === karamja[0]) await toKaramja();
@@ -199,7 +195,6 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
         if (teleports && q.canCast('magic:falador_teleport')) {
             await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
         } else {
-            await blurberryOut();
             if (!teleports) {
                 await bar('jollyboar');
                 await bar('bluemoon');
