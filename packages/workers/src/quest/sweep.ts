@@ -22,7 +22,7 @@ import { loadTravel } from '../../../core/src/travel';
 import { loadTransports, type Tile, type World } from '../../../core/src/world';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import { QUEST_NAMES } from './chain';
-import { BARCRAWL_CARD, readBarcrawlCard } from './barcrawl';
+import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
 import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
@@ -909,8 +909,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const journal = flag();
             const refusal = scorpionEntryRefusal(journal, (s.client as any).var?.[76]);
             if (refusal) return fail(refusal);
+            // The server does not send %barcrawl (77). A cage that holds scorpion B shows it finished (barcrawl.ts).
             const observed = (s.client as any).var?.[77];
-            const state = Number.isSafeInteger(observed) ? Number(observed) : undefined;
+            const cageB = barcrawlDoneByCage((id) => countItems(st()?.inventory ?? [], id));
+            const state = Number.isSafeInteger(observed) ? Number(observed) : cageB ? 2 : undefined;
             // A card in the pack: the Barcrawl is in progress, and the bars that the card names as signed cost no coins.
             const c = s.client as any;
             const signed = await readBarcrawlCard({
@@ -924,7 +926,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             });
             base = scorpionBarcrawlNeeds(base, state, signed);
             const coins = base.get(COINS) ?? 0;
-            console.log(`QUEST_SWEEP_SCORPION_ENTRY ${JSON.stringify({ journal, barcrawl: state ?? 'unknown', stagesBarcrawl: state !== 2, signed: signed ? [...signed] : 'no card', barcrawlCoins: coins })}`);
+            console.log(`QUEST_SWEEP_SCORPION_ENTRY ${JSON.stringify({ journal, barcrawl: state ?? 'unknown', cageB, stagesBarcrawl: state !== 2, signed: signed ? [...signed] : 'no card', barcrawlCoins: coins })}`);
         }
         const questName = QUEST_NAMES[quest];
         if (questName) {

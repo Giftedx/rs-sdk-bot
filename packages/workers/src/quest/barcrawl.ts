@@ -37,6 +37,13 @@ export function barcrawlCost(signed: ReadonlySet<BarcrawlBar>): number {
 // The whole Barcrawl: 208 coins of drinks and 60 for the two ships.
 export const BARCRAWL_FULL_COST = barcrawlCost(new Set());
 
+// The Scorpion Catcher cages that hold scorpion B (pack/obj.pack: 458 ab, 460 b, 461 bc, 463 full). Scorpion B lives
+// inside the Barbarian Outpost, whose gate lets a player through only at %barcrawl 2 (areas/area_barbarian_outpost/
+// scripts/outpost_gate.rs2:1-5), and %barcrawl never goes back from 2 (barbarian_outpost_guard.rs2:5-9). So a held
+// cage with scorpion B shows a finished Barcrawl, which the client cannot read from varp 77.
+export const SCORPION_CAGES_WITH_B: readonly number[] = [458, 460, 461, 463];
+export const barcrawlDoneByCage = (held: (id: number) => number): boolean => SCORPION_CAGES_WITH_B.some((id) => held(id) > 0);
+
 // The bars that the card's scroll lines name as completed, or undefined when a bar has no line.
 export function barcrawlSigned(lines: readonly string[]): Set<BarcrawlBar> | undefined {
     const text = lines.map((l) => l.replace(/@[a-z0-9]+@/gi, '').trim());

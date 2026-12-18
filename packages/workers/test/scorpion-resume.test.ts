@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { componentId } from '../../core/src/logout';
-import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, SCROLL, barcrawlCost, barcrawlSigned, readBarcrawlCard, type BarcrawlBar } from '../src/quest/barcrawl';
+import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, SCROLL, barcrawlCost, barcrawlDoneByCage, barcrawlSigned, readBarcrawlCard, type BarcrawlBar } from '../src/quest/barcrawl';
 import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_OUTPOST_WEST, SCORPION_SEERS } from '../src/quest/resume';
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
@@ -102,4 +102,15 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     const falador = { x: 2965, z: 3376, level: 0 };
     expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);
     expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_OUTPOST_WEST);
+    // A cage with scorpion B: the outpost is done, so the run goes on from where it stands.
+    expect(r.start!(2, (id) => (id === 460 ? 1 : 0), falador)).toEqual(falador);
+});
+
+test('a cage that holds scorpion B shows a finished Barcrawl, and the sweep stages no Barcrawl kit for it', () => {
+    // pack/obj.pack: 456 empty, 457 a, 458 ab, 459 ac, 460 b, 461 bc, 462 c, 463 full.
+    const done = (id: number) => barcrawlDoneByCage((held) => (held === id ? 1 : 0));
+    expect([456, 457, 458, 459, 460, 461, 462, 463].filter(done)).toEqual([458, 460, 461, 463]);
+    const base = new Map([[COINS, 10]]);
+    expect(scorpionBarcrawlNeeds(base, done(460) ? 2 : undefined)).toEqual(base);
+    expect(scorpionBarcrawlNeeds(base, done(457) ? 2 : undefined).get(COINS)).toBe(10 + BARCRAWL_FULL_COST);
 });
