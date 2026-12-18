@@ -1033,6 +1033,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
+    // Direct runs stopped between the relic and the lever (quest-itwatchtower.ts gates each block on its stage;
+    // watchtower-prep.ts stages the banked quest items first). Before, the script refused: "Watch Tower journal stage N
+    // has no resume". 4: the relic given, Grew's crystal held. 7: the mad skavid's crystal, a nightshade, the east gate
+    // paid (%gutanoth_gold 214 = 2). 10: the magic ogre potion held.
+    ...([
+      [4, [2380], [], (s: string) => s.includes('MILESTONE 6 ') && !s.includes('MILESTONE 3 ')],
+      [7, [2380, 2381, 2398], [560, 2357], (s: string) => s.includes('MILESTONE 8 ') && !s.includes('MILESTONE skavid ')],
+      [10, [2380, 2381, 2395], [560, 2357, 249, 227, 2391, 247], (s: string) => s.includes('MILESTONE 11 ') && !s.includes('MILESTONE 8 ')],
+    ] as const).map(([stage, add, spent, steps]) => ({
+      key: `extra:watchtower-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_itwatchtower!,
+        varps: { ...PRESETS.quest_itwatchtower!.varps, 212: stage, ...(stage >= 7 ? { 214: 2 } : {}) },
+        inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => !(spent as readonly number[]).includes(i.id) && i.id !== 536), ...add.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && s.includes(`WT_FROM ${stage} `) && steps(s) } as BenchCase)),
     // A run stopped at Toban for want of a dragon bone (live IronHaggis plan-63): %itwatchtower 2 (varp 212) with Og,
     // Grew and Toban asked (%itwatchtower_bits 213: bits 1, 3, 5 = 42), Toban's key and a dragon bone held. The script
     // reads the journal, skips the wizard, Og's key and Grew's first talk, and uses the bone on Toban.

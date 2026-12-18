@@ -14,7 +14,7 @@
 //    closed pockets reached only by their scripted crossings. The two Gu'Tanoth gates are walls for the walk planner.
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
+import { itwatchtowerDirectFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
 import {
     buyFromNpcShop,
     closeBankChecked,
@@ -59,13 +59,17 @@ const startStage = async (): Promise<number> => {
     if (flag() === 'complete') await q.fail('refused: Watch Tower is complete');
     if (flag() !== 'started') return 0;
     const stage = await readQuestJournalStage(q, 'itwatchtower', /Watch Tower/i, itwatchtowerJournalStage);
-    const from = stage === 2 ? 2 : itwatchtowerFrom(stage);
+    // 2-10 go on from the journal stage: each block below is gated on FROM, and the prep step (watchtower-prep.ts
+    // WATCHTOWER_QUEST_ITEMS) takes the quest items of a stopped run out of the bank. The sweep keeps 1 and 11 only.
+    const from = itwatchtowerDirectFrom(stage);
     if (from === undefined) await q.fail(`refused: Watch Tower journal stage ${stage} has no resume`);
     return from!;
 };
 const FROM = await startStage();
 const ALL_OPEN: WatchtowerOgreTasks = { og: 'open', grew: 'open', toban: 'open' };
-const tasks: WatchtowerOgreTasks = FROM === 2 ? await readQuestJournalStage(q, 'itwatchtower', /Watch Tower/i, itwatchtowerOgreTasks) : ALL_OPEN;
+// From 3 (the relic made) the three ogre tasks are done. Benches: extra:watchtower-resume-4, -7 and -10.
+const ALL_DONE: WatchtowerOgreTasks = { og: 'done', grew: 'done', toban: 'done' };
+const tasks: WatchtowerOgreTasks = FROM === 2 ? await readQuestJournalStage(q, 'itwatchtower', /Watch Tower/i, itwatchtowerOgreTasks) : FROM >= 3 ? ALL_DONE : ALL_OPEN;
 console.log(`WT_FROM ${FROM} og=${tasks.og} grew=${tasks.grew} toban=${tasks.toban}`);
 try {
     let questDone = false;
@@ -305,40 +309,42 @@ try {
         }
 
         // 6. Toban's plateau: Toban (two menus, then the bones), Gorad's tooth, the chest (gold), the ladder down.
-        await go('toban cave', 2499, 2990, 2);
-        await opLocUntil("toban's cave", L.tobanCave, () => onPlateau(), { ticks: 30 });
-        m = mark();
-        await go('toban', 2576, 3027, 3);
-        // A Toban who already asked takes the bones on use (toban.rs2:28-33): no talk first.
-        if (tasks.toban === 'open') await talk('toban 1', N.toban, [/I seek entrance to the city of ogres/i, /I could do something for you/i], () => seen(/bones of an adult dragon/i, m));
-        if (tasks.toban !== 'done' && !q.has(O.part3)) await give('bones on toban', O.bones, N.toban, () => q.has(O.part3));
-        if (tasks.grew !== 'done' && !q.has(O.tooth) && !q.has(O.part2)) {
-            // Gorad (cl68): the tooth comes from his death queue only with a free slot (gorad.rs2:28-34).
-            const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2;
-            for (let k = 0; k < 12 && !q.has(O.tooth); k++) {
-                await q.guard('gorad');
-                if (q.inv().length >= 28) await q.fail('gorad: no free slot for the tooth');
-                let g = npcOf(N.gorad);
-                if (!g) { await go('gorad', 2577, 3021, 3); g = npcOf(N.gorad); }
-                if (!g) { await q.waitTicks(5); continue; }
-                const t0 = q.T(), m0 = mark();
-                await q.s.direct({ type: 'interactNpc', npcIndex: g.index, optionIndex: attackOp(g), reason: 'SDK' });
-                await q.waitUntil(() => q.has(O.tooth) || seen(/already under attack/i, m0) || !npcOf(N.gorad), 60);
-                if (seen(/already under attack/i, m0)) {
-                    // Single combat: an ogre that hits us first pins us; kill the nearest one, then back to Gorad.
-                    const o = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === N.ogre && n.distance <= 3).sort((a: any, b: any) => a.distance - b.distance)[0];
-                    if (o) { console.log(`NOTE an ogre pins us at ${o.x},${o.z}`); await q.s.direct({ type: 'interactNpc', npcIndex: o.index, optionIndex: attackOp(o), reason: 'SDK' }); await q.waitUntil(() => !npcOf(N.ogre) || npcOf(N.ogre).index !== o.index || q.T() - t0 > 80, 80); }
+        if (FROM < 3) {
+            await go('toban cave', 2499, 2990, 2);
+            await opLocUntil("toban's cave", L.tobanCave, () => onPlateau(), { ticks: 30 });
+            m = mark();
+            await go('toban', 2576, 3027, 3);
+            // A Toban who already asked takes the bones on use (toban.rs2:28-33): no talk first.
+            if (tasks.toban === 'open') await talk('toban 1', N.toban, [/I seek entrance to the city of ogres/i, /I could do something for you/i], () => seen(/bones of an adult dragon/i, m));
+            if (tasks.toban !== 'done' && !q.has(O.part3)) await give('bones on toban', O.bones, N.toban, () => q.has(O.part3));
+            if (tasks.grew !== 'done' && !q.has(O.tooth) && !q.has(O.part2)) {
+                // Gorad (cl68): the tooth comes from his death queue only with a free slot (gorad.rs2:28-34).
+                const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /^attack$/i.test(o.text))?.opIndex ?? 2;
+                for (let k = 0; k < 12 && !q.has(O.tooth); k++) {
+                    await q.guard('gorad');
+                    if (q.inv().length >= 28) await q.fail('gorad: no free slot for the tooth');
+                    let g = npcOf(N.gorad);
+                    if (!g) { await go('gorad', 2577, 3021, 3); g = npcOf(N.gorad); }
+                    if (!g) { await q.waitTicks(5); continue; }
+                    const t0 = q.T(), m0 = mark();
+                    await q.s.direct({ type: 'interactNpc', npcIndex: g.index, optionIndex: attackOp(g), reason: 'SDK' });
+                    await q.waitUntil(() => q.has(O.tooth) || seen(/already under attack/i, m0) || !npcOf(N.gorad), 60);
+                    if (seen(/already under attack/i, m0)) {
+                        // Single combat: an ogre that hits us first pins us; kill the nearest one, then back to Gorad.
+                        const o = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === N.ogre && n.distance <= 3).sort((a: any, b: any) => a.distance - b.distance)[0];
+                        if (o) { console.log(`NOTE an ogre pins us at ${o.x},${o.z}`); await q.s.direct({ type: 'interactNpc', npcIndex: o.index, optionIndex: attackOp(o), reason: 'SDK' }); await q.waitUntil(() => !npcOf(N.ogre) || npcOf(N.ogre).index !== o.index || q.T() - t0 > 80, 80); }
+                    }
+                    await q.waitUntil(() => q.has(O.tooth), 4);
                 }
-                await q.waitUntil(() => q.has(O.tooth), 4);
+                if (!q.has(O.tooth)) await q.fail("Gorad's tooth");
             }
-            if (!q.has(O.tooth)) await q.fail("Gorad's tooth");
+            if (tasks.og !== 'done' && !q.has(O.gold) && !q.has(O.part1)) {
+                await go('toban chest', 2575, 3030, 1);
+                await opLocUntil("toban's chest", L.tobanChest, () => q.has(O.gold));
+            }
+            await opLocUntil('plateau ladder', L.tobanLadder, () => !onPlateau(), { ticks: 25 });
+            q.milestone('toban');
         }
-        if (tasks.og !== 'done' && !q.has(O.gold) && !q.has(O.part1)) {
-            await go('toban chest', 2575, 3030, 1);
-            await opLocUntil("toban's chest", L.tobanChest, () => q.has(O.gold));
-        }
-        await opLocUntil('plateau ladder', L.tobanLadder, () => !onPlateau(), { ticks: 25 });
-        q.milestone('toban');
 
         // 7. Og: the gold -> relic part 1 (no menu while the gold is held, og.rs2:44-54).
         if (tasks.og !== 'done' && !q.has(O.part1)) {
@@ -352,47 +358,60 @@ try {
             await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
         }
         // The potion needs jangerberries: a resumed run past Grew still crosses for the island spawn when none is held.
-        if (!q.has(O.berries)) {
+        if (FROM < 10 && !q.has(O.berries)) {
             await islandIn();
             await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
             await pickup('island berries', O.berries);
         }
         if (onIsland()) await islandOut();
         // 9. The three parts on the wizard -> the ogre relic (=3).
-        await toTop();
-        for (const p of [O.part1, O.part2, O.part3]) if (q.has(p)) await give(`part ${p}`, p, N.wizard, () => !q.has(p));
-        if (!(await q.waitUntil(() => q.has(O.relic), 20))) await q.fail('ogre relic');
-        q.milestone(3);
+        if (FROM < 3) {
+            await toTop();
+            for (const p of [O.part1, O.part2, O.part3]) if (q.has(p)) await give(`part ${p}`, p, N.wizard, () => !q.has(p));
+            if (!(await q.waitUntil(() => q.has(O.relic), 20))) await q.fail('ogre relic');
+            q.milestone(3);
+        }
 
         // 10. The relic on the NW gate guard -> inside Gu'Tanoth (=4). The gate is reached from the east along z 3062.
-        await toGround();
-        await go('NW gate', 2509, 3062, 2);
-        await give('relic on guard', O.relic, N.guard2, () => x() <= 2503 && z() < 3064);
-        await drop(O.relic);
-        q.milestone(4);
+        if (FROM < 4) {
+            await toGround();
+            await go('NW gate', 2509, 3062, 2);
+            await give('relic on guard', O.relic, N.guard2, () => x() <= 2503 && z() < 3064);
+            await drop(O.relic);
+            q.milestone(4);
+        }
         // 11. Rock cake (thieving 15; the trader within 3 tiles refuses, ogre_trader.rs2:26-30), then the battlement guard:
         // "But I am a friend to ogres..." sets market 1; the next op with the cake gives it and climbs over.
-        {
-            const stand = { x: 2506, z: 3024 };
-            await q.walk('cake counter', [{ ...stand, tol: 0 }]);
-            for (let t = 0; t < 150 && !q.has(O.cake); t++) {
-                await q.guard('cake');
-                if (x() !== stand.x || z() !== stand.z) { await q.dash('cake stand', stand.x, stand.z, 0, 10); continue; }
-                const tr = npcOf(N.trader2);
-                // tileX/tileZ: x/z are a render position, offset by floor(size/2) for this 2x2 npc.
-                if (tr && Math.max(Math.abs((tr.tileX ?? tr.x) - stand.x), Math.abs((tr.tileZ ?? tr.z) - stand.z)) <= 3) { await q.waitTicks(2); continue; }
-                await q.opLoc(locOf(L.counter), 1);
-                await q.waitUntil(() => q.has(O.cake), 3);
+        // At 5 the city guard asked for the death rune (city_guard.rs2:39); 6 holds the map.
+        if (FROM < 6) {
+            // A resume at 4 or 5 from outside: the NW gate opens from 4 on (quest_itwatchtower.rs2 open_gutanoth_gate).
+            if (FROM >= 4 && !wCity()) {
+                await toGround();
+                await go('gate2 outside', 2504, 3062, 0);
+                await opLocUntil('gate2 in', L.gate2, () => x() <= 2503 && z() <= 3063);
             }
-            if (!q.has(O.cake)) await q.fail('rock cake');
+            {
+                const stand = { x: 2506, z: 3024 };
+                await q.walk('cake counter', [{ ...stand, tol: 0 }]);
+                for (let t = 0; t < 150 && !q.has(O.cake); t++) {
+                    await q.guard('cake');
+                    if (x() !== stand.x || z() !== stand.z) { await q.dash('cake stand', stand.x, stand.z, 0, 10); continue; }
+                    const tr = npcOf(N.trader2);
+                    // tileX/tileZ: x/z are a render position, offset by floor(size/2) for this 2x2 npc.
+                    if (tr && Math.max(Math.abs((tr.tileX ?? tr.x) - stand.x), Math.abs((tr.tileZ ?? tr.z) - stand.z)) <= 3) { await q.waitTicks(2); continue; }
+                    await q.opLoc(locOf(L.counter), 1);
+                    await q.waitUntil(() => q.has(O.cake), 3);
+                }
+                if (!q.has(O.cake)) await q.fail('rock cake');
+            }
+            await go('battlement', 2506, 3011, 0);
+            await opLocUntil('battlement', L.battlement, () => jumpPocket(), { pats: [/but I am a friend to ogres/i], tries: 8 });
+            // 12. The chasm jump (guard4 within 8: "Okay, I'll pay it.", 20 gp) -> the ledge; a death rune on the city guard -> map.
+            await go('chasm', 2531, 3026, 0);
+            await opLocUntil('chasm jump', L.jump1, () => ledgeBox(), { pats: [/okay, I'll pay it/i], tries: 8 });
+            await give('death rune on guard', O.death, N.cityGuard, () => q.has(O.map));
+            q.milestone(6);
         }
-        await go('battlement', 2506, 3011, 0);
-        await opLocUntil('battlement', L.battlement, () => jumpPocket(), { pats: [/but I am a friend to ogres/i], tries: 8 });
-        // 12. The chasm jump (guard4 within 8: "Okay, I'll pay it.", 20 gp) -> the ledge; a death rune on the city guard -> map.
-        await go('chasm', 2531, 3026, 0);
-        await opLocUntil('chasm jump', L.jump1, () => ledgeBox(), { pats: [/okay, I'll pay it/i], tries: 8 });
-        await give('death rune on guard', O.death, N.cityGuard, () => q.has(O.map));
-        q.milestone(6);
         // 13. Back: jump2, the battlement west, gate2 out. The death-rune use can leave the bot one row south of the ledge
         // box, so the ledge is also the jump landing's walk region (their fix 180).
         const ledge = () => ledgeBox() || (sameRegion(2530, 3029) && !sameRegion(2549, 3031));
@@ -405,7 +424,7 @@ try {
         if (wCity()) await gate2Out();
 
         // 14. Caves (map + a lit light): 5 scared skavid, 4 Cur, 3 Ar, 2 Ig (+ nightshade), 1 Nod.
-        if (!q.inv().some((i: any) => LIGHTS.includes(i.id))) await q.fail('no lit light for the caves');
+        if (FROM < 7 && !q.inv().some((i: any) => LIGHTS.includes(i.id))) await q.fail('no lit light for the caves');
         const cave = async (label: string, entry: L, exit: L, talker: number, pats: RegExp[], done: (m: number) => boolean, pick: number[] = []) => {
             if (!inCaves()) {
                 await go(`${label} entry`, entry.x, entry.z, 3);
@@ -417,51 +436,54 @@ try {
             await opLocUntil(`${label} out`, exit, () => !inCaves());
         };
         const understood = (m0: number) => seen(/skavid understood you/i, m0);
-        await cave('cave5', L.cave5, L.exit5, N.scared, [/okay, okay, I'm not going to hurt you/i], m0 => seen(/those will gets you started/i, m0));
-        await cave('cave4', L.cave4, L.exit4, N.talker3, [/^cur\.$/i], understood);
-        await cave('cave3', L.cave3, L.exit3, N.talker2, [/^ar\.$/i], understood);
-        await cave('cave2', L.cave2, L.exit2, N.talker1, [/^ig\.$/i], understood, [O.nightshade]);
-        await cave('cave1', L.cave1, L.exit1, N.talker4, [/^nod\.$/i], understood);
-        q.milestone('skavid');
-        // 15. The east gate: the first gold-bar use pushes the bot to the hill (ogre_guard.rs2:21-28), the second lets it in.
-        for (let k = 0; k < 3 && !ePocket(); k++) {
-            await go('east gate', 2549, 3031, 3);
-            const m0 = mark();
-            await give('gold to guard1', O.goldBar, N.guard1, () => ePocket() || seen(/pushes you outside/i, m0), [], 3);
-            if (!ePocket()) await q.waitTicks(2);
-        }
-        if (!ePocket()) await q.fail('east gate (gold bar)');
-        // 16. Cave 6: the mad skavid's line is random(3); "Ar cur" -> Gor, "Bidith ig" -> Cur, "Cur tanath" -> Bidith. A wrong
-        // answer costs nothing: talk again.
-        await go('cave6 entry', 2528, 3012, 1);
-        await opLocUntil('cave6 in', L.cave6, () => inCaves(), { ticks: 25 });
-        for (let k = 0; k < 8 && !q.has(O.c2); k++) {
-            await q.guard('mad skavid');
-            const m0 = mark();
-            const n = npcOf(N.mad);
-            if (!n) await q.fail('no mad skavid');
-            await q.talkTo(n);
-            await q.waitUntil(() => q.dialogOpen(), 25);
-            for (let w = 0; w < 40 && !q.has(O.c2); w++) {
-                await q.guard('mad skavid');
-                const d: any = q.s.sdk.getDialog();
-                if (!d?.isOpen) { if (w > 3) break; await q.waitTicks(1); continue; }
-                if (d.isWaiting) { await q.waitTicks(1); continue; }
-                const opts = (d.options ?? []).filter((o: any) => !/click here to continue/i.test(o.text));
-                if (opts.length) {
-                    const want = seen(/ar cur/i, m0) ? /^gor\.$/i : seen(/bidith ig/i, m0) ? /^cur\.$/i : seen(/cur tanath/i, m0) ? /^bidith\.$/i : /^gor\.$/i;
-                    const o = opts.find((e: any) => want.test(e.text)) ?? opts[0];
-                    await q.s.sdk.sendClickDialog(o.index);
-                } else await q.s.sdk.sendClickDialog(0);
-                await q.waitTicks(1);
+        // 7 holds the mad skavid's crystal: the caves and the east gate are done.
+        if (FROM < 7) {
+            await cave('cave5', L.cave5, L.exit5, N.scared, [/okay, okay, I'm not going to hurt you/i], m0 => seen(/those will gets you started/i, m0));
+            await cave('cave4', L.cave4, L.exit4, N.talker3, [/^cur\.$/i], understood);
+            await cave('cave3', L.cave3, L.exit3, N.talker2, [/^ar\.$/i], understood);
+            await cave('cave2', L.cave2, L.exit2, N.talker1, [/^ig\.$/i], understood, [O.nightshade]);
+            await cave('cave1', L.cave1, L.exit1, N.talker4, [/^nod\.$/i], understood);
+            q.milestone('skavid');
+            // 15. The east gate: the first gold-bar use pushes the bot to the hill (ogre_guard.rs2:21-28), the second lets it in.
+            for (let k = 0; k < 3 && !ePocket(); k++) {
+                await go('east gate', 2549, 3031, 3);
+                const m0 = mark();
+                await give('gold to guard1', O.goldBar, N.guard1, () => ePocket() || seen(/pushes you outside/i, m0), [], 3);
+                if (!ePocket()) await q.waitTicks(2);
             }
-            await q.converse([], () => !q.dialogOpen(), 10);
-            console.log(`NOTE mad skavid try ${k + 1}: ${q.has(O.c2) ? 'crystal' : 'wrong'}`);
+            if (!ePocket()) await q.fail('east gate (gold bar)');
+            // 16. Cave 6: the mad skavid's line is random(3); "Ar cur" -> Gor, "Bidith ig" -> Cur, "Cur tanath" -> Bidith. A wrong
+            // answer costs nothing: talk again.
+            await go('cave6 entry', 2528, 3012, 1);
+            await opLocUntil('cave6 in', L.cave6, () => inCaves(), { ticks: 25 });
+            for (let k = 0; k < 8 && !q.has(O.c2); k++) {
+                await q.guard('mad skavid');
+                const m0 = mark();
+                const n = npcOf(N.mad);
+                if (!n) await q.fail('no mad skavid');
+                await q.talkTo(n);
+                await q.waitUntil(() => q.dialogOpen(), 25);
+                for (let w = 0; w < 40 && !q.has(O.c2); w++) {
+                    await q.guard('mad skavid');
+                    const d: any = q.s.sdk.getDialog();
+                    if (!d?.isOpen) { if (w > 3) break; await q.waitTicks(1); continue; }
+                    if (d.isWaiting) { await q.waitTicks(1); continue; }
+                    const opts = (d.options ?? []).filter((o: any) => !/click here to continue/i.test(o.text));
+                    if (opts.length) {
+                        const want = seen(/ar cur/i, m0) ? /^gor\.$/i : seen(/bidith ig/i, m0) ? /^cur\.$/i : seen(/cur tanath/i, m0) ? /^bidith\.$/i : /^gor\.$/i;
+                        const o = opts.find((e: any) => want.test(e.text)) ?? opts[0];
+                        await q.s.sdk.sendClickDialog(o.index);
+                    } else await q.s.sdk.sendClickDialog(0);
+                    await q.waitTicks(1);
+                }
+                await q.converse([], () => !q.dialogOpen(), 10);
+                console.log(`NOTE mad skavid try ${k + 1}: ${q.has(O.c2) ? 'crystal' : 'wrong'}`);
+            }
+            if (!q.has(O.c2)) await q.fail('mad skavid crystal');
+            if (q.cnt(O.nightshade) < 2) await pickup('cave6 nightshade', O.nightshade);
+            await opLocUntil('cave6 out', L.exit6, () => !inCaves());
+            q.milestone(7);
         }
-        if (!q.has(O.c2)) await q.fail('mad skavid crystal');
-        if (q.cnt(O.nightshade) < 2) await pickup('cave6 nightshade', O.nightshade);
-        await opLocUntil('cave6 out', L.exit6, () => !inCaves());
-        q.milestone(7);
 
         // 17. Nightshade on the enclave guard -> the enclave (=8 the first time); out by the enclave cave (-> 2540,3054).
         const enclaveIn = async () => {
@@ -481,81 +503,85 @@ try {
             await go('enclave exit', 2598, 9467, 1);
             await opLocUntil('enclave exit', L.enclaveExit, () => !inEnclave());
         };
-        await enclaveIn();
-        await enclaveOut();
-        q.milestone(8);
+        if (FROM < 8) {
+            await enclaveIn();
+            await enclaveOut();
+            q.milestone(8);
+        }
 
         // 18. Wizard (=9), brew the potion (guam on water, berries on it, the bones used last: ogre_potion.rs2), give it (=10).
-        await toTop();
-        m = mark();
-        await talk('wizard potion', N.wizard, [], () => seen(/brushing up herblore and magic/i, m));
-        await q.step('guam vial', () => q.useOnItem(O.guam, O.water), () => q.has(O.guamvial), 6, 3);
-        await q.step('janger vial', () => q.useOnItem(O.berries, O.guamvial), () => q.has(O.guamjanger), 6, 3);
-        // Recover ground bat bones if prep finished without depositing them (e.g. coal trucks bat drop out of radius).
-        if (!q.has(O.batBones)) {
-            const qp = q as unknown as QuestPrepHandle;
-            if (!(q.has(O.rawBatBones) && q.has(O.pestle))) {
-                await toGround();
-                const bank = await openBankChecked(qp, 'yanille bank bat bones', { x: 2613, z: 3092 });
-                if ((bank[O.batBones] ?? 0) > 0) {
-                    await withdrawIdsChecked(qp, [{ id: O.batBones, amount: 1 }]);
-                } else {
-                    const reqs: Array<{ id: number; amount: number }> = [];
-                    if (!q.has(O.pestle) && (bank[O.pestle] ?? 0) > 0) reqs.push({ id: O.pestle, amount: 1 });
-                    if (!q.has(O.rawBatBones) && (bank[O.rawBatBones] ?? 0) > 0) reqs.push({ id: O.rawBatBones, amount: 1 });
-                    if (reqs.length) await withdrawIdsChecked(qp, reqs);
-                }
-                if (!q.has(O.batBones) && !q.has(O.pestle)) {
-                    await fromBank(qp, () => q.travel('jatix pestle watchtower', { x: 2899, z: 3427, tol: 2 }));
-                    await buyFromNpcShop(qp, /^jatix$/i, [{ id: O.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
-                }
-                if (!q.has(O.batBones) && !q.has(O.rawBatBones)) {
-                    await fromBank(qp, () => q.travel('coal trucks giant bats fallback', { x: 2582, z: 3476, tol: 3 }));
-                    const deadline = q.T() + 360;
-                    while (!q.has(O.rawBatBones) && q.T() < deadline) {
-                        await q.guard('giant bat fallback');
-                        const drop = (q.st()?.groundItems ?? [])
-                            .filter((g: any) => g.id === O.rawBatBones && g.reachable !== false)
-                            .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
-                        if (drop) {
-                            const n0 = q.cnt(O.rawBatBones);
-                            await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: O.rawBatBones, reason: 'SDK' });
-                            await q.waitUntil(() => q.cnt(O.rawBatBones) > n0, 12);
-                            continue;
-                        }
-                        const bat = (q.st()?.nearbyNpcs ?? [])
-                            .filter((n: any) => (n.id === 78 || /giant bat/i.test(n.name ?? '')) && n.reachable !== false)
-                            .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
-                        if (!bat) {
-                            await go('coal trucks bats center', 2582, 3476, 3);
-                            await q.waitTicks(3);
-                            continue;
-                        }
-                        if ((bat.distance ?? 0) > 10 && typeof bat.x === 'number' && typeof bat.z === 'number') {
-                            await go('approach giant bat', bat.x, bat.z, 4);
-                        }
-                        const c = (q.pos() as any)?.combat;
-                        if (!(c?.inCombat && c.targetIndex === bat.index)) await q.attackNpc(bat);
-                        await q.waitUntil(
-                            () => q.has(O.rawBatBones) || (q.st()?.groundItems ?? []).some((g: any) => g.id === O.rawBatBones && g.reachable !== false),
-                            4,
-                        );
+        if (FROM < 10) {
+            await toTop();
+            m = mark();
+            if (FROM < 9) await talk('wizard potion', N.wizard, [], () => seen(/brushing up herblore and magic/i, m));
+            await q.step('guam vial', () => q.useOnItem(O.guam, O.water), () => q.has(O.guamvial), 6, 3);
+            await q.step('janger vial', () => q.useOnItem(O.berries, O.guamvial), () => q.has(O.guamjanger), 6, 3);
+            // Recover ground bat bones if prep finished without depositing them (e.g. coal trucks bat drop out of radius).
+            if (!q.has(O.batBones)) {
+                const qp = q as unknown as QuestPrepHandle;
+                if (!(q.has(O.rawBatBones) && q.has(O.pestle))) {
+                    await toGround();
+                    const bank = await openBankChecked(qp, 'yanille bank bat bones', { x: 2613, z: 3092 });
+                    if ((bank[O.batBones] ?? 0) > 0) {
+                        await withdrawIdsChecked(qp, [{ id: O.batBones, amount: 1 }]);
+                    } else {
+                        const reqs: Array<{ id: number; amount: number }> = [];
+                        if (!q.has(O.pestle) && (bank[O.pestle] ?? 0) > 0) reqs.push({ id: O.pestle, amount: 1 });
+                        if (!q.has(O.rawBatBones) && (bank[O.rawBatBones] ?? 0) > 0) reqs.push({ id: O.rawBatBones, amount: 1 });
+                        if (reqs.length) await withdrawIdsChecked(qp, reqs);
                     }
-                    if (!q.has(O.rawBatBones)) await q.fail('fallback giant bat bones');
-                }
-                await closeBankChecked(qp);
-                if (!q.has(O.batBones)) {
+                    if (!q.has(O.batBones) && !q.has(O.pestle)) {
+                        await fromBank(qp, () => q.travel('jatix pestle watchtower', { x: 2899, z: 3427, tol: 2 }));
+                        await buyFromNpcShop(qp, /^jatix$/i, [{ id: O.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
+                    }
+                    if (!q.has(O.batBones) && !q.has(O.rawBatBones)) {
+                        await fromBank(qp, () => q.travel('coal trucks giant bats fallback', { x: 2582, z: 3476, tol: 3 }));
+                        const deadline = q.T() + 360;
+                        while (!q.has(O.rawBatBones) && q.T() < deadline) {
+                            await q.guard('giant bat fallback');
+                            const drop = (q.st()?.groundItems ?? [])
+                                .filter((g: any) => g.id === O.rawBatBones && g.reachable !== false)
+                                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+                            if (drop) {
+                                const n0 = q.cnt(O.rawBatBones);
+                                await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: O.rawBatBones, reason: 'SDK' });
+                                await q.waitUntil(() => q.cnt(O.rawBatBones) > n0, 12);
+                                continue;
+                            }
+                            const bat = (q.st()?.nearbyNpcs ?? [])
+                                .filter((n: any) => (n.id === 78 || /giant bat/i.test(n.name ?? '')) && n.reachable !== false)
+                                .sort((a: any, b: any) => (a.distance ?? 99) - (b.distance ?? 99))[0];
+                            if (!bat) {
+                                await go('coal trucks bats center', 2582, 3476, 3);
+                                await q.waitTicks(3);
+                                continue;
+                            }
+                            if ((bat.distance ?? 0) > 10 && typeof bat.x === 'number' && typeof bat.z === 'number') {
+                                await go('approach giant bat', bat.x, bat.z, 4);
+                            }
+                            const c = (q.pos() as any)?.combat;
+                            if (!(c?.inCombat && c.targetIndex === bat.index)) await q.attackNpc(bat);
+                            await q.waitUntil(
+                                () => q.has(O.rawBatBones) || (q.st()?.groundItems ?? []).some((g: any) => g.id === O.rawBatBones && g.reachable !== false),
+                                4,
+                            );
+                        }
+                        if (!q.has(O.rawBatBones)) await q.fail('fallback giant bat bones');
+                    }
+                    await closeBankChecked(qp);
+                    if (!q.has(O.batBones)) {
+                        await q.step('grind bat bones', () => q.useOnItem(O.pestle, O.rawBatBones), () => q.has(O.batBones), 8, 3);
+                    }
+                    await q.travel('return watchtower', { x: 2549, z: 3121, tol: 3 });
+                    await toTop();
+                } else {
                     await q.step('grind bat bones', () => q.useOnItem(O.pestle, O.rawBatBones), () => q.has(O.batBones), 8, 3);
                 }
-                await q.travel('return watchtower', { x: 2549, z: 3121, tol: 3 });
-                await toTop();
-            } else {
-                await q.step('grind bat bones', () => q.useOnItem(O.pestle, O.rawBatBones), () => q.has(O.batBones), 8, 3);
             }
+            await q.step('ogre potion', () => q.useOnItem(O.batBones, O.guamjanger), () => q.has(O.potion), 6, 3);
+            await give('potion on wizard', O.potion, N.wizard, () => q.has(O.magicPotion));
+            q.milestone(10);
         }
-        await q.step('ogre potion', () => q.useOnItem(O.batBones, O.guamjanger), () => q.has(O.potion), 6, 3);
-        await give('potion on wizard', O.potion, N.wizard, () => q.has(O.magicPotion));
-        q.milestone(10);
 
         // 19. The enclave: the potion on 6 shamans (crystal 3 on the 6th; never talk to one, ogre_shaman.rs2:1-5), the Rock of
         // Dalgroth (op 2, crystal 4), out. Blue dragons share the cave: the anti-dragon shield is worn.
