@@ -1294,3 +1294,48 @@ test('a quest walk passes unarmed single-way attackers and leaves for weapons, m
  expect(wildyRetreatReason([threat({ targeting: true })], { ...me, hp: 38 }, known)).toMatch(/hp 38 of 76/);
  expect(wildyRetreatReason([threat()], { ...me, hp: 38 }, known)).toBeNull();
 });
+
+test('a step clicks a message page when it opens, so a give behind ~mesbox needs one send and no retry', async () => {
+ const { openQuest } = await import('./quest-lib');
+ // The Witch's House pot (quest_ball.rs2:7-8): the message opens the tick after the click, the key comes the tick
+ // after the message is clicked. Route run 50062386793 clicked it 10 ticks late and sent the pot a second time.
+ let tick = 0, sends = 0, clicks = 0, openAt = Infinity, keyAt = Infinity;
+ const callbacks = new Set<() => void>();
+ const page = () => tick >= openAt && keyAt === Infinity;
+ const session: any = {
+  name: 'PotBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 2899, worldZ: 3474, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: tick >= keyAt ? [{ id: 2409, name: 'Door key', count: 1, slot: 0 }] : [],
+    equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], gameMessages: [], varps: {},
+    dialog: { isOpen: page(), text: '', options: [] },
+   }),
+   getInventory: () => (tick >= keyAt ? [{ id: 2409, name: 'Door key', count: 1, slot: 0 }] : []),
+   getDialog: () => (page()
+    ? { isOpen: true, isWaiting: false, options: [{ index: 1, text: 'Click here to continue', componentId: 972, buttonType: 6 }] }
+    : { isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => { if (page()) { clicks++; keyAt = tick + 1; } return { success: true }; },
+  },
+  direct: async () => ({ success: true }),
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  const start = tick;
+  await q.step('pot', () => { sends++; openAt = tick + 1; }, () => tick >= keyAt, 10, 4);
+  expect(sends).toBe(1);
+  expect(clicks).toBe(1);
+  expect(tick - start).toBeLessThan(8);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
