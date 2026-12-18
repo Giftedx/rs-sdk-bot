@@ -65,8 +65,8 @@ test('owned salmon covers most of the Treus pack, so the shark trip fishes only 
     expect(treusSharkShortfall(stock(0), 99)).toBe(8);
     expect(treusSharkShortfall(stock(8), 99)).toBe(0);
     expect(treusSharkShortfall(stock(7), 99)).toBe(1);
-    // Cakes are meals for the sweep but not MINE_FOOD for the Treus script: they cover nothing.
-    expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(14);
+    // The Treus script eats a cake after its MINE_FOOD (openQuest resolveQuestFood), so cakes count at 12 a cake.
+    expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(3);
     const plan = planMorytaniaPrep(stock(0), 99, 99, new Set(), true);
     expect(plan.needFallbackSharks).toBe(true);
     // 8 for Treus and 1 for the Priest in Peril fight, not the 22 of the method's own target.

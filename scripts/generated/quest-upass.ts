@@ -114,9 +114,9 @@ try {
     // Eats until hp >= hpTo (before the temple's bolts and the big fights).
     const topUp = async (hpTo: number) => {
         for (let i = 0; i < 8 && q.hp() < hpTo; i++) {
-            const f = q.inv().find((e: any) => FOOD_IDS.includes(e.id));
+            const f = q.meal();
             if (!f) break;
-            await q.s.direct({ type: 'useInventoryItem', slot: f.slot, optionIndex: 1, reason: 'SDK' });
+            await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
     };
@@ -219,13 +219,13 @@ try {
         await q.walk('to lathas door', [{ x: 2576, z: 3293, tol: 0 }]);
         await q.openDoor('lathas door', 2575, 3293);
         await q.climb('castle stairs', () => q.findLoc((l: any) => /stair/i.test(l.name) && l.distance <= 12), /climb-down|^climb$|walk-down/i, () => q.lvl() === 0);
-        const foodInPack = () => q.inv().reduce((n, i: any) => n + (FOOD_IDS.includes(i.id) ? (i.count ?? 1) : 0), 0);
+        const foodInPack = () => q.inv().reduce((n, i: any) => n + (q.food.includes(i.id) ? (i.count ?? 1) : 0), 0);
         const maxStartSlots = 28 - PASS_ORBS.length;
         if (foodInPack() < 14 && q.inv().length < maxStartSlots) {
             await q.walk('to food bank', [{ x: 2616, z: 3333, tol: 2 }]);
             if ((await q.s.bot.openBank()).success && (await q.waitUntil(() => !!q.st()?.bank?.isOpen, 10))) {
                 let left = Math.min(14 - foodInPack(), maxStartSlots - q.inv().length);
-                for (const fid of FOOD_IDS) {
+                for (const fid of q.food) {
                     if (left <= 0) break;
                     const row = (q.st()?.bank?.items ?? []).find((b: any) => b.id === fid && b.count > 0);
                     if (!row) continue;
@@ -580,7 +580,7 @@ try {
         };
         // consume.rs2 refuses a second fish until the third tick. Use those ticks to remove gear (templeSpaceStep).
         // Each pass eats, removes, drops or waits, so the bound covers every meal, worn item and pack item.
-        const meals = FOOD_IDS.filter(id => !(TEMPLE_JUNK as readonly number[]).includes(id));
+        const meals = q.food.filter(id => !(TEMPLE_JUNK as readonly number[]).includes(id));
         let nextMeal = 0;
         for (let i = 0, cap = 3 * (q.inv().length + worn().length) + 6; i < cap; i++) {
             const step = templeSpaceStep({ short: short(), pack: q.inv(), eatReady: q.T() >= nextMeal, canRemove: !!spare() && q.inv().length < 28, meals });

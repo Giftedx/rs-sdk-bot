@@ -21,6 +21,7 @@ import { createTaverleyTravel, runGenericCombatSession } from '../../packages/wo
 import { countById } from '../../packages/core/src/inventory-count';
 import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
 import { gatherItems } from '../../packages/core/src/gather';
+import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 
 export const VIAL_WATER = 227;
 export const VIAL_EMPTY = 229;
@@ -43,8 +44,24 @@ const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
 const GNOME_GATE_NORTH = { x: 2461, z: 3386, level: 0 } as const;
 const GNOME_SWAMP = { x: 2421, z: 3510, level: 0 } as const;
 
-const MELEE_WEAPONS = [4587, 1305, 1434, 1333, 1303, 1215, 35, 1329, 1325, 2402, 1353, 1323, 1321] as const;
 const FOODS = [385, 373, 379, 329, 333, 1891, 315, 361] as const;
+
+// The best melee weapon in the bank that the account can wield, by the sweep's shared rule (sweep-plan fireMeleeWeapon).
+// A private id list here missed the adamant sword that the quest sweep brings for the jogres.
+function bankWeapon<T extends { id: number; count: number }>(s: Session, bankItems: readonly T[]): T | undefined {
+    const level = (skill: string) => s.sdk.getSkill?.(skill)?.baseLevel ?? 1;
+    const id = fireMeleeWeapon(bankItems.map(i => ({ id: i.id, count: i.count })), level);
+    return id === undefined ? undefined : bankItems.find(i => i.id === id);
+}
+
+// Wields the weapon and logs a refusal, so a druid trip without a weapon shows in the log.
+async function wieldWeapon(s: Session, id: number): Promise<boolean> {
+    const item = s.sdk.getInventory().find(i => i.id === id);
+    if (item) await s.bot.equipItem(item);
+    const worn = await waitUntil(s, () => s.sdk.getEquipment().some(e => e.id === id), { timeoutTicks: 3 });
+    if (!worn) console.log(`[TBWT_POT] WIELD_REFUSED ${JSON.stringify({ id, held: !!item })}`);
+    return !!worn;
+}
 
 const TIMED_BLADE_EDGES = new Set(['0,3-0,4', '2,0-2,1', '2,3-3,3']);
 // Handholds fail ~21% at Agility 61 (drops to level 0 pit, ~15t climb-out); rope/log/ledge/plank/lowwall/monkeybars/pillar_top pass ~99-100%.
@@ -864,15 +881,12 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         await depositPack(s, i => i.id === 2528 || i.id === 2875);
         const wornWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
-        const wep = wornWep ? undefined : MELEE_WEAPONS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
+        const wep = wornWep ? undefined : bankWeapon(s, bankItems);
         if (wep) await s.bot.withdrawItem(wep, 1);
         const foodRow = FOODS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
         if (foodRow) await s.bot.withdrawItem(foodRow, Math.min(4, foodRow.count));
         await s.bot.closeBank();
-        if (wep) {
-            const invWep = s.sdk.getInventory().find(i => i.id === wep.id);
-            if (invWep) await s.bot.equipItem(invWep);
-        }
+        if (wep) await wieldWeapon(s, wep.id);
 
         for (let trip = 0; trip < 3 && bankVials + held(s, VIAL_WATER) < wantVials && !stop(); trip++) {
             const tripBankVials = bankVials;
@@ -917,7 +931,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     await depositPack(s, i => i.id === 2528 || i.id === 2875);
     const bankItems = s.sdk.getState()?.bank?.items ?? [];
     const wornWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
-    const wep = wornWep ? undefined : MELEE_WEAPONS.map(id => bankItems.find(i => i.id === id)).find(Boolean);
+    const wep = wornWep ? undefined : bankWeapon(s, bankItems);
     const takeUpTo = async (id: number, count: number) => {
         if (count <= 0) return;
         const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id);
@@ -945,10 +959,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         }
     }
     await s.bot.closeBank();
-    if (wep && held(s, wep.id) > 0) {
-        const invWep = s.sdk.getInventory().find(i => i.id === wep.id);
-        if (invWep) await s.bot.equipItem(invWep);
-    }
+    if (wep && held(s, wep.id) > 0) await wieldWeapon(s, wep.id);
     // Live HaggisIron plan-66 held 4 empty vials in the bank and farmed chaos druids for a 10/128 drop instead.
     const fillVials = Math.min(held(s, VIAL_EMPTY), wantVials - held(s, VIAL_WATER));
     if (fillVials > 0) {

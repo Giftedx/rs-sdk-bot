@@ -195,6 +195,15 @@ export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  definitions=foods;return foods;
 }
 
+/** Build the quest food list: preferred IDs first with remaining edible foods as fallback unless strictFood or empty. */
+export function resolveQuestFood(food?:readonly number[],strictFood=false):number[]{
+ const all=[...questFoodDefinitions().keys()];
+ if(food===undefined)return all;
+ if(strictFood||food.length===0)return [...food];
+ const preferred=new Set(food);
+ return [...food,...all.filter(id=>!preferred.has(id))];
+}
+
 // Cached multi-bite stage expansion (e.g. cake 1891 -> 1893 -> 1895) so per-tick sustain checks do zero graph traversals.
 export function expandFoodStages(foodIds:readonly number[]):ReadonlySet<number>{
  const key=foodIds.join(',');
