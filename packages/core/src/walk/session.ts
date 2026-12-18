@@ -162,6 +162,10 @@ export async function sessionWalker(s: {
             const st = s.sdk.getState() as { player?: { combat?: { inCombat?: boolean } } } | undefined;
             return st?.player?.combat?.inCombat === true;
         },
+        idle: () => {
+            const st = s.sdk.getState() as { player?: { combat?: { inCombat?: boolean } }; modalOpen?: boolean; dialog?: { isOpen?: boolean }; interface?: { isOpen?: boolean } } | undefined;
+            return st?.player?.combat?.inCombat === false && st.modalOpen === false && st.dialog?.isOpen === false && st.interface?.isOpen === false;
+        },
         inWilderness: () => {
             const p = pos();
             return !!p && isInWilderness(p.x, p.z);
