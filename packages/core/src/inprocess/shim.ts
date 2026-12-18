@@ -355,9 +355,10 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             if (recorder && taps) recorder.packets(tick, taps.take());
             tick++;
             const t0 = performance.now();
-            const p = (pushState('s') as { player?: { worldX?: number; worldZ?: number; level?: number } } | null)?.player;
+            const state = pushState('s') as { player?: { worldX?: number; worldZ?: number; level?: number }; dialog?: { isOpen?: boolean } } | null;
+            const p = state?.player;
             const tile = p ? `${p.worldX},${p.worldZ},${p.level}` : null;
-            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile);
+            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen);
             teleported = false;
             if (tile !== null) lastTile = tile;
             hookTeleport();

@@ -24,7 +24,7 @@ p_delay(0);
     expect(r).toMatchObject({ holds: [{ delay: 0 }], free: 0, unread: null });
 });
 
-test('the longest hold of the paths is read, and a move with no delay before the end is free', () => {
+test('the hold is the delay after the last move of a path, and a last move with no delay is free', () => {
     // quest_legends.rs2:549-552: two teleports, each with p_delay(2); a failed roll does not move.
     const boulder = read(`
 [oploc1,_boulder_legends]
@@ -38,7 +38,17 @@ else {
     mes("You only succeed in scratching the rock.");
 }
 `, 'oploc1,_boulder_legends');
-    expect(boulder).toMatchObject({ holds: [{ delay: 2 }, { delay: 2 }], free: 0, unread: null });
+    expect(boulder).toMatchObject({ holds: [{ delay: 2, src: 'scripts/test.rs2:7' }], free: 0, unread: null });
+    // border_gate.rs2:73-75 and :122-124: onto the gate with p_delay(2), then through it with p_delay(0). The bot's next
+    // click follows the last landing.
+    const toll = read(`
+[oploc1,border_gate_toll_left]
+p_teleport(0_51_49_25_59);
+p_delay(2);
+p_teleport(0_51_49_24_59);
+p_delay(0);
+`, 'oploc1,border_gate_toll_left');
+    expect(toll).toMatchObject({ holds: [{ delay: 0 }], free: 0 });
     // quest_druidspirit.rs2:44-54: the fall holds, the clean jump lands with no delay.
     const jump = read(`
 [oploc1,druidjump_loc]
@@ -108,4 +118,63 @@ p_delay(3);
     expect(out.holds['10:1']).toMatchObject({ loc: 'plant', delay: 0 });
     expect(out.holds['11:2']).toMatchObject({ loc: 'own_wall', delay: 3 });
     expect(out.holds['12:1']).toBeUndefined();
+});
+
+test('a delay chain adds up, p_exactmove is a move, a proc delay reads its argument, and a moving proc moves', () => {
+    // quest_legends.rs2:349-353: p_teleport, p_delay(1), mes, p_delay(2) holds 2 + 3 = 5 ticks, the same as p_delay(4).
+    const rock = read(`
+[oploc1,lgshamancaverock3]
+p_teleport(0_43_145_21_61);
+p_delay(1);
+mes("You find a small narrow tunnel that goes for some distance.");
+p_delay(2);
+`, 'oploc1,lgshamancaverock3');
+    expect(rock).toMatchObject({ holds: [{ delay: 4 }], free: 0, unread: null });
+    // upass_obstacles.rs2:122-127 and agility.rs2 agility_exactmove: the swing lands by p_exactmove, then
+    // p_delay($movement_delay) with 0 and p_delay(1): 1 + 2 = 3 ticks. The delays before the swing do not count.
+    const swing = read(`
+[oplocu,loc_2276]
+p_teleport(0_38_151_30_35);
+p_delay(1);
+~agility_exactmove(0);
+mes("You skillfully swing across.");
+p_delay(1);
+[proc,agility_exactmove](int $movement_delay)
+p_exactmove(0_38_151_30_35, 0_38_151_34_35, 45, 70, 1);
+p_delay($movement_delay);
+`, 'oplocu,loc_2276');
+    expect(swing).toMatchObject({ holds: [{ delay: 2 }], free: 0, unread: null });
+    // gnome_gate.rs2: the delays before ~forcemove do not reach the end, because agility_walk moves the player at least
+    // one tile. Its 0-tile return is a path that does not happen.
+    const gate = read(`
+[oploc1,gnome_areagate]
+p_teleport(0_38_53_2_2);
+p_delay(2);
+p_delay(0);
+~agility_walk(0, 3);
+[proc,agility_walk](int $change_x, int $change_z)
+if ($change_x = 0 & $change_z = 0) {
+    return;
+}
+p_teleport(movecoord(coord, 0, 0, 1));
+p_delay(0);
+~agility_walk($change_x, calc($change_z - 1));
+`, 'oploc1,gnome_areagate');
+    expect(gate).toMatchObject({ holds: [{ delay: 0 }], free: 0, unread: null });
+});
+
+test('the paths with a dialogue before the last move are a kind of their own', () => {
+    // border_gate.rs2: the toll is asked in a dialogue, then the gate moves the player.
+    const toll = buildLandingHolds(scripts(`
+[oploc1,border_gate_toll_left]
+~chatplayer("<p,quiz>Can I come through this gate?");
+p_teleport(0_51_49_25_59);
+p_delay(2);
+p_teleport(0_51_49_24_59);
+p_delay(0);
+[proc,chatplayer](string $text)
+p_pausebutton;
+`), new Map([['border_gate_toll_left', { name: 'border_gate_toll_left', props: {}, propLines: {}, file: 'x.loc' } as unknown as ConfigBlock]]), new Map([[2882, 'border_gate_toll_left']]));
+    expect(toll.holds['2882:1']).toMatchObject({ dialogDelay: 0 });
+    expect(toll.holds['2882:1']?.delay).toBeUndefined();
 });

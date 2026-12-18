@@ -3,7 +3,12 @@ import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
 import { createLandingHold, landingHoldTable, locOpKey } from '../src/landing-hold';
 
-const TABLE = { '2893:1': { delay: 0 }, '2919:1': { delay: 2 }, '3522:1': { delay: 2, free: true as const } };
+const TABLE = {
+    '2893:1': { delay: 0, dialogFree: true as const },
+    '2919:1': { delay: 2 },
+    '3522:1': { delay: 2, free: true as const },
+    '2902:1': { dialogDelay: 4 },
+};
 const plant: any = { type: 'interactLoc', locId: 2893, x: 2816, z: 2939, optionIndex: 1, reason: 'test' };
 
 test('a click after a listed loc op lands waits to the landing tick + 1 + the script delay', () => {
@@ -50,6 +55,30 @@ test('no hold without a listed, armed loc op and a teleport that moved the playe
     expect(late.readyAt(plant, 41)).toBe(41);
 });
 
+test('a dialogue after the op picks the dialogue kind of path, and a repeat click keeps it', () => {
+    // Live HaggisIron plan-61, ticks 958-975: the cave rock asks to crawl (quest_legends.rs2:337-341), the bot answers,
+    // clicks the rock again in the delay, and lands at 970. The script holds p_delay(1) + p_delay(2): clicks before 975 drop.
+    const rock = { type: 'interactLoc', locId: 2902, optionIndex: 1 };
+    const h = createLandingHold(TABLE);
+    h.sent(rock, 958);
+    h.tick(960, false, false, true);
+    h.tick(963, false, false, false);
+    h.sent(rock, 967);
+    h.tick(970, true, true, false);
+    expect(h.readyAt(plant, 970)).toBe(975);
+    // With no dialogue the rock has no path that moves: no hold.
+    const direct = createLandingHold(TABLE);
+    direct.sent(rock, 958);
+    direct.tick(970, true, true);
+    expect(direct.readyAt(plant, 970)).toBe(970);
+    // The plant's dialogue path (the jungle escape) can land with no delay: no hold after a dialogue.
+    const escape = createLandingHold(TABLE);
+    escape.sent(plant, 10);
+    escape.tick(11, false, false, true);
+    escape.tick(13, true, true);
+    expect(escape.readyAt(plant, 13)).toBe(13);
+});
+
 test('dialogue, interface and prayer input is never held', () => {
     const h = createLandingHold(TABLE);
     h.sent(plant, 10);
@@ -60,12 +89,15 @@ test('dialogue, interface and prayer input is never held', () => {
     expect(locOpKey({ type: 'interactNpc', locId: 9 })).toBeNull();
 });
 
-test('the committed table holds after the Legends belt and boulders and not after a ladder', () => {
+test('the committed table matches the holds seen in the live tick records', () => {
     const t = landingHoldTable();
     expect(t['2892:1']).toMatchObject({ delay: 0 });
     expect(t['2893:1']).toMatchObject({ delay: 0 });
     for (const id of [2919, 2920, 2921]) expect(t[`${id}:1`]).toMatchObject({ delay: 2 });
-    expect(t['2276:u']).toMatchObject({ delay: 1 });
+    expect(t['2902:1']).toMatchObject({ dialogDelay: 4 }); // cave rock: accepted at landing + 5
+    expect(t['2276:u']).toMatchObject({ delay: 2 }); // rope swing: p_exactmove, then accepted at landing + 3
+    expect(t['2882:1']).toMatchObject({ dialogDelay: 0 }); // toll gate: accepted at landing + 1
+    expect(t['190:1']).toMatchObject({ delay: 0 }); // gnome gate: its forcemove ends with p_delay(0)
     expect(t['1747:1']).toBeUndefined(); // ladder: p_delay(0) comes before p_telejump (ladders.rs2 climb_ladder)
 });
 
