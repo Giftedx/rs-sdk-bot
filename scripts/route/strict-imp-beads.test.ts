@@ -1,7 +1,30 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { impExit, nextBead, takeBead } from './strict-imp-beads';
+import { IMP_DEATH_TICKS, impAttackAction, impDown, impExit, nextBead, settleDeaths, takeBead } from './strict-imp-beads';
+
+test('the hunt attacks an imp with one interaction, so the server follows it when it moves or teleports', () => {
+    const imp = { index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }, { text: 'Attack', opIndex: 2 }] };
+    expect(impAttackAction(imp)).toEqual({ type: 'interactNpc', npcIndex: 41, optionIndex: 2, reason: 'SDK' });
+    expect(impAttackAction({ index: 41, optionsWithIndex: [{ text: 'Examine', opIndex: 5 }] })).toBeUndefined();
+});
+
+test('an imp at 0 hitpoints is dead before the server removes it', () => {
+    expect(impDown({ hp: 0, maxHp: 8 })).toBe(true);
+    expect(impDown({ hp: 3, maxHp: 8 })).toBe(false);
+    // Hitpoints the server has not revealed yet are no death.
+    expect(impDown({ hp: null, maxHp: null })).toBe(false);
+    expect(impDown({ hp: 0, maxHp: null })).toBe(false);
+});
+
+test('a dead imp counts as a kill when it leaves the scene, or after its death animation at most', () => {
+    const dying = new Map([[7, 100], [9, 100]]);
+    expect(settleDeaths(dying, new Set([7, 9]), 103)).toBe(0);
+    expect(settleDeaths(dying, new Set([9]), 103)).toBe(1);
+    expect([...dying.keys()]).toEqual([9]);
+    expect(settleDeaths(dying, new Set([9]), 100 + IMP_DEATH_TICKS)).toBe(1);
+    expect(dying.size).toBe(0);
+});
 
 test('the Ardougne Attack finish heads for the ship only with both fares', () => {
     const east = { x: 2625, z: 3217 };
