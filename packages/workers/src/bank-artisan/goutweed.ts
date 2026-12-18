@@ -1,0 +1,311 @@
+// Goutweed from the Troll Stronghold storeroom crate for strict Herblore after Eadgar's Ruse. Each take gives one
+// goutweed, and the sleeping guard then knocks the player out to KNOCKOUT_TILE (quest_eadgar.rs2 oploc1 and the
+// queues eadgar_take_goutweed, troll_guard_knockout, troll_guard_teleport). The walk back to the crate times the 8
+// patrol guards (goutweed-guards.ts): each tick the bot plans the earliest safe walk on the collision map and clicks
+// the next tile. Sanfew swaps each goutweed for one ~randomherb.
+import type { Session } from '../../../core/src/inprocess';
+import { countById } from '../../../core/src/inventory-count';
+import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import {
+    CRATE_TILE, GOUTWEED_CRATE, GUARD_PATROLS, KNOCKOUT_TILE, patrolLoop, phasesOf, planCrateWalk,
+    type CanStep, type GuardStep, type Tile, type TrackedGuard,
+} from './goutweed-guards';
+
+export const GOUTWEED_ID = 3261;
+/** Foods the trip takes and eats, best first (shark, swordfish, lobster, salmon, trout). */
+export const GOUTWEED_FOODS: readonly number[] = [385, 373, 379, 329, 333];
+/** troll_stronghold_interior_door (quest_troll.loc, category door_closed): the walk back crosses it. ~open_door(500). */
+export const STOREROOM_DOOR = { x: 2861, z: 10092 };
+const DOOR_EAST: Tile = { x: 2862, z: 10092 };
+const key = (t: Tile) => t.x * 65536 + t.z;
+
+/** The level-0 step test of the server's collision map (rsmod canTravel, NORMAL), after the map is loaded. */
+export async function loadCanStep(): Promise<CanStep> {
+    const pf: any = await import('../../../../vendor/rs-sdk/sdk/pathfinding');
+    pf.initPathfinding?.();
+    const grid: any = await import('../../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const normal = grid.CollisionType.NORMAL;
+    return (x, z, dx, dz) => grid.canTravel(0, x, z, dx, dz, 1, 0, normal);
+}
+
+/** A step test with the shut door closed: no step into or out of its tile. */
+export function withDoorShut(canStep: CanStep, shut: boolean): CanStep {
+    if (!shut) return canStep;
+    const door = key(STOREROOM_DOOR);
+    return (x, z, dx, dz) => key({ x, z }) !== door && key({ x: x + dx, z: z + dz }) !== door && canStep(x, z, dx, dz);
+}
+
+/** Follows the patrol guards: the last tiles of each one and the loop entries that fit them. */
+export function createGuardTracker(canStep: CanStep) {
+    const loops = new Map<number, { loop: GuardStep[]; points: readonly Tile[] }>();
+    for (const [id, points] of Object.entries(GUARD_PATROLS)) loops.set(Number(id), { loop: patrolLoop(points, canStep), points });
+    const seen = new Map<number, Tile[]>();
+    return {
+        /** Takes the guards of one state (npc id and route tile); returns the guards for the planner. */
+        update(npcs: readonly { id: number; index: number; x: number; z: number; tileX?: number; tileZ?: number }[]): { guards: TrackedGuard[]; lost: number } {
+            const guards: TrackedGuard[] = [];
+            let lost = 0;
+            const now = new Set<number>();
+            for (const n of npcs) {
+                const l = loops.get(n.id);
+                if (!l) continue;
+                now.add(n.index);
+                const tile = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
+                let hist = [...(seen.get(n.index) ?? []), tile].slice(-3);
+                let phases = phasesOf(l.loop, hist);
+                if (!phases.length) { hist = [tile]; phases = phasesOf(l.loop, hist); }
+                seen.set(n.index, hist);
+                if (!phases.length) {
+                    // Off its loop (a stuck guard teleports to its point after 32 ticks): its tile and 2 tiles round it.
+                    lost++;
+                    const ring: GuardStep[] = [];
+                    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) ring.push({ x: tile.x + dx, z: tile.z + dz, dest: 0, dir: 0 });
+                    for (const r of ring) guards.push({ loop: [r], points: [{ x: r.x, z: r.z }], phases: [0] });
+                    continue;
+                }
+                guards.push({ loop: l.loop, points: l.points, phases });
+            }
+            for (const i of [...seen.keys()]) if (!now.has(i)) seen.delete(i);
+            return { guards, lost };
+        },
+    };
+}
+
+export interface CrateResult {
+    goutweed: number;
+    takes: number;
+    /** Knock-outs that came with no take: a patrol guard's check hit the player. */
+    patrolHits: number;
+    walks: number;
+    walkTicks: number;
+    runTicks: number;
+    doorOpens: number;
+    eats: number;
+    ticks: number;
+    end: 'want' | 'full' | 'stop' | 'cap' | 'left';
+}
+
+/**
+ * Fills the pack with goutweed at the storeroom crate, from anywhere in the storeroom on level 0. Ends at `want`
+ * goutweed, a full pack, `stop()`, `maxTicks`, or when the player leaves the storeroom.
+ */
+export async function runGoutweedCrate(s: Session, o: {
+    want?: number; stop?: () => boolean; maxTicks?: number; log?: (line: string) => void; canStep?: CanStep;
+    /** Eat a pack food at or below this HP (default 12: two knock-outs of at most 6). */
+    eatAt?: number;
+} = {}): Promise<CrateResult> {
+    const log = o.log ?? (l => console.log(l));
+    const baseStep = o.canStep ?? await loadCanStep();
+    const tracker = createGuardTracker(baseStep);
+    const start = s.tick();
+    const count = () => countById(s.sdk.getInventory(), GOUTWEED_ID);
+    const want = o.want ?? 28;
+    const r: CrateResult = { goutweed: count(), takes: 0, patrolHits: 0, walks: 0, walkTicks: 0, runTicks: 0, doorOpens: 0, eats: 0, ticks: 0, end: 'cap' };
+    const eatAt = o.eatAt ?? 12;
+    let takeAt = -1, walkFrom = -1, lastTile = '';
+    for (;;) {
+        const t = s.tick();
+        r.ticks = t - start;
+        const st = s.sdk.getState() as any;
+        const p = st?.player;
+        r.goutweed = count();
+        if (r.goutweed >= want) { r.end = 'want'; break; }
+        if (s.sdk.getInventory().length >= 28) { r.end = 'full'; break; }
+        if (o.stop?.()) { r.end = 'stop'; break; }
+        if (o.maxTicks !== undefined && r.ticks >= o.maxTicks) { r.end = 'cap'; break; }
+        if (!p || p.level !== 0 || p.worldZ < 10000) { r.end = 'left'; break; }
+        const here = { x: p.worldX, z: p.worldZ };
+        const tileKey = `${here.x},${here.z}`;
+        // A knock-out puts the player on KNOCKOUT_TILE: after a take that is the plan, else a patrol guard hit.
+        if (tileKey !== lastTile && here.x === KNOCKOUT_TILE.x && here.z === KNOCKOUT_TILE.z && lastTile) {
+            if (takeAt < 0) r.patrolHits++;
+            takeAt = -1;
+            walkFrom = t;
+        }
+        lastTile = tileKey;
+        if (st.dialog?.isOpen) {
+            const d = st.dialog;
+            await s.direct({ type: 'clickDialogOption', optionIndex: d.options?.[0]?.index ?? 0, reason: 'SDK' } as any);
+            await waitTicks(s, 1);
+            continue;
+        }
+        const { guards } = tracker.update((st.nearbyNpcs ?? []) as any[]);
+        // Each knock-out does 0-6 damage (troll_guard_knockout ~damage_self(random(7))): eat before two can kill.
+        const food = Number(p.hp ?? 99) <= eatAt ? s.sdk.getInventory().find(i => GOUTWEED_FOODS.includes(i.id)) : undefined;
+        if (food) {
+            await s.direct({ type: 'useInventoryItem', slot: food.slot, optionIndex: 1, reason: 'SDK' } as any);
+            r.eats++;
+        }
+        if (takeAt >= 0) {
+            // The take, the knock-out (2 ticks) and the teleport (1 tick): no patrol check hits meanwhile.
+            if (t - takeAt > 8) takeAt = -1;
+            await waitTicks(s, 1);
+            continue;
+        }
+        if (here.x === CRATE_TILE.x && here.z === CRATE_TILE.z) {
+            const before = r.goutweed;
+            await s.sdk.sendInteractLoc(GOUTWEED_CRATE.x, GOUTWEED_CRATE.z, GOUTWEED_CRATE.id, 1);
+            r.takes++;
+            takeAt = t;
+            if (walkFrom >= 0) { r.walks++; r.walkTicks += t - walkFrom; walkFrom = -1; }
+            log(`GOUTWEED_TAKE ${JSON.stringify({ tick: t, goutweed: before, hp: p.hp, energy: p.runEnergy })}`);
+            await waitTicks(s, 1);
+            continue;
+        }
+        const door = ((st.nearbyLocs ?? []) as any[]).find(l => l.x === STOREROOM_DOOR.x && l.z === STOREROOM_DOOR.z && (l.options ?? []).some((x: string) => /^open$/i.test(x)));
+        const canStep = withDoorShut(baseStep, !!door);
+        const energy = Number(p.runEnergy ?? 0);
+        const plan = (goal: Tile) => {
+            const walk = planCrateWalk({ from: here, goal, guards, canStep, step: 1 });
+            const run = energy >= 2 ? planCrateWalk({ from: here, goal, guards, canStep, step: 2 }) : null;
+            // Walk when it arrives as early: a walking tick gives back run energy.
+            return run && (!walk || run.ticks < walk.ticks) ? { plan: run, running: true } : walk ? { plan: walk, running: false } : null;
+        };
+        let chosen = plan(CRATE_TILE);
+        if (!chosen && door) {
+            if (here.x === DOOR_EAST.x && here.z === DOOR_EAST.z) {
+                const opIndex = (door.optionsWithIndex ?? []).find((x: any) => /^open$/i.test(x.text))?.opIndex ?? 1;
+                await s.sdk.sendInteractLoc(door.x, door.z, door.id, opIndex);
+                r.doorOpens++;
+                await waitTicks(s, 1);
+                continue;
+            }
+            chosen = plan(DOOR_EAST);
+        }
+        const next = chosen?.plan.tiles[1];
+        if (next && (next.x !== here.x || next.z !== here.z)) {
+            if (chosen!.running) r.runTicks++;
+            await s.direct({ type: 'walkTo', x: next.x, z: next.z, running: chosen!.running, reason: 'SDK' });
+        }
+        await waitTicks(s, 1);
+    }
+    log(`GOUTWEED_CRATE ${JSON.stringify(r)}`);
+    return r;
+}
+
+/** The storeroom on level 0 (map square 44_157), north of its south door. */
+export function inStoreroom(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2846 && p.worldX <= 2870 && p.worldZ >= 10070 && p.worldZ <= 10096
+        && !(p.worldX === STORE_DOOR.x && p.worldZ < STORE_DOOR.z);
+}
+/** The storeroom door (eadgar_storeroom_door, south wall): the route tables walk to the tile south of it. */
+export const STORE_DOOR = { id: 3810, x: 2869, z: 10085 };
+const STORE_DOOR_SOUTH = { x: 2869, z: 10084, level: 0 };
+/** Sanfew, level 1 of his house in Taverley (sanfew.rs2 sanfew_goutweed_exchange). */
+export const SANFEW_TILE = { x: 2897, z: 3426, level: 1 };
+
+const STAVES = {
+    fire: [1387, 1393, 1401],
+    air: [1381, 1397, 1405],
+    water: [1383, 1395, 1403],
+} as const;
+const RUNE = { law: 563, fire: 554, air: 556, water: 555 } as const;
+
+/**
+ * The runes one goutweed trip casts: Trollheim (2 law, 2 fire) to the stronghold and Falador (1 law, 3 air, 1 water)
+ * to Sanfew. A worn elemental staff gives its element (magic_spells.dbrow runesrequired, staff rune_free).
+ */
+export function goutweedTripRunes(wornWeaponId: number | undefined, trips = 1): { id: number; amount: number }[] {
+    const worn = (k: keyof typeof STAVES) => wornWeaponId !== undefined && (STAVES[k] as readonly number[]).includes(wornWeaponId);
+    const out: { id: number; amount: number }[] = [{ id: RUNE.law, amount: 3 * trips }];
+    if (!worn('fire')) out.push({ id: RUNE.fire, amount: 2 * trips });
+    if (!worn('air')) out.push({ id: RUNE.air, amount: 3 * trips });
+    if (!worn('water')) out.push({ id: RUNE.water, amount: 1 * trips });
+    return out;
+}
+
+export interface GoutweedTripDeps {
+    /** Opens the bank at `bank` (the Herblore driver's openBankAt). */
+    openBank(bank: { x: number; z: number; level: number }): Promise<void>;
+    /** Withdraws the requests from the open bank (withdrawItemsBatchFast or the bot path). */
+    withdraw(items: readonly { id: number; amount: number }[]): Promise<void>;
+    /** Leaves the open bank (bank-trip.ts leaveBank). */
+    leaveBank(): Promise<void>;
+    /** Walks by the route tables (goTo) and throws when the walk fails. */
+    walk(to: { x: number; z: number; level: number }, label: string): Promise<void>;
+    /** Casts a standard teleport and waits until the player moves (nativeTeleport component). */
+    teleport(spell: 'trollheim' | 'falador'): Promise<boolean>;
+}
+
+export interface GoutweedTripResult { goutweed: number; herbs: number; crate: CrateResult | null; ticks: number; phases: Record<string, number> }
+
+/**
+ * One goutweed trip from a bank: runes and food, Trollheim teleport, the storeroom door, the crate until the pack is
+ * full, Falador teleport, Sanfew's swap (one ~randomherb for each goutweed). It ends beside Sanfew with the herbs;
+ * the Herblore driver banks, identifies and brews them. It throws on a step that cannot go on.
+ */
+export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
+    bank: { x: number; z: number; level: number }; stop: () => boolean; food?: number; log?: (line: string) => void; canStep?: CanStep;
+    /** Goutweed to take (default: a full pack). */
+    want?: number;
+}): Promise<GoutweedTripResult> {
+    const log = o.log ?? (l => console.log(l));
+    const start = s.tick();
+    const phases: Record<string, number> = {};
+    let mark = start;
+    const phase = (name: string) => { phases[name] = s.tick() - mark; mark = s.tick(); };
+    const player = () => s.sdk.getState()?.player;
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    const herbsNow = () => countById(s.sdk.getInventory(), [...SANFEW_HERB_IDS]);
+    const herbs0 = herbsNow();
+    let crate: CrateResult | null = null;
+
+    if (!inStoreroom(player()) && held(GOUTWEED_ID) === 0) {
+        const worn = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+        const need = goutweedTripRunes(worn).map(r => ({ id: r.id, amount: r.amount - held(r.id) })).filter(r => r.amount > 0);
+        const foodHeld = countById(s.sdk.getInventory(), GOUTWEED_FOODS);
+        const foodWant = Math.max(0, (o.food ?? 2) - foodHeld);
+        if (need.length || foodWant) {
+            await deps.openBank(o.bank);
+            const bank = s.sdk.getBankItems?.() ?? [];
+            const missing = need.filter(r => (bank.find(b => b.id === r.id)?.count ?? 0) < r.amount);
+            if (missing.length) {
+                await deps.leaveBank();
+                throw Error(`goutweed trip: the bank has too few runes (${missing.map(m => `${m.id}x${m.amount}`).join(',')}): buy them first (shop-buy magic_guild)`);
+            }
+            const foodRow = GOUTWEED_FOODS.map(id => bank.find(b => b.id === id)).find(b => b && b.count > 0);
+            await deps.withdraw([...need, ...(foodWant && foodRow ? [{ id: foodRow.id, amount: Math.min(foodWant, foodRow.count) }] : [])]);
+            await deps.leaveBank();
+        }
+        phase('bank');
+        if (!(await deps.teleport('trollheim'))) throw Error('goutweed trip: the Trollheim teleport did not move the player');
+        await deps.walk(STORE_DOOR_SOUTH, 'goutweed storeroom door');
+        for (let i = 0; i < 6 && !inStoreroom(player()) && !o.stop(); i++) {
+            await s.sdk.sendInteractLoc(STORE_DOOR.x, STORE_DOOR.z, STORE_DOOR.id, 1);
+            await waitUntil(s, () => inStoreroom(player()), { timeoutTicks: 6 });
+        }
+        if (!inStoreroom(player())) throw Error('goutweed trip: the storeroom door did not let the player in (Eadgar\'s Ruse done?)');
+        phase('to-crate');
+    }
+    if (inStoreroom(player())) {
+        crate = await runGoutweedCrate(s, { stop: o.stop, log, canStep: o.canStep, ...(o.want ? { want: o.want } : {}) });
+        phase('crate');
+    }
+    const goutweed = held(GOUTWEED_ID);
+    if (goutweed > 0 && !o.stop()) {
+        if (!(await deps.teleport('falador'))) throw Error('goutweed trip: the Falador teleport did not move the player');
+        await deps.walk(SANFEW_TILE, 'sanfew');
+        for (let i = 0; i < 3 && held(GOUTWEED_ID) > 0 && !o.stop(); i++) {
+            const talk = await s.bot.talkTo(/^sanfew$/i);
+            if (!talk.success) { await waitTicks(s, 1); continue; }
+            for (let j = 0; j < 30 && !o.stop(); j++) {
+                const d = s.sdk.getDialog();
+                if (!d?.isOpen) { if (held(GOUTWEED_ID) === 0) break; await waitTicks(s, 1); continue; }
+                if (!d.isWaiting) {
+                    const pick = d.options.find(x => /more goutweed for you|needed more goutweed/i.test(x.text));
+                    await s.sdk.sendClickDialog(pick ? pick.index : d.options.length <= 1 ? 0 : d.options[0]!.index);
+                }
+                await waitTicks(s, 1);
+            }
+        }
+        while (s.sdk.getDialog()?.isOpen && !o.stop()) { await s.sdk.sendClickDialog(0); await waitTicks(s, 1); }
+        if (held(GOUTWEED_ID) > 0) throw Error('goutweed trip: Sanfew did not take the goutweed');
+        phase('sanfew');
+    }
+    const r: GoutweedTripResult = { goutweed, herbs: herbsNow() - herbs0, crate, ticks: s.tick() - start, phases };
+    log(`GOUTWEED_TRIP ${JSON.stringify({ goutweed: r.goutweed, herbs: r.herbs, ticks: r.ticks, phases, patrolHits: crate?.patrolHits ?? 0, eats: crate?.eats ?? 0 })}`);
+    return r;
+}
+
+/** The unidentified herbs of ~randomherb (shared_droptables.rs2: guam to dwarf weed, lantadyme). */
+export const SANFEW_HERB_IDS: ReadonlySet<number> = new Set([199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 2485]);

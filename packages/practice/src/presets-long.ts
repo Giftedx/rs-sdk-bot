@@ -278,10 +278,10 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     quest_eadgar_store: eadgar({ x: 2852, z: 10050, level: 1 }, { 335: 90, 336: EA_BITS | 4, 337: 10, 338: 5 }, [3269, 2146, ...EA_LATE]),
     // Goutweed trips after the quest (scripts/measure/goutweed-trip.ts): on the storeroom's knock-out tile with
     // %eadgar_quest 110, runes for one Falador teleport (1 law, 3 air, 1 water) and one Trollheim teleport (2 law,
-    // 2 fire), 3 sharks; sharks in the bank.
+    // 2 fire), 3 sharks; sharks and the runes of the next trips in the bank.
     goutweed_store: {
         ...eadgar({ x: 2865, z: 10088 }, { 335: 110, 336: EA_BITS | 4 }, [[563, 3], [556, 3], [555, 1], [554, 2], 385, 385, 385]),
-        bank: [{ id: 385, count: 30 }],
+        bank: [{ id: 385, count: 30 }, { id: 563, count: 9 }, { id: 556, count: 9 }, { id: 555, count: 3 }, { id: 554, count: 6 }],
     },
 
     // Beside Ug, level 1 of the Troll Stronghold (spawn 2827,10064,1, maps/m44_157.jm2).

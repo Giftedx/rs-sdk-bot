@@ -92,6 +92,8 @@ export function stepFight(text: string, step: number, t: FightTables): Fight | n
     const maxKills = kills ? Number(kills[1]) : undefined;
     const withKills = maxKills !== undefined ? { maxKills } : {};
     if (/scripts\/route\/herb-druids\.ts\b/.test(text)) {
+        // HERB_SOURCE=goutweed takes its herbs from Sanfew's swap (bank-artisan/goutweed.ts) and kills no druid.
+        if (/\bHERB_SOURCE=goutweed\b/.test(text)) return null;
         return { label: 'herb-druids', npc: /^chaos druid$/i, pickup: i => t.druidLootIds.has(i.id), pickupSrc: 'DRUID_LOOT_IDS packages/workers/src/bank-artisan/herblore-druids.ts', step };
     }
     if (/scripts\/route\/ranged-dragons\.ts\b/.test(text)) {

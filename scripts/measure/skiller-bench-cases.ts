@@ -1102,8 +1102,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 99, Thieving: 99 },
         equipment: [{ id: 1163, count: 1, slot: 0 }, { id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1201, count: 1, slot: 5 }, { id: 1079, count: 1, slot: 7 }],
         inventory: [{ id: 385, count: 1 }, { id: 385, count: 1 }, { id: 385, count: 1 }] } },
-    // Strict Herblore supply after Eadgar's Ruse: one goutweed trip (storeroom crate, Falador teleport, Sanfew's swap,
-    // Falador west bank, Trollheim teleport and the stronghold back to the crate).
+    // Strict Herblore supply after Eadgar's Ruse: the production goutweed trip of herb-druids HERB_SOURCE=goutweed (the
+    // timed storeroom walk to the crate, Falador teleport, Sanfew's swap, Falador west bank), then a second trip from the
+    // bank (Trollheim teleport, the stronghold to the storeroom door, one take, Sanfew).
     { key: 'extra:goutweed-trip', script: 'scripts/measure/goutweed-trip.ts', preset: 'goutweed_store', scriptArgs: [], pass: s => ok(s) && /herbs=[1-9]/.test(s),
       output: /herbs=(\d+)/, timeoutMs: 600_000 },
     // Strict Herblore mixing from unidentified herbs at full inventories: identify, unfinished potion, then the eye of
