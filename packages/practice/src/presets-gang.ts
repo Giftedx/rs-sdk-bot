@@ -44,8 +44,10 @@ export const GANG_PRESETS: Record<string, SaveConfig> = {
     // the tramp. ARRAV_HELPER_READY=1 skips the helper's part. The main takes the crossbows from the store itself: a
     // trade of a crossbow would end its Iron Man status.
     quest_arrav_helper_ready: gang({ x: 3208, z: 3390 }, [759, 763], 0, { 146: 9 }),
+    // The partner after `quest-arrav.ts <partner> --prepare-helper` (the qp-free-early pre-stage, plan-stages.ts altPrep):
+    // outside the weapon store door (3251,3386), where helperPart ends, logged out there.
     quest_arrav_staged: {
-        ...gang({ x: 3197, z: 3384 }, [], 0, { 146: 9 }), equipment: [],
+        ...gang({ x: 3251, z: 3386 }, [], 0, { 146: 9 }), equipment: [],
         inventory: [759, 757, 763].map(id => ({id,count:1})),
     },
     // Phoenix helper at the Varrock bank after Charlie, ready to assist Grip.

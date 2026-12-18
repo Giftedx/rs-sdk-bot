@@ -86,6 +86,8 @@ export type RowSpec =
          * runs it with the partner's name while the main account plays the stages before (live-runner.ts PARTNER_PRESTAGE).
          */
         altPrep?: string;
+        /** With altPrep: the env the stage gets when its pre-stage passed (owner-hold.ts prestageStageEnv). */
+        altPrepEnv?: Readonly<Record<string, string>>;
         /** Bank on the way to a purchase when the account has no observed balance yet. */
         fundingBank?: readonly [number, number] | 'nearest';
         /** Inspect the supplies of an earlier stage when the status has no bank. */
@@ -523,6 +525,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         needsAlt: true,
         altRole: 'arrav',
+        // The partner does its Phoenix part while the main plays the stages before, so the main stays logged in (no
+        // relog) and the partner is at the weapon store first (practice: the quest_arrav_staged preset).
+        altPrep: 'scripts/generated/quest-arrav.ts --prepare-helper',
+        altPrepEnv: { ARRAV_HELPER_READY: '1' },
         evidence: 'route ironman-qp-free-early 04-arrav; Shield of Arrav takes its Phoenix half from the partner account',
     },
     'qp-free-late': {
@@ -1103,6 +1109,7 @@ export function planStages(): readonly StageDef[] {
             ...('steps' in spec && spec.needsAlt ? { needsAlt: true } : {}),
             ...('steps' in spec && spec.needsAlt && spec.altRole ? { altRole: spec.altRole } : {}),
             ...('steps' in spec && spec.needsAlt && spec.altPrep ? { altPrep: spec.altPrep } : {}),
+            ...('steps' in spec && spec.needsAlt && spec.altPrep && spec.altPrepEnv ? { altPrepEnv: spec.altPrepEnv } : {}),
         });
         info.set(id, { index, row, spec, ...(train ? { train } : {}), coinCost });
     };
