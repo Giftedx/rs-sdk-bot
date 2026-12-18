@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797611669588,
+ "at": 1797613536145,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -109,7 +109,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-19-qp-free-early"
+    "plan-19-qp-free-early:2"
    ],
    "enabled": true,
    "repeat": false,
@@ -130,7 +130,7 @@
     "optimized",
     "--resume",
     "--retry-repeat",
-    "plan-66-qp-mid-late:5"
+    "plan-69-herb-druids"
    ],
    "enabled": true,
    "repeat": false,
