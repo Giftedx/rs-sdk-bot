@@ -14,6 +14,8 @@
 // VK_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { questFlags } from '../../packages/core/src/quest-status';
 
 const ITEM = {
     coins: 995, beer: 1917, tinderbox: 590, axe: 1359, knife: 946, cabbage: 1965, potato: 1942, onion: 1957, rawShark: 383,
@@ -110,6 +112,39 @@ const DIRS: Record<string, [number, number]> = {
 
 const STAGES = ['start', 'olaf1', 'chain', 'east2', 'draugen', 'manni', 'olaf', 'peer', 'thorvald', 'end'];
 
+/**
+ * The trials of a started journal before the Draugen (viking_journal.rs2): 0 not started, 1 started, 2 the vote won.
+ * `sigmund` is the trade chain step (quest_viking.constant sigmund_*): 15 the vote, 3-13 the "is looking for" line of
+ * the merchant that is next, 1 the trial started with no such line (1, 2 and 14 print the same lines).
+ */
+export type VikingTrials = { swensen: number; reveller: number; sigli: number; thorvald: number; olaf: number; sigmund: number };
+const VIKING_LOOKING: readonly [RegExp, number][] = [
+    [/bard is looking for some new boots/i, 3], [/shopkeeper is looking for a tax reduction/i, 4],
+    [/chieftan wants a map of new hunting grounds/i, 5], [/hunter is looking for a custom bowstring/i, 6],
+    [/armourer is looking for a rare inedible fish/i, 7], [/fisherman is looking for a map of fishing spots/i, 8],
+    [/navigator is looking for a weather forecast/i, 9], [/seer is looking for a warrior to be his bodyguard/i, 10],
+    [/warrior is looking for a champions token/i, 11], [/reveller is looking for a legendary cocktail/i, 12],
+    [/Askeladden wants is some money/i, 13],
+];
+export function vikingTrials(body: string): VikingTrials | undefined {
+    const t = journalText(body);
+    if (!/I spoke to Brundt the Fremennik chieftan/i.test(t)) return undefined;
+    const trial = (who: string) => new RegExp(`I now have the ${who}'s vote at the council`, 'i').test(t) ? 2
+        : new RegExp(`The ${who} will vote for me if I can pass his trial`, 'i').test(t) ? 1 : 0;
+    const merchant = trial('Merchant');
+    const sigmund = merchant === 2 ? 15 : merchant === 1 ? (VIKING_LOOKING.find(([re]) => re.test(t))?.[1] ?? 1) : 0;
+    return { swensen: trial('Navigator'), reveller: trial('Reveller'), sigli: trial('Hunter'), thorvald: trial('Warrior'), olaf: trial('Bard'), sigmund };
+}
+
+// The merchant chain out (each talk sets the next sigmund step) and back (each swap takes the item before it).
+export const VIKING_CHAIN_OUT = ['sailor', 'olaf', 'yrsa', 'brundt', 'sigli', 'skul', 'fisherman', 'swensen', 'peer', 'thorvald', 'manni', 'thora', 'askel'] as const;
+export const VIKING_CHAIN_BACK: readonly number[] = [3709, 3707, 3706, 3710, 3705, 3704, 3703, 3702, 3701, 3708, 3700, 3699, 3698];
+/** The first swap back that is not done: the newest chain item held is the one the next swap takes. */
+export function vikingChainBackFrom(has: (id: number) => boolean): number {
+    for (let i = VIKING_CHAIN_BACK.length - 1; i >= 0; i--) if (has(VIKING_CHAIN_BACK[i]!)) return i;
+    return 0;
+}
+
 // Ordinary meals acceptable in live quest sweeps without touching edible quest ingredients.
 export const VIKING_FOOD_IDS = [385, 373, 379, 365, 361, 329, 333] as const;
 export const VIKING_RESERVED_FOOD: Readonly<Record<number, number>> = {
@@ -152,6 +187,13 @@ const q = await openQuest({ cap: 24000, eatAt: 40, food: [...VIKING_FOOD_IDS], r
 const FROM = q.stageName('VK_FROM', STAGES);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
+    // A started journal before the Draugen: the trials already done are skipped (the sweep's resume of stages 0-3,
+    // packages/workers/src/quest/resume.ts viking; benches extra:sweep-viking-resume-start, -chain and -east2).
+    const started = questFlags((q.s as any).client)?.find(f => f.name === 'The Fremennik Trials')?.state === 'started';
+    const trials: VikingTrials = started && STAGES.indexOf(FROM) < STAGES.indexOf('draugen')
+        ? await readQuestJournalStage(q as never, 'viking', /The Fremennik Trials/i, vikingTrials)
+        : { swensen: 0, reveller: 0, sigli: 0, thorvald: 0, olaf: 0, sigmund: 0 };
+    if (started) console.log(`VIKING_RESUME ${JSON.stringify({ from: FROM, ...trials })}`);
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+trials/i) > 0) questDone = true; });
     const x = () => q.pos()?.worldX ?? 0;
@@ -207,14 +249,17 @@ try {
 
     if (from('start')) {
         // 1. Brundt: "Do you have any quests?", "Yes, I am interested.", "I want to become a Fremennik!" (%viking 1).
-        await talk('brundt start', 'brundt', [/do you have any quests/i, /yes, i am interested/i, /i want to become a fremennik/i], () => q.sawText(/where and how do i start/i));
-        q.milestone('started');
+        if (!started) {
+            await talk('brundt start', 'brundt', [/do you have any quests/i, /yes, i am interested/i, /i want to become a fremennik/i], () => q.sawText(/where and how do i start/i));
+            q.milestone('started');
+        }
         // 2. Manni's trial: "Yes" (viking_reveller.rs2:77-89).
-        await talk('manni start', 'manni', [YES], () => q.sawText(/set them up, and i'll knock them back/i));
+        if (trials.reveller < 1) await talk('manni start', 'manni', [YES], () => q.sawText(/set them up, and i'll knock them back/i));
         // 3. Sigli's trial: "What's a Draugen?", "Yes": the uncharged talisman (viking_sigil.rs2:66-90).
-        await talk('sigli start', 'sigli', [/what's a draugen/i, YES], got(ITEM.talismanUn));
+        if (trials.sigli < 1) await talk('sigli start', 'sigli', [/what's a draugen/i, YES], got(ITEM.talismanUn));
         // 4. Swensen's trial: "Yes" (viking_hallifred.rs2:25-48); his maze below the house.
-        await talk('swensen start', 'swensen', [YES], () => q.sawText(/sure, it sounds simple enough/i));
+        if (trials.swensen < 1) await talk('swensen start', 'swensen', [YES], () => q.sawText(/sure, it sounds simple enough/i));
+        else await enter('swensen', (NPC.swensen as any).door);
         await op('maze ladder', LOC.mazeTop, /climb/i, () => z() > 9000, 15);
         for (let i = 0; i < PORTALS.length; i++) {
             const p = PORTALS[i]!;
@@ -242,81 +287,108 @@ try {
     }
     if (from('olaf1')) {
         // 5. Thorvald's trial: "Yes" (viking_thorvald.rs2:56-66); Olaf's trial: "Yes" (viking_olaf.rs2:52-61).
-        await talk('thorvald start', 'thorvald', [YES], () => q.sawText(/what combat's all about/i));
-        await talk('olaf start', 'olaf', [YES], () => q.sawText(/i'll have your vote in no time/i));
+        if (trials.thorvald < 1) await talk('thorvald start', 'thorvald', [YES], () => q.sawText(/what combat's all about/i));
+        if (trials.olaf < 1) await talk('olaf start', 'olaf', [YES], () => q.sawText(/i'll have your vote in no time/i));
         // 6. The musical tree (axe, Woodcutting 40): a branch; carve into unstrung lyre while walking to Lalli.
-        await q.walk('to tree', [{ x: LOC.tree.x, z: LOC.tree.z - 1, tol: 2 }]);
-        await op('tree', LOC.tree, /cut/i, got(ITEM.branch), 12);
-        await q.s.direct({ type: 'walkTo', x: NPC.lalli.at.x, z: NPC.lalli.at.z, running: true, reason: 'SDK' });
-        await q.useOnItem(ITEM.knife, ITEM.branch);
-        await q.walk('to lalli', [{ x: NPC.lalli.at.x, z: NPC.lalli.at.z, tol: 4 }]);
-        if (!q.has(ITEM.lyreUnstrung)) await useItem('lyre', ITEM.knife, ITEM.branch, got(ITEM.lyreUnstrung));
-        // 7. Lalli: "Other human?" (olaf 2, viking_troll.rs2:62-70).
-        await talk('lalli 1', 'lalli', [/other human/i], () => q.sawText(/human call itself askeladden/i));
-        // 8. Askeladden: the pet rock (olaf 3, viking_askelapen.rs2:31-58).
-        await talk('askeladden rock', 'askel', [BECOME], got(ITEM.rock));
+        const lyre = () => q.has(ITEM.lyreUnstrung) || q.has(ITEM.lyreStrung) || q.has(ITEM.lyreEnchanted);
+        if (!lyre() && !q.has(ITEM.branch)) {
+            await q.walk('to tree', [{ x: LOC.tree.x, z: LOC.tree.z - 1, tol: 2 }]);
+            await op('tree', LOC.tree, /cut/i, got(ITEM.branch), 12);
+        }
+        if (!lyre()) {
+            await q.s.direct({ type: 'walkTo', x: NPC.lalli.at.x, z: NPC.lalli.at.z, running: true, reason: 'SDK' });
+            await q.useOnItem(ITEM.knife, ITEM.branch);
+        }
+        // The rock is Askeladden's (olaf 3); Lalli at olaf 1 or 2 answers "Other human?" the same (viking_troll.rs2:47-70).
+        if (!q.has(ITEM.rock)) {
+            await q.walk('to lalli', [{ x: NPC.lalli.at.x, z: NPC.lalli.at.z, tol: 4 }]);
+            if (!lyre()) await useItem('lyre', ITEM.knife, ITEM.branch, got(ITEM.lyreUnstrung));
+            // 7. Lalli: "Other human?" (olaf 2, viking_troll.rs2:62-70).
+            await talk('lalli 1', 'lalli', [/other human/i], () => q.sawText(/human call itself askeladden/i));
+            // 8. Askeladden: the pet rock (olaf 3, viking_askelapen.rs2:31-58).
+            await talk('askeladden rock', 'askel', [BECOME], got(ITEM.rock));
+        } else if (!lyre()) await useItem('lyre', ITEM.knife, ITEM.branch, got(ITEM.lyreUnstrung));
         q.milestone('olaf1');
     }
     if (from('chain')) {
         // 9. The merchant's trade chain out (viking_sigmund.rs2:45-61 and each NPC's merchant label).
-        await talk('sigmund start', 'sigmund', [YES], () => q.sawText(/where to start looking for this flower/i));
-        await merchant('sailor', 'sailor', () => q.sawText(/musical bone in my entire body/i));
-        await merchant('olaf', 'olaf', () => q.sawText(/sturdy boots to replace/i));
-        await merchant('yrsa', 'yrsa', () => q.sawText(/sturdy boots for olaf/i));
-        await merchant('brundt', 'brundt', () => q.sawText(/let the entire tribe know/i));
-        await merchant('sigli', 'sigli', () => q.sawText(/custom bowstring, balanced/i));
-        await merchant('skulgrimen', 'skul', () => q.sawText(/this fish is unique/i));
-        await merchant('fisherman', 'fisherman', () => q.sawText(/secret map of the/i));
-        await merchant('swensen', 'swensen', () => q.sawText(/no less than a weather forecast/i));
-        await merchant('peer', 'peer', () => q.sawText(/require a bodyguard/i));
-        await merchant('thorvald', 'thorvald', () => q.sawText(/give up their champions/i));
-        await merchant('manni', 'manni', () => q.sawText(/she might change her mind/i));
-        await merchant('thora', 'thora', () => q.sawText(/nothing but a pest/i));
-        await merchant('askeladden', 'askel', got(ITEM.note2));
+        if (trials.sigmund < 1) await talk('sigmund start', 'sigmund', [YES], () => q.sawText(/where to start looking for this flower/i));
+        // Step 1 and 2 print the same journal lines: a sailor already asked points to Olaf (viking_sailor.rs2:49-51).
+        // A chain item held is step 14: the way out is done.
+        const back = VIKING_CHAIN_BACK.some(id => q.has(id));
+        const out: [string, Who, () => boolean][] = [
+            ['sailor', 'sailor', () => q.sawText(/musical bone in my entire body|the only musician i know of/i)],
+            ['olaf', 'olaf', () => q.sawText(/sturdy boots to replace/i)],
+            ['yrsa', 'yrsa', () => q.sawText(/sturdy boots for olaf/i)],
+            ['brundt', 'brundt', () => q.sawText(/let the entire tribe know/i)],
+            ['sigli', 'sigli', () => q.sawText(/custom bowstring, balanced/i)],
+            ['skulgrimen', 'skul', () => q.sawText(/this fish is unique/i)],
+            ['fisherman', 'fisherman', () => q.sawText(/secret map of the/i)],
+            ['swensen', 'swensen', () => q.sawText(/no less than a weather forecast/i)],
+            ['peer', 'peer', () => q.sawText(/require a bodyguard/i)],
+            ['thorvald', 'thorvald', () => q.sawText(/give up their champions/i)],
+            ['manni', 'manni', () => q.sawText(/she might change her mind/i)],
+            ['thora', 'thora', () => q.sawText(/nothing but a pest/i)],
+            ['askeladden', 'askel', got(ITEM.note2)],
+        ];
+        // The merchant at index i sets sigmund step i + 2.
+        if (!back) for (const [i, [label, who, ok]] of out.entries()) if (trials.sigmund < i + 2) await merchant(label, who, ok);
         q.milestone('promise');
         // 10. And back: each NPC swaps the item (the item checks come first in each merchant label).
-        await merchant('thora cocktail', 'thora', got(ITEM.cocktail));
-        await merchant('manni token', 'manni', got(ITEM.token));
-        await merchant('thorvald note', 'thorvald', got(ITEM.note3));
-        await merchant('peer forecast', 'peer', got(ITEM.forecast));
-        await merchant('swensen map', 'swensen', got(ITEM.fishMap));
-        await merchant('fisherman fish', 'fisherman', got(ITEM.fish));
-        await merchant('skulgrimen string', 'skul', got(ITEM.bowstring));
-        await merchant('sigli map', 'sigli', got(ITEM.huntMap));
-        await merchant('brundt note', 'brundt', got(ITEM.note1));
-        await merchant('yrsa boots', 'yrsa', got(ITEM.boots));
-        await merchant('olaf song', 'olaf', got(ITEM.song));
-        await merchant('sailor flower', 'sailor', got(ITEM.flower));
+        const swaps: [string, Who][] = [
+            ['thora cocktail', 'thora'], ['manni token', 'manni'], ['thorvald note', 'thorvald'], ['peer forecast', 'peer'],
+            ['swensen map', 'swensen'], ['fisherman fish', 'fisherman'], ['skulgrimen string', 'skul'], ['sigli map', 'sigli'],
+            ['brundt note', 'brundt'], ['yrsa boots', 'yrsa'], ['olaf song', 'olaf'], ['sailor flower', 'sailor'],
+        ];
+        for (let i = vikingChainBackFrom(id => q.has(id)); i < swaps.length; i++) {
+            const [label, who] = swaps[i]!;
+            await merchant(label, who, got(VIKING_CHAIN_BACK[i + 1]!));
+        }
         await talk('sigmund vote', 'sigmund', [], () => !q.has(ITEM.flower));
         q.milestone('sigmund');
     }
     if (from('east2')) {
         // 11. Lalli's cauldron: the rock, cabbage, potato and onion (olaf 5, viking_troll.rs2:96-125); Lalli: the fleece.
-        await q.walk('to cauldron', [{ x: LOC.cauldron.x - 1, z: LOC.cauldron.z, tol: 2 }]);
-        for (const id of [ITEM.rock, ITEM.cabbage, ITEM.potato, ITEM.onion]) await useLoc(`stew ${id}`, id, LOC.cauldron, () => !q.has(id));
-        await talk('lalli fleece', 'lalli', [], got(ITEM.fleece));
+        // A resumed run skips each step whose item it holds: fleece, then wool, then the strung lyre.
+        const strung = () => q.has(ITEM.lyreStrung) || q.has(ITEM.lyreEnchanted);
+        const wool = () => q.has(ITEM.wool) || strung();
+        const fleece = () => q.has(ITEM.fleece) || wool();
+        if (!fleece()) {
+            await q.walk('to cauldron', [{ x: LOC.cauldron.x - 1, z: LOC.cauldron.z, tol: 2 }]);
+            // The cauldron takes each held ingredient again (viking_troll.rs2:110-136); the rock is gone once it is in.
+            for (const id of [ITEM.rock, ITEM.cabbage, ITEM.potato, ITEM.onion]) if (q.has(id)) await useLoc(`stew ${id}`, id, LOC.cauldron, () => !q.has(id));
+            await talk('lalli fleece', 'lalli', [], got(ITEM.fleece));
+        }
         // 12. Seers' Village: the poison salesman's low-alcohol keg ("Talk about the Fremennik Trials", "Yes").
-        await talk('salesman keg', 'salesman', [/fremennik trials/i, YES], got(ITEM.kegLow), 200);
+        if (!q.has(ITEM.kegLow)) await talk('salesman keg', 'salesman', [/fremennik trials/i, YES], got(ITEM.kegLow), 200);
         // 13. The spinning wheel: golden wool; on the lyre: the strung lyre (Fletching 25).
         // The wheel is upstairs (level 1) in the house east of the bank: door 2716,3472, ladder 2715,3470.
-        await enter('wheel house', { out: { x: 2717, z: 3472 }, x: 2716, z: 3472, in: { x: 2715, z: 3471 } });
-        await op('wheel ladder', { id: 1747, x: 2715, z: 3470 }, /climb-up/i, () => lv() === 1, 10);
-        await useLoc('spin', ITEM.fleece, LOC.wheel, got(ITEM.wool), 12);
-        // 14. Down and north: weave stringing the lyre into the walk north to the council workman.
-        await op('wheel ladder down', { id: 1746, x: 2715, z: 3470 }, /climb-down/i, () => lv() === 0, 10);
-        await q.openDoor('wheel house door', 2716, 3472);
-        await q.s.direct({ type: 'walkTo', x: NPC.workman.at.x, z: NPC.workman.at.z + 1, running: true, reason: 'SDK' });
-        await q.useOnItem(ITEM.wool, ITEM.lyreUnstrung);
-        await q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
-        if (!q.has(ITEM.lyreStrung)) await useItem('string lyre', ITEM.wool, ITEM.lyreUnstrung, got(ITEM.lyreStrung));
-        await q.step('workman', async () => {
-            const n = q.npc(NPC.workman.re);
-            if (!n) return q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
-            return q.useOnNpc(ITEM.beer, n);
-        }, got(ITEM.cracker), 20, 4);
-        await closeDlg();
-        await q.walk('to altar', [{ x: LOC.altar.x, z: LOC.altar.z + 1, tol: 1 }]);
-        await useLoc('altar', ITEM.rawShark, LOC.altar, got(ITEM.lyreEnchanted));
+        if (!wool()) {
+            await enter('wheel house', { out: { x: 2717, z: 3472 }, x: 2716, z: 3472, in: { x: 2715, z: 3471 } });
+            await op('wheel ladder', { id: 1747, x: 2715, z: 3470 }, /climb-up/i, () => lv() === 1, 10);
+            await useLoc('spin', ITEM.fleece, LOC.wheel, got(ITEM.wool), 12);
+            // 14. Down and north: weave stringing the lyre into the walk north to the council workman.
+            await op('wheel ladder down', { id: 1746, x: 2715, z: 3470 }, /climb-down/i, () => lv() === 0, 10);
+            await q.openDoor('wheel house door', 2716, 3472);
+        }
+        if (!q.has(ITEM.cracker) || !strung()) {
+            await q.s.direct({ type: 'walkTo', x: NPC.workman.at.x, z: NPC.workman.at.z + 1, running: true, reason: 'SDK' });
+            if (!strung()) await q.useOnItem(ITEM.wool, ITEM.lyreUnstrung);
+            await q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
+            if (!strung()) await useItem('string lyre', ITEM.wool, ITEM.lyreUnstrung, got(ITEM.lyreStrung));
+        }
+        if (!q.has(ITEM.cracker)) {
+            await q.step('workman', async () => {
+                const n = q.npc(NPC.workman.re);
+                if (!n) return q.walk('to workman', [{ x: NPC.workman.at.x, z: NPC.workman.at.z + 1, tol: 3 }]);
+                return q.useOnNpc(ITEM.beer, n);
+            }, got(ITEM.cracker), 20, 4);
+            await closeDlg();
+        }
+        if (!q.has(ITEM.lyreEnchanted)) {
+            await q.walk('to altar', [{ x: LOC.altar.x, z: LOC.altar.z + 1, tol: 1 }]);
+            await useLoc('altar', ITEM.rawShark, LOC.altar, got(ITEM.lyreEnchanted));
+        }
         q.milestone('east2');
     }
     if (from('draugen')) {

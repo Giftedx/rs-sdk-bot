@@ -1275,6 +1275,22 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-viking-draugen-resume', script: 'scripts/aio-quester.ts', preset: 'quest_viking_draugen', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('QUEST_SWEEP_RESUME {"quest":"viking","stage":4,'),
       presetConfig: { ...PRESETS.quest_viking_draugen!, position: { x: 2725, z: 3493, level: 0 }, inventory: [], bank: [{ id: 995, count: 5000 }, ...(PRESETS.quest_viking_draugen!.inventory ?? []).filter(i => i.id !== 995)] } },
+    // Resumes before the Draugen (quest-viking.ts vikingTrials): before them, the sweep failed with "viking stage
+    // unobserved within deadline". %viking 347 is 1 + the votes; %viking_bits 348 (presets-long.ts VB_*). Start: the
+    // maze open (Swensen 1), Manni's and Sigli's trials started, the talisman banked. Chain: after Thora (Sigmund 13),
+    // the lyre, the rock and the talisman banked. East2: the stew made (Olaf 5), the fleece banked.
+    ...([
+      ['start', { ...PRESETS.quest_viking!, varps: { ...PRESETS.quest_viking!.varps, 347: 1, 348: (1 << 10) | (1 << 12) | (1 << 14) }, bank: [{ id: 3697, count: 1 }] },
+        0, (s: string) => s.includes('MILESTONE swensen') && !s.includes('STEP brundt start') && !s.includes('STEP sigli start')],
+      ['chain', { ...PRESETS.quest_viking_chain!, varps: { ...PRESETS.quest_viking_chain!.varps, 348: (PRESETS.quest_viking_chain!.varps![348]! & ~(15 << 23)) | (13 << 23) },
+        inventory: (PRESETS.quest_viking_chain!.inventory ?? []).filter(i => ![3697, 3688, 3695].includes(i.id)), bank: [3697, 3688, 3695].map(id => ({ id, count: 1 })) },
+        2, (s: string) => /^STEP m askeladden \d/m.test(s) && !/^STEP m sailor \d/m.test(s) && !/^STEP m thora \d/m.test(s)],
+      ['east2', { ...PRESETS.quest_viking_east2!, varps: { ...PRESETS.quest_viking_east2!.varps, 348: (PRESETS.quest_viking_east2!.varps![348]! & ~(7 << 20)) | (5 << 20) | (15 << 27) },
+        inventory: (PRESETS.quest_viking_east2!.inventory ?? []).filter(i => ![3695, 1965, 1942, 1957, 3697, 3688].includes(i.id)), bank: [3697, 3688, 3693].map(id => ({ id, count: 1 })) },
+        3, (s: string) => s.includes('MILESTONE east2') && !s.includes('STEP lalli fleece')],
+    ] as const).map(([at, presetConfig, stage, steps]) => ({
+      key: `extra:sweep-viking-resume-${at}`, script: 'scripts/aio-quester.ts', preset: 'quest_viking', scriptArgs: ['sweep', 'viking', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 1_200_000,
+      presetConfig, pass: (s: string) => ok(s) && s.includes(`QUEST_SWEEP_RESUME {"quest":"viking","stage":${stage},`) && s.includes('VIKING_RESUME ') && steps(s) } as BenchCase)),
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns

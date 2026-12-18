@@ -10,6 +10,9 @@ import {
     VIKING_SPOTS,
     shouldAttackDraugen,
     locateRepeats,
+    vikingTrials,
+    vikingChainBackFrom,
+    VIKING_CHAIN_BACK,
     DRAUGEN_CYCLE_REPEATS,
 } from './quest-viking';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
@@ -64,4 +67,37 @@ test('a Draugen search that walks back and forth along a fence counts as stuck',
     expect(locateRepeats(fence)).toBeGreaterThanOrEqual(DRAUGEN_CYCLE_REPEATS);
     // A search that moves to a new tile at each locate is not stuck.
     expect(locateRepeats(['2660,3590', '2672,3592', '2684,3594', '2696,3596', '2700,3600', '2704,3604', '2708,3608', '2712,3612'])).toBe(0);
+});
+
+// Lines of viking_journal.rs2, joined as readQuestJournalStage joins the journal components.
+test('the journal before the Draugen gives each trial and the merchant chain step', () => {
+    const brundt = '@str@I spoke to Brundt the Fremennik chieftan, and he told me|';
+    expect(vikingTrials('@dbl@I can start this quest by speaking to @dre@Chieftain Brundt@dbl@')).toBeUndefined();
+    // The start block after Manni's and Sigli's talks: the maze is open.
+    expect(vikingTrials([brundt, '@dbl@I don\'t have any votes yet|',
+        '@dbl@The @dre@Navigator@dbl@ will vote for me if I can pass his trial|',
+        '@dbl@The @dre@Hunter@dbl@ will vote for me if I can pass his trial.|',
+        '@dbl@The @dre@Reveller@dbl@ will vote for me if I can pass his trial|'].join(' ')))
+        .toEqual({ swensen: 1, reveller: 1, sigli: 1, thorvald: 0, olaf: 0, sigmund: 0 });
+    // The chain after Thora (sigmund_spoke_thora 13): Askeladden is next.
+    const chain = (line: string) => vikingTrials([brundt, '@dbl@I have @dre@one@dbl@ vote so far|',
+        '@str@I now have the Navigator\'s vote at the council.|',
+        '@dbl@The @dre@Merchant@dbl@ will vote for me if I can pass his trial.|', line,
+        '@dbl@The @dre@Warrior@dbl@ will vote for me if I can pass his trial|',
+        '@dbl@The @dre@Bard@dbl@ will vote for me if I can pass his trial|'].join(' '));
+    expect(chain('|@dbl@All @dre@Askeladden@dbl@ wants is @dre@some money@dbl@!||')).toEqual({ swensen: 2, reveller: 0, sigli: 0, thorvald: 1, olaf: 1, sigmund: 13 });
+    expect(chain('@dbl@The @dre@bard@dbl@ is looking for some @dre@new boots@dbl@...||')!.sigmund).toBe(3);
+    expect(chain('|')!.sigmund).toBe(1);
+    expect(vikingTrials([brundt, '@str@I now have the Merchant\'s vote at the council.|'].join(' '))!.sigmund).toBe(15);
+});
+
+test('the swaps back start at the newest chain item held', () => {
+    const holding = (...ids: number[]) => (id: number) => ids.includes(id);
+    expect(vikingChainBackFrom(holding())).toBe(0);
+    // The promissory note from Askeladden: Thora's swap (index 0) is next.
+    expect(vikingChainBackFrom(holding(3709))).toBe(0);
+    // The fish map: the fisherman's swap is next, and it gives the fish.
+    expect(vikingChainBackFrom(holding(3704))).toBe(5);
+    expect(VIKING_CHAIN_BACK[6]).toBe(3703);
+    expect(vikingChainBackFrom(holding(3698))).toBe(VIKING_CHAIN_BACK.length - 1);
 });
