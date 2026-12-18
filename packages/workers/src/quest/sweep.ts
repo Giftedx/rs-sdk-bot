@@ -256,6 +256,7 @@ export function applyTeleRuneAdds(
 }
 
 // True when the rune plan adds a withdrawal to `withdraw`: the bank-view pass then walks to the bank for the runes.
+// Bench: extra:sweep-elena-draynor-tele-seen.
 export async function teleRuneWork(
     teleRunes: () => Promise<readonly Item[]>,
     withdraw: readonly Item[],
