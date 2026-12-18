@@ -28,6 +28,7 @@ import {
 } from './headless-slim';
 import { createShim } from './shim';
 import { vendor } from './transport';
+import { REVEAL_LEDGER_FLAG } from '../ironman-ground-gate';
 
 const readVendor = (rel: string) => readFileSync(vendor(rel), 'utf8').replace(/\r\n/g, '\n');
 
@@ -834,3 +835,14 @@ test('the pinned vendor file rewrites without a miss, so live logins pass', () =
     expect(vendorRewriteMisses()).toEqual([]);
     expect(() => assertVendorRewritesApplied(true)).not.toThrow();
 }));
+
+test('the zone.ts rewrite records the reveal of another player and sets the reveal ledger flag', () => {
+    const out = slimZoneSource(readVendor('server/webclient/src/lite/protocol/zone.ts'));
+    expect(out).toContain('revealedGround');
+    expect(out).toContain(`${REVEAL_LEDGER_FLAG} = true`);
+    // The reveal record sits inside the branch that skips the account's own reveal (pid !== c.selfSlot).
+    const branch = out.slice(out.indexOf('case ServerProt.OBJ_REVEAL'));
+    expect(branch.indexOf('pid !== c.selfSlot')).toBeGreaterThan(-1);
+    expect(branch.indexOf('pid !== c.selfSlot')).toBeLessThan(branch.indexOf('revealedGround'));
+    expect(branch.indexOf('revealedGround')).toBeLessThan(branch.indexOf('return;'));
+});

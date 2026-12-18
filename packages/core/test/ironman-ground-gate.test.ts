@@ -168,24 +168,6 @@ describe('Iron Man ground gate', () => {
     });
 });
 
-describe('the lite client records each ObjReveal', () => {
-    test('the rewritten vendor zone.ts keeps the reveal of another player and sets the ledger flag', async () => {
-        const { readFileSync } = await import('node:fs');
-        const { slimZoneSource } = await import('../src/inprocess/headless-slim');
-        const { vendor } = await import('../src/inprocess/transport');
-        // The plugin loader reads vendor files with LF line ends (headless-slim.ts SLIM_TRANSFORMS onLoad).
-        const raw = readFileSync(vendor('server/webclient/src/lite/protocol/zone.ts'), 'utf8').replace(/\r\n/g, '\n');
-        const out = slimZoneSource(raw);
-        expect(out).toContain('revealedGround');
-        expect(out).toContain(`${REVEAL_LEDGER_FLAG} = true`);
-        // The reveal record sits inside the branch that skips the account's own reveal (pid !== c.selfSlot).
-        const branch = out.slice(out.indexOf('case ServerProt.OBJ_REVEAL'));
-        expect(branch.indexOf('pid !== c.selfSlot')).toBeGreaterThan(-1);
-        expect(branch.indexOf('pid !== c.selfSlot')).toBeLessThan(branch.indexOf('revealedGround'));
-        expect(branch.indexOf('revealedGround')).toBeLessThan(branch.indexOf('return;'));
-    });
-});
-
 describe('protected Iron Man accounts', () => {
     test('the protection follows the account, not the process environment', () => {
         expect(isProtectedIronmanAccount('HaggisIron', {})).toBe(true);
