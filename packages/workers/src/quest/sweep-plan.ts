@@ -557,10 +557,20 @@ export function elvargApproach(
     return { x: 2847, z: 9634 };
 }
 
+// Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
+// fish-3t-shilo and cook-catherby, which bank about 190 salmon and 320 trout (live receipts of plan-30-cook-catherby).
+// The Draynor repack fills the slots that no gnome meal or cake takes with them.
+export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
+// The fish that make the baker's stall cakes unnecessary: 22 fish that heal 9 or more fill the 22 slots the Draynor
+// repack has (live DRAGON_SAIL: 22 meals) to 99 + 198 = 297 effective Hitpoints, above the 260 sailing floor of
+// quest-dragon.ts. Live Elvarg and Melzar took 66 and 71 (PRAYER_GUARD taken, IronKilt and HaggisIron).
+export const DRAGON_STALL_SKIP_FISH = DRAGON_FISH.filter(id => id !== 333);
+export const DRAGON_STALL_SKIP_MIN = 22;
+
 export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
     const requests: { id: number; amount: number }[] = [];
     let free = 26 - occupied;
-    for (const id of [...DRAGON_GNOME_MEALS, 1891]) {
+    for (const id of [...DRAGON_GNOME_MEALS, 1891, ...DRAGON_FISH]) {
         const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
         if (amount > 0) {
             requests.push({ id, amount });
@@ -1035,14 +1045,28 @@ export function questPickupSlots(quest: string): number | undefined {
 }
 
 /**
+ * The quest inputs that leave the pack before the quest's first give (an `inv_add` of its folder). Tree Gnome Village
+ * hands the six logs to Montai at ^tree_given_logs_montai; its first give, the orb, comes at ^tree_retrieved_orb after
+ * the ballista (quest_tree.rs2:85), then the orbs (khazard_warlord.rs2:46) and the amulet (quest_tree.rs2:97).
+ */
+export const INPUTS_BEFORE_GIVES: Readonly<Record<string, readonly number[]>> = { tree: [1511] };
+
+/** Whether every input row of a bank pass leaves the pack before the quest's first give (INPUTS_BEFORE_GIVES). */
+export const inputsLeaveFirst = (quest: string, rows: readonly { id: number }[]): boolean =>
+    rows.length > 0 && rows.every((r) => INPUTS_BEFORE_GIVES[quest]?.includes(r.id) ?? false);
+
+/**
  * The work that a bank pass planned from the bank view has at the bank, or null when it has none: then the pass skips
  * the bank, and its shops and gathers start where the account stands. `pickupSlots` is set when every deposit only makes
  * room in the pack (depositPlan): the soft reserve of QUEST_PICKUP_SLOTS asks for them, and the quest needs fewer. A pass
  * with nothing to withdraw whose free slots hold the inputs and those pickup slots skips the bank (a Tree Gnome Village
  * pass walked 90 tiles to Ardougne North Bank to deposit 4 tools with 9 slots free, 6 inputs and 3 slots of gives).
+ * `inputsFirst` (inputsLeaveFirst) says every input leaves the pack before the first give: then the pass needs room for
+ * the larger of the two, not their sum.
  */
-export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number }): string | null {
-    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= pass.required + pass.pickupSlots;
+export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number; inputsFirst?: boolean }): string | null {
+    const room = pass.inputsFirst ? Math.max(pass.required, pass.pickupSlots ?? 0) : pass.required + (pass.pickupSlots ?? 0);
+    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= room;
     if (pass.deposits.length && !roomOnly) return 'deposit';
     if (pass.withdraw.length) return 'withdraw';
     if (pass.free < pass.required) return 'capacity';
@@ -1242,6 +1266,21 @@ export const heckelDustNeed = (quest: string, missing: readonly Item[]) =>
     quest === 'elena' && missing.some((m) => m.id === 1975 && m.count === 1);
 export const groundShopNeeds = (quest: string, missing: readonly Item[]) =>
     missing.filter((m) => !(heckelDustNeed(quest, missing) && m.id === 1975));
+
+/**
+ * A buy whose count holds spares (the gather plan's `still` items with `spare`, packages/core/src/gather/sources.ts)
+ * needs only the rest: `atLeast` ends the buy at a drained shelf with no restock wait (sweep-travel.ts buyFromShops).
+ * The Knight's Sword pie plans 3 Redberries for 1 pie; Wydin keeps 1.
+ */
+export function spareBuys<B extends { id: number; count: number; atLeast?: number }>(buys: B[], still: readonly { id: number; count: number; spare?: number }[]): B[] {
+    const spare = new Map<number, number>();
+    for (const m of still) if (m.spare) spare.set(m.id, (spare.get(m.id) ?? 0) + m.spare);
+    for (const b of buys) {
+        const n = spare.get(b.id);
+        if (n) b.atLeast = Math.max(0, Math.min(b.atLeast ?? b.count, b.count - n));
+    }
+    return buys;
+}
 
 export const JIMINUA: Tile = { x: 2767, z: 3122, level: 0 };
 export const KARAMJA: Pt[] = [

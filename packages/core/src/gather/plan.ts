@@ -55,6 +55,8 @@ export function gatherPlan(
     // With no seller, the nearest animal that drops the item every kill bounds the spawns worth waiting on.
     const killReach = (id: number, sold: number) => sold === Infinity && KILL_SOURCES[id]?.chance === 1 && canKill(id, attack, ranged, magic, strength)
         ? Math.min(...open(kills(id)).filter(t => t.level === at.level).map(d)) : sold;
+    // A recipe input carries the spares of its product plus those of a use that can fail, never more than its count.
+    const withSpare = (id: number, count: number, spare: number): Item => (spare > 0 ? { id, count, spare: Math.min(spare, count) } : { id, count });
     const place = (m: Item, depth: number): void => {
         const sold = seller(m.id), spots = open(spawns(m.id, at)), spot = spots[0], reach = killReach(m.id, sold);
         const pick = PICK_SOURCES[m.id] ? open(picks(PICK_SOURCES[m.id]!.loc, at))[0] : undefined;
@@ -93,7 +95,7 @@ export function gatherPlan(
         else if (USE_SOURCES[m.id] && depth < MAX_DEPTH && useTiles.some(t => d(t) < sold)
             && (!USE_SOURCES[m.id]!.skill || skill(USE_SOURCES[m.id]!.skill!.name) >= USE_SOURCES[m.id]!.skill!.level)) {
             const src = USE_SOURCES[m.id]!, g0 = gathers.length, s0 = still.length;
-            for (const id of src.uses) place({ id, count: m.count + (src.spare ?? 0) }, depth + 1);
+            for (const id of src.uses) place(withSpare(id, m.count + (src.spare ?? 0), (m.spare ?? 0) + (src.spare ?? 0)), depth + 1);
             // A spare whose failure hands its container back doubles only the raw inputs: the container and the
             // products remade from it are planned for the count alone.
             if (src.refill && src.spare) {
@@ -103,6 +105,10 @@ export function gatherPlan(
                         const it = list[i]!;
                         if (!less.has(it.id)) continue;
                         it.count -= src.spare;
+                        if (it.spare !== undefined) {
+                            it.spare -= src.spare;
+                            if (it.spare <= 0) delete it.spare;
+                        }
                         if (it.count <= 0) list.splice(i, 1);
                     }
                 }
@@ -111,17 +117,18 @@ export function gatherPlan(
         }
         // An NPC that hands the item over beats a farther shop: Ned's rope in Draynor, not the Ardougne rope shops.
         else if (NPC_SOURCES[m.id] && depth < MAX_DEPTH && d(NPC_SOURCES[m.id]!.tile) < sold) {
-            const r = NPC_SOURCES[m.id]!, units = Math.ceil(m.count / r.yields);
-            for (const n of r.needs) place({ id: n.id, count: n.count * units }, depth + 1);
+            const r = NPC_SOURCES[m.id]!, units = Math.ceil(m.count / r.yields), needed = m.count - (m.spare ?? 0);
+            const spareUnits = units - Math.ceil(needed / r.yields);
+            for (const n of r.needs) place(withSpare(n.id, n.count * units, n.count * spareUnits), depth + 1);
             coins += r.coins * units;
-            gathers.push({ id: m.id, count: units * r.yields, how: 'npc' });
+            gathers.push({ ...withSpare(m.id, units * r.yields, units * r.yields - needed), how: 'npc' });
         } else if (sold < Infinity) {
             still.push(m);
         } else if (COMBINE_SOURCES[m.id] && depth < MAX_DEPTH) {
-            for (const id of COMBINE_SOURCES[m.id]!) place({ id, count: m.count }, depth + 1);
+            for (const id of COMBINE_SOURCES[m.id]!) place(withSpare(id, m.count, m.spare ?? 0), depth + 1);
             gathers.push({ ...m, how: 'combine' });
         } else if (IDENTIFY_SOURCES[m.id] && skill('Herblore') >= IDENTIFY_SOURCES[m.id]!.level && depth < MAX_DEPTH) {
-            place({ id: IDENTIFY_SOURCES[m.id]!.from, count: m.count }, depth + 1);
+            place(withSpare(IDENTIFY_SOURCES[m.id]!.from, m.count, m.spare ?? 0), depth + 1);
             gathers.push({ ...m, how: 'identify' });
         } else if (MINE_SOURCES[m.id] && nearest(open(MINE_SOURCES[m.id]!.tiles), at).some(t => d(t) < sold)) {
             gathers.push({ ...m, how: 'mine' });
@@ -131,8 +138,8 @@ export function gatherPlan(
             if (!tools.some(t => t.id === BRONZE_AXE)) tools.push({ id: BRONZE_AXE, count: 1 });
         } else if (BURN_SOURCES[m.id] && depth < MAX_DEPTH) {
             const b = BURN_SOURCES[m.id]!;
-            place({ id: b.logs, count: m.count }, depth + 1);
-            if (b.uses) place({ id: b.uses, count: m.count }, depth + 1);
+            place(withSpare(b.logs, m.count, m.spare ?? 0), depth + 1);
+            if (b.uses) place(withSpare(b.uses, m.count, m.spare ?? 0), depth + 1);
             if (!tools.some(t => t.id === TINDERBOX)) tools.push({ id: TINDERBOX, count: 1 });
             gathers.push({ ...m, how: 'burn' });
         } else {

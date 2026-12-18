@@ -549,6 +549,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return mined.ok === true && mined.totalMined === 56 && mined.totalBanked === 56 && mined.trips === 2 && mined.died === false;
       },
     })),
+    // One Distentor trip from essence_mine_teleports landing 2931,4842: the player mines the NE rock from its south
+    // side, where 2927,4847 and 2928,4847 are blocked. Compare the ticks from the last essence (ESSENCE_ACTION mine
+    // end) to the bank (open-bank start). Varp 64 is %exit_essence_mine_coord, packed ^essence_mine_to_disentor.
+    {
+      key: 'extra:essence-distentor-ne-south',
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 MAX_TRIPS=1 ESSENCE_SITE=distentor -- mining essence 1200 28'],
+      presetConfig: {
+        position: { x: 2931, z: 4842, level: 0 },
+        varps: { 63: 6, 64: (2591 << 14) | 3086, 101: 1, 281: 1000 },
+        skills: { Attack: 40, Mining: 99, Runecraft: 99, Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+      },
+      pass: (s: string) => {
+        const gather = s.match(/^ {2}\| RESULT ok essence (.+)$/m)?.[1];
+        if (!gather || !/^RESULT ok chain rounds=1 ok=1 failed=0\r?$/m.test(s)) return false;
+        const mined = JSON.parse(gather);
+        return mined.ok === true && mined.totalMined === 28 && mined.totalBanked === 28 && mined.trips === 1 && mined.died === false;
+      },
+    },
     // The Priest in Peril supply (50 Rune essence, quest-priestperil.ts): ESSENCE_BANK_TARGET stops at the bank count and
     // cuts the last trip, from an empty bank (28 + 22) and from a part-filled bank (20). Compare extra:essence-28-trip.
     ...([
