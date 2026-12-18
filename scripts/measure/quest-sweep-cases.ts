@@ -595,7 +595,19 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10/m.test(s) && /^QUEST_SWEEP_CAST_STAFF .*"staff":1387.*"runes":\[554\]/m.test(s)
         && /^QUEST_CAST_STAFF .*"staff":1387/m.test(s) && !/^QUEST_SWEEP_SHOP_PLAN /m.test(s) && !/^QUEST_TELEPORT_WALK /m.test(s)
         && /^MILESTONE blasts /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
-    { key: 'extra:sweep-druid-resume-s2', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
+    // Murder Mystery from a started journal (resume.ts murderJournalStage): varp 192 %murderquest 1, 195 the murderer,
+    // 193 the poison proof, 194 the evidence bits. Anna with every proof found and the dagger and her necklace in the
+    // bank (a banked copy blocks a new one); Elizabeth with only the thread bit. Before the reader, the sweep refused
+    // any started Murder Mystery.
+    ...([
+        ['anna', 1, 3, 3, [1813, 1796]],
+        ['elizabeth', 5, 0, 1, []],
+    ] as const).map(([name, sus, poison, evidence, bank]) => ({ key: `extra:sweep-murder-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_murder',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'murder', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_murder!, varps: { ...PRESETS.quest_murder!.varps, 192: 1, 193: poison, 194: evidence, 195: sus },
+        bank: bank.map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":1,/m.test(s) } as BenchCase)),
+    { key: 'extra:sweep-druid-resume-s2',script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['sweep', 'druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], varps: { ...PRESETS.quest_druid!.varps, 80: 2 }, bank: [...(PRESETS.quest_druid!.inventory ?? [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DRUID_FROM 2$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":2/m.test(s)
         && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
