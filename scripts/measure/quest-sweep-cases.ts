@@ -2,6 +2,7 @@
 import { PRESETS } from '../../packages/practice/src/presets';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
 import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
+import { UPASS_STAGES } from '../../packages/workers/src/quest/upass-resume';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
@@ -111,6 +112,20 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
     prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
+    // Prince Ali Rescue from a started journal (resume.ts princeJournalStage), %princequest is varp 273 and
+    // %prince_keystatus 274. -20-made: Osman made the key, so Leela gives it and no Keli or Osman. -20-print: Keli's
+    // print banked, so Ned, Aggie, Osman and Leela. -40: Joe drunk with the key and the disguise banked, so the rope, the
+    // prince and Hassan. -100: Hassan only. Before the reader, the sweep refused any started Prince Ali Rescue.
+    ...([
+        ['20-made', 20, 20, 1, []],
+        ['20-print', 20, 20, 0, [2423]],
+        ['40', 40, 40, 2, [2418, 2419, 2424]],
+        ['100', 100, 100, 2, []],
+    ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_prince!, varps: { ...PRESETS.quest_prince!.varps, 273: stage, 274: keystatus },
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
@@ -448,6 +463,23 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
       pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
+    // Big Chompy Bird Hunting from a started journal (resume.ts chompybirdJournalStage), %chompybird is varp 293. -15:
+    // the arrows given, so the bellows, the toads, Rantz's miss, the bow and the hunt follow. -45-bow: the bow and the
+    // bellows banked, so the hunt follows. -55-raw: the raw chompy banked, so the three seasonings and the roast follow.
+    // -60: the cooked chompy banked, so Rantz takes it. The bow stays banked from 45, as an account keeps it: with none
+    // held, banked or worn, Rantz opens every talk with a bow sale. Before the reader, the sweep refused any started
+    // Chompy Bird.
+    ...([
+        ['15', 15, [2862, 2859], []],
+        ['45-bow', 45, [2862, 2859], [2871, 2883]],
+        ['55-raw', 55, [2862, 2859], [2876, 2883]],
+        ['60', 60, [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573], [2882, 2883]],
+    ] as const).map(([name, stage, spent, bank]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_chompybird', timeoutMs: 900_000, scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage },
+        inventory: (PRESETS.quest_chompybird!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 45 ? 40 : stage},`, 'm').test(s) } as BenchCase)),
     // Dwarf Cannon from the Camelot Teleport landing with 2 law and 8 air runes and no water rune, as live IronKilt began
     // it after Legends: the Falador Teleport needs a water rune, which the bank holds.
     { key: 'extra:dwarfcannon-camelot-no-water', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
@@ -588,6 +620,20 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2351), { id: 440, count: 16 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| RESULT ok mode=iron .*"made":2,"banked":2/m.test(s)
         && /^ {2}\| QUEST_SWEEP_WITHDRAW \{"id":2351,"count":2,/m.test(s) && /^ {2}\| QUEST_SWEEP_BANK_DONE /m.test(s) && /^ {2}\| MILESTONE 100 /m.test(s) && !/missing 2351/.test(s) },
+    // Ernest the Chicken from a started journal (resume.ts hauntedJournalStage), %haunted is varp 32. -1-poisoned: the
+    // fountain poisoned (varp 34), so the search gives the gauge with no pour. -2-gauge-banked: the gauge banked, so no
+    // fountain. -2-oil-tube: the oil can and the tube in the pack, so the spade is spent and no basement. Before the
+    // reader, the sweep refused any started Ernest the Chicken.
+    ...([
+        ['1-poisoned', 1, 1, { 34: 1 }, [], []],
+        ['2-gauge-banked', 2, 2, {}, [], [271]],
+        ['2-oil-tube', 2, 22, {}, [277, 276], []],
+    ] as const).map(([name, stage, from, varps, pack, bank]) => ({ key: `extra:sweep-haunted-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_haunted', timeoutMs: 900_000, scriptArgs: ['sweep', 'haunted', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_haunted!, varps: { ...PRESETS.quest_haunted!.varps, ...varps, 32: stage },
+        inventory: [...PRESETS.quest_haunted!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Observatory Quest from a started journal (resume.ts itgronigenJournalStage), %itgronigen is varp 112. At 2 with
     // the bar and the glass; at 4 with the keep key in the bank (no chest: from the ladder to the keep gate); at 5 with
     // the glass and the mould in the bank (no cavern trip before the lens). Before the reader, the sweep refused any
@@ -637,6 +683,22 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10/m.test(s) && /^QUEST_SWEEP_CAST_STAFF .*"staff":1387.*"runes":\[554\]/m.test(s)
         && /^QUEST_CAST_STAFF .*"staff":1387/m.test(s) && !/^QUEST_SWEEP_SHOP_PLAN /m.test(s) && !/^QUEST_TELEPORT_WALK /m.test(s)
         && /^MILESTONE blasts /m.test(s) && /^MILESTONE gauntlets /m.test(s) },
+    // Demon Slayer from a started journal (resume.ts demonJournalStage), %demonstart is varp 222. -2-drain: the sewer key
+    // banked, so Traiborn's key talk, Rovin and Sir Prysin. -12-banked: 10 bones given and Rovin's and the sewer key
+    // banked, so Traiborn takes the bones at once. -28-key1: Traiborn's key in the pack in place of the bones (the
+    // preset pack is full), so the bones are spent and Rovin and the drain follow. -29: Silverlight banked, so Delrith only. Before the reader, the sweep refused any
+    // started Demon Slayer.
+    ...([
+        ['2-drain', 2, 2, [], [2401]],
+        ['12-banked', 12, 2, [], [2400, 2401]],
+        ['28-key1', 28, 6, [2399], []],
+        ['29', 29, 29, [], [2402]],
+    ] as const).map(([name, stage, from, pack, bank]) => ({ key: `extra:sweep-demon-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_demon', timeoutMs: 900_000, scriptArgs: ['sweep', 'demon', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_demon!, varps: { ...PRESETS.quest_demon!.varps, 222: stage },
+        inventory: [...PRESETS.quest_demon!.inventory!.filter(i => pack.length === 0 || i.id !== 526), ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Murder Mystery from a started journal (resume.ts murderJournalStage): varp 192 %murderquest 1, 195 the murderer,
     // 193 the poison proof, 194 the evidence bits. Anna with every proof found and the dagger and her necklace in the
     // bank (a banked copy blocks a new one); Elizabeth with only the thread bit. Before the reader, the sweep refused
@@ -876,6 +938,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2464, z: 9895, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         skills: { ...PRESETS.quest_arena!.skills, Attack: 94, Magic: 73, Hitpoints: 36, Prayer: 99, Agility: 25 },
         inventory: [{ id: 560, count: 60 }, { id: 556, count: 300 }, { id: 562, count: 160 }, { id: 995, count: 20 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    // Throne of Miscellania from a started journal (resume.ts miscJournalStage) on the start tile, Astrid agreed
+    // (%misc_affection 40 in varp 361 bits 25-31) and the island visited (varp 362). -10-approved: %misc_quest 10 with the
+    // approval at 120, so no weeding, then the peace. -40: Brand, Ghrim, Sigrid and the pen. -80-nib: Derrik's nib
+    // banked, so the pen and the King. -80-low: the same at approval 90, so the King refuses, the weeding stops at the
+    // journal's support line, then the King. -90-weed: the King signed with the approval at 90, so the weeding, then the
+    // King. Before the reader, the sweep refused any started Throne of Miscellania.
+    ...([
+        ['10-approved', 10, 120, []],
+        ['40', 40, 96, []],
+        ['80-nib', 80, 96, [3897]],
+        ['80-low', 80, 90, [3897]],
+        ['90-weed', 90, 90, []],
+    ] as const).map(([name, quest, approval, bank]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_misc', timeoutMs: 900_000, scriptArgs: ['sweep', 'misc', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_misc!, inventory: PRESETS.quest_misc_weed!.inventory,
+        varps: { ...PRESETS.quest_misc!.varps, 359: quest, 361: (40 << 25) | (approval << 18), 362: (1 << 30) | (1 << 31) },
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${quest + 1 + (quest === 90 && approval >= 96 ? 2 : 0)},`, 'm').test(s) } as BenchCase)),
     // Strict Ironman fire quests in melee: other bot farms empty the rune shops, so the strict account has no chaos,
     // death or blood runes. Each case starts at the lowest state the planner rows' gates allow (minLevel Attack and
     // Strength 83 and Prayer 43, `requires`), so a schedule order cannot reach the row weaker: Waterfall's Attack and
@@ -1042,6 +1122,21 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Hitpoints: 99, Defence: 99, Magic: 87, Mining: 64, Herblore: 28, Thieving: 99, Agility: 82, Prayer: 81, Smithing: 87, Crafting: 22 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), ...Array.from({ length: 8 }, () => ({ id: 1891, count: 1 }))] } },
+    // Direct runs stopped between the relic and the lever (quest-itwatchtower.ts gates each block on its stage;
+    // watchtower-prep.ts stages the banked quest items first). Before, the script refused: "Watch Tower journal stage N
+    // has no resume". 4: the relic given, Grew's crystal held. 7: the skavid map, the mad skavid's crystal, a nightshade,
+    // the east gate paid (%gutanoth_gold 214 = 2). 10: the map, the crystals and the magic ogre potion held. Each entry
+    // to the enclave feeds the guard a nightshade, and the cave that gives the next one needs the map.
+    ...([
+      [4, [2380], [], (s: string) => s.includes('MILESTONE 6 ') && !s.includes('MILESTONE 3 ')],
+      [7, [2376, 2380, 2381, 2398], [560, 2357], (s: string) => s.includes('MILESTONE 8 ') && !s.includes('MILESTONE skavid ')],
+      [10, [2376, 2380, 2381, 2395], [560, 2357, 249, 227, 2391, 247], (s: string) => s.includes('MILESTONE 11 ') && !s.includes('MILESTONE 8 ')],
+    ] as const).map(([stage, add, spent, steps]) => ({
+      key: `extra:watchtower-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['itwatchtower'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_itwatchtower!,
+        varps: { ...PRESETS.quest_itwatchtower!.varps, 212: stage, ...(stage >= 7 ? { 214: 2 } : {}) },
+        inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => !(spent as readonly number[]).includes(i.id) && i.id !== 536), ...add.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && s.includes(`WT_FROM ${stage} `) && steps(s) } as BenchCase)),
     // A run stopped at Toban for want of a dragon bone (live IronHaggis plan-63): %itwatchtower 2 (varp 212) with Og,
     // Grew and Toban asked (%itwatchtower_bits 213: bits 1, 3, 5 = 42), Toban's key and a dragon bone held. The script
     // reads the journal, skips the wizard, Og's key and Grew's first talk, and uses the bone on Toban.
@@ -1282,6 +1377,22 @@ export function buildQuestSweepCases(): BenchCase[] {
             inventory: items([[1492, 1], [590, 1], [1925, 1], ...Array.from({ length: 14 }, () => [385, 1])]),
           } },
         // Iban dead (%upass 9) and the staff in the pack at a bank outside the pass: the walk to King Lathas.
+        // %upass 2-4 in the upper cave (upass-resume.ts inUpassSwing, inUpassOrbs, upassArea2Step and the horn), which the
+        // sweep refused: "Underground Pass journal stage 2 has no resume from the start tile or from x,z,0". swing:
+        // between rockslides 4 and 5 (%upass 2). orbs: west of the portcullis (%upass 2). cages: between the two cage
+        // doors (%upass 3). unicorn: the horn held north of the smashed cage, west of the boulder (%upass 4). Benches:
+        // extra:sweep-upass-resume-swing, extra:sweep-upass-resume-orbs, extra:sweep-upass-resume-cages and
+        // extra:sweep-upass-resume-unicorn.
+        ...([
+          ['swing', PRESETS.quest_upass_grid!, { x: 2491, z: 9690, level: 0 }, 'swing',
+            (s: string) => /^MILESTONE swing [\s\S]*^MILESTONE grid /m.test(s) && !/^MILESTONE 2 /m.test(s)],
+          ['orbs', PRESETS.quest_upass_orbs!, { x: 2464, z: 9677, level: 0 }, 'orbs', (s: string) => /^MILESTONE orbs [\s\S]*^MILESTONE 3 /m.test(s) && !/^MILESTONE grid /m.test(s)],
+          ['cages', PRESETS.quest_upass_area2!, { x: 2381, z: 9619, level: 0 }, 'area2', (s: string) => /^MILESTONE unicorn side [\s\S]*^MILESTONE 4 /m.test(s) && !/^LEDGE /m.test(s)],
+          ['unicorn', PRESETS.quest_upass_paladins!, { x: 2373, z: 9605, level: 0 }, 'paladins', (s: string) => /^MILESTONE badges [\s\S]*^MILESTONE 5 /m.test(s) && !/^MILESTONE 4 /m.test(s)],
+        ] as const).map(([name, preset, position, block, steps]) => ({
+          key: `extra:sweep-upass-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 900_000,
+          pass: (s: string) => resumed(s) && s.includes(`"from":${UPASS_STAGES.indexOf(block)},`) && steps(s),
+          presetConfig: { ...preset, position } }) satisfies BenchCase),
         { key: 'extra:sweep-upass-resume-lathas', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 90_000,
           pass: (s: string) => resumed(s) && !/^MILESTONE [89] /m.test(s),
           presetConfig: {
@@ -1319,6 +1430,24 @@ export function buildQuestSweepCases(): BenchCase[] {
     }),
     // Shades of Mort'ton with no vial of water and no serum: the script fills the empty vials from the spawns in Herbi
     // Flax's house at the Mort'ton sink (VIALS line), then makes the serums.
+    // Shades of Mort'ton from a started journal (resume.ts morttonJournalStage), %morttonquest is varp 339. -25-remains:
+    // two shades killed and their remains in the pack, so three more, then Razmire, Ulsquire and the temple.
+    // -55-temple: the repair, with no remains left, so one more shade for the pyre. -65-sacred: the sacred oil banked,
+    // so the pyre logs, the pyre and Ulsquire. -75-relog: the pyre lost its logs after 49 ticks, the pyre logs and the
+    // remains banked, so the logs go on again. -75-oil: the pyre logs lost too, so the sacred oil makes them again.
+    // Before the reader, the sweep refused any started Shades of Mort'ton.
+    ...([
+        ['25-remains', 25, [3396, 3396], []],
+        ['55-temple', 55, [], []],
+        ['65-sacred', 65, [], [3432, 3396]],
+        ['75-relog', 75, [], [3438, 3396]],
+        ['75-oil', 75, [], [3430, 3396]],
+    ] as const).map(([name, stage, pack, bank]) => ({ key: `extra:sweep-mortton-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_mortton', timeoutMs: 900_000, scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, varps: { ...PRESETS.quest_mortton!.varps, 339: stage },
+        inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
     { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
       pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },
@@ -1342,6 +1471,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_viking_draugen!, position: { x: 2725, z: 3493, level: 0 }, inventory: [], bank: [{ id: 995, count: 5000 }, ...(PRESETS.quest_viking_draugen!.inventory ?? []).filter(i => i.id !== 995)] } },
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
+    // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299
+    // (bit n = 1 << n). Each case banks the book and the key. -2: the key cut (bits 1, 2). -100-valve: inside with one
+    // valve turned (bits 1, 2, 3, 13; the journal shows no valve), so the lever resets the gates first. -107-air: water,
+    // bellows and furnace done with the air blowing (bits 1, 2, 5, 6, 7, 9, 13) and the ore banked: the air lever is
+    // pulled twice and no elemental is fought. Before the reader, the sweep refused any started Elemental Workshop.
+    ...([
+        ['2', 2, 6, [] as number[], []],
+        ['100-valve', 100, 8206, [], []],
+        ['107-air', 107, 8934, [1741, 1734, 1733], [2892]],
+    ] as const).map(([name, stage, bits, spent, bank]) => ({ key: `extra:sweep-elemental-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_elemental', timeoutMs: 600_000, scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_elemental!, varps: { ...PRESETS.quest_elemental!.varps, 299: bits },
+        inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
+        bank: [2886, 2887, ...bank].map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
     // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
     // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.

@@ -17,7 +17,7 @@ import { bridgeBow, ibanCollapse, PASS_ORBS, templeSpace } from '../../packages/
 import { TEMPLE_JUNK, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
-import { dollParts, inUpassLower, UPASS_STAGES as STAGES, type DollPart, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
+import { dollParts, inUpassLower, inUpassUnicorn, UPASS_AREA2_STEPS, UPASS_STAGES as STAGES, upassArea2Step, type DollPart, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -79,6 +79,11 @@ try {
         await q.waitTicks(3);
     };
 
+    // Tunnel 2 from the unicorn's side up to the paladins (lands north of z 9660).
+    const tunnel2 = async () => {
+        await q.walk('to tunnel 2', [{ x: 2375, z: 9610, tol: 1 }]);
+        await q.step('tunnel 2', () => q.opLoc(q.findLoc((l: any) => (l.id === 3218 || l.id === 3219) && l.z === 9611 && l.x < 2380) ?? { id: 3219, x: 2375, z: 9611 }, 1), () => z() > 9660, 12, 3);
+    };
     const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15) => {
         await q.step(label, () => { const l = q.locAt(lx, lz) ?? q.findLoc((k: any) => k.id === id && Math.abs(k.x - lx) <= 1 && Math.abs(k.z - lz) <= 1) ?? { id, x: lx, z: lz }; return q.opLoc(l, q.opIndex(l, op)); }, done, ticks, 4);
         await q.waitTicks(1);
@@ -291,12 +296,18 @@ try {
             await drop('bow', [ITEM.bow, ITEM.arrow]);
         }
         q.milestone(2);
+    }
+    if (from('swing')) {
         // 5. The rope on the hanging rock swings the bot east (upass_obstacles.rs2:94-131), then rockslides north-east
-        // round to the spike grid.
-        await q.walk('to swing', [{ x: 2462, z: 9699, tol: 1 }]);
-        await q.step('swing', () => q.useOnLoc(ITEM.rope, q.locAt(SWING.x, SWING.z) ?? SWING), () => x() >= 2465, 15, 3);
-        await slide('slide 4', 2491, 9691);
-        await slide('slide 5', 2482, 9679);
+        // round to the spike grid. A rockslide moves the bot across from the side it stands on (upass_obstacles.rs2:3-30),
+        // so a resume (upass-resume.ts inUpassSwing) climbs only the ones still ahead: slide 4 from z 9691 and up,
+        // slide 5 from x 2483 and up.
+        if (x() < 2465) {
+            await q.walk('to swing', [{ x: 2462, z: 9699, tol: 1 }]);
+            await q.step('swing', () => q.useOnLoc(ITEM.rope, q.locAt(SWING.x, SWING.z) ?? SWING), () => x() >= 2465, 15, 3);
+        }
+        if (z() >= 9691) await slide('slide 4', 2491, 9691);
+        if (x() >= 2483) await slide('slide 5', 2482, 9679);
         q.milestone('swing');
     }
     if (from('grid')) {
@@ -359,45 +370,63 @@ try {
         // A failed Agility roll on the ledge drops the bot into the rat pit at x 2373 (upass_obstacles.rs2:272-280). The
         // pit has no walk back to the ledge: it joins the corridor outside the cell, so the bot picks the lock and digs
         // the mud again. The spade stays in the pack until the bot is across the ledge.
-        for (let attempt = 1; ; attempt++) {
-            await q.walk('to cell', [{ x: 2393, z: 9656, tol: 0 }]);
-            await cross('cell lock', 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
-            await q.step('mud', () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
-            await q.walk('to ledge', [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);
-            await cross('ledge', 2374, 9644, 3238, /.*/, () => z() <= 9639 || inRatPit(x(), z()), 20);
-            if (!inRatPit(x(), z())) break;
-            console.log(`LEDGE fell attempt ${attempt}`);
-            if (attempt >= LEDGE_ATTEMPTS) await q.fail('ledge rat pit');
+        // A resume (upass-resume.ts upassArea2Step) starts at the step where the account stands; a fall into the rat pit
+        // goes back to the cell either way.
+        const step = UPASS_AREA2_STEPS.indexOf(upassArea2Step({ x: x(), z: z(), level: q.lvl() }) ?? 'cell');
+        const ahead = (s: UpassArea2Step) => step <= UPASS_AREA2_STEPS.indexOf(s);
+        if (ahead('ledge')) {
+            for (let attempt = 1; ; attempt++) {
+                if (attempt > 1 || ahead('cell')) {
+                    await q.walk('to cell', [{ x: 2393, z: 9656, tol: 0 }]);
+                    await cross('cell lock', 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                    await q.step('mud', () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
+                }
+                await q.walk('to ledge', [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);
+                await cross('ledge', 2374, 9644, 3238, /.*/, () => z() <= 9639 || inRatPit(x(), z()), 20);
+                if (!inRatPit(x(), z())) break;
+                console.log(`LEDGE fell attempt ${attempt}`);
+                if (attempt >= LEDGE_ATTEMPTS) await q.fail('ledge rat pit');
+            }
         }
         await drop('spade', [ITEM.spade]);
-        await q.walk('to cage door 1', [{ x: 2379, z: 9619, tol: 0 }]);
-        await cross('cage door 1', 2380, 9619, 3268, /pick|open/i, () => x() >= 2381);
-        await q.walk('to cage door 2', [{ x: 2403, z: 9620, tol: 0 }]); // west edge of 2404: through is x 2404
-        await cross('cage door 2', 2404, 9620, 3268, /pick|open/i, () => x() >= 2404);
-        await q.walk('to pipe', [{ x: 2419, z: 9605, tol: 0 }]);
-        await cross('pipe', 2417, 9605, 3237, /.*/, () => x() <= 2413, 25);
-        q.milestone('unicorn side');
-        await q.walk('to cage', [{ x: 2397, z: 9606, tol: 1 }]);
-        await q.step('railing', () => { const c = q.findLoc((l: any) => /^cage$/i.test(l.name) && l.z === 9605 && l.distance <= 5); return c ? q.opLoc(c, q.opIndex(c, /search/i)) : q.waitTicks(1); }, () => q.has(ITEM.railing), 10, 4);
-        await q.walk('to boulder', [{ x: 2397, z: 9598, tol: 2 }]);
-        await q.step('boulder', () => { const b = q.npc(/^boulder$/i); return b ? q.useOnNpc(ITEM.railing, b) : q.waitTicks(1); }, () => x() < 2385, 15, 3);
-        await q.converse([], () => !q.dialogOpen(), 6);
-        q.milestone(4);
+        if (ahead('cage1')) {
+            await q.walk('to cage door 1', [{ x: 2379, z: 9619, tol: 0 }]);
+            await cross('cage door 1', 2380, 9619, 3268, /pick|open/i, () => x() >= 2381);
+        }
+        if (ahead('cage2')) {
+            await q.walk('to cage door 2', [{ x: 2403, z: 9620, tol: 0 }]); // west edge of 2404: through is x 2404
+            await cross('cage door 2', 2404, 9620, 3268, /pick|open/i, () => x() >= 2404);
+        }
+        if (ahead('pipe')) {
+            await q.walk('to pipe', [{ x: 2419, z: 9605, tol: 0 }]);
+            await cross('pipe', 2417, 9605, 3237, /.*/, () => x() <= 2413, 25);
+            q.milestone('unicorn side');
+        }
+        if (ahead('railing')) {
+            await q.walk('to cage', [{ x: 2397, z: 9606, tol: 1 }]);
+            await q.step('railing', () => { const c = q.findLoc((l: any) => /^cage$/i.test(l.name) && l.z === 9605 && l.distance <= 5); return c ? q.opLoc(c, q.opIndex(c, /search/i)) : q.waitTicks(1); }, () => q.has(ITEM.railing), 10, 4);
+            await q.walk('to boulder', [{ x: 2397, z: 9598, tol: 2 }]);
+            await q.step('boulder', () => { const b = q.npc(/^boulder$/i); return b ? q.useOnNpc(ITEM.railing, b) : q.waitTicks(1); }, () => x() < 2385, 15, 3);
+            await q.converse([], () => !q.dialogOpen(), 6);
+            q.milestone(4);
+        }
         await q.walk('to smashed cage', [{ x: 2372, z: 9600, tol: 2 }]);
         await q.step('horn', () => q.opLoc(q.findLoc((l: any) => /smashed cage/i.test(l.name)) ?? { id: 3308, x: 2371, z: 9603 }, 1), () => q.has(ITEM.horn), 10, 3);
         await q.converse([], () => !q.dialogOpen(), 6);
-        await q.walk('to tunnel 2', [{ x: 2375, z: 9610, tol: 1 }]);
-        await q.step('tunnel 2', () => q.opLoc(q.findLoc((l: any) => (l.id === 3218 || l.id === 3219) && l.z === 9611 && l.x < 2380) ?? { id: 3219, x: 2375, z: 9611 }, 1), () => z() > 9660, 12, 3);
+        await tunnel2();
         q.milestone('paladins');
     }
     if (from('paladins')) {
+        // A resume with the horn on the unicorn's side (upass-resume.ts upassInPlace) takes tunnel 2 first.
+        if (inUpassUnicorn({ x: x(), z: z(), level: q.lvl() })) await tunnel2();
         // 9. The 3 paladins (Sir Jerro, Sir Carl, Sir Harry, level 62, 2422-2426,9718-9721) each drop a coat of arms
         // (sir_jerro.rs2, sir_carl.rs2, sir_harry.rs2); the 3 coats and the horn into the well (bloodwell_upass
         // 2373,9718) unlock the skull door (quest_upass.rs2:348-388); the door (cavetempledoor2l 2368,9717) puts the
         // bot in the main cavern at 2173,4725,1 and sets 5 (:390-405).
-        await kill('sir jerro', /^sir jerro$/i, ITEM.badge1, { x: 2424, z: 9719 });
-        await kill('sir carl', /^sir carl$/i, ITEM.badge2, { x: 2422, z: 9718 });
-        await kill('sir harry', /^sir harry$/i, ITEM.badge3, { x: 2426, z: 9718 });
+        // A resume keeps the coats of arms it holds.
+        if (!q.has(ITEM.badge1)) await kill('sir jerro', /^sir jerro$/i, ITEM.badge1, { x: 2424, z: 9719 });
+        if (!q.has(ITEM.badge2)) await kill('sir carl', /^sir carl$/i, ITEM.badge2, { x: 2422, z: 9718 });
+        if (!q.has(ITEM.badge3)) await kill('sir harry', /^sir harry$/i, ITEM.badge3, { x: 2426, z: 9718 });
         q.milestone('badges');
         await crossPassTraps(q.walk, 'blood');
         await q.walk('to blood well', [{ x: 2375, z: 9719, tol: 2 }]);

@@ -889,6 +889,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     let handed = false;
     // Quest items of a resumed stage that the script needs (packages/workers/src/quest/resume.ts QuestResume.held).
     let held: readonly number[] = [];
+    // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
+    let spent: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
     let entryJournal: QuestJournalState | undefined;
     let arenaCover: { release(): void } | undefined;
@@ -966,6 +968,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     await handOver(s, script, fresh);
                     return;
                 }
+                spent = start.spent;
                 for (const id of start.spent) {
                     base.delete(id);
                     food.delete(id);
@@ -1007,8 +1010,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             return questWornKit(quest, melee, melee ? fireMeleeWeapon(owned, baseLevel) : undefined);
         };
         if (melee) console.log(`QUEST_SWEEP_FIRE_MELEE ${JSON.stringify({ quest, strength: baseLevel('Strength'), magic: baseLevel('Magic'), kit: fireKit([]) })}`);
-        const build = buildPack(quest, baseLevel);
+        const build = buildPack(quest, baseLevel).filter((i) => !spent.includes(i.id));
         for (const i of build) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
+        // QUEST_FINDS, QUEST_ALT_PACK and the quest's own food above can add an item back that the stage spent.
+        for (const id of spent) {
+            base.delete(id);
+            food.delete(id);
+        }
         if (build.length) {
             const meal = [...food.keys()].find((f) => MEALS.includes(f));
             if (meal !== undefined && BUILD_MEALS[quest] !== undefined) food.set(meal, BUILD_MEALS[quest]!);
