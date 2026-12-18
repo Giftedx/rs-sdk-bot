@@ -25,6 +25,7 @@ import type { BuySwordConfig, EarthShopConfig, ShopBuyConfig, ShopProfile, ShopP
 import { ferryWalk, walkTargetPersist } from './walk';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { countById, countWhere } from '../../../core/src/inventory-count';
+import { readStatusRow } from '../../../core/src/practice-paths';
 
 export {
     inZanarisRealm,
@@ -37,7 +38,25 @@ export {
 };
 
 const SHOP_TOOL_LIMIT_RE = /axe|pickaxe|tinderbox|hammer|chisel|mould|knife|pestle|harpoon|lobster pot/i;
-const SHOP_STACKABLE_RE = /arrow|rune|feather|thread|fishing bait/i;
+/** A stackable shop item by name or target pattern. "Rune" counts only as the last word: a rune pickaxe does not stack. */
+export const SHOP_STACKABLE_RE = /arrow|\brunes?\b(?![.\s]?\w)|feather|thread|fishing bait/i;
+
+/**
+ * The banked counts of the target items in an account's last bank read (its status row), keyed by lower-case name as a
+ * bank visit fills the stock map. A closed bank does not change, so the last read holds until the next visit. A buy of
+ * stackables with coins in the pack skips its first bank visit (preFundedStackable), and with an empty stock map
+ * STOCK_TARGET counted only the pack: 2 thread banked and a pack of coins bought 2 more.
+ */
+export function statusBankStock(row: unknown, targets: readonly { re: RegExp }[]): Map<string, number> {
+    const stock = new Map<string, number>();
+    const bank = (row as { bank?: unknown } | null | undefined)?.bank;
+    for (const i of Array.isArray(bank) ? bank : []) {
+        const name = (i as { name?: unknown })?.name, count = (i as { count?: unknown })?.count;
+        if (typeof name !== 'string' || typeof count !== 'number' || count <= 0 || !targets.some(t => t.re.test(name))) continue;
+        stock.set(name.toLowerCase(), (stock.get(name.toLowerCase()) ?? 0) + count);
+    }
+    return stock;
+}
 const EMPTY_SHELF_EXIT_TICKS = 3;
 
 export function pickStartupShopBank(
@@ -549,7 +568,8 @@ export async function runShopBuy(
     let noBuyTicks = 0;
     let bankTrips = 0;
     let shopTrips = 0;
-    const stock = new Map<string, number>();
+    // A bank visit clears and refills this map (bank below).
+    const stock = statusBankStock(readStatusRow(s.name), conf.items);
 
     const blindTargets = BLIND_BUY ? conf.items.filter(t => t.shelf !== undefined) : [];
     const planTargets = conf.items.filter(t => !blindTargets.includes(t));
