@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { gatherItems, KILL_STALE_TICKS, killTarget } from '../src/gather';
 import type { Session } from '../src/inprocess';
 
-// West of the village box of nextVillagePack, so no fight walks to the other pack.
+// West of the village box of nextKillPack, so a pack move goes to a goblin spawn out of view (gather/execute.ts).
 const MAIL = 288, GOBLIN = 299, VILLAGE = { x: 2930, z: 3491 };
 
 type Npc = { id: number; index: number; name: string; x: number; z: number; distance: number; inCombat: boolean; reachable: boolean;
@@ -13,7 +13,10 @@ const goblin = (index: number, dx: number): Npc => ({ id: GOBLIN, index, name: '
 // A Goblin Village fight on a fake session. `script(index, tick)` says what an attack does: the tick the lethal hit
 // lands (hp 0), the tick the goblin leaves, and whether goblin mail lands on its tile then. An attack with no script
 // is refused after the state showed the target ("I'm already under attack!"): no hit ever lands.
-function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null, weapon?: number) {
+// A pack move (`walkTo`) fails unless `onWalk` is given: then it succeeds and `onWalk` changes the view.
+function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null, weapon?: number,
+    onWalk?: (to: { x: number; z: number }) => void) {
+    const walks: { x: number; z: number; tick: number }[] = [];
     let tick = 0;
     const inv: { id: number; count: number; slot: number }[] = weapon === undefined ? [] : [{ id: weapon, count: 1, slot: 0 }];
     const equipment: { id: number; count: number }[] = [];
@@ -30,6 +33,12 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
     const session = {
         sdk: { getState: state, getEquipment: () => equipment, getSkill: () => ({ level: 99, baseLevel: 99 }) },
         tick: () => tick,
+        direct: async (a: { type: string; x: number; z: number }) => {
+            if (a.type !== 'walkTo') return { success: false };
+            walks.push({ x: a.x, z: a.z, tick });
+            onWalk?.(a);
+            return { success: onWalk !== undefined };
+        },
         onTick: (fn: () => void) => {
             const timer = setInterval(() => {
                 tick++;
@@ -68,7 +77,7 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
         },
     } as unknown as Session;
     const run = () => gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: MAIL, count: 1, how: 'kill', ...(weapon === undefined ? {} : { weapon }) }], async () => ({ ok: true }));
-    return { run, attacks, removals, inv, equipment, equips };
+    return { run, attacks, removals, inv, equipment, equips, walks };
 }
 
 test('a kill gather attacks the next goblin at the lethal hit and still takes the drop that lands after it', async () => {
@@ -122,4 +131,25 @@ test('a melee kill with no weapon fights bare-handed and equips nothing', async 
     const v = village([goblin(1, 1)], (_index, t) => ({ lethal: t + 2, leaves: t + 4, mail: true }));
     expect(await v.run()).toBeNull();
     expect(v.equips).toHaveLength(0);
+});
+
+test('an empty view after a kill walks to the next pack and kills there, not waiting at the old one', async () => {
+    // Goblin 1 dies with no drop and leaves the view empty. The walk to the next pack shows goblin 2, which drops the mail.
+    const npcs = [goblin(1, 1)];
+    const v = village(npcs, (index, t) => ({ lethal: t + 2, leaves: t + 3, mail: index === 2 }), undefined, () => { npcs.push(goblin(2, 1)); });
+    expect(await v.run()).toBeNull();
+    expect(v.walks.length).toBe(1);
+    expect(v.inv.map(i => i.id)).toEqual([MAIL]);
+    expect(v.attacks.map(a => a.index)).toEqual([1, 2]);
+    // The walk leaves with the empty view, not after a respawn wait.
+    expect(v.walks[0]!.tick - v.removals.find(r => r.index === 1)!.tick).toBeLessThanOrEqual(2);
+});
+
+test('no pack move while the killed goblin is dying: its drop lands first and is taken', async () => {
+    // The kill counts at the lethal hit (tick 2). The mail lands when the goblin leaves (tick 5).
+    const npcs = [goblin(1, 1)];
+    const v = village(npcs, (_index, t) => ({ lethal: t + 2, leaves: t + 5, mail: true }), undefined, () => {});
+    expect(await v.run()).toBeNull();
+    expect(v.inv.map(i => i.id)).toEqual([MAIL]);
+    expect(v.walks).toEqual([]);
 });
