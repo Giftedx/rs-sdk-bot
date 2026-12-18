@@ -9,6 +9,8 @@
 // second visit hands in the portrait and gets the sword.
 // SQUIRE_FROM=<%squire> starts at that stage. On a started journal the quest sweep reads the stage from the journal
 // (packages/workers/src/quest/resume.ts squireJournalStage) and the script starts there from the start tile.
+import { getWorld } from '../../packages/core/src/bot';
+import { gatherItems, type Gather } from '../../packages/core/src/gather';
 import { chebyshev, chooseStandAway } from '../../packages/core/src/stand-away';
 import { openQuest } from './quest-lib';
 
@@ -28,7 +30,14 @@ const VYVIN_ROOM = [
     [2981, 3334], [2981, 3335], [2981, 3336], [2982, 3334], [2982, 3335], [2982, 3336],
     [2983, 3334], [2983, 3335], [2983, 3336], [2984, 3334], [2984, 3335], [2985, 3335],
 ].map(([x, z]) => ({ x: x!, z: z! }));
-const ITEM = { pie: 2325, bar: 2351, portrait: 666, sword: 667, blurite: 668 };
+const ITEM = {
+    pie: 2325, bar: 2351, portrait: 666, sword: 667, blurite: 668,
+    rawPie: 2321, shell: 2315, dough: 1953, redberries: 1951, flour: 1933, water: 1929, bucket: 1925,
+};
+// Wydin's food store (npc 557 spawns at 3014,3204, maps/m47_50.jm2): the only redberry seller, 1 in stock and 1 more
+// each 100 ticks (port_sarim.inv stock5=redberries,1,100). The walk to Thurgo passes 3007,3220.
+const WYDIN = { x: 3014, z: 3205 };
+const WYDIN_RESTOCK_TICKS = 110;
 const TO_THURGO = [{ x: 3007, z: 3320, tol: 3 }, { x: 3007, z: 3220, tol: 3 }, { x: 3002, z: 3160, tol: 3 }, { x: THURGO.x + 1, z: THURGO.z + 1, tol: 2 }];
 
 const q = await openQuest({ cap: 3000, reservedFood: { [ITEM.pie]: 1 }, burst: true });
@@ -60,6 +69,54 @@ try {
         await q.climb('cellar up', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 4), /climb-up|climb up/i, () => (q.pos()?.worldZ ?? 9999) < 9000);
     };
 
+    // Wydin's shelf: each missing item that he sells, one unit; an empty redberry shelf waits for its restock with the
+    // shop open (World.ts restocks on tick % 100 === 0).
+    const buyAtWydin = async (ids: number[]): Promise<void> => {
+        const names: Record<number, string> = { [ITEM.redberries]: 'Redberries', [ITEM.flour]: 'Pot of flour' };
+        await q.walk('to wydin', [{ x: WYDIN.x, z: WYDIN.z, tol: 2 }]);
+        const shop = await q.s.bot.openShop(/^wydin$/i);
+        if (!shop.success) await q.fail(`wydin shop: ${shop.message}`);
+        const stock = (id: number): number => (q.st()?.shop?.shopItems ?? []).find((i: any) => i.id === id)?.count ?? 0;
+        for (const id of ids) {
+            if (stock(id) === 0) await q.waitUntil(() => stock(id) > 0, WYDIN_RESTOCK_TICKS);
+            const had = q.cnt(id);
+            await q.s.bot.buyFromShop(names[id]!, 1);
+            await q.waitUntil(() => q.cnt(id) > had, 3);
+        }
+        await q.s.bot.closeShop();
+        console.log(`SQUIRE_WYDIN ${JSON.stringify(Object.fromEntries(ids.map(id => [id, q.cnt(id)])))}`);
+    };
+
+    // The pie is cooked at the range nearest Wydin (packages/core/src/gather/sources.ts USE_SOURCES 2325; Port Sarim
+    // 3019,3237) on the walk to Thurgo. A burn (21% at Cooking 30, cooking_generic_redberry_pie 98,452) empties to a
+    // pie dish (pies.rs2 opheld1 burnt_pie); the gather step remakes the shell from a pastry dough and the uncooked pie
+    // from redberries, and cooks again. Wydin sells the redberries and the flour; the dough's water comes from the
+    // nearest water source in a bucket (making a dough gives the bucket back, dough.rs2).
+    const bakePie = async (): Promise<void> => {
+        for (let i = 0; i < 6 && !q.has(ITEM.pie); i++) {
+            if (!q.has(ITEM.rawPie)) {
+                const needDough = !q.has(ITEM.shell) && !q.has(ITEM.dough);
+                const buys = [
+                    ...(!q.has(ITEM.redberries) ? [ITEM.redberries] : []),
+                    ...(needDough && !q.has(ITEM.flour) ? [ITEM.flour] : []),
+                ];
+                if (buys.length) await buyAtWydin(buys);
+                if (needDough) {
+                    const dough: Gather[] = [
+                        ...(!q.has(ITEM.water) && !q.has(ITEM.bucket) ? [{ id: ITEM.bucket, count: 1, how: 'spawn' as const }] : []),
+                        ...(!q.has(ITEM.water) ? [{ id: ITEM.water, count: 1, how: 'use' as const }] : []),
+                        { id: ITEM.dough, count: 1, how: 'combine' },
+                    ];
+                    const why = await gatherItems(q.s, await getWorld(), dough);
+                    if (why) await q.fail(`pie remake dough: ${why}`);
+                }
+            }
+            const why = await gatherItems(q.s, await getWorld(), [{ id: ITEM.pie, count: 1, how: 'use' }]);
+            console.log(`SQUIRE_PIE ${JSON.stringify({ try: i + 1, pie: q.has(ITEM.pie), raw: q.cnt(ITEM.rawPie), why })}`);
+        }
+        if (!q.has(ITEM.pie)) await q.fail('no redberry pie after 6 cooks');
+    };
+
     // 1. The squire: "Ok, I'll give it a go." sets 1 (quest_squire.rs2:1-60).
     if (FROM < 1) {
         await q.talk('squire 1', squire, [/how is life as a squire/i, /i can make a new sword/i, /would these dwarves make another/i, /i'll give it a go/i], () => q.sawText(/best place to start should be with reldo/i), SQUIRE, 60);
@@ -81,7 +138,11 @@ try {
     // walk back from the cellar to the castle took about 200 ticks.
     if (FROM < 4) {
         if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to thurgo', TO_THURGO);
+        if (FROM < 3 && !q.has(ITEM.pie)) {
+            await q.walk('to port sarim', TO_THURGO.slice(0, 2));
+            await bakePie();
+            await q.walk('to thurgo', TO_THURGO.slice(2));
+        } else await q.walk('to thurgo', TO_THURGO);
         if (FROM < 3) await q.talk('thurgo pie', thurgo, [/would you like (a|some) redberry pie/i], () => !q.has(ITEM.pie) && q.sawText(/that was good pie/i), THURGO, 40);
         await q.talk('thurgo sword', thurgo, [], () => q.sawText(/bring me a picture or something/i), THURGO, 40);
         q.milestone(4);
