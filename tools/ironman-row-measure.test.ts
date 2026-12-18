@@ -75,6 +75,23 @@ test('dialogue pages set its floor, the bank has no rule floor, and packets go t
     expect(stats.get('bank')!.floor).toBeNull();
 });
 
+test('the Marim jail cell waits up to the patrol window are rule waits; the bot owns the ticks after it', () => {
+    // monkey-madness, route chain 50295358473 seed 8 t22914-22918: Trefaji stands at the lane top (SW 2772,2801), Aberab
+    // rests (2765,2803); at t22917 Trefaji steps west down the column (2771,2801) and the bot leaves the cell on the next
+    // state. The bot toggles prayer each tick, so the cell ticks are commands with no effect.
+    const cell = (z: number, trefaji: number): S => ({ x: 2771, z, named: [['Trefaji', trefaji, 2801], ['Aberab', 2765, 2803]] });
+    const states: S[] = [cell(2794, 2772), cell(2794, 2772), cell(2794, 2772), cell(2794, 2771), cell(2795, 2770), cell(2795, 2770), cell(2795, 2770)];
+    const prayer = [2, 3, 4, 5, 6].map((t, i) => [{ k: 'a', t, i, a: { type: 'togglePrayer' } }, { k: 'r', t, i, r: { success: true } }]).flat();
+    const kinds = (leave: boolean) => {
+        const span = measureSpan(record(states.map((s, i) => (!leave && i >= 4 ? { ...s, z: 2794 } : s)), [...prayer, ...(leave ? [{ k: 'a', t: 4, i: 9, a: { type: 'interactLoc', x: 2771, z: 2795 } }, { k: 'r', t: 4, i: 9, r: { success: true } }] : [])]), 1, 7, info);
+        return span.ticks.map(k => `${k.t}:${k.idle ?? '-'}`);
+    };
+    // Ticks 2-4 wait for the window (open on 4); the bot leaves on 5.
+    expect(kinds(true).slice(0, 4)).toEqual(['2:rule', '3:rule', '4:rule', '5:-']);
+    // The bot misses the window: tick 5 on is its own waste.
+    expect(kinds(false).slice(0, 4)).toEqual(['2:rule', '3:rule', '4:rule', '5:rest']);
+});
+
 test('row spans cut a carried session at its row marks; a record that a later step opens is no login', () => {
     const lines = [
         { k: 'meta', row: 'a' }, { k: 's', t: 1, d: {} }, { k: 'm', t: 2, row: 'a', step: 'one' }, { k: 's', t: 5, d: {} },

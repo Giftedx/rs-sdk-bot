@@ -34,6 +34,7 @@
 //   bank, shop, combat: no rule floor here; the least ticks of any attempt measured, labelled "best seen"
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { jailPickBranch, type PatrolGuardState } from '../packages/workers/src/quest/mm-helpers';
 
 export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
 export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
@@ -66,7 +67,7 @@ interface Snap {
     /** The locs within LOC_NEAR tiles (id@x,z), the npc indexes in view, and the ground items in view (id@x,z). */
     near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
     /** The tiles of the npcs in view that a quest rule checks (RULE_NPCS). */
-    ruleNpcs: { name: string; x: number; z: number }[];
+    ruleNpcs: { name: string; x: number; z: number; tileX: number; tileZ: number }[];
     /** A greegree is worn: the Monkey's Aunt ignores a monkey (quest_mm.rs2:1168-1172). */
     greegree: boolean;
     /** player.delayed: the engine refuses a command next tick (a server script holds the player). Only the practice server sends it. */
@@ -146,7 +147,7 @@ function snapOf(s: any, prev: Snap | null): Snap {
         locs: new Set(locs.map(l => objKey(l.id, l.x, l.z))),
         npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
         items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
-        ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z) })),
+        ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z), tileX: Number(n.tileX ?? n.x), tileZ: Number(n.tileZ ?? n.z) })),
         greegree: ((s.equipment ?? []) as any[]).some(e => GREEGREES.has(e?.id)),
         ...(typeof p.delayed === 'boolean' ? { delayed: p.delayed } : {}),
     };
@@ -364,10 +365,19 @@ const auntCatches = (t: Tile, a: Tile) => cheb(t, a) <= 5 && inAuntGarden(t) ===
 const besideChild = (c: Tile): Tile[] => [{ x: c.x + 1, z: c.z }, { x: c.x - 1, z: c.z }, { x: c.x, z: c.z + 1 }, { x: c.x, z: c.z - 1 }];
 
 /** The npcs whose tiles a quest rule checks. */
-const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME]);
+// Monkey Madness, the Marim jail: the patrol guards Aberab and Trefaji (2x2) knock a human back into the cell from 1
+// tile of a guard's SW tile in line of sight (mm_jail.rs2:181-203). The way out is behind the active guard as it leaves
+// the lane down the column, with the other guard resting (route 10 -> 11, mm_jail.rs2:205-259): jailPickBranch
+// (packages/workers/src/quest/mm-helpers.ts) gives that window from the guards' SW tiles and their last different tiles.
+const JAIL_GUARDS: ReadonlySet<string> = new Set(['Aberab', 'Trefaji']);
+const inJailCell = (t: Tile, level: number) => level === 0 && t.x >= 2770 && t.x <= 2776 && t.z >= 2793 && t.z <= 2795;
+
+/** The npcs whose tiles a quest rule checks. */
+const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME, AUNT_NAME, CHILD_NAME, ...JAIL_GUARDS]);
 export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands';
 export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
 export const AUNT_RULE = "mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child";
+export const JAIL_RULE = 'mm_jail.rs2:181-259 the jail patrol: no way out of the cell before the active guard leaves the lane';
 
 /** The tiles of a step from `a` to `b` (at most 2 apart, the run of one tick): the tile between them, if any, and `b`. */
 export function stepsBetween(a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] {
@@ -407,6 +417,9 @@ export function earliestArrival(path: readonly { x: number; z: number }[], from:
  *   through the garden, its ticks moves and bot waits after a walkTo only. On the same path, with the witch at her recorded tiles, the
  *   player could arrive at its end no sooner than earliestArrival. Its bot waits above that cut are rule waits. A tick
  *   with the witch out of view counts as no catch.
+ * - The Marim jail (mm_jail.rs2:181-259): in each stretch of ticks in the cell, the bot waits and commands with no effect
+ *   up to the first tick on which jailPickBranch gives 'outbound'. A command sent on that tick acts on the next one, so
+ *   the ticks after it are the bot's own, also when the bot misses that window and waits for the next.
  */
 export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: ReadonlyMap<number, Snap>): void {
     const npc = (t: number, name: string) => states.get(t)?.ruleNpcs.find(n => n.name === name);
@@ -419,6 +432,24 @@ export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: R
         const c = npc(k.t, CHILD_NAME), a = npc(k.t, AUNT_NAME);
         if (k.idle !== 'botWait' || k.level !== 0 || !c || !a || states.get(k.t)?.greegree || cheb(k, c) > 10) continue;
         if (besideChild(c).every(t => auntCatches(t, a))) Object.assign(k, { idle: 'rule' as IdleKind, rule: AUNT_RULE });
+    }
+    const guards = new Map<string, PatrolGuardState>();
+    let windowOpen = false, lastCell = -2;
+    for (const k of ticks) {
+        const gs: PatrolGuardState[] = [];
+        for (const n of states.get(k.t)?.ruleNpcs ?? []) {
+            if (!JAIL_GUARDS.has(n.name)) continue;
+            const g = guards.get(n.name);
+            const now: PatrolGuardState = !g ? { x: n.tileX, z: n.tileZ } : g.x === n.tileX && g.z === n.tileZ ? g : { x: n.tileX, z: n.tileZ, prevX: g.x, prevZ: g.z };
+            guards.set(n.name, now);
+            gs.push(now);
+        }
+        if (!inJailCell(k, k.level)) continue;
+        if (k.t !== lastCell + 1) windowOpen = false;
+        lastCell = k.t;
+        if (windowOpen) continue;
+        windowOpen = jailPickBranch(gs, 0) === 'outbound';
+        if (k.idle === 'botWait' || k.idle === 'rest') Object.assign(k, { idle: 'rule' as IdleKind, rule: JAIL_RULE });
     }
     // The command before a tick moves it: a walk only after a walkTo. A loc op moves the player at the server's pace (the
     // back door 2862 at 2901,3465 takes the player through 1 tile a tick).
