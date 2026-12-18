@@ -747,7 +747,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The Tai Bwo Wannai Agility potion step from live HaggisIron's logout state (plan-66): inside the Ardougne chaos druid
     // tower with 2 Toadflax and 1 Vial of water, 4 empty vials in the bank. It leaves the tower, fills a banked empty vial
     // at an East Ardougne sink and brews, with no druid fight.
-    { key: 'extra:tbwt-agility-potion-resume', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+    { key: 'extra:tbwt-agility-potion-resume', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
       output: /"ticks":(\d+)/,
       pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s) && /\[TBWT_POT\] vial fill empty=1 vials=2\/2/.test(s) && !/ardy druid tower/.test(s),
       presetConfig: { position: { x: 2563, z: 3357, level: 0 },
