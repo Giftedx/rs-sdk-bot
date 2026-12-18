@@ -119,6 +119,34 @@
    ],
    "practice": "review A probes on the #2625 branch: s7 1989 -> 1465, s8 1968 -> 2006 (pie burned), s9 2029 -> 1469 ticks",
    "note": "redberry spares taken only when on hand: no restock wait, no relog"
+  },
+  "knight-coins": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1081/3572/2020 ticks",
+   "note": "review A: no bug; the spread is imp bead luck (35/156/62 kills); an offline respawn wait is under test"
+  },
+  "thieve-knights": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 1417/1481/1327 ticks",
+   "note": "review A: no fix needed; stun relogs are priced (research/thieving-ladder.md)"
+  },
+  "imp-catcher": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 402/402/407 ticks",
+   "note": "review A: no fix needed"
+  },
+  "wc-3t-draynor": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 6007/6269/6099 ticks",
+   "note": "review A: no fix needed; 3.0 ticks a cycle, the spread is chop luck"
   }
  }
 }
