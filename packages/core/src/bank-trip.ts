@@ -264,8 +264,28 @@ type LeaveBankSession = { sdk: { getState(): any }; direct?(action: { type: stri
 export async function leaveBank(s: LeaveBankSession): Promise<void> {
  const st = s.sdk.getState();
  if (!st?.bank?.isOpen && !st?.interface?.isOpen) return;
+ if (typeof st?.tick === 'number') leftBankAt.set(s.sdk, st.tick);
  if (s.direct) await s.direct({ type: 'closeModal', reason: 'leave bank' });
  else await s.bot?.closeBank?.();
+}
+
+// The state tick at which leaveBank asked the server to close the bank, for each SDK. The state of that tick still
+// reads the bank open, and the server closes a bank opened in that tick again. A fare stop inside the walk after
+// leaveBank sent its Withdraw-X into the closed bank on the stale state: the client waited 5 s for an amount prompt
+// that never came (bench extra:legends-wall-resume-laws, tick 823 close and withdraw, "Timeout waiting for count
+// dialog" at tick 1462 on the lockstep clock).
+const leftBankAt = new WeakMap<object, number>();
+
+/** leaveBank asked to close the bank in the tick of the current state. */
+export function bankLeftThisTick(s: { sdk: { getState(): any } }): boolean {
+ const at = leftBankAt.get(s.sdk);
+ const now = s.sdk.getState()?.tick;
+ return at !== undefined && typeof now === 'number' && now <= at;
+}
+
+/** The bank reads open and leaveBank did not close it in this tick. */
+export function bankOpenNow(s: { sdk: { getState(): any } }): boolean {
+ return !!s.sdk.getState()?.bank?.isOpen && !bankLeftThisTick(s);
 }
 
 /** Wait until the bank reads closed (at most 4 ticks). No wait when it already reads closed. */
@@ -423,7 +443,7 @@ export async function ensureBankOpen(
  const waitFn = options.waitUntilFn ?? fastBankWaitUntil(s);
  const timeoutTicks = options.timeoutTicks ?? 12;
  const requireObs = options.requireObservation === true && typeof s.bankObservation === 'function';
- if (s.sdk.getState()?.bank?.isOpen) {
+ if (bankOpenNow(s)) {
   if (!requireObs || s.bankObservation?.()) return { ok: true, opened: false };
   const okObs = await waitFn(() => Boolean(options.stop?.()) || (!!s.sdk.getState()?.bank?.isOpen && !!s.bankObservation?.()), timeoutTicks);
   if (okObs && !options.stop?.()) return { ok: true, opened: false };
