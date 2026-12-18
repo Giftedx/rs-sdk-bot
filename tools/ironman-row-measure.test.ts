@@ -118,7 +118,7 @@ test('the ready check names a phase over its margin and the ticks that code can 
 
 test('the code check passes excess that code cannot cut and names it; cuttable ticks over the margin fail', () => {
     const stat = (o: Partial<PhaseStat>): PhaseStat => ({
-        ticks: 0, commands: 1, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, floor: 0, floorRule: 'rule', timerRules: new Set(),
+        ticks: 0, commands: 1, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, script: 0, floor: 0, floorRule: 'rule', timerRules: new Set(),
         timerBy: new Map(), refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(), ...o,
     });
     // fm-30-unlock seed 9 in short: 238 t of action above a floor of 100 with 147 t of woodcut chance timers and 2 t of
@@ -138,6 +138,9 @@ test('the code check passes excess that code cannot cut and names it; cuttable t
     // Without the bot waits the same luck passes the code check.
     const lucky = phaseWaste(new Map([...stats, ['wait', stat({ commands: 0 })]]), new Map());
     expect(readyCheckLine(lucky)).toStartWith('READY_CHECK code pass; uncuttable: action 236 t');
+    // Action-delay ticks (engineGaps) are named apart from the chance timers.
+    const delayed = phaseWaste(new Map([...stats, ['action', stat({ ticks: 130, floor: 100, timer: 30, timerBy: new Map([['Woodcutting', 20], ['action delay', 10]]) })]]), new Map());
+    expect(delayed.find(w => w.p === 'action')!.uncutCause).toBe('Woodcutting chance timers 20 t, action delays 10 t');
 });
 
 test('the shared sum takes the mean of the bench seeds and of the runs, times the boards open at the row', () => {
@@ -188,4 +191,49 @@ test('a door op, a server message and a respawn are effects of the world, not bo
     expect([at(7).world, at(7).idle, at(8).idle, at(9).idle, at(10).idle]).toEqual([undefined, 'respawn', 'respawn', 'respawn', 'botWait']);
     const st = phaseStats([span]).get('wait')!;
     expect([st.botWait, st.respawn]).toEqual([2, 3]);
+});
+
+test('bot waits inside a server script are not bot waits; an idle that the bot ends is', () => {
+    // fight-arena seed 7 in short: the bot uses the key (t1) and stands still t2-10 (longer than a server timer); the
+    // script teleports the player (t11), holds it (t12) and forcemoves it (t13-14); t15 is a server message; then the
+    // bot idles t16-18 and walks (sent t18, moves t19). A prayer flick (t5) is no command here.
+    const still = (n: number, x: number): S[] => Array.from({ length: n }, () => ({ x }));
+    const states: S[] = [
+        { x: 3200, anim: 1 }, ...still(9, 3200), { x: 3220 }, { x: 3220 }, { x: 3221 }, { x: 3222 },
+        { x: 3222, msgs: ['Ogres attack!'] }, ...still(3, 3222), { x: 3224 },
+    ];
+    const cmd = (t: number, i: number, a: any) => [{ k: 'a', t, i, a }, { k: 'r', t, i, r: { success: true } }];
+    const lines = record(states, [
+        ...cmd(0, 0, { type: 'useItemOnLoc', locId: 80, x: 3200, z: 3201 }), ...cmd(5, 1, { type: 'togglePrayer', prayerIndex: 14 }),
+        ...cmd(18, 2, { type: 'walkTo', x: 3224, z: 3200 }),
+    ]);
+    const span = measureSpan(lines, 0, 19, info);
+    const at = (t: number) => span.ticks.find(k => k.t === t)!.idle ?? '';
+    // The flick starts a server timer (t6-10); the wait before it is still the script's.
+    expect([2, 5, 6, 12, 16, 18].map(at)).toEqual(['script', 'script', 'timer', 'script', 'botWait', 'botWait']);
+    const st = phaseStats([span]).get('wait')!;
+    expect([st.script, st.botWait]).toEqual([5, 3]);
+    expect(phaseWaste(phaseStats([span]), new Map()).find(w => w.p === 'wait')!.uncutCause).toBe('server script waits 5 t');
+});
+
+test('1-2 tick bot waits inside the action delay and on arrival are engine time; a longer idle is a bot wait', () => {
+    const cmd = (t: number, i: number, a: any) => [{ k: 'a', t, i, a }, { k: 'r', t, i, r: { success: true } }];
+    const tree = { type: 'interactLoc', locId: 1276, x: 3086, z: 3244 };
+    // fm-30-unlock seed 9 t893-902 in short: the bot walks to the tree (t1-2), arrives (t2), waits a tick (t3), and
+    // swings (t4, t6, t8) with a tick between, clicking the tree and flicking prayer on each gap tick.
+    const chop: S[] = [{ x: 3200 }, { x: 3201 }, { x: 3201 }, { x: 3201, anim: 875 }, { x: 3201 }, { x: 3201, anim: 875 }, { x: 3201 }, { x: 3201, anim: 875 }];
+    const chopLines = record(chop, [
+        ...cmd(0, 0, tree), ...cmd(3, 1, tree), ...cmd(3, 2, { type: 'togglePrayer', prayerIndex: 14 }), ...cmd(5, 3, tree), ...cmd(7, 4, tree),
+    ]);
+    const c = measureSpan(chopLines, 0, 8, info);
+    const at = (s: typeof c, t: number) => { const k = s.ticks.find(x => x.t === t)!; return `${k.idle ?? ''}${k.engine ? ' engine' : ''}`; };
+    expect([3, 5, 7].map(t => at(c, t))).toEqual(['timer engine', 'timer engine', 'timer engine']);
+    expect(phaseStats([c]).get('action')!.timerBy.get('action delay')).toBe(3);
+    // wc-3t-draynor seed 7 t2451-2459 in short: a fire lights (XP, t2), the bot waits a tick (t3), walks to the tree
+    // (t4) and swings (t5). Then it idles 4 ticks (t6-9) before its next click: a bot wait.
+    const fire: S[] = [{ x: 3093 }, { x: 3093, mining: 40 }, { x: 3093, mining: 40 }, { x: 3091, mining: 40 }, { x: 3091, mining: 40, anim: 875 },
+        ...Array.from({ length: 4 }, () => ({ x: 3091, mining: 40 })), { x: 3091, mining: 40, anim: 875 }];
+    const fireLines = record(fire, [...cmd(0, 0, { type: 'useItemOnItem', slot: 1 }), ...cmd(3, 1, tree), ...cmd(9, 2, tree)]);
+    const f = measureSpan(fireLines, 0, 10, info);
+    expect([3, 6, 9].map(t => at(f, t))).toEqual(['timer engine', 'botWait', 'botWait']);
 });
