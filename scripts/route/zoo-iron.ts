@@ -24,7 +24,11 @@ export const IRON_ORE_XP = 875;
 // The rocks' stand tile in the bench cases (extra:mining-zoo-knife-*). Normal trees stand 5-6 tiles away
 // (maps/m40_50.jm2 locs 1276 and 1278 at 2598,3238, 2608,3240 and 2597,3234).
 export const ZOO_ROCKS = { x: 2603, z: 3234, level: 0 };
-const SITE = MINING_SITES.find(t => t.key === 'ardougne-zoo-iron')!;
+// The 9-rock site: the six zoo rocks and the three west of them. Alone the rotation waits for a zoo rock rather than
+// walk west, so it mines like the 6-rock site (extra:mining-zoo9-knife-99 and extra:mining-zoo-knife-99, 3301/3301/3307
+// ticks each). With rivals at the zoo rocks (live MoreHaggis plan-20: two rivals, 4.18 ticks an ore) the west rocks
+// are three more rocks to take.
+const SITE = MINING_SITES.find(t => t.key === 'ardougne-zoo-iron-9')!;
 // The measured rate is 3.17 ticks an ore (six-rock respawn limit); the cap leaves room for the kit and a slow seed.
 const TICKS_PER_ORE_CAP = 4;
 // The ore slots the drop keeps free: the ore lands, and the next one can land before the drop goes out.
