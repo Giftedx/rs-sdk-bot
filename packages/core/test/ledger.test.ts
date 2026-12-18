@@ -509,3 +509,18 @@ test("a session's stall check reads the limit of the stage it is in", async () =
     expect(stalled(idle, 300)).toBe(true);
     expect(stalled(idle, 1200)).toBe(false);
 });
+
+test('STAGE_LEDGER gives each stage of a carried session its own ticks (MoreHaggis plan-21 had no LEDGER)', async () => {
+    const { EMPTY_LEDGER_READING, readLedger, stageLedgerLine } = await import('../src/ledger');
+    const led = (counts: Record<string, number>, idleBy: Record<string, number>) => ({ counts: () => counts, idleBy: () => idleBy });
+    // plan-21 opened the session: from zero to its end.
+    const end21 = readLedger(led({ move: 128, dialog: 120, idle: 47 }, { 'after:interactNpc': 30, 'after:walkTo': 17 }));
+    expect(end21.ticks).toBe(295);
+    const line21 = JSON.parse(stageLedgerLine('plan-21-sea-slug', 'MoreHaggis', EMPTY_LEDGER_READING, end21).slice('STAGE_LEDGER '.length));
+    expect(line21).toEqual({ stage: 'plan-21-sea-slug', bot: 'MoreHaggis', ticks: 295, idle: 47, idlePct: 15.9,
+        counts: { move: 128, dialog: 120, idle: 47 }, idleBy: { 'after:interactNpc': 30, 'after:walkTo': 17 } });
+    // plan-22 carried it in: only the ticks after plan-21's end.
+    const end22 = readLedger(led({ move: 228, dialog: 140, idle: 97, xp: 5 }, { 'after:interactNpc': 30, 'after:walkTo': 17, combat: 50 }));
+    const line22 = JSON.parse(stageLedgerLine('plan-22-grand-tree', 'MoreHaggis', end21, end22).slice('STAGE_LEDGER '.length));
+    expect(line22).toMatchObject({ ticks: 175, idle: 50, idlePct: 28.6, counts: { move: 100, dialog: 20, idle: 50, xp: 5 }, idleBy: { combat: 50 } });
+});

@@ -21,6 +21,7 @@ export {
     deathRecoveryOf,
     finishHooks,
     ledgerIdleByOf,
+    ledgerOf,
     logoutAdapter,
     logoutSession,
     openHooks,

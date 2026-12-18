@@ -621,6 +621,30 @@ export function idleByDelta(before: Readonly<Record<string, number>>, after: Rea
     return Object.fromEntries(rows.slice(0, limit));
 }
 
+/** A ledger's running totals: its ticks, the ticks of each kind and the idle ticks by reason. */
+export interface LedgerReading { ticks: number; counts: Record<string, number>; idleBy: Record<string, number> }
+export const EMPTY_LEDGER_READING: LedgerReading = { ticks: 0, counts: {}, idleBy: {} };
+export function readLedger(led: { counts(): Record<string, number>; idleBy(): Record<string, number> }): LedgerReading {
+    const counts = led.counts();
+    return { ticks: Object.values(counts).reduce((a, n) => a + n, 0), counts, idleBy: led.idleBy() };
+}
+
+/**
+ * The ticks of one stage of a session that a stage runner carries from stage to stage (scripts/ironman-live-run/
+ * live-runner.ts): the LEDGER line closes the session, so it holds the ticks of every stage the session crossed. MoreHaggis
+ * plan-21-sea-slug had no LEDGER of its own; plan-22's held both stages.
+ */
+export function stageLedgerLine(stage: string, bot: string, before: LedgerReading, after: LedgerReading): string {
+    const counts: Record<string, number> = {};
+    for (const [kind, n] of Object.entries(after.counts)) {
+        const d = n - (before.counts[kind] ?? 0);
+        if (d > 0) counts[kind] = d;
+    }
+    const ticks = after.ticks - before.ticks, idle = counts.idle ?? 0;
+    const idlePct = ticks > 0 ? Math.round((1000 * idle) / ticks) / 10 : 0;
+    return `STAGE_LEDGER ${JSON.stringify({ stage, bot, ticks, idle, idlePct, counts, idleBy: idleByDelta(before.idleBy, after.idleBy) })}`;
+}
+
 export function formatLedger(sum: ReturnType<typeof summarize> & { pre?: number; post?: number }): string {
     const c = sum.counts;
     const maxStand = sum.maxStandStill ? `${sum.maxStandStill.length}@t${sum.maxStandStill.start}(${sum.maxStandStill.at})` : '0';

@@ -11,7 +11,8 @@ import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync,
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
-import { setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
+import { ledgerOf, setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
+import { EMPTY_LEDGER_READING, readLedger, stageLedgerLine } from '../../packages/core/src/ledger';
 import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
 import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
@@ -590,6 +591,9 @@ async function runInProcessStage(
     };
     // The settlement lines of a carried session (LOGOUT, LEDGER, RESULT) go to the stage that settles it.
     if (carriedSession) setSessionLog(carriedSession, onLine);
+    // The ledger of a carried session at the stage start: STAGE_LEDGER gives the stage its own ticks.
+    const startLedger = carriedSession ? ledgerOf(carriedSession) : undefined;
+    const before = startLedger ? readLedger(startLedger) : EMPTY_LEDGER_READING;
     const prevEnv = new Map<string, string | undefined>();
     for (const [k, v] of Object.entries(env)) {
         prevEnv.set(k, process.env[k]);
@@ -624,6 +628,9 @@ async function runInProcessStage(
         onLine(msg);
     } finally {
         restoreInProcessEnv(process.env, prevEnv, nextSession !== null);
+        // A session that crosses a stage edge: its LEDGER line at the session end holds more than this stage.
+        const endLedger = (nextSession ? ledgerOf(nextSession) : undefined) ?? startLedger;
+        if (endLedger) onLine(stageLedgerLine(stage.id, account, endLedger === startLedger ? before : EMPTY_LEDGER_READING, readLedger(endLedger)));
         await new Promise<void>(r => stream.end(r));
         // The stage stream is closed now. A session kept open past the stage writes to its log file until the next
         // stage takes it, so a settlement between stages (settleCarried) still lands in a stage log.
