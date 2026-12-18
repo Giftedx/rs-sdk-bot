@@ -415,7 +415,8 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
                 st.refused.size ? `refused ${[...st.refused.values()].reduce((x, y) => x + y, 0)} (${top(st.refused, 2)})` : '',
                 st.rest ? `${st.rest} t of commands with no effect` : '',
                 st.botWait ? `${st.botWait} t the bot sent nothing` : '',
-                st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
+                // Travel counts its timers (teleport, ladder and stair delays) in its floor.
+                p !== 'travel' && st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
                 p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
                 st.noRun ? `${st.noRun} t with no run energy` : '',
                 st.messages.size ? `messages: ${top(st.messages, 2)}` : '',
