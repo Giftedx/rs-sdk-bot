@@ -6,6 +6,7 @@ import { setEquipmentObserved } from '../container-observation';
 import type { TickRecorder } from '../tick-record';
 import { createLockstepClock } from './lockstep';
 import { prepareCharacterDesign } from '../character-design';
+import { createLandingHold } from '../landing-hold';
 import { opcodeTap, type OpcodeTap, type PacketCounts } from './packet-counts';
 import type { BankObservation, ClientLike, Shim } from './types';
 
@@ -128,6 +129,25 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
     const indexes = new Map<string, number>();
     const listeners = new Set<() => void>();
     let listenersDirty = false;
+    // A click the server would drop after a loc op's teleport waits for the first tick it accepts (landing-hold.ts).
+    const hold = createLandingHold();
+    const holdWaits = new Set<() => void>();
+    let teleported = false, lastTile: string | null = null, hookedPlayer: object | null = null;
+    // The server places the local player by teleport with player-info op 3, which the client applies through
+    // ClientEntity.teleport (lite/protocol/entities.ts:105-109). Walk and run steps are ops 1 and 2.
+    const hookTeleport = () => {
+        const lp = (client as { localPlayer?: { teleport?: (...args: unknown[]) => unknown } | null }).localPlayer;
+        if (!lp || lp === hookedPlayer || typeof lp.teleport !== 'function') return;
+        const own = lp.teleport;
+        lp.teleport = function (this: unknown, ...args: unknown[]) { teleported = true; return own.apply(this, args); };
+        hookedPlayer = lp;
+    };
+    const untilTick = (target: number) => new Promise<void>(resolve => {
+        const done = () => { listeners.delete(check); holdWaits.delete(done); resolve(); };
+        const check = () => { if (tick >= target || stopped) done(); };
+        holdWaits.add(done);
+        listeners.add(check);
+    });
     let listenerSnapshot: (() => void)[] = [];
     const rawListenerAdd = listeners.add.bind(listeners);
     const rawListenerDelete = listeners.delete.bind(listeners);
@@ -298,6 +318,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         const state = client.collectBotState(tick);
         recorder?.publish(tick, state, kind);
         deliver({ type: 'sdk_state', state, stateReceivedAt: Date.now() });
+        return state;
     };
     const execute = (action: unknown) => {
         assertActionScope(action);
@@ -334,7 +355,13 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             if (recorder && taps) recorder.packets(tick, taps.take());
             tick++;
             const t0 = performance.now();
-            pushState('s');
+            const state = pushState('s') as { player?: { worldX?: number; worldZ?: number; level?: number }; dialog?: { isOpen?: boolean } } | null;
+            const p = state?.player;
+            const tile = p ? `${p.worldX},${p.worldZ},${p.level}` : null;
+            hold.tick(tick, teleported, tile !== null && lastTile !== null && tile !== lastTile, !!state?.dialog?.isOpen);
+            teleported = false;
+            if (tile !== null) lastTile = tile;
+            hookTeleport();
             const t1 = performance.now();
             if (waitLeft > 0 && --waitLeft === 0) waitDone?.();
             // Like SDL_DispatchEventWatchList: freeze this dispatch's membership,
@@ -394,6 +421,10 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
                 waitDone = null;
                 result = { success: true, message: 'waited' };
             } else {
+                const ready = hold.readyAt(next.action, tick);
+                if (ready > tick) await untilTick(ready);
+                if (stopped) return;
+                hold.sent(next.action, tick);
                 const pending = execute(next.action);
                 if (pending && typeof (pending as { then?: unknown }).then === 'function') {
                     lockstep.setActionPending(true);
@@ -433,6 +464,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             lockstep.installTickClock();
             client.setOnGameTickCallback(onGameTick);
             lockstep.installEagerRead(!!drainPacketBatch);
+            hookTeleport();
         },
         stop(reason: string) {
             if (stopped) return;
@@ -446,6 +478,7 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
             lockstep.restoreTickClock();
             queue.length = 0;
             indexes.clear();
+            for (const release of [...holdWaits]) release();
             listeners.clear();
             listenerSnapshot = [];
             listenersDirty = false;
@@ -475,6 +508,12 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         },
         async direct(action) {
             if (stopped) return { success: false, message: 'session stopped' };
+            const ready = hold.readyAt(action, tick);
+            if (ready > tick) {
+                await untilTick(ready);
+                if (stopped) return { success: false, message: 'session stopped' };
+            }
+            hold.sent(action, tick);
             if (!recorder) return execute(action);
             const index = commands++, own = recorder;
             own.action(tick, index, action, true);
