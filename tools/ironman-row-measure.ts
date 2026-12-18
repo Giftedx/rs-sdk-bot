@@ -434,14 +434,14 @@ export interface RowMeasure { row: string; openBoards: number; reports: readonly
 /** The count of a cause that log lines name, in one row of one run (a mean per seed for the bench). A log line holds no ticks. */
 export interface LogCause { cause: string; row: string; run: string; count: number }
 
-export interface SharedPart { phase: Phase; part: string; boardTicks: number; ticks: number; codeCut: number; rows: { row: string; ticks: number; openBoards: number }[] }
+export interface SharedPart { phase: Phase; part: string; boardTicks: number; ticks: number; codeCut: number; codeCutBoardTicks: number; rows: { row: string; ticks: number; openBoards: number }[] }
 
 const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 /** Print the waste of each part of the shared code over all rows, ranked by board-ticks, then the causes of the logs. */
 export function sharedReport(rows: readonly RowMeasure[], causes: readonly LogCause[], log: (line: string) => void = console.log): SharedPart[] {
     const parts = new Map<Phase, SharedPart & { refused: Map<string, number>; messages: Map<string, number> }>(
-        PHASES.map(p => [p, { phase: p, part: CODE_PART[p], boardTicks: 0, ticks: 0, codeCut: 0, rows: [], refused: new Map(), messages: new Map() }]));
+        PHASES.map(p => [p, { phase: p, part: CODE_PART[p], boardTicks: 0, ticks: 0, codeCut: 0, codeCutBoardTicks: 0, rows: [], refused: new Map(), messages: new Map() }]));
     const runRows = new Map<string, number>();
     for (const r of rows) {
         if (!r.reports.length) continue;
@@ -474,6 +474,7 @@ export function sharedReport(rows: readonly RowMeasure[], causes: readonly LogCa
             const part = parts.get(p)!;
             part.ticks += sum.n;
             part.codeCut += sum.cut;
+            part.codeCutBoardTicks += sum.cut * r.openBoards;
             part.boardTicks += sum.n * r.openBoards;
             part.rows.push({ row: r.row, ticks: sum.n, openBoards: r.openBoards });
         }
@@ -484,7 +485,7 @@ export function sharedReport(rows: readonly RowMeasure[], causes: readonly LogCa
     for (const [i, p] of ranked.entries()) {
         const rowsText = [...p.rows].sort((a, b) => b.ticks * b.openBoards - a.ticks * a.openBoards).slice(0, 5).map(x => `${x.row} ${fmt(x.ticks)} t x ${x.openBoards}`).join(', ');
         const causeText = [p.refused.size ? `refused ${top(p.refused, 3)}` : '', p.messages.size ? `messages ${top(p.messages, 3)}` : ''].filter(Boolean).join('; ');
-        log(`SHARED ${i + 1} ${p.part} (${p.phase}): ${fmt(p.boardTicks)} board-t = ${fmt(p.ticks)} t over ${p.rows.length} row(s); code can cut ${fmt(p.codeCut)} t; rows: ${rowsText}${causeText ? `; ${causeText}` : ''}`);
+        log(`SHARED ${i + 1} ${p.part} (${p.phase}): ${fmt(p.boardTicks)} board-t = ${fmt(p.ticks)} t over ${p.rows.length} row(s); code can cut ${fmt(p.codeCut)} t (${fmt(p.codeCutBoardTicks)} board-t); rows: ${rowsText}${causeText ? `; ${causeText}` : ''}`);
     }
     const open = new Map(rows.map(r => [r.row, r.openBoards]));
     const byCause = new Map<string, { count: number; weight: number; runs: Map<string, number>; rows: Map<string, number>; outside: number }>();

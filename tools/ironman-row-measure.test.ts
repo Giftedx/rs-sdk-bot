@@ -129,6 +129,7 @@ test('the shared sum takes the mean of the bench seeds and of the runs, times th
     expect(wait.ticks).toBeCloseTo(expected);
     expect(wait.boardTicks).toBeCloseTo(expected * 21);
     expect(wait.codeCut).toBeCloseTo(expected);
+    expect(wait.codeCutBoardTicks).toBeCloseTo(expected * 21);
     expect(lines.some(l => l.includes('1 of 2 row(s) measured; runs: bench 1 row(s), live IronKilt 1 row(s)'))).toBe(true);
     expect(lines.some(l => l.startsWith('SHARED 1 bot waits between commands (wait): '))).toBe(true);
     expect(lines.find(l => l.startsWith('CAUSE wait offline'))).toContain('252 board-t of relogs');
