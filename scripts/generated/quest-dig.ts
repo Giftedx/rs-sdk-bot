@@ -16,8 +16,10 @@ const ITEM = {
     letter: 682, stamped: 683, jar: 669, brush: 670, s1: 671, s2: 672, s3: 673, trowel: 676, tray: 677, trayMud: 679,
     talisman: 681, cert1: 691, cert2: 692, cert3: 693, invite: 696, tablet: 699, powder: 700, nitrate: 701, liquid: 702,
     nitro: 703, ground: 704, mix1: 705, mix2: 706, compound: 707, root: 708, key: 709,
-    law: 563, air: 556, fire: 554, lobster: 379,
+    law: 563, air: 556, fire: 554, lobster: 379, gloves: 1059, boots: 1061,
 };
+// Equipment slots of the dig kit (wearpos hands 9, feet 10).
+const HANDS = 9, FEET = 10;
 const NPC = { examiner: 618, s1: 615, s3: 616, s2: 617, workman: 613, workman2: 614, expert: 619, guide: 620, curator: 646 };
 const EXAMINER = { x: 3361, z: 3341 };
 const EXPERT = { x: 3355, z: 3333 };
@@ -45,11 +47,14 @@ const L = {
 const PAN = [{ x: 3376, z: 3372 }, { x: 3378, z: 3374 }, { x: 3378, z: 3375 }, { x: 3379, z: 3377 }, { x: 3381, z: 3378 }];
 // Level 3 site west: zone 0_52_53_22_12 .. 0_52_53_29_20 (area_digsite.rs2:172).
 const L3 = { x0: 3350, x1: 3357, z0: 3404, z1: 3412 };
+// Level 1 sites: zones 0_52_53_32_10 .. 0_52_53_35_22 and 0_52_53_39_11 .. 0_52_53_44_22 (area_digsite.rs2:156). A dig
+// there needs exam 1 passed, the trowel, and leather gloves and boots worn; 1 dig in 12 finds a cut opal (:239-307).
+const L1 = [{ x0: 3360, x1: 3363, z0: 3402, z1: 3414 }, { x0: 3367, x1: 3372, z0: 3403, z1: 3414 }];
 // Items kept; everything else found by panning, pickpocketing or digging is dropped when space runs low.
 const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.uncutOpal, ITEM.chisel, ITEM.rope, ITEM.vial, ITEM.charcoal, ITEM.pestle, ITEM.tinderbox, ITEM.letter,
     ITEM.stamped, ITEM.jar, ITEM.brush, ITEM.s1, ITEM.s2, ITEM.s3, ITEM.trowel, ITEM.tray, ITEM.trayMud, ITEM.talisman,
     ITEM.invite, ITEM.tablet, ITEM.powder, ITEM.nitrate, ITEM.liquid, ITEM.nitro, ITEM.ground, ITEM.mix1, ITEM.mix2,
-    ITEM.compound, ITEM.root, ITEM.key, ITEM.law, ITEM.air, ITEM.fire, ITEM.lobster, 995]);
+    ITEM.compound, ITEM.root, ITEM.key, ITEM.law, ITEM.air, ITEM.fire, ITEM.lobster, ITEM.gloves, ITEM.boots, 995]);
 
 const q = await openQuest({ cap: 6000, burst: true });
 try {
@@ -183,28 +188,37 @@ try {
     // A resumed run before the cave needs the jar for the specimen tray and the talisman dig.
     if (resumed && !at('') && at('talisman') && !q.has(ITEM.jar)) await specimenJar();
 
+    const worn = (id: number, slot: number): boolean => (q.st()?.equipment ?? []).some((e: any) => e.slot === slot && e.id === id);
+    // The level-1 dig kit, in the pack or worn (the quest sweep packs an owned pair: sweep-plan.ts digOpalKitNeeds).
+    const digKit = (): boolean => (q.has(ITEM.gloves) || worn(ITEM.gloves, HANDS)) && (q.has(ITEM.boots) || worn(ITEM.boots, FEET));
+    // A failed cut consumes the gem (uncut_gem.rs2).
+    const cutOpal = async (): Promise<void> => {
+        if (!q.has(ITEM.chisel)) await q.fail('no chisel for uncut opal');
+        const before = q.cnt(ITEM.uncutOpal);
+        await closeDialog();
+        await q.step('cut opal', () => q.useOnItem(ITEM.chisel, ITEM.uncutOpal),
+            () => q.has(ITEM.opal) || q.cnt(ITEM.uncutOpal) < before, 6, 4);
+        await closeDialog();
+        if (!q.has(ITEM.opal)) console.log('PANS opal crushed');
+    };
     const panForOpal = async (needSample: boolean) => {
         // Pan and search until rock sample 2: 3 in 40 a search (area_digsite.rs2:40-69).
         // The next action is sent as soon as the tray changes; the objbox is clicked only when that action is dropped.
         let pans = 0, dropped = 0;
+        // With the dig kit the opal comes from level-1 digs after exam 1 (digForOpal): panning stops at the sample.
+        const opalByDig = needSample && digKit();
         // The panning point's only op is op1 "Look" (all.loc), which runs [oploc1,panning_point].
         const pan = () => q.findLoc(l => PAN.some(t => t.x === l.x && t.z === l.z) && /panning point/i.test(l.name)) ?? q.findLoc(l => /panning point/i.test(l.name));
         for (let i = 0; i < 400; i++) {
             await q.guard('panning');
             const haveSample = !needSample || q.has(ITEM.s2);
             if (haveSample && q.has(ITEM.opal)) break;
-            if (haveSample && q.has(ITEM.uncutOpal)) {
-                if (!q.has(ITEM.chisel)) await q.fail('no chisel for uncut opal');
-                // A failed cut consumes the gem (uncut_gem.rs2). Cut beside the panning point
-                // and search for a replacement only when no cut or uncut opal remains.
-                const before = q.cnt(ITEM.uncutOpal);
-                await closeDialog();
-                await q.step('cut opal', () => q.useOnItem(ITEM.chisel, ITEM.uncutOpal),
-                    () => q.has(ITEM.opal) || q.cnt(ITEM.uncutOpal) < before, 6, 4);
-                await closeDialog();
-                if (!q.has(ITEM.opal)) console.log('PANS opal crushed');
+            if (haveSample && q.has(ITEM.uncutOpal) && (q.has(ITEM.chisel) || !opalByDig)) {
+                // Cut beside the panning point and search for a replacement only when no cut or uncut opal remains.
+                await cutOpal();
                 continue;
             }
+            if (haveSample && opalByDig) break;
             if (!q.has(ITEM.tray) && !q.has(ITEM.trayMud)) {
                 await q.walk('to tray', [{ x: 3369, z: 3378, tol: 1 }]);
                 await pickup('tray', ITEM.tray);
@@ -224,8 +238,38 @@ try {
             if (!q.has(ITEM.trayMud)) { dropped++; await closeDialog(); }
         }
         if (needSample && !q.has(ITEM.s2)) await q.fail('rock sample 2');
+        if (!q.has(ITEM.opal) && !opalByDig) await q.fail('opal');
+        console.log(`PANS ${pans} dropped=${dropped} opalByDig=${opalByDig} FINDS ${tally(/within the mud|rock sample|plain mud/i)}`);
+    };
+    // A trowel on level-1 soil with the kit worn until the opal (1 dig in 12, p_delay(6) a dig).
+    const digForOpal = async (): Promise<void> => {
+        if (q.has(ITEM.uncutOpal) && q.has(ITEM.chisel)) await cutOpal();
+        if (q.has(ITEM.opal)) return;
+        for (const [label, id, slot] of [['wear gloves', ITEM.gloves, HANDS], ['wear boots', ITEM.boots, FEET]] as const) {
+            if (!worn(id, slot)) await q.step(label, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: 2, reason: 'SDK' }), () => worn(id, slot), 3, 3);
+        }
+        const inL1 = (l: { x: number; z: number }) => L1.some(a => l.x >= a.x0 && l.x <= a.x1 && l.z >= a.z0 && l.z <= a.z1);
+        let digs = 0;
+        for (let i = 0; i < 150 && !q.has(ITEM.opal); i++) {
+            await q.guard('opal dig');
+            await dropJunk(3);
+            const soil = q.findLoc(l => /soil/i.test(l.name) && inL1(l));
+            if (!soil) { console.log(`WARN no level-1 soil near ${x()},${z()}`); await q.walk('to level 1 site', [{ x: 3362, z: 3405, tol: 1 }]); continue; }
+            if (Math.max(Math.abs(x() - soil.x), Math.abs(z() - soil.z)) > 1) await q.walk('to soil tile', [{ x: soil.x, z: soil.z, tol: 1 }]);
+            digs++;
+            const t0 = q.T();
+            await q.useOnLoc(ITEM.trowel, soil);
+            // The workman's refusal is a chat page, without him a game message (area_digsite.rs2:258-276).
+            const refused = () => msgSince(/need to be wearing leather/i, t0) || q.sawText(/where are your leather gloves|no leather boots: no digging/i);
+            await q.waitUntil(() => msgSince(/you dig through the earth/i, t0) || refused(), 5);
+            if (refused()) {
+                await closeDialog();
+                await q.fail('level-1 dig refused: the kit is not worn');
+            }
+            await q.waitUntil(() => msgSince(/^you find/i, t0) || q.has(ITEM.opal), 10);
+        }
         if (!q.has(ITEM.opal)) await q.fail('opal');
-        console.log(`PANS ${pans} dropped=${dropped} FINDS ${tally(/within the mud|rock sample|plain mud/i)}`);
+        console.log(`OPAL_DIGS ${digs} FINDS ${tally(/^you find/i)}`);
     };
 
     // 2. Exam 1 errands: rock sample 3 (bush), 2 (panning), 1 (pickpocket); the brush too.
@@ -296,11 +340,12 @@ try {
 
     // 4. Exam 3: student 2 wants an opal (student2.rs2:253-283).
     if (at('e3')) {
-        if (!q.has(ITEM.opal) && q.has(ITEM.uncutOpal)) await panForOpal(false);
         // The tip comes with the opal (student3.rs2:96-102); a resumed stage 4 where she has it already gives the tip on
         // the first talk.
         const opalTip = () => q.sawText(/samples cleaned and carried only in specimen jars/i);
         await talkId('student 2 opal ask', NPC.s2, [], () => (q.sawText(/turn up for you/i) || q.sawText(/did you bring me the opal/i) || opalTip()) && !q.dialogOpen());
+        // Student 2 stands beside the level-1 site, where the kit digs the opal; without the kit the tray pans for it.
+        if (!opalTip() && !q.has(ITEM.opal)) await (digKit() && q.has(ITEM.trowel) ? digForOpal() : panForOpal(false));
         await talkId('student 2 opal', NPC.s2, [], () => !q.has(ITEM.opal) && opalTip());
         await talkId('student 1 tip 3', NPC.s1, [], () => q.sawText(/specimen brush use:/i));
         await talkId('student 3 tip 3', NPC.s3, [], () => q.sawText(/technique for handling bones is/i));

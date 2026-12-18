@@ -6,6 +6,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -726,6 +727,27 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/m.test(s),
     }) as BenchCase),
+    // Digsite from the Al Kharid bank with no opal, as on the live row: with no kit the tray pans for the opal (3 in 40
+    // an uncut opal, half crushed at Crafting 1); with leather gloves and boots banked the sweep packs them and the opal
+    // comes from level-1 digs (1 in 12). The pass needs the quest done; MILESTONE 5 (exam 3 passed) gives the opal's ticks.
+    ...([['pan', []], ['kit', [{ id: 1059, count: 1 }, { id: 1061, count: 1 }]]] as const).map(([mode, kit]) => ({
+      key: `extra:dig-sweep-kharid-opal-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
+        bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => i.id !== 1609), ...kit, { id: 995, count: 2000 }] },
+      pass: (s: string) => /^RESULT ok qp=2\b/m.test(s) && /^MILESTONE 5 /m.test(s) && new RegExp(`^PANS .* opalByDig=${mode === 'kit'} `, 'm').test(s),
+    }) as BenchCase),
+    // qp-free-early's dig kit buy (plan-stages.ts DIG_OPAL_KIT_ORDER) at the thread shop, from the Varrock west bank.
+    { key: 'extra:qp-free-early-dig-kit-buy', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [DIG_OPAL_KIT_ORDER.text],
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /boughtTotal=2 /.test(s) },
+    // qp-free-early's thread buy alone, and with the dig kit in the same visit (plan-stages.ts threadAndDigKitOrder),
+    // from the same bank: the difference is the kit's cost on the row.
+    ...([['thread-buy', threadOrder(CURSE_KIT_THREAD + 1), 3], ['thread-dig-kit-buy', threadAndDigKitOrder(CURSE_KIT_THREAD + 1), 9]] as const).map(([tag, step, bought]) => ({
+      key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [step.text],
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && new RegExp(`boughtTotal=${bought} `).test(s) }) as BenchCase),
     // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
     // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
     // ticks plus the staged ticks against the sweep alone are the weapon's path cost.

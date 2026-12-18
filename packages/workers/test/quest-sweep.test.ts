@@ -2016,6 +2016,18 @@ test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are
  expect(plan(crestAntipoisonNeeds(base,[],[{id:175,count:1}]),[],[{id:175,count:1}]).missing).toContainEqual({id:175,count:1});
 });
 
+test('The Dig Site packs an owned pair of leather gloves and boots for the level-1 opal dig and buys none',async()=>{
+ const {digOpalKitNeeds,upcomingQuestNeeds}=await import('../src/quest/sweep-plan');
+ const base=needs(presetFor('dig'),false,'dig');
+ expect(base.has(1059)||base.has(1061)).toBe(false);
+ const kit=[{id:1059,count:1},{id:1061,count:1}];
+ expect(plan(digOpalKitNeeds(base,[],kit),[],kit).withdraw).toEqual(expect.arrayContaining(kit));
+ expect(digOpalKitNeeds(base,[],[{id:1059,count:1}])).toEqual(base);
+ const wornBoots=digOpalKitNeeds(base,[],[{id:1059,count:1}],[{id:1061,count:1}]);
+ expect(wornBoots.get(1059)).toBe(1);expect(wornBoots.has(1061)).toBe(false);
+ expect(upcomingQuestNeeds('dig',[],kit).get(1061)).toBe(1);
+});
+
 test('Scorpion stages an owned antipoison or one shop bottle and confirms each poison cure before the next sting',async()=>{
  const {scorpionAntipoisonNeeds,shopPlan}=await import('../src/quest/sweep');
  const {watchScorpionPoison}=await import('../../../scripts/generated/quest-scorpion');

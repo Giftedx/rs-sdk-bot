@@ -480,6 +480,25 @@ export function scorpionAntipoisonNeeds(
     return need;
 }
 
+// The Dig Site's level-1 dig kit: leather gloves and leather boots, worn, let the trowel dig level-1 soil, which gives a
+// cut opal 1 dig in 12 (area_digsite.rs2 dig_level_1_site, level_1_dig_loot_table). quest-dig.ts then pans only for rock
+// sample 2. Without the kit it pans for the opal too: 3 in 40 a pan gives an uncut opal and a cut at Crafting 1 crushes
+// half (live HaggisIron panned 114 times, 1,066 ticks, 3 opals crushed). An owned pair goes in the pack; none is bought.
+export const DIG_OPAL_KIT = [1059, 1061] as const;
+export function digOpalKitNeeds(
+    base: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+    worn: readonly Item[] = [],
+): Map<number, number> {
+    const need = new Map(base);
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id) + countItems(worn, id) > 0;
+    if (DIG_OPAL_KIT.every(owned)) {
+        for (const id of DIG_OPAL_KIT) if (countItems(worn, id) === 0) need.set(id, 1);
+    }
+    return need;
+}
+
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
 export function crestAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
@@ -2238,7 +2257,7 @@ export function jungleChainNeeds(quest: string, next?: string) {
 }
 
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
-// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
+// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds), and the owned dig kit (digOpalKitNeeds).
 export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[], hitpoints?: number): Map<number, number> {
     let preset: ReturnType<typeof presetFor>;
     try {
@@ -2249,6 +2268,7 @@ export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: r
     const base = needs(preset, false, quest);
     if (quest === 'scorpion') return scorpionAntipoisonNeeds(base, pack, bank, hitpoints);
     if (quest === 'crest') return crestAntipoisonNeeds(base, pack, bank);
+    if (quest === 'dig') return digOpalKitNeeds(base, pack, bank);
     return base;
 }
 
