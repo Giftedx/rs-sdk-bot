@@ -889,10 +889,11 @@ export function chompybirdJournalStage(body: string): number | undefined {
     return undefined;
 }
 const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573];
-// The achey log, the wolf bones and the bronze axe for the wolves make the arrows for Rantz (10); at 60 only the cooked
-// chompy is left to hand over. Without the axe in spent, a resume fetched one from a spawn (889 ticks, hosted run
-// 50345252585 extra:sweep-chompybird-resume-60).
-const CHOMPY_ARROW_KIT = [2862, 2859, 1351];
+// The achey log, the wolf bones, the feathers and the bronze axe for the wolves make the arrows for Rantz (10); at 60
+// only the cooked chompy is left to hand over. Without them in spent, a resume fetched an axe from a spawn (889 ticks,
+// hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
+// extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
+const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
 export function chompybirdSpent(stage: number): readonly number[] {
     return stage >= 60 ? [...CHOMPY_KIT, 1351] : stage >= 10 ? CHOMPY_ARROW_KIT : [];
 }

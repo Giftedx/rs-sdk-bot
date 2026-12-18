@@ -76,7 +76,7 @@ describe('Big Chompy Bird Hunting resume', () => {
         for (const stage of [5, 10, 15, 25, 30, 40, 50, 55, 60]) expect(resumeStart(resume, 'Big Chompy Bird Hunting', stage)).toMatchObject({ kind: 'resume', from: stage });
         expect(resumeStart(resume, 'Big Chompy Bird Hunting', 65).kind).toBe('refuse');
         expect(resume.spent!(5)).toEqual([]);
-        expect(resume.spent!(15)).toEqual([2862, 2859, 1351]);
+        expect(resume.spent!(15)).toEqual([2862, 2859, 1351, 314]);
         expect(resume.spent!(60)).toHaveLength(13);
         expect(resume.held!(10)).toEqual([]);
         expect(resume.held!(25)).toEqual([2871, 2872, 2873, 2874]);
