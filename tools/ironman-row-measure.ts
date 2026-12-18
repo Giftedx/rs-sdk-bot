@@ -350,9 +350,11 @@ export function serverScripts(ticks: Tick[], commands: readonly Command[]): void
         if (ticks[j]!.idle !== 'botWait') continue;
         let e = j;
         while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
-        // The effect at the end of the stretch: past any timer ticks (a prayer flick starts one with no effect).
+        // The effect at the end of the stretch: past any timer ticks (a prayer flick starts one with no effect), and past
+        // quiet ticks with no move: a server message or another wait of the same script (the Grand Tree hangar op, then
+        // a modal, "sound...", 8 still ticks and the teleport: route chain 50373523891 seed 7 t21102-21123).
         let a = e + 1;
-        while (a < ticks.length && ticks[a]!.idle === 'timer') a++;
+        while (a < ticks.length && !moves(ticks[a]!) && (ticks[a]!.idle === 'timer' || ticks[a]!.idle === 'botWait' || ticks[a]!.idle === 'script' || ticks[a]!.world === 'message')) a++;
         const first = ticks[j]!, after = ticks[a], before = ticks[j - 1];
         const quiet = after && !sent(first.t - 1, after.t);
         if (quiet && (server.has(after.t) || (before && server.has(before.t)))) for (let n = j; n <= e; n++) ticks[n]!.idle = 'script';

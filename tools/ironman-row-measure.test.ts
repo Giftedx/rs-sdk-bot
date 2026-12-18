@@ -360,6 +360,16 @@ test("bot waits while the Monkey's Aunt catches each tile beside the Monkey Chil
     expect([stat.rule, stat.botWait, [...stat.ruleBy.keys()]]).toEqual([7, 1, ["mm_monkeys_aunt.rs2:5-29 the Monkey's Aunt within 5 tiles of each tile beside the Monkey Child"]]);
 });
 
+test('a quiet stretch split by a server message is still the script wait of the teleport at its end (route chain 50373523891 seed 7)', () => {
+    // The hangar op at tick 1, still ticks with a message at tick 8, and the teleport at tick 12. No command after the op.
+    const at: S = { x: 2394, z: 9884 };
+    const states: S[] = [{ x: 2393, z: 9885 }, at, at, at, at, at, at, { ...at, msgs: ['sound...'] }, at, at, at, { x: 2585, z: 4516 }];
+    const span = measureSpan(record(states, [{ k: 'a', t: 1, i: 0, a: { type: 'interactLoc' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]), 1, 12, info);
+    expect(span.ticks.filter(k => k.idle === 'botWait').map(k => k.t)).toEqual([]);
+    // Ticks 3-7 come before the message: the script's, not the bot's.
+    expect(span.ticks.filter(k => k.idle === 'script').map(k => k.t)).toEqual([3, 4, 5, 6, 7]);
+});
+
 test('bot waits before the sigil shakes are rule waits (route chain 50373523891 seed 8 t25058-25066)', () => {
     // The sigil op, 12 still ticks, then the shake message on the last tick.
     const still: S[] = Array.from({ length: 12 }, () => ({ x: 2805, z: 2762 }));

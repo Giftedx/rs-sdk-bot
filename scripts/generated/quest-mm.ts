@@ -289,7 +289,17 @@ try {
                 }
                 // The server refuses a Talk-to sent in the tick the Grand Tree door lets the player in: route chain
                 // 50247987017 waited 20 ticks on all three seeds, then the next send opened the page in 2.
-                await q.waitUntil(() => q.dialogOpen() || ok() || refused(), 20);
+                // A Talk-to that leaves the player still for 3 ticks with no page has lapsed: the walk landed on the
+                // npc's own tile, where neither the op nor the approach fires (PathingEntity.ts:457). Route chain
+                // 50373523891 seed 7 stood 18 t under Waydar until the 20 t resend, which opened the page at once.
+                const sentAt = q.T();
+                let tile = q.pos() ? `${q.pos()!.worldX},${q.pos()!.worldZ}` : '', stillAt = sentAt;
+                const lapsed = (): boolean => {
+                    const p = q.pos(), k = p ? `${p.worldX},${p.worldZ}` : '';
+                    if (k !== tile) { tile = k; stillAt = q.T(); }
+                    return q.T() - sentAt >= 3 && q.T() - stillAt >= 3 && (q.st()?.player?.animId ?? -1) <= 0;
+                };
+                await q.waitUntil(() => q.dialogOpen() || ok() || refused() || lapsed(), 20);
                 if (!q.dialogOpen() && !ok() && refused()) await q.waitUntil(() => q.dialogOpen() || ok(), 2);
             }
             if (ok()) return;
