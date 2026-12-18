@@ -100,8 +100,10 @@ export const LEGENDS_RUNE_WALL: ReadonlyMap<number, number> = new Map([
 ]);
 // Two laws open the wall. The gate, altar visits and final Camelot trip share four more.
 export const LEGENDS_LAWS = 6;
+// The Ardougne Teleport out of the Yanille dungeon after the lockpick (legends-prep.ts needExitTele).
+export const LEGENDS_YANILLE_EXIT_LAWS = 2;
 export function guildLawTarget(leftInBank: number, exitYanille: boolean): number {
-    const exit = exitYanille ? 2 : 0;
+    const exit = exitYanille ? LEGENDS_YANILLE_EXIT_LAWS : 0;
     return Math.max(0, LEGENDS_LAWS - leftInBank) + exit;
 }
 

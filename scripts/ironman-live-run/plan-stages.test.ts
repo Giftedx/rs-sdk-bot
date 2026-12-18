@@ -24,6 +24,7 @@ import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, LEGENDS_BANK_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS } from './plan-stages';
+import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, stageForScript, type StageState } from './stage-receipt';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
@@ -618,7 +619,13 @@ describe('the row runner rules', () => {
         // The alch row buys the float and every hold that starts there.
         expect(ALCH_TRIP_LAWS).toBe(LUNDAIL_FLOAT.law + BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS);
         expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
-            .toBe(`scripts/route/lundail-laws.ts 45 NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS}`);
+            .toBe(`scripts/route/lundail-laws.ts 51 NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS}`);
+        // The Legends laws cover the prep with an empty Magic Guild law shelf (live HaggisIron plan-61): the Yanille
+        // trip carries up to 4 (legends-prep.ts takeLaw), the guild target is met by those, the dungeon exit teleport
+        // spends LEGENDS_YANILLE_EXIT_LAWS, and the bank keeps the quest budget, so no Lundail trip (300 ticks live).
+        const carried = Math.min(4, LEGENDS_BANK_LAWS);
+        expect(guildLawTarget(LEGENDS_BANK_LAWS - carried, true)).toBeLessThanOrEqual(carried);
+        expect(LEGENDS_BANK_LAWS - LEGENDS_YANILLE_EXIT_LAWS).toBeGreaterThanOrEqual(LEGENDS_LAWS);
         // HaggisIron's order puts craft-flax after the trip.
         const plan = rows();
         if (plan.includes('lundail-runes') && plan.includes('craft-flax') && plan.indexOf('lundail-runes') + 1 < plan.indexOf('craft-flax')) {
