@@ -221,8 +221,11 @@ const inRatPen = (t: Tile) => t.level === 0 && t.x >= RAT_PEN.x0 && t.x <= RAT_P
 // 305 tiles to Taverley. Cow, giant rat, chicken, bear has a 458-tile tour against 543 in the plan order: the cows south
 // of Falador, the 2999,3194 rats, the chickens beside the cows, the Taverley bears. The route graph prices the walked
 // tour at 903 and this one at about 731.
+// A ground spawn takes no input either, so it joins such a run. Observatory Quest from the Seers' bank (live IronKilt
+// plan-34-qp-early-xp) walked its spawns in plan order, planks north of Ardougne, sand at Yanille, seaweed at Rellekka,
+// then the Falador range and furnace: 2,249 ticks to stage. Sand, seaweed, planks is a 1,374-tile tour against 1,606.
 export const KILL_ORDER_EXACT = 6;
-const freeKill = (g: Gather) => g.how === 'kill' && !killSeries(g);
+const freeKill = (g: Gather) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g));
 export function killTourOrder(gathers: readonly Gather[], start: Tile, destination: Tile | undefined, sets: readonly (readonly Tile[] | null)[]): number[] {
     let order = gathers.map((_, i) => i);
     const open = sets.map(s => s && s.filter(t => !inRatPen(t)));
