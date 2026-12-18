@@ -1074,6 +1074,23 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
         equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
         inventory: PRESETS.quest_legends_d2!.inventory!.filter(i => i.id !== 1359 && i.id !== 385).concat(Array.from({ length: 13 }, () => ({ id: 329, count: 1 }))) } },
+    // The same two starts and the hand-in, with no LEG_FROM: a started quest reads the journal (legends-helpers.ts
+    // legendsJournalStage) and starts the segment of its stage. Without the read, the run went back to segment A.
+    { key: 'extra:legends-journal-resume-b2', script: 'scripts/aio-quester.ts', preset: 'quest_legends_b2',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'],
+      pass: s => ok(s) && s.includes('LEG_JOURNAL {"stage":11,"from":"B","env":"LEG_B2"}'), timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_legends_b2!,
+        skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+        equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }] } },
+    { key: 'extra:legends-journal-resume-d2', script: 'scripts/aio-quester.ts', preset: 'quest_legends_d2',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=D'],
+      pass: s => ok(s) && s.includes('LEG_JOURNAL {"stage":30,"from":"D","env":"LEG_D2"}') && /LEGENDS_FIGHT_END \{"fight":"final"/.test(s), timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_legends_d2!,
+        skills: { Attack: 99, Defence: 99, Strength: 99, Hitpoints: 99, Ranged: 99, Prayer: 83, Magic: 82, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 68, Agility: 91, Thieving: 99 },
+        equipment: [{ id: 1359, count: 1, slot: 3 }, { id: 1115, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: PRESETS.quest_legends_d2!.inventory!.filter(i => i.id !== 1359 && i.id !== 385).concat(Array.from({ length: 13 }, () => ({ id: 329, count: 1 }))) } },
+    { key: 'extra:legends-journal-resume-e', script: 'scripts/aio-quester.ts', preset: 'quest_legends_e', scriptArgs: ['legends', 'solo', 'LEG_SOLO=1'],
+      timeoutMs: 600_000, pass: s => ok(s) && s.includes('LEG_JOURNAL {"stage":45,"from":"E","env":null}') && /^MILESTONE E /m.test(s) },
     // Live HaggisIron plan-61: a run stopped at the rune door (2780,9305) with no law rune left ("RESULT fail rune 563"),
     // the wall holding soul, mind, earth and one law (legends_bits 7-10, stage 10 bowl filled). The next run logs in there:
     // it leaves the trial cave by the quest locs (LEGENDS_CAVE_ESCAPE), takes the wall laws and the B kit at the Shilo

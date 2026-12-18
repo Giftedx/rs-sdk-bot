@@ -1,5 +1,6 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
 import { MINING_PICKAXES_DESC } from '../gather/tools';
+import { journalText } from '../../../core/src/quest-journal';
 import { CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -688,3 +689,50 @@ export function legendsCaveEscapeStep(p: { x: number; z: number; level?: number 
 export function legendsWallResume(p: { x: number; z: number; level?: number }, step: LegendsCaveStep, hasBlessedBowl: boolean, hasBook: boolean): boolean {
     return inLegendsTrialCave(p) && step !== 'none' && step !== 'exit' && hasBlessedBowl && !hasBook;
 }
+
+// The %legendsquest stage that the journal shows (quests/quest_legends/scripts/legends_journal.rs2). The journal adds a
+// line for each step, so the newest line names the stage. A range that shares its lines reads as its lowest stage:
+// 35-40 reads 35. The script reads the journal when LEG_FROM is unset (benches extra:legends-journal-resume-b2,
+// extra:legends-journal-resume-d2 and extra:legends-journal-resume-e).
+const LEGENDS_JOURNAL_STAGES: ReadonlyArray<readonly [number, RegExp]> = [
+    [50, /I've handed the totem pole and map over to Radimus/i],
+    [45, /Gujuo gave me a fine gilded totem pole|Perhaps Gujuo can call his people together now/i],
+    [35, /I fought Nezikchened and finally defeated him|eventually defeated Nezikchened/i],
+    [32, /the demon Nezikchened appeared again/i],
+    [30, /I've got a Yommi tree totem pole, I need to place this somewhere/i],
+    [25, /I can now try to grow a Yommi tree/i],
+    [22, /I need to collect some sacred water in order to grow a Yommi tree/i],
+    [19, /A strange spirit seems to be guarding the sacred water/i],
+    [20, /I need to find a way to get some sacred water/i],
+    [18, /which gave me access to a strange cave/i],
+    [17, /I fixed chunks of crystal into dragon heart shape/i],
+    [16, /I'm able to access the Viyeldi Caves/i],
+    [15, /sacred water source is in the Viyeldi caves|Viyeldi caves might be the source/i],
+    [14, /I need to get some more sacred water in order for the Yommi tree to grow/i],
+    [13, /I have some germinated Yommi tree seeds/i],
+    [12, /I then slew the demon/i],
+    [11, /I need to release Ungadulu so that I can get some Yommi tree seeds/i],
+    [10, /I have some sacred water\. Ungadulu mentioned/i],
+    [8, /Gujuo said I need a blessed vessel|Gujuo mentioned a blessed vessel/i],
+    [7, /is acting weird and talking a lot of nonsense/i],
+    [6, /I need to get some Yommi tree seeds from Ungadulu/i],
+    [5, /who is being held in some caves in North West Kharazi/i],
+    [4, /Perhaps I can make friends with him/i],
+    [3, /return I got a bullroarer which may attract a native/i],
+    [2, /I have mapped the Kharazi Jungle/i],
+    [1, /To get in to the Kharazi Jungle I'll need/i],
+    [0, /I can start this quest by speaking to Radimus Erkle/i],
+];
+export function legendsJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    return LEGENDS_JOURNAL_STAGES.find(([, re]) => re.test(text))?.[0];
+}
+
+// The segment that a journal stage starts, and the switch of its later start: the stages where a segment of
+// quest-legends.ts begins (the presets quest_legends_b to _e). Another stage has no entry.
+export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B2' | 'LEG_C2' | 'LEG_D2' };
+const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
+    5: { from: 'B' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
+    20: { from: 'D' }, 30: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
+};
+export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];

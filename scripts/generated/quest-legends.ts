@@ -35,13 +35,17 @@ import {
     inLegendsGemRoom,
     legendsCaveEscapeStep,
     legendsWallResume,
+    legendsJournalEntry,
+    legendsJournalStage,
 } from '../../packages/workers/src/quest/legends-helpers';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { questFlags } from '../../packages/core/src/quest-status';
 
 const MAIN = process.argv[2]!;
 const SOLO = process.env.LEG_SOLO === '1' || process.argv.includes('solo');
 const KIT = { B: process.argv[3] ?? `${MAIN}b`, C: process.argv[4] ?? `${MAIN}c` };
 const ORDER = ['A', 'B', 'C', 'D', 'E'];
-const FROM = ORDER.indexOf(process.env.LEG_FROM ?? 'A');
+let FROM = ORDER.indexOf(process.env.LEG_FROM ?? 'A');
 const TO = ORDER.indexOf(process.env.LEG_TO ?? 'E');
 // LEG_PREP_ONLY=1 (with solo) runs only the solo prep (legends-prep.ts prepSoloSegA) and passes at the guild gate.
 const PREP_ONLY = process.env.LEG_PREP_ONLY === '1';
@@ -986,6 +990,21 @@ try {
         const atGate = Math.max(Math.abs(x() - 2728), Math.abs(z() - 3346)) <= 4 && z() < 3349;
         await q.end(SOLO && atGate, `prep=done at=${x()},${z()} gate=${atGate} laws=${q.cnt(ITEM.law)}`);
     } else {
+        // Without LEG_FROM, a started quest reads its journal: a stage where a segment begins starts that segment (and
+        // its later start), and another stage runs from A as before.
+        if (process.env.LEG_FROM === undefined) {
+            const flag = () => questFlags((q.s as any).client)?.find(f => /^legends'? quest$/i.test(f.name))?.state ?? 'unknown';
+            await q.waitUntil(() => flag() !== 'unknown', 20);
+            if (flag() === 'started') {
+                const stage = await readQuestJournalStage(q, 'legends', /Legends Quest/i, legendsJournalStage);
+                const entry = legendsJournalEntry(stage);
+                if (entry) {
+                    FROM = ORDER.indexOf(entry.from);
+                    if (entry.env) process.env[entry.env] = '1';
+                }
+                console.log(`LEG_JOURNAL ${JSON.stringify({ stage, from: ORDER[FROM], env: entry?.env ?? null })}`);
+            }
+        }
         const here = { x: x(), z: z(), level: q.lvl() };
         if (SOLO && FROM === 0 && legendsWallResume(here, legendsCaveEscapeStep(here, canWalkTo), q.has(ITEM.bowlPure) || q.has(ITEM.bowlBless), q.has(ITEM.book))) {
             await segBWallResume();
