@@ -70,7 +70,10 @@ describe('Shield of Arrav quest script', () => {
         // A main already online starts at once; that is the only start before the helper is ready.
         const early = source.slice(0, source.indexOf('if (!staged) await helperPart(h);'));
         expect(early.match(/startMain\(\);/g)?.length).toBe(1);
-        expect(early).toContain('if (mainSession) startMain();');
+        expect(early).toContain('if (mainSession && !PREPARE) startMain();');
+        // It starts before the helper's login: route chain 50268999170 started it after, and the main stood 42-44
+        // ticks idle while the helper logged in.
+        expect(early.indexOf('if (mainSession && !PREPARE) startMain();')).toBeLessThan(early.indexOf('openQuest({ name: HELPER'));
         // The handed-over main session is taken before the helper's login (the handoff ends after 60 s; route chain
         // 50267156882 seed 7 booted the helper in 133 s and logged the main in again after the helper's store part).
         const run = source.slice(source.indexOf('export async function runQuestArrav'));

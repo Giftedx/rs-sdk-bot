@@ -85,8 +85,30 @@ export async function runQuestArrav(): Promise<void> {
 // (sweep-travel.ts handOver) and the helper's login can take longer (route chain 50267156882 seed 7: BOOT 133562 ms).
 const handed = (globalThis as { QUEST_SESSION?: MainSession }).QUEST_SESSION;
 const mainSession = handed?.name.toLowerCase() === MAIN.toLowerCase() ? handed : undefined;
-let m: Q | undefined;
+let m: Q | undefined, helper: Q | undefined;
+// The main logs in when the helper is back outside the weapon store with the weaponsmaster dead, so the helper waits for
+// the main, never the main for the helper. Each logged-in tick of the main costs every open board; a tick of the helper
+// costs none. Route chain 50261125121 seed 7 started the main first: the helper came out 18 ticks after the main
+// reached the store. A main that is already online starts its tramp talk before the helper's login: route chain
+// 50268999170 started it after, and the main stood 42-44 ticks idle on seeds 7, 8 and 9 while the helper logged in.
+const mainPrep = async (q: Q) => {
+    if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
+    // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
+    await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
+    q.milestone(1);
+    await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
+};
+const mainReady = onceStart(async () => {
+    const opened = await openQuest({ name: MAIN, session: mainSession, cap: 1500, others: () => helper ? [helper.s] : [], burst: true });
+    m = opened;
+    await mainPrep(opened);
+    return opened;
+});
+// The rejection reaches the `await mainReady()` below.
+const startMain = () => { mainReady().catch(() => {}); };
+if (mainSession && !PREPARE) startMain();
 const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
+helper = h;
 const done = (q: Q) => { let d = false; q.s.onTick(() => { if (!d && q.msgCount(/quest complete/i) > 0) d = true; }); return () => d; };
 const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
 const ground = (q: Q, id: number): any[] => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id && canSessionLootGroundItem(q.s, g)).sort((a: any, b: any) => a.distance - b.distance);
@@ -244,27 +266,6 @@ try {
         const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);
         return await h.end(half === 1 && key === 1, `phoenix-ready half=${half} key=${key}`);
     }
-    // The main logs in when the helper is back outside the weapon store with the weaponsmaster dead (or at once when the
-    // main is already online), so the helper waits for the main, never the main for the helper. Each logged-in tick of
-    // the main costs every open board; a tick of the helper costs none. Route chain 50261125121 seed 7 started the main
-    // first: the helper came out 18 ticks after the main reached the store.
-    const mainPrep = async (q: Q) => {
-        if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
-        // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
-        await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
-        q.milestone(1);
-        await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
-    };
-    const mainReady = onceStart(async () => {
-        const opened = await openQuest({ name: MAIN, session: mainSession, cap: 1500, others: () => [h.s], burst: true });
-        m = opened;
-        await mainPrep(opened);
-        return opened;
-    });
-    // The rejection reaches the `await mainReady()` below.
-    const startMain = () => { mainReady().catch(() => {}); };
-    if (mainSession) startMain();
-
     // A helper that holds the key and the Phoenix half did its part before (a --prepare-helper pre-stage).
     const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));
     if (!staged) await helperPart(h);
