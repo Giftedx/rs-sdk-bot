@@ -685,6 +685,56 @@ export function eadgarJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Nature Spirit: %druidspirit (varp 307), quests/quest_druidspirit/configs/quest_druidspirit.constant (complete 110);
+// druidspirit_journal.rs2 prints the reached steps struck through and the current one. 5 and 10 share one line and read
+// as 10, 50 and 55 share one and read as 50. Each later stage also prints the struck lines of the stages before it, so
+// the reader tests the newest stage first.
+export function druidspiritJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 110;
+    if (/I should tell Filliman that I've killed the three ghasts/i.test(text)) return 105;
+    if (/I've killed two ghasts, I have another one to kill/i.test(text)) return 100;
+    if (/I've killed one ghast, I have another two to kill/i.test(text)) return 95;
+    if (/Filliman asked me to kill three ghasts/i.test(text)) return 90;
+    if (/'druid pouch' perhaps this will help with the ghasts/i.test(text)) return 85;
+    if (/said something about collecting 'natures bounty'/i.test(text)) return 80;
+    if (/I need to use the sickle to make the swamp bloom/i.test(text)) return 75;
+    if (/Filliman asked me to get a silver sickle|I need to take this silver sickle back to Filliman/i.test(text)) return 70;
+    if (/Filliman asked me to meet him in his grotto/i.test(text)) return /I entered Fillimans grotto as he asked me to/i.test(text) ? 65 : 60;
+    if (/I need to find 'Something with faith'/i.test(text)) return 50;
+    if (/I've cast the bloom spell in the swamp/i.test(text)) return 45;
+    if (/I've been blessed at the temple by Drezel/i.test(text)) return 40;
+    if (/spell but I need to be blessed at the temple/i.test(text)) return 35;
+    if (/Filliman might need my help with his plan/i.test(text)) return 30;
+    if (/Perhaps I should try to help Filliman to find his journal|I've found Filliman's journal/i.test(text)) return 25;
+    if (/I think I need to convince this poor fellow Tarlock/i.test(text)) return 20;
+    if (/I can't really communicate with this spirit/i.test(text)) return 15;
+    if (/I need to look for Filliman Tarlock in the Swamps of Mort/i.test(text)) return 10;
+    if (/I can start this quest by speaking to Drezel/i.test(text)) return 0;
+    return undefined;
+}
+// quest-druidspirit.ts reads the stage (q.stageFrom('NS_FROM')) and skips each block that the stage shows done.
+export function druidspiritFrom(stage: number): number | undefined {
+    return stage >= 10 && stage <= 105 ? stage : undefined;
+}
+const NS = { sickle: 2961, blessed: 2963, pouchEmpty: 2957, pouch: 2958, journal: 2967, spell: 2968, usedSpell: 2969, mushroom: 2970, stem: 2972, pear: 2974 };
+// The grotto Search with the silver sickle turns it into the blessed sickle at 70 -> 75 (filliman.rs2:165-195).
+export function druidspiritSpent(stage: number): readonly number[] {
+    return stage >= 75 ? [NS.sickle] : [];
+}
+// The quest items that a stopped run can hold at each stage: the journal from the grotto tree (25), the bloom spell
+// (35-55; the cast turns it into the used spell, quest_druidspirit.rs2:196-233), the fungus (50-55), the blessed sickle
+// and the empty pouch (75-85), the swamp's harvest (85) and the filled pouch (90-105).
+export function druidspiritHeld(stage: number): readonly number[] {
+    if (stage === 25) return [NS.journal];
+    if (stage >= 35 && stage <= 45) return [NS.spell, NS.usedSpell];
+    if (stage >= 50 && stage <= 55) return [NS.mushroom, NS.usedSpell, NS.spell];
+    if (stage >= 75 && stage <= 80) return [NS.blessed, NS.pouchEmpty];
+    if (stage === 85) return [NS.blessed, NS.pouchEmpty, NS.mushroom, NS.stem, NS.pear];
+    if (stage >= 90 && stage <= 105) return [NS.blessed, NS.pouch];
+    return [];
+}
+
 // quest-eadgar.ts STAGES: the debug stages, then the starts beside Parroty Pete for each journal stage.
 export const EADGAR_STAGES = ['start', 'sanfew', 'leg1', 'rack1', 'items', 'robe', 'potion', 'rack2', 'fakeman', 'store',
     'j10', 'j20', 'j30', 'j50', 'j60', 'j70', 'j80', 'j85', 'j86', 'j87', 'j90', 'j100', 'j101'] as const;
@@ -1362,6 +1412,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // Stages 15 and 71 refuse. 15 never comes from quest-eadgar.ts. At 71 Eadgar still owes part of the items, the
     // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
+    druidspirit: {
+        key: 'druidspirit', title: /Nature Spirit/i, stage: druidspiritJournalStage, complete: 110, from: druidspiritFrom, spent: druidspiritSpent,
+        held: druidspiritHeld,
+    },
     trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
     // The blanket that the account took from the den before a stop at 10.
     drunkmonk: {
@@ -1431,11 +1485,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
 };
 
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of priestperil, zanaris,
-// rj and totem, the journal-flag branches of cook, druidspirit, fluffs, hetty, hunt, priest, runemysteries, sheepherder
+// rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
 // and vampire, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik
 // (sweep-plan.ts returnToAmik).
 export const SELF_RESUME: ReadonlySet<string> = new Set([
-    'blackknight', 'cook', 'druidspirit', 'fluffs', 'hazeelcult', 'hetty', 'hunt', 'priest', 'priestperil', 'rj',
+    'blackknight', 'cook', 'fluffs', 'hazeelcult', 'hetty', 'hunt', 'priest', 'priestperil', 'rj',
     'runemysteries', 'sheepherder', 'totem', 'vampire', 'zanaris',
 ]);
 

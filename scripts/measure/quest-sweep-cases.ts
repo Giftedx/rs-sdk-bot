@@ -776,6 +776,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^HG_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":4/m.test(s)
           && /^MILESTONE 4 /m.test(s) && /^MILESTONE 9 /m.test(s) && !/^MILESTONE ([123]|whistles again) /m.test(s)
           && /^MILESTONE excalibur again /m.test(s) !== banked } as BenchCase)),
+    // Nature Spirit stopped past the mirror (%druidspirit 307), which the script could not go on from: it always ran the
+    // bowl, the mirror and the journal. 35: the bloom spell held, the blessing next. 55: the fungus and the used spell
+    // held, the stones next (the journal reads 50). 95: the blessed sickle and a filled pouch held, two ghasts left.
+    ...([
+      [35, 35, [2961, 2968], (s: string) => /^MILESTONE 40 [\s\S]*^MILESTONE 60 /m.test(s) && !/^MILESTONE (camp|20|25|35) /m.test(s)],
+      [55, 50, [2961, 2970, 2969], (s: string) => /^MILESTONE 55 [\s\S]*^MILESTONE 60 /m.test(s) && !/^MILESTONE (camp|40|50) /m.test(s)],
+      [95, 95, [2963, [2958, 3]], (s: string) => /^MILESTONE 105 /m.test(s) && !/^MILESTONE (camp|60|75|85|90) /m.test(s)],
+    ] as const).map(([stage, read, add, steps]) => ({
+      key: `extra:sweep-druidspirit-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: stage },
+        inventory: [...(PRESETS.quest_druidspirit!.inventory ?? []).filter(i => i.id !== 2961),
+          ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
+        && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
     { key: 'extra:sweep-ball-resume-s1', script: 'scripts/aio-quester.ts', preset: 'quest_ball', scriptArgs: ['sweep', 'ball'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         varps: { ...PRESETS.quest_ball!.varps, 226: 1 }, bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 1059, count: 1 }, { id: 2409, count: 1 }] },

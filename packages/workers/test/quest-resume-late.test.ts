@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-    DIG_STAGES, digFrom, digHeld, digJournalStage, EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
+    DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
+    EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
     regicideFrom, regicideHeld, regicideJournalStage, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
@@ -94,6 +95,49 @@ describe('troll stronghold resume', () => {
         expect([0, 10, 20, 30, 40, 41, 50].map((s) => (trollFrom(s) === undefined ? undefined : TROLL_STAGES[trollFrom(s)!])))
             .toEqual([undefined, 'j10', 'j20', 'j30', 'j40', 'j41', undefined]);
         expect([10, 20, 30, 40, 41].map(trollHeld)).toEqual([[], [3135], [3136, 3137], [3137], []]);
+    });
+});
+
+describe('nature spirit resume', () => {
+    const F = 'quest_druidspirit/scripts/druidspirit_journal.rs2';
+    test('each %druidspirit journal names its stage', () => {
+        const cases: [string[], number][] = [
+            [['I can start this quest by speaking to'], 0],
+            [['I need to look for @dre@Filliman Tarlock'], 10],
+            [["I can't really communicate with this"], 15],
+            [['I think I need to convince this poor fellow'], 20],
+            [['@dbl@Perhaps I should try to help'], 25],
+            [["@dbl@I've found @dre@Filliman's journal"], 25],
+            [['might need @dre@my help'], 30],
+            [["spell but I need to be @dre@blessed"], 35],
+            [["@str@I've been blessed at the temple", "@dbl@I need to collect '@dre@something of nature.@dbl@'"], 40],
+            [["@str@I've been blessed at the temple", "@str@I've cast the bloom spell", "@dbl@I need to collect '@dre@something of nature.@dbl@'"], 45],
+            [["@str@I've cast the bloom spell", '@str@I collected a Mort Myre Fungi', "I need to find '@dre@Something with faith"], 50],
+            [['@str@I managed to get all the required', 'asked me to meet him in his'], 60],
+            [['@str@I entered Fillimans grotto', 'asked me to meet him in his'], 65],
+            [['@str@I entered Fillimans grotto', 'asked me to get a @dre@silver sickle'], 70],
+            [['@str@I entered Fillimans grotto', 'I need to take this @dre@silver sickle'], 70],
+            [['@str@Filliman has blessed the silver sickle', 'to make the swamp bloom'], 75],
+            [['@str@I cast the bloom spell in the swamp', 'natures bounty'], 80],
+            [['@str@I collected some bloomed items from the swamp.|', "perhaps this|will help"], 85],
+            [['into a druid pouch', 'asked me to kill @dre@three ghasts@dbl@.'], 90],
+            [['asked me to kill @dre@three ghasts@dbl@.|', "killed @dre@one@dbl@ ghast"], 95],
+            [['asked me to kill @dre@three ghasts@dbl@.|', "killed @dre@two@dbl@ ghasts"], 100],
+            [["@str@I've killed three ghasts now", 'that I\'ve killed the @dre@three ghasts'], 105],
+        ];
+        for (const [parts, stage] of cases) expect([parts[0], druidspiritJournalStage(journal(F, ...parts))]).toEqual([parts[0], stage]);
+        expect(druidspiritJournalStage('@red@QUEST COMPLETE!')).toBe(110);
+    });
+    test('the script goes on from each started stage and the sweep fetches its quest items', () => {
+        expect([0, 5, 10, 25, 55, 105, 110].map(druidspiritFrom)).toEqual([undefined, undefined, 10, 25, 55, 105, undefined]);
+        expect(QUEST_RESUME.druidspirit?.from).toBe(druidspiritFrom);
+        // The grotto turns the silver sickle into the blessed sickle at 75.
+        expect([70, 75].map(druidspiritSpent)).toEqual([[], [2961]]);
+        expect([20, 25, 40, 55, 70, 80, 85, 95].map(druidspiritHeld)).toEqual([
+            [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958],
+        ]);
+        const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druidspirit.ts'), 'utf8');
+        expect(script).toContain("const S = q.stageFrom('NS_FROM');");
     });
 });
 
