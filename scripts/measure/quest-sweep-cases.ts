@@ -868,14 +868,16 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { ...PRESETS.quest_arena!.skills, Attack: 94, Magic: 73, Hitpoints: 36, Prayer: 99, Agility: 25 },
         inventory: [{ id: 560, count: 60 }, { id: 556, count: 300 }, { id: 562, count: 160 }, { id: 995, count: 20 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
     // Throne of Miscellania from a started journal (resume.ts miscJournalStage) on the start tile, Astrid agreed
-    // (%misc_affection 40 in varp 361 bits 25-31) and the island visited (varp 362). -weed-full: %misc_quest 10 with the
-    // approval at 120, so the weeding stops when the approval is full (127), then the peace. -40: Brand, Ghrim, Sigrid
-    // and the pen. -80-nib: Derrik's nib banked, so the pen and the King. -90-weed: the King signed with the approval at
-    // 90, so the weeding, then the King. Before the reader, the sweep refused any started Throne of Miscellania.
+    // (%misc_affection 40 in varp 361 bits 25-31) and the island visited (varp 362). -10-approved: %misc_quest 10 with the
+    // approval at 120, so no weeding, then the peace. -40: Brand, Ghrim, Sigrid and the pen. -80-nib: Derrik's nib
+    // banked, so the pen and the King. -80-low: the same at approval 90, so the King refuses, the weeding stops at the
+    // journal's support line, then the King. -90-weed: the King signed with the approval at 90, so the weeding, then the
+    // King. Before the reader, the sweep refused any started Throne of Miscellania.
     ...([
-        ['weed-full', 10, 120, []],
+        ['10-approved', 10, 120, []],
         ['40', 40, 96, []],
         ['80-nib', 80, 96, [3897]],
+        ['80-low', 80, 90, [3897]],
         ['90-weed', 90, 90, []],
     ] as const).map(([name, quest, approval, bank]) => ({ key: `extra:sweep-misc-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_misc', timeoutMs: 900_000, scriptArgs: ['sweep', 'misc', ...STRICT_SWEEP_CASE_ENV],

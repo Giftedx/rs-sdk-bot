@@ -15,8 +15,8 @@
 // (packages/workers/src/quest/resume.ts miscJournalStage) or MI_STAGE=<stage> picks the part from the journal and skips
 // each peace talk already done; a second weeding stops on the gardener's full-approval line. Benches:
 // extra:sweep-misc-resume-*.
-import { openQuest } from './quest-lib';
-import { MISC_SUPPORTED } from '../../packages/workers/src/quest/resume';
+import { openQuest, readQuestJournalStage } from './quest-lib';
+import { MISC_SUPPORTED, miscJournalStage } from '../../packages/workers/src/quest/resume';
 import { componentId } from '../../packages/core/src/logout';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
@@ -179,10 +179,14 @@ try {
         q.milestone('astrid3');
         await down();
     }
-    if (from('weed') || (QV === 90 && !supported)) {
-        // 3. The approval: weed the herbs by the castle until 64 have counted, or until the gardener says the approval is
-        // full (a resume may follow an earlier weeding). At full approval weed_herbs.rs2 returns before "You swing your
-        // sickle": the gardener says so only when he stands by his spawn, so 3 clicks in a row with no swing also count.
+    // 3. The approval: weed the herbs by the castle until 64 have counted (approval 32 -> 96 on a fresh start), or until
+    // the gardener says the approval is full. At full approval weed_herbs.rs2 returns before "You swing your sickle": the
+    // gardener says so only when he stands by his spawn, so 3 clicks in a row with no swing also count. A resume does not
+    // know the approval (it decays each day, managing_miscellania.rs2:181-182): with check, it re-reads the journal every
+    // 3 weeds and stops when the stage-90 support line is gone (misc_journal.rs2:110-124).
+    const weed = async (check: boolean) => {
+        let support = false, checked = weeded;
+        const enough = () => (check ? support : weeded >= NEED);
         let swings = q.msgCount(/you swing your sickle/i), noSwing = 0;
         const full = () => q.sawText(/don't trouble yourself further/i) || noSwing >= 3;
         await down();
@@ -192,8 +196,14 @@ try {
         const t1 = q.T();
         let target: { id: number; x: number; z: number } | null = null;
         let sent = 0, lastCount = weeded, idle = 0;
-        while (weeded < NEED && !full() && q.T() - t1 < 1200) {
+        while (!enough() && !full() && q.T() - t1 < 1200) {
             await q.guard('weeding');
+            if (check && weeded - checked >= 3) {
+                checked = weeded;
+                const stage = await readQuestJournalStage(q as never, 'misc', /Throne of Miscellania/i, miscJournalStage);
+                support = stage === 100 || (stage !== undefined && (stage % 10 & MISC_SUPPORTED) !== 0);
+                continue;
+            }
             if (q.dialogOpen()) { await closeDlg(); continue; }
             if (weeded !== lastCount) { lastCount = weeded; target = null; idle = 0; }
             const locs = q.st()?.nearbyLocs ?? [];
@@ -220,10 +230,11 @@ try {
             }
             await q.waitTicks(1);
         }
-        console.log(`WEED weeded=${weeded} clicks=${sent} ticks=${q.T() - t1}`);
-        if (weeded < NEED && !full()) await q.fail('weeding');
+        console.log(`WEED weeded=${weeded} clicks=${sent} ticks=${q.T() - t1} check=${check} support=${support}`);
+        if (!enough() && !full()) await q.fail('weeding');
         q.milestone('approval');
-    }
+    };
+    if (RESUME === 0 || process.env.MI_FROM ? from('weed') : QV === 90 && !supported) await weed(RESUME > 0);
     if (from('peace')) {
         // 4. The peace: Sigrid (20), the King (30), Sigrid (40), Brand's anthem (50), Ghrim's (60), Sigrid's treaty (70).
         if (QV < 20) {
@@ -293,7 +304,13 @@ try {
             await q.step('pen', async () => { await closeDlg(); return q.useOnItem(ITEM.nib, ITEM.logs); }, () => q.has(ITEM.pen), 6, 4);
             q.milestone('pen');
         }
-        await king('king 4', [], () => questDone);
+        // Below 75 % approval the King refuses (king_vargas.rs2:148-151): a resume that skipped the weeding weeds now.
+        const refused = () => q.sawText(/not yet very supportive/i);
+        await king('king 4', [], () => questDone || refused());
+        if (!questDone && refused()) {
+            await weed(true);
+            await king('king 4 again', [], () => questDone);
+        }
         await q.waitUntil(() => questDone, 10);
     }
     off();
