@@ -778,11 +778,12 @@ export function buildQuestSweepCases(): BenchCase[] {
           && /^MILESTONE excalibur again /m.test(s) !== banked } as BenchCase)),
     // Nature Spirit stopped past the mirror (%druidspirit 307), which the script could not go on from: it always ran the
     // bowl, the mirror and the journal. 35: the bloom spell held, the blessing next. 55: the fungus and the used spell
-    // held, the stones next (the journal reads 50). 95: the blessed sickle and a filled pouch held, two ghasts left.
+    // held, the stones next (the journal reads 50). 95: the blessed sickle held, two ghasts left. The script fills the
+    // pouch with three pears, 9 charges (quest_druidspirit.rs2:302-305), and the first ghast took one.
     ...([
       [35, 35, [2961, 2968], (s: string) => /^MILESTONE 40 [\s\S]*^MILESTONE 60 /m.test(s) && !/^MILESTONE (camp|20|25|35) /m.test(s)],
       [55, 50, [2961, 2970, 2969], (s: string) => /^MILESTONE 55 [\s\S]*^MILESTONE 60 /m.test(s) && !/^MILESTONE (camp|40|50) /m.test(s)],
-      [95, 95, [2963, [2958, 3]], (s: string) => /^MILESTONE 105 /m.test(s) && !/^MILESTONE (camp|60|75|85|90) /m.test(s)],
+      [95, 95, [2963, [2958, 8]], (s: string) => /^MILESTONE 105 /m.test(s) && !/^MILESTONE (camp|60|75|85|90) /m.test(s)],
     ] as const).map(([stage, read, add, steps]) => ({
       key: `extra:sweep-druidspirit-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: stage },
