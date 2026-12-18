@@ -26,7 +26,7 @@ import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsSession
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
-import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
+import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEnv, prestageVerdict, stageAlt, type PartnerPrestage } from './owner-hold';
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
@@ -857,6 +857,7 @@ async function main(): Promise<void> {
                 void run.finally(() => prestagesDone.add(pre.stageId)).catch(() => {});
             }
             const prestage = prestages.get(stage.id);
+            let prestagedEnv: Record<string, string> = {};
             if (prestage) {
                 if (partnerWaitLogsOut(!!carriedSession, prestagesDone.has(stage.id))) await settleCarried(true, `partner pre-stage before ${stage.id}`);
                 const waitStart = Date.now();
@@ -864,6 +865,7 @@ async function main(): Promise<void> {
                 const verdict = prestageVerdict(preCode, preText);
                 console.log(`[live-runner] PARTNER_PRESTAGE ${JSON.stringify({ stage: stage.id, code: preCode, waitMs: Date.now() - waitStart, ...verdict })}`);
                 if (verdict.block) throw new StageFailure(`Stopped before ${stage.id}: ${verdict.reason}`, false);
+                prestagedEnv = prestageStageEnv(stage, preCode, preText);
             }
 
             // A partner whose last session never confirmed its logout needs a session recovery first (owner-hold.ts
@@ -890,7 +892,7 @@ async function main(): Promise<void> {
             };
             saveState(state);
 
-            const env = liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH);
+            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv };
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;

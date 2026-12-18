@@ -1,5 +1,6 @@
 // Shield of Arrav as a pair. Usage: bun scripts/generated/quest-arrav.ts <main> [helper=<main>p]
-// To stage the Phoenix side alone, pass <helper> --prepare-helper. Run the pair with ARRAV_HELPER_READY=1.
+// To stage the Phoenix side alone, pass <helper> --prepare-helper. A helper with the key and the Phoenix half skips its
+// part; ARRAV_HELPER_READY=1 also keeps the main logged in before the step (plan-row-live.ts releaseBeforeStep).
 // Presets: <main> quest_arrav (beside the tramp), <helper> quest_arrav_helper (beside Reldo) or, with
 // ARRAV_HELPER_READY=1, quest_arrav_helper_ready (the helper's part done). Every skill 99, rune set worn.
 //
@@ -18,7 +19,7 @@
 // only the key and the Phoenix half, and the main takes both crossbows itself. Any player can use the key on the store
 // door (quest_blackarmgang.rs2 [oplocu,phoenixdoor2]); the crossbows are fixed level-1 spawns (maps/m50_52.jm2), which
 // the own-kill loot guard allows. The weaponsmaster blocks the pickup while he is within 10 tiles ([opobj3,
-// phoenix_crossbow], weaponsmaster.rs2:18-24), so the helper kills him just before the main arrives (helperStore).
+// phoenix_crossbow], weaponsmaster.rs2:18-24), so the helper kills him before the main arrives (helperStore).
 // The main: the tramp, the weapon store (trade, key, crossbows), Katrine twice in one visit, the Black Arm half, 2
 // certificates from the curator, the reward from King Roald (king_roald.rs2:9-28). Then it gives the second certificate
 // to the helper, who claims too: both accounts finish the quest (needed for Heroes' Quest, quest_hero.rs2:1-7). The
@@ -142,14 +143,14 @@ const storeOut = async (q: Q) => {
 
 // ---- The helper at the weapon store: clear the weaponsmaster for the main, then come out to trade ----
 // The weaponsmaster (spawn 3246,3384 level 1, maps/m50_52.jm2) respawns after his death: respawnrate=700 in
-// varrock.npc [weaponsmaster], which World.removeNpc scales down by the player count. The helper waits upstairs until
-// the main is logged in and within 60 tiles of the store, then kills him. The main's walk, the trade, the door and the
-// ladder take well under that from there, so he is still dead at the pickup; takeCrossbows covers a respawn.
-async function helperStore(q: Q, mainNear: () => boolean): Promise<void> {
+// varrock.npc [weaponsmaster], which World.removeNpc scales by (4000 - players) / 4000 with players capped at 2000
+// (World.ts scaleByPlayerCount): he stays dead for 350 ticks or more. So the helper kills him as soon as it is upstairs.
+// The main's login, tramp, walk, trade, door and ladder take about 100 ticks after that (route chain 50261125121 seed 7:
+// the main at the store 56 ticks after its start, the crossbows 41 ticks after that); takeCrossbows covers a respawn.
+async function helperStore(q: Q): Promise<void> {
     await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
     await storeIn(q);
     await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
-    if (!(await q.waitUntil(mainNear, 1500))) await q.fail('the main did not come near the weapon store');
     for (let i = 0; i < 60 && q.npc(NPC.weaponsmaster); i++) {
         await q.guard('weaponsmaster');
         const w = q.npc(NPC.weaponsmaster);
@@ -163,8 +164,9 @@ async function helperStore(q: Q, mainNear: () => boolean): Promise<void> {
 }
 
 // ---- The helper's Phoenix part (done once, before the main arrives) ----
-// It ends outside the weapon store door with the key and the Phoenix half; `lastStretch` is called there.
-async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<void> {
+// It ends outside the weapon store door with the key and the Phoenix half. `--prepare-helper` stops there, logged out:
+// the tile of the quest_arrav_staged preset (packages/practice/src/presets-gang.ts).
+async function helperPart(q: Q): Promise<void> {
     const under = () => (q.pos()?.worldZ ?? 0) > 6000;
     if (q.cnt(995) < 20) {
         const p = q.pos();
@@ -229,7 +231,6 @@ async function helperPart(q: Q, lastStretch: () => void = () => {}): Promise<voi
     await upLadder('store');
     await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
     q.milestone('h-store');
-    lastStretch();
 }
 
 try {
@@ -238,9 +239,10 @@ try {
         const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);
         return await h.end(half === 1 && key === 1, `phoenix-ready half=${half} key=${key}`);
     }
-    // The main logs in when the helper reaches the weapon store door (or at once when the main is already online): its
-    // tramp and walk to the store are much shorter than the helper's Phoenix part, so the helper waits for the main, not
-    // the main for the helper. Each logged-in tick of the main costs every open board; a tick of the helper costs none.
+    // The main logs in when the helper is back outside the weapon store with the weaponsmaster dead (or at once when the
+    // main is already online), so the helper waits for the main, never the main for the helper. Each logged-in tick of
+    // the main costs every open board; a tick of the helper costs none. Route chain 50261125121 seed 7 started the main
+    // first: the helper came out 18 ticks after the main reached the store.
     const mainPrep = async (q: Q) => {
         if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
         // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
@@ -254,21 +256,23 @@ try {
         await mainPrep(opened);
         return opened;
     });
-    let mainFailed = false;
-    const startMain = () => { mainReady().catch(() => { mainFailed = true; }); };
+    // The rejection reaches the `await mainReady()` below.
+    const startMain = () => { mainReady().catch(() => {}); };
     const offered = (globalThis as { QUEST_SESSION?: { name?: string } }).QUEST_SESSION;
     if (offered?.name?.toLowerCase() === MAIN.toLowerCase()) startMain();
 
-    if (!READY) await helperPart(h, startMain);
+    // A helper that holds the key and the Phoenix half did its part before (a --prepare-helper pre-stage).
+    const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));
+    if (!staged) await helperPart(h);
     if (!h.has(ITEM.key) || !h.has(ITEM.half1)) await h.fail(`helper not ready key=${h.cnt(ITEM.key)} half1=${h.cnt(ITEM.half1)}`);
+    await helperStore(h);
+    const helperPrep = h.T();
+    console.log(`MILESTONE helper-ready ${helperPrep}`);
     startMain();
-    await helperStore(h, () => mainFailed || (!!m && m.cheb(AT.store.x, AT.store.z) <= 60));
     const q = await mainReady();
     const mainDone = done(q), helperDone = done(h);
     let mainTicks = -1;
     const sees = (a: Q, name: string) => seesPartner(a.st()?.nearbyPlayers ?? [], name);
-    const helperPrep = h.T();
-    console.log(`MILESTONE helper-ready ${helperPrep}`);
 
     if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
     // 2. The trade: the key and the Phoenix half only. Both are partner-quest items, so the main stays an Iron Man.

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { ARRAV_SPOTS, onceStart, runQuestArrav, seesPartner } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
+import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
 describe('Shield of Arrav quest script', () => {
     test('the helper sees the exact login in its displayed form', () => {
@@ -56,16 +57,34 @@ describe('Shield of Arrav quest script', () => {
         expect(starts).toBe(1);
     });
 
-    test('the main logs in at the helper\'s last stretch, not beside the helper\'s whole Phoenix part', () => {
+    test('the main logs in only when the helper is back at the store door with the weaponsmaster dead', () => {
         const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
-        const store = source.indexOf("q.milestone('h-store');");
-        expect(store).toBeGreaterThan(0);
-        expect(source.indexOf('lastStretch();', store)).toBeGreaterThan(store);
-        // One openQuest for the main, inside the once-started mainReady; the helper's part starts it.
+        // Route chain 50261125121 seed 7: the main was started first and stood 18 ticks at the store for the helper.
+        const store = source.slice(source.indexOf('async function helperStore'), source.indexOf('async function helperPart'));
+        expect(store).not.toMatch(/waitUntil/);
+        expect(store.indexOf("q.milestone('h-kill')")).toBeLessThan(store.indexOf("q.milestone('h-ready')"));
+        const body = source.slice(source.indexOf('if (!staged) await helperPart(h);'));
+        expect(body.indexOf('await helperStore(h);')).toBeGreaterThan(0);
+        expect(body.indexOf('startMain();')).toBeGreaterThan(body.indexOf('await helperStore(h);'));
+        expect(body.indexOf('await mainReady();')).toBeGreaterThan(body.indexOf('startMain();'));
+        // A main already online starts at once; that is the only start before the helper is ready.
+        const early = source.slice(0, source.indexOf('if (!staged) await helperPart(h);'));
+        expect(early.match(/startMain\(\);/g)?.length).toBe(1);
+        expect(early).toContain('if (offered?.name?.toLowerCase() === MAIN.toLowerCase()) startMain();');
+        // A pre-staged helper (it holds the key and the Phoenix half) skips its Phoenix part.
+        expect(source).toContain('const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));');
+        // One openQuest for the main, inside the once-started mainReady.
         expect(source.match(/openQuest\(\{ name: MAIN/g)?.length).toBe(1);
         expect(source.indexOf('const mainReady = onceStart(')).toBeLessThan(source.indexOf('openQuest({ name: MAIN'));
-        expect(source).toContain('helperPart(h, startMain)');
         expect(source).not.toContain('mainPrep(),');
+    });
+
+    test('the practice staged partner stands where --prepare-helper ends: the weapon store door', () => {
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        expect(source).toContain('store: { x: 3251, z: 3386 },');
+        expect(source).toContain("await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);\n    q.milestone('h-store');");
+        expect(GANG_PRESETS.quest_arrav_staged!.position).toEqual({ x: 3251, z: 3386, level: 0 });
+        expect(GANG_PRESETS.quest_arrav_staged!.inventory!.map(i => i.id).sort()).toEqual([757, 759, 763]);
     });
 
     test('the Iron Man main trades only partner-quest items and takes the crossbows itself', () => {
