@@ -1,6 +1,6 @@
 # Heroes' Quest partner: account, route and timing
 
-Tracker row C26 (`research/owner-requests.md`). Heroes' Quest needs two accounts. Haggis does the Black Arm side.
+An owner request of the capability registry (`bun tools/brief.ts heroes quest`). Heroes' Quest needs two accounts. Haggis does the Black Arm side.
 The partner does the Phoenix side. Without the partner, Heroes' Quest, Throne of Miscellania and Legends' Quest are
 lost, and the Quest Points total stops at 139 (`research/quest-plan.md` section 1l).
 

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkArchitecture, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET } from './check-architecture';
+import { checkArchitecture, PARALLEL_COPIES_RATCHET, parallelCopyErrors, ROUTE_SLOW_BANK_RATCHET, WORKER_SLOW_BANK_RATCHET } from './check-architecture';
 
 const repoRoot = resolve(import.meta.dir, '..');
 
@@ -95,6 +95,21 @@ test('check-architecture flags a hand-rolled window check in any file and a rout
         expect(errs).toContain('scripts/route/by-word.ts: orphan scripts/route module not referenced by any caller');
         expect(errs).toContain('scripts/route/by-comment.ts: orphan scripts/route module not referenced by any caller');
         expect(errs.some(e => e.includes('by-import') || e.includes('by-step'))).toBe(false);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('check-architecture holds the parallel copies at their caps: a new copy fails and a removed copy asks for a lower cap', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'arch-gate-copies-'));
+    try {
+        mkdirSync(join(dir, 'packages/workers/src/pvp'), { recursive: true });
+        writeFileSync(join(dir, 'packages/workers/src/pvp/one.ts'), 'export function isMulti(x: number) { return x > 0; }\n');
+        writeFileSync(join(dir, 'packages/workers/src/pvp/two.ts'), 'export const inMulti = (x: number) => x > 0;\n');
+        const errs = parallelCopyErrors(dir, { ...PARALLEL_COPIES_RATCHET, 'PC-1': 1 });
+        expect(errs.some(e => e.startsWith('PC-1 ') && e.includes('2 copies exceed ratchet cap 1'))).toBe(true);
+        expect(errs.some(e => e.startsWith('PC-2 ') && e.includes('lower its cap'))).toBe(true);
+        expect(parallelCopyErrors(dir, {}).every(e => e.includes('no cap in PARALLEL_COPIES_RATCHET'))).toBe(true);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

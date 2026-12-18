@@ -132,7 +132,7 @@ There is no route that reaches 16.14B with legitimate play in a useful time:
 
 Rule: value = base cost x count; #1 = 16,139,489,874. A legitimate team route needs about 16.2B of
 coin value. Options: concede the board, or name a source. Any source that makes billions in hours is
-almost certainly an exploit or a dupe, which R10 rules out (`research/owner-requests.md:29`). I did not
+almost certainly an exploit or a dupe, which R10 rules out (an owner rule of the capability registry, `research/owner-requests.md`). I did not
 plan around one.
 
 ## Lava Maze Runite

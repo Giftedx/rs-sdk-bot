@@ -28,6 +28,11 @@
       "windows": 5,
       "floor_sec": 0.02
     },
+    "check-reuse": {
+      "command_match": "tools/check-reuse.ts",
+      "linux": 8,
+      "floor_sec": 0.05
+    },
     "check-rev289-parity": {
       "command_match": "tools/check-rev289-parity.ts",
       "linux": 10,
