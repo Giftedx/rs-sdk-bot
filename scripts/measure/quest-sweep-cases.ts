@@ -778,6 +778,24 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_grandtree!, position: { x: 2484, z: 3437, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         skills: { ...PRESETS.quest_grandtree!.skills, Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Agility: 25 },
         inventory: [{ id: 562, count: 127 }, { id: 556, count: 401 }, { id: 563, count: 2 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+    // The Grand Tree from a started journal (resume.ts grandtreeJournalStage), %grandtree is varp 150, with the kit of
+    // extra:sweep-grandtree-course. From the start tile at 70 (Glough's jail), 120 (the twigs from the bank) and 140 (Glough's
+    // trapdoor to the roots); in place in the prison cell at 70 and at the Karamja shipyard at 90. Before the reader,
+    // the sweep refused any started Grand Tree.
+    ...([
+        ['70', 70, undefined, []],
+        ['70-jail', 70, { x: 2464, z: 3496, level: 3 }, []],
+        ['90-karamja', 90, { x: 2995, z: 3043, level: 0 }, []],
+        ['120', 120, undefined, [789, 790, 791, 792]],
+        ['140', 140, undefined, []],
+    ] as const).map(([name, stage, position, bank]) => ({ key: `extra:sweep-grandtree-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_grandtree',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'grandtree', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_grandtree!, position: position ?? { x: 2484, z: 3437, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_grandtree!.varps, 150: stage },
+        skills: { ...PRESETS.quest_grandtree!.skills, Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Agility: 25 },
+        inventory: [{ id: 562, count: 127 }, { id: 556, count: 401 }, { id: 563, count: 2 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))],
+        bank: bank.map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},${position ? '.*"inPlace":true' : ''}`, 'm').test(s) } as BenchCase)),
     { key: 'extra:grandtree-route-state', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['grandtree'], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_grandtree!, skills: { ...PRESETS.quest_grandtree!.skills, Attack: 91, Magic: 45, Prayer: 99 },
         inventory: (PRESETS.quest_grandtree!.inventory ?? []).filter(i => i.id !== 2434) } },
