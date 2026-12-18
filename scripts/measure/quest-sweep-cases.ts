@@ -448,6 +448,21 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:dwarfcannon-four-free-slots', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dwarfcannon!, inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...Array.from({ length: 12 }, () => ({ id: 385, count: 1 }))] },
       pass: s => ok(s) && /^MILESTONE railings /m.test(s) },
+    // Big Chompy Bird Hunting from a started journal (resume.ts chompybirdJournalStage), %chompybird is varp 293. -15:
+    // the arrows given, so the bellows, the toads, Rantz's miss, the bow and the hunt follow. -45-bow: the bow and the
+    // bellows banked, so the hunt follows. -55-raw: the raw chompy banked, so the three seasonings and the roast follow.
+    // -60: the cooked chompy banked, so Rantz takes it. Before the reader, the sweep refused any started Chompy Bird.
+    ...([
+        ['15', 15, [2862, 2859], []],
+        ['45-bow', 45, [2862, 2859], [2871, 2883]],
+        ['55-raw', 55, [2862, 2859], [2876]],
+        ['60', 60, [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573], [2882]],
+    ] as const).map(([name, stage, spent, bank]) => ({ key: `extra:sweep-chompybird-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_chompybird', timeoutMs: 900_000, scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_chompybird!, varps: { ...PRESETS.quest_chompybird!.varps, 293: stage },
+        inventory: (PRESETS.quest_chompybird!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 45 ? 40 : stage},`, 'm').test(s) } as BenchCase)),
     // Dwarf Cannon from the Camelot Teleport landing with 2 law and 8 air runes and no water rune, as live IronKilt began
     // it after Legends: the Falador Teleport needs a water rune, which the bank holds.
     { key: 'extra:dwarfcannon-camelot-no-water', script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,

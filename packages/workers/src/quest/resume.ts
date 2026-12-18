@@ -867,6 +867,43 @@ export const seaslugAtSea = (here: { x: number; z: number }): 'platform' | 'isla
     here.x >= 2790 && here.x <= 2810 && here.z >= 3310 && here.z <= 3330 ? 'island'
         : here.x >= 2755 && here.x <= 2792 && here.z >= 3266 && here.z <= 3296 ? 'platform' : undefined;
 
+// Big Chompy Bird Hunting: %chompybird (varp 293; quest_chompybird.constant: started 5, arrows given 10, toad questions
+// 15, rock off the chest 20, toad shown 25, toad dropped 30, chompy spawned 35, Rantz missed 40, bow lent 45, chompy
+// killed 50, told to cook 55, cooked 60; quest.constant complete 65). chompybird_journal.rs2 shows the same lines at
+// 15 and 20, at 30 and 35, and at 40 and 45, so the reader returns the lower stage: Rantz's talk and the script handle
+// both (rantz.rs2 rantz_main_dialogue). Rantz, Bugs and Fycie repeat their seasonings at 55 (rantz_tell_chompy_flavour,
+// bugs.rs2, fycie.rs2).
+export function chompybirdJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 65;
+    if (/I've cooked the chompy for that cheeky ogre/i.test(text)) return 60;
+    if (/I showed Rantz the chompy\. He seemed quite impressed/i.test(text)) return 55;
+    if (/I've killed a chompy bird!/i.test(text)) return 50;
+    if (/doesn't seem to be a very good shot/i.test(text)) return 40;
+    if (/I dropped a fatsy toady on the spot Rantz showed me/i.test(text)) return 30;
+    if (/I managed to trap some 'fatsy toadies'/i.test(text)) return 25;
+    if (/Rantz told me 'fatsy toadies' grow fat on swamp gas/i.test(text)) return 15;
+    if (/It turned out that 'stabbers' are a kind of specially made/i.test(text)) return 10;
+    if (/I agreed to get Rants some/i.test(text)) return 5;
+    if (/I can start this quest by speaking to the ogre Rantz/i.test(text)) return 0;
+    return undefined;
+}
+const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573];
+// The achey log and the wolf bones make the arrows for Rantz (10); at 60 only the cooked chompy is left to hand over.
+export function chompybirdSpent(stage: number): readonly number[] {
+    return stage >= 60 ? CHOMPY_KIT : stage >= 10 ? [2862, 2859] : [];
+}
+// The bellows (the chest gives none while one is held or banked, ogre_chest.rs2), Rantz's bow (from 45 he sells another
+// only for coins, rantz.rs2:2-21), the raw chompy, and at 60 the cooked one.
+export function chompybirdHeld(stage: number): readonly number[] {
+    if (stage >= 60) return [2882];
+    return [
+        ...(stage >= 15 ? [2871, 2872, 2873, 2874] : []),
+        ...(stage >= 40 ? [2883] : []),
+        ...(stage >= 50 ? [2876] : []),
+    ];
+}
+
 // Sheep Shearer: %sheep (quest_sheep.constant: started 1, last wool 20; quest.constant complete 22). The journal names
 // the balls still owed: 20 - (%sheep - 1) (sheep_journal.rs2:13-15).
 export function sheepJournalStage(body: string): number | undefined {
@@ -1348,6 +1385,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 4 ? [MERLIN_LIT_CANDLE, MERLIN_UNLIT_CANDLE, MERLIN_EXCALIBUR] : stage === 5 ? [MERLIN_EXCALIBUR] : []),
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
+    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
