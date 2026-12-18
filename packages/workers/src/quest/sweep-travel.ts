@@ -2546,6 +2546,27 @@ export function sellerOrder<T extends { npcId: number; tile: Tile }>(
     });
 }
 
+/**
+ * A buyFromShops buy of `count` of item `id` from its nearest seller to `at`, with every other seller as an alt, or null
+ * for an item that no shop sells. Live HaggisIron plan-66: the Tai Bwo Wannai potion step bought vials of water only from
+ * Aemad (0 on the shelf), then killed chaos druids for a 10/128 drop until the anomaly check ended the stage at tick
+ * 4093. From Brimhaven, Jiminua's Jungle Store (50 vials) is the nearest seller.
+ */
+export function sellerBuy(id: number, count: number, at: Tile): Buy | null {
+    const item = catalogItem(id);
+    const [first, ...rest] = item ? sellersByDistance(item.debugname, at) : [];
+    if (!item || !first || count < 1) return null;
+    return {
+        id,
+        name: item.name,
+        count,
+        npc: first.npc,
+        npcId: first.npcId,
+        tile: first.tile,
+        alts: rest.map(({ npc, npcId, tile }) => ({ npc, npcId, tile })),
+    };
+}
+
 export async function buyFromShops(
     s: Session,
     world: World,
