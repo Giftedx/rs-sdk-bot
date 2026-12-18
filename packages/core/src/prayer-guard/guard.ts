@@ -29,7 +29,7 @@ import {
 import { isGameText } from '../game-messages';
 import { isInputDelayed, postDelayActionInTick, postDelayActionPending } from '../sustain';
 import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
-import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat } from './threats';
+import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
 // Each input is its own network write, and a server tick can start between two writes: the off and the on of a
@@ -75,6 +75,9 @@ function createTracer(trace?: (line: string) => void) {
 export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     const every = o.every ?? 3, calm = o.calmTicks ?? 20;
     if (!Number.isSafeInteger(every) || every < 1 || every > 4) throw new Error('prayer guard: every must be 1..4');
+    // Hunters that a hunt check keeps off the player's tile (threats.ts QuietHunters).
+    const quietHunters = new QuietHunters();
+    const threatOpts = { ...o, quiet: (n: any) => quietHunters.quiet(n, o.hunters) };
     const stats: PrayerGuardStats = { flicks: 0, early: 0, holds: 0, holdsBy: {}, takenFrom: {}, protects: 0, repairs: 0, resends: 0, spent: 0, manual: false, yielded: false };
     const own = new WeakSet<object>();
     // Prayers the guard turned on, with the tick, and the tick up to which each is still wanted.
@@ -324,7 +327,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         // A hit on the player has the player as its target: a hit of another player on an NPC is `damage_taken` too.
         const selfSlot = (s.client as any)?.selfSlot;
         const wornNow = activeProtectionIndex(prayers.activePrayers as boolean[]);
-        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, o);
+        quietHunters.update(st, p, o.hunters, now);
+        const protectsNow = protectsActiveThreat(st, selfSlot, wornNow, threatOpts);
         let newest = lastEvent, hit = false;
         for (const e of st.combatEvents ?? []) {
             if (e.type === 'damage_taken' && e.targetType === 'player') {
@@ -442,7 +446,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 && p.combat?.targetIndex !== lastPickpocketNpcIndex
                 ? lastPickpocketNpcIndex
                 : null;
-            const threat = assessThreat(st, p, selfSlot, o, hit, stunFaceNpc);
+            const threat = assessThreat(st, p, selfSlot, threatOpts, hit, stunFaceNpc);
             if (threat.threatNow) { threatAt = now; threatNow = true; }
             if (threat.npc || threat.rival) activeThreat = true;
             const forced = forcedProtects.at(-1)?.index;

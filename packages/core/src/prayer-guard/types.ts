@@ -10,7 +10,8 @@ export interface GuardSession {
 export type AttackStyle = 'melee' | 'ranged' | 'magic';
 
 // One NPC that attacks first (packages/knowledge/src/npc-hunters.ts).
-export interface Hunter { range: number; wander: number; level: number; tooStrong: boolean }
+// `rate`: ticks between two hunts (npc-hunters.ts), 1 when not given.
+export interface Hunter { range: number; wander: number; level: number; tooStrong: boolean; rate?: number }
 
 export interface PrayerGuardOptions {
     // The NPCs that attack first. With a table, the guard turns protection on when such an NPC can reach the player:
