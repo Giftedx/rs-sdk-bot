@@ -6,7 +6,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
-import { DIG_OPAL_KIT_ORDER } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -741,6 +741,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: [DIG_OPAL_KIT_ORDER.text],
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && /boughtTotal=2 /.test(s) },
+    // qp-free-early's thread buy alone, and with the dig kit in the same visit (plan-stages.ts threadAndDigKitOrder),
+    // from the same bank: the difference is the kit's cost on the row.
+    ...([['thread-buy', threadOrder(CURSE_KIT_THREAD + 1), 3], ['thread-dig-kit-buy', threadAndDigKitOrder(CURSE_KIT_THREAD + 1), 9]] as const).map(([tag, step, bought]) => ({
+      key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [step.text],
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && new RegExp(`boughtTotal=${bought} `).test(s) }) as BenchCase),
     // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
     // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
     // ticks plus the staged ticks against the sweep alone are the weapon's path cost.

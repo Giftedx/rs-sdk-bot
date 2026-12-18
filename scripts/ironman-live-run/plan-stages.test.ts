@@ -48,7 +48,11 @@ describe('the optimized-order stage plan', () => {
     });
     test('qp-free-early buys the dig kit at the thread shop before dig-site, unless the account owns it', () => {
         const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
-        const thread = steps.findIndex(s => /ITEMS=\^Thread\$/.test(s.text));
+        // The thread visit buys the kit too; the kit step alone runs only when the thread step was skipped.
+        const thread = steps.findIndex(s => s.text.includes('ITEMS=^(Thread|Leather.(gloves|boots))$'));
+        expect(thread).toBeGreaterThanOrEqual(0);
+        expect(steps[thread]!.text).toContain('STOCK_TARGET=3 ');
+        expect(steps[thread]!.text).toContain('MAX_ITEMS=9 ');
         const kit = steps.find(s => /ITEMS=\^Leather\.\(gloves\|boots\)\$/.test(s.text))!;
         expect(steps.indexOf(kit)).toBe(thread + 1);
         const p = parseStep(kit.text);
