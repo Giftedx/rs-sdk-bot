@@ -407,6 +407,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-bd7c4c94-8f56-4fd4-9762-d99632fd2096"
+  },
+  "MoreHaggis": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-82379c35-0c98-4615-8024-37f83052f21e"
   }
  }
 }
