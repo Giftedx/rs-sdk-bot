@@ -3,7 +3,7 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
-import { tbwtMeleeChoice } from './quest-tbwt';
+import { cairnClimbState, tbwtMeleeChoice } from './quest-tbwt';
 
 test('the jogre cave climb needs the message and an observed surface position',async()=>{
  let at:any={worldX:2830,worldZ:9522,level:0},climbs=0;
@@ -247,4 +247,15 @@ test('the jogre fight wields the melee weapon that the sweep took (HaggisIron pl
  expect(tbwtMeleeChoice([{ id: 1287, count: 1 }, { id: 841 }], [{ id: 1387 }], lv)).toBe(1287);
  expect(tbwtMeleeChoice([], [{ id: 1333 }], lv)).toBe('worn');
  expect(tbwtMeleeChoice([{ id: 1387 }, { id: 841 }], [], lv)).toBeUndefined();
+});
+
+test('the Cairn Isle climb ends only after the whole 4-tile move west', () => {
+    // HaggisIron plan-66 (live): from 2795 the server moved the bot to 2793, then 2791. The old wait ended at 2793.
+    expect(cairnClimbState(2795, 2793, false)).toBe('moving');
+    expect(cairnClimbState(2795, 2792, false)).toBe('moving');
+    expect(cairnClimbState(2795, 2791, false)).toBe('climbed');
+    expect(cairnClimbState(2796, 2792, false)).toBe('climbed');
+    // A fall moves the bot back to its start; the next try starts at once.
+    expect(cairnClimbState(2795, 2795, true)).toBe('fell');
+    expect(cairnClimbState(2795, 2795, false)).toBe('moving');
 });

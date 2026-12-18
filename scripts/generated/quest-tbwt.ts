@@ -54,6 +54,17 @@ export function selectUncontestedTbwtNpc<T extends { index: number; distance?: n
  * 2905,3295 to 2920,3266. From this tile each spawn is 15 tiles or nearer, inside the 20-tile target range; from the
  * north end (2908,3290) the 2 south spawns are not.
  */
+/**
+ * The Cairn Isle rocks move the bot 4 tiles west in two forced steps of 2 (zqclimbingrocks, quest_zombiequeen.rs2
+ * oploc1). The climb is over only at the end of the second step; a fall (stat_random) moves the bot back to its start.
+ * HaggisIron plan-66 (live) took the middle tile (2793 from 2795) as the end, clicked the 2792 rock from the west side
+ * and climbed back east: 4 round trips, then "cairn climb".
+ */
+export function cairnClimbState(x0: number, x: number, fell: boolean): 'climbed' | 'fell' | 'moving' {
+    if (x <= x0 - 4) return 'climbed';
+    return fell ? 'fell' : 'moving';
+}
+
 export const TBWT_PENINSULA_HOBS = { x: 2912, z: 3280 } as const;
 
 /**
@@ -105,7 +116,8 @@ const T = {
     lake: { x: 2797, z: 3012 }, tiadeche: { x: 2905, z: 3115 }, zambo: { x: 2925, z: 3143 }, lubufu: { x: 2770, z: 3170 },
     banana: { x: 2918, z: 3161 }, tinsay: { x: 2765, z: 2977 },
 };
-const CLIMB = { id: 2231, x: 2794, z: 2979 };            // zqclimbingrocks (quest_zombiequeen.rs2:519-559)
+const CLIMB = { id: 2231, x: 2794, z: 2979 };
+const CLIMB_FALL = /you fall and hurt yourself/i;            // zqclimbingrocks (quest_zombiequeen.rs2:519-559)
 const WIND_STRIKE = componentId('magic:wind_strike');
 const FIRE_STRIKE = componentId('magic:fire_strike');
 const WIND_BOLT = componentId('magic:wind_bolt');
@@ -318,15 +330,20 @@ try {
             if (!onCairn()) {
                 if (x() < 2792) await q.waitUntil(() => x() >= 2780 || !q.pos()?.isMoving, 6);
                 await q.travel('to cairn rocks', { x: CLIMB.x + 2, z: CLIMB.z, tol: 0 });
-                for (let i = 0; i < 8 && x() > 2791; i++) {
+                let climbed = false;
+                for (let i = 0; i < 8 && !climbed; i++) {
                     await q.guard('cairn climb');
-                    const lx = x() > 2794 ? 2794 : 2792;
+                    const x0 = x();
+                    const falls0 = q.msgCount(CLIMB_FALL);
+                    const lx = x0 > 2794 ? 2794 : 2792;
                     const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx) ?? { id: CLIMB.id, x: lx, z: CLIMB.z };
                     await q.opLoc(r, 1);
-                    await q.waitUntil(() => x() <= lx - 1, 12);
+                    const state = () => cairnClimbState(x0, x(), q.msgCount(CLIMB_FALL) > falls0);
+                    await q.waitUntil(() => state() !== 'moving', 12);
+                    climbed = state() === 'climbed';
                     await q.waitTicks(1);
                 }
-                if (x() > 2791) await q.fail('cairn climb');
+                if (!climbed) await q.fail('cairn climb');
                 syncCairnFall();
                 cairn = true;
             }
@@ -345,8 +362,9 @@ try {
             await q.guard('cairn climb back');
             if (x() !== 2791 || z() !== 2979) await q.walk('cairn rocks west', [{ x: 2791, z: 2979, tol: 0 }]);
             const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === 2792 && l.z === 2979) ?? { id: CLIMB.id, x: 2792, z: 2979 };
+            const falls0 = q.msgCount(CLIMB_FALL);
             await q.opLoc(r, 1);
-            await q.waitUntil(() => x() >= 2795, 12);
+            await q.waitUntil(() => x() >= 2795 || q.msgCount(CLIMB_FALL) > falls0, 12);
             await q.waitTicks(1);
         }
         if (x() < 2795) await q.fail('cairn climb back');
