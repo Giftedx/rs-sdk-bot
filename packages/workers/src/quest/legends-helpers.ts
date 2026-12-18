@@ -274,6 +274,14 @@ export function createTrainingPicker(
 
 export const KHARAZI_JUNGLE_IDS = [2887, 2889, 2890, 2892, 2893] as const;
 export const KHARAZI_JUNGLE_DEPLETED_IDS = [2888, 2891, 2894] as const;
+/**
+ * Ticks between two clicks on one Kharazi jungle plant. The server keeps chopping after a click and rolls every 5
+ * ticks; a roll that gives "You get some wood" or nothing leaves the plant standing. A click on the tick after a roll
+ * sets the next roll 3 ticks later (quest_legends/scripts/jungle_tree.rs2 start_chop_jungle: %action_delay = map_clock
+ * + 3 for a bush), so a click every 4 ticks makes the rolls 4 ticks apart. A click on any other tick leaves the roll
+ * where it was. Hosted run 50285529406: a plant stood for 6 rolls, 973 to 1005, with the click every 14 ticks.
+ */
+export const KHARAZI_JUNGLE_RECLICK_TICKS = 4;
 const KHARAZI_JUNGLE_SET: ReadonlySet<number> = new Set(KHARAZI_JUNGLE_IDS);
 const KHARAZI_DEPLETED_SET: ReadonlySet<number> = new Set(KHARAZI_JUNGLE_DEPLETED_IDS);
 
