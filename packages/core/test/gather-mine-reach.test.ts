@@ -96,3 +96,24 @@ test('gemToDrop picks the cheapest gem that came during the run and that no gath
  // Items other than the mining gems are never chosen.
  expect(gemToDrop(pack(BRONZE_PICKAXE,453,CLAY),none,none)).toBeUndefined();
 });
+
+test('a 3-tick mining series with no ore by its 30-tick bound clicks the rock again at once', async () => {
+ const f=mineSession({}, {success:true});
+ const ids:number[]=[BRONZE_PICKAXE,946,1511];
+ const state=f.session.sdk.getState.bind(f.session.sdk);
+ const s:any=f.session;
+ s.sdk.getState=()=>({...state(),inventory:ids.map((id,slot)=>({id,slot,count:1}))});
+ // Dragon Slayer coal, route chain 50247987017 seed 7: the series ran 30 ticks with no ore, and the next click came 15
+ // ticks later (the gather loop waited for an ore that no swing could bring).
+ const clicks:number[]=[];
+ s.direct=async(a:any)=>{
+  if(a.type!=='interactLoc')return {success:true};
+  clicks.push(s.tick());
+  if(s.tick()>=40)ids.push(CLAY);
+  return {success:true};
+ };
+ const run=await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk);
+ expect(run).toBeNull();
+ const gaps=clicks.slice(1).map((t,i)=>t-clicks[i]!);
+ expect(Math.max(...gaps)).toBeLessThanOrEqual(4);
+});
