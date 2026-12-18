@@ -271,9 +271,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     // (sweep-plan.ts NO_FIGHT_QUESTS) walks to no bank for the preset's meals.
     // The zombiequeen sweep's three bones by chicken kills at Tai Bwo Wannai (spawns 2780,3064 to 2808,3067), with no
     // bones in the pack, from the pack where route chain 50298528624 seed 7 stood 23 ticks (gather/execute.ts
-    // nextKillPack). QUEST_SWEEP_KILLS gives the ticks and the idle ticks of the series.
+    // nextKillPack). The Iron Man ground rule leaves no bones spawn, as on the route. QUEST_SWEEP_KILLS gives the ticks
+    // and the idle ticks of the series.
     { key: 'extra:zombiequeen-bones-tai-bwo', script: 'scripts/aio-quester.ts', preset: 'quest_zombiequeen', timeoutMs: 900_000,
-      scriptArgs: ['sweep', 'zombiequeen', ...STRICT_SWEEP_CASE_ENV],
+      scriptArgs: ['sweep', 'zombiequeen', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_zombiequeen!, position: { x: 2785, z: 3064, level: 0 },
         inventory: (PRESETS.quest_zombiequeen!.inventory ?? []).filter(i => i.id !== 526).concat([{ id: 995, count: 2000 }]) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS \{"item":526,/m.test(s) },
