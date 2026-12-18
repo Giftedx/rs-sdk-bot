@@ -658,14 +658,19 @@ export function morttonJournalStage(body: string): number | undefined {
     return stages.find(([, re]) => re.test(text))?.[0];
 }
 
-// The tarromin, the vial and the ashes make the serum (10); the hammer repairs the temple (to 60); the logs become the
+// The tarromin, the vial and the ashes make the serum (10); the hammer, the planks, the limestone bricks and the paste
+// repair the temple (to 60; sweep-plan.ts BUILD_PACK); the olive oil becomes the sacred oil (65); the logs become the
 // pyre logs (70); the tinderbox lights the altar (60) and the pyre (80).
 export function morttonSpent(stage: number): readonly number[] {
-    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347] : []), ...(stage >= 70 ? [1511] : []), ...(stage >= 80 ? [590] : [])];
+    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347, 960, 3420, 1941] : []), ...(stage >= 65 ? [3424] : []),
+        ...(stage >= 70 ? [1511] : []), ...(stage >= 80 ? [590] : [])];
 }
-// The diary, the shade remains, the olive oil, the sacred oil and the pyre logs: a banked one is taken.
+// A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
+// ulsquire_shauncy.rs2:4-53) from 10 to the last talk at 80. The diary, the shade remains, the olive oil, the sacred
+// oil and the pyre logs: a banked one is taken.
 export function morttonHeld(stage: number): readonly number[] {
-    return [...(stage === 5 ? [3395] : []), ...(stage >= 15 && stage < 80 ? [3396] : []), ...(stage >= 60 && stage < 65 ? [3424, 3422, 3426, 3428] : []),
+    return [...(stage === 5 ? [3395] : []), ...(stage >= 10 && stage < 85 ? [3414, 3412, 3410, 3408] : []),
+        ...(stage >= 15 && stage < 80 ? [3396] : []), ...(stage >= 60 && stage < 65 ? [3424, 3422, 3426, 3428] : []),
         ...(stage >= 65 && stage < 70 ? [3432, 3430, 3434, 3436] : []), ...(stage >= 70 && stage < 75 ? [3438] : [])];
 }
 

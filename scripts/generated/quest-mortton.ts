@@ -157,6 +157,46 @@ try {
     // MT_FROM=ulsquire (debug preset quest_mortton_ulsquire): the state after Ulsquire sees a remains (47).
     const FROM = process.env.MT_FROM ?? '';
     const STAGE = q.stageFrom('MT_STAGE');
+    // 4. Five Loar shades (a Loar Shadow turns when attacked, mortton_shades.rs2:81-111) and their remains (20-40,
+    // :7-46). Auto retaliate is off, so the bot attacks each one that is on it.
+    const shadeOn = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shade$/i.test(n.name) && n.targetIndex >= 0 && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const shadow = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shad(ow|e)$/i.test(n.name) && n.reachable !== false && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+    let kills = 0, patrol = 0;
+    // The shadows wander 30 tiles from their spawns (mortton_shades.npc) and drift to the temple (proof logs).
+    const PATROL = [{ x: 3488, z: 3285 }, { x: 3487, z: 3274 }, { x: 3480, z: 3280 }, { x: 3484, z: 3297 }, { x: 3497, z: 3292 }, { x: 3499, z: 3306 }, { x: 3500, z: 3316 }, { x: 3496, z: 3279 }];
+    const badLoot = new Set<string>();
+    // A shade drops its remains at any stage (mortton_shades.rs2:7-13): Razmire wants 5 until 45, the pyre 1 until 80.
+    const killShades = async (want: number) => {
+        for (let i = 0; i < 80 && q.cnt(ITEM.remains) < want; i++) {
+            await q.guard('shades');
+            const ground = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.remains && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`));
+            if (ground) {
+                const r0 = q.cnt(ITEM.remains);
+                const pr = await q.s.bot.pickupItem(ground);
+                if (!pr.success || !(await q.waitUntil(() => q.cnt(ITEM.remains) > r0, 5))) {
+                    badLoot.add(`${ground.x},${ground.z}`);
+                }
+                continue;
+            }
+            const t = shadeOn() ?? shadow();
+            if (!t) {
+                // No shade in view: walk the next point of a loop through the town's spawns (maps/m54_51.jm2).
+                const pt = PATROL[patrol++ % PATROL.length]!;
+                if (patrol % 4 === 1) console.log(`NOSHADE ${q.T()} to ${pt.x},${pt.z} loar=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => /loar/i.test(n.name)).map((n: any) => [n.name, n.x, n.z, n.reachable, n.hp]))}`);
+                await q.walk('shades', [{ ...pt, tol: 2 }]);
+                await q.waitTicks(2);
+                continue;
+            }
+            await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
+            const idx = t.index;
+            const lootReady = (dist: number) => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.remains && g.distance <= dist && !badLoot.has(`${g.x},${g.z}`));
+            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || lootReady(3), 40);
+            kills++;
+            // The remains drop after the death animation (obj_add after npc_death, mortton_shades.rs2:7-13).
+            await q.waitUntil(() => lootReady(4), 6);
+            if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
+        }
+    };
     if (FROM !== 'ulsquire' && STAGE < 47) {
         if (STAGE < 5) {
             // 1. The diary from Herbi Flax's shelf (quest_mortton.rs2:1-11); read to the last page with the forward button book:com_86 (5, serum_book.rs2:3-29, book.rs2:31-48).
@@ -252,44 +292,7 @@ try {
             q.milestone(15);
         }
 
-        // 4. Five Loar shades (a Loar Shadow turns when attacked, mortton_shades.rs2:81-111) and their remains (20-40,
-        // :7-46). Auto retaliate is off, so the bot attacks each one that is on it.
-        const shadeOn = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shade$/i.test(n.name) && n.targetIndex >= 0 && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
-        const shadow = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shad(ow|e)$/i.test(n.name) && n.reachable !== false && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
-        let kills = 0, patrol = 0;
-        // The shadows wander 30 tiles from their spawns (mortton_shades.npc) and drift to the temple (proof logs).
-        const PATROL = [{ x: 3488, z: 3285 }, { x: 3487, z: 3274 }, { x: 3480, z: 3280 }, { x: 3484, z: 3297 }, { x: 3497, z: 3292 }, { x: 3499, z: 3306 }, { x: 3500, z: 3316 }, { x: 3496, z: 3279 }];
-        const badLoot = new Set<string>();
-        // A shade drops its remains at any stage (mortton_shades.rs2:7-13); Razmire wants 5 until 45.
-        for (let i = 0; i < 80 && STAGE < 45 && q.cnt(ITEM.remains) < 5; i++) {
-            await q.guard('shades');
-            const ground = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.remains && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`));
-            if (ground) {
-                const r0 = q.cnt(ITEM.remains);
-                const pr = await q.s.bot.pickupItem(ground);
-                if (!pr.success || !(await q.waitUntil(() => q.cnt(ITEM.remains) > r0, 5))) {
-                    badLoot.add(`${ground.x},${ground.z}`);
-                }
-                continue;
-            }
-            const t = shadeOn() ?? shadow();
-            if (!t) {
-                // No shade in view: walk the next point of a loop through the town's spawns (maps/m54_51.jm2).
-                const pt = PATROL[patrol++ % PATROL.length]!;
-                if (patrol % 4 === 1) console.log(`NOSHADE ${q.T()} to ${pt.x},${pt.z} loar=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => /loar/i.test(n.name)).map((n: any) => [n.name, n.x, n.z, n.reachable, n.hp]))}`);
-                await q.walk('shades', [{ ...pt, tol: 2 }]);
-                await q.waitTicks(2);
-                continue;
-            }
-            await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
-            const idx = t.index;
-            const lootReady = (dist: number) => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.remains && g.distance <= dist && !badLoot.has(`${g.x},${g.z}`));
-            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || lootReady(3), 40);
-            kills++;
-            // The remains drop after the death animation (obj_add after npc_death, mortton_shades.rs2:7-13).
-            await q.waitUntil(() => lootReady(4), 6);
-            if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
-        }
+        if (STAGE < 45) await killShades(5);
         if (STAGE < 45) {
             if (q.cnt(ITEM.remains) < 5) await q.fail(`remains ${q.cnt(ITEM.remains)}`);
             console.log(`SHADES remains=${q.cnt(ITEM.remains)} tries=${kills} at ${q.T()}`);
@@ -441,6 +444,8 @@ try {
 
     // 9. A funeral pyre: the pyre logs (75), a remains, the tinderbox (80, mortton_pyre.rs2:44-209).
     if (STAGE < 80) {
+        // A resume that lost its remains kills one more shade for the pyre.
+        if (!q.has(ITEM.remains)) await killShades(1);
         await q.walk('to pyre', [{ x: PYRE.x + 1, z: PYRE.z + 1, tol: 1 }]);
         const pyreLoc = (ids: number[]) => q.findLoc((l: any) => ids.includes(l.id) && Math.abs(l.x - PYRE.x) <= 1 && Math.abs(l.z - PYRE.z) <= 1);
         // At 75 the logs may have left the pyre: held pyre logs go on again (mortton_pyre.rs2:44-91 takes them from 70).
