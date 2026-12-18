@@ -25,7 +25,10 @@ import type { BuySwordConfig, EarthShopConfig, ShopBuyConfig, ShopProfile, ShopP
 import { ferryWalk, walkTargetPersist } from './walk';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { countById, countWhere } from '../../../core/src/inventory-count';
-import { readStatusRow } from '../../../core/src/practice-paths';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { statusDirForServer } from '../../../core/src/practice-paths';
+import { accountServer } from '../../../core/src/quest-complete';
 
 export {
     inZanarisRealm,
@@ -46,6 +49,7 @@ export const SHOP_STACKABLE_RE = /arrow|\brunes?\b(?![.\s]?\w)|feather|thread|fi
  * bank visit fills the stock map. A closed bank does not change, so the last read holds until the next visit. A buy of
  * stackables with coins in the pack skips its first bank visit (preFundedStackable), and with an empty stock map
  * STOCK_TARGET counted only the pack: 2 thread banked and a pack of coins bought 2 more.
+ * Bench: extra:shop-buy-banked-arrows.
  */
 export function statusBankStock(row: unknown, targets: readonly { re: RegExp }[]): Map<string, number> {
     const stock = new Map<string, number>();
@@ -56,6 +60,18 @@ export function statusBankStock(row: unknown, targets: readonly { re: RegExp }[]
         stock.set(name.toLowerCase(), (stock.get(name.toLowerCase()) ?? 0) + count);
     }
     return stock;
+}
+
+/**
+ * The status row that the account's own sessions write: the status folder of the server in its bot.env (sim for a
+ * practice account, live for a fleet account), as openBot picks it. A row of another server does not count.
+ */
+export function ownStatusRow(account: string, server = accountServer(account), read = (f: string) => readFileSync(f, 'utf8')): unknown {
+    if (server === undefined) return undefined;
+    try {
+        const row = JSON.parse(read(join(statusDirForServer(server), `${account}.json`))) as { server?: unknown };
+        return row?.server === undefined || row.server === server ? row : undefined;
+    } catch { return undefined; }
 }
 const EMPTY_SHELF_EXIT_TICKS = 3;
 
@@ -569,7 +585,7 @@ export async function runShopBuy(
     let bankTrips = 0;
     let shopTrips = 0;
     // A bank visit clears and refills this map (bank below).
-    const stock = statusBankStock(readStatusRow(s.name), conf.items);
+    const stock = statusBankStock(ownStatusRow(s.name), conf.items);
 
     const blindTargets = BLIND_BUY ? conf.items.filter(t => t.shelf !== undefined) : [];
     const planTargets = conf.items.filter(t => !blindTargets.includes(t));

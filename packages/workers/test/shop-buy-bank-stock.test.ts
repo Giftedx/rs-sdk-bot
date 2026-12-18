@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { PROFILES, SHOP_STACKABLE_RE, shopTargetsMet, statusBankStock } from '../src/market/shop-buy';
+import { join } from 'node:path';
+import { PROFILES, SHOP_STACKABLE_RE, ownStatusRow, shopTargetsMet, statusBankStock } from '../src/market/shop-buy';
+import { liveStatusDir, simStatusDir } from '../../core/src/practice-paths';
 
 const THREAD = PROFILES.varrock_fancy_dress!.items.filter(t => t.re.test('Thread'));
 
@@ -26,4 +28,18 @@ test('statusBankStock counts only target items, and only a readable bank', () =>
 test('rune gear does not stack, runes and the other stackables do', () => {
     for (const name of ['Rune pickaxe', 'rune platebody', 'Rune.pickaxe', 'Rune chainbody']) expect(SHOP_STACKABLE_RE.test(name)).toBe(false);
     for (const name of ['Fire rune', 'body rune', '(Fire|Water) rune', 'Death runes', 'Rune arrow', 'Rune arrowtips', 'Feather', 'Thread', 'Fishing bait']) expect(SHOP_STACKABLE_RE.test(name)).toBe(true);
+});
+
+// A practice account writes its status row under the sim folder. A live row of the same name must not seed a practice buy.
+test('ownStatusRow reads the status folder of the account server only', () => {
+    const files = new Map([
+        [join(simStatusDir(), 'Iron.json'), JSON.stringify({ server: '127.0.0.1', bank: [{ name: 'Thread', count: 1 }] })],
+        [join(liveStatusDir(), 'Iron.json'), JSON.stringify({ server: 'w1.example', bank: [{ name: 'Thread', count: 9 }] })],
+    ]);
+    const read = (f: string) => { const t = files.get(f); if (t === undefined) throw new Error('missing'); return t; };
+    expect(statusBankStock(ownStatusRow('Iron', '127.0.0.1', read), THREAD).get('thread')).toBe(1);
+    expect(statusBankStock(ownStatusRow('Iron', 'w1.example', read), THREAD).get('thread')).toBe(9);
+    expect(ownStatusRow('Iron', 'w2.example', read)).toBeUndefined();
+    expect(ownStatusRow('Other', '127.0.0.1', read)).toBeUndefined();
+    expect(ownStatusRow('Iron', undefined, read)).toBeUndefined();
 });

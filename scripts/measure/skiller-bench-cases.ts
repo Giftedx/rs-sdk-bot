@@ -1547,6 +1547,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['shop-buy', 'catherby_arrows', '1500', 'ITEMS=^Iron.arrow$', 'STOCK_TARGET=200', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=2000', 'COIN_RESERVE=0', 'MAX_SPEND=2000'],
       presetConfig: { position: { x: 2809, z: 3441, level: 0 }, bank: [{ id: 884, count: 45 }, { id: 995, count: 15571 }] },
       pass: s => ok(s) && /boughtTotal=155 bankedTotal=155 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    // A coins-only stackable buy twice (shop-buy.ts statusBankStock): the first buys 50 iron arrows and banks them; the
+    // second has the same target and coins in the pack, so it skips its first bank visit. It must read the 50 banked
+    // arrows from the status row and buy none.
+    { key: 'extra:shop-buy-banked-arrows', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: [0, 1].map(() => 'scripts/aio-market.ts shop-buy catherby_arrows 600 ITEMS=^Iron.arrow$ STOCK_TARGET=50 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=1000 COIN_RESERVE=0 MAX_SPEND=1000'),
+      presetConfig: { position: { x: 2809, z: 3441, level: 0 }, inventory: [{ id: 995, count: 3000 }] },
+      pass: s => /ok=2 failed=0/.test(s) && /boughtTotal=50 bankedTotal=50 [\s\S]*boughtTotal=0 /.test(s) },
     // The same step from where a Watch Tower run stops beside Toban (2576,3029): the route leaves the plateau by
     // tobanladderdown (TOBAN_PLATEAU_TRAVEL), with the 250 coins the strict account holds there.
     { key: 'extra:watchtower-dragon-bone-from-toban', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
