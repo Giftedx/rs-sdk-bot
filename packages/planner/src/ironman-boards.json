@@ -41,6 +41,31 @@
           380,
           384
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.6711,
+          "realistic": 0.6675
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          257,
+          257,
+          255
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 380,
+          "realistic": 384
+        }
       }
     },
     {
@@ -99,7 +124,32 @@
           529
         ]
       },
-      "source": "ironman-plan-stages 02-restless-ghost hosted lockstep run 48184926601 (530/529/529t, seeds 7/8/9) from a new account in plan order"
+      "source": "ironman-plan-stages 02-restless-ghost hosted lockstep run 48184926601 (530/529/529t, seeds 7/8/9) from a new account in plan order",
+      "calibration": {
+        "factor": {
+          "floor": 1.0132,
+          "realistic": 1.0208
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          540,
+          547,
+          536
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 529,
+          "realistic": 530
+        }
+      }
     },
     {
       "id": "rune-mysteries",
@@ -153,6 +203,31 @@
           586
         ],
         "travel": 194
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8954,
+          "realistic": 0.8911
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          472,
+          481,
+          487
+        ],
+        "travel": {
+          "floor": 121,
+          "realistic": 128
+        },
+        "planWork": {
+          "floor": 392,
+          "realistic": 395
+        }
       }
     },
     {
@@ -245,6 +320,31 @@
       "coins": {
         "gain": 180,
         "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.4538,
+          "realistic": 0.4609
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          526,
+          607,
+          566
+        ],
+        "travel": {
+          "floor": 177,
+          "realistic": 187
+        },
+        "planWork": {
+          "floor": 769,
+          "realistic": 823
+        }
       }
     },
     {
@@ -272,12 +372,39 @@
           802,
           788
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9404,
+          "realistic": 0.9381
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          764,
+          741,
+          752
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 788,
+          "realistic": 802
+        }
       }
     },
     {
       "id": "imp-catcher",
       "label": "Imp Catcher hand-in at the Wizards' Tower",
-      "requires": ["knight-coins"],
+      "requires": [
+        "knight-coins"
+      ],
       "guideOrder": 17.7,
       "kind": "quest",
       "place": "ardougne",
@@ -304,7 +431,32 @@
           414
         ]
       },
-      "source": "ironman-plan-stages 09-imp-catcher hosted lockstep run 49149470696 (404/406/414t, seeds 7/8/9). Hand in the four banked beads after the knight trip."
+      "source": "ironman-plan-stages 09-imp-catcher hosted lockstep run 49149470696 (404/406/414t, seeds 7/8/9). Hand in the four banked beads after the knight trip.",
+      "calibration": {
+        "factor": {
+          "floor": 0.995,
+          "realistic": 0.975
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          402,
+          402,
+          407
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 404,
+          "realistic": 414
+        }
+      }
     },
     {
       "id": "plague-city",
@@ -366,7 +518,32 @@
           2078
         ]
       },
-      "source": "ironman-plan-stages 04-waterfall hosted lockstep run 48184926601 (2063/2075/2078t, seeds 7/8/9): one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
+      "source": "ironman-plan-stages 04-waterfall hosted lockstep run 48184926601 (2063/2075/2078t, seeds 7/8/9): one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)",
+      "calibration": {
+        "factor": {
+          "floor": 0.8696,
+          "realistic": 0.8579
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2092,
+          2089,
+          2088
+        ],
+        "travel": {
+          "floor": 294,
+          "realistic": 307
+        },
+        "planWork": {
+          "floor": 2063,
+          "realistic": 2078
+        }
+      }
     },
     {
       "id": "fight-arena",
@@ -405,6 +582,31 @@
         "cost": 5,
         "gain": 1000,
         "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9533,
+          "realistic": 0.8382
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          845,
+          776,
+          715
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 750,
+          "realistic": 929
+        }
       }
     },
     {
@@ -438,7 +640,32 @@
           1110
         ]
       },
-      "source": "ironman-plan-stages 06-tree-gnome-village hosted lockstep run 49149470696 (1173/1095/1110t, seeds 7/8/9). Fight the warlord in melee and finish at the village before the imp hunt."
+      "source": "ironman-plan-stages 06-tree-gnome-village hosted lockstep run 49149470696 (1173/1095/1110t, seeds 7/8/9). Fight the warlord in melee and finish at the village before the imp hunt.",
+      "calibration": {
+        "factor": {
+          "floor": 0.8886,
+          "realistic": 0.8463
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          993,
+          1012,
+          973
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1095,
+          "realistic": 1173
+        }
+      }
     },
     {
       "id": "qp-early-xp",
@@ -474,6 +701,31 @@
           3542
         ],
         "travel": 232
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.3341,
+          "realistic": 1.2595
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          4710,
+          5190,
+          4637
+        ],
+        "travel": {
+          "floor": 221,
+          "realistic": 232
+        },
+        "planWork": {
+          "floor": 3310,
+          "realistic": 3663
+        }
       }
     },
     {
@@ -552,6 +804,31 @@
           765,
           781
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9029,
+          "realistic": 0.8257
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          893,
+          904,
+          903
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 989,
+          "realistic": 1090
+        }
       }
     },
     {
@@ -588,6 +865,31 @@
           2166,
           2155
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.914,
+          "realistic": 0.9157
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1966,
+          1969,
+          2015
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 2151,
+          "realistic": 2166
+        }
       }
     },
     {
@@ -654,7 +956,32 @@
           386
         ]
       },
-      "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
+      "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10",
+      "calibration": {
+        "factor": {
+          "floor": 0.7802,
+          "realistic": 0.604
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          657,
+          650,
+          636
+        ],
+        "travel": {
+          "floor": 178,
+          "realistic": 188
+        },
+        "planWork": {
+          "floor": 587,
+          "realistic": 761
+        }
+      }
     },
     {
       "id": "fletch-40-unlock",
@@ -729,6 +1056,31 @@
       "coins": {
         "cost": 1241,
         "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -1,216 / -1,241 on seeds 7 / 9; HaggisIron's live receipt -1,216. The Shantay pass, 2 waterskins, the desert clothes and the food"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.6629,
+          "realistic": 0.7024
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1606,
+          1576,
+          2091
+        ],
+        "travel": {
+          "floor": 62,
+          "realistic": 65
+        },
+        "planWork": {
+          "floor": 2284,
+          "realistic": 2410
+        }
       }
     },
     {
@@ -760,6 +1112,31 @@
           895,
           844
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.6868,
+          "realistic": 0.6689
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          680,
+          712,
+          722
+        ],
+        "travel": {
+          "floor": 101,
+          "realistic": 106
+        },
+        "planWork": {
+          "floor": 843,
+          "realistic": 895
+        }
       }
     },
     {
@@ -791,6 +1168,31 @@
           396
         ],
         "travel": 160
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.1747,
+          "realistic": 0.1857
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          290,
+          258,
+          302
+        ],
+        "travel": {
+          "floor": 218,
+          "realistic": 228
+        },
+        "planWork": {
+          "floor": 229,
+          "realistic": 298
+        }
       }
     },
     {
@@ -821,6 +1223,31 @@
           756,
           765
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.5291,
+          "realistic": 0.5107
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          661,
+          658,
+          660
+        ],
+        "travel": {
+          "floor": 258,
+          "realistic": 269
+        },
+        "planWork": {
+          "floor": 756,
+          "realistic": 765
+        }
       }
     },
     {
@@ -922,6 +1349,31 @@
           1846,
           1951
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.0005,
+          "realistic": 0.9896
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1972,
+          1973,
+          1847
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1846,
+          "realistic": 1951
+        }
       }
     },
     {
@@ -1027,6 +1479,31 @@
           2610,
           2607
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.3835,
+          "realistic": 0.3331
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1039,
+          1058,
+          1051
+        ],
+        "travel": {
+          "floor": 172,
+          "realistic": 180
+        },
+        "planWork": {
+          "floor": 2261,
+          "realistic": 2610
+        }
       }
     },
     {
@@ -1062,6 +1539,31 @@
           2682,
           2746
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.4903,
+          "realistic": 0.4911
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1329,
+          1402,
+          1315
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 2682,
+          "realistic": 2746
+        }
       }
     },
     {
@@ -1121,6 +1623,31 @@
           667,
           685
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.1266,
+          "realistic": 1.1
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1030,
+          1050,
+          1088
+        ],
+        "travel": {
+          "floor": 176,
+          "realistic": 187
+        },
+        "planWork": {
+          "floor": 758,
+          "realistic": 790
+        }
       }
     },
     {
@@ -1295,6 +1822,31 @@
           3824,
           3839
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8179,
+          "realistic": 0.7998
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          3063,
+          3228,
+          3187
+        ],
+        "travel": {
+          "floor": 86,
+          "realistic": 89
+        },
+        "planWork": {
+          "floor": 3640,
+          "realistic": 3839
+        }
       }
     },
     {
@@ -1369,6 +1921,31 @@
           4647,
           4616
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8579,
+          "realistic": 0.864
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          4096,
+          4129,
+          4246
+        ],
+        "travel": {
+          "floor": 136,
+          "realistic": 142
+        },
+        "planWork": {
+          "floor": 4616,
+          "realistic": 4647
+        }
       }
     },
     {
@@ -1495,6 +2072,31 @@
           2578,
           2513
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.809,
+          "realistic": 0.8682
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2466,
+          2181,
+          2692
+        ],
+        "travel": {
+          "floor": 148,
+          "realistic": 156
+        },
+        "planWork": {
+          "floor": 2513,
+          "realistic": 2638
+        }
       }
     },
     {
@@ -1746,7 +2348,14 @@
     {
       "id": "monkey-madness",
       "label": "Monkey Madness (Daero Option 1)",
-      "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)" },
+      "relogs": {
+        "count": {
+          "floor": 1,
+          "realistic": 1
+        },
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)"
+      },
       "guideOrder": 41,
       "kind": "quest",
       "place": "karamja",
@@ -1789,6 +2398,31 @@
         "cost": 3885,
         "gain": 10000,
         "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Net +6,115 in HaggisIron's live receipt and +6,115 / +6,117 on seeds 7 / 9 of route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: the gnome food for the atoll and the rest cost 3,885"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9527,
+          "realistic": 0.8864
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          3935,
+          4007,
+          3948
+        ],
+        "travel": {
+          "floor": 86,
+          "realistic": 89
+        },
+        "planWork": {
+          "floor": 4040,
+          "realistic": 4371
+        }
       }
     },
     {
@@ -2159,6 +2793,31 @@
           3367,
           3365
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9904,
+          "realistic": 0.9924
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2342,
+          2364,
+          2363
+        ],
+        "travel": {
+          "floor": 184,
+          "realistic": 193
+        },
+        "planWork": {
+          "floor": 2179,
+          "realistic": 2180
+        }
       }
     },
     {
@@ -2202,6 +2861,31 @@
           7215
         ],
         "travel": 190
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8029,
+          "realistic": 0.8056
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          6007,
+          6269,
+          6099
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 7482,
+          "realistic": 7603
+        }
       }
     },
     {
@@ -2242,7 +2926,14 @@
     {
       "id": "knight-coins",
       "label": "Ardougne Imp Catcher beads and knight coins for Monkey Madness",
-      "relogs": { "count": { "floor": 9, "realistic": 14 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean" },
+      "relogs": {
+        "count": {
+          "floor": 9,
+          "realistic": 14
+        },
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean"
+      },
       "guideOrder": 17.6,
       "kind": "prep",
       "place": "ardougne",
@@ -2280,12 +2971,41 @@
           1227,
           1128
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9583,
+          "realistic": 1.2433
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1081,
+          3572,
+          2020
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1128,
+          "realistic": 1789
+        }
       }
     },
     {
       "id": "thieve-knights",
       "label": "Loop C2 Early: 2-Tick East Ardougne Castle Knight -> Thieving 99 + Stun Dead Ticks",
-      "relogs": { "xpPerRelog": 14209, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62" },
+      "relogs": {
+        "xpPerRelog": 14209,
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62"
+      },
       "guideOrder": 31.9,
       "kind": "skill",
       "place": "ardougne",
@@ -2335,6 +3055,31 @@
           1433,
           1509
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9411,
+          "realistic": 0.9699
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1417,
+          1481,
+          1327
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1410,
+          "realistic": 1452
+        }
       }
     },
     {
@@ -2548,6 +3293,31 @@
           2577,
           2580
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.0983,
+          "realistic": 1.0983
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2842,
+          2831,
+          2828
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 2575,
+          "realistic": 2580
+        }
       }
     },
     {
@@ -2704,6 +3474,31 @@
           3287
         ],
         "travel": 132
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8136,
+          "realistic": 0.8465
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2742,
+          3012,
+          2835
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 3370,
+          "realistic": 3382
+        }
       }
     },
     {
@@ -2737,6 +3532,31 @@
           1923
         ],
         "travel": 454
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.2154,
+          "realistic": 1.1977
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2108,
+          2139,
+          2114
+        ],
+        "travel": {
+          "floor": 178,
+          "realistic": 186
+        },
+        "planWork": {
+          "floor": 1588,
+          "realistic": 1615
+        }
       }
     },
     {
@@ -2800,7 +3620,15 @@
       },
       "evidence": "MEASURED",
       "source": "High Alchemy option for Magic 66-99 on bought nature runes (research/smith-magic-strict.md 'Magic methods': 323.8 XP a tick against 107.47 for magic-curse-shop-99). The stage is scripts/ironman-live-run/plan-stages.ts magic-alch-lundail; no strict route chain proves it; the cast rate is a hosted bench and the Lundail trip one live run. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing. Camelot Teleport on Lundail law runes (347 XP a tick for the casts, tools/measure/floor-teleport.ts) is not priced: no hosted bench at this volume.",
-      "strict": { "segment": "ironman-plan-stages 55-magic-alch-lundail", "run": "50004585234", "ticks": [1398, 1356, 1349] }
+      "strict": {
+        "segment": "ironman-plan-stages 55-magic-alch-lundail",
+        "run": "50004585234",
+        "ticks": [
+          1398,
+          1356,
+          1349
+        ]
+      }
     },
     {
       "id": "magic-curse-99",

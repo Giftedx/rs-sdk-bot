@@ -123,6 +123,10 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
+    /** The measured work of the step from a route chain log (tools/ironman-calibrate.ts). The simulation multiplies the
+     *  step's work ticks (its `ticks`, train work, spare use and setup) by `factor` in each mode, so the step's travel
+     *  and work at its chain place add up to the measured row ticks. Relogs stay `relogs`. */
+    calibration?: WorkCalibration;
     /** Relogs the step makes (a stun relog for each pickpocket fail). Each charges RELOG_PENALTY_TICKS on every open
      *  board, so the step pays them before its work (stepRelogs). `count`: a fixed number; `xpPerRelog`: one for each
      *  this much `train` XP. A coin farm at the step relogs at its rate per work tick (farmRelogTicks). */
@@ -275,6 +279,30 @@ export interface StrictProof {
     ticks: [number, number, number];
     /** Ticks of the segment's walk in from the row before, which the plan charges as travel, not as the row's ticks. */
     travel?: number;
+}
+
+/**
+ * A route chain row's measured work. A chain row runs from the receipt of the row before it to its own receipt
+ * (scripts/measure/route-chain.ts sessionRowTicks), so its ticks hold the walk in from the row before: the plan
+ * charges that walk as `travelTicks` and the rest as work. At each seed the work is the row ticks less the plan's travel
+ * at the row's chain place; `factor` is the mean seed work (realistic) or the least (floor) over the plan's work there.
+ */
+export interface WorkCalibration {
+    factor: { floor: number; realistic: number };
+    /** The hosted GitHub Actions run of the route chain. */
+    run: string;
+    seeds: number[];
+    /** The row's logged-in ticks at each seed (ROUTE_CHAIN_ROW). */
+    ticks: number[];
+    /** The plan's travel and uncalibrated work ticks at the row's chain place, in each mode. */
+    travel: { floor: number; realistic: number };
+    planWork: { floor: number; realistic: number };
+}
+
+/** The work ticks of a step after its calibration: `work` x the mode's factor, at least 1 tick when `work` > 0. */
+export function calibratedWork(a: Pick<IronmanActivity, 'calibration'>, mode: Mode, work: number): number {
+    const f = a.calibration?.factor[mode];
+    return f === undefined || work <= 0 ? work : Math.max(1, Math.round(work * f));
 }
 
 export interface HiscoreEntry {
@@ -502,6 +530,16 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 || a.strict.ticks.length !== 3 || a.strict.ticks.some(t => !Number.isInteger(t) || t <= 0)
                 || (a.strict.travel !== undefined && (!Number.isInteger(a.strict.travel) || a.strict.travel < 0 || a.strict.travel >= Math.min(...a.strict.ticks)))) {
                 throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
+            }
+        }
+        if (a.calibration) {
+            const c = a.calibration;
+            const pair = (r: { floor: number; realistic: number } | undefined, positive: boolean) =>
+                !!r && [r.floor, r.realistic].every(v => Number.isFinite(v) && (positive ? v > 0 : v >= 0));
+            if (!pair(c.factor, true) || !pair(c.travel, false) || !pair(c.planWork, true) || !/^\d+$/.test(c.run)
+                || !Array.isArray(c.seeds) || c.seeds.length === 0 || !Array.isArray(c.ticks) || c.ticks.length !== c.seeds.length
+                || [...c.seeds, ...c.ticks].some(v => !Number.isInteger(v) || v < 0)) {
+                throw new Error(`Activity ${a.id} has an invalid calibration ${JSON.stringify(c)}`);
             }
         }
         if (a.coins) {
@@ -1202,6 +1240,9 @@ export function trySimulate(
         }
         idleTicks += prevHostDead - absorbed;
         workTicks += setup;
+        // Coins per tick follow the step's actions (its uncalibrated ticks); the clock follows the measured work.
+        const actionTicks = workTicks;
+        workTicks = calibratedWork(a, mode, workTicks);
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
@@ -1276,7 +1317,7 @@ export function trySimulate(
             ? unlockedBy(a, all.filter(p => !done.has(p.id)), xpBefore, xp, qpBefore, qp)
             : [];
 
-        coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
+        coins += stepCoin.gain + (a.coins?.perTick ?? 0) * actionTicks;
         if (a.coins?.farm && farmRateOf(a.coins) > 0) { farm.rate = farmRateOf(a.coins); farm.place = a.place; }
         laws = lawsAfter(laws, a);
         done.add(id);

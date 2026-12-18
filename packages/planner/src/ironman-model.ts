@@ -31,6 +31,7 @@ import {
     UNLOCK_WEIGHT_PER_QP,
     UNRANKED_PENALTY,
     XP_LEVELS,
+    calibratedWork,
     canExecuteStep,
     checkpointsOf,
     coinShelves,
@@ -100,7 +101,7 @@ function smithScore(
 ): number {
     const demand = stepDemandAndGain(a, xp, mode, spare, trainXp, trained);
     const { rawWork, setup, gained } = demand;
-    let effectiveTicks = rawWork + setup;
+    let effectiveTicks = calibratedWork(a, mode, rawWork + setup);
     if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
     effectiveTicks += stepRelogs(a, mode, demand.trainXp) * RELOG_PENALTY_TICKS;
 
@@ -571,6 +572,8 @@ function compileFastSim(
     const trainTargetXp = new Float64Array(N);
     const trainXpPerTick = new Float64Array(N);
     const setupTicks = new Float64Array(N);
+    // Activity.calibration (calibratedWork): the mode's factor on the work ticks, 0 with none.
+    const workFactor = new Float64Array(N);
     const trainSideSkills: Int32Array[] = new Array(N);
     const trainSideMults: Float64Array[] = new Array(N);
     const trainSlot = new Int32Array(N);
@@ -639,6 +642,7 @@ function compileFastSim(
         minLvlSkills[i] = Int32Array.from(mls.map(([sk]) => skillToIdx.get(sk)!));
         minLvlXp[i] = Float64Array.from(mls.map(([, lvl]) => (lvl > 99 ? Number.POSITIVE_INFINITY : lvl <= 1 ? Number.NEGATIVE_INFINITY : XP_LEVELS[lvl]!)));
         fixedRawWork[i] = a.ticks?.[mode] ?? 0;
+        workFactor[i] = a.calibration?.factor[mode] ?? 0;
         isLump[i] = a.lump ? 1 : 0;
         lawGain[i] = a.lawRunes?.count ?? 0;
         lawFloat[i] = a.lawRunes?.float ? 1 : 0;
@@ -1190,6 +1194,8 @@ function compileFastSim(
             }
             idleTicks += prevHostDead - absorbed;
             workTicks += setup;
+            const actionTicks = workTicks;
+            if (workFactor[u]! > 0 && workTicks > 0) workTicks = Math.max(1, Math.round(workTicks * workFactor[u]!));
 
             const qpDelta = qpGain[u]!;
             const hasForeground = workTicks > 0 || qpDelta > 0;
@@ -1254,7 +1260,7 @@ function compileFastSim(
             qp += qpDelta;
             if (qpBefore < MAX_QP && qp >= MAX_QP && qpFinish < 0) qpFinish = end;
 
-            coins += coinGain + coinPerTick[u]! * workTicks;
+            coins += coinGain + coinPerTick[u]! * actionTicks;
             if (coinFarm[u]!) { farmRate = coinFarmRate[u]!; farmPlace = actPlace; }
             laws = lawFloat[u]! ? Math.max(laws, lawGain[u]!) : laws + lawGain[u]!;
             workDone[u] = 1;
