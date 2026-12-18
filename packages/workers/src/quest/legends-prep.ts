@@ -1,5 +1,6 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
 import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
+import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -87,12 +88,18 @@ const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
 const BODIES = [1127, 1113, 1125, 1115] as const;
 const LEGS = [1079, 1093, 1073, 1067] as const;
 const SHIELDS = [1201, 1540, 1185] as const;
-const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
+// The shared pickaxe order (gather/tools MINING_PICKAXES_DESC): adamant above mithril.
+const PICK_TIERS: readonly number[] = MINING_PICKAXES_DESC;
 
 const x = (q: QuestPrepHandle) => q.pos()?.worldX ?? 0;
 const z = (q: QuestPrepHandle) => q.pos()?.worldZ ?? 0;
 
 function bestPick(counts: Readonly<Record<number, number>>, q: QuestPrepHandle): number {
+    // The best pickaxe owned that the Mining level can use, by the shared chooser; else the shared order.
+    const mining = q.s.sdk.getSkill?.('Mining')?.baseLevel ?? 1;
+    const stock = [...Object.entries(counts).map(([id, count]) => ({ id: Number(id), count })), ...q.inv().map((i) => ({ id: i.id, count: i.count ?? 1 }))];
+    const usable = bestMiningPickaxe(stock, { mining }).current?.item.id;
+    if (usable !== undefined) return usable;
     for (const id of PICK_TIERS) {
         if ((counts[id] ?? 0) > 0 || q.has(id)) return id;
     }

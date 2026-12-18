@@ -1,4 +1,5 @@
 // Pure Legends' Quest constants, training-reward picker, Kharazi jungle belt navigation, and solo bank swap planners.
+import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
 
 export const LEGENDS_ITEMS = {
@@ -443,7 +444,7 @@ export function shiloSwapLoadout(
     altarTrip = false,
 ): ItemAmount[] {
     const out: ItemAmount[] = [];
-    const pickId = [1275, 1273, 1271, 1269, 1267, 1265].find((id) => (bank[id] ?? 0) > 0) ?? LEGENDS_ITEMS.pick;
+    const pickId = MINING_PICKAXES_DESC.find((id) => (bank[id] ?? 0) > 0) ?? LEGENDS_ITEMS.pick;
     if (seg === 'A') {
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
         addIfAvail(out, bank, LEGENDS_ITEMS.papyrus, 5);

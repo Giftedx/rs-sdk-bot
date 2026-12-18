@@ -13,6 +13,7 @@ import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/p
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
 import { countWhere } from '../../packages/core/src/inventory-count';
+import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { abortFlagPath } from './live-flags';
 
 export type OpenQuestFn = typeof import('../../scripts/generated/quest-lib')['openQuest'];
@@ -53,6 +54,8 @@ const PLAIN_FOOD_IDS: readonly number[] = [
     2309, // Bread
     315,  // Shrimps
     1963, // Banana
+    // The rest of the shared plain fish (eat-guard PLAIN_FOOD), bass among them, which the quest sweep stages.
+    ...PLAIN_FOOD.filter(id => ![385, 373, 379, 361, 333, 329, 315].includes(id)),
 ];
 
 const DUELING_IDS: readonly number[] = [2566, 2564, 2562, 2560, 2558, 2556, 2554, 2552];

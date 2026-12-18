@@ -342,6 +342,12 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         expect(guildLawTarget(6, false)).toBe(0);
     });
 
+    test('the C trip takes the adamant pickaxe over the mithril one', () => {
+        const ids = shiloSwapLoadout('C', { 1273: 1, 1271: 1 }).map(i => i.id);
+        expect(ids).toContain(1271);
+        expect(ids).not.toContain(1273);
+    });
+
     test('the mapping trip and two teleports cannot spend the gate runes', () => {
         const id = LEGENDS_ITEMS.water;
         const stock = 30 + missingLegendsSupplies({ [id]: 30 }).needWater;

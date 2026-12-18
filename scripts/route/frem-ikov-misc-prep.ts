@@ -684,7 +684,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             label: `${job.label} loadout`,
         });
         if (weaponPin !== undefined && !equipped(s, weaponPin) && held(s, weaponPin) > 0) {
-            await equipBatchFastOrBot(s as any, [weaponPin], { timeoutTicks: 6 });
+            const wield = await equipBatchFastOrBot(s as any, [weaponPin], { timeoutTicks: 6 });
+            if (!wield.ok) console.log(`EQUIP_REFUSED ${JSON.stringify({ id: weaponPin, label: job.label })}`);
         }
         // PRAYER_GUARD keeps damage near zero here; 1 food item leaves 27 slots for drops.
         let foodPicked = 0;

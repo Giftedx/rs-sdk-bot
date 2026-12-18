@@ -200,8 +200,10 @@ export async function equipFirstOwned(q: QuestPrepHandle, candidates: readonly n
         const item = q.inv().find((it) => it.id === id);
         if (!item) continue;
         await q.s.bot.equipItem(item as any);
-        await q.waitUntil(() => (q.st()?.equipment ?? []).some((e: any) => e?.id === id), 5);
-        return id;
+        if (await q.waitUntil(() => (q.st()?.equipment ?? []).some((e: any) => e?.id === id), 5)) return id;
+        // A refused wield leaves the account unarmed for the fight: say so, and let the caller see no weapon.
+        console.log(`EQUIP_REFUSED ${JSON.stringify({ id, candidates })}`);
+        return undefined;
     }
     return undefined;
 }
