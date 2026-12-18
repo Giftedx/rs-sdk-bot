@@ -917,8 +917,8 @@ export const TREUS_WORST_DAMAGE = 11 * 20 + (99 - 41);
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
  * mid-round exit (treusReserve). The sweep stages the preset's meal count and fills a shark shortfall with other
- * owned meals in MEALS order (mealPlan), and the script eats only MINE_FOOD. Each fished shark replaces one of those
- * meals. Owned cooked food that covers the fight gives 0.
+ * owned meals in MEALS order (mealPlan). The script eats MINE_FOOD first, then any other meal (resolveQuestFood). Each
+ * fished shark replaces one of those meals. Owned cooked food that covers the fight gives 0.
  */
 export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: number): number {
     const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
