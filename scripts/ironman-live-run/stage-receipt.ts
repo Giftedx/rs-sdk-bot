@@ -20,6 +20,11 @@ export interface StageOutputs {
     levelsAtLeast?: Readonly<Record<string, number>>;
     /** Items (names, any case) in the pack, worn or in the last observed bank when the stage ends. */
     itemsHeld?: readonly string[];
+    /**
+     * The skill level at which itemsHeld are not needed: every step of the row skips there (RowStep skipAtLevel), so a
+     * row that comes after that level holds none of them.
+     */
+    itemsUnlessLevel?: { skill: string; level: number };
 }
 
 export interface StageDef {
@@ -128,7 +133,9 @@ export function evaluateStage(stage: StageDef, state: StageState | undefined): S
         const done = new Set((state.quests ?? []).map(q => q.toLowerCase()));
         for (const quest of questsComplete) if (!done.has(quest.toLowerCase())) missing.push(`quest ${quest} not complete`);
     }
-    if (itemsHeld?.length) {
+    const itemsWaived = !!stage.outputs.itemsUnlessLevel
+        && (state.skills[stage.outputs.itemsUnlessLevel.skill] ?? 0) >= Math.min(xpForLevel(stage.outputs.itemsUnlessLevel.level), XP_99);
+    if (itemsHeld?.length && !itemsWaived) {
         const held = new Set(Object.entries(state.items ?? {}).filter(([, n]) => n > 0).map(([name]) => name.toLowerCase()));
         for (const item of itemsHeld) if (!held.has(item.toLowerCase())) missing.push(`item ${item} not held`);
     }
