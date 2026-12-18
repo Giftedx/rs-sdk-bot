@@ -814,6 +814,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /"made":(\d+)/,
       presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
     }), key: 'extra:mining-zoo-knife-49' },
+    // The same runs on the 9-rock zoo site (mining-rotation.ts ardougne-zoo-iron-9): the six zoo rocks and the three west.
+    { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '1041', '4500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron-9', 'MINING_KNIFE=1'], {
+      output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 64, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+    }), key: 'extra:mining-zoo9-knife-99', timeoutMs: 600_000 },
+    { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron-9', 'MINING_KNIFE=1'], {
+      output: /"made":(\d+)/,
+      presetConfig: { position: { x: 2603, z: 3234, level: 0 }, skills: { Mining: 49, Hitpoints: 10, Prayer: 99, Magic: 59 }, inventory: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }] },
+    }), key: 'extra:mining-zoo9-knife-49' },
     // Shilo gem rocks: 7 rocks, rock_respawnrate 200 (mine.dbrow gem_rock), so 3 rounds of the site.
     ...([['extra:mining-shilo-gem-99', 99], ['extra:mining-shilo-gem-70', 70]] as const).map(([key, mining]) => ({
       ...skiller('mining', 'at-site', 'fresh_lumbridge', ['gem_rock', '21', '2500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=shilo-gem'], {

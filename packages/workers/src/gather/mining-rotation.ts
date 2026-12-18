@@ -198,6 +198,7 @@ export interface MiningSite {
 
 export const MINING_SITES: readonly MiningSite[] = [
     { key: 'ardougne-zoo-iron', profile: 'iron_rock_table', center: { x: 2603, z: 3235, level: 0 }, radius: 3, bank: { x: 2655, z: 3283, level: 0 } },
+    // Bench extra:mining-zoo9-knife-99 and extra:mining-zoo9-knife-49 against extra:mining-zoo-knife-99 and -49.
     {
         key: 'ardougne-zoo-iron-9',
         profile: 'iron_rock_table',
