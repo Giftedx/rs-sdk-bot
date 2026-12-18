@@ -130,10 +130,11 @@ export interface IronmanActivity {
      *  step's work ticks (its `ticks`, train work, spare use and setup) by `factor` in each mode, so the step's travel
      *  and work at its chain place add up to the measured row ticks. Relogs stay `relogs`. */
     calibration?: WorkCalibration;
-    /** A tool another row makes that speeds this row's work (the Dragon Slayer mithril axe for wc-3t-draynor). Once
-     *  any of `rows` is done, the step's work ticks are multiplied by `factor`, before `calibration`. A calibration
-     *  measured with the tool held divides it out: its plan work is the simulation's, with the tool. */
-    tool?: { rows: string[]; factor: { floor: number; realistic: number }; source: string };
+    /** Tools other rows make that speed this row's work (the Dragon Slayer mithril axe and the rune axe for
+     *  wc-3t-draynor). Once any of a tool's `rows` is done, the tool is held. The step's work ticks are multiplied by
+     *  the smallest `factor` of the held tools, before `calibration`. A calibration measured with a tool held divides
+     *  it out: its plan work is the simulation's, with the tool. */
+    tools?: IronmanTool[];
     /** Relogs the step makes (a stun relog for each pickpocket fail). Each charges RELOG_PENALTY_TICKS on every open
      *  board, so the step pays them before its work (stepRelogs). `count`: a fixed number; `xpPerRelog`: one for each
      *  this much `train` XP. A coin farm at the step relogs at its rate per work tick (farmRelogTicks). */
@@ -306,15 +307,24 @@ export interface WorkCalibration {
     planWork: { floor: number; realistic: number };
 }
 
-/** The work ticks of a step after its tool and its calibration: `work` x the tool factor (once `done` holds a tool
- *  row) x the calibration factor of the mode, at least 1 tick when `work` > 0. */
+/** The work ticks of a step after its tools and its calibration: `work` x the best held tool's factor (heldToolFactor)
+ *  x the calibration factor of the mode, at least 1 tick when `work` > 0. */
 export function calibratedWork(
-    a: Pick<IronmanActivity, 'calibration' | 'tool'>, mode: Mode, work: number, done: (id: string) => boolean = () => false,
+    a: Pick<IronmanActivity, 'calibration' | 'tools'>, mode: Mode, work: number, done: (id: string) => boolean = () => false,
 ): number {
-    const t = a.tool && a.tool.rows.some(done) ? a.tool.factor[mode] : undefined;
+    const t = heldToolFactor(a, mode, done);
     const f = a.calibration?.factor[mode];
     if (work <= 0 || (t === undefined && f === undefined)) return work;
     return Math.max(1, Math.round(work * (t ?? 1) * (f ?? 1)));
+}
+
+export interface IronmanTool { rows: string[]; factor: { floor: number; realistic: number }; source: string }
+
+/** The work factor of the best tool held, or undefined with none held. */
+export function heldToolFactor(a: Pick<IronmanActivity, 'tools'>, mode: Mode, done: (id: string) => boolean): number | undefined {
+    let best: number | undefined;
+    for (const t of a.tools ?? []) if (t.rows.some(done) && (best === undefined || t.factor[mode] < best)) best = t.factor[mode];
+    return best;
 }
 
 export interface HiscoreEntry {
@@ -571,8 +581,10 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has an invalid calibration ${JSON.stringify(c)}`);
             }
         }
-        if (a.tool) {
-            const t = a.tool;
+        if (a.tools !== undefined && (!Array.isArray(a.tools) || a.tools.length === 0)) {
+            throw new Error(`Activity ${a.id} has invalid tools ${JSON.stringify(a.tools)}`);
+        }
+        for (const t of a.tools ?? []) {
             if (!Array.isArray(t.rows) || t.rows.length === 0 || t.rows.some(r => typeof r !== 'string' || r === a.id) || !t.source
                 || ![t.factor?.floor, t.factor?.realistic].every(v => Number.isFinite(v) && v! > 0)) {
                 throw new Error(`Activity ${a.id} has an invalid tool ${JSON.stringify(t)}`);
@@ -640,7 +652,7 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         if (a.inside && !ids.has(a.inside)) {
             throw new Error(`Activity ${a.id} references unknown host ${a.inside}`);
         }
-        for (const r of a.tool?.rows ?? []) {
+        for (const r of (a.tools ?? []).flatMap(t => t.rows)) {
             if (!ids.has(r)) throw new Error(`Activity ${a.id} references unknown tool row ${r}`);
         }
     }

@@ -50,18 +50,23 @@ test('both simulators apply a calibration to the step work, and coins per tick f
 
 test('a tool scales the work only after one of its rows, in both simulators, before the calibration', () => {
     const tool = { rows: ['restless-ghost'], factor: { floor: 0.5, realistic: 0.8 }, source: 'test' };
-    expect(calibratedWork({ tool }, 'realistic', 1000)).toBe(1000);
-    expect(calibratedWork({ tool }, 'realistic', 1000, id => id === 'restless-ghost')).toBe(800);
-    expect(calibratedWork({ tool, calibration: cal(0.5, 1.25) }, 'realistic', 1000, id => id === 'restless-ghost')).toBe(1000);
+    const better = { rows: ['fm-30-unlock'], factor: { floor: 0.25, realistic: 0.4 }, source: 'test' };
+    expect(calibratedWork({ tools: [tool] }, 'realistic', 1000)).toBe(1000);
+    expect(calibratedWork({ tools: [tool] }, 'realistic', 1000, id => id === 'restless-ghost')).toBe(800);
+    expect(calibratedWork({ tools: [tool], calibration: cal(0.5, 1.25) }, 'realistic', 1000, id => id === 'restless-ghost')).toBe(1000);
+    // With two tools, the best one held counts.
+    expect(calibratedWork({ tools: [better, tool] }, 'realistic', 1000, id => id === 'restless-ghost')).toBe(800);
+    expect(calibratedWork({ tools: [tool, better] }, 'realistic', 1000, () => true)).toBe(400);
     const acts = loadIronmanActivities();
-    const withTool = (t: unknown) => acts.map(a => (a.id === 'cooks-assistant' ? { ...a, tool: t } : a)) as IronmanActivity[];
-    expect(() => validateIronmanActivities(withTool(tool))).not.toThrow();
-    expect(() => validateIronmanActivities(withTool({ ...tool, rows: ['no-such-row'] }))).toThrow(/unknown tool row/);
-    expect(() => validateIronmanActivities(withTool({ ...tool, factor: { floor: 0, realistic: 1 } }))).toThrow(/invalid tool/);
+    const withTool = (t: unknown) => acts.map(a => (a.id === 'cooks-assistant' ? { ...a, tools: t } : a)) as IronmanActivity[];
+    expect(() => validateIronmanActivities(withTool([tool, better]))).not.toThrow();
+    expect(() => validateIronmanActivities(withTool([]))).toThrow(/invalid tools/);
+    expect(() => validateIronmanActivities(withTool([{ ...tool, rows: ['no-such-row'] }]))).toThrow(/unknown tool row/);
+    expect(() => validateIronmanActivities(withTool([{ ...tool, factor: { floor: 0, realistic: 1 } }]))).toThrow(/invalid tool/);
 
     const snapshot = loadFullHiscoreBoards(FROZEN_HISCORES);
     const bare = loadIronmanActivities().map(({ calibration: _, ...a }) => a as IronmanActivity);
-    const tooled = withTool(tool).map(({ calibration: _, ...a }) => a as IronmanActivity);
+    const tooled = withTool([tool]).map(({ calibration: _, ...a }) => a as IronmanActivity);
     const guide = guideStaticOrder(bare).filter(id => id !== 'cooks-assistant' && id !== 'restless-ghost');
     // Neither row has a gate: the tool row first, then last.
     for (const [order, held] of [[['restless-ghost', 'cooks-assistant', ...guide], true], [['cooks-assistant', 'restless-ghost', ...guide], false]] as const) {
@@ -74,5 +79,17 @@ test('a tool scales the work only after one of its rows, in both simulators, bef
             expect(fast.ok && fast.boardTickSum).toBe(after.boardTickSum);
             expect(fast.ok && fast.endTick).toBe(after.endTick);
         }
+    }
+    // Two tools, both held before cooks-assistant: the better factor counts in both simulators.
+    const two = withTool([tool, better]).map(({ calibration: _, ...a }) => a as IronmanActivity);
+    const order = ['restless-ghost', 'fm-30-unlock', 'cooks-assistant', ...guide.filter(id => id !== 'fm-30-unlock')];
+    for (const mode of ['floor', 'realistic'] as const) {
+        const before = simulateIronmanSchedule([...order], bare, snapshot, mode);
+        const after = simulateIronmanSchedule([...order], two, snapshot, mode);
+        const work = (r: typeof before) => r.order.find(s => s.id === 'cooks-assistant')!.workTicks;
+        expect(work(after)).toBe(Math.round(work(before) * better.factor[mode]));
+        const fast = fastSimulateForTest([...order], two, snapshot, mode);
+        expect(fast.ok && fast.boardTickSum).toBe(after.boardTickSum);
+        expect(fast.ok && fast.endTick).toBe(after.endTick);
     }
 });

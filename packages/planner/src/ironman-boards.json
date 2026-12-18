@@ -2900,16 +2900,28 @@
           "realistic": 7603
         }
       },
-      "tool": {
-        "rows": [
-          "dragon-slayer"
-        ],
-        "factor": {
-          "floor": 0.813,
-          "realistic": 0.8173
+      "tools": [
+        {
+          "rows": [
+            "dragon-slayer"
+          ],
+          "factor": {
+            "floor": 0.813,
+            "realistic": 0.8173
+          },
+          "source": "The mithril axe that dragon-slayer smiths (plan-stages.ts steel-nails.ts MITHRIL_AXE=1). Route chain 50221659778 ran the row after dragon-slayer with it (RESULT axe=mithril chopTicks=3979 walkTicks=21 shopTicks=0; 6,007/6,269/6,099 ticks at seeds 7/8/9, factor 0.8029/0.8056 on the plan work); route chain 50227560520 ran it at row 13 with no axe better than bronze, so the row bought a steel axe at Bob's (WC_TOOLS_FROM_BANK axe bronze; RESULT axe=steel chopTicks=5140 walkTicks=295 shopTicks=61; 7,506/7,389/7,588 ticks, factor 0.9876/0.9857), for 994,937 XP against 989,500. The tool factor is the ratio: 0.8029 / 0.9876 and 0.8056 / 0.9857."
         },
-        "source": "The mithril axe that dragon-slayer smiths (plan-stages.ts steel-nails.ts MITHRIL_AXE=1). Route chain 50221659778 ran the row after dragon-slayer with it (RESULT axe=mithril chopTicks=3979 walkTicks=21 shopTicks=0; 6,007/6,269/6,099 ticks at seeds 7/8/9, factor 0.8029/0.8056 on the plan work); route chain 50227560520 ran it at row 13 with no axe better than bronze, so the row bought a steel axe at Bob's (WC_TOOLS_FROM_BANK axe bronze; RESULT axe=steel chopTicks=5140 walkTicks=295 shopTicks=61; 7,506/7,389/7,588 ticks, factor 0.9876/0.9857), for 994,937 XP against 989,500. The tool factor is the ratio: 0.8029 / 0.9876 and 0.8056 / 0.9857."
-      }
+        {
+          "rows": [
+            "rune-axe"
+          ],
+          "factor": {
+            "floor": 0.6706,
+            "realistic": 0.6769
+          },
+          "source": "The rune axe of the rune-axe row (plan-stages.ts rune-axe; the worker takes the best bank axe, WC_TOOLS_FROM_BANK, skiller-bench-cases.ts). This server lets any axe chop at any level (woodcut.rs2 woodcutting_axe_checker: the level checks are comments). Expected roll ticks from Woodcutting 25 to 99 at 3 ticks a roll (woodcut.rs2 successchance on willows): steel 5,112, mithril 4,079, rune 2,911. Chop cut against the steel axe: (5,112 - 2,911) x 5,140 / 5,112 measured steel chopTicks = 2213. The shop trip the mithril axe also saves (the rest of its measured factor after its chopTicks 5,140 -> 3,979) is cut too. Factor = (steel work - 2213 - shop trip) / steel work. An estimate from the roll odds; no route chain has run the row with a rune axe."
+        }
+      ]
     },
     {
       "id": "fm-willows",
@@ -3375,16 +3387,18 @@
           4416
         ]
       },
-      "tool": {
-        "rows": [
-          "lundail-runes"
-        ],
-        "factor": {
-          "floor": 0.9117,
-          "realistic": 0.9117
-        },
-        "source": "The Telekinetic Grab runes that lundail-runes buys (plan-stages.ts TELEGRAB_GLASS, 102 laws and 102 air): the Entrana glass worker grabs the 2 water seaweed spawns a cycle (bank-artisan/crafting.ts entranaTelegrabRunes). Hosted run 50018078942 made 530 glass in 13,925 ticks with the runes against 15,274 without (plan-stages.ts note): 13,925 / 15,274. The row rate (run 48184926601) is the rate without them."
-      }
+      "tools": [
+        {
+          "rows": [
+            "lundail-runes"
+          ],
+          "factor": {
+            "floor": 0.9117,
+            "realistic": 0.9117
+          },
+          "source": "The Telekinetic Grab runes that lundail-runes buys (plan-stages.ts TELEGRAB_GLASS, 102 laws and 102 air): the Entrana glass worker grabs the 2 water seaweed spawns a cycle (bank-artisan/crafting.ts entranaTelegrabRunes). Hosted run 50018078942 made 530 glass in 13,925 ticks with the runes against 15,274 without (plan-stages.ts note): 13,925 / 15,274. The row rate (run 48184926601) is the rate without them."
+        }
+      ]
     },
     {
       "id": "herb-druids",
