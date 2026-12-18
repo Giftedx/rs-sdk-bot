@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, packetCommand, packetSum, readRecordLines, recordsIn, recordView,
+    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, packetCommand, packetReport, packetSum, readRecordLines, segmentRowPieces, recordsIn, recordView,
 } from './ironman-stage-review';
 
 const head = (stage: string, account: string, at: string) => `=== [${at}] START ${stage} account=${account} release=aaaaaaaaaaaa freeGB=9 ===`;
@@ -144,4 +144,44 @@ test('log lines name the causes of the shared sum once per event', () => {
         'fm-30-unlock quest step retries 2', 'fm-30-unlock shop at stock 0 1', 'fm-30-unlock wait offline (a relog) 1',
         'mine-zoo-iron quest step retries 2', 'mine-zoo-iron route-service timeout 1', 'mine-zoo-iron shop at stock 0 1',
     ]);
+});
+
+test('packets of a route-chain segment are cut to the ticks of each row, over its sessions', () => {
+    // Segment 01 of route chain 50221659778 in short: 3 rows in 2 sessions, the second row across the wait offline.
+    const log = [
+        'PLAN_ROW_START {"stage":"plan-02-a","row":"a","steps":1}', 'RESULT ok', 'SESSION_CHECKPOINT {"stage":"plan-02-a","tick":3,"playtime":9}',
+        'PLAN_ROW_START {"stage":"plan-03-b","row":"b","steps":1}', 'LEDGER ticks=5 xp=0', 'RESULT ok wait-offline logout',
+        'SESSION_CHECKPOINT {"stage":"plan-03-b","tick":2,"playtime":20}',
+        'PLAN_ROW_START {"stage":"plan-04-c","row":"c","steps":1}', 'LEDGER ticks=4 xp=0',
+    ].join('\n');
+    const seg = segmentRowPieces(log);
+    expect(seg.sessions).toBe(2);
+    expect([...seg.rows]).toEqual([
+        ['a', [{ session: 0, from: 0, to: 3 }]],
+        ['b', [{ session: 0, from: 3, to: 5 }, { session: 1, from: 0, to: 2 }]],
+        ['c', [{ session: 1, from: 2, to: 4 }]],
+    ]);
+
+    const root = mkdtempSync(join(tmpdir(), 'segment-packets-'));
+    try {
+        const dir = join(root, 'seed-7', 'trace', '01-a');
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(root, 'seed-7', '01-a.log'), log);
+        // One file a session; each drain sends one packet plus a keepalive (opcode 181) on even ticks.
+        const session = (at: number, last: number) => [JSON.stringify({ kind: 'start', actor: 'main', at }),
+            ...Array.from({ length: last + 1 }, (_, t) => JSON.stringify({ kind: 'drain', outputTick: t, encoded: t % 2 ? 1 : 2, keepalives: t % 2 ? 0 : 1, opcodes: t % 2 ? [86] : [86, 181] }))].join('\n');
+        // The file names sort against the start order: the start time sets the session.
+        writeFileSync(join(dir, 'packets-b.jsonl'), session(1000, 5));
+        writeFileSync(join(dir, 'packets-a.jsonl'), session(2000, 4));
+        expect(packetSum(dir).drains).toBe(11);
+        const b = packetSum(dir, 'main', seg.rows.get('b'));
+        expect([b.files, b.drains, b.encoded, b.keepalives]).toEqual([2, 4, 6, 2]);
+        const lines = packetReport(dir, 'b');
+        expect(lines[0]).toContain('rows a, b, c in 2 session(s)');
+        expect(lines[2]).toStartWith('PACKETS b (session 1 t3-5, session 2 t0-2): 2 file(s), 4 tick drains, 6 client packets (2 keepalives), 1.50 a tick');
+        expect(lines[2]).toContain('IF_BUTTON(86) 4 NO_TIMEOUT(181) 2');
+        expect(packetReport(join(root, 'elsewhere'), 'b')[0]).toContain('the whole folder: no segment log, so not cut to b');
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

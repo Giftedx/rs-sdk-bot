@@ -10,7 +10,9 @@
 //   - tick records .practice/ticks/<script>/<account>-<startedAt>.ticks.ndjson.gz (packages/core/src/tick-record.ts) that
 //                started inside an attempt: commands, commands per tick, refused commands and the longest waits
 // It prints the practice bench command that records the row's packet counts (BENCH_PACKET_COUNTS=1 with --profile) and,
-// with --packets <dir>, sums the packets-*.jsonl files of such a run.
+// with --packets <dir>, sums the packets-*.jsonl files of such a run. A route-chain trace folder holds a whole segment,
+// which can carry several rows in several sessions: the sum then counts only the drains of the row's ticks, cut at the
+// session ends and row checkpoints of the segment log (segmentRowPieces).
 //
 // With --measure it also prints the row measure (tools/ironman-row-measure.ts) of each attempt: the live tick records of
 // each account, and the bench tick records of the traced hosted route-chain runs in .practice/route-runs/ (route-chain.ts
@@ -37,7 +39,7 @@
 //          [--measure] [--trace <dir>]...
 //        bun tools/ironman-stage-review.ts --shared [--accounts HaggisIron,IronKilt] [--root <checkout>] [--trace <dir>]...
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { constants as zlibConstants, gunzipSync } from 'node:zlib';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { parseLedgers } from '../scripts/measure/route-chain';
@@ -46,7 +48,7 @@ import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
 import { parseStageLog } from './ironman-stage-audit';
 import { PROTECTED_IRONMAN_ACCOUNTS } from '../packages/core/src/ironman-ground-gate';
 import { listStageLogFiles } from '../scripts/ironman-live-run/stage-logs';
-import { measureReport, measureSpan, rowSpans, sharedReport, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
+import { measureReport, measureSpan, opcodeName, rowSpans, sharedReport, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
 
@@ -234,19 +236,32 @@ export function localBenchRows(lastJson: string, row: string): PracticeRow[] {
 
 export interface PacketSum { files: number; drains: number; encoded: number; keepalives: number; ambiguous: number; opcodes: [number, number][] }
 
-/** The sums of the packets-*.jsonl files of a --profile bench run (packages/core/src/inprocess/packet-counts.ts). */
-export function packetSum(dir: string, actor = 'main'): PacketSum {
-    const sum: PacketSum = { files: 0, drains: 0, encoded: 0, keepalives: 0, ambiguous: 0, opcodes: [] };
-    if (!existsSync(dir)) return sum;
+/** The packets-*.jsonl files of one actor in a folder, in the order their sessions started (the `at` of the start line). */
+export function packetFiles(dir: string, actor = 'main'): string[] {
+    if (!existsSync(dir)) return [];
     const prefix = actor === 'main' ? 'packets-' : `${actor}-packets-`;
+    const at = (f: string) => { try { return Number(JSON.parse(readFileSync(f, 'utf8').split('\n', 1)[0]!).at) || 0; } catch { return 0; } };
+    return readdirSync(dir).filter(f => f.startsWith(prefix) && f.endsWith('.jsonl')).map(f => join(dir, f))
+        .map(f => ({ f, at: at(f) })).sort((x, y) => x.at - y.at).map(x => x.f);
+}
+
+/**
+ * The sums of the packets-*.jsonl files of a --profile bench run (packages/core/src/inprocess/packet-counts.ts). With
+ * `pieces`, only the drains of each piece: the session (the index of its file in start order) and its ticks (from, to].
+ */
+export function packetSum(dir: string, actor = 'main', pieces?: readonly RowPiece[]): PacketSum {
+    const sum: PacketSum = { files: 0, drains: 0, encoded: 0, keepalives: 0, ambiguous: 0, opcodes: [] };
     const ops = new Map<number, number>();
-    for (const f of readdirSync(dir).filter(f => f.startsWith(prefix) && f.endsWith('.jsonl'))) {
+    for (const [session, file] of packetFiles(dir, actor).entries()) {
+        const mine = pieces?.filter(p => p.session === session);
+        if (mine && !mine.length) continue;
         sum.files++;
-        for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
+        for (const line of readFileSync(file, 'utf8').split('\n')) {
             if (!line) continue;
             let r: any;
             try { r = JSON.parse(line); } catch { continue; }
             if (r.kind !== 'drain' && r.kind !== 'end') continue;
+            if (mine && !mine.some(p => r.outputTick > p.from && r.outputTick <= p.to)) continue;
             sum.drains++;
             sum.encoded += r.encoded ?? 0;
             sum.keepalives += r.keepalives ?? 0;
@@ -256,6 +271,64 @@ export function packetSum(dir: string, actor = 'main'): PacketSum {
     }
     sum.opcodes = [...ops].sort((a, b) => b[1] - a[1]);
     return sum;
+}
+
+/** Ticks (from, to] of one session of a route-chain segment: the session is the index of its packets file in start order. */
+export interface RowPiece { session: number; from: number; to: number }
+
+/**
+ * The ticks of each row in a route-chain segment log (route-chain.ts writes <seed>/<nn>-<segment>.log). A segment can
+ * carry several rows over several sessions: a LEDGER line ends a session (its ticks= is the session's last tick), and the
+ * next session counts from 0. A row runs from the end of the row before it (its SESSION_CHECKPOINT tick, or 0 in a new
+ * session) to its own SESSION_CHECKPOINT tick; a row with no checkpoint runs to the end of its last session, or to the
+ * end of the log when the log stops inside a session. The tick records of the same run mark each row start at these
+ * ticks (tick-record.ts markRecords).
+ */
+export function segmentRowPieces(logText: string): { sessions: number; rows: Map<string, RowPiece[]> } {
+    const rows = new Map<string, RowPiece[]>();
+    let session = 0, tick = 0, row: string | null = null, afterLedger = false;
+    const piece = (to: number) => { if (row && to > tick) rows.set(row, [...(rows.get(row) ?? []), { session, from: tick, to }]); };
+    for (const line of logText.split(/\r?\n/)) {
+        let m = /^PLAN_ROW_START (\{.*\})/.exec(line);
+        if (m) { afterLedger = false; try { row = String(JSON.parse(m[1]!).row); } catch { row = null; } continue; }
+        m = /^LEDGER ticks=(\d+)/.exec(line);
+        if (m) { piece(Number(m[1])); session++; tick = 0; afterLedger = true; continue; }
+        m = /^SESSION_CHECKPOINT \{.*?"tick":(\d+)/.exec(line);
+        if (m) { afterLedger = false; piece(Number(m[1])); tick = Number(m[1]); row = null; }
+    }
+    if (!afterLedger) piece(Infinity);
+    return { sessions: session, rows };
+}
+
+/** The opcodes of a packet sum with their names: NO_TIMEOUT(181) 3281. */
+export const opcodeList = (s: PacketSum, n = 8) => s.opcodes.slice(0, n).map(([op, c]) => `${opcodeName(op)}(${op}) ${c}`).join(' ') || 'none';
+
+/** The PACKETS lines of --packets: the drains of the row's ticks when the folder is a route-chain segment, else the whole folder. */
+export function packetReport(dir: string, row: string): string[] {
+    const out: string[] = [];
+    const files = packetFiles(dir);
+    const all = packetSum(dir);
+    // A route-chain trace folder <seed>/trace/<nn>-<segment> has its segment log at <seed>/<nn>-<segment>.log.
+    const log = basename(dirname(dir)) === 'trace' ? join(dirname(dirname(dir)), `${basename(dir)}.log`) : '';
+    const seg = log && existsSync(log) ? segmentRowPieces(readFileSync(log, 'utf8')) : null;
+    const line = (label: string, s: PacketSum, ticks: number) =>
+        `${label}: ${s.files} file(s), ${s.drains} tick drains, ${s.encoded} client packets (${s.keepalives} keepalives), ${ticks ? (s.encoded / ticks).toFixed(2) : '?'} a tick, ${s.ambiguous} ambiguous drains; top opcodes ${opcodeList(s)}`;
+    if (!seg) {
+        out.push(line(`PACKETS ${dir} (the whole folder: no segment log, so not cut to ${row})`, all, all.drains));
+        return out;
+    }
+    const sessions = files.map((f, i) => `session ${i + 1} ${basename(f)} ${(packetSum(dir, 'main', [{ session: i, from: -1, to: Infinity }])).drains} drains`);
+    out.push(`PACKETS segment ${basename(dir)}: rows ${[...seg.rows.keys()].join(', ')} in ${files.length} session(s), one packets file each (${sessions.join('; ')})`);
+    out.push(line('  the whole segment', all, all.drains));
+    if (files.length !== Math.max(seg.sessions, 1) && files.length !== seg.sessions + 1) {
+        out.push(`  NOT CUT: the log has ${seg.sessions} ended session(s) and the folder ${files.length} packets file(s)`);
+        return out;
+    }
+    const pieces = seg.rows.get(row);
+    if (!pieces) { out.push(`  ${row} is not in this segment`); return out; }
+    const rowSum = packetSum(dir, 'main', pieces);
+    out.push(line(`PACKETS ${row} (${pieces.map(p => `session ${p.session + 1} t${p.from}-${Number.isFinite(p.to) ? p.to : 'end'}`).join(', ')})`, rowSum, rowSum.drains));
+    return out;
 }
 
 /** The practice bench command that records the packet counts of a route case (aio-practice-bench.ts --profile). */
@@ -359,8 +432,7 @@ async function main(argv: string[]): Promise<void> {
         console.log(`  then: bun tools/ironman-stage-review.ts ${row} --packets ${out}`);
     }
     if (packetsDir) {
-        const s = packetSum(resolve(packetsDir));
-        console.log(`PACKETS ${packetsDir}: ${s.files} file(s), ${s.drains} tick drains, ${s.encoded} client packets (${s.keepalives} keepalives), ${s.ambiguous} ambiguous drains; top opcodes ${s.opcodes.slice(0, 8).map(([op, c]) => `${op}:${c}`).join(' ') || 'none'}`);
+        for (const line of packetReport(resolve(packetsDir), row)) console.log(line);
     }
     if (measure) {
         measured.push(...benchAttempts([...traceDirs, ...tracedRuns(join(root, '.practice', 'route-runs'))], row, root));
