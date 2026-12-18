@@ -207,7 +207,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
     },
     {
         id: 'UF-6', title: 'Adamant axe row', rank: 8, owner: 'code audit', source: `${FINDINGS} 6`,
-        words: ['rune axe', 'adamant axe', 'axe price'], scope: 'An adamant-axe row with a route script, priced against the live rune axe.',
+        words: ['axe tier', 'axe row', 'woodcutting tool row'], scope: 'An adamant-axe row with a route script, priced against the live rune axe.',
         modules: ['scripts/route/rune-axe.ts'],
         places: [{ place: 'The adamant-axe row', kind: 'stage-row', files: ['packages/planner/src/ironman-boards.json'], match: '"id":\\s*"adamant-axe' }],
         check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: "MoreHaggis's rune-axe row",
