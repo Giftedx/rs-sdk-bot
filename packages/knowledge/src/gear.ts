@@ -27,6 +27,7 @@ export interface Gear {
     members: boolean;
     tradeable: boolean;
     cost: number;
+    slashes?: boolean; // a weapon whose param slashattack_anim is not the unarmed punch: it slashes a web (slash_checker.rs2)
     staffOnly?: boolean; // named next to a staffmodlevel check (appearance.rs2: poisoned_dagger_p, every bonus 255)
     src: string; // the [debugname] header line
 }
@@ -132,6 +133,7 @@ export function buildGear(blocks: ConfigBlock[], pack: Map<number, string>, requ
             members: b.props.members?.[0] === 'yes',
             tradeable: b.props.tradeable?.[0] !== 'no',
             cost: Number(b.props.cost?.[0] ?? 1),
+            ...(weapon && (rawParam('slashattack_anim') ?? 'human_unarmedpunch') !== 'human_unarmedpunch' ? { slashes: true } : {}),
             ...(staff.has(b.name) ? { staffOnly: true } : {}),
             src: `${b.file}:${b.line}`,
         });

@@ -19,6 +19,7 @@ import {
     fromBank,
     depositAllExcept,
     equipFirstOwned,
+    prepMeleeTier,
     openBankChecked,
     unequipAll,
     withdrawIdsChecked,
@@ -59,7 +60,6 @@ const JATIX = { x: 2899, z: 3427, tol: 2 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_SOUTH_BANK = { x: 2655, z: 3283, level: 0 } as const;
 const PICKS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
-const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 35, 2402] as const;
 const FOOD_TIERS = [385, 379, 373, 365, 361, 329, 333] as const;
 const DRUID_IGNORE_LOOT_IDS = [
     199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 219, // grimy herbs
@@ -189,13 +189,14 @@ async function ensureBankLaws(
         bank = await buyLundailLaws(q, bank, want, returnBank);
         if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) >= want) return bank;
     }
-    const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
+    const melee = prepMeleeTier(q, bank);
+    const wep = melee.find((id) => (bank[id] ?? 0) > 0);
     for (let round = 0; round < 5 && (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < want; round++) {
         const startLaws = bank[REGICIDE_PREP_ITEMS.law] ?? 0;
         if (wep && (bank[wep] ?? 0) > 0) {
             await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
             await closeBankChecked(q);
-            await equipFirstOwned(q, MELEE_WEPS);
+            await equipFirstOwned(q, melee);
         } else {
             await closeBankChecked(q);
         }

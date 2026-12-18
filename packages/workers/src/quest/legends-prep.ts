@@ -38,7 +38,7 @@ import {
     closeBankChecked,
     fromBank,
     depositAllExcept,
-    equipFirstOwned,
+    equipFirstOwned, prepMeleeTier,
     openBankChecked,
     pickupGroundItem,
     unequipAll,
@@ -81,7 +81,6 @@ const SHILO_CART = { id: 2216, x: 2877, z: 2951 };
 const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
-const MELEE_WEPS = [1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359] as const;
 const HELMS = [3751, 1163, 1151, 1147, 1153] as const;
 const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
 const BODIES = [1127, 1113, 1125, 1115] as const;
@@ -312,13 +311,15 @@ async function mineRockUntil(
 
 async function equipBestCombatGear(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     const pick = (ids: readonly number[]) => ids.find((id) => (bank[id] ?? 0) > 0 || q.has(id));
-    const toWithdraw = [pick(MELEE_WEPS), pick(HELMS), pick(AMULETS), pick(BODIES), pick(LEGS), pick(SHIELDS)]
+    // The weapon slashes the Yanille Dungeon web when no knife is held (slash_checker.rs2).
+    const melee = prepMeleeTier(q, bank, { slash: true });
+    const toWithdraw = [pick(melee), pick(HELMS), pick(AMULETS), pick(BODIES), pick(LEGS), pick(SHIELDS)]
         .filter((id): id is number => id !== undefined && !q.has(id) && !(q.st()?.equipment ?? []).some((e: any) => e?.id === id));
     if (toWithdraw.length) {
         await withdrawIdsChecked(q, toWithdraw.map((id) => ({ id, amount: 1 })));
     }
     await closeBankChecked(q);
-    for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, SHIELDS]) {
+    for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, SHIELDS]) {
         await equipFirstOwned(q, tier);
     }
 }
@@ -1783,7 +1784,7 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('E', bank));
     await closeBankChecked(q);
-    await equipFirstOwned(q, MELEE_WEPS);
+    await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
     if (!summonPrayer(q, 'final').covered) {
         await rechargeAtAltar(q);
         return;

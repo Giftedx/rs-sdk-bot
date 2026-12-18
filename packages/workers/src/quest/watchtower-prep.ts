@@ -10,7 +10,7 @@ import {
     closeBankChecked,
     fromBank,
     depositAllExcept,
-    equipFirstOwned,
+    equipFirstOwned, prepMeleeTier,
     findNearestNpc,
     openBankChecked,
     pickupGroundItem,
@@ -50,7 +50,6 @@ export const WATCHTOWER_QUEST_ITEMS = [2378, 2377, 2393, 2373, 2374, 2375, 2372,
 const WATCHTOWER_JANGERBERRIES = 247;
 const PICK_TIERS = [1275, 1273, 1271, 1269, 1267, 1265] as const;
 const FOOD_TIERS = [385, 373, 379, 1891, 1901, 329, 361, 333] as const;
-const MELEE_WEPS = [1305, 1434, 1377, 1333, 1303, 1289, 1329] as const;
 const HELMS = [3751, 1163, 1151, 1147] as const;
 const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
 const BODIES = [1127, 1113, 1125] as const;
@@ -206,7 +205,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
     const miss = missingWatchtowerSupplies(owned);
 
-    const gearIds: number[] = ([MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS] as ReadonlyArray<readonly number[]>)
+    const melee = prepMeleeTier(q, bank);
+    const gearIds: number[] = ([melee, HELMS, AMULETS, BODIES, LEGS] as ReadonlyArray<readonly number[]>)
         .map((tier) => tier.find((id) => (bank[id] ?? 0) > 0))
         .filter((id): id is number => id !== undefined);
     if ((bank[WATCHTOWER_PREP_ITEMS.antiDragonShield] ?? 0) > 0) gearIds.push(WATCHTOWER_PREP_ITEMS.antiDragonShield);
@@ -231,7 +231,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             await q.useOnItem(WATCHTOWER_PREP_ITEMS.pestle, WATCHTOWER_PREP_ITEMS.batBones);
             await q.waitUntil(() => q.has(WATCHTOWER_PREP_ITEMS.groundBatBones), 6);
         }
-        for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
+        for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
             await equipFirstOwned(q, tier);
         }
         bank = await openBankChecked(q, 'watchtower final pack bank', { x: 2655, z: 3283 });
@@ -325,14 +325,14 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
 
         if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
-            const wep = MELEE_WEPS.find((id) => (bank[id] ?? 0) > 0);
+            const wep = prepMeleeTier(q, bank).find((id) => (bank[id] ?? 0) > 0);
             await withdrawIdsChecked(q, [
                 ...(wep ? [{ id: wep, amount: 1 }] : []),
                 ...(bank[WATCHTOWER_PREP_ITEMS.pestle] ? [{ id: WATCHTOWER_PREP_ITEMS.pestle, amount: 1 }] : []),
                 ...(bank[WATCHTOWER_PREP_ITEMS.batBones] ? [{ id: WATCHTOWER_PREP_ITEMS.batBones, amount: 1 }] : []),
             ]);
             await closeBankChecked(q);
-            if (wep) await equipFirstOwned(q, MELEE_WEPS);
+            if (wep) await equipFirstOwned(q, [wep]);
             if (!q.has(WATCHTOWER_PREP_ITEMS.pestle)) {
                 await q.travel('to jatix pestle', { x: 2899, z: 3427, tol: 2 });
                 await buyFromNpcShop(q, /^jatix$/i, [{ id: WATCHTOWER_PREP_ITEMS.pestle, pattern: /pestle and mortar/i, wantTotal: 1 }]);
@@ -425,7 +425,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         // Equip best gear (including mandatory Anti-dragon shield 1540) and stage Watchtower start pack.
         await withdrawIdsChecked(q, gearIds.map((id) => ({ id, amount: 1 })));
         await closeBankChecked(q);
-        for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
+        for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, [WATCHTOWER_PREP_ITEMS.antiDragonShield]]) {
             await equipFirstOwned(q, tier);
         }
 
