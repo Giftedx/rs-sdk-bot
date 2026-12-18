@@ -1,5 +1,6 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
 import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
+import { ARDY_DRUID_STAND } from '../gather/thieving';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
@@ -894,7 +895,7 @@ const ardyDruidCamp = (label: string): DropCamp => ({
     npc: /^chaos druid$/i,
     npcBox: { x0: 2560, x1: 2564, z0: 3354, z1: 3359 },
     lootBox: { x0: 2559, x1: 2565, z0: 3353, z1: 3360 },
-    home: { x: 2562, z: 3356 },
+    home: ARDY_DRUID_STAND,
 });
 
 // Asgarnian Ice Dungeon: 11 ice warrior spawns (2 Law runes on 7 of 128 kills, drop tables/ice_warrior.rs2) and 3 ice
@@ -1193,7 +1194,7 @@ async function enterArdyDruidTower(q: QuestPrepHandle, label: string): Promise<v
             await q.opLoc(door, q.opIndex(door, /pick/i) || 2);
             await q.waitUntil(() => x(q) <= 2564, 8);
         } else {
-            await q.s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+            await q.s.direct({ type: 'walkTo', x: ARDY_DRUID_STAND.x, z: ARDY_DRUID_STAND.z, running: true, reason: 'SDK' });
             await q.waitUntil(() => x(q) <= 2564, 6);
         }
     }

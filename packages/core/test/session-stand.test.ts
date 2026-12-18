@@ -3,9 +3,11 @@ import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
 import { createStandWatch, STAND_TICKS, standTicksNow, startStandWatch } from '../src/session-stand';
 
-type View = { x: number; z: number; level?: number; anim?: number; pack?: number; xp?: number; msgs?: string[]; dialog?: boolean };
+type View = { x: number; z: number; level?: number; anim?: number; pack?: number; xp?: number; msgs?: string[]; dialog?: boolean; hits?: number[]; target?: number; unsets?: number };
 const state = (v: View) => ({
-    player: { worldX: v.x, worldZ: v.z, level: v.level ?? 0, animId: v.anim ?? -1, spotanimId: -1, isDead: false },
+    player: { worldX: v.x, worldZ: v.z, level: v.level ?? 0, animId: v.anim ?? -1, spotanimId: -1, isDead: false, combat: { targetIndex: v.target ?? -1 } },
+    combatEvents: (v.hits ?? []).map(tick => ({ tick, type: 'damage_dealt', damage: 1 })),
+    opFeedback: { mapFlagUnsetCount: v.unsets ?? 0 },
     inventory: [{ id: 995, count: v.pack ?? 100 }],
     skills: [{ experience: v.xp ?? 1000 }],
     gameMessages: (v.msgs ?? []).map((text, i) => ({ tick: i, text })),
@@ -91,7 +93,7 @@ test('startStandWatch fires once from the session hooks, and STAND_TICKS=0 or a 
     startStandWatch(s, d => stands.push(d), { limit: 5 });
     const hooks = () => ({ tick: onTick as (() => void) | null, cmd: onCmd as ((sentAt: number, a: unknown, r: unknown) => void) | null });
     for (; tick < 12 && hooks().tick; tick++) { hooks().tick!(); hooks().cmd?.(tick, { type: 'walkTo', x: 9, z: 9 }, { success: true }); }
-    expect(stands).toEqual(['stand: 5 ticks at 3,3,0 with 5 accepted commands and no move, animation, pack, XP, message or dialog (first walkTo(9,9) at t0)']);
+    expect(stands).toEqual(['stand: 5 ticks at 3,3,0 with 5 accepted commands and no move, animation, pack, XP, message, hit, server answer or dialog (first walkTo(9,9) at t0)']);
     expect(onTick).toBeNull();
     expect(onCmd).toBeNull();
     expect(standTicksNow({ STAND_TICKS: '0' })).toBe(0);
@@ -121,4 +123,22 @@ test('the shim reports each answered command with the tick it was sent on, refus
         await shim.direct({ type: 'closeModal', reason: 'test' });
         expect(seen).toEqual(['0:walkTo:true', '0:useItemOnLoc:false']);
     } finally { shim.stop('fixture-ended'); }
+});
+
+test('server data is a sign of life: a new hit, a combat target change or an unset map flag (herb-druids t1696-1725)', () => {
+    // The player fights druid 6061 from t1696; hits, target changes and map-flag unsets come until t1724. The bot waits
+    // and sends a walk now and then: no stand.
+    const cmds: Record<number, Cmd[]> = { 1700: [{ type: 'interactNpc' }], 1721: [{ type: 'walkTo', x: 2562, z: 3356 }], 1723: [{ type: 'walkTo', x: 2562, z: 3356 }] };
+    for (let t = 1726; t < 1760; t += 2) cmds[t] = [{ type: 'walkTo', x: 2562, z: 3356 }];
+    const at = (t: number): View => ({ x: 2561, z: 3356, target: t < 1703 ? 6061 : -1, unsets: t < 1702 ? t - 1680 : 22, hits: t < 1724 ? [1653] : [1653, 1679] });
+    const views = Array.from({ length: 30 }, (_, i) => at(1696 + i));
+    expect(run(1696, views, cmds)).toBeNull();
+    // Each kind alone resets a stretch that would fire at t1725 + STAND_TICKS.
+    const quiet = (extra: Partial<View>, from: number) => Array.from({ length: 60 }, (_, i): View => ({ x: 2561, z: 3356, ...(i + 1726 >= from ? extra : {}) }));
+    const walks: Record<number, Cmd[]> = {};
+    for (let t = 1726; t < 1790; t += 2) walks[t] = [{ type: 'walkTo', x: 2562, z: 3356 }];
+    expect(run(1726, quiet({}, 0), walks)?.at).toBe(1726 + STAND_TICKS);
+    expect(run(1726, quiet({ hits: [1740] }, 1740), walks)?.at).toBe(1740 + STAND_TICKS);
+    expect(run(1726, quiet({ target: 6061 }, 1740), walks)?.at).toBe(1740 + STAND_TICKS);
+    expect(run(1726, quiet({ unsets: 1 }, 1740), walks)?.at).toBe(1740 + STAND_TICKS);
 });

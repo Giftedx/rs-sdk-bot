@@ -1140,6 +1140,16 @@ export const BLOOD_BANK = { x: 2615, z: 3332 };
 export const BLOOD_STAGE = { x: 2585, z: 9736 };
 export const DOOR = { id: 2554, x: 2565, z: 3356 };
 export const LADDER_DOWN = { id: 1754, x: 2562, z: 3356 };
+// The chaos druid room of the Ardougne tower, west of DOOR. LADDER_DOWN fills 2562,3356: a walk there never moves the
+// player (live HaggisIron herb-druids t1654-1723 sent 23 such walks), so the bot stands on ARDY_DRUID_STAND.
+export const ARDY_DRUID_ROOM = { x0: 2560, x1: 2564, z0: 3354, z1: 3359 };
+export const ARDY_DRUID_STAND = { x: 2563, z: 3356 };
+/** The walk that brings a player into the druid room, or null when it stands in it already. */
+export function ardyDruidRoomWalk(p: { worldX?: number; worldZ?: number; level?: number } | null | undefined): { x: number; z: number } | null {
+    const r = ARDY_DRUID_ROOM;
+    const inside = !!p && (p.level ?? 0) === 0 && (p.worldX ?? -1) >= r.x0 && (p.worldX ?? -1) <= r.x1 && (p.worldZ ?? -1) >= r.z0 && (p.worldZ ?? -1) <= r.z1;
+    return inside ? null : ARDY_DRUID_STAND;
+}
 export const LADDER_UP = { id: 1755, x: 2562, z: 9756 };
 export const LADDER_FOOT = { x: 2563, z: 9756 };
 export const RESPAWN_TICKS = 406;

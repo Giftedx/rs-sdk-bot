@@ -373,6 +373,15 @@ export function isDroppedSession(exitCode: number, text: string): boolean {
 }
 
 /**
+ * A session that the stand watch ended (packages/core/src/session-stand.ts): the bot's commands got no answer for
+ * STAND_TICKS ticks. Each live stand that the watch did not end ended in a disconnect 28-48 ticks in, so the stage runs
+ * again at once like a dropped session, and its finished steps are skipped. A grind step goes on from its level.
+ */
+export function isSessionStand(exitCode: number, text: string): boolean {
+    return exitCode !== 0 && /^RESULT fail stand: \d+ ticks at /m.test(text);
+}
+
+/**
  * True when a plan-row step stopped the stage because a pull moved the release (plan-row-live.ts holdIfReleaseMoved,
  * session-plan.ts STEP_RELEASE_HOLD). The step logged out before it threw and loaded no new script, so the stage is
  * safe to run again in a new runner process, which loads the new release. Live IronKilt plan-60 ended this way after a

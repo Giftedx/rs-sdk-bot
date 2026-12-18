@@ -27,7 +27,7 @@ import {
 } from '../combat/tick-combat';
 import { createYanilleTravel, inYanilleDungeon, runGenericCombatSession } from '../combat/melee-gather';
 import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
-import { pickpocketProfiles, runPickpockets } from '../gather/thieving';
+import { ARDY_DRUID_STAND, ardyDruidRoomWalk, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
 import { decantInventoryPotions, waypointChain } from './herblore';
 import { walkCloseBank } from './magic';
@@ -1825,7 +1825,7 @@ async function gatherArdyDruidsTrip(
     phase('inside', { picks, pickTicks: s.tick() - pickStart });
     if ((s.sdk.getState()?.player?.worldX ?? 9999) > 2564) throw Error('Ardy druid tower door stayed shut');
 
-    await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
+    await s.direct({ type: 'walkTo', x: ARDY_DRUID_STAND.x, z: ARDY_DRUID_STAND.z, running: true, reason: 'SDK' });
     await waitTicks(s, 2);
 
     const herbsBefore = DRUID_HERB_IDS.reduce((n, id) => n + held(s, id), 0);
@@ -1893,8 +1893,10 @@ async function gatherArdyDruidsTrip(
             if (!atk.success) unreachableNpcUntil.set(druid.index, now + 15);
             await waitTicks(s, 2);
         } else {
-            await s.direct({ type: 'walkTo', x: 2562, z: 3356, running: true, reason: 'SDK' });
-            await waitTicks(s, 2);
+            // No free druid: stand in the room until one is free; a walk there sends nothing useful.
+            const walk = ardyDruidRoomWalk(player);
+            if (walk) await s.direct({ type: 'walkTo', x: walk.x, z: walk.z, running: true, reason: 'SDK' });
+            await waitTicks(s, walk ? 2 : 1);
         }
     }
     } finally {
