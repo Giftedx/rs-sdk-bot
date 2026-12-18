@@ -102,7 +102,7 @@ import {
 import { askWorkersToLogOut } from './worker-stop';
 import { RETRY_REPEAT_FLAG, failedStageVerdict, ironmanPartners, isProtectedIronmanName } from '../../core/src/ironman-accounts';
 import { readyRowCheck, readyStopOf } from '../../core/src/ironman-ready-rows';
-import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
+import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps, liveStopFile } from './live-repair';
 
 export {
     clearAccountAutoStops,
@@ -3350,7 +3350,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 if (!job.standing && isLiveIronmanScript(job.script)) {
                     const steps = liveRepairSteps({
                         accounts: p.accounts, end: a => endedByLower.get(a.toLowerCase())?.[1], now: Date.now(),
-                        stopFile: a => stopFlagsPresent.has(a.toLowerCase()) || hasStopFile(a, root),
+                        stopFile: a => liveStopFile(a, ironPartners, n => stopFlagsPresent.has(n.toLowerCase()) || hasStopFile(n, root)),
                         logout: a => liveRepairLogoutOf(a, {
                             serverOf: acc => liveAccountServer(acc, root), fallback: LIVE_SERVER, read: (acc, server) => readLogoutProof(acc, server, { base: root }),
                             below: (acc, server) => sessionBelowDeadPreConnects(acc, server, { base: root }, pidAlive, Date.now()),

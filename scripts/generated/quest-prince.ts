@@ -5,6 +5,9 @@
 // 100 the prince out, 110 Hassan (queued completion). Varp %prince_keystatus: 1 key made (Osman), 2 claimed (Leela).
 // Server truth: areas/area_alkharid/scripts/hassan.rs2, osman.rs2, border_gate.rs2; areas/area_draynor/scripts/
 // ned.rs2, aggie.rs2, lady_keli.rs2, leela.rs2, joe_guard.rs2, prince_ali.rs2; quests/quest_prince/scripts/quest_prince.rs2.
+// A started journal runs this script again (packages/workers/src/quest/resume.ts princeJournalStage) with
+// PRINCE_FROM=<stage>: it skips each talk done, and at 20 each disguise part it holds; Leela first, who gives the key
+// when Osman made it. Benches: extra:sweep-prince-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
 
 const HASSAN = { x: 3302, z: 3163 };
@@ -19,6 +22,7 @@ const ALIDOOR = { id: 2881, x: 3123, z: 3243 };            // the cell door, nor
 const ITEM = { wool: 1759, dye: 1765, skirt: 1013, rope: 954, clay: 1761, bar: 2349, beer: 1917, wig: 2421, blond: 2419, paste: 2424, print: 2423, key: 2418 };
 
 const q = await openQuest({ cap: 2000, lumbridgeOk: true, burst: true });
+const FROM = q.stageFrom('PRINCE_FROM');
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -171,104 +175,145 @@ try {
     };
 
     // 1. Hassan: "Can I help you? You must need some help here in the desert." sets 10 (hassan.rs2:1-10).
-    await q.talk('hassan 1', /^hassan$/i, [/can i help you/i], () => q.sawText(/see the spymaster, osman/i), HASSAN);
-    q.milestone(10);
+    if (FROM < 10) {
+        await q.talk('hassan 1', /^hassan$/i, [/can i help you/i], () => q.sawText(/see the spymaster, osman/i), HASSAN);
+        q.milestone(10);
+    }
 
     // 2. Osman: the first thing, then "Okay, I better go find some things." sets 20 (osman.rs2:56-105).
-    await q.walk('to osman', [{ x: OSMAN.x + 1, z: OSMAN.z - 1, tol: 2 }]);
-    await q.talk('osman 1', /^osman$/i, [/first thing i must do/i, /better go find some things/i], () => q.sawText(/don't forget to find leela/i), OSMAN, 80);
-    q.milestone(20);
+    if (FROM < 20) {
+        await q.walk('to osman', [{ x: OSMAN.x + 1, z: OSMAN.z - 1, tol: 2 }]);
+        await q.talk('osman 1', /^osman$/i, [/first thing i must do/i, /better go find some things/i], () => q.sawText(/don't forget to find leela/i), OSMAN, 80);
+        q.milestone(20);
+    }
 
-    // 3. Draynor: Keli shows the key and the soft clay takes its print (lady_keli.rs2:209-311).
-    await lumbridge('lumbridge teleport 1', { x: 3128, z: 3247 });
-    await fillPrayer();
-    await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
-    await protectMelee(true);
-    await jailDoor();
-    await shutJail([/^lady keli$/i]);
-    await talkWait('keli', /^lady keli$/i, [/you are famous in runescape/i, /latest plan/i, /will not try to get him out/i, /could i see the key/i, /touch the key/i], () => q.has(ITEM.print), KELI, 80);
-    if (hunted()) await jailDoor();
-    await protectMelee(false);
-    q.milestone('print');
-    // 4. Ned makes the wig from 3 balls of wool (ned.rs2:104-121); the yellow dye on it (quest_prince.rs2:1-12).
-    await q.walk('to ned', [{ x: NED.x + 1, z: NED.z - 1, tol: 1 }]);
-    await q.openDoor('ned door', 3101, 3258);
-    await q.talk('ned', /^ned$/i, [/other things from wool/i, /some sort of wig/i, /please, make me a wig/i], () => q.has(ITEM.wig), NED, 60);
-    await q.useOnItem(ITEM.dye, ITEM.wig);
-    // 5. Aggie mixes the skin paste (aggie.rs2:25-33, 140-154).
-    await q.walk('to aggie', [{ x: AGGIE.x + 1, z: AGGIE.z - 1, tol: 1 }]);
-    if (!q.has(ITEM.blond)) await q.step('dye wig', () => q.useOnItem(ITEM.dye, ITEM.wig), () => q.has(ITEM.blond), 3, 4);
-    q.milestone('wig');
-    await q.openDoor('aggie door', 3088, 3258);
-    await q.talk('aggie', /^aggie$/i, [/make skin paste/i, /mix me some skin paste/i], () => q.has(ITEM.paste), AGGIE, 60);
-    q.milestone('paste');
+    if (FROM < 30) {
+        // A resume at 20 with no key and no print asks Leela first: she gives the key once Osman made it, or for 15 coins
+        // when it was lost (leela.rs2:10-29); else her talk ends on a choice, and the last one closes it.
+        let probed = false;
+        if (FROM >= 20 && !q.has(ITEM.key) && !q.has(ITEM.print)) {
+            probed = true;
+            await lumbridge('lumbridge teleport leela', { x: LEELA.x + 1, z: LEELA.z - 1 });
+            if (!near(LEELA.x + 1, LEELA.z - 1, 2)) await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
+            await talkWait('leela probe', /^leela$/i, [/rest of the escape equipment/i], () => !q.dialogOpen() && (q.has(ITEM.key) || q.sawText(/know all that we need to make the break/i)), LEELA, 40);
+            console.log(`PRINCE_LEELA_PROBE ${JSON.stringify({ key: q.has(ITEM.key) })}`);
+        }
+        const needKey = !q.has(ITEM.key);
 
-    // 6. Al Kharid: Osman takes the print and the bar; the key is made (osman.rs2:107-126).
-    await lumbridge('lumbridge teleport 2', { x: GATE.x - 1, z: GATE.z });
-    await tollGate(false);
-    await q.walk('to osman 2', [{ x: OSMAN.x + 1, z: OSMAN.z - 1, tol: 2 }]);
-    await q.talk('osman 2', /^osman$/i, [/try to find the other items/i], () => !q.has(ITEM.print), OSMAN, 60);
-    q.milestone('keymade');
+        // 3. Draynor: Keli shows the key and the soft clay takes its print (lady_keli.rs2:209-311).
+        if (needKey && !q.has(ITEM.print)) {
+            if (!probed) await lumbridge('lumbridge teleport 1', { x: 3128, z: 3247 });
+            await fillPrayer();
+            await q.walk('to jail', [{ x: 3128, z: 3247, tol: 1 }]);
+            await protectMelee(true);
+            await jailDoor();
+            await shutJail([/^lady keli$/i]);
+            await talkWait('keli', /^lady keli$/i, [/you are famous in runescape/i, /latest plan/i, /will not try to get him out/i, /could i see the key/i, /touch the key/i], () => q.has(ITEM.print), KELI, 80);
+            if (hunted()) await jailDoor();
+            await protectMelee(false);
+            q.milestone('print');
+        }
+        // 4. Ned makes the wig from 3 balls of wool (ned.rs2:104-121); the yellow dye on it (quest_prince.rs2:1-12).
+        // A resume away from Draynor (the start tile is Hassan's palace) teleports there first.
+        const toDraynor = async () => { if (x() >= GATE.x) await lumbridge('lumbridge teleport draynor', { x: NED.x + 1, z: NED.z - 1 }); };
+        if (!q.has(ITEM.blond)) {
+            await toDraynor();
+            if (!q.has(ITEM.wig)) {
+                await q.walk('to ned', [{ x: NED.x + 1, z: NED.z - 1, tol: 1 }]);
+                await q.openDoor('ned door', 3101, 3258);
+                await q.talk('ned', /^ned$/i, [/other things from wool/i, /some sort of wig/i, /please, make me a wig/i], () => q.has(ITEM.wig), NED, 60);
+            }
+            await q.useOnItem(ITEM.dye, ITEM.wig);
+            // 5. Aggie mixes the skin paste (aggie.rs2:25-33, 140-154).
+            if (!q.has(ITEM.paste)) await q.walk('to aggie', [{ x: AGGIE.x + 1, z: AGGIE.z - 1, tol: 1 }]);
+            if (!q.has(ITEM.blond)) await q.step('dye wig', () => q.useOnItem(ITEM.dye, ITEM.wig), () => q.has(ITEM.blond), 3, 4);
+            q.milestone('wig');
+        }
+        if (!q.has(ITEM.paste)) {
+            await toDraynor();
+            await q.walk('to aggie', [{ x: AGGIE.x + 1, z: AGGIE.z - 1, tol: 1 }]);
+            await q.openDoor('aggie door', 3088, 3258);
+            await q.talk('aggie', /^aggie$/i, [/make skin paste/i, /mix me some skin paste/i], () => q.has(ITEM.paste), AGGIE, 60);
+            q.milestone('paste');
+        }
 
-    // 7. Draynor: Leela gives the key and, with the disguise in the pack, sets 30 (leela.rs2:10-37).
-    await lumbridge('lumbridge teleport 3', { x: LEELA.x + 1, z: LEELA.z - 1 });
-    await fillPrayer();
-    if (!near(LEELA.x + 1, LEELA.z - 1, 2)) await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
-    await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
-    q.milestone(30);
+        // 6. Al Kharid: Osman takes the print and the bar; the key is made (osman.rs2:107-126).
+        if (needKey) {
+            if (x() < GATE.x) await lumbridge('lumbridge teleport 2', { x: GATE.x - 1, z: GATE.z });
+            await tollGate(false);
+            await q.walk('to osman 2', [{ x: OSMAN.x + 1, z: OSMAN.z - 1, tol: 2 }]);
+            await q.talk('osman 2', /^osman$/i, [/try to find the other items/i], () => !q.has(ITEM.print), OSMAN, 60);
+            q.milestone('keymade');
+        }
+
+        // 7. Draynor: Leela gives the key and, with the disguise in the pack, sets 30 (leela.rs2:10-37).
+        if (x() >= GATE.x) await lumbridge('lumbridge teleport 3', { x: LEELA.x + 1, z: LEELA.z - 1 });
+        await fillPrayer();
+        if (!near(LEELA.x + 1, LEELA.z - 1, 2)) await q.walk('to leela', [{ x: LEELA.x + 1, z: LEELA.z - 1, tol: 2 }]);
+        await talkWait('leela', /^leela$/i, [], () => q.has(ITEM.key) && q.sawText(/deal with the guard on the door/i) && !q.dialogOpen(), LEELA, 40);
+        q.milestone(30);
+    }
     // 8. Joe takes 3 beers via [opnpcu,joe] (40, joe_guard.rs2:9-43, skipping post-varp pages); the rope on Keli (50,
     // quest_prince.rs2:14-32); the key on the cell door from the north (:34-44); the prince takes the disguise and key.
-    await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
-    await protectMelee(true);
-    await jailDoor();
-    await shutJail([/^lady keli$/i, /^joe$/i]);
-    // Only the second handoff advances the quest. Three interrupted first handoffs also
-    // consume three beers, so measure each conversation separately.
-    let beers0 = q.cnt(ITEM.beer);
-    await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3,
-        JOE, 60, ITEM.beer, () => { beers0 = q.cnt(ITEM.beer); });
-    q.milestone(40);
-    // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
-    // 8: six ropes refused at the open door under guard hits).
-    await shutJail([/^lady keli$/i]);
-    const ropes = q.cnt(ITEM.rope);
-    const tied = () => q.cnt(ITEM.rope) < ropes;
-    for (let i = 0; i < 6 && !tied(); i++) {
-        await clearGuards();
-        const k = q.npc(/^lady keli$/i);
-        if (!k) { console.log('WARN no keli in view'); await q.walk('keli approach', [{ x: KELI.x, z: KELI.z, tol: 2 }]); continue; }
-        if (i > 0) q.stats.retries++;
-        // Outside a shut jail Keli has no route, and the client sends no use at all: six ropes went unsent from
-        // 3128,3247 (route run 47676156856 seed 9, "cant_reach: Using item on NPC ... no route"). The door opens first.
-        if (k.reachable === false) await jailDoor();
-        const r0 = q.st()?.opFeedback?.opRejectedCount ?? 0;
-        await q.useOnNpc(ITEM.rope, q.npc(/^lady keli$/i) ?? k);
-        // The mesbox comes before the rope leaves the pack (quest_prince.rs2:27-32), so its page is clicked.
-        await q.waitUntil(() => q.dialogOpen() || tied(), 12);
-        await q.converse([], tied, 6, true, ['R']);
-        if (tied()) break;
-        if (q.has(ITEM.rope)) console.log(`WARN rope ${i}: keli ${k.x},${k.z} d=${k.distance} me ${x()},${z()} rejected+${(q.st()?.opFeedback?.opRejectedCount ?? 0) - r0} msgs=${(q.st()?.gameMessages ?? []).slice(-2).map((m: any) => m.text).join(' / ')}`);
-    }
-    if (!tied()) await q.fail('rope keli');
-    if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
-    q.milestone(50);
-    // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
-    await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);
-    await q.talk('prince', /^prince ali$/i, [], () => !q.has(ITEM.skirt) && !q.dialogOpen(), { x: 3123, z: 3242 }, 60);
-    await protectMelee(false);
-    q.milestone(100);
-
-    // Teleport directly from inside the cell when Lumbridge Teleport is castable (spells/teleport.rs2:54-120); accounts
-    // that walk to Lumbridge exit the cell and jail first because the world router cannot path out through the cell door.
-    if (!q.canCast('magic:lumbridge_teleport')) {
-        await q.openDoor('cell door out', ALIDOOR.x, ALIDOOR.z);
-        await q.walk('out of cell', [{ x: 3128, z: 3245, tol: 1 }]);
+    if (FROM < 100) {
+        // A resume from 30 starts at Hassan's palace.
+        if (x() >= GATE.x) { await lumbridge('lumbridge teleport jail', { x: 3128, z: 3247 }); await fillPrayer(); }
+        await q.walk('to jail 2', [{ x: 3128, z: 3247, tol: 1 }]);
+        await protectMelee(true);
         await jailDoor();
-        await q.walk('out of jail', [{ x: 3128, z: 3248, tol: 1 }]);
+        if (FROM < 40) {
+            await shutJail([/^lady keli$/i, /^joe$/i]);
+            // Only the second handoff advances the quest. Three interrupted first handoffs also
+            // consume three beers, so measure each conversation separately.
+            let beers0 = q.cnt(ITEM.beer);
+            await talkWait('joe', /^joe$/i, [/i have some beer here/i], () => q.cnt(ITEM.beer) <= beers0 - 3,
+                JOE, 60, ITEM.beer, () => { beers0 = q.cnt(ITEM.beer); });
+            q.milestone(40);
+        }
+        // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
+        // 8: six ropes refused at the open door under guard hits).
+        if (FROM < 50) {
+            await shutJail([/^lady keli$/i]);
+            const ropes = q.cnt(ITEM.rope);
+            const tied = () => q.cnt(ITEM.rope) < ropes;
+            for (let i = 0; i < 6 && !tied(); i++) {
+                await clearGuards();
+                const k = q.npc(/^lady keli$/i);
+                if (!k) { console.log('WARN no keli in view'); await q.walk('keli approach', [{ x: KELI.x, z: KELI.z, tol: 2 }]); continue; }
+                if (i > 0) q.stats.retries++;
+                // Outside a shut jail Keli has no route, and the client sends no use at all: six ropes went unsent from
+                // 3128,3247 (route run 47676156856 seed 9, "cant_reach: Using item on NPC ... no route"). The door opens first.
+                if (k.reachable === false) await jailDoor();
+                const r0 = q.st()?.opFeedback?.opRejectedCount ?? 0;
+                await q.useOnNpc(ITEM.rope, q.npc(/^lady keli$/i) ?? k);
+                // The mesbox comes before the rope leaves the pack (quest_prince.rs2:27-32), so its page is clicked.
+                await q.waitUntil(() => q.dialogOpen() || tied(), 12);
+                await q.converse([], tied, 6, true, ['R']);
+                if (tied()) break;
+                if (q.has(ITEM.rope)) console.log(`WARN rope ${i}: keli ${k.x},${k.z} d=${k.distance} me ${x()},${z()} rejected+${(q.st()?.opFeedback?.opRejectedCount ?? 0) - r0} msgs=${(q.st()?.gameMessages ?? []).slice(-2).map((m: any) => m.text).join(' / ')}`);
+            }
+            if (!tied()) await q.fail('rope keli');
+            if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
+            q.milestone(50);
+        }
+        // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
+        await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);
+        await q.talk('prince', /^prince ali$/i, [], () => !q.has(ITEM.skirt) && !q.dialogOpen(), { x: 3123, z: 3242 }, 60);
+        await protectMelee(false);
+        q.milestone(100);
+
+        // Teleport directly from inside the cell when Lumbridge Teleport is castable (spells/teleport.rs2:54-120); accounts
+        // that walk to Lumbridge exit the cell and jail first because the world router cannot path out through the cell door.
+        if (!q.canCast('magic:lumbridge_teleport')) {
+            await q.openDoor('cell door out', ALIDOOR.x, ALIDOOR.z);
+            await q.walk('out of cell', [{ x: 3128, z: 3245, tol: 1 }]);
+            await jailDoor();
+            await q.walk('out of jail', [{ x: 3128, z: 3248, tol: 1 }]);
+        }
     }
 
     // 9. Al Kharid: Hassan queues the completion (hassan.rs2:24-26). The toll gate is free after saving the prince.
-    await lumbridge('lumbridge teleport 4', { x: GATE.x - 1, z: GATE.z });
+    if (x() < GATE.x) await lumbridge('lumbridge teleport 4', { x: GATE.x - 1, z: GATE.z });
     await tollGate(true);
     await q.walk('to hassan', [{ x: HASSAN.x - 1, z: HASSAN.z, tol: 1 }]);
     await q.talk('hassan 2', /^hassan$/i, [], () => questDone, HASSAN, 40, true);

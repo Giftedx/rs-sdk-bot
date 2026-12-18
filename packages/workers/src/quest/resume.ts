@@ -57,6 +57,22 @@ export function resumeFrom(resume: QuestResume, stage: number): number | undefin
     return resume.from ? resume.from(stage) : stage;
 }
 
+// Murder Mystery: %murderquest (varp 192) is 1 for the whole quest and 2 when complete (quest.constant). The proofs are
+// other varps that the client cannot read (193 poison proof, 194 evidence bits), so a resume runs the script again
+// from the guard: the window gives the thread again, the print match sets its bit again, and the salesman's question
+// sets the poison proof back to 1 before the murderer's talk and loc (poison_salesman.rs2, quest_murder.rs2). The
+// journal shows "indisputable evidence" once the poison proof is 3; the run is the same.
+export function murderJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 2;
+    if (/One of the guards has asked me for my help|I have indisputable evidence of who the murderer must be/i.test(text)) return 1;
+    if (/I can start this quest by speaking to one of the Guards/i.test(text)) return 0;
+    return undefined;
+}
+// A banked copy blocks a new one: the dagger's pickup checks the bank (quest_murder.rs2 opobj3,murderweapon), and each
+// suspect's barrel checks ~obj_gettotal (murderbarrela-f). The run uses the dagger and the two suspects of the thread.
+export const MURDER_HELD: readonly number[] = [1813, 1796, 1798, 1800, 1802, 1804, 1806];
+
 // Scorpion Catcher: %scorpcatcher (varp 76), quests/quest_scorpcatcher/configs/quest_scorpcatcher.constant and
 // quest.constant:51 (complete 6). The lines of scorpcatcher_journal.rs2 that only each stage shows, from the highest down.
 export function scorpionJournalStage(body: string): number | undefined {
@@ -85,6 +101,33 @@ export function squireJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Observatory Quest: %itgronigen (varp 112, quest_itgronigen.constant: 1 started, 2 planks, 3 bronze bar, 4 molten
+// glass, 5 lens mould, 6 lens; quest.constant complete 7). The lines of itgronigen_journal.rs2 that each stage adds,
+// from the highest down: stages 1-4 list the items given so far, 5 asks for the lens, 6 sends the player to the
+// observatory.
+export function itgronigenJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 7;
+    if (/has gone ahead to the Observatory\. He wants me to meet him/i.test(text)) return 6;
+    if (/Fine by me!/i.test(text)) return 5;
+    if (/1 lens mould/i.test(text)) return 4;
+    if (/1 molten glass/i.test(text)) return 3;
+    if (/1 bronze bar/i.test(text)) return 2;
+    if (/3 wooden planks/i.test(text)) return 1;
+    if (/I can start this quest by talking to the professor/i.test(text)) return 0;
+    return undefined;
+}
+const ITGRONIGEN_PLANK = 960, ITGRONIGEN_BRONZE = 2349, ITGRONIGEN_GLASS = 1775;
+const ITGRONIGEN_KEY = 601, ITGRONIGEN_MOULD = 602, ITGRONIGEN_LENS = 603;
+// The professor takes the planks at 1, the bar at 2 and the glass at 3; at 4 he keeps the mould and gives the glass
+// back, and at 5 he takes the lens (observatory_professor.rs2). A keep key or a mould from an earlier try saves the
+// cavern trip at 4; the glass and the mould (or the lens) are the lens at 5.
+export const itgronigenSpent = (stage: number): readonly number[] =>
+    stage >= 4 && stage !== 5 ? [ITGRONIGEN_PLANK, ITGRONIGEN_BRONZE, ITGRONIGEN_GLASS]
+        : stage >= 2 ? [ITGRONIGEN_PLANK, ...(stage >= 3 ? [ITGRONIGEN_BRONZE] : [])] : [];
+export const itgronigenHeld = (stage: number): readonly number[] =>
+    stage === 4 ? [ITGRONIGEN_KEY, ITGRONIGEN_MOULD] : stage === 5 ? [ITGRONIGEN_GLASS, ITGRONIGEN_MOULD, ITGRONIGEN_LENS] : [];
+
 // Druidic Ritual: %druidquest (varp 80), quests/quest_druid/configs/quest_druid.constant and quest.constant:19
 // (complete 4). Each branch of druid_journal.rs2, from the highest stage down: the struck lines of earlier stages come
 // back at later stages, so each test names the line that only its own stage shows.
@@ -96,6 +139,38 @@ export function druidJournalStage(body: string): number | undefined {
     if (/I should speak to Sanfew in the village to the South/i.test(text)) return 1;
     if (/I can start this quest by speaking to Kaqemeex/i.test(text)) return 0;
     return undefined;
+}
+
+// Demon Slayer: %demonstart (varp 222), quests/quest_demon/configs/demon.constant (Aris 1, Prysin 2, Traiborn's bones 3,
+// one more per bone to 28, Silverlight 29) and quest.constant:15 (complete 30). demon_journal.rs2 shows one key-hunt
+// text for 2-28 and lists only the keys in the inventory; the reader returns 2 plus a bit per key shown:
+// DEMON_KEY.drain for the 1st key (silverlight_key_3, 2401, from the sewer), rovin for the 2nd (2400) and traiborn for
+// the 3rd (2399). Every key comes again: Rovin gives his on each talk (captain_rovin.rs2:27-45), the drain drops a new
+// one when none is held or banked (demon_slayer.rs2:27-41), and Traiborn asks for 25 more bones (traiborn.rs2:2-3, 77-80).
+export const DEMON_KEY = { drain: 1, rovin: 2, traiborn: 4 } as const;
+export const DEMON_KEY_ITEM = { drain: 2401, rovin: 2400, traiborn: 2399 } as const;
+export function demonJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 30;
+    if (/I reclaimed the magical sword Silverlight/i.test(text)) return 29;
+    if (/Now I have all 3 keys/i.test(text)) return 2 + DEMON_KEY.drain + DEMON_KEY.rovin + DEMON_KEY.traiborn;
+    if (/Sir Prysin needs 3 keys/i.test(text)) {
+        return 2 + (/I have the 1st Key with me/i.test(text) ? DEMON_KEY.drain : 0) + (/I have the 2nd Key with me/i.test(text) ? DEMON_KEY.rovin : 0)
+            + (/I have the 3rd Key with me/i.test(text) ? DEMON_KEY.traiborn : 0);
+    }
+    if (/I should ask Sir Prysin in Varrock Palace where it is/i.test(text)) return 1;
+    if (/I can start this quest by speaking to the Gypsy/i.test(text)) return 0;
+    return undefined;
+}
+
+// The 25 bones are for Traiborn's key only: spent once that key is held, and at Silverlight. A key in the bank does not
+// show in the journal, so the bones stay in the kit then. The sweep takes every banked key and Silverlight.
+export function demonSpent(stage: number): readonly number[] {
+    return stage === 29 || (stage >= 2 && stage < 29 && ((stage - 2) & DEMON_KEY.traiborn) !== 0) ? [526] : [];
+}
+export function demonHeld(stage: number): readonly number[] {
+    if (stage === 29) return [2402];
+    return stage >= 2 ? [DEMON_KEY_ITEM.drain, DEMON_KEY_ITEM.rovin, DEMON_KEY_ITEM.traiborn] : [];
 }
 
 // Fight Arena: %arenaquest (varp 17), quests/quest_arena/configs/quest_arena.constant and quest.constant:3 (complete 14
@@ -185,6 +260,45 @@ export function crestHeld(stage: number): readonly number[] {
     return [];
 }
 
+// Throne of Miscellania: %misc_quest (varp 359; quest_misc.constant: King 10, Sigrid 20, King 30, Sigrid 40, Brand's
+// anthem 50, Ghrim's anthem 60, Sigrid's treaty 70, the treaty given 80, the King signed 90; complete 100). Two counters
+// in %misc_varbit_1 (varp 361) are hidden: Princess Astrid's affection (misc_journal.rs2 marriage_sub_quest shows only
+// "agreed to marry me", %misc_affection 40) and the approval (shown only at 90, while below 96 of 127). The stage is
+// %misc_quest, plus 1 when Astrid has agreed, plus 2 at 90 when the approval is 96 or more. quest-misc.ts courts Astrid
+// before the weeding and the peace, so a journal past 10 has her agreement; a stop inside her three sets (hidden
+// per-answer varbits, princess_astrid.rs2) has no resume. A second weeding is safe: at full approval the gardener says
+// "Don't trouble yourself further" and the herbs add nothing (weed_herbs.rs2).
+export const MISC_AGREED = 1;
+export const MISC_SUPPORTED = 2;
+export function miscJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 100;
+    const quest = /I gave the King the giant pen, and he signed the treaty/i.test(text) ? 90
+        : /I gave the King the treaty\./i.test(text) ? 80
+        : /Queen Sigrid gave me the treaty for the King to sign/i.test(text) ? 70
+        : /Advisor Ghrim made a better version/i.test(text) ? 60
+        : /Prince Brand composed an anthem/i.test(text) ? 50
+        : /national anthem\. I talked to Queen Sigrid/i.test(text) ? 40
+        : /sovereign nation\. I talked to King Vargas/i.test(text) ? 30
+        : /I talked to Queen Sigrid\./i.test(text) ? 20
+        : /I offered to become the new ruler of Miscellania/i.test(text) ? 10
+        : /I can start this quest by talking to King Vargas/i.test(text) ? 0
+        : undefined;
+    if (quest === undefined || quest === 0) return quest;
+    return quest + (/agreed to marry me/i.test(text) ? MISC_AGREED : 0)
+        + (quest === 90 && !/I need to get the support of the population/i.test(text) ? MISC_SUPPORTED : 0);
+}
+// Astrid's flowers, bow and ring after she agrees; the iron bar and the logs after the pen signed the treaty. Held:
+// the item that each peace stage hands on (prince_brand.rs2, advisor_ghrim.rs2, queen_sigrid.rs2, derrik.rs2).
+export function miscSpent(stage: number): readonly number[] {
+    if ((stage & MISC_AGREED) === 0) return [];
+    return stage >= 90 ? [2472, 841, 1635, 2351, 1511] : [2472, 841, 1635];
+}
+export function miscHeld(stage: number): readonly number[] {
+    const quest = stage - (stage % 10);
+    return quest === 50 ? [3894] : quest === 60 ? [3895] : quest === 70 ? [3896] : quest === 80 ? [3897, 3898] : [];
+}
+
 // Witch's House: %ballquest (varp 226), quests/quest_ball/configs/quest_ball.constant:1-6 and quest.constant:5. The
 // active lines of ball_journal.rs2, from the highest stage down. Stages 3 and 5 (the diary read after the mouse) show
 // one text (ball_journal.rs2:30-33): the parser names 3, and quest-ball.ts runs both alike.
@@ -258,6 +372,37 @@ export function grailSpent(stage: number): readonly number[] {
 
 export function grailExtra(stage: number): readonly { id: number; count: number }[] {
     return stage >= 2 && stage <= 7 ? [{ id: 995, count: 500 }] : [];
+}
+
+// Goblin Diplomacy: %goblinquest (varp 62; quest_gobdip.constant: bartender 1, orange asked 2, orange given 3, blue
+// given 4, brown given 5; quest.constant complete 6). Each stage's last journal line is its own; a later page keeps the
+// earlier lines struck through, so the reader checks the highest stage first. Wartface takes one armour a stage
+// (quest_gobdip.rs2 inv_del), and at 5 his greeting queues the reward (goblin_diplomacy_greet_player_reply case 5).
+export function gobdipJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 6;
+    if (/I should see if they liked the Brown Goblin Armour/i.test(text)) return 5;
+    if (/original Brown Goblin Armour to try out instead/i.test(text)) return 4;
+    if (/Blue Goblin Armour to try out instead/i.test(text)) return 3;
+    if (/I should bring the goblins some Orange Goblin Armour/i.test(text)) return 2;
+    if (/I should investigate before it turns into a full blown war/i.test(text)) return 1;
+    if (/I can start this quest by talking to the Bartender/i.test(text)) return 0;
+    return undefined;
+}
+const GOBDIP_MAIL = 288;
+const GOBDIP_ORANGE_DYE = 1769;
+const GOBDIP_BLUE_DYE = 1767;
+// The kit is 3 plain mails and both dyes. Each given colour drops its dye and one mail; spent removes every mail, extra
+// asks again for the mails still owed.
+export function gobdipSpent(stage: number): readonly number[] {
+    return stage >= 4 ? [GOBDIP_MAIL, GOBDIP_ORANGE_DYE, GOBDIP_BLUE_DYE] : stage === 3 ? [GOBDIP_MAIL, GOBDIP_ORANGE_DYE] : [];
+}
+export function gobdipExtra(stage: number): readonly { id: number; count: number }[] {
+    return stage === 4 ? [{ id: GOBDIP_MAIL, count: 1 }] : stage === 3 ? [{ id: GOBDIP_MAIL, count: 2 }] : [];
+}
+// A mail dyed before the stop (orange 286, blue 287) is taken from the bank.
+export function gobdipHeld(stage: number): readonly number[] {
+    return stage === 2 ? [286, 287] : stage === 3 ? [287] : [];
 }
 
 // Merlin's Crystal: %arthur (varp 14), quests/quest_arthur/configs/quest_arthur.constant:1-7 and quest.constant:4
@@ -428,6 +573,35 @@ export const SQUIRE_OPENER: QuestOpener = {
 const DRUID_RAW_MEATS = [2132, 2134, 2136, 2138];
 const DRUID_ENCHANTED_MEATS = [522, 523, 524, 525];
 
+// Ernest the Chicken: %haunted (varp 32), quests/quest_haunted/configs/quest_haunted.constant (Veronica 1, Oddenstein's
+// story 2) and complete 3 (veronica.rs2:17). The parts come at any stage (quest_haunted.rs2). At 2 haunted_journal.rs2
+// marks each part in the inventory struck through (@str@) and each missing one red (@dre@); the reader returns 2 plus
+// a HAUNTED_PART bit per part held. complete is 100 so those bits fit below it. The engine's line split puts @bla@
+// after a @str@ that follows a coloured line (FontType.split), so colour tags may stand between @str@ and the words.
+export const HAUNTED_PART = { oil: 4, gauge: 8, tube: 16 } as const;
+export const HAUNTED_COMPLETE = 100;
+const hauntedHeldPart = (body: string, part: string) => new RegExp(`@str@(?:@[a-z]{3}@)*1 ${part}`, 'i').test(body);
+export function hauntedJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return HAUNTED_COMPLETE;
+    if (/I've spoken to Dr Oddenstein/i.test(text)) {
+        return 2 + (hauntedHeldPart(body, 'Oil Can') ? HAUNTED_PART.oil : 0) + (hauntedHeldPart(body, 'Pressure Gauge') ? HAUNTED_PART.gauge : 0)
+            + (hauntedHeldPart(body, 'Rubber Tube') ? HAUNTED_PART.tube : 0);
+    }
+    if (/I need to find Ernest/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Veronica/i.test(text)) return 0;
+    return undefined;
+}
+
+// The fish food and the poison are for the pressure gauge, the spade for the closet key and so the rubber tube: spent
+// once the part shows in the journal. A banked part does not show; the sweep takes it.
+export function hauntedSpent(stage: number): readonly number[] {
+    return [...((stage & HAUNTED_PART.gauge) !== 0 ? [272, 273, 274] : []), ...((stage & HAUNTED_PART.tube) !== 0 ? [952] : [])];
+}
+export function hauntedHeld(stage: number): readonly number[] {
+    return stage >= 1 ? [277, 271, 276, 275, 274] : [];
+}
+
 // Death Plateau: two independent tracks in death_journal.rs2:
 //   %death_equiproom (0, 10, 20, 30, 40, 50, 55, 60, 70, 80=complete)
 //   ~death_get_map   (0..8)
@@ -497,6 +671,45 @@ export function deathHeld(stage: number): readonly number[] {
 function currentLine(phrase: string): RegExp {
     const words = phrase.split(' ').map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     return new RegExp(`@(?:dbl|dre)@${words.join('(?:\\s|@[a-z0-9]+@)+')}`, 'i');
+}
+
+// Prince Ali Rescue: %princequest (varp 273), quests/quest_prince/configs/quest_prince.constant (Hassan 10, Osman 20,
+// Leela's prep 30, Joe drunk 40, Keli tied 50, the prince out 100) and complete 110. At 20 prince_journal.rs2 says
+// "with me" for each disguise part in the inventory; the reader returns 20 plus a PRINCE_HELD bit for the key, the
+// paste and the wig. %prince_keystatus (made by Osman, claimed from Leela) is not in the journal.
+export const PRINCE_HELD = { key: 1, paste: 2, wig: 4 } as const;
+export function princeJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 110;
+    if (/I should return to Hassan to claim my reward/i.test(text)) return 100;
+    if (/I can now free Prince Ali/i.test(text)) return 50;
+    if (/The last thing I need to do is deal with Lady Keli/i.test(text)) return 40;
+    if (/Before I can free Prince Ali, I need to deal with the Guard/i.test(text)) return 30;
+    if (/Talk to Leela near Draynor Village for advice/i.test(text)) {
+        return 20 + (/I have a duplicate of the key with me/i.test(text) ? PRINCE_HELD.key : 0)
+            + (/I have some skin paste with me/i.test(text) ? PRINCE_HELD.paste : 0) + (/I have a wig suitable for a disguise with me/i.test(text) ? PRINCE_HELD.wig : 0);
+    }
+    if (/I should go and speak to Osman for details/i.test(text)) return 10;
+    if (/I can start this quest by speaking to Hassan/i.test(text)) return 0;
+    return undefined;
+}
+
+// The kit's parts by what they make: the soft clay and the bronze bar the key (Keli's print, Osman), the 3 wool and the
+// yellow dye the wig (Ned), the ashes, redberries, flour and water the paste (Aggie); then the beers for Joe (40) and
+// the rope for Keli (50). The prince takes the key and the disguise (100).
+const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
+export function princeSpent(stage: number): readonly number[] {
+    if (stage >= 20 && stage < 30) {
+        return [...((stage - 20) & PRINCE_HELD.key ? PRINCE_KEY_KIT : []), ...((stage - 20) & PRINCE_HELD.paste ? PRINCE_PASTE_KIT : []),
+            ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
+    }
+    if (stage < 30) return [];
+    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 50 ? [954] : []), ...(stage >= 100 ? [1013] : [])];
+}
+// The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
+export function princeHeld(stage: number): readonly number[] {
+    if (stage >= 20 && stage < 30) return [2423, 2421, 2418, 2419, 2424];
+    return stage >= 30 && stage < 100 ? [2418, 2419, 2424] : [];
 }
 
 // Regicide: %regicide_quest (varp 328, quests/quest_regicide/configs/quest_regicide.constant; complete 15). Stage 1 is set
@@ -760,6 +973,80 @@ export function drunkmonkSpent(stage: number): readonly number[] {
     return stage >= 70 ? [DRUNKMONK_WATER, DRUNKMONK_LOGS] : stage >= 50 ? [DRUNKMONK_WATER] : [];
 }
 
+// Sea Slug: %seaslugquest (quest_seaslug.constant: started 1, spoken Holgart 2, boat repaired 3, spoken Kennith 4, sailed
+// to Kent 5, spoken Kent 6, lit torch 7, Kennith needs an escape 8, panel opened 9, Kennith needs a path 10, saved
+// Kennith 11; quest.constant complete 12). The lines of seaslug_journal.rs2 that each stage adds, from the highest down.
+// The journal shows the same text at 4 and 5 and at 8 and 9: the reader returns the lower stage, and the script takes
+// both (quest-seaslug.ts: Holgart rows to the island at 4 and 5, the panel says "nothing interesting" at 9).
+export function seaslugJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 12;
+    if (/I need to take the boat back to shore and talk to Caroline/i.test(text)) return 11;
+    if (/Kennith can't get downstairs without some help/i.test(text)) return 10;
+    if (/I've created an opening to let Kenneth escape/i.test(text)) return 8;
+    if (/Kennith won't go near the Sea Slugs/i.test(text)) return 7;
+    if (/I should find a way of lighting this damp torch/i.test(text)) return 6;
+    if (/I've found Kennith, he's hiding behind some boxes/i.test(text)) return 4;
+    if (/I gave Holgart the Swamp Paste/i.test(text)) return 3;
+    if (/I've spoken to Holgart, but his boat is broken|I need to take the Swamp Paste to Holgart/i.test(text)) return 2;
+    if (/I need to talk to Holgart/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Caroline/i.test(text)) return 0;
+    return undefined;
+}
+const SEASLUG_PASTE = 1941;
+const SEASLUG_DRY_STICKS = 1468;
+const SEASLUG_TORCH = 596;
+// The paste goes to Holgart at 2. The dry sticks light the torch from 4 to 10 (the platform has more), and Bailey gives
+// a torch only from 6 to 9 (bailey.rs2), so at 10 the account needs its own (the boat puts a lit torch out).
+export const seaslugSpent = (stage: number): readonly number[] => (stage >= 3 ? [SEASLUG_PASTE] : []);
+export const seaslugHeld = (stage: number): readonly number[] =>
+    stage >= 4 && stage <= 10 ? [SEASLUG_DRY_STICKS, ...(stage >= 6 ? [SEASLUG_TORCH] : [])] : [];
+// The platform (two floors) and Kent's island lie in map square 43_51 (^seaslug_platform_coord, ^seaslug_island_coord).
+export const seaslugAtSea = (here: { x: number; z: number }): 'platform' | 'island' | undefined =>
+    here.x >= 2790 && here.x <= 2810 && here.z >= 3310 && here.z <= 3330 ? 'island'
+        : here.x >= 2755 && here.x <= 2792 && here.z >= 3266 && here.z <= 3296 ? 'platform' : undefined;
+
+// Big Chompy Bird Hunting: %chompybird (varp 293; quest_chompybird.constant: started 5, arrows given 10, toad questions
+// 15, rock off the chest 20, toad shown 25, toad dropped 30, chompy spawned 35, Rantz missed 40, bow lent 45, chompy
+// killed 50, told to cook 55, cooked 60; quest.constant complete 65). chompybird_journal.rs2 shows the same lines at
+// 15 and 20, at 30 and 35, and at 40 and 45, so the reader returns the lower stage: Rantz's talk and the script handle
+// both (rantz.rs2 rantz_main_dialogue). Rantz, Bugs and Fycie repeat their seasonings at 55 (rantz_tell_chompy_flavour,
+// bugs.rs2, fycie.rs2).
+export function chompybirdJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 65;
+    if (/I've cooked the chompy for that cheeky ogre/i.test(text)) return 60;
+    if (/I showed Rantz the chompy\. He seemed quite impressed/i.test(text)) return 55;
+    if (/I've killed a chompy bird!/i.test(text)) return 50;
+    if (/doesn't seem to be a very good shot/i.test(text)) return 40;
+    if (/I dropped a fatsy toady on the spot Rantz showed me/i.test(text)) return 30;
+    if (/I managed to trap some 'fatsy toadies'/i.test(text)) return 25;
+    if (/Rantz told me 'fatsy toadies' grow fat on swamp gas/i.test(text)) return 15;
+    if (/It turned out that 'stabbers' are a kind of specially made/i.test(text)) return 10;
+    if (/I agreed to get Rants some/i.test(text)) return 5;
+    if (/I can start this quest by speaking to the ogre Rantz/i.test(text)) return 0;
+    return undefined;
+}
+const CHOMPY_KIT = [946, 1755, 2862, 2859, 314, 2866, 1942, 1957, 2128, 1965, 1982, 1573];
+// The achey log, the wolf bones, the feathers and the bronze axe for the wolves make the arrows for Rantz (10); at 60
+// only the cooked chompy is left to hand over. Without them in spent, a resume fetched an axe from a spawn (889 ticks,
+// hosted run 50345252585 extra:sweep-chompybird-resume-60) and killed for 60 feathers (900 ticks, run 50345968850
+// extra:sweep-chompybird-resume-55-raw). The hunt keeps the 50 worn ogre arrows.
+const CHOMPY_ARROW_KIT = [2862, 2859, 1351, 314];
+export function chompybirdSpent(stage: number): readonly number[] {
+    return stage >= 60 ? [...CHOMPY_KIT, 1351] : stage >= 10 ? CHOMPY_ARROW_KIT : [];
+}
+// The bellows (the chest gives none while one is held or banked, ogre_chest.rs2), Rantz's bow (from 45 he sells another
+// only for coins, rantz.rs2:2-21), the raw chompy, and at 60 the cooked one.
+export function chompybirdHeld(stage: number): readonly number[] {
+    if (stage >= 60) return [2882];
+    return [
+        ...(stage >= 15 ? [2871, 2872, 2873, 2874] : []),
+        ...(stage >= 40 ? [2883] : []),
+        ...(stage >= 50 ? [2876] : []),
+    ];
+}
+
 // Sheep Shearer: %sheep (quest_sheep.constant: started 1, last wool 20; quest.constant complete 22). The journal names
 // the balls still owed: 20 - (%sheep - 1) (sheep_journal.rs2:13-15).
 export function sheepJournalStage(body: string): number | undefined {
@@ -844,6 +1131,11 @@ export function itwatchtowerOgreTasks(body: string): WatchtowerOgreTasks | undef
 }
 export function itwatchtowerFrom(stage: number): number | undefined {
     return stage === 1 || stage === 11 ? stage : undefined;
+}
+// The direct run (aio-quester.ts itwatchtower, after watchtower-prep.ts stages the quest items of a stopped run) goes on
+// from every stage: quest-itwatchtower.ts gates each block on its stage. Stage 2 also reads the ogre tasks.
+export function itwatchtowerDirectFrom(stage: number): number | undefined {
+    return stage >= 2 && stage <= 10 ? stage : itwatchtowerFrom(stage);
 }
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
@@ -1135,6 +1427,48 @@ export function upassJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Elemental Workshop: %elemental_workshop_bits (varp 299) holds bits, not a stage (quest_elemental_workshop.constant:
+// book read 1, key cut 2, water flowing 5, bellows fixed 6, furnace lit 7, workshop entered 13; quest.constant complete
+// bit 20). elemental_workshop_journal.rs2 shows read, cut and entered, and once entered one line each for the water,
+// the bellows, the furnace and a bar held in the inventory. The stage is 0, 1, 2, or ELEMENTAL_INSIDE plus the flags
+// below. The valves, the air lever and the boxes are not shown: the script reads them from the game messages.
+export const ELEMENTAL_INSIDE = 100;
+export const ELEMENTAL_WATER = 1;
+export const ELEMENTAL_BELLOWS = 2;
+export const ELEMENTAL_FURNACE = 4;
+export const ELEMENTAL_BAR = 8;
+export const ELEMENTAL_COMPLETE = 200;
+export function elementalJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return ELEMENTAL_COMPLETE;
+    if (/I have found a secret door in the Seers Village smithy/i.test(text)) {
+        return ELEMENTAL_INSIDE
+            + (/I managed to get the waterwheel in the northern water area going/i.test(text) ? ELEMENTAL_WATER : 0)
+            + (/The bellows in the eastern air area are now fixed/i.test(text) ? ELEMENTAL_BELLOWS : 0)
+            + (/I lit the furnace with lava taken from the trough/i.test(text) ? ELEMENTAL_FURNACE : 0)
+            + (/I have made a bar from the elemental ore/i.test(text) ? ELEMENTAL_BAR : 0);
+    }
+    if (/Cutting open the spine of the book with a blade/i.test(text)) return 2;
+    if (/I have found a battered book in a house in Seers Village/i.test(text)) return 1;
+    if (/I can start this quest by reading a book found in Seers village/i.test(text)) return 0;
+    return undefined;
+}
+const elementalFlag = (stage: number, flag: number) => stage >= ELEMENTAL_INSIDE && ((stage - ELEMENTAL_INSIDE) & flag) !== 0;
+// The bellows take the leather and a thread (the needle stays unused); the bar took the ore and the 4 coal, so the
+// pickaxe is not needed either (quest_elemental_workshop.rs2 elemental_workshop_fix_bellows, the furnace).
+export function elementalSpent(stage: number): readonly number[] {
+    return [
+        ...(elementalFlag(stage, ELEMENTAL_BELLOWS) ? [1741, 1734, 1733] : []),
+        ...(elementalFlag(stage, ELEMENTAL_BAR) ? [1275, 453] : []),
+    ];
+}
+// The book (the workbench needs it) and the key (the odd wall needs it) from the bank; inside, the ore, the bar and a
+// full lava bowl too. A lost book or key comes again from the bookcase and the knife (both check the inventory only).
+export function elementalHeld(stage: number): readonly number[] {
+    if (stage >= ELEMENTAL_INSIDE) return [2886, 2887, 2892, 2893, ...(elementalFlag(stage, ELEMENTAL_FURNACE) ? [] : [2889])];
+    return stage >= 2 ? [2886, 2887] : stage === 1 ? [2886] : [];
+}
+
 // Clock Tower: %cogquest (varp 10) bits 0-3, quests/quest_cog/configs/quest_cog.constant (complete 8, quest.constant).
 // Stages 1-4 show the same lines in cog_journal.rs2 with one struck "successfully placed" line for each cog on its spindle,
 // so the stage is 1 + the struck lines, the same as the varp (+1 for each cog). 5 = all four placed.
@@ -1195,6 +1529,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // (quest_scorpcatcher.rs2:14-39), so journal stages 2 and 3 both go on there. With the Barcrawl card in the pack the
     // script signs the bars left from where the account stands, so the sweep stages it in place; without the card it
     // starts west of the Barbarian Outpost gate (debug preset quest_scorpion_s2).
+    murder: { key: 'murder', title: /Murder Mystery/i, stage: murderJournalStage, complete: 2, held: () => MURDER_HELD },
     scorpion: {
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : undefined),
@@ -1221,6 +1556,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: (stage, _here, held) => stage === 5 && waterfallLedgeKit(held) ? 5 : undefined,
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
+    haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
@@ -1228,6 +1564,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
+    itgronigen: {
+        key: 'itgronigen', title: /Observatory Quest/i, stage: itgronigenJournalStage, complete: 7, spent: itgronigenSpent, held: itgronigenHeld,
+    },
     druid: {
         key: 'druid', title: /Druidic Ritual/i, stage: druidJournalStage, complete: 4,
         spent: (stage) => (stage >= 3 ? DRUID_RAW_MEATS : []),
@@ -1235,6 +1574,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     // The pack has no item that the quest takes: the barman's 5 coins come from the staged 20.
     arena: { key: 'arena', title: /Fight Arena/i, stage: arenaJournalStage, complete: 14, from: arenaFrom },
+    demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
     crest: { key: 'crest', title: /Family Crest/i, stage: crestJournalStage, complete: 11, spent: crestSpent, held: crestHeld },
@@ -1251,15 +1591,18 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 4 ? [MERLIN_LIT_CANDLE, MERLIN_UNLIT_CANDLE, MERLIN_EXCALIBUR] : stage === 5 ? [MERLIN_EXCALIBUR] : []),
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
+    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
+    gobdip: { key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld },
     ball: {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
     regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
+    prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
     // Stages 15 and 71 refuse. 15 never comes from quest-eadgar.ts. At 71 Eadgar still owes part of the items, the
     // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
@@ -1292,6 +1635,19 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         from: horrorFrom,
         spent: horrorSpent,
     },
+    // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
+    // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
+    seaslug: {
+        key: 'seaslug', title: /Sea Slug/i, stage: seaslugJournalStage, complete: 12, spent: seaslugSpent, held: seaslugHeld,
+        inPlace: (stage, here) => {
+            const sea = stage >= 3 ? seaslugAtSea(here) : undefined;
+            return sea && (stage !== 5 || sea === 'island') ? stage : undefined;
+        },
+    },
+    misc: {
+        key: 'misc', title: /Throne of Miscellania/i, stage: miscJournalStage, complete: 100, spent: miscSpent, held: miscHeld,
+        from: (stage) => ((stage & MISC_AGREED) !== 0 ? stage : undefined),
+    },
     tbwt: {
         key: 'tbwt',
         title: /Tai Bwo Wannai Trio/i,
@@ -1320,6 +1676,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
+    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld },
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },
 };
 

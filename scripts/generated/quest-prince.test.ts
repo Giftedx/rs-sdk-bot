@@ -54,6 +54,7 @@ function runPrinceAtCombat75(prayerGuard: '0' | '1', interruptions = 0) {
         dialogOpen: () => dlgOpen,
         planFor: () => undefined,
         milestone: () => {},
+        stageFrom: (env) => Number(process.env[env] ?? 0),
         guard: async () => {},
         waitTicks: async () => {},
         waitUntil: async () => true,

@@ -29,6 +29,7 @@ import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { accountOnline } from '../../packages/core/src/bot';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING } from '../ironman-live-run/owner-hold';
 
 const MAIN = process.argv[2]!;
@@ -84,12 +85,41 @@ type MainSession = NonNullable<NonNullable<Parameters<typeof openQuest>[0]>['ses
  * started. A helper that holds the key and the Phoenix half did its part already. MoreHaggis plan-19-qp-free-early sent
  * Mightyrod, the HaggisIron Hero's Quest Phoenix partner, to Reldo.
  */
-export function arravPartnerRefusals(journal: string | undefined, key: number, half: number): string[] {
+export function arravPartnerRefusals(journal: string | undefined, key: number, half: number, stage?: ArravStage): string[] {
     if (key >= 1 && half >= 1) return [];
     if (journal === 'complete') return ['Shield of Arrav complete: the Phoenix chest gives no second half'];
-    if (journal === 'started') return ['Shield of Arrav started without the key and the Phoenix half: the helper part starts at Reldo'];
-    return [];
+    if (journal !== 'started') return [];
+    // A started helper resumes its Phoenix part from its journal stage, or it gave its key and half to the main.
+    if (stage?.black) return ['Shield of Arrav started on the Black Arm side: the Phoenix chest is for the Phoenix side'];
+    if (stage) return [];
+    return ['Shield of Arrav started without the key and the Phoenix half: the helper part starts at Reldo'];
 }
+
+/**
+ * The two sides of a Shield of Arrav journal (quest_blackarmgang/scripts/blackarmgang_journal.rs2): `black` is
+ * %blackarmgang (1 the tramp, 2 Katrine asked for the crossbows, 3 joined) and `phoenix` is %phoenixgang (1 Reldo, 2
+ * the book, 3 Reldo again, 4 Baraek, 8 Straven asked for the report, 9 joined). Undefined while no line is read.
+ */
+export type ArravStage = { black: number; phoenix: number; complete: boolean };
+export function arravJournalStage(body: string): ArravStage | undefined {
+    const t = journalText(body);
+    if (/QUEST COMPLETE/i.test(t)) return { black: 0, phoenix: 0, complete: true };
+    const black = /allowed me to join the Black Arm Gang/i.test(t) ? 3
+        : /She offered to let me join the gang in return for stealing/i.test(t) ? 2
+        : /speak to (?:their leader, )?Katrine/i.test(t) ? 1 : 0;
+    const phoenix = /allowed me to join the Phoenix Gang/i.test(t) ? 9
+        : /in return for killing Jonny the Beard/i.test(t) ? 8
+        : /I should find them and join/i.test(t) ? 4
+        : /I should speak to him next/i.test(t) ? 3
+        : /if he knows anything more about this/i.test(t) ? 2
+        : /Reldo says there is a quest hidden/i.test(t) ? 1 : 0;
+    if (black || phoenix || /I can start this quest by speaking to Reldo/i.test(t)) return { black, phoenix, complete: false };
+    return undefined;
+}
+
+/** A joined Phoenix helper that holds neither the key nor its half traded them to the main before. */
+export const arravTraded = (stage: ArravStage | undefined, key: number, half: number): boolean =>
+    stage?.phoenix === 9 && key < 1 && half < 1;
 
 // Starts `start` at the first call and returns the same promise to every later call.
 export function onceStart<T>(start: () => Promise<T>): () => Promise<T> {
@@ -108,7 +138,34 @@ let m: Q | undefined, helper: Q | undefined;
 // costs none. Route chain 50261125121 seed 7 started the main first: the helper came out 18 ticks after the main
 // reached the store. A main that is already online starts its tramp talk before the helper's login: route chain
 // 50268999170 started it after, and the main stood 42-44 ticks idle on seeds 7, 8 and 9 while the helper logged in.
+// A started main goes on from its %blackarmgang (arravJournalStage). The row's bank-all step before this one banks its
+// quest items, so they come out of the bank first.
+// Benches: extra:arrav-resume-black-3, extra:arrav-resume-black-1, extra:arrav-helper-resume-phoenix-4.
+let mainStage = 0;
+const QUEST_ITEMS = [ITEM.key, ITEM.half1, ITEM.half2, ITEM.crossbow, ITEM.cert];
+const readStage = (q: Q) => readQuestJournalStage(q as never, 'blackarmgang', /shield of arrav/i, arravJournalStage);
+async function withdrawQuestItems(q: Q): Promise<void> {
+    if (q.cheb(3185, 3436) > 12 && q.cheb(3253, 3421) > 12) await q.walk('main bank', [{ x: 3185, z: 3436, tol: 2 }]);
+    await q.s.bot.openBank();
+    if (!(await q.waitUntil(() => !!q.st()?.bank?.isOpen, 15))) await q.fail('main bank unavailable');
+    for (const id of QUEST_ITEMS) {
+        const row = q.st()?.bank?.items?.find((i: any) => i.id === id && i.count > 0);
+        if (!row) continue;
+        const before = q.cnt(id);
+        await q.s.bot.withdrawItem(row, row.count);
+        await q.waitUntil(() => q.cnt(id) > before, 10);
+    }
+    await q.s.bot.closeBank();
+    await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
+}
 const mainPrep = async (q: Q) => {
+    const journal = questFlags((q.s as any).client)?.find(f => f.name === 'Shield of Arrav')?.state;
+    mainStage = journal === 'started' ? (await readStage(q)).black : 0;
+    if (mainStage > 0) {
+        await withdrawQuestItems(q);
+        console.log(`ARRAV_RESUME ${JSON.stringify({ black: mainStage, held: Object.fromEntries(QUEST_ITEMS.map(id => [id, q.cnt(id)])) })}`);
+        return;
+    }
     if (q.cheb(AT.tramp.x, AT.tramp.z) > 8) await q.walk('main to tramp', [{ x: AT.tramp.x, z: AT.tramp.z + 1, tol: 2 }]);
     // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
     await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp);
@@ -214,9 +271,11 @@ async function helperStore(q: Q): Promise<void> {
 // ---- The helper's Phoenix part (done once, before the main arrives) ----
 // It ends outside the weapon store door with the key and the Phoenix half. `--prepare-helper` stops there, logged out:
 // the tile of the quest_arrav_staged preset (packages/practice/src/presets-gang.ts).
-async function helperPart(q: Q): Promise<void> {
+// `from` is the helper's %phoenixgang from its journal (arravJournalStage): a helper that stopped part way goes on from
+// that step. Reldo serves only a quest not started, so a started helper never talks to him again from the start.
+async function helperPart(q: Q, from = 0): Promise<void> {
     const under = () => (q.pos()?.worldZ ?? 0) > 6000;
-    if (q.cnt(995) < 20) {
+    if (from < 4 && q.cnt(995) < 20) {
         const p = q.pos();
         const nearBank = !!p && p.level === 0 && (
             Math.max(Math.abs(p.worldX - 3185), Math.abs(p.worldZ - 3436)) <= 12
@@ -235,21 +294,31 @@ async function helperPart(q: Q): Promise<void> {
         await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
         if (q.cnt(995) < 20) await q.fail(`${PARTNER_KIT_MISSING} ["20 coins for Baraek"] helper needs 20 coins for Baraek (held=${q.cnt(995)})`);
     }
-    await q.talk('reldo 1', NPC.reldo, [/in search of a quest/i], () => q.sawText(/a book called 'the shield of arrav'/i), AT.reldo);
-    q.milestone('h-reldo');
-    // The take is after a chat page and a message box (quest_blackarmgang.rs2:8-12).
-    await q.step('bookcase', () => q.opLoc(loc(q, LOC.bookcase), 2), () => q.has(ITEM.book) || q.dialogOpen(), 15, 4);
-    await q.converse([], () => q.has(ITEM.book) && !q.dialogOpen(), 15);
-    if (!q.has(ITEM.book)) await q.fail('no book');
-    // Reading sets %phoenixgang 2 before the book opens (arrav_book.rs2:1-11).
-    await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' });
-    await q.waitTicks(1);
-    await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-    await q.talk('reldo 2', NPC.reldo, [], () => q.sawText(/baraek, the fur trader/i), AT.reldo);
-    q.milestone('h-book');
-    await q.walk('to baraek', [{ x: AT.baraek.x, z: AT.baraek.z - 1, tol: 3 }]);
-    await q.talk('baraek', NPC.baraek, [/where i can find the phoenix gang/i, /have 20 gold coins/i], () => q.sawText(/vtam corporation/i), AT.baraek);
-    q.milestone('h-baraek');
+    if (from < 1) {
+        await q.talk('reldo 1', NPC.reldo, [/in search of a quest/i], () => q.sawText(/a book called 'the shield of arrav'/i), AT.reldo);
+        q.milestone('h-reldo');
+    }
+    if (from < 2) {
+        // The take is after a chat page and a message box (quest_blackarmgang.rs2:8-12).
+        if (!q.has(ITEM.book)) {
+            await q.step('bookcase', () => q.opLoc(loc(q, LOC.bookcase), 2), () => q.has(ITEM.book) || q.dialogOpen(), 15, 4);
+            await q.converse([], () => q.has(ITEM.book) && !q.dialogOpen(), 15);
+        }
+        if (!q.has(ITEM.book)) await q.fail('no book');
+        // Reading sets %phoenixgang 2 before the book opens (arrav_book.rs2:1-11).
+        await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.book)!, optionIndex: 1, reason: 'SDK' });
+        await q.waitTicks(1);
+        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+    }
+    if (from < 3) {
+        await q.talk('reldo 2', NPC.reldo, [], () => q.sawText(/baraek, the fur trader/i), AT.reldo);
+        q.milestone('h-book');
+    }
+    if (from < 4) {
+        await q.walk('to baraek', [{ x: AT.baraek.x, z: AT.baraek.z - 1, tol: 3 }]);
+        await q.talk('baraek', NPC.baraek, [/where i can find the phoenix gang/i, /have 20 gold coins/i], () => q.sawText(/vtam corporation/i), AT.baraek);
+        q.milestone('h-baraek');
+    }
     const downCellar = async (label: string) => {
         await q.walk(`${label} cellar`, [{ x: 3244, z: 3382, tol: 1 }]);
         await q.climb(`${label} down`, () => loc(q, LOC.cellar, /ladder/i), /climb-down/i, under);
@@ -258,16 +327,23 @@ async function helperPart(q: Q): Promise<void> {
         await q.walk(`${label} hq ladder`, [{ x: 3244, z: 9782, tol: 1 }]);
         await q.climb(`${label} up`, () => loc(q, LOC.hqLadder, /ladder/i), /climb-up/i, () => !under());
     };
-    await downCellar('straven 1');
-    await q.talk('straven 1', NPC.straven, [/i know who you are/i, /offer you my services/i], () => q.sawText(/jonny the beard/i), AT.straven);
-    q.milestone('h-straven');
-    await upLadder('jonny');
-    await q.walk('to jonny', [{ x: AT.jonny.x, z: AT.jonny.z, tol: 4 }]);
-    await killAndLoot(q, 'jonny', NPC.jonny, AT.jonny, () => q.has(ITEM.report), ITEM.report);
-    q.milestone('h-report');
-    await downCellar('straven 2');
-    await q.talk('straven 2', NPC.straven, [], () => q.has(ITEM.key), AT.straven);
-    q.milestone('h-joined');
+    if (from < 8) {
+        await downCellar('straven 1');
+        await q.talk('straven 1', NPC.straven, [/i know who you are/i, /offer you my services/i], () => q.sawText(/jonny the beard/i), AT.straven);
+        q.milestone('h-straven');
+    }
+    if (from < 9) {
+        if (!q.has(ITEM.report)) {
+            if (under()) await upLadder('jonny');
+            await q.walk('to jonny', [{ x: AT.jonny.x, z: AT.jonny.z, tol: 4 }]);
+            await killAndLoot(q, 'jonny', NPC.jonny, AT.jonny, () => q.has(ITEM.report), ITEM.report);
+            q.milestone('h-report');
+        }
+        if (!under()) await downCellar('straven 2');
+        await q.talk('straven 2', NPC.straven, [], () => q.has(ITEM.key), AT.straven);
+        q.milestone('h-joined');
+    }
+    if (!under()) await downCellar('hq');
     // The HQ door (joined: it opens and moves the player through, quest_blackarmgang.rs2:14-30, 66-86), the chest.
     await q.walk('hq door', [{ x: LOC.hqDoor.x, z: LOC.hqDoor.z + 1, tol: 1 }]);
     await q.step('hq door in', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 9999) <= LOC.hqDoor.z, 10, 4);
@@ -283,18 +359,24 @@ async function helperPart(q: Q): Promise<void> {
 
 try {
     const journal = questFlags((h.s as any).client)?.find(f => f.name === 'Shield of Arrav')?.state;
-    const refusals = arravPartnerRefusals(journal, h.cnt(ITEM.key), h.cnt(ITEM.half1));
+    const hStage = journal === 'started' ? await readStage(h) : undefined;
+    const refusals = arravPartnerRefusals(journal, h.cnt(ITEM.key), h.cnt(ITEM.half1), hStage);
     if (refusals.length) await h.fail(`${PARTNER_CANNOT_SERVE} ${JSON.stringify(refusals)}`);
+    const traded = arravTraded(hStage, h.cnt(ITEM.key), h.cnt(ITEM.half1));
+    if (hStage) console.log(`ARRAV_HELPER_RESUME ${JSON.stringify({ phoenix: hStage.phoenix, traded })}`);
     if (PREPARE) {
-        await helperPart(h);
+        if (traded) return await h.end(true, 'phoenix-traded');
+        await helperPart(h, hStage?.phoenix ?? 0);
         const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);
         return await h.end(half === 1 && key === 1, `phoenix-ready half=${half} key=${key}`);
     }
     // A helper that holds the key and the Phoenix half did its part before (a --prepare-helper pre-stage).
-    const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));
-    if (!staged) await helperPart(h);
-    if (!h.has(ITEM.key) || !h.has(ITEM.half1)) await h.fail(`helper not ready key=${h.cnt(ITEM.key)} half1=${h.cnt(ITEM.half1)}`);
-    await helperStore(h);
+    const staged = READY || traded || (h.has(ITEM.key) && h.has(ITEM.half1));
+    if (!staged) await helperPart(h, hStage?.phoenix ?? 0);
+    if (!traded) {
+        if (!h.has(ITEM.key) || !h.has(ITEM.half1)) await h.fail(`helper not ready key=${h.cnt(ITEM.key)} half1=${h.cnt(ITEM.half1)}`);
+        await helperStore(h);
+    }
     const helperPrep = h.T();
     console.log(`MILESTONE helper-ready ${helperPrep}`);
     startMain();
@@ -303,19 +385,29 @@ try {
     let mainTicks = -1;
     const sees = (a: Q, name: string) => seesPartner(a.st()?.nearbyPlayers ?? [], name);
 
-    if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
-    // 2. The trade: the key and the Phoenix half only. Both are partner-quest items, so the main stays an Iron Man.
-    const serve = q.s.bot.serveTrades({ from: exact(HELPER), maxTrades: 1, timeout: 60_000 });
-    const give = await h.s.bot.trade(exact(MAIN), { give: [{ item: /^key$/i, amount: 1 }, { item: /^broken shield$/i, amount: 1 }], timeout: 60_000 });
-    await serve;
-    if (!q.has(ITEM.key) || !q.has(ITEM.half1)) await q.fail(`trade: ${give.success ? 'ok' : (give as any).message} key=${q.has(ITEM.key)} half1=${q.has(ITEM.half1)}`);
-    q.milestone('trade');
+    // A main that went on past the trade holds the half (or the certificates it gave): a traded helper has nothing left.
+    const needStore = mainStage < 3 && q.cnt(ITEM.crossbow) < 2;
+    if (traded) {
+        if (q.cnt(ITEM.cert) < 2 && !q.has(ITEM.half1)) await q.fail('helper traded its half before; the main holds no half');
+        if (needStore && !q.has(ITEM.key)) await q.fail('helper traded its key before; the main holds no key');
+    } else {
+        if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
+        // 2. The trade: the key and the Phoenix half only. Both are partner-quest items, so the main stays an Iron Man.
+        const serve = q.s.bot.serveTrades({ from: exact(HELPER), maxTrades: 1, timeout: 60_000 });
+        const give = await h.s.bot.trade(exact(MAIN), { give: [{ item: /^key$/i, amount: 1 }, { item: /^broken shield$/i, amount: 1 }], timeout: 60_000 });
+        await serve;
+        if (!q.has(ITEM.key) || !q.has(ITEM.half1)) await q.fail(`trade: ${give.success ? 'ok' : (give as any).message} key=${q.has(ITEM.key)} half1=${q.has(ITEM.half1)}`);
+        q.milestone('trade');
+    }
     // 3. The weapon store: the key on the door from the north, the ladder, both crossbows, out again.
-    await storeIn(q);
-    await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
-    await takeCrossbows(q);
-    q.milestone('crossbows');
-    await storeOut(q);
+    if (needStore) {
+        if (q.cheb(AT.store.x, AT.store.z) > 2) await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
+        await storeIn(q);
+        await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+        await takeCrossbows(q);
+        q.milestone('crossbows');
+        await storeOut(q);
+    }
 
     // The helper waits beside the king for the second certificate (runs beside the main's part).
     const helperTail = (async () => {
@@ -330,35 +422,44 @@ try {
     // 4. Katrine: her room is reached from the east through two shut doors (loc_1530 at 3196,3384 and 3190,3384,
     // maps/m49_52.jm2); the HQ door 3185,3388 stays shut until joined. "Ok, no problem." sets 2. Her first talk does not
     // look at the crossbows (katrine.rs2 katrine_standard), so the second talk follows in the same visit: joined (3).
-    (q.s.sdk as any).blockDoorTemporarily?.(0, LOC.baDoor.x, LOC.baDoor.z, 120_000);
-    await q.walk('to katrine', [{ x: 3197, z: 3384, tol: 0 }]);
-    await q.openDoor('katrine door 1', 3196, 3384);
-    await q.dash('katrine room', 3191, 3384, 0, 10);
-    await q.openDoor('katrine door 2', 3190, 3384);
-    await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
-        () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
-    q.milestone(2);
-    await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
-    q.milestone(3);
-    // 5. The HQ door, the stairs, the cupboard (Open, then Search).
-    await q.walk('ba door', [{ x: LOC.baDoor.x, z: LOC.baDoor.z - 1, tol: 0 }]);
-    await q.step('ba door in', () => q.opLoc(loc(q, LOC.baDoor), 1), () => (q.pos()?.worldZ ?? 0) >= LOC.baDoor.z, 10, 4);
-    await q.climb('ba stairs up', () => loc(q, LOC.baStairs, /stair/i), /climb-up/i, () => q.lvl() === 1);
-    await searchFor(q, 'cupboard', LOC.cupboard, 2401, ITEM.half2);
-    q.milestone('half2');
-    // Climb down and clear the Black Arm door first when the account cannot cast Varrock Teleport.
-    if (!q.canCast('magic:varrock_teleport')) {
-        await q.climb('ba stairs down', () => q.findLoc((l: any) => l.x === LOC.baStairsTop.x && l.z === LOC.baStairsTop.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? LOC.baStairsTop, /climb-down/i, () => q.lvl() === 0);
-        await q.walk('ba door out walk', [{ x: LOC.baDoor.x, z: LOC.baDoor.z, tol: 0 }]);
-        await q.step('ba door out', () => q.opLoc(loc(q, LOC.baDoor), 1), () => (q.pos()?.worldZ ?? 9999) < LOC.baDoor.z, 10, 4);
-        await q.waitTicks(1);
+    if (mainStage < 3) {
+        (q.s.sdk as any).blockDoorTemporarily?.(0, LOC.baDoor.x, LOC.baDoor.z, 120_000);
+        await q.walk('to katrine', [{ x: 3197, z: 3384, tol: 0 }]);
+        await q.openDoor('katrine door 1', 3196, 3384);
+        await q.dash('katrine room', 3191, 3384, 0, 10);
+        await q.openDoor('katrine door 2', 3190, 3384);
+        if (mainStage < 2) {
+            await q.talk('katrine 1', NPC.katrine, [/heard you're the black arm gang/i, /rather not reveal my sources/i, /become a member of your gang/i, /give me a try/i, /ok, no problem/i],
+                () => q.sawText(/weapon stash just next to a temple/i), { x: 3190, z: 3384 });
+            q.milestone(2);
+        }
+        await q.talk('katrine 2', NPC.katrine, [], () => q.cnt(ITEM.crossbow) === 0, AT.katrine);
+        q.milestone(3);
     }
-    // Varrock teleport from the cupboard (3212,3424, 43 tiles from the museum): the walk from the HQ door was 56 ticks.
-    await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
+    // 5. The HQ door, the stairs, the cupboard (Open, then Search).
+    const cupboard = q.cnt(ITEM.cert) < 2 && !q.has(ITEM.half2);
+    if (cupboard) {
+        await q.walk('ba door', [{ x: LOC.baDoor.x, z: LOC.baDoor.z - 1, tol: 0 }]);
+        await q.step('ba door in', () => q.opLoc(loc(q, LOC.baDoor), 1), () => (q.pos()?.worldZ ?? 0) >= LOC.baDoor.z, 10, 4);
+        await q.climb('ba stairs up', () => loc(q, LOC.baStairs, /stair/i), /climb-up/i, () => q.lvl() === 1);
+        await searchFor(q, 'cupboard', LOC.cupboard, 2401, ITEM.half2);
+        q.milestone('half2');
+        // Climb down and clear the Black Arm door first when the account cannot cast Varrock Teleport.
+        if (!q.canCast('magic:varrock_teleport')) {
+            await q.climb('ba stairs down', () => q.findLoc((l: any) => l.x === LOC.baStairsTop.x && l.z === LOC.baStairsTop.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? LOC.baStairsTop, /climb-down/i, () => q.lvl() === 0);
+            await q.walk('ba door out walk', [{ x: LOC.baDoor.x, z: LOC.baDoor.z, tol: 0 }]);
+            await q.step('ba door out', () => q.opLoc(loc(q, LOC.baDoor), 1), () => (q.pos()?.worldZ ?? 9999) < LOC.baDoor.z, 10, 4);
+            await q.waitTicks(1);
+        }
+        // Varrock teleport from the cupboard (3212,3424, 43 tiles from the museum): the walk from the HQ door was 56 ticks.
+        await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
+    }
     // 6. The curator: both halves give 2 certificates (curator.rs2:7-23).
-    await q.walk('to curator', [{ x: AT.curator.x, z: AT.curator.z - 1, tol: 3 }]);
-    await q.talk('curator', NPC.curator, [], () => q.cnt(ITEM.cert) >= 2, AT.curator);
-    q.milestone(4);
+    if (q.cnt(ITEM.cert) < 2) {
+        await q.walk('to curator', [{ x: AT.curator.x, z: AT.curator.z - 1, tol: 3 }]);
+        await q.talk('curator', NPC.curator, [], () => q.cnt(ITEM.cert) >= 2, AT.curator);
+        q.milestone(4);
+    }
     // 7. King Roald: one certificate, 600 coins, the quest (king_roald.rs2:9-28).
     await q.walk('to king', [{ x: AT.king.x, z: AT.king.z - 1, tol: 2 }]);
     // 8. The second certificate to the helper. The king takes one certificate from each player in its own dialog
