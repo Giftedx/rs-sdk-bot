@@ -6,7 +6,7 @@
 // scan, and the logged-out wait costs no board tick. Live census of 3 samples 20 s apart, 1,064 players online: 1 other
 // player at the Shilo gem rocks in each sample (combat 126), 0 at the Heroes' Guild runite rocks.
 import { loadOwners } from './fleet';
-import type { SpotRecord } from './gather/respawn-race';
+import type { SpotRecord } from './gather';
 import { RosterFeed, type RosterRow } from './roster-feed';
 import { holdForSpot, isSpotSite, readSpotRecord, spotSitePath, type SpotHoldResult } from './spot-hold';
 import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from './websocket-proxy';

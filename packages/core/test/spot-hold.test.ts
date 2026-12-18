@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SpotRecord } from '../src/gather/respawn-race';
+import type { SpotRecord } from '../src/gather';
 import { relogBeatsWait } from '../src/relog-cost';
 import {
     holdForSpot,

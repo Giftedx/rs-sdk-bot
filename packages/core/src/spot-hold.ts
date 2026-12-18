@@ -12,14 +12,13 @@
 // account itself, or that gives no due unit ends the hold at once, and the rerun logs in as it does with no spotter.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { dueTarget, type SpotRecord } from './gather/respawn-race';
+import { dueTarget, type SpotRecord } from './gather';
 import { PROTECTED_IRONMAN_ACCOUNTS } from './ironman-ground-gate';
 import { liveRoot } from './practice-paths';
-import type { ResourceSite } from './site-census';
 import { MAIN_ACCOUNT, RESERVED_ACCOUNTS } from './specialist-boards';
 import { LIVE_TICK_MS } from './websocket-proxy';
 
-/** A site that a spotter watches: its record file and done file under the live root, and its server respawn delay. */
+/** A site that a spotter watches (a key of site-census.ts RESOURCE_SITES): its record file and done file under the live root, and its server respawn delay. */
 export interface SpotSite { readonly file: string; readonly doneFile: string; readonly respawnTicks: number }
 
 /**
@@ -30,7 +29,7 @@ export interface SpotSite { readonly file: string; readonly doneFile: string; re
 export const SPOT_SITES = {
     'heroes-runite': { file: 'runite-spot.json', doneFile: 'runite-spot.done', respawnTicks: 2400 },
     'shilo-gems': { file: 'shilo-gem-spot.json', doneFile: 'shilo-gem-spot.done', respawnTicks: 200 },
-} as const satisfies Partial<Record<ResourceSite, SpotSite>>;
+} as const satisfies Record<string, SpotSite>;
 export type SpotSiteKey = keyof typeof SPOT_SITES;
 
 export const isSpotSite = (site: string): site is SpotSiteKey => Object.prototype.hasOwnProperty.call(SPOT_SITES, site);
