@@ -405,7 +405,9 @@ function uncutCause(p: Phase, st: PhaseStat, uncut: number): string {
     if (p === 'combat') return `combat hit rolls ${uncut} t`;
     if (p === 'travel') return `walks above the path floor ${uncut} t`;
     const timer = Math.min(st.timer, uncut);
-    const parts = timer ? [`${[...st.timerBy].sort((a, b) => b[1] - a[1]).map(([k]) => k).join(', ')} chance timers ${timer} t`] : [];
+    // A timer that ends in a skill's effect is that skill's chance roll; one with no new command is a server delay.
+    const skills = [...st.timerBy].filter(([k]) => k !== 'no new command').sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const parts = timer ? [`${skills.length ? `${skills.join(', ')} chance timers` : 'server delays'} ${timer} t`] : [];
     if (uncut > timer) parts.push(`${uncut - timer} t with no named cause`);
     return parts.join(', ');
 }
@@ -555,7 +557,9 @@ export function readyRowLine(row: string, reports: readonly AttemptReport[], cod
     const cost = reports.map(r => r.ticks + 6 * r.logins);
     const lo = Math.min(...cost), hi = Math.max(...cost);
     const passed = code.filter(Boolean).length;
-    return `READY_ROW ${row}: code ${passed === code.length ? 'pass' : 'fail'} on ${passed}/${code.length} attempt(s); board cost ${reports.map((r, i) => `${r.attempt.label} ${cost[i]}`).join(', ')}; spread ${lo}-${hi} t (${lo ? Math.round((hi - lo) / lo * 100) : 0}%); method: the reviewer's "method" in ready-rows.json`;
+    // A bench label holds the record's folder: keep its last part (seed-7 aiobf_x).
+    const label = (r: AttemptReport) => r.attempt.label.replace(/\S*[\\/]/g, '');
+    return `READY_ROW ${row}: code ${passed === code.length ? 'pass' : 'fail'} (${passed}/${code.length} attempt(s) pass); board cost ${reports.map((r, i) => `${label(r)} ${cost[i]}`).join(', ')}; spread ${lo}-${hi} t (${lo ? Math.round((hi - lo) / lo * 100) : 0}%); method: the reviewer's "method" in ready-rows.json`;
 }
 
 /** Print the measure of each attempt and the bench against live comparison (the header of this file). */

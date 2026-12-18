@@ -100,7 +100,7 @@ test('the report prints the board cost, the waste above floor, and bench against
     expect(text).toContain('MEASURE bench seed 7: board cost 15 t = logged-in 9 t + 6 x 1 login(s)');
     expect(text).toMatch(/WASTE \d+ t above floor: travel \+\d+/);
     expect(text).toContain('READY_CHECK code pass; uncuttable: travel');
-    expect(text).toMatch(/READY_ROW r: code pass on 2\/2 attempt\(s\); board cost bench seed 7 15, live A 11; spread 11-15 t \(36%\)/);
+    expect(text).toMatch(/READY_ROW r: code pass \(2\/2 attempt\(s\) pass\); board cost bench seed 7 15, live A 11; spread 11-15 t \(36%\)/);
     expect(text).toContain('BENCH_VS_LIVE r: bench 1 attempt(s) mean 9 t, live 1 mean 5 t');
     expect(text).toMatch(/ {2}travel: bench 8 t, live 4 t \(\+4\)/);
 });
@@ -112,7 +112,7 @@ test('the ready check names a phase over its margin and the ticks that code can 
     const out: string[] = [];
     measureReport('r', [{ label: 'live A', kind: 'live', spans: [measureSpan(lines, 0, 32, info)] }], l => out.push(l));
     expect(out.join('\n')).toContain('READY_CHECK code fail: wait cut 31 t over a margin of 20 (+31 above floor); uncuttable: none');
-    expect(out.join('\n')).toContain('READY_ROW r: code fail on 0/1 attempt(s)');
+    expect(out.join('\n')).toContain('READY_ROW r: code fail (0/1 attempt(s) pass)');
 });
 
 test('the code check passes excess that code cannot cut and names it; cuttable ticks over the margin fail', () => {
@@ -131,9 +131,9 @@ test('the code check passes excess that code cannot cut and names it; cuttable t
     ]);
     const phases = phaseWaste(stats, new Map());
     const action = phases.find(w => w.p === 'action')!;
-    expect([action.n, action.cut, action.uncut, action.uncutCause]).toEqual([238, 2, 236, 'Woodcutting, no new command chance timers 147 t, 89 t with no named cause']);
+    expect([action.n, action.cut, action.uncut, action.uncutCause]).toEqual([238, 2, 236, 'Woodcutting chance timers 147 t, 89 t with no named cause']);
     expect(codeCheck(phases).over.map(w => w.p)).toEqual(['wait']);
-    expect(readyCheckLine(phases)).toBe('READY_CHECK code fail: wait cut 32 t over a margin of 20 (+32 above floor); uncuttable: action 236 t (Woodcutting, no new command chance timers 147 t, 89 t with no named cause); combat 60 t (combat hit rolls 60 t)');
+    expect(readyCheckLine(phases)).toBe('READY_CHECK code fail: wait cut 32 t over a margin of 20 (+32 above floor); uncuttable: action 236 t (Woodcutting chance timers 147 t, 89 t with no named cause); combat 60 t (combat hit rolls 60 t)');
     // Without the bot waits the same luck passes the code check.
     const lucky = phaseWaste(new Map([...stats, ['wait', stat({ commands: 0 })]]), new Map());
     expect(readyCheckLine(lucky)).toStartWith('READY_CHECK code pass; uncuttable: action 236 t');
