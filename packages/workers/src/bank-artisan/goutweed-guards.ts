@@ -117,6 +117,17 @@ export function dangerAt(guards: readonly TrackedGuard[], ahead: number): Set<nu
     return out;
 }
 
+/** A 2-tile move from `a` to `b` (keys) that could pass through a tile of `via`. */
+function passesNear(a: number, b: number, via: ReadonlySet<number>): boolean {
+    const ax = Math.floor(a / 65536), az = a % 65536, bx = Math.floor(b / 65536), bz = b % 65536;
+    if (Math.max(Math.abs(ax - bx), Math.abs(az - bz)) < 2) return false;
+    for (const v of via) {
+        const vx = Math.floor(v / 65536), vz = v % 65536;
+        if (Math.max(Math.abs(ax - vx), Math.abs(az - vz)) === 1 && Math.max(Math.abs(bx - vx), Math.abs(bz - vz)) === 1) return true;
+    }
+    return false;
+}
+
 export interface CratePlan { tiles: Tile[]; ticks: number; robust: boolean }
 
 /**
@@ -128,6 +139,11 @@ export interface CratePlan { tiles: Tile[]; ticks: number; robust: boolean }
 export function planCrateWalk(o: {
     from: Tile; goal: Tile; guards: readonly TrackedGuard[]; canStep: CanStep; step?: number; horizon?: number;
     box?: { x0: number; x1: number; z0: number; z1: number };
+    /**
+     * NPC tiles (x*65536+z) that no tick may pass through: a 2-tile move whose middle tile could be one of them is
+     * refused, because the client picks the middle tile of a 2-tile click and the server then stops the player there.
+     */
+    noVia?: ReadonlySet<number>;
 }): CratePlan | null {
     const step = o.step ?? 2, horizon = o.horizon ?? 60;
     const box = o.box ?? { x0: SQUARE.x + 24, x1: SQUARE.x + 56, z0: SQUARE.z + 20, z1: SQUARE.z + 50 };
@@ -159,6 +175,7 @@ export function planCrateWalk(o: {
                 }
                 for (const nk of reach) {
                     if (next.has(nk) || dz(j).has(nk)) continue;
+                    if (o.noVia?.size && passesNear(k, nk, o.noVia)) continue;
                     const goal = nk === key(o.goal);
                     if (robust && !goal && dz(j + 1).has(nk)) continue;
                     next.set(nk, k);

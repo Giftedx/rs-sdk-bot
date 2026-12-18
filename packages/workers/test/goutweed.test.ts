@@ -6,7 +6,7 @@ import {
     type CanStep, type Tile,
 } from '../src/bank-artisan/goutweed-guards';
 import {
-    GOUTWEED_ID, STOREROOM_DOOR, createGuardTracker, goutweedTripRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
+    GOUTWEED_ID, SLEEPING_GUARD, STOREROOM_DOOR, createGuardTracker, withBlocked, goutweedTripRunes, loadCanStep, runGoutweedCrate, runGoutweedTrip, withDoorShut,
     type GoutweedTripDeps,
 } from '../src/bank-artisan/goutweed';
 import { parseHerbloreDruidsOptions } from '../src/bank-artisan/herblore-druids';
@@ -110,24 +110,23 @@ function storeroom(seed: number) {
     let tick = 0, player: Tile = { ...KNOCKOUT_TILE }, goutweed = 0, dialog = false;
     let target: { t: Tile; run: boolean } | null = null, op = false, teleportAt = -1, immuneUntil = -1;
     let hits = 0, energy = 10000;
+    // The server move check: the collision map plus the tile of the sleeping guard (npc 1150, vislevel=hide).
+    const serverStep = withBlocked(realStep, new Set([SLEEPING_GUARD.x * 65536 + SLEEPING_GUARD.z]));
     const listeners = new Set<() => void>();
+    // The server's step toward the clicked tile (PathingEntity.ts validateAndAdvanceStep): the diagonal, else the x
+    // step, else the z step, and no move when all are blocked. A click is 1-2 tiles away, so the client path is the
+    // straight line.
     const route = (from: Tile, to: Tile, steps: number): Tile => {
-        // Breadth-first on the map; the player takes up to `steps` steps of the shortest walk.
-        const prev = new Map<number, number>([[from.x * 65536 + from.z, -1]]);
-        let front = [from];
-        while (front.length && !prev.has(to.x * 65536 + to.z)) {
-            const nf: Tile[] = [];
-            for (const t of front) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-                const n = { x: t.x + dx, z: t.z + dz }, k = n.x * 65536 + n.z;
-                if ((!dx && !dz) || prev.has(k) || !realStep(t.x, t.z, dx, dz)) continue;
-                prev.set(k, t.x * 65536 + t.z);
-                nf.push(n);
-            }
-            front = nf;
+        let at = { ...from };
+        for (let i = 0; i < steps; i++) {
+            const dx = Math.sign(to.x - at.x), dz = Math.sign(to.z - at.z);
+            if (!dx && !dz) break;
+            if (dx && dz && serverStep(at.x, at.z, dx, dz)) at = { x: at.x + dx, z: at.z + dz };
+            else if (dx && serverStep(at.x, at.z, dx, 0)) at = { x: at.x + dx, z: at.z };
+            else if (dz && serverStep(at.x, at.z, 0, dz)) at = { x: at.x, z: at.z + dz };
+            else break;
         }
-        const path: Tile[] = [];
-        for (let k = to.x * 65536 + to.z; k !== -1 && prev.has(k); k = prev.get(k)!) path.unshift({ x: Math.floor(k / 65536), z: k % 65536 });
-        return path[Math.min(steps, path.length - 1)] ?? from;
+        return at;
     };
     const s: any = {
         tick: () => tick,
@@ -287,4 +286,19 @@ describe('goutweed trip', () => {
             expect(f.calls.slice(0, 4)).toEqual(['teleport falador', 'walk sanfew', 'talk sanfew', 'dialog I have some more goutweed for you.']);
         } finally { f.done(); }
     });
+});
+
+test('a run plan never takes a 2-tile move whose middle tile could be the sleeping guard', () => {
+    const guard = SLEEPING_GUARD.x * 65536 + SLEEPING_GUARD.z;
+    const canStep = withBlocked(realStep, new Set([guard]));
+    for (const from of [{ x: 2858, z: 10075 }, { x: 2859, z: 10076 }, { x: 2858, z: 10077 }]) {
+        const plan = planCrateWalk({ from, goal: CRATE_TILE, guards: [], canStep, step: 2, noVia: new Set([guard]) })!;
+        expect(plan).not.toBeNull();
+        for (let i = 1; i < plan.tiles.length; i++) {
+            const a = plan.tiles[i - 1]!, b = plan.tiles[i]!;
+            const two = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) === 2;
+            const near = (t: Tile) => Math.max(Math.abs(t.x - SLEEPING_GUARD.x), Math.abs(t.z - SLEEPING_GUARD.z)) === 1;
+            expect(two && near(a) && near(b)).toBe(false);
+        }
+    }
 });

@@ -28,6 +28,25 @@ export async function loadCanStep(): Promise<CanStep> {
     return (x, z, dx, dz) => grid.canTravel(0, x, z, dx, dz, 1, 0, normal);
 }
 
+/**
+ * The sleeping storeroom guard (eadgar_storeroom_guard, npc 1150, spawn 0_44_157_41_27). He never moves, his tile
+ * blocks the player, and vislevel=hide can keep him off the NPC list. The crate tile 2856,10075 is west of him.
+ */
+export const SLEEPING_GUARD: Tile = { x: 2857, z: 10075 };
+
+/**
+ * A step test with NPC tiles blocked, as the server's move check sees them: no step onto a blocked tile, and no
+ * diagonal step past one (rsmod canTravel checks both side tiles of a diagonal). The collision map has no NPCs.
+ */
+export function withBlocked(canStep: CanStep, blocked: ReadonlySet<number>): CanStep {
+    if (!blocked.size) return canStep;
+    return (x, z, dx, dz) => {
+        if (blocked.has(key({ x: x + dx, z: z + dz }))) return false;
+        if (dx && dz && (blocked.has(key({ x: x + dx, z })) || blocked.has(key({ x, z: z + dz })))) return false;
+        return canStep(x, z, dx, dz);
+    };
+}
+
 /** A step test with the shut door closed: no step into or out of its tile. */
 export function withDoorShut(canStep: CanStep, shut: boolean): CanStep {
     if (!shut) return canStep;
@@ -153,11 +172,14 @@ export async function runGoutweedCrate(s: Session, o: {
             continue;
         }
         const door = ((st.nearbyLocs ?? []) as any[]).find(l => l.x === STOREROOM_DOOR.x && l.z === STOREROOM_DOOR.z && (l.options ?? []).some((x: string) => /^open$/i.test(x)));
-        const canStep = withDoorShut(baseStep, !!door);
+        // NPCs that block a tile: the sleeping guard, and any NPC in view that is not a patrol guard.
+        const blocked = new Set<number>([key(SLEEPING_GUARD)]);
+        for (const n of (st.nearbyNpcs ?? []) as any[]) if (!GUARD_PATROLS[n.id]) blocked.add(key({ x: n.tileX ?? n.x, z: n.tileZ ?? n.z }));
+        const canStep = withBlocked(withDoorShut(baseStep, !!door), blocked);
         const energy = Number(p.runEnergy ?? 0);
         const plan = (goal: Tile) => {
             const walk = planCrateWalk({ from: here, goal, guards, canStep, step: 1 });
-            const run = energy >= 2 ? planCrateWalk({ from: here, goal, guards, canStep, step: 2 }) : null;
+            const run = energy >= 2 ? planCrateWalk({ from: here, goal, guards, canStep, step: 2, noVia: blocked }) : null;
             // Walk when it arrives as early: a walking tick gives back run energy.
             return run && (!walk || run.ticks < walk.ticks) ? { plan: run, running: true } : walk ? { plan: walk, running: false } : null;
         };
