@@ -627,6 +627,48 @@ export function regicideHeld(stage: number): readonly number[] {
     return [];
 }
 
+// Shades of Mort'ton: %morttonquest (varp 339), quests/quest_mortton/configs/quest_mortton.constant (diary 5, serum 10,
+// Razmire's task 15, a shade each 20-40, Razmire 45, Ulsquire 47, the temple talk 50, the repair 55, the altar 60, the
+// sacred oil 65, the pyre logs 70, the logs on the pyre 75, the pyre lit 80) and quest.constant:67 (complete 85).
+// mortton_journal.rs2 adds a line for each stage reached and ends on the current stage's own line, so the reader
+// tests the highest stage first.
+export function morttonJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 85;
+    const stages: Array<[number, RegExp]> = [
+        [80, /The shades spirit was released, I should tell Ulsquire/i],
+        [75, /I need to put the shade remains on the funeral pyre/i],
+        [70, /pyre logs are connected to the Shade remains|I have some Shade remains, I need to find a way|I have some pyre logs, perhaps/i],
+        [65, /putting the Shades to rest by giving them a holy cremation/i],
+        [60, /There must be some way to make use of the altar/i],
+        [55, /I've started rebuilding the temple/i],
+        [50, /wishes he could rebuild it/i],
+        [47, /maybe if I investigate around here a little more/i],
+        [45, /I should show the shade remains to Ulsquire/i],
+        [40, /I've killed all five shades/i],
+        [35, /I've killed four shades/i],
+        [30, /I've killed three shades/i],
+        [25, /I've killed two shades/i],
+        [20, /I've killed one shade/i],
+        [15, /I have to kill five shades/i],
+        [10, /I made the serum/i],
+        [5, /I discovered a diary|I've found a diary/i],
+        [0, /I can start this quest by exploring the town of Mort'ton/i],
+    ];
+    return stages.find(([, re]) => re.test(text))?.[0];
+}
+
+// The tarromin, the vial and the ashes make the serum (10); the hammer repairs the temple (to 60); the logs become the
+// pyre logs (70); the tinderbox lights the altar (60) and the pyre (80).
+export function morttonSpent(stage: number): readonly number[] {
+    return [...(stage >= 10 ? [253, 227, 592] : []), ...(stage >= 60 ? [2347] : []), ...(stage >= 70 ? [1511] : []), ...(stage >= 80 ? [590] : [])];
+}
+// The diary, the shade remains, the olive oil, the sacred oil and the pyre logs: a banked one is taken.
+export function morttonHeld(stage: number): readonly number[] {
+    return [...(stage === 5 ? [3395] : []), ...(stage >= 15 && stage < 80 ? [3396] : []), ...(stage >= 60 && stage < 65 ? [3424, 3422, 3426, 3428] : []),
+        ...(stage >= 65 && stage < 70 ? [3432, 3430, 3434, 3436] : []), ...(stage >= 70 && stage < 75 ? [3438] : [])];
+}
+
 // Troll Stronghold: %troll_quest (varp 317), quests/quest_troll/configs/quest_troll.constant (started 10, Dad 20, prison
 // 30, Godric 40) and quest.constant (complete 50); troll_journal.rs2. Stage 41 is 40 with Mad Eadgar freed too
 // ("I've rescued Godric and Mad Eadgar."): Eadgar's Ruse needs him freed (quest_eadgar.rs2:129-131).
@@ -1359,6 +1401,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
+    mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld },
     // Stages 15 and 71 refuse. 15 never comes from quest-eadgar.ts. At 71 Eadgar still owes part of the items, the
     // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
