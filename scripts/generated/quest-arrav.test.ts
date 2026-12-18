@@ -70,7 +70,13 @@ describe('Shield of Arrav quest script', () => {
         // A main already online starts at once; that is the only start before the helper is ready.
         const early = source.slice(0, source.indexOf('if (!staged) await helperPart(h);'));
         expect(early.match(/startMain\(\);/g)?.length).toBe(1);
-        expect(early).toContain('if (offered?.name?.toLowerCase() === MAIN.toLowerCase()) startMain();');
+        expect(early).toContain('if (mainSession) startMain();');
+        // The handed-over main session is taken before the helper's login (the handoff ends after 60 s; route chain
+        // 50267156882 seed 7 booted the helper in 133 s and logged the main in again after the helper's store part).
+        const run = source.slice(source.indexOf('export async function runQuestArrav'));
+        expect(run.indexOf('.QUEST_SESSION;')).toBeGreaterThan(0);
+        expect(run.indexOf('.QUEST_SESSION;')).toBeLessThan(run.indexOf('openQuest({ name: HELPER'));
+        expect(source).toContain('openQuest({ name: MAIN, session: mainSession,');
         // A pre-staged helper (it holds the key and the Phoenix half) skips its Phoenix part.
         expect(source).toContain('const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));');
         // One openQuest for the main, inside the once-started mainReady.

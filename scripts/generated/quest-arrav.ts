@@ -72,6 +72,7 @@ export const ARRAV_SPOTS = [
 ];
 
 type Q = Awaited<ReturnType<typeof openQuest>>;
+type MainSession = NonNullable<NonNullable<Parameters<typeof openQuest>[0]>['session']>;
 
 // Starts `start` at the first call and returns the same promise to every later call.
 export function onceStart<T>(start: () => Promise<T>): () => Promise<T> {
@@ -80,6 +81,10 @@ export function onceStart<T>(start: () => Promise<T>): () => Promise<T> {
 }
 
 export async function runQuestArrav(): Promise<void> {
+// The main's session when quest-sweep hands it over, taken before the helper's login: the handoff ends after 60 s
+// (sweep-travel.ts handOver) and the helper's login can take longer (route chain 50267156882 seed 7: BOOT 133562 ms).
+const handed = (globalThis as { QUEST_SESSION?: MainSession }).QUEST_SESSION;
+const mainSession = handed?.name.toLowerCase() === MAIN.toLowerCase() ? handed : undefined;
 let m: Q | undefined;
 const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
 const done = (q: Q) => { let d = false; q.s.onTick(() => { if (!d && q.msgCount(/quest complete/i) > 0) d = true; }); return () => d; };
@@ -251,15 +256,14 @@ try {
         await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
     };
     const mainReady = onceStart(async () => {
-        const opened = await openQuest({ name: MAIN, cap: 1500, others: () => [h.s], burst: true });
+        const opened = await openQuest({ name: MAIN, session: mainSession, cap: 1500, others: () => [h.s], burst: true });
         m = opened;
         await mainPrep(opened);
         return opened;
     });
     // The rejection reaches the `await mainReady()` below.
     const startMain = () => { mainReady().catch(() => {}); };
-    const offered = (globalThis as { QUEST_SESSION?: { name?: string } }).QUEST_SESSION;
-    if (offered?.name?.toLowerCase() === MAIN.toLowerCase()) startMain();
+    if (mainSession) startMain();
 
     // A helper that holds the key and the Phoenix half did its part before (a --prepare-helper pre-stage).
     const staged = READY || (h.has(ITEM.key) && h.has(ITEM.half1));
