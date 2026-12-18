@@ -1930,3 +1930,21 @@ test('Dagannoth mother melee counter-switch while Protect from Missiles was just
     const parsed = JSON.parse(lines.pop()!.replace(/^PRAYER_GUARD /, ''));
     expect(parsed.protectableTaken).toBe(0);
 });
+
+test('a poison splat is no hit: the guard turns Protect from Melee on for a hit, not for poison', () => {
+    // Practice chain 50310931159: poison each 30 ticks kept Protect from Melee on in the Monkey Madness jail cell.
+    for (const type of [1, 2]) {
+        const { w, s, client, advance } = world();
+        let cycle = 0;
+        const lp = { damageTypes: [0, 0, 0, 0], damageCycles: [0, 0, 0, 0] };
+        Object.assign(client, { localPlayer: lp, getClientCycle: () => cycle });
+        const guard = startPrayerGuard(s);
+        advance(3);
+        cycle = 90;
+        w.events = [{ tick: 3, type: 'damage_taken', targetType: 'player', damage: 1 }];
+        lp.damageTypes[0] = type; lp.damageCycles[0] = cycle + 70;
+        advance(3);
+        expect(w.active[PROTECT.melee]).toBe(type !== 2);
+        guard.stop();
+    }
+});
