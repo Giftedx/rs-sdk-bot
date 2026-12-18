@@ -5,6 +5,9 @@
 // Server truth: areas/area_draynor/scripts/veronica.rs2, professor_oddenstein.rs2, quests/quest_haunted/scripts/
 // quest_haunted.rs2 (fountain, compost heap, closet door, bookcase, the basement levers and doors).
 // Map: maps/m48_52.jm2 (manor), maps/m48_152.jm2 (basement; the oil can lies at 3092,9755, the tube at 3111,3367).
+// A started journal runs this script again (packages/workers/src/quest/resume.ts hauntedJournalStage) with
+// HAUNTED_FROM=<stage>: it skips Veronica from 1 and the story from 2, and each part it holds. Benches:
+// extra:sweep-haunted-resume-*.
 import { openQuest, type Loc } from './quest-lib';
 
 const VERONICA = { x: 3110, z: 3330 };
@@ -54,6 +57,7 @@ const SIDES: Record<string, [string, string]> = {
 };
 
 const q = await openQuest({ cap: 1500, burst: true });
+const FROM = q.stageFrom('HAUNTED_FROM');
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -64,24 +68,40 @@ try {
     const climb = (label: string, l: Loc, arrived: () => boolean) => q.climb(label, () => q.locAt(l.x, l.z) ?? l, /climb/i, arrived);
 
     // 1. Veronica: "Aha, sounds like a quest. I'll help." sets 1 (veronica.rs2:8-19).
-    await q.talk('veronica', /^veronica$/i, [/sounds like a quest/i], () => q.sawText(/very grateful/i), VERONICA);
-    q.milestone(1);
+    if (FROM < 1) {
+        await q.talk('veronica', /^veronica$/i, [/sounds like a quest/i], () => q.sawText(/very grateful/i), VERONICA);
+        q.milestone(1);
+    }
+    // The parts that a resume holds (the sweep takes banked ones) are not fetched again.
+    const needGauge = !q.has(ITEM.gauge), needTube = !q.has(ITEM.tube), needOil = !q.has(ITEM.oil);
 
     // 2. Poison the fish food, pour it into the fountain, search it for the pressure gauge (quest_haunted.rs2:48-93).
-    await q.useOnItem(ITEM.poison, ITEM.fishFood);
-    if (!q.locAt(L.fountain.x, L.fountain.z)) await q.walk('to fountain', [{ x: 3088, z: 3336, tol: 2 }]);
-    if (!q.has(ITEM.poisoned)) await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
-    const poured = () => q.msgCount(/then die and float/i) > 0;
-    await q.step('pour', () => q.useOnLoc(ITEM.poisoned, L.fountain), poured, 10, 4);
-    // The gauge is added after the two chatplayer pages (:56-60), so the pages are clicked through.
-    await q.step('gauge', () => q.opLoc(L.fountain, 1), () => q.dialogOpen() || q.has(ITEM.gauge), 8, 4);
-    await q.converse([], () => q.has(ITEM.gauge) && !q.dialogOpen(), 15);
-    if (!q.has(ITEM.gauge)) await q.fail('no pressure gauge');
-    q.milestone('gauge');
+    // The poisoned fountain is a perm varp (quest_haunted.varp), so a resume searches first: with live piranhas the
+    // search costs 1 hitpoint and says "I can't get the gauge out".
+    const search = async () => {
+        // The gauge is added after the two chatplayer pages (:56-60), so the pages are clicked through.
+        await q.step('gauge', () => q.opLoc(L.fountain, 1), () => q.dialogOpen() || q.has(ITEM.gauge), 8, 4);
+        await q.converse([], () => (q.has(ITEM.gauge) || q.sawText(/can't get the gauge out/i)) && !q.dialogOpen(), 15);
+    };
+    if (needGauge) {
+        if (!q.has(ITEM.poisoned)) await q.useOnItem(ITEM.poison, ITEM.fishFood);
+        if (!q.locAt(L.fountain.x, L.fountain.z)) await q.walk('to fountain', [{ x: 3088, z: 3336, tol: 2 }]);
+        if (FROM >= 1) await search();
+        if (!q.has(ITEM.gauge)) {
+            if (!q.has(ITEM.poisoned)) await q.step('poison food', () => q.useOnItem(ITEM.poison, ITEM.fishFood), () => q.has(ITEM.poisoned), 3, 4);
+            const poured = () => q.msgCount(/then die and float/i) > 0;
+            await q.step('pour', () => q.useOnLoc(ITEM.poisoned, L.fountain), poured, 10, 4);
+            await search();
+        }
+        if (!q.has(ITEM.gauge)) await q.fail('no pressure gauge');
+        q.milestone('gauge');
+    }
 
     // 3. The spade on the compost heap gives the closet key (:16-29).
-    await q.step('compost', () => q.useOnLoc(ITEM.spade, L.compost), () => q.has(ITEM.key), 12, 4);
-    q.milestone('key');
+    if (needTube && !q.has(ITEM.key)) {
+        await q.step('compost', () => q.useOnLoc(ITEM.spade, L.compost), () => q.has(ITEM.key), 12, 4);
+        q.milestone('key');
+    }
 
     // 4. The front door (from the south), the closet with the key, the rubber tube on its floor.
     await q.walk('to front door', [{ x: 3108, z: 3352, tol: 0 }]);
@@ -91,41 +111,45 @@ try {
     // routes to the closet door. A walk to 3107,3367 planned through the locked closet door and lost 77 ticks.
     await q.openDoor('hall door', 3109, 3358);
     q.milestone('closet door');
-    await q.step('closet in', () => q.useOnLoc(ITEM.key, L.closet), () => x() >= 3108 && z() >= 3365, 15, 4);
-    const tube = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.tube);
-    await q.step('tube', () => { const g = tube(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.tube), 10, 4);
-    await q.step('closet out', () => q.useOnLoc(ITEM.key, L.closet), () => x() <= 3107 && z() >= 3365, 15, 4);
-    q.milestone('tube');
+    if (needTube) {
+        await q.step('closet in', () => q.useOnLoc(ITEM.key, L.closet), () => x() >= 3108 && z() >= 3365, 15, 4);
+        const tube = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.tube);
+        await q.step('tube', () => { const g = tube(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.tube), 10, 4);
+        await q.step('closet out', () => q.useOnLoc(ITEM.key, L.closet), () => x() <= 3107 && z() >= 3365, 15, 4);
+        q.milestone('tube');
+    }
 
     // 5. The bookcase (searched from the east) opens the secret room; its ladder goes down to the basement.
-    await q.walk('to bookcase', [{ x: 3098, z: 3358, tol: 0 }]);
-    await q.step('bookcase', () => q.opLoc(L.bookcase, 1), () => x() <= 3096, 10, 4);
-    await climb('ladder down', L.ladderDown, () => z() > 9000);
-    q.milestone('basement');
+    if (needOil) {
+        await q.walk('to bookcase', [{ x: 3098, z: 3358, tol: 0 }]);
+        await q.step('bookcase', () => q.opLoc(L.bookcase, 1), () => x() <= 3096, 10, 4);
+        await climb('ladder down', L.ladderDown, () => z() > 9000);
+        q.milestone('basement');
 
-    // 6. The lever route to room 9 and the oil can.
-    const pulls = () => q.msgCount(/you pull lever/i);
-    for (const [kind, key] of ROUTE) {
-        if (kind === 'lever') {
-            const n0 = pulls();
-            const lv = LEVER[key]!;
-            await q.step(`lever ${key}`, () => q.opLoc(lv, 1), () => pulls() > n0, 15, 4);
-        } else {
-            const [a, b] = SIDES[key]!;
-            const to = here() === a ? b : a;
-            const d = DOOR[key]!;
-            await q.step(`door ${key} -> ${to}`, () => q.opLoc(d, 1), () => here() === to, 15, 4);
+        // 6. The lever route to room 9 and the oil can.
+        const pulls = () => q.msgCount(/you pull lever/i);
+        for (const [kind, key] of ROUTE) {
+            if (kind === 'lever') {
+                const n0 = pulls();
+                const lv = LEVER[key]!;
+                await q.step(`lever ${key}`, () => q.opLoc(lv, 1), () => pulls() > n0, 15, 4);
+            } else {
+                const [a, b] = SIDES[key]!;
+                const to = here() === a ? b : a;
+                const d = DOOR[key]!;
+                await q.step(`door ${key} -> ${to}`, () => q.opLoc(d, 1), () => here() === to, 15, 4);
+            }
         }
-    }
-    const oil = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.oil);
-    await q.step('oil can', () => { const g = oil(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.oil), 15, 4);
-    q.milestone('oil');
-    // Room 9 to the ladder: the 8to9 door's condition (E down, F up) still holds.
-    await q.step('door 8to9 back', () => q.opLoc(DOOR['8to9']!, 1), () => here() === 'S', 15, 4);
-    await climb('ladder up', L.ladderUp, () => z() < 9000);
+        const oil = (): any => (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.oil);
+        await q.step('oil can', () => { const g = oil(); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : undefined; }, () => q.has(ITEM.oil), 15, 4);
+        q.milestone('oil');
+        // Room 9 to the ladder: the 8to9 door's condition (E down, F up) still holds.
+        await q.step('door 8to9 back', () => q.opLoc(DOOR['8to9']!, 1), () => here() === 'S', 15, 4);
+        await climb('ladder up', L.ladderUp, () => z() < 9000);
 
-    // 7. The lever out of the secret room, the stairs to level 2, Oddenstein twice (story sets 2; the parts, 3).
-    await q.step('lever out', () => q.opLoc(L.leverOut, 1), () => x() >= 3098, 10, 4);
+        // 7. The lever out of the secret room, the stairs to level 2, Oddenstein twice (story sets 2; the parts, 3).
+        await q.step('lever out', () => q.opLoc(L.leverOut, 1), () => x() >= 3098, 10, 4);
+    }
     if (!q.locAt(L.stairs0.x, L.stairs0.z)) await q.walk('to stairs', [{ x: 3108, z: 3362, tol: 1 }]);
     await climb('stairs 0', L.stairs0, lvlIs(1));
     if (!q.locAt(L.stairs1.x, L.stairs1.z)) await q.walk('to spiral stairs', [{ x: 3104, z: 3361, tol: 1 }]);
@@ -133,8 +157,10 @@ try {
     // The lab door (loc_1530 at 3108,3364, level 2): shut, the talk click cannot route (3 of 3 failed so).
     await q.openDoor('lab door', 3108, 3364);
     const odd = /^professor oddenstein$/i;
-    await q.talk('oddenstein 1', odd, [/looking for a guy called ernest/i, /change him back this instant/i], () => q.sawText(/missing the pressure gauge/i), ODDENSTEIN, 60);
-    q.milestone(2);
+    if (FROM < 2) {
+        await q.talk('oddenstein 1', odd, [/looking for a guy called ernest/i, /change him back this instant/i], () => q.sawText(/missing the pressure gauge/i), ODDENSTEIN, 60);
+        q.milestone(2);
+    }
     await q.talk('oddenstein 2', odd, [], () => questDone, ODDENSTEIN, 60, true);
     await q.converse([], () => !q.dialogOpen(), 15);
     q.milestone(3);
