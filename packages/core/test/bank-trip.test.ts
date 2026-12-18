@@ -230,3 +230,22 @@ test('depositBatchFast targets highest occupied slot for partial [10,5,1] deposi
  expect(h2.activeInv().length).toBe(0);
  expect(h2.dispatched.map(d=>({slot:d.action.slot,amount:d.action.amount}))).toEqual([{slot:3,amount:-1}]);
 });
+
+test('leaving the bank for a walk sends one close and waits no tick', async () => {
+ const {leaveBank}=await import('../src/bank-trip');
+ // Route chain 50226565062 seed 7: 153 closes at tick t whose walk went out at t+1 (bot.closeBank waits for the state).
+ let tick=0;const sent:any[]=[];
+ const state:any={bank:{isOpen:true},interface:{isOpen:true}};
+ const s={sdk:{getState:()=>state},direct:async(a:any)=>{sent.push(a);return {success:true};},onTick:(cb:()=>void)=>{queueMicrotask(()=>{tick++;cb();});return ()=>{};},tick:()=>tick};
+ await leaveBank(s);
+ expect(sent).toEqual([{type:'closeModal',reason:'leave bank'}]);
+ expect(tick).toBe(0);
+ // A closed bank sends nothing.
+ state.bank.isOpen=false;state.interface.isOpen=false;
+ await leaveBank(s);
+ expect(sent).toHaveLength(1);
+ // With no direct channel it falls back to bot.closeBank.
+ const closes:string[]=[];
+ await leaveBank({sdk:{getState:()=>({bank:{isOpen:true}})},bot:{closeBank:async()=>{closes.push('close');}}});
+ expect(closes).toEqual(['close']);
+});

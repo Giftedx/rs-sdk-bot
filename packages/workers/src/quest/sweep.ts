@@ -6,7 +6,7 @@ import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
-import { depositBatchFast, hasFastBankDirect, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
@@ -1942,7 +1942,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     if (!observed) return fail(`withdraw debit unobserved ${w.id}:${w.count}`);
                 }
             }
-            await s.bot.closeBank();
+            // Every step after the bank pass walks before it opens a bank again: the walk need not wait for the close.
+            await leaveBank(s);
             console.log(`QUEST_SWEEP_BANK_DONE ${JSON.stringify({ at: here(), buys: shop.buys.map((b) => b.id), gathers: gather.gathers.map((g) => g.id) })}`);
             // A quest whose first talk is on the prep route takes it now, and the prep ends where the script goes next.
             const opener = openerFirst(quest, entryJournal ?? 'unknown', { buys: shop.buys.length, gathers: gather.gathers.length });

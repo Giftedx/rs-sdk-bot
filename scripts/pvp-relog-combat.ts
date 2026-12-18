@@ -3,6 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { closeWithin, finish, logoutSession, openBot } from '../packages/core/src/bot';
+import { serverLineOf } from '../packages/core/src/bot-env-server';
 import { connectInProcess, type Session } from '../packages/core/src/inprocess';
 import { formatLedger, startLedger } from '../packages/core/src/ledger';
 import { isLocalServer } from '../packages/core/src/localserver';
@@ -175,7 +176,7 @@ function readBotEnvCredentials(root: string, name: string): { password: string; 
     if (!envPath) throw Error(`missing bot.env for ${name} in simBotsDir or vendor/rs-sdk/bots`);
     const raw = readFileSync(envPath, 'utf8');
     const password = raw.match(/^PASSWORD=(.*)$/m)?.[1]?.trim() ?? '';
-    const server = raw.match(/^SERVER=(.*)$/m)?.[1]?.trim() ?? '127.0.0.1:8888';
+    const server = serverLineOf(raw) ?? '127.0.0.1:8888';
     if (!password) throw Error(`missing PASSWORD in bots/${name}/bot.env`);
     return { password, server };
 }

@@ -251,6 +251,20 @@ export interface FastBankSession {
  ended?: Promise<{ reason: string }>;
 }
 
+/**
+ * Leave an open bank for a walk: send the close and do not wait for the closed state. bot.closeBank waits one tick for
+ * that state, so the walk after it went out one tick later (route chain 50226565062: 153 close-then-walk pairs on seed
+ * 7). The server runs the commands of one tick in the order sent, so a command sent after this close finds the bank
+ * closed, and a walk closes an open bank by itself (MoveClickHandler: clearPendingAction closes the modal). The
+ * session's bank state reads open until the next tick: no bank open may follow before a walk.
+ */
+export async function leaveBank(s: { sdk: { getState(): any }; direct?(action: { type: string; [k: string]: unknown }): Promise<unknown>; bot?: { closeBank?(): Promise<unknown> } }): Promise<void> {
+ const st = s.sdk.getState();
+ if (!st?.bank?.isOpen && !st?.interface?.isOpen) return;
+ if (s.direct) await s.direct({ type: 'closeModal', reason: 'leave bank' });
+ else await s.bot?.closeBank?.();
+}
+
 export function hasFastBankDirect(s: unknown): boolean {
  if (!s || typeof s !== 'object') return false;
  const f = s as Partial<FastBankSession>;
