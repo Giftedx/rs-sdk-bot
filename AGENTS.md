@@ -78,7 +78,7 @@ Several agents work at once: local sessions on this PC (Claude Code, Codex, Anti
 
 Most of the game has a script, a bench case and a measured route. Before changing a script, bench case, route or tool, check the sources below and reuse unchanged task results (document-only changes skip gameplay checks):
 
-1. Map the owner's words to the repo's terms first: the [Owner words](GLOSSARY.md#owner-words) table, or `bun tools/script-index.ts --capability <word ...>`, which prints its rows and the task map rows.
+1. Map the owner's words to the repo's terms first: the [Owner words](GLOSSARY.md#owner-words) table, or `bun tools/script-index.ts --capability <word ...>`, which prints its rows, the [Owner ideas](docs/plans/joined-plan.md#owner-ideas) rows and the task map rows. If an owner idea row covers the task, extend its code to a place in its "Not used yet" cell. If the owner gives a new idea, add its row in the same change.
    `bun tools/script-index.ts <word ...>` and `rg -l -i <game word> scripts packages` for NPC, item, place and skill names.
    For a capability (entry point, home files, coupled state, cheapest check), read the task map in [Choose and reuse](docs/script-contract.md#choose-and-reuse) or run `bun tools/script-index.ts --capability <word>`.
 2. `bun scripts/aio.ts --list` and `scripts/aio-quester.ts` for routes and quest mappings (including rs-stun-toolkit ports). The canonical Ironman Route is `ironman-plan-stages` (`scripts/ironman-live-run/plan-stages.ts` -> `scripts/measure/route-cases.ts`).

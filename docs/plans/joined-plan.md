@@ -53,6 +53,20 @@ Main run, coverage and live work run at once, so no lane starves the others. Eve
 - Ammo (`.practice/deliveries/ammo-order-1793161432055-5O690E/report.json`): 90 tips to 90 iron arrows on practice; live qualification is open.
 - Ranged (`.practice/ranged-entry/repair-release/live/proof.json`): level 7 live. Rune Mysteries (`.practice/quest-expansion/rune/live-proof.json`) done live. Swordinhand (`.practice/quest-expansion/journal-live-proof.json`): Defence 20, Strength 20.
 
+## Owner ideas
+
+This section is the one record of the methods that the owner gave. An idea often starts as code for one place and then stays there. Each row keeps the whole scope of the idea and the places that the code does not serve yet.
+
+- Before you build or change a method, run `bun tools/script-index.ts --capability <word ...>`. It prints the rows of this table with the owner words and the task map rows.
+- If a row covers the task, extend the code that the row names to the next place in "Not used yet". Do not build a second copy.
+- If the owner gives a new idea, add its row in the same change as the first code for it. Quote the owner's words.
+- If a change makes the code serve a new place, move that place from "Not used yet" to "Serves it now" in the same change. Write `none` when the code serves the whole scope.
+- `tools/task-map.test.ts` checks that each row names code that exists.
+
+| ID | Owner words | Whole scope | Serves it now | Not used yet | Next consumer |
+|---|---|---|---|---|---|
+| OI-1 | "dedicated spotters ... go ahead of the ironman and have it check all things on the route that might be impacted by other players, for example shop stock, monsters and npc's that drop loot, resources that are always busy and we need to compete for. the spotter could quickly verify everything while the ironman waits offline" | Each Iron Man stage step that depends on a thing that other players change. A spotter, or the free world feed, checks the thing before the Iron Man logs in. The Iron Man waits logged out until the spotter confirms the best live option. The spotter watches until the Iron Man arrives and withdraws the confirm if the thing changes. A late, wrong or missing spotter never blocks a row. | Runite rocks: `scripts/route/runite-spotter.ts`, `packages/workers/src/gather/runite-spot.ts`, `scripts/route/rune-axe.ts`. Contested NPC respawns: `packages/workers/src/combat/npc-spot.ts` in `packages/workers/src/combat/melee-gather.ts`. Players at a lost site, from the world feed with no login: `packages/core/src/site-census.ts` (`waitSiteClear` in `scripts/ironman-live-run/plan-row-live.ts`). Past shop stock: `packages/core/src/shop-seen.ts` in the quest sweep seller choice. | A live shop check before the Iron Man logs in. NPC drops and ground spawns of quest items. A spotter that moves ahead along the planned order. The confirm and withdraw handoff to the live runner. Each stage step other than runite and the melee gathers. | The spotter work for the Iron Man runs, then a live pilot on HaggisIron or IronKilt |
+
 ## Owner decisions
 
 This section is the one record of owner decisions. GitHub shows owner text and agent text under one account, so a PR, review or memory note does not prove an owner decision; a row here does. Each row states the owner's answer as current truth, without rewording its meaning. An agent that acts on a decision cites its row. An open row names the question and the plan text that waits for it.
