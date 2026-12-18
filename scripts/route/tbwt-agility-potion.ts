@@ -20,7 +20,7 @@ import { BRIMHAVEN_ARENA, inBrimhavenArena, inBrimhavenPit } from '../../package
 import { createTaverleyTravel, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { countById } from '../../packages/core/src/inventory-count';
 import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
-import { gatherItems } from '../../packages/core/src/gather/execute';
+import { gatherItems } from '../../packages/core/src/gather';
 
 export const VIAL_WATER = 227;
 export const VIAL_EMPTY = 229;

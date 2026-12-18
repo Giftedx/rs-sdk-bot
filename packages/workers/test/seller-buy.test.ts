@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { sellerBuy } from '../src/quest/sweep-travel';
-import { nearest, USE_SOURCES } from '../../core/src/gather/sources';
+import { USE_SOURCES } from '../../core/src/gather';
 
 test('a seller buy goes to the nearest seller and keeps every other seller as an alt', () => {
     // Live HaggisIron plan-66: the potion step tried only Aemad (0 vials) and then farmed chaos druids. From the Brimhaven
@@ -18,8 +18,8 @@ test('an empty vial fills at an East Ardougne sink 21 tiles from the north bank'
     // The Agility potion step fills banked empty vials (229) there before any shop or druid trip.
     const src = USE_SOURCES[227]!;
     expect(src.uses).toEqual([229]);
-    const [sink] = nearest(src.tiles, { x: 2616, z: 3332, level: 0 });
-    expect(Math.max(Math.abs(sink!.x - 2616), Math.abs(sink!.z - 3332))).toBeLessThanOrEqual(21);
+    const d = Math.min(...src.tiles.filter(t => t.level === 0).map(t => Math.max(Math.abs(t.x - 2616), Math.abs(t.z - 3332))));
+    expect(d).toBeLessThanOrEqual(21);
 });
 
 test('no seller buy for a count of 0 or an item that no shop sells', () => {
