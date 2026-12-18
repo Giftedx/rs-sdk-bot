@@ -979,6 +979,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // ticks= is the board time of the row, stall trips included.
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=1500', 'TICKS=2000'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-nofood',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 55, Hitpoints: 48 } } },
+    // The thieve-knights plan row as live MoreHaggis stopped in it: Thieving 68, 21 of 50 Hitpoints, no food, 950 coins,
+    // at 2657,3309, and a bakery shop that sells nothing (SHOP=0 with DEMO_OK=1 turns the shop off, as the empty shelf
+    // of the live world did). The farm steals cakes at the stall to Thieving 99 and never waits offline for the bakery.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_LEVEL=99', 'TICKS=20000', 'IRONMAN_LIVE_STAGE=1', 'SHOP=0', 'DEMO_OK=1'], { output: /ticks=(\d+)/ }),
+      key: 'extra:thieve-knights-empty-bakery', timeoutMs: 1_200_000,
+      presetConfig: { position: { x: 2657, z: 3309, level: 0 }, skills: { Thieving: 68, Hitpoints: 50 }, current: { Hitpoints: 21 }, coins: 950, bank: [{ id: 995, count: 1500 }] },
+      pass: (s: string) => ok(s) && /^STALL trip=\d+ .*stolen=[1-9]/m.test(s) && !/wait_offline=/.test(s) && /^RESULT ok .*hpMin=/m.test(s) },
     skiller('foraging', 'flax', 'gather_flax', ['1500'], { output: /banked=(\d+)/ }),
     skiller('foraging', 'grapes', 'grapes_cooksguild'),
     { key: 'fighter:chicken', script: 'scripts/aio-fighter.ts', preset: 'bank_draynor', presetConfig: CHICKEN_FIXTURE, scriptArgs: ['chicken', 'TARGET_LEVEL=25', 'CAP=1500'], pass: s => ok(s) && s.includes('chicken-qualification'), timeoutMs: 300_000 },
