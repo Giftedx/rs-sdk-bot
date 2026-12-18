@@ -567,6 +567,9 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
             if (menu?.kind === 'dialog') { await s.sdk.sendClickDialog(menu.index); chosen = true; }
             else if (menu?.kind === 'interface') { await s.sdk.clickInterfaceOption(menu.option); chosen = true; }
             else if (src.choice && !chosen && (st()?.interface?.isOpen || (dlg?.options?.length ?? 0) > 1)) continue;
+            // The product is in the pack and no box is open: the next use goes now. A sink fill is 1 tick (water_sources.rs2
+            // fill_container_water), and the 4-tick floor below idled 3 ticks a bucket (route chain 50237482484, knights-sword).
+            else if (held(g.id) > before && !dlg?.isOpen && !st()?.interface?.isOpen) break;
             else if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0);
             else if (t >= 3) break;
         }
