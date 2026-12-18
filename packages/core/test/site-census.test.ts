@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { RosterRow } from '../src/roster-feed';
-import { gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, RESOURCE_SITES, siteToken, waitSiteClear } from '../src/site-census';
+import { censusExclude, gateRerunLogin, gateSiteOf, parseSiteToken, playersIn, RESOURCE_SITES, siteToken, waitSiteClear } from '../src/site-census';
 import { LIVE_SERVER } from '../src/websocket-proxy';
 
 const row = (name: string, x: number, z: number, level = 0): RosterRow => [1, name, x, z, level, 126];
@@ -100,13 +100,63 @@ test('the rerun gate leaves out the account itself and the owned accounts in any
     const read = async () => [row('IronKilt', 2823, 3000), row('ownspotter', 2939, 9884), row('Rival', 2937, 9883)];
     const gate = await gateRerunLogin({
         result: `runite: depleted after 0t wait_offline=2402 contested ${siteToken('heroes-runite')}`, account: 'IronKilt', server: LIVE_SERVER,
-        owned: server => (server === LIVE_SERVER ? ['OwnSpotter', 'Rival'] : []), read, ...c,
+        owned: server => (server === LIVE_SERVER ? ['OwnSpotter', 'Rival'] : []), read, sides: () => [], readSpot: () => null, ...c,
     });
-    expect(gate).toEqual({ site: 'heroes-runite', end: 'clear', samples: 1, waitedMs: 0, others: [] });
+    expect(gate).toEqual({ site: 'heroes-runite', end: 'clear', samples: 1, waitedMs: 0, others: [], spot: { end: 'no-spotter', samples: 1, waitedMs: 0, why: 'no fresh record' } });
     const shilo = await gateRerunLogin({
         result: `crest-prep shilo gem rocks contested ${siteToken('shilo-gems')}`, account: 'ironkilt', server: LIVE_SERVER,
-        owned: () => [], read: async () => [row('IronKilt', 2823, 3000)], ...c,
+        owned: () => [], read: async () => [row('IronKilt', 2823, 3000)], sides: () => [], readSpot: () => null, ...c,
     });
     expect(shilo?.end).toBe('clear');
 });
 
+
+test('the census leaves out every fleet side account and the spotter named in the site record', () => {
+    const ex = censusExclude({ site: 'shilo-gems', account: 'IronKilt', owned: ['Local1'], sides: () => ['cloudhelper'], spotter: () => 'IrnBru' });
+    expect([...ex].sort()).toEqual(['cloudhelper', 'irnbru', 'ironkilt', 'local1']);
+    // An unreadable owners file still leaves out the machine's own accounts.
+    const broken = censusExclude({ site: 'shilo-gems', account: 'IronKilt', owned: ['Local1'], sides: () => { throw Error('bad owners'); }, spotter: () => undefined });
+    expect([...broken].sort()).toEqual(['ironkilt', 'local1']);
+});
+
+test('a spotter alone at the Shilo rocks leaves the site clear; a stranger beside it holds the login', async () => {
+    const result = `crest-prep shilo gem rocks contested ${siteToken('shilo-gems')}`;
+    const spot = { at: 0, tickMs: 400, by: 'IrnBru', rocks: [{ x: 2820, z: 2998, up: true }] };
+    const alone = await gateRerunLogin({
+        result, account: 'IronKilt', server: LIVE_SERVER, owned: () => [], sides: () => [], readSpot: () => spot,
+        read: async () => [row('IrnBru', 2823, 3001)], ...clock(),
+    });
+    expect(alone?.end).toBe('clear');
+    expect(alone?.spot?.end).toBe('ready');
+    const camped = await gateRerunLogin({
+        result, account: 'IronKilt', server: LIVE_SERVER, owned: () => [], sides: () => [], readSpot: () => spot,
+        read: async () => [row('IrnBru', 2823, 3001), camper], ...clock(),
+    });
+    expect(camped?.end).toBe('timeout');
+    expect(camped?.others).toEqual(['Qu3st']);
+});
+
+test('after a clear census the spotter holds the login until a rock is due within the lead', async () => {
+    const c = clock();
+    const respawn = 200;
+    // The rival took the last rock 10 ticks ago: it is due in 190 ticks, so the hold sleeps until 25 ticks remain.
+    const spot = (nowMs: number) => ({ at: nowMs, tickMs: 400, by: 'IrnBru', respawnTicks: respawn, rocks: [{ x: 2820, z: 2998, up: false, depletedAtMs: -10 * 400 }] });
+    const gate = await gateRerunLogin({
+        result: `crest-prep shilo gem rocks contested ${siteToken('shilo-gems')}`, account: 'IronKilt', server: LIVE_SERVER,
+        owned: () => [], sides: () => [], readSpot: spot, read: async () => [], ...c,
+    });
+    expect(gate?.end).toBe('clear');
+    expect(gate?.spot?.end).toBe('ready');
+    expect(gate?.spot?.dueTicks).toBeLessThanOrEqual(25);
+    // The hold ended no later than 165 ticks (190 - 25) of logged-out wait, polled each second.
+    expect(gate?.spot?.waitedMs).toBe(Math.ceil((190 - 25) * 400 / 1000) * 1000);
+});
+
+test('a spotter stop (runite wake or abort) skips the spotter hold', async () => {
+    const gate = await gateRerunLogin({
+        result: `runite: depleted after 0t wait_offline=2402 contested ${siteToken('heroes-runite')}`, account: 'IronKilt', server: LIVE_SERVER,
+        owned: () => [], sides: () => [], readSpot: () => null, read: async () => [row('Rival', 2937, 9883)], stop: () => true, ...clock(),
+    });
+    expect(gate?.end).toBe('stopped');
+    expect(gate?.spot).toBeUndefined();
+});
