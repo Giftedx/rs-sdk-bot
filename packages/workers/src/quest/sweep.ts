@@ -41,6 +41,7 @@ import {
     BOAT_FARES,
     jungleFare,
     BUILD_MEALS,
+    armMeleeKills,
     COINS,
     fireMeleeWeapon,
     fireQuestMelee,
@@ -144,6 +145,7 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
+    digOpalKitNeeds,
     scorpionShopBeforeBank,
     wydinBeforeBank,
     merlinBaker,
@@ -1012,6 +1014,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
@@ -1415,6 +1418,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food);
             const lawBuyable = lawShopCanSupply(
                 baseLevel('Magic'),
@@ -1575,6 +1579,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     gather = melee;
                 }
             }
+            const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
+            if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
             if (kit && (gather.gathers.some((g) => g.kit === 'ranged') || questArrows)) {
                 gather.tools.push(

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems, gatherTourTiles, rankSourcesForTour, ranksByTour, tourCostToGo, type Gather, type GatherTile as Tile } from '../src/gather';
+import { gatherItems, gatherTourTiles, killSpawns, killTourOrder, rankSourcesForTour, ranksByTour, tourCost, tourCostToGo, type Gather, type GatherTile as Tile } from '../src/gather';
 import type { Session } from '../src/inprocess';
 
 const t = (x: number, z: number, level = 0): Tile => ({ x, z, level });
@@ -56,6 +56,62 @@ test('a ground spawn with a later gather keeps the nearest first; a table source
     expect(ranksByTour([{ id: 1917, count: 1, how: 'spawn' }], 0, t(2659, 3665))).toBe(true);
     expect(ranksByTour([{ id: 1917, count: 1, how: 'spawn' }], 0)).toBe(false);
     expect(ranksByTour([{ id: 592, count: 2, how: 'burn' }], 0, t(0, 0))).toBe(false);
+});
+
+// Druidic Ritual's meats from the Falador bank to Taverley. The plan lists them by item id: cow, giant rat, bear, chicken.
+const DRUID_MEATS: Gather[] = [2132, 2134, 2136, 2138].map(id => ({ id, count: 1, how: 'kill' }));
+const FALADOR_BANK = t(2979, 3341), TAVERLEY = t(2925, 3487);
+const COW = 2132, RAT = 2134, BEAR = 2136, CHICKEN = 2138;
+
+test('a run of every-kill drops goes by the shortest tour: cow, giant rat, chicken, bear from Falador to Taverley', () => {
+    const sets = DRUID_MEATS.map(g => gatherTourTiles(g, [FALADOR_BANK, TAVERLEY]));
+    const order = killTourOrder(DRUID_MEATS, FALADOR_BANK, TAVERLEY, sets);
+    expect(order.map(k => DRUID_MEATS[k]!.id)).toEqual([COW, RAT, CHICKEN, BEAR]);
+    // The shortest tour in plan order is 543 tiles, with the bear last 458 (the rat pen left out).
+    const open = (o: number[]) => o.map(k => sets[k]!.filter(u => !(u.x >= 2924 && u.x <= 2936 && u.z >= 3243 && u.z <= 3257)));
+    expect(tourCost(FALADOR_BANK, open([0, 1, 2, 3]), TAVERLEY)).toBe(543);
+    expect(tourCost(FALADOR_BANK, open(order), TAVERLEY)).toBe(458);
+});
+
+test('kill order: other gathers keep their places, a series and a lone kill keep the plan order, a tie keeps it too', () => {
+    const coins: Gather = { id: 995, count: 1, how: 'spawn' };
+    const burn: Gather = { id: 2142, count: 1, how: 'burn' };
+    const list: Gather[] = [coins, ...DRUID_MEATS, burn];
+    const order = killTourOrder(list, FALADOR_BANK, TAVERLEY, list.map(g => gatherTourTiles(g, [FALADOR_BANK, TAVERLEY])));
+    expect(order[0]).toBe(0);
+    expect(order[5]).toBe(5);
+    expect(order.slice(1, 5).sort()).toEqual([1, 2, 3, 4]);
+    expect(order.slice(1, 5)).not.toEqual([1, 2, 3, 4]);
+    const lone: Gather[] = [DRUID_MEATS[3]!, coins, DRUID_MEATS[0]!];
+    expect(killTourOrder(lone, FALADOR_BANK, TAVERLEY, lone.map(g => gatherTourTiles(g, [FALADOR_BANK, TAVERLEY])))).toEqual([0, 1, 2]);
+    // Goblin mail drops by chance: a series of kills keeps its place.
+    const series: Gather[] = [{ id: 288, count: 1, how: 'kill' }, DRUID_MEATS[3]!];
+    expect(killTourOrder(series, FALADOR_BANK, TAVERLEY, series.map(g => gatherTourTiles(g, [FALADOR_BANK, TAVERLEY])))).toEqual([0, 1]);
+    expect(killTourOrder([DRUID_MEATS[3]!, DRUID_MEATS[0]!], t(0, 0), t(20, 0), [[t(10, 0)], [t(10, 0)]])).toEqual([0, 1]);
+    expect(killTourOrder([DRUID_MEATS[3]!, DRUID_MEATS[0]!], t(0, 0), t(20, 0), [[t(15, 0)], [t(5, 0)]])).toEqual([1, 0]);
+});
+
+test('gatherItems walks the druid meats in tour order, the rats at 2999,3194 and not in the pen', async () => {
+    const player = { worldX: FALADOR_BANK.x, worldZ: FALADOR_BANK.z, level: 0 };
+    const inventory: { id: number; count: number }[] = [];
+    const s = { sdk: { getState: () => ({ player, inventory, groundItems: [], npcs: [] }) }, tick: () => 1 } as unknown as Session;
+    const sites: [number, number, number][] = [];
+    const why = await gatherItems(s, {} as Parameters<typeof gatherItems>[1], DRUID_MEATS, async to => {
+        const id = [COW, RAT, BEAR, CHICKEN].find(m => killSpawns(m).some(u => u.x === to.x && u.z === to.z && u.level === to.level))!;
+        sites.push([id, to.x, to.z]);
+        player.worldX = to.x;
+        player.worldZ = to.z;
+        inventory.push({ id, count: 1 });
+        return { ok: true };
+    }, { destination: TAVERLEY });
+    expect(why).toBeNull();
+    expect(sites.map(x => x[0])).toEqual([COW, RAT, CHICKEN, BEAR]);
+    expect(sites[0]!.slice(1)).toEqual([3027, 3307]);
+    // From the cows the pen is nearer by straight line (2934,3254 at 96 tiles, 2999,3194 at 113); the rat goes before
+    // the chicken, not the bear.
+    expect(sites[1]!.slice(1)).toEqual([2999, 3194]);
+    expect(near(t(sites[2]![1], sites[2]![2]), t(3027, 3307), 25)).toBe(true);
+    expect(near(t(sites[3]![1], sites[3]![2]), TAVERLEY, 45)).toBe(true);
 });
 
 test('with no destination and one gather the nearest-first order stands', () => {

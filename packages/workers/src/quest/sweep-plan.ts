@@ -202,6 +202,20 @@ export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) =
     return best?.id;
 }
 
+// The melee kills of a gather plan (how 'kill', no kit) wield the best melee weapon that the account owns
+// (fireMeleeWeapon). Bare hands at Strength 99 took about 3.5 hits for each Goblin Village goblin (route chain
+// 50221659778 seed 7: 53 fights in 724 ticks, nothing worn). Sets `weapon` on each melee kill and returns the weapon
+// to take from the bank. Returns undefined when the plan has no melee kill, the account owns no melee weapon, or it
+// wears the best one.
+export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: readonly Item[], level: (skill: string) => number): number | undefined {
+    const melee = gathers.filter((g) => g.how === 'kill' && g.kit === undefined);
+    if (!melee.length) return undefined;
+    const weapon = fireMeleeWeapon([...owned, ...worn], level);
+    if (weapon === undefined || countItems(worn, weapon) > 0) return undefined;
+    for (const g of melee) g.weapon = weapon;
+    return weapon;
+}
+
 export const IKOV_BOWS = [861, 859, 857, 855] as const;
 const IKOV_BOW_LEVEL: Record<number, number> = { 861: 50, 859: 50, 857: 40, 855: 40 };
 export function ikovBowFor(owned: readonly Item[], ranged: number): number | undefined {
@@ -463,6 +477,25 @@ export function scorpionAntipoisonNeeds(
     const dose = owned(pack) ?? owned(bank);
     if (dose !== undefined) need.set(dose, 1);
     else if (antipoisonRequired(hitpoints)) need.set(175, 1);
+    return need;
+}
+
+// The Dig Site's level-1 dig kit: leather gloves and leather boots, worn, let the trowel dig level-1 soil, which gives a
+// cut opal 1 dig in 12 (area_digsite.rs2 dig_level_1_site, level_1_dig_loot_table). quest-dig.ts then pans only for rock
+// sample 2. Without the kit it pans for the opal too: 3 in 40 a pan gives an uncut opal and a cut at Crafting 1 crushes
+// half (live HaggisIron panned 114 times, 1,066 ticks, 3 opals crushed). An owned pair goes in the pack; none is bought.
+export const DIG_OPAL_KIT = [1059, 1061] as const;
+export function digOpalKitNeeds(
+    base: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+    worn: readonly Item[] = [],
+): Map<number, number> {
+    const need = new Map(base);
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id) + countItems(worn, id) > 0;
+    if (DIG_OPAL_KIT.every(owned)) {
+        for (const id of DIG_OPAL_KIT) if (countItems(worn, id) === 0) need.set(id, 1);
+    }
     return need;
 }
 
@@ -2246,7 +2279,7 @@ export function jungleChainNeeds(quest: string, next?: string) {
 }
 
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
-// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
+// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds), and the owned dig kit (digOpalKitNeeds).
 export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[], hitpoints?: number): Map<number, number> {
     let preset: ReturnType<typeof presetFor>;
     try {
@@ -2257,6 +2290,7 @@ export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: r
     const base = needs(preset, false, quest);
     if (quest === 'scorpion') return scorpionAntipoisonNeeds(base, pack, bank, hitpoints);
     if (quest === 'crest') return crestAntipoisonNeeds(base, pack, bank);
+    if (quest === 'dig') return digOpalKitNeeds(base, pack, bank);
     return base;
 }
 

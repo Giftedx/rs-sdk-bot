@@ -2031,6 +2031,18 @@ test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are
  expect(plan(crestAntipoisonNeeds(base,[],[{id:175,count:1}]),[],[{id:175,count:1}]).missing).toContainEqual({id:175,count:1});
 });
 
+test('The Dig Site packs an owned pair of leather gloves and boots for the level-1 opal dig and buys none',async()=>{
+ const {digOpalKitNeeds,upcomingQuestNeeds}=await import('../src/quest/sweep-plan');
+ const base=needs(presetFor('dig'),false,'dig');
+ expect(base.has(1059)||base.has(1061)).toBe(false);
+ const kit=[{id:1059,count:1},{id:1061,count:1}];
+ expect(plan(digOpalKitNeeds(base,[],kit),[],kit).withdraw).toEqual(expect.arrayContaining(kit));
+ expect(digOpalKitNeeds(base,[],[{id:1059,count:1}])).toEqual(base);
+ const wornBoots=digOpalKitNeeds(base,[],[{id:1059,count:1}],[{id:1061,count:1}]);
+ expect(wornBoots.get(1059)).toBe(1);expect(wornBoots.has(1061)).toBe(false);
+ expect(upcomingQuestNeeds('dig',[],kit).get(1061)).toBe(1);
+});
+
 test('Scorpion stages an owned antipoison or one shop bottle and confirms each poison cure before the next sting',async()=>{
  const {scorpionAntipoisonNeeds,shopPlan}=await import('../src/quest/sweep');
  const {watchScorpionPoison}=await import('../../../scripts/generated/quest-scorpion');
@@ -3915,4 +3927,22 @@ test('a nearer seller whose live shelf is camped goes after a farther stocked on
   // logged-out wait and a relog, not the walk to Betty.
   expect(sellersByTravel(sellers,{x:2895,z:3440,level:0},undefined,undefined,chance).map(s=>s.npc)).toEqual(['Jatix','Betty','Aemad']);
  }finally{rmSync(base,{recursive:true,force:true});}
+});
+
+test('a melee kill gather wields the best melee weapon owned, unless the account wears it or owns none', async () => {
+ const {armMeleeKills}=await import('../src/quest/sweep');
+ type Gather=Parameters<typeof armMeleeKills>[0][number];
+ const maxed=(k:string)=>({Attack:99,Strength:99,Defence:99} as Record<string,number>)[k]??1;
+ const plan=():Gather[]=>[{id:288,count:3,how:'kill' as const},{id:1957,count:2,how:'pick' as const},{id:526,count:5,how:'kill' as const,kit:'ranged' as const}];
+ // Goblin Diplomacy's goblin mail: the banked mithril scimitar beats the bronze sword, and only the melee kill takes it.
+ const gathers=plan();
+ expect(armMeleeKills(gathers,[{id:1277,count:1},{id:1329,count:1},{id:841,count:1}],[],maxed)).toBe(1329);
+ expect(gathers.map((g)=>g.weapon)).toEqual([1329,undefined,undefined]);
+ // Worn already: nothing to take from the bank.
+ const worn=plan();
+ expect(armMeleeKills(worn,[{id:1277,count:1}],[{id:1329,count:1}],maxed)).toBeUndefined();
+ expect(worn[0]!.weapon).toBeUndefined();
+ // A staff and a bow are no melee weapon; a plan with no melee kill takes nothing.
+ expect(armMeleeKills(plan(),[{id:1387,count:1},{id:841,count:1}],[],maxed)).toBeUndefined();
+ expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
 });
