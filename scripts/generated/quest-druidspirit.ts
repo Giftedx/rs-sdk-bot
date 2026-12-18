@@ -10,6 +10,10 @@
 import { openQuest } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
 
+// NS_FROM=<stage> (or the quest sweep's journal stage, packages/workers/src/quest/resume.ts druidspiritJournalStage)
+// skips each block that the stage shows done. A started run begins in the mausoleum beside Drezel. Benches:
+// extra:sweep-druidspirit-resume-35, extra:sweep-druidspirit-resume-55 and extra:sweep-druidspirit-resume-95.
+
 const DREZEL = { x: 3440, z: 9895 };
 const BARRIER = { id: 3443, x: 3440, z: 9886 };            // pip_underground_wall_side_withportal -> 3423,3485
 const TRAPDOOR = { id: 3432, x: 3422, z: 3485 };           // pipeastsidetrapdoor (open 3433) -> 3440,9887
@@ -34,6 +38,9 @@ const ITEM = {
 const GROWN = [3509, 3511, 3513];                          // log_druidicspirit2, branch_druidicspirit2, peartree_druidicspirit2
 
 const q = await openQuest({ cap: 5000, food: [379, 2327, 2323], burst: true });
+const S = q.stageFrom('NS_FROM');
+// A milestone that this run reaches, not one that the stage shows done.
+const reach = (n: number) => { if (S < n) q.milestone(n); };
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
@@ -95,7 +102,8 @@ try {
     const journalState = () => questFlags((q.s as any).client)?.find(f => /^nature spirit$/i.test(f.name))?.state ?? 'unknown';
     await q.waitUntil(() => journalState() !== 'unknown', 15);
     if (journalState() === 'started') {
-        if (under()) {
+        console.log(`NS_FROM ${S}`);
+        if (under() && !(S >= 35 && S < 40)) {
             await q.walk('to barrier', [{ x: BARRIER.x, z: BARRIER.z + 1, tol: 1 }]);
             await q.climb('barrier', () => q.findLoc(l => l.id === BARRIER.id && l.distance <= 6) ?? BARRIER, /pass/i, () => !under() || q.sawText(/speak to me first/i), 3);
             if (under() && q.sawText(/speak to me first/i)) {
@@ -104,7 +112,7 @@ try {
                 await q.climb('barrier', () => q.findLoc(l => l.id === BARRIER.id && l.distance <= 6) ?? BARRIER, /pass/i, () => !under(), 4);
             }
         }
-        if (!inCamp() && x() <= 3445 && z() >= 3458) await gateIn('in 1');
+        if (!under() && !inCamp() && x() <= 3445 && z() >= 3458) await gateIn('in 1');
     } else {
         await q.talk('drezel barrier', drezel, [], () => q.sawText(/keep it equipped whenever i fight werewolves/i), DREZEL, 80);
         await q.talk('drezel start', drezel, [/anything else interesting/i, /what is it, i may be able to help/i, /yes, i'll go and look for him/i, /yes, i'm sure/i],
@@ -116,123 +124,165 @@ try {
         await q.climb('barrier', () => q.findLoc(l => l.id === BARRIER.id && l.distance <= 6) ?? BARRIER, /pass/i, () => !under(), 4);
         await gateIn('in 1');
     }
-    q.milestone(10);
-    if (!inCamp()) await jump('camp 1', true);
-    q.milestone('camp');
-    // 3. The bowl (opobj3 at 3437,3337) puts the mirror under it (quest_druidspirit.rs2:63-78).
-    await pickup('bowl', ITEM.bowl, BOWL);
-    await pickup('mirror', ITEM.mirror, BOWL);
-    // 4. The grotto: Filliman appears; "How long have you been a ghost?" (20, filliman.rs2:255-261).
-    await enterDoor('door 1', () => q.dialogOpen());
-    await q.converse([/how long have you been a ghost/i], () => q.sawText(/pull one over on me/i), 60);
-    await closeDialog();
-    q.milestone(20);
-    // 5. The mirror on Filliman (25, filliman.rs2:271-293); the grotto tree gives the journal (quest_druidspirit.rs2:84-
-    // 90); the journal on Filliman (30) and "How can I help?" gives the bloom spell (35, filliman.rs2:294-348).
-    await ensureFilliman('mirror');
-    // The mirror stays in the pack (filliman.rs2:284-291 has no inv_del).
-    await q.step('mirror on filliman', () => { const n = q.npc(filliman); return n ? q.useOnNpc(ITEM.mirror, n) : q.waitTicks(1); }, () => q.dialogOpen() || q.sawText(/where did i put my journal/i), 15, 4);
-    await q.converse([], () => q.sawText(/where did i put my journal/i), 40);
-    await closeDialog();
-    q.milestone(25);
-    await q.step('grotto tree', () => { const t = q.locAt(GROTTO_TREE.x, GROTTO_TREE.z) ?? GROTTO_TREE; return q.opLoc(t, q.opIndex(t, /search/i)); }, () => q.has(ITEM.journal), 12, 4);
-    await q.converse([], () => !q.dialogOpen(), 10);
-    await ensureFilliman('journal');
-    await q.step('journal on filliman', () => { const n = q.npc(filliman); return n ? q.useOnNpc(ITEM.journal, n) : q.waitTicks(1); }, () => q.dialogOpen() || !q.has(ITEM.journal), 15, 4);
-    await q.converse([/^how can i help/i], () => q.has(ITEM.spell), 80);
-    await closeDialog();
-    q.milestone(35);
+    reach(10);
+    if (S < 35) {
+        if (!inCamp()) await jump('camp 1', true);
+        q.milestone('camp');
+    }
+    if (S < 25) {
+        // 3. The bowl (opobj3 at 3437,3337) puts the mirror under it (quest_druidspirit.rs2:63-78).
+        await pickup('bowl', ITEM.bowl, BOWL);
+        await pickup('mirror', ITEM.mirror, BOWL);
+        // 4. The grotto: Filliman appears; "How long have you been a ghost?" (20, filliman.rs2:255-261).
+        await enterDoor('door 1', () => q.dialogOpen());
+        await q.converse([/how long have you been a ghost/i], () => q.sawText(/pull one over on me/i), 60);
+        await closeDialog();
+        reach(20);
+        // 5. The mirror on Filliman (25, filliman.rs2:271-293); the grotto tree gives the journal (quest_druidspirit.rs2:84-
+        // 90); the journal on Filliman (30) and "How can I help?" gives the bloom spell (35, filliman.rs2:294-348).
+        await ensureFilliman('mirror');
+        // The mirror stays in the pack (filliman.rs2:284-291 has no inv_del).
+        await q.step('mirror on filliman', () => { const n = q.npc(filliman); return n ? q.useOnNpc(ITEM.mirror, n) : q.waitTicks(1); }, () => q.dialogOpen() || q.sawText(/where did i put my journal/i), 15, 4);
+        await q.converse([], () => q.sawText(/where did i put my journal/i), 40);
+        await closeDialog();
+        reach(25);
+    }
+    if (S < 35) {
+        if (S < 30) {
+            if (!q.has(ITEM.journal)) {
+                await q.step('grotto tree', () => { const t = q.locAt(GROTTO_TREE.x, GROTTO_TREE.z) ?? GROTTO_TREE; return q.opLoc(t, q.opIndex(t, /search/i)); }, () => q.has(ITEM.journal), 12, 4);
+                await q.converse([], () => !q.dialogOpen(), 10);
+            }
+            await ensureFilliman('journal');
+            await q.step('journal on filliman', () => { const n = q.npc(filliman); return n ? q.useOnNpc(ITEM.journal, n) : q.waitTicks(1); }, () => q.dialogOpen() || !q.has(ITEM.journal), 15, 4);
+        } else await ensureFilliman('help');
+        await q.converse([/^how can i help/i], () => q.has(ITEM.spell), 80);
+        await closeDialog();
+        reach(35);
+    }
     // 6. Back to Drezel for the blessing (40, drezel.rs2:228-245): the bridge, the gate, the trapdoor by the barrier
     // exit (to 3440,9887, holy_barrier.rs2:11-20).
-    await jump('out 1', false);
-    await gateOut('out 1');
-    await q.walk('to trapdoor', [{ x: TRAPDOOR.x + 1, z: TRAPDOOR.z, tol: 1 }]);
-    // Open (3432 -> 3433), then Climb-down on the open trapdoor; one click each, no 15-tick wait between them.
-    for (let i = 0; i < 8 && !under(); i++) {
-        await q.guard('trapdoor');
-        const t = q.findLoc(l => (l.id === 3432 || l.id === 3433) && l.distance <= 6) ?? TRAPDOOR;
-        await q.opLoc(t, 1);
-        await q.waitUntil(() => under() || (t.id === 3432 && !!q.findLoc(l => l.id === 3433 && l.distance <= 6)), 6);
+    if (S < 40) {
+        if (!under()) {
+            if (inCamp()) await jump('out 1', false);
+            if (z() < 3458) await gateOut('out 1');
+            await q.walk('to trapdoor', [{ x: TRAPDOOR.x + 1, z: TRAPDOOR.z, tol: 1 }]);
+            // Open (3432 -> 3433), then Climb-down on the open trapdoor; one click each, no 15-tick wait between them.
+            for (let i = 0; i < 8 && !under(); i++) {
+                await q.guard('trapdoor');
+                const t = q.findLoc(l => (l.id === 3432 || l.id === 3433) && l.distance <= 6) ?? TRAPDOOR;
+                await q.opLoc(t, 1);
+                await q.waitUntil(() => under() || (t.id === 3432 && !!q.findLoc(l => l.id === 3433 && l.distance <= 6)), 6);
+            }
+            if (!under()) await q.fail('trapdoor');
+        }
+        await q.talk('drezel bless', drezel, [], () => q.sawText(/you're now blessed/i), DREZEL, 80);
+        reach(40);
+        await q.walk('to barrier 2', [{ x: BARRIER.x, z: BARRIER.z + 1, tol: 1 }]);
+        await q.climb('barrier 2', () => q.findLoc(l => l.id === BARRIER.id && l.distance <= 6) ?? BARRIER, /pass/i, () => !under(), 4);
+        await gateIn('in 2');
     }
-    if (!under()) await q.fail('trapdoor');
-    await q.talk('drezel bless', drezel, [], () => q.sawText(/you're now blessed/i), DREZEL, 80);
-    q.milestone(40);
-    await q.walk('to barrier 2', [{ x: BARRIER.x, z: BARRIER.z + 1, tol: 1 }]);
-    await q.climb('barrier 2', () => q.findLoc(l => l.id === BARRIER.id && l.distance <= 6) ?? BARRIER, /pass/i, () => !under(), 4);
-    await gateIn('in 2');
-    // 7. The bloom spell by the rotting log west of the bridge (45), the fungus picked (50).
-    await q.walk('to bloom', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
+    // 7. The bloom spell by the rotting log west of the bridge (45), the fungus picked (50). A cast turns the spell into
+    // the used spell, which casts no more; without a spell (a stop after the cast, or a lost scroll), Filliman gives
+    // another from 35 to 55 (filliman.rs2 filliman_another_bloom).
     const grown = () => q.findLoc(l => GROWN.includes(l.id) && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1);
-    await q.step('cast bloom', () => useItem(ITEM.spell, 1), () => q.has(ITEM.usedSpell), 8, 5);
-    await q.step('pick fungus', () => { const g = grown(); return g ? q.opLoc(g, q.opIndex(g, /pick/i)) : q.waitTicks(1); }, () => q.has(ITEM.mushroom), 8, 5);
-    q.milestone(50);
+    if (S < 50) {
+        if (!q.has(ITEM.spell)) {
+            if (!inCamp()) await jump('camp spell', true);
+            await ensureFilliman('spell');
+            await q.converse([/another bloom/i], () => q.has(ITEM.spell), 40);
+            await closeDialog();
+            await jump('out spell', false);
+        }
+        await q.walk('to bloom', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
+        await q.step('cast bloom', () => useItem(ITEM.spell, 1), () => !q.has(ITEM.spell), 8, 5);
+        await q.step('pick fungus', () => { const g = grown(); return g ? q.opLoc(g, q.opIndex(g, /pick/i)) : q.waitTicks(1); }, () => q.has(ITEM.mushroom), 8, 5);
+        reach(50);
+    }
     // 8. Filliman (55); the fungus on the nature stone, the used spell on the spirit stone, the bot on the faith stone,
     // "I think I've solved the puzzle!" (60, quest_druidspirit.rs2:135-194, filliman.rs2:384-407).
-    await jump('camp 2', true);
-    await enterDoor('door 2', () => q.dialogOpen());
-    await q.converse([], () => q.sawText(/other components of the spell/i), 40);
-    await closeDialog();
-    q.milestone(55);
-    await q.step('fungus on stone', () => q.useOnLoc(ITEM.mushroom, q.locAt(STONE_NATURE.x, STONE_NATURE.z) ?? STONE_NATURE), () => !q.has(ITEM.mushroom), 10, 4);
-    await q.step('spell on stone', () => q.useOnLoc(ITEM.usedSpell, q.locAt(STONE_SPIRIT.x, STONE_SPIRIT.z) ?? STONE_SPIRIT), () => !q.has(ITEM.usedSpell), 10, 4);
-    await q.converse([], () => !q.dialogOpen(), 10);
-    await ensureFilliman('puzzle');
-    await q.dash('faith stone', STONE_FAITH.x, STONE_FAITH.z, 0, 10);
-    await q.step('talk puzzle', () => { const n = q.npc(filliman); return n ? q.talkTo(n) : q.waitTicks(1); }, () => q.dialogOpen(), 8, 4);
-    await q.converse([/solved the puzzle/i], () => q.sawText(/come through now into the grotto/i), 40);
-    await q.converse([], () => !q.dialogOpen(), 10);
-    if (!q.sawText(/come through now into the grotto/i)) await q.fail('puzzle');
-    q.milestone(60);
+    if (S < 60) {
+        if (!inCamp()) await jump('camp 2', true);
+        await enterDoor('door 2', () => q.dialogOpen());
+        await q.converse([], () => q.sawText(/other components of the (nature )?spell/i), 40);
+        await closeDialog();
+        reach(55);
+        // A stone that holds its item already took it before the stop: the pack holds no fungus or scroll for it.
+        if (q.has(ITEM.mushroom)) await q.step('fungus on stone', () => q.useOnLoc(ITEM.mushroom, q.locAt(STONE_NATURE.x, STONE_NATURE.z) ?? STONE_NATURE), () => !q.has(ITEM.mushroom), 10, 4);
+        const scroll = q.has(ITEM.usedSpell) ? ITEM.usedSpell : q.has(ITEM.spell) ? ITEM.spell : undefined;
+        if (scroll) await q.step('spell on stone', () => q.useOnLoc(scroll, q.locAt(STONE_SPIRIT.x, STONE_SPIRIT.z) ?? STONE_SPIRIT), () => !q.has(scroll), 10, 4);
+        await q.converse([], () => !q.dialogOpen(), 10);
+        await ensureFilliman('puzzle');
+        await q.dash('faith stone', STONE_FAITH.x, STONE_FAITH.z, 0, 10);
+        await q.step('talk puzzle', () => { const n = q.npc(filliman); return n ? q.talkTo(n) : q.waitTicks(1); }, () => q.dialogOpen(), 8, 4);
+        await q.converse([/solved the puzzle/i], () => q.sawText(/come through now into the grotto/i), 40);
+        await q.converse([], () => !q.dialogOpen(), 10);
+        if (!q.sawText(/come through now into the grotto/i)) await q.fail('puzzle');
+        reach(60);
+    }
     // 9. The grotto (65); its Search spawns Filliman, who transforms (70); a second Search with the sickle blesses it
     // and gives the empty pouch (75, filliman.rs2:165-195).
-    await enterDoor('door 3', under);
-    q.milestone(65);
     const search = () => { const g = q.findLoc(l => l.id === GROTTO.id && l.distance <= 12) ?? GROTTO; return q.opLoc(g, q.opIndex(g, /search/i)); };
-    await q.step('grotto search 1', search, () => q.dialogOpen(), 12, 4);
-    await q.converse([], () => q.sawText(/bring to me a silver sickle/i), 60);
-    await closeDialog();
-    q.milestone(70);
-    await q.step('grotto search 2', search, () => q.dialogOpen(), 12, 4);
-    await q.converse([], () => q.has(ITEM.pouchEmpty), 60);
-    await q.converse([], () => !q.dialogOpen(), 20);
-    if (!q.has(ITEM.blessed)) await q.fail('no blessed sickle');
-    q.milestone(75);
-    // 10. Out, the bridge, the sickle's bloom by the log and the bush (80); three harvests picked (85); the pouch (90).
-    await q.step('rootwall', () => { const r = q.findLoc(l => l.id === ROOTWALL.id && l.distance <= 12) ?? ROOTWALL; return q.opLoc(r, q.opIndex(r, /exit/i)); }, () => !under(), 12, 4);
-    await jump('out 2', false);
-    await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
-    const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
-    const ensureHarvestSpace = async () => {
-        for (let k = 0; k < 6 && 28 - q.inv().length < Math.max(1, 3 - harvest()); k++) {
-            const drop = q.inv().find((it: any) => it.id === 2959 || it.id === ITEM.journal || it.id === ITEM.usedSpell)
-                ?? q.inv().find((it: any) => /rotten food|trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? ''));
-            if (!drop) break;
-            await q.s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
-            await q.waitTicks(1);
+    if (S < 75) {
+        if (!under()) {
+            if (!inCamp()) await jump('camp 3', true);
+            await enterDoor('door 3', under);
         }
-    };
-    for (let i = 0; i < 12 && harvest() < 3; i++) {
-        await q.guard('harvest');
-        await ensureHarvestSpace();
-        if (!grown()) { await useItem(ITEM.blessed, 3); await q.waitUntil(() => !!grown(), 4); }
-        // A pear (3 charges, quest_druidspirit.rs2:302-305) before a stem (2) or a fungus (1): In Search of the Myreque
-        // needs a pouch with 5 charges or more (quests/quest_routequest/scripts/routequest_morton.rs2:191-200).
-        const g = [3513, 3511, 3509].map(id => q.findLoc(l => l.id === id && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1)).find(Boolean);
-        if (!g) continue;
-        const h0 = harvest();
-        await q.opLoc(g, q.opIndex(g, /pick|take/i));
-        await q.waitUntil(() => harvest() > h0, 6);
+        reach(65);
+        if (S < 70) {
+            await q.step('grotto search 1', search, () => q.dialogOpen(), 12, 4);
+            await q.converse([], () => q.sawText(/bring to me a silver sickle/i), 60);
+            await closeDialog();
+            reach(70);
+        }
+        await q.step('grotto search 2', search, () => q.dialogOpen(), 12, 4);
+        await q.converse([], () => q.has(ITEM.pouchEmpty), 60);
+        await q.converse([], () => !q.dialogOpen(), 20);
+        if (!q.has(ITEM.blessed)) await q.fail('no blessed sickle');
+        reach(75);
     }
-    if (harvest() < 3) await q.fail('harvest');
-    q.milestone(85);
-    await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
-    q.milestone(90);
+    // 10. Out, the bridge, the sickle's bloom by the log and the bush (80); three harvests picked (85); the pouch (90).
+    const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
+    if (S < 90 && harvest() < 3) {
+        if (under()) await q.step('rootwall', () => { const r = q.findLoc(l => l.id === ROOTWALL.id && l.distance <= 12) ?? ROOTWALL; return q.opLoc(r, q.opIndex(r, /exit/i)); }, () => !under(), 12, 4);
+        if (inCamp()) await jump('out 2', false);
+        await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
+        const ensureHarvestSpace = async () => {
+            for (let k = 0; k < 6 && 28 - q.inv().length < Math.max(1, 3 - harvest()); k++) {
+                const drop = q.inv().find((it: any) => it.id === 2959 || it.id === ITEM.journal || it.id === ITEM.usedSpell)
+                    ?? q.inv().find((it: any) => /rotten food|trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? ''));
+                if (!drop) break;
+                await q.s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
+        };
+        for (let i = 0; i < 12 && harvest() < 3; i++) {
+            await q.guard('harvest');
+            await ensureHarvestSpace();
+            if (!grown()) { await useItem(ITEM.blessed, 3); await q.waitUntil(() => !!grown(), 4); }
+            // A pear (3 charges, quest_druidspirit.rs2:302-305) before a stem (2) or a fungus (1): In Search of the Myreque
+            // needs a pouch with 5 charges or more (quests/quest_routequest/scripts/routequest_morton.rs2:191-200).
+            const g = [3513, 3511, 3509].map(id => q.findLoc(l => l.id === id && Math.max(Math.abs(l.x - x()), Math.abs(l.z - z())) <= 1)).find(Boolean);
+            if (!g) continue;
+            const h0 = harvest();
+            await q.opLoc(g, q.opIndex(g, /pick|take/i));
+            await q.waitUntil(() => harvest() > h0, 6);
+        }
+        if (harvest() < 3) await q.fail('harvest');
+        reach(85);
+    }
+    if (S < 90) {
+        await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
+        reach(90);
+    }
     // 11. Three ghasts: a ghast that attacks while the pouch holds a charge turns visible (ghast.rs2:24-26,204-216), or
     // the pouch used on one nearby; the visible ghast is attacked until it dies (95, 100, 105, ghast.rs2:131-142).
-    const kills = () => q.msgCount(/that's one ghast|that's two ghasts|that's all three ghasts/i);
+    const killed = S >= 90 && S < 105 ? (S - 90) / 5 : 0;
+    const kills = () => killed + q.msgCount(/that's one ghast|that's two ghasts|that's all three ghasts/i);
+    if (S >= 85 && S < 105) await q.walk('to ghasts', [{ x: BLOOM.x, z: BLOOM.z, tol: 2 }]);
     const visible = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && n.combatLevel > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
     const hidden = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^ghast$/i.test(n.name) && !(n.combatLevel > 0) && n.distance <= 6).sort((a: any, b: any) => a.distance - b.distance)[0];
-    for (let i = 0; i < 180 && kills() < 3; i++) {
+    for (let i = 0; i < 180 && S < 105 && kills() < 3; i++) {
         await q.guard('ghasts');
         const v = visible();
         if (v) {
@@ -246,10 +296,10 @@ try {
         if (h && q.has(ITEM.pouch)) { await q.useOnNpc(ITEM.pouch, h); await q.waitUntil(() => !!visible(), 4); continue; }
         await q.waitTicks(2);
     }
-    if (kills() < 3) await q.fail('ghasts');
-    q.milestone(105);
+    if (S < 105 && kills() < 3) await q.fail('ghasts');
+    reach(105);
     // 12. Back in the grotto: the Nature Spirit queues the completion (filliman.rs2:129-160).
-    await jump('camp 3', true);
+    if (!inCamp()) await jump('camp 4', true);
     await enterDoor('door 4', under);
     await q.step('grotto search 3', search, () => q.dialogOpen() || questDone, 12, 4);
     await q.converse([], () => questDone, 60);
