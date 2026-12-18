@@ -1070,6 +1070,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
+    // The same with nothing worn and the rune scimitar banked, as the route chain account wore nothing at qp-early-xp
+    // (route chain 50221659778 seed 7: 53 fights in 724 ticks for 3 goblin mail).
+    { key: 'extra:sweep-gobdip-draynor-banked-weapon', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, equipment: [], bank: [{ id: 1333, count: 1 }],
+        inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
+      pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
   ];
 }
 
