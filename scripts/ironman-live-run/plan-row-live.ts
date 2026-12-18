@@ -44,7 +44,7 @@ import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { gateRerunLogin } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { isContestedWait, offlineRerunsLeftEnv, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -1458,10 +1458,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     const accountKey = ctx.account.toLowerCase();
-    const runOnce = async (text: string): Promise<string> => {
+    const runOnce = async (text: string, env: Record<string, string> = {}): Promise<string> => {
         abortIfFlagged();
         await holdIfReleaseMoved();
-        const step = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
+        const resolved = await resolveInProcessStep(text, stage.needsAlt ? ctx.alt : undefined);
+        const step = { ...resolved, env: { ...resolved.env, ...env } };
         const tripRequest = coldTripScope.getStore();
         if (tripRequest && partnerStep(step.script)) tripRequest.unsafe = true;
         // Arrav opens the main at the helper's rendezvous. A pooled login spends the helper's entire prep on the clock.
@@ -1549,8 +1550,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         return Math.min(xp, xpForLevel(trains.level), XP_99);
     });
     const runStep = async (text: string, step: RowStep | null = null) => {
-        const execute = () => recoverTrip(() => runOnce(text), step?.trains);
-        let result = await execute();
+        const execute = (reruns: number) => recoverTrip(() => runOnce(text, offlineRerunsLeftEnv(reruns)), step?.trains);
+        let result = await execute(0);
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
         let previous: string | undefined;
         for (let reruns = 0, wait = shouldWaitOffline(result, 0); wait !== null; wait = shouldWaitOffline(result, ++reruns, previous)) {
@@ -1583,7 +1584,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
             }
             previous = result;
-            result = await execute();
+            result = await execute(reruns + 1);
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();

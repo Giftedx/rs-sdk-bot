@@ -1,7 +1,28 @@
 import { expect, test } from 'bun:test';
 import type { Session } from '../../packages/core/src/inprocess';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
-import { impExit, nextBead, takeBead } from './strict-imp-beads';
+import { IMP_EMPTY_WALKS, IMP_RESPAWN_TICKS, impExit, impOfflineAsk, nextBead, takeBead } from './strict-imp-beads';
+import { RESPAWN_MARGIN_TICKS } from '../../packages/core/src/wait-offline';
+
+test('an empty imp camp waits logged out for its last respawn while the runner has reruns', () => {
+    const base = { tick: 1000, spawns: 7, emptyWalks: 0, rerunsLeft: 5, alive: 0 };
+    const all = [930, 940, 950, 960, 970, 980, 990];
+    // Every spawn has a kill not back yet: wait for the last kill's imp.
+    expect(impOfflineAsk({ ...base, deaths: all })).toBe(`wait_offline=${990 + IMP_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS - 1000}`);
+    // An imp of the camp lives: hunt on until the walks find no imp.
+    expect(impOfflineAsk({ ...base, deaths: all.slice(1) })).toBeNull();
+    expect(impOfflineAsk({ ...base, deaths: all.slice(1), emptyWalks: IMP_EMPTY_WALKS })).toBe('wait_offline=92');
+    // Two imps may still live out of sight: five kills not back yet empty the camp.
+    expect(impOfflineAsk({ ...base, deaths: all.slice(2), alive: 2 })).toBe('wait_offline=92');
+    expect(impOfflineAsk({ ...base, deaths: all.slice(3), alive: 2 })).toBeNull();
+    // A kill older than the respawn is back: it does not count.
+    expect(impOfflineAsk({ ...base, deaths: [800, ...all.slice(1)] })).toBeNull();
+    // The first imp is due back within a rerun's cost: wait logged in.
+    expect(impOfflineAsk({ ...base, deaths: [905, ...all.slice(1)] })).toBeNull();
+    // No kill this run (a rerun that found no imp yet), no reruns left, or no runner: hunt on logged in.
+    expect(impOfflineAsk({ ...base, deaths: [], emptyWalks: 9 })).toBeNull();
+    expect(impOfflineAsk({ ...base, deaths: all, rerunsLeft: 0 })).toBeNull();
+});
 
 test('the Ardougne Attack finish heads for the ship only with both fares', () => {
     const east = { x: 2625, z: 3217 };

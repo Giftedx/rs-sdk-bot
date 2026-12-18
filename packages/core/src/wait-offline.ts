@@ -29,6 +29,23 @@ export function parseWaitOffline(result: string): number | null {
 export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
 
 /**
+ * The runner sets this variable on each run of a step: the reruns that it still allows after this run under
+ * OFFLINE_WAIT_MAX_RERUNS. A worker that must finish its target in one run (a step that fails with the target short)
+ * asks for a wait only while reruns are left, and plays on logged in after the last one. A worker run with the
+ * variable unset (a bench case, a direct run) has no runner to rerun it.
+ */
+export const OFFLINE_RERUNS_LEFT_ENV = 'OFFLINE_WAIT_RERUNS_LEFT';
+
+export const offlineRerunsLeftEnv = (reruns: number): Record<string, string> =>
+    ({ [OFFLINE_RERUNS_LEFT_ENV]: String(Math.max(0, OFFLINE_WAIT_MAX_RERUNS - reruns)) });
+
+/** The reruns left that the runner set for this run, or 0 with no runner. */
+export function offlineRerunsLeft(env: Record<string, string | undefined> = process.env): number {
+    const n = Number(env[OFFLINE_RERUNS_LEFT_ENV]);
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
+/**
  * Whether the runner waits logged out and reruns the step: a wait was asked for and reruns are left. A rerun whose
  * result repeats the previous result word for word made no progress (as "bought 0 of 9 Law rune" twice), so the
  * runner stops there instead of logging in again.

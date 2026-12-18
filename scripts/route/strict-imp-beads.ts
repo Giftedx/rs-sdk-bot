@@ -16,6 +16,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import type { Session } from '../../packages/core/src/inprocess';
 import { canFitGroundItem, canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { lootItemKey, selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
+import { RESPAWN_MARGIN_TICKS, offlineRerunsLeft, offlineRespawnAsk } from '../../packages/core/src/wait-offline';
 
 const BEADS = [1470, 1472, 1474, 1476];
 const IMP = 708;
@@ -39,6 +40,33 @@ const SEE = 20;
 // STRICT_IMP_ATTACK=<level>: the kills go on past the fourth bead until Attack reaches the level, so the Attack board
 // stamps its level-up here and not at a later fight.
 const ATTACK_TARGET = Number(process.env.STRICT_IMP_ATTACK ?? 0);
+
+// Imps respawn 100 ticks after they die (_unpack/225/all.npc [imp] respawnrate).
+export const IMP_RESPAWN_TICKS = 100;
+// A rerun logs in at the camp: the relog price (relog-cost.ts, 9 ticks) and the script start before the first attack.
+export const IMP_RERUN_COST_TICKS = 15;
+// Walks since the last kill that showed no free imp before the hunt counts the camp as empty.
+export const IMP_EMPTY_WALKS = 2;
+// Imps of the camp that can still live out of sight when the hunt counts the camp as empty. An imp teleports up to 20
+// tiles from where it stands (imp.rs2 npc_imp_teleport), so the last few drift away from the spawns, and each one costs
+// a long walk; a respawn puts it back on its spawn.
+export const IMP_OFFLINE_ALIVE = Number(process.env.STRICT_IMP_OFFLINE_ALIVE ?? 0);
+
+/**
+ * The logged-out wait for the camp's imps, or null to hunt on logged in. Called with no free imp in sight. The camp is
+ * empty when at most `alive` spawns (default IMP_OFFLINE_ALIVE) have no kill that is not back yet, or when
+ * IMP_EMPTY_WALKS walks since the last kill found no free imp. The hunt leaves only when the first imp is due back
+ * later than a rerun costs, and then waits for the last one: logged-out ticks are free, and each rerun of the runner's
+ * few then finds a full camp.
+ */
+export function impOfflineAsk(o: { tick: number; deaths: readonly number[]; spawns: number; emptyWalks: number; rerunsLeft: number; alive?: number }): string | null {
+    if (o.rerunsLeft <= 0) return null;
+    const pending = o.deaths.filter(d => o.tick - d < IMP_RESPAWN_TICKS);
+    if (!pending.length || (pending.length < o.spawns - (o.alive ?? IMP_OFFLINE_ALIVE) && o.emptyWalks < IMP_EMPTY_WALKS)) return null;
+    const back = (d: number) => d + IMP_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS - o.tick;
+    if (!offlineRespawnAsk({ waitTicks: back(Math.min(...pending)), rerunCostTicks: IMP_RERUN_COST_TICKS })) return null;
+    return offlineRespawnAsk({ waitTicks: back(Math.max(...pending)), rerunCostTicks: IMP_RERUN_COST_TICKS });
+}
 
 // Use the combat logout window to reach the next step's bank or the boats to Wizards' Tower.
 export function impExit(camp: { x: number; z: number }, target: number, coins: number, destination?: string) {
@@ -116,7 +144,11 @@ if (import.meta.main) {
         const loop = MODE === 'camp' ? [camp] : pool;
         console.log(`STRICT_IMP_LOOP ${JSON.stringify({ mode: MODE, stops: loop.map(t => [t.x, t.z]), campSpawns: campSpawns.map(t => [t.x, t.z]) })}`);
         const hp = () => s.sdk.getSkill('Hitpoints');
-        let kills = 0, fights = 0, walks = 0, stop = 0, justKilled = false;
+        let kills = 0, fights = 0, walks = 0, stop = 0, justKilled = false, emptyWalks = 0;
+        // The kill ticks of this run and the runner's reruns left, for a logged-out respawn wait (impOfflineAsk).
+        const deaths: number[] = [];
+        const rerunsLeft = offlineRerunsLeft();
+        let offline: string | null = null;
         const skipNpc = new Map<number, number>();
         const skipGround = new Map<string, number>();
         const lyingBead = () => nextBead(s, need(), skipGround);
@@ -151,6 +183,11 @@ if (import.meta.main) {
                     await waitTicks(s, 1);
                     continue;
                 }
+                offline = impOfflineAsk({ tick: s.tick(), deaths, spawns: pool.length, emptyWalks, rerunsLeft });
+                if (offline) {
+                    console.log(`STRICT_IMP_OFFLINE ${JSON.stringify({ tick: s.tick() - t0, kills, pending: deaths.filter(d => s.tick() - d < IMP_RESPAWN_TICKS).length, spawns: pool.length, alive: IMP_OFFLINE_ALIVE, emptyWalks, rerunsLeft, ask: offline })}`);
+                    break;
+                }
                 // No free imp in sight. At the camp, wait for a respawn near its centre; on a loop, go to the next spawn.
                 if (MODE === 'camp' && Math.max(Math.abs(here().x - camp.x), Math.abs(here().z - camp.z)) <= CAMP_RADIUS / 2) {
                     await waitUntil(s, () => !!freeImp() || !!lyingBead(), { timeoutTicks: 15 });
@@ -173,6 +210,7 @@ if (import.meta.main) {
                     off();
                 }
                 walks++;
+                emptyWalks++;
                 if (!r.ok && !ac.signal.aborted) console.log(`STRICT_IMP_WALK ${JSON.stringify({ to: [to.x, to.z], detail: r.detail ?? r.reason })}`);
                 if (s.tick() === startTick && !freeImp() && !lyingBead()) await waitTicks(s, 1);
                 continue;
@@ -192,6 +230,8 @@ if (import.meta.main) {
                 const cur = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === imp.index);
                 if (!cur) {
                     kills++;
+                    deaths.push(s.tick());
+                    emptyWalks = 0;
                     justKilled = true;
                     break;
                 }
@@ -211,6 +251,6 @@ if (import.meta.main) {
             const leg = await goTo(s, world, exit, accountOf(s), { legTimeoutTicks: 100 });
             if (!leg.ok) console.log(`STRICT_IMP_EXIT ${leg.detail ?? leg.reason}`);
         }
-        await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}`);
+        await finish([s], ok, `strict-imp-beads ticks=${s.tick() - t0} beads=${have.join('/')} kills=${kills} fights=${fights} walks=${walks} ${skills}${!ok && offline ? ` ${offline}` : ''}`);
     } catch (e) { await finish([s], false, `strict-imp-beads ${String(e)}`); }
 }

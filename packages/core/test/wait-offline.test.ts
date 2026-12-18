@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
-import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, offlineRespawnAsk, offlineWaitMs, parseWaitOffline, respawnWatch, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import { OFFLINE_RERUNS_LEFT_ENV, OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, offlineRerunsLeft, offlineRerunsLeftEnv, offlineRespawnAsk, offlineWaitMs, parseWaitOffline, respawnWatch, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
@@ -114,4 +114,13 @@ test('a contested respawn wait keeps polling on the same result, up to its own c
     expect(isContestedWait(shop)).toBe(false);
     expect(should(shop, 1, shop)).toBeNull();
     expect(isContestedWait('uncontested wait_offline=10')).toBe(false);
+});
+
+test('each run of a step learns the reruns its runner still allows', () => {
+    expect(offlineRerunsLeft(offlineRerunsLeftEnv(0))).toBe(OFFLINE_WAIT_MAX_RERUNS);
+    expect(offlineRerunsLeft(offlineRerunsLeftEnv(OFFLINE_WAIT_MAX_RERUNS - 1))).toBe(1);
+    expect(offlineRerunsLeft(offlineRerunsLeftEnv(OFFLINE_WAIT_MAX_RERUNS))).toBe(0);
+    expect(offlineRerunsLeft(offlineRerunsLeftEnv(OFFLINE_WAIT_MAX_RERUNS + 3))).toBe(0);
+    expect(offlineRerunsLeft({})).toBe(0);
+    expect(offlineRerunsLeft({ [OFFLINE_RERUNS_LEFT_ENV]: 'x' })).toBe(0);
 });
