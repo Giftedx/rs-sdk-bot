@@ -142,6 +142,16 @@ export interface RunStageModuleResult {
     session: Session | null;
     usedQuest: boolean;
     receipt?: StageReceipt;
+    /** The row skipped every step without a login (PLAN_ROW_OFFLINE): no session settled, so none printed a RESULT line. */
+    offline?: boolean;
+}
+
+/**
+ * The RESULT line of a run that no session ended. chain.ts (a bench case or a swarm job) counts a step with no RESULT
+ * line as failed: extra:curse-kit-row passed its receipt offline and the chain still failed with "no result".
+ */
+export function offlineResultLine(res: Pick<RunStageModuleResult, 'ok' | 'offline'>, script: string | undefined): string | undefined {
+    return res.ok && res.offline ? `RESULT ok live ${script ?? 'stage'} complete offline` : undefined;
 }
 
 export async function runStageModule(opts: RunStageModuleOptions): Promise<RunStageModuleResult> {
@@ -533,6 +543,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             session: opts.keepSessionOpen ? preferredSession : null,
             usedQuest: !!rowOut?.usedQuest,
             receipt,
+            ...(rowOut?.offline === true ? { offline: true } : {}),
         };
     } catch (err) {
         mainHandlingExit = true;
@@ -735,6 +746,8 @@ if (import.meta.main) {
             process.exit(0);
         }
         const res = await runStageModule({ args });
+        const offlineResult = offlineResultLine(res, flagValue(args, '--script'));
+        if (offlineResult) console.log(offlineResult);
         if (res.ok) finishPracticeShops();
         process.exit(res.ok ? 0 : 1);
     } catch (err) {
