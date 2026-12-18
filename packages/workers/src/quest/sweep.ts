@@ -255,6 +255,21 @@ export function applyTeleRuneAdds(
     }
 }
 
+// True when the rune plan adds a withdrawal to `withdraw`: the bank-view pass then walks to the bank for the runes.
+// Bench: extra:sweep-elena-draynor-tele-seen.
+export async function teleRuneWork(
+    teleRunes: () => Promise<readonly Item[]>,
+    withdraw: readonly Item[],
+    pack: readonly Item[],
+    bank: readonly Item[],
+    need: ReadonlyMap<number, number>,
+    food: ReadonlyMap<number, number>,
+): Promise<boolean> {
+    const rows = withdraw.map((w) => ({ ...w }));
+    applyTeleRuneAdds(await teleRunes(), rows, pack, bank, need, food);
+    return rows.some((r, i) => r.count > (withdraw[i]?.count ?? 0));
+}
+
 const TELE_LAW_TRIM: Readonly<Record<string, { minLaws: number; deleteOnZero: readonly number[]; airPerLaw?: number; waterPerLaw?: number }>> = {
     biohazard: { minLaws: 2, deleteOnZero: [563, 555] },
     zanaris: { minLaws: 1, deleteOnZero: [563, 556, 557] },
@@ -1767,7 +1782,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 reserveLaws > 0
                     ? rows().map((r) => (r.id === 563 ? { id: 563, count: Math.max(0, r.count - reserveLaws) } : r))
                     : rows();
-            const tele = await planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf);
+            const teleRunes = () => planTeleportRunes(world, here(), preset.position as Tile, sweepAcct, bankForTele, (id) => catalogItem(id)?.debugname, itemIdOf);
+            // The bank-view pass only decides whether to walk to a bank, and any bank work replans at the open bank, rune
+            // plan included. So the view pass asks for the rune plan only when nothing else takes it to the bank: live
+            // IronKilt stood 12.3 s and 6.0 s at the view for a rune plan that the open bank made again (troll chain).
+            const tele = viewRows ? [] : await teleRunes();
             applyTeleRuneAdds(tele, p.withdraw, pack(), bankForTele, need, food);
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele })}`);
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
@@ -1843,7 +1862,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = net.withdraw;
                 // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
                 const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
-                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) });
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) })
+                    ?? ((await teleRuneWork(teleRunes, planned, pack(), bankForTele, need, food)) ? 'tele runes' : null);
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {

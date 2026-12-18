@@ -728,6 +728,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       ({ key: `extra:sweep-elena-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
         presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
           bank: [...(PRESETS.quest_elena!.inventory ?? []), ...runes] } } as BenchCase)),
+    // The same start with the bank seen: the bank-view pass has withdraw work, so it walks to the bank without the rune
+    // plan, which the open bank makes (teleRuneWork). Run with --set ROUTE_SERVICE=1 --set ROUTE_PLAN_DELAY_MS=<n> to
+    // give each plan the live wait.
+    { key: 'extra:sweep-elena-draynor-tele-seen', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], timeoutMs: 600_000, bankSeen: true,
+      presetConfig: { ...PRESETS.quest_elena!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { ...PRESETS.quest_elena!.skills, Magic: 59 },
+        bank: [...(PRESETS.quest_elena!.inventory ?? []), { id: 563, count: 1 }, { id: 556, count: 5 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_BANK_VIEW \{"use":false,"why":"withdraw"/m.test(s) && /^QUEST_SWEEP_TELE_RUNES /m.test(s) },
     { key: 'extra:sweep-elena-upstairs-funded', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], presetConfig: questSweepElenaPreset(), timeoutMs: 600_000,
       pass: s => ok(s) && /^QUEST_SWEEP_BANK .*?"to":\{"site":"bank:falador-west-bank:0",.*?"x":2947,"z":3368,"level":0/m.test(s) && /^QUEST_SWEEP_SPELL .*?"travel":"Falador teleport"/m.test(s) && /^LOGOUT logged-out$/m.test(s) },
     { key: 'extra:sweep-elena-draynor-partial', script: 'scripts/aio-quester.ts', preset: 'quest_elena', scriptArgs: ['sweep', 'elena'], pass: ok, timeoutMs: 600_000,
