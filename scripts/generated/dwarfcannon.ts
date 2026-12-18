@@ -302,8 +302,15 @@ try {
                 }
             }
             if (dialogOpen() || ok()) {
-                let shut = 0;
-                await converse(pats, () => { shut = dialogOpen() ? 0 : shut + 1; return (ok() && !dialogOpen()) || shut >= 3; }, maxTicks);
+                // A game message restarts the count: the commander's repaired-cannon talk shuts the dialog and prints "pops
+                // into the shed" between two p_delay(1) (lawgof2.rs2:147-151), 4 shut ticks in all.
+                let shut = 0, said = msgCount(/[\s\S]/);
+                await converse(pats, () => {
+                    const n = msgCount(/[\s\S]/);
+                    shut = dialogOpen() || n !== said ? 0 : shut + 1;
+                    said = n;
+                    return (ok() && !dialogOpen()) || shut >= 3;
+                }, maxTicks);
             }
             await takeOverflow(label, skip);
             if (ok()) return;
