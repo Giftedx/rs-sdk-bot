@@ -40,6 +40,10 @@ export const TIMER_RULES: Record<string, string> = {
     Thieving: 'skill_thieving/scripts/thieving.rs2:49 %action_delay = map_clock + $stun_ticks',
 };
 
+/** The ready margin of a phase above its floor: max(10% of the floor, 20 ticks). */
+export const READY_MARGIN = 0.1;
+export const READY_MARGIN_TICKS = 20;
+
 /** The longest server delay this measure accepts as a timer: no action delay of TIMER_RULES is longer. */
 export const MAX_TIMER_TICKS = 8;
 
@@ -403,6 +407,14 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         }
         waste.sort((x, y) => y.n - x.n);
         log(`  WASTE ${waste.reduce((n, w) => n + w.n, 0)} t above floor: ${waste.map(w => `${w.p} +${w.n} (${w.cause})`).join(' | ') || 'none'}`);
+        // The ready rule (tools/ironman-stage-review.ts header): each phase within max(10%, 20 t) of its floor. Bot waits,
+        // commands with no effect and refused commands are ticks that code can cut.
+        const over = waste.flatMap(w => {
+            const st = stats.get(w.p)!, floor = st.floor ?? best.get(w.p) ?? st.ticks;
+            const margin = Math.max(Math.round(floor * READY_MARGIN), READY_MARGIN_TICKS);
+            return w.n > margin ? [`${w.p} +${w.n} over a margin of ${margin} (code can cut ${st.botWait + st.rest} t of it)`] : [];
+        });
+        log(`  READY_CHECK ${over.length ? `over margin: ${over.join('; ')}` : 'every phase within its margin'}`);
     }
     const bench = reports.filter(r => r.attempt.kind === 'bench'), live = reports.filter(r => r.attempt.kind === 'live');
     if (bench.length && live.length) {

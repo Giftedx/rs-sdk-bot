@@ -90,6 +90,16 @@ test('the report prints the board cost, the waste above floor, and bench against
     const text = out.join('\n');
     expect(text).toContain('MEASURE bench seed 7: board cost 15 t = logged-in 9 t + 6 x 1 login(s)');
     expect(text).toMatch(/WASTE \d+ t above floor: travel \+\d+/);
+    expect(text).toContain('READY_CHECK every phase within its margin');
     expect(text).toContain('BENCH_VS_LIVE r: bench 1 attempt(s) mean 9 t, live 1 mean 5 t');
     expect(text).toMatch(/ {2}travel: bench 8 t, live 4 t \(\+4\)/);
+});
+
+test('the ready check names a phase over its margin and the ticks that code can cut', () => {
+    // One step, then 30 ticks with no command: the wait phase is 31 t above its floor of 0, over the 20 t margin.
+    const states: S[] = [{ x: 3200 }, { x: 3201 }, ...Array.from({ length: 30 }, () => ({ x: 3201 }))];
+    const lines = record(states, [{ k: 'a', t: 1, i: 0, a: { type: 'walkTo' } }, { k: 'r', t: 1, i: 0, r: { success: true } }]);
+    const out: string[] = [];
+    measureReport('r', [{ label: 'live A', kind: 'live', spans: [measureSpan(lines, 0, 32, info)] }], l => out.push(l));
+    expect(out.join('\n')).toContain('READY_CHECK over margin: wait +31 over a margin of 20 (code can cut 31 t of it)');
 });
