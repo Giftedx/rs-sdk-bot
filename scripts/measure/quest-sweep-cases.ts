@@ -469,6 +469,19 @@ export function buildQuestSweepCases(): BenchCase[] {
         return { ...p, varps: { ...p.varps, 0: 8 }, inventory: [...inventory, ...Array.from({ length: 28 - inventory.length }, () => ({ id: 385, count: 1 }))] };
       })(),
       pass: s => ok(s) && /^MILESTONE 10 /m.test(s) && /^QUEST_OVERFLOW_PICKUP .*"ok":true/m.test(s) },
+    // Dwarf Cannon stopped mid-quest (%mcannon varp 0, %mcannonmulti varp 1), which the script refused: it went on only
+    // from 0 or FROM=8. It now reads the journal. 2: the railings fixed (bits 5-10), the watchtower next. 5: the child
+    // freed, the commander next. 7: the first inspect done, the pipe and the barrel fixed (bits 0-1), the tool kit held;
+    // the journal reads 6.
+    ...([
+      [2, 63 << 5, [], 2, /^MILESTONE 3 /m, /^MILESTONE (1|2|railings) /m],
+      [5, 63 << 5, [], 5, /^MILESTONE 6 [\s\S]*^MILESTONE 8 /m, /^MILESTONE [1-5] /m],
+      [7, (63 << 5) | 3, [1], 6, /^MILESTONE 8 /m, /^MILESTONE [1-6] /m],
+    ] as const).map(([stage, multi, add, read, reached, skipped]) => ({
+      key: `extra:dwarfcannon-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_dwarfcannon', scriptArgs: ['dwarfcannon'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dwarfcannon!, varps: { ...PRESETS.quest_dwarfcannon!.varps, 0: stage, 1: multi },
+        inventory: [...(PRESETS.quest_dwarfcannon!.inventory ?? []), ...add.map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => ok(s) && s.includes(`DC_FROM {"stage":${read},"done":false}`) && reached.test(s) && /^MILESTONE 11 /m.test(s) && !skipped.test(s) } as BenchCase)),
     { key: 'quester:mode:dusty-key', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['dusty-key'], pass: s => ok(s) && s.includes('dustyKey=1'), timeoutMs: 900_000,
       presetConfig: { position: { x: 2884, z: 3398, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, equipment: [{ id: 1331, count: 1, slot: 3 }], inventory: Array.from({ length: 4 }, () => ({ id: 385, count: 1 })) } },
     { key: 'quester:mode:seaslug-leave', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['seaslug-leave', 'CAP=600'], pass: ok,
