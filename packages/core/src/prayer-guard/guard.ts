@@ -229,6 +229,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (stopped || !a || typeof a !== 'object' || own.has(a)) return;
         const now = s.tick();
         if (inputTick !== now) { inputTick = now; inputs = 0; }
+        watch = null;
         if (a.type === 'togglePrayer') {
             const prayer = a.prayerIndex as number;
             if (scriptPrayerAt !== now) scriptPrayers = [];
@@ -307,10 +308,38 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if (!l || !a || stopped || l.at !== s.tick() || sentAt !== l.at || sent === 0) return;
         if (a.type !== 'interactNpc' && a.type !== 'interactLoc' && a.type !== 'useItemOnLoc') return;
         const st = s.sdk.getState();
-        if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2) || sent + actionInputCost(a, st) > TICK_INPUTS) return;
+        if (targetDistance(a, st) <= (a.type === 'interactNpc' ? 1 : 2)) {
+            const p = st?.player;
+            if (a.type !== 'interactNpc' && p) watch = { pending: l.pending, at: l.at, x: p.worldX, z: p.worldZ, level: p.level, still: 0 };
+            return;
+        }
+        if (sent + actionInputCost(a, st) > TICK_INPUTS) return;
         send({ ...a });
         stats.resends++;
         pending = { ...l.pending, still: 0 };
+    };
+    // A loc click lost within 2 tiles of the loc may have run before the toggle, so it is not sent at once. Then the
+    // player stands next to the loc. If the player stands still WATCH_STILL_TICKS with no animation, no window, no new
+    // game message, the same loc and the same level, the click did not run: it is sent once. Route chain 50382762132
+    // seeds 8 and 9: Protect from Missiles went on 2 tiles from the Ape Atoll west tower ladder (2713,2766), the climb
+    // was lost, and the bot stood 13 ticks at the ladder until the script clicked again.
+    const WATCH_STILL_TICKS = 2, WATCH_TICKS = 8;
+    let watch: { pending: Pending & { kind: 'other' }; at: number; x: number; z: number; level: number; still: number } | null = null;
+    const resendWatched = () => {
+        const wt = watch, a = wt?.pending.action;
+        if (!wt || !a || s.tick() === wt.at) return;
+        const st = s.sdk.getState(), p = st?.player, now = s.tick();
+        const locHere = typeof a.locId !== 'number' || (st?.nearbyLocs ?? []).some((l: any) => l.x === a.x && l.z === a.z && l.id === a.locId);
+        const message = (st?.gameMessages ?? []).some((m: any) => (m.tick ?? -1) > wt.at);
+        if (stopped || stats.yielded || holders > 0 || !p || p.isDead || p.level !== wt.level || (p.animId ?? -1) !== -1 || now - wt.at > WATCH_TICKS
+            || windowOpen(st, dialogOpenedAt, client) || message || !locHere || targetDistance(a, st) > 2) { watch = null; return; }
+        if (p.worldX !== wt.x || p.worldZ !== wt.z) { wt.x = p.worldX; wt.z = p.worldZ; wt.still = 0; return; }
+        if (++wt.still < WATCH_STILL_TICKS) return;
+        if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + actionInputCost(a, st) > TICK_INPUTS) return;
+        watch = null;
+        send({ ...a });
+        stats.resends++;
+        pending = { ...wt.pending, still: 0 };
     };
     const tickBody = () => {
         if (stopped || stats.yielded || holders > 0) return;
@@ -668,7 +697,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         stats.flicks++;
         if (used + order.length + Math.min(now1, order.length) + attack <= TICK_INPUTS) resend(st);
     };
-    const off = s.onTick(() => { tickBody(); resendLost(); });
+    const off = s.onTick(() => { tickBody(); resendLost(); resendWatched(); });
 
     const stop = () => {
         if (stopped) return;
