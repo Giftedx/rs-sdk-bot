@@ -418,11 +418,15 @@ export let recorded = 0;
 // Q_BURST=1: blind dialogue bursts (research/quest-plan.md "Dialogue burst"); off by default. A quest that passes with
 // bursts turns them on with openQuest({burst: true}); Q_BURST=0 turns them off for that quest too.
 const BURST = process.env.Q_BURST === '1';
-// TALK_EARLY=1 (experiment, off by default): talk returns a tick before a talk plan's last batch reaches the server, once
-// the quest state already holds. The caller's next command then goes out behind that batch. The engine reads five user
-// events a tick and carries the rest in order, so it reads the last continue and the next command in the same tick.
-const TALK_EARLY = process.env.TALK_EARLY === '1';
+// talk returns a tick before a talk plan's last batch reaches the server, once the quest state already holds. The
+// caller's next command then goes out behind that batch. The engine reads five user events a tick and carries the rest
+// in order, so it reads the last continue and the next command in the same tick: on route chain 50268828597 the player
+// moved on the state that showed the dialog closed in 15 of 15 such walks. TALK_EARLY=0 turns it off.
+const TALK_EARLY = process.env.TALK_EARLY !== '0';
 export let talkEarly = 0;
+// True on the state before a plan's last batch reaches the server: a plan sent on state `sentAt` with `drain` batches
+// reaches it in ticks sentAt + 1 to sentAt + drain.
+export const planLastBatchNext = (tick: number, sentAt: number, drain: number): boolean => drain > 1 && tick === sentAt + drain - 1;
 let burstNote = false;
 const noteBursts = (): void => { if (!burstNote) { burstNote = true; process.on('exit', () => console.log(`NOTE bursts=${bursts} recorded=${recorded} Q_BURST=1`)); } };
 if (BURST) noteBursts();
@@ -1410,7 +1414,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                 const drain = sendPlan(planned);
                 if (drain > 0) {
                     // The plan's last batch reaches the server in tick planSentAt + drain.
-                    const lastBatchNext = (): boolean => TALK_EARLY && ok() && dialogOpen() && s.tick() === planSentAt + drain - 1;
+                    const lastBatchNext = (): boolean => TALK_EARLY && ok() && dialogOpen() && planLastBatchNext(s.tick(), planSentAt, drain);
                     await waitUntil(s, () => done() || stats.died || retreating || !!sustain.failure() || lastBatchNext(), { timeoutTicks: drain });
                     if (!done() && !stats.died && !retreating && lastBatchNext()) {
                         talkEarly++;
