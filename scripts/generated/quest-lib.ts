@@ -1015,6 +1015,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         await overflow.recover(label, { stopped: () => stats.died || retreating || !!sustain.failure() });
         await guard(label);
     };
+    // Take it before a send; it tells if the server refused that send. The engine refuses an op sent while it holds the
+    // player (the tick after a gate, a door or a placement) and sends no message: opFeedback counts it. An op sent in
+    // the last tick of a walk can get "I can't reach that!" and no count. An accepted op that stops a walk raises the
+    // count too, so wait about 2 ticks for an effect before sending again.
+    const refusal = (): (() => boolean) => {
+        const rejected = () => (s.sdk.getState() as any)?.opFeedback?.opRejectedCount ?? 0;
+        const r0 = rejected(), u0 = msgCount(/can't reach that/i);
+        return () => rejected() > r0 || msgCount(/can't reach that/i) > u0;
+    };
     // Sends, then waits up to `ticks` for `ok`; retries. A stray dialog page is clicked through between tries.
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
         for (let i = 0; i < tries; i++) {
@@ -1027,11 +1036,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             // accepted action that stops the walk raises the count too, and then sends again, at most 4 times.
             // `resend: false` in openQuest keeps one send for each try: ikov, tree and grandtree are slower with it.
             const fast = opts.resend !== false;
-            const rejected = () => (s.sdk.getState() as any)?.opFeedback?.opRejectedCount ?? 0;
-            // An op sent in the last tick of a walk can get "I can't reach that!" and no opFeedback count. The same send
-            // from the tile where the walk stops works: the trace showed the step wait its bound, 11 to 19 ticks, then
-            // the resend land (Tourist Trap: Ana in the mine cart).
-            const unreached = () => msgCount(/can't reach that/i);
+            // "I can't reach that!" counts as a refusal (refusal above): the trace showed the step wait its bound, 11
+            // to 19 ticks, then the resend land (Tourist Trap: Ana in the mine cart).
             const until = () => ok() || stats.died || retreating || !!sustain.failure();
             // A message page holds the server script until it is clicked: the Witch's House pot gives its key only
             // after "You find a key hidden under the flower pot." (quest_ball.rs2:7-8). The step clicks it when it
@@ -1044,8 +1050,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             const left = () => Math.max(1, ticks - (s.tick() - sentAt));
             overflow.arm(ticks + 5);
             for (let quick = 0; ; quick++) {
-                const r0 = rejected(), u0 = unreached();
-                const refused = () => rejected() > r0 || unreached() > u0;
+                const refused = refusal();
                 await send();
                 await waitUntil(s, () => until() || (fast && refused()) || message(), { timeoutTicks: left() });
                 for (let pages = 0; pages < 4 && !until() && message() && s.tick() - sentAt < ticks; pages++) {
@@ -1634,7 +1639,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         stageFrom, stageName,
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer,
-        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
+        blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, converse, planFor, walk, travel, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack,
         waitTicks: async (n: number) => { const until=s.tick()+n;if(n>0)await waitUntil(s,()=>s.tick()>=until||stats.died||retreating||T()>CAP,{timeoutTicks:n,signal:sustain.aborted});await guard('wait'); },
