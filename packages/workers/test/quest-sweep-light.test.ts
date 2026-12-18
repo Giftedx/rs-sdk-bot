@@ -530,7 +530,7 @@ test('the bank view gives the pickup slots only when every deposit came from dep
     expect(room).toBeLessThan(cakes);
     const slots = src.indexOf('const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;');
     expect(slots).toBeGreaterThan(cakes);
-    expect(src.indexOf('required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) });')).toBeGreaterThan(slots);
+    expect(src.indexOf('required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) })')).toBeGreaterThan(slots);
 });
 
 test('the sweep reads the bank view before its walk and decides before any bank deposit', () => {
