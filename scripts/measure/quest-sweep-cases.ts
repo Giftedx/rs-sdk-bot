@@ -275,7 +275,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:zombiequeen-bones-tai-bwo', script: 'scripts/aio-quester.ts', preset: 'quest_zombiequeen', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'zombiequeen', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_zombiequeen!, position: { x: 2785, z: 3064, level: 0 },
-        inventory: (PRESETS.quest_zombiequeen!.inventory ?? []).filter(i => i.id !== 526) },
+        inventory: (PRESETS.quest_zombiequeen!.inventory ?? []).filter(i => i.id !== 526).concat([{ id: 995, count: 2000 }]) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS \{"item":526,/m.test(s) },
     { key: 'extra:sheep-sweep-no-food', script: 'scripts/aio-quester.ts', preset: 'quest_sheep', scriptArgs: ['sweep', 'sheep'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_sheep!, inventory: (PRESETS.quest_sheep!.inventory ?? []).filter(i => i.id === 1759) },
