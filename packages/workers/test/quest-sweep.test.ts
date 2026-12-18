@@ -3873,3 +3873,21 @@ test('shopPlan does not consolidate closer primary shops onto a farther non-prim
     );
     expect(res.buys.map((b: any) => b.npc)).toEqual(['Jatix', 'Kortan']);
 });
+
+test('a melee kill gather wields the best melee weapon owned, unless the account wears it or owns none', async () => {
+ const {armMeleeKills}=await import('../src/quest/sweep');
+ type Gather=Parameters<typeof armMeleeKills>[0][number];
+ const maxed=(k:string)=>({Attack:99,Strength:99,Defence:99} as Record<string,number>)[k]??1;
+ const plan=():Gather[]=>[{id:288,count:3,how:'kill' as const},{id:1957,count:2,how:'pick' as const},{id:526,count:5,how:'kill' as const,kit:'ranged' as const}];
+ // Goblin Diplomacy's goblin mail: the banked mithril scimitar beats the bronze sword, and only the melee kill takes it.
+ const gathers=plan();
+ expect(armMeleeKills(gathers,[{id:1277,count:1},{id:1329,count:1},{id:841,count:1}],[],maxed)).toBe(1329);
+ expect(gathers.map((g)=>g.weapon)).toEqual([1329,undefined,undefined]);
+ // Worn already: nothing to take from the bank.
+ const worn=plan();
+ expect(armMeleeKills(worn,[{id:1277,count:1}],[{id:1329,count:1}],maxed)).toBeUndefined();
+ expect(worn[0]!.weapon).toBeUndefined();
+ // A staff and a bow are no melee weapon; a plan with no melee kill takes nothing.
+ expect(armMeleeKills(plan(),[{id:1387,count:1},{id:841,count:1}],[],maxed)).toBeUndefined();
+ expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
+});

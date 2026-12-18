@@ -202,6 +202,20 @@ export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) =
     return best?.id;
 }
 
+// The melee kills of a gather plan (how 'kill', no kit) wield the best melee weapon that the account owns
+// (fireMeleeWeapon). Bare hands at Strength 99 took about 3.5 hits for each Goblin Village goblin (route chain
+// 50221659778 seed 7: 53 fights in 724 ticks, nothing worn). Sets `weapon` on each melee kill and returns the weapon
+// to take from the bank. Returns undefined when the plan has no melee kill, the account owns no melee weapon, or it
+// wears the best one.
+export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: readonly Item[], level: (skill: string) => number): number | undefined {
+    const melee = gathers.filter((g) => g.how === 'kill' && g.kit === undefined);
+    if (!melee.length) return undefined;
+    const weapon = fireMeleeWeapon([...owned, ...worn], level);
+    if (weapon === undefined || countItems(worn, weapon) > 0) return undefined;
+    for (const g of melee) g.weapon = weapon;
+    return weapon;
+}
+
 export const IKOV_BOWS = [861, 859, 857, 855] as const;
 const IKOV_BOW_LEVEL: Record<number, number> = { 861: 50, 859: 50, 857: 40, 855: 40 };
 export function ikovBowFor(owned: readonly Item[], ranged: number): number | undefined {

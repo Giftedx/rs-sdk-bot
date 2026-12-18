@@ -41,6 +41,7 @@ import {
     BOAT_FARES,
     jungleFare,
     BUILD_MEALS,
+    armMeleeKills,
     COINS,
     fireMeleeWeapon,
     fireQuestMelee,
@@ -1569,6 +1570,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     gather = melee;
                 }
             }
+            const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
+            if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
             if (kit && (gather.gathers.some((g) => g.kit === 'ranged') || questArrows)) {
                 gather.tools.push(
