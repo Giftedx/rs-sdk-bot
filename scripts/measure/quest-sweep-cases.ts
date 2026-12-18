@@ -1,6 +1,7 @@
 // Quest, quest-sweep, and build-restricted quest bench cases and rival tick baselines.
 import { PRESETS } from '../../packages/practice/src/presets';
 import { LEGENDS_ITEMS, LEGENDS_PLANNER_LEVELS } from '../../packages/workers/src/quest/legends-helpers';
+import { MEALS } from '../../packages/workers/src/quest/sweep-plan';
 import { questSweepElenaPreset } from '../../packages/practice/src/quest-sweep-proof';
 import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
@@ -769,6 +770,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:ironman-mm-demon-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
       presetConfig: mmDemonPreset(id), pass: mmDemonPass,
     }) as BenchCase),
+    // Shilo Village's row from route chain 50291468678 seed 7: Varrock West with the two kits banked, 2 bread and no other
+    // meal, Agility 70. The jungle potion sweep, chained to zombiequeen, buys bread on its route for the Shilo falls
+    // (sweep-plan.ts withJungleChainBread); the zombiequeen sweep eats it. Seed 7 stopped at 30 of 99 with no food.
+    { key: 'extra:jungle-shilo-bread', script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+      scriptArgs: ['scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen', 'scripts/aio-quester.ts sweep zombiequeen'],
+      presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
+        skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 70 },
+        bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id)),
+          { id: 2309, count: 2 }, { id: 995, count: 2000 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_FIGHT_MEALS \{"quest":"zombiequeen"/.test(s) },
     // Digsite from the Al Kharid bank (the dig-site row after Tourist Trap) with the preset's items banked: with no rope
     // the sweep fetches 2 ropes on its way; with 2 ropes banked it does not. The staged milestone gives the ticks to the
     // quest start.
