@@ -1322,6 +1322,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_arrav_helper!.varps, 146: 4 } },
       timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('ARRAV_HELPER_RESUME {"phoenix":4,') && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE h-reldo') },
+    // The same pre-stage as a live Iron Man stage runs it (live-runner.ts runPartnerPrestage): its own process, with the
+    // Iron Man ground gate on every login. With no loot guard the helper took no pile, so mmtha0205 killed Jonny the
+    // Beard three times in the plan-19 pre-stage and failed "jonny: no drop". openQuest attaches the guard
+    // (loot/own-kill.ts guardGatedSession).
+    { key: 'extra:arrav-helper-resume-phoenix-4-gated', script: 'scripts/aio-quester.ts', preset: 'quest_arrav_helper',
+      scriptArgs: ['arrav', '--prepare-helper', 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3218, z: 3434, level: 0 }, coins: 0, equipment: [], inventory: [],
+        varps: { ...PRESETS.quest_arrav_helper!.varps, 146: 4 } },
+      timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('OWN_KILL_LOOT_GUARD {"account"') && /^IRONMAN_GROUND_OP .*"id":761,"kind":"pickup"/m.test(s)
+        && s.includes('phoenix-ready half=1 key=1') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
     // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles

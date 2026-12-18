@@ -5,7 +5,7 @@ import {
     installIronmanGroundGate,
     isProtectedIronmanAccount,
 } from '../src/ironman-ground-gate';
-import { attachOwnKillLootGuard, canSessionLootGroundItem } from '../src/loot';
+import { attachOwnKillLootGuard, canSessionLootGroundItem, guardGatedSession, ownKillLootGuardOf } from '../src/loot';
 import { writeOpObjU } from '../src/op-obj-u';
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 
@@ -101,6 +101,27 @@ describe('Iron Man ground gate', () => {
         expect(t.written).toEqual([OPOBJ3]);
         expect(t.payload).toEqual([law.x, law.z, law.id]);
         expect(t.lines.some(l => l.startsWith('IRONMAN_GROUND_OP'))).toBe(true);
+    });
+
+    test('a gated session outside the stage runner gets the loot guard and takes its own kill drop (mmtha0205 plan-19 Jonny)', async () => {
+        const state: any = { player: { ...me }, nearbyNpcs: [], nearbyPlayers: [], groundItems: [], inventory: [] };
+        const t = makeGatedSession(state, { account: 'mmtha0205' });
+        expect(guardGatedSession(t.session, { log: () => {} })).toBe(true);
+        const guard = ownKillLootGuardOf(t.session);
+        // A second call, or the stage runner's own attach, keeps the guard that is there.
+        expect(guardGatedSession(t.session, { log: () => {} })).toBe(false);
+        expect(attachOwnKillLootGuard(t.session, { log: () => {} }).guard).toBe(guard!);
+        await ownKill(t, state);
+        expect(canSessionLootGroundItem(t.session, law)).toBe(true);
+        const r: any = await t.session.direct({ type: 'pickupItem', x: law.x, z: law.z, itemId: law.id });
+        expect(r.success).toBe(true);
+        expect(t.written).toEqual([OPOBJ3]);
+    });
+
+    test('a session with no ground gate gets no guard from guardGatedSession', () => {
+        const t = makeGatedSession({ player: { ...me }, nearbyNpcs: [], nearbyPlayers: [], groundItems: [], inventory: [] }, { gate: false });
+        expect(guardGatedSession(t.session, { log: () => {} })).toBe(false);
+        expect(ownKillLootGuardOf(t.session)).toBeUndefined();
     });
 
     test('a pile the client saw turn public on the own kill tile is refused (HaggisIron plan-50 ground_pickup)', async () => {
