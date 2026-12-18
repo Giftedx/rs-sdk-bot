@@ -271,6 +271,14 @@
    ],
    "practice": "hosted route chain 50292224676 (#2692 head 3db50bc7b6, plan_account=MoreHaggis, --to qp-free-early, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 545/537/541 t (master 551-576 t); arrav step 291/290/289 t",
    "method": "KEEP: bank-all at the Varrock West bank (134-135 t), Shield of Arrav with the owned partner (289-291 t), then thread and leather gloves and boots from the Varrock shops (113-119 t). The plan row keeps the main online after bank-all, so the main starts Arrav at once while the partner logs in and kills the weaponsmaster (#2692). Above the path floor: dialogue +41-49 t, travel +24-28 t, wait +15 t (13 t with no command)"
+  },
+  "rune-axe": {
+   "reviews": [
+    "#2622",
+    "#1852"
+   ],
+   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 615/579/675 t",
+   "method": "KEEP: the account mines runite and smiths its own rune axe (scripts/route/rune-axe.ts, #1852), 579-675 t against the planner's 982 t. Above the path floor: travel 25 t, dialogue 2 t. The spread is the runite rolls (mineRunite 32-125 t). No rival method was measured on this chain."
   }
  }
 }
