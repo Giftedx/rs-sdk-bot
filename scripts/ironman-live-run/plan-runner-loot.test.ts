@@ -14,7 +14,8 @@ import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
-    liveHold, livePair, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageStageEnv, prestageVerdict, stageAlt,
+    liveHold, livePair, PARTNER_CANNOT_SERVE, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageNoRoute,
+    prestageStageEnv, prestageVerdict, stageAlt,
 } from './owner-hold';
 import {
     adoptStopRoute,
@@ -174,6 +175,33 @@ describe('Ironman live owner hold', () => {
         expect(kit).toEqual({ block: true, reason: 'partner kit missing ["Fire Wave or Fire Blast runes for 10 casts"]' });
         expect(prestageVerdict(1, 'RESULT fail route-service timeout').block).toBe(false);
         expect(prestageVerdict(-1, 'spawn failed').block).toBe(false);
+    });
+
+    // The live MoreHaggis plan-19-qp-free-early pre-stage of Mightyrod (logs/MoreHaggis/*.partner-prestage.log).
+    const noRouteLog = [
+        'START 2780 3198 0',
+        'QUEST_RETRY {"kind":"walk","label":"reldo 1 approach","attempt":2,"tick":22,"at":"2782,3197,0"}',
+        'WALK_NO_ROUTE {"from":{"x":2782,"z":3197,"level":0},"to":{"x":3209,"z":3495,"level":0},"ms":280,"budgetMs":15000,"bank":true,"coins":270}',
+        'QUEST_CORRIDOR_ROUTE {"label":"reldo 1 approach","to":{"x":3209,"z":3495},"ok":false,"reason":"precondition","at":{"x":2782,"z":3197,"level":0}}',
+        'RESULT fail walk reldo 1 approach: quest corridor exhausted bounded retries; the routed walk to its start did not arrive  xp= at=2782,3197,0 ticks=21 hpMin=99',
+        '',
+    ].join('\n');
+
+    test('a pre-stage stops the run before the stage when the partner has no route from its tile', () => {
+        expect(prestageNoRoute(noRouteLog)).toBe('no route from 2782,3197,0 to 3209,3495,0');
+        expect(prestageVerdict(1, noRouteLog)).toEqual({ block: true, reason: 'partner no route from 2782,3197,0 to 3209,3495,0' });
+        expect(prestageStageEnv(planStages().find(s => s.altRole === 'arrav')!, 1, noRouteLog)).toEqual({});
+        // The partner moved on after the walk with no route: the stage's own partner run starts somewhere else.
+        const movedOn = noRouteLog.replace('at=2782,3197,0', 'at=3210,3490,0');
+        expect(prestageNoRoute(movedOn)).toBeNull();
+        expect(prestageVerdict(1, movedOn).block).toBe(false);
+        // A run that passed after a walk with no route is not refused.
+        expect(prestageVerdict(0, noRouteLog.replace(/^RESULT fail.*$/m, 'RESULT ok phoenix-ready half=1 key=1')).block).toBe(false);
+    });
+
+    test('a pre-stage stops the run when the partner quest state rules it out', () => {
+        const refused = prestageVerdict(1, `${PARTNER_CANNOT_SERVE} ["Shield of Arrav complete"]\nRESULT fail ${PARTNER_CANNOT_SERVE} ["Shield of Arrav complete"] xp= at=2782,3197,0`);
+        expect(refused).toEqual({ block: true, reason: 'partner cannot serve ["Shield of Arrav complete"]' });
     });
 
     test('the reserved login needs one explicit enabled assignment in either role', () => {
