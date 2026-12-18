@@ -46,6 +46,18 @@ export const AHEAD_POLL_MS = 30_000;
 /** The runner state files (scripts/ironman-live-run/live-runner.ts LIVE_DIR). */
 export const RUNNER_LIVE_DIR = join(repoRoot, '.practice', 'ironman-live-run');
 
+/**
+ * The longest logged-out wait with no output line: the supervisor ends a worker after STALL_MS (15 min) with no output
+ * and no status write (packages/practice/src/supervise.ts). Live: the IronHaggis AHEAD spotter ended 4 times with "no
+ * worker progress: stalled with no output and no status write for 15 min" while it waited for HaggisIron.
+ */
+export const AHEAD_WAIT_LINE_MS = 5 * 60_000;
+
+/** True when the logged-out wait should print a line: the served row changed, or AHEAD_WAIT_LINE_MS went by. */
+export function aheadWaitLine(last: { at: string | null; ms: number }, at: string | null, nowMs: number): boolean {
+    return at !== last.at || nowMs - last.ms >= AHEAD_WAIT_LINE_MS;
+}
+
 export type SpotterArgs = { account: string; site?: SpotSiteKey; ahead?: number; served?: string; hours: number; respawn?: number };
 
 /** The spotter's arguments, or the reason to refuse the run. */
@@ -112,9 +124,14 @@ async function watchSite(s: Session, account: string, site: SpotSiteKey, respawn
     }
 }
 
-/** The planned order: each plan stage's row and the text of its steps. */
-async function plannedOrder(): Promise<OrderRow[]> {
-    const { planStages, PLAN_ROWS } = await import('../ironman-live-run/plan-stages');
+/**
+ * The planned order of the served account: each plan stage's row and the text of its steps. Each run has its own order
+ * (ironman-seeds.json, usePlanAccount in live-runner.ts). Live: with the default order, family-crest came 16 rows
+ * before qp-morytania-chain, so the spotter for HaggisIron (crest 1 row after the Morytania chain) never went ahead.
+ */
+export async function plannedOrder(served: string | undefined): Promise<OrderRow[]> {
+    const { planStages, PLAN_ROWS, usePlanAccount } = await import('../ironman-live-run/plan-stages');
+    if (served) usePlanAccount(served);
     return planStages().map(st => {
         const row = stageRow(st.id);
         const spec = PLAN_ROWS[row];
@@ -155,9 +172,10 @@ if (import.meta.main) {
             end = r.end;
         } else {
             const ahead = args.ahead!;
-            const order = await plannedOrder();
+            const order = await plannedOrder(served);
             const current = () => (served ? currentRowOf(RUNNER_LIVE_DIR, served) : null);
             console.log(`SITE_SPOTTER_AHEAD ${JSON.stringify({ for: served, ahead, rows: order.length, at: current() })}`);
+            let lastLine = { at: current(), ms: Date.now() };
             for (;;) {
                 if (stopped) break;
                 if (Date.now() >= endAtMs) { end = 'hours'; break; }
@@ -165,6 +183,11 @@ if (import.meta.main) {
                 if (!stop) {
                     // Nothing near: log out (a spotter's ticks cost no board, but its slot and memory do) and look again.
                     if (held.s) { await settle([held.s], true, 'runite-spotter ahead: no site near'); held.s = null; }
+                    const at = current();
+                    if (aheadWaitLine(lastLine, at, Date.now())) {
+                        console.log(`SITE_SPOTTER_WAIT ${JSON.stringify({ for: served, at })}`);
+                        lastLine = { at, ms: Date.now() };
+                    }
                     await Bun.sleep(AHEAD_POLL_MS);
                     continue;
                 }

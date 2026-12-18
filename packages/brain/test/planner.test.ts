@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
     isAccountPlan,
+    isProtectedAccountName,
+    validateAccountState,
     type AccountState,
     type ActivityDefinition,
     type Campaign,
@@ -1901,4 +1903,29 @@ test('chooseSkillUnlock skips level-capped trainers like fresh45 when unlocking 
         targetLevel: 60,
     });
     expect(plan.steps.some((s) => 'activityId' in s && s.activityId === 'gather:woodcutting-fresh45')).toBe(false);
+});
+
+test('plans no job on a protected Iron Man account, even from a stale state that holds protectedClock false (MoreHaggis)', () => {
+    // fleet-state.json held MoreHaggis as role auto, protectedClock false, and Fleet Brain sent it a walk job.
+    const stale = { role: 'auto' as const, protectedClock: false, lifecycle: 'idle' as const };
+    const helper = makeAcct({ name: 'Packhorse', ...stale });
+    const iron = makeAcct({ name: 'MoreHaggis', ...stale });
+    const world: WorldSnapshot = {
+        schemaVersion: 1,
+        at: NOW,
+        side: 'local',
+        server: 'rs-sdk-demo.fly.dev',
+        accounts: { Packhorse: helper, MoreHaggis: iron },
+    };
+    const demand: GoalDemand = {
+        id: 'd:iron-ore', goalKind: 'main_supply', valueScore: 10, valuePerHour: 10,
+        target: { kind: 'item', itemId: 440, count: 100 }, fulfilled: 0, remaining: 100, priorityWeight: 1, active: true,
+    };
+    const input = { world, activities: ACTIVITIES, demands: [demand] };
+    expect(planAccount(helper, input).steps.length).toBeGreaterThan(0);
+    for (const name of ['MoreHaggis', 'HaggisIron', 'IronKilt']) {
+        expect(isProtectedAccountName(name)).toBe(true);
+        expect(planAccount({ ...iron, name }, input).steps).toEqual([]);
+        expect(validateAccountState({ ...iron, name }).some(e => e.includes('protectedClock=true'))).toBe(true);
+    }
 });

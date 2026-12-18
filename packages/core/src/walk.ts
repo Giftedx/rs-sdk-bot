@@ -16,7 +16,7 @@ export {
     earnKaramjaFare, inKaramjaIsland, needsKaramjaFareEscape, pickDispensableKaramjaItems, runesToSell,
 } from './walk/karamja-fare';
 export {
-    DETOUR_MARGIN, TELEPORT_JEWELRY_RE, clearRouteHarmCache, fareDetour, goTo, unreadJournalQuests, walkerServer, withoutJewelry, withoutSpells,
+    DETOUR_MARGIN, TELEPORT_JEWELRY_RE, canBankStop, clearRouteHarmCache, fareDetour, goTo, unreadJournalQuests, walkerServer, withoutJewelry, withoutSpells,
     withoutTeleports, surfaceRecovery,
 } from './walk/goto';
 export { EARLY_WALK_GRACE_MS, SPLICE_MARGIN, SPLICE_NEAR_TILES, nearPlanStart, settle, spliceWorth, unwrap, walkWhilePlanning } from './walk/early-walk';

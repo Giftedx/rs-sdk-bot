@@ -4261,8 +4261,7 @@ export const DRAYNOR_FISH_BANK = { x: 3092, z: 3243, level: 0 } as const;
 
 const SHILO_AXE_IDS = [1359, 1357, 1355, 1353, 1351] as const;
 
-/** Pick a Shilo fly/bait fishing spot, preferring south-bank spots (z <= 2973), then west-north (z <= 2974), then north-bank. */
-export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius = 40): NearbyNpc | undefined {
+function shiloSpotCandidates(s: BotWorldState, method: FishMethod, radius: number): NearbyNpc[] {
     const p = FISH_PROFILES[method];
     const ids = fishSpotIds(method);
     const tier = (z: number) => (z <= 2973 ? 0 : z <= 2974 ? 1 : 2);
@@ -4274,7 +4273,46 @@ export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius =
                 n.distance <= radius &&
                 n.optionsWithIndex.some(o => o.opIndex === p.op && o.text.toLowerCase() === p.label.toLowerCase()),
         )
-        .sort((a, b) => tier(a.z) - tier(b.z) || a.distance - b.distance)[0];
+        .sort((a, b) => tier(a.z) - tier(b.z) || a.distance - b.distance);
+}
+
+/**
+ * Pick a Shilo fly/bait fishing spot. With `cost` (path steps to a tile next to the spot, null when no path), the spot
+ * with the fewest path steps wins: a north-bank spot 9 tiles away in a straight line is a walk of about 40 tiles around
+ * the river (route chain 50252742357 seed 8, t30211). Without `cost`, or on equal cost, south-bank spots (z <= 2973)
+ * come first, then west-north (z <= 2974), then north-bank, each by distance.
+ */
+export function pickShiloFishSpot(s: BotWorldState, method: FishMethod, radius = 40, cost?: (spot: NearbyNpc) => number | null): NearbyNpc | undefined {
+    const list = shiloSpotCandidates(s, method, radius);
+    if (!cost || list.length < 2) return list[0];
+    // A spot next to the player costs 0 steps (findPath has no path to the tile the player stands on).
+    const me = s.player;
+    const next = me && list.find(n => Math.abs(n.x - me.worldX) + Math.abs(n.z - me.worldZ) === 1);
+    if (next) return next;
+    return list.map(n => ({ n, c: cost(n) ?? Infinity })).sort((a, b) => a.c - b.c)[0]!.n;
+}
+
+/**
+ * Why a walk to a Shilo spot should stop now: 'moved' when the target is in view at another tile, or a spot in view
+ * whose path cost plus `margin` is under the steps the walk still has. Route chain 50252742357 seed 8 walked 15 more
+ * ticks to a north-bank spot after a south-bank spot 10 tiles away came into view.
+ */
+export function shiloWalkRedirect(
+    s: BotWorldState,
+    method: FishMethod,
+    target: { index: number; x: number; z: number },
+    remaining: number,
+    cost: (spot: NearbyNpc) => number | null,
+    margin = 2,
+): NearbyNpc | 'moved' | undefined {
+    const seen = s.nearbyNpcs.find(n => n.index === target.index);
+    if (seen && (seen.x !== target.x || seen.z !== target.z)) return 'moved';
+    for (const n of shiloSpotCandidates(s, method, 40)) {
+        if (n.index === target.index || n.distance - 1 + margin >= remaining) continue;
+        const c = cost(n);
+        if (c !== null && c + margin < remaining) return n;
+    }
+    return undefined;
 }
 
 /** Conservative feather requirement for Shilo fly fishing to `untilLevel` (worst-case 1,250 XP/trout) or `amount`. */
@@ -4282,6 +4320,19 @@ export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amou
     if (untilLevel !== undefined) {
         const remXp = Math.max(0, xpForLevel(untilLevel) - fishingXp);
         return remXp <= 0 ? 0 : Math.max(1, Math.ceil(remXp / 1250) + 10);
+    }
+    return Math.max(1, amount);
+}
+
+/**
+ * The fewest feathers Shilo fly fishing to `untilLevel` can use: every catch a salmon (70 XP, 1,750 at 25x). A pack with
+ * fewer runs out for sure; a pack with more can reach the level, as about half the catches are salmon. Route chain
+ * 50247987017 caught 553-563 fish for the 665 feathers shiloNeededFeathers asks.
+ */
+export function shiloLeastFeathers(fishingXp: number, untilLevel?: number, amount = 4000): number {
+    if (untilLevel !== undefined) {
+        const remXp = Math.max(0, xpForLevel(untilLevel) - fishingXp);
+        return Math.ceil(remXp / 1750);
     }
     return Math.max(1, amount);
 }
@@ -4713,7 +4764,11 @@ export async function runShiloFlyFishing(
                 if (held(profile.bait) < 1) {
                     throw Error(`shilo ${method}: fishing bait acquisition failed (${held(profile.bait)}/${neededFeathers}); Fernahei sells it for coins`);
                 }
-            } else if (needMoreFeathers) {
+            } else if (needMoreFeathers && held(profile.bait) < Math.max(shiloLeastFeathers(fishingXp(), untilLevel, target), cookingShort)) {
+                // The chicken pen is a Lumbridge trip. A pack short only of the worst case starts fishing: the run
+                // goes to the pen only when it runs out (the restock below). Route chain 50247987017 seed 7 bought 648
+                // of 665 feathers at Fernahei within the coin reserve, walked to the pen (about 550 ticks), then
+                // caught 553 fish.
                 const { runFeathers } = await import('./foraging');
                 const fRes = await runFeathers(s, {
                     pen: '3229,3298',
@@ -4784,7 +4839,7 @@ export async function runShiloFlyFishing(
         const baseDriver = createFishingDriver(s, over);
         const shiloDriver: FishDriver = {
             ...baseDriver,
-            pickSpot: (st, m) => pickShiloFishSpot(st, m, 40),
+            pickSpot: (st, m) => pickShiloFishSpot(st, m, 40, n => pickFishingApproachTile(s, n)?.steps ?? null),
             search: (pass, guard) => searchShiloFishing(s, method, pass, () => over() || guard()),
             stand: async (spot: NearbyNpc) => {
                 const p = s.sdk.getState()?.player;
@@ -4806,7 +4861,19 @@ export async function runShiloFlyFishing(
                     .filter(t => t.path.length > 0 && t.path[t.path.length - 1]!.x === t.x && t.path[t.path.length - 1]!.z === t.z)
                     .sort((a, b) => a.path.length - b.path.length)[0];
                 if (!ortho) return false;
-                return (await walkPath(walker, [{ x: ortho.x, z: ortho.z, tol: 0 }], { maxTicks: 85, stop: over })).ok;
+                // Stop the walk when the spot moves or a spot with a shorter path comes into view; the caller picks again.
+                const planned = expandPath(from, ortho.path).length;
+                const perTick = (p.runEnergy ?? 0) >= 10 ? 2 : 1;
+                let ticks = 0, why: NearbyNpc | 'moved' | undefined;
+                const redirect = () => {
+                    const st = s.sdk.getState();
+                    if (!st) return false;
+                    why = shiloWalkRedirect(st, method, spot, planned - perTick * ticks++, n => pickFishingApproachTile(s, n)?.steps ?? null);
+                    return why !== undefined;
+                };
+                const walked = await walkPath(walker, [{ x: ortho.x, z: ortho.z, tol: 0 }], { maxTicks: 85, stop: () => over() || redirect() });
+                if (why) console.log(`FISH_REPICK ${JSON.stringify({ from: { x: spot.x, z: spot.z }, why: why === 'moved' ? why : { x: why.x, z: why.z }, planned, ticks })}`);
+                return walked.ok || why !== undefined;
             },
         };
 

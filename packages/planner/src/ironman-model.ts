@@ -595,9 +595,9 @@ function compileFastSim(
     const fixedXpSkills: Int32Array[] = new Array(N);
     const fixedXpAmts: Float64Array[] = new Array(N);
     const insideHostIdx = new Int32Array(N);
-    // Activity.tool (calibratedWork): the mode's factor, 0 with none, and the indexes of the rows that make the tool.
-    const toolFactor = new Float64Array(N);
-    const toolRows: Int32Array[] = new Array(N);
+    // Activity.tools (calibratedWork): for each tool the mode's factor and the indexes of the rows that make it.
+    const toolFactors: Float64Array[] = new Array(N);
+    const toolRows: Int32Array[][] = new Array(N);
     insideHostIdx.fill(-1);
     const deadTicksRaw = new Float64Array(N);
     const deadMaxShare = new Uint8Array(N);
@@ -651,8 +651,8 @@ function compileFastSim(
         minLvlXp[i] = Float64Array.from(mls.map(([, lvl]) => (lvl > 99 ? Number.POSITIVE_INFINITY : lvl <= 1 ? Number.NEGATIVE_INFINITY : XP_LEVELS[lvl]!)));
         fixedRawWork[i] = a.ticks?.[mode] ?? 0;
         workFactor[i] = a.calibration?.factor[mode] ?? 0;
-        toolFactor[i] = a.tool?.factor[mode] ?? 0;
-        toolRows[i] = Int32Array.from((a.tool?.rows ?? []).map(r => idToIdx.get(r)!));
+        toolFactors[i] = Float64Array.from((a.tools ?? []).map(t => t.factor[mode]));
+        toolRows[i] = (a.tools ?? []).map(t => Int32Array.from(t.rows.map(r => idToIdx.get(r)!)));
         isLump[i] = a.lump ? 1 : 0;
         lawGain[i] = a.lawRunes?.count ?? 0;
         lawFloat[i] = a.lawRunes?.float ? 1 : 0;
@@ -1206,13 +1206,15 @@ function compileFastSim(
             idleTicks += prevHostDead - absorbed;
             workTicks += setup;
             const actionTicks = workTicks;
-            let toolOn = false;
-            if (toolFactor[u]! > 0) {
-                const tr = toolRows[u]!;
-                for (let j = 0; j < tr.length; j++) if (workDone[tr[j]!]!) { toolOn = true; break; }
+            let toolF = 0;
+            const tfs = toolFactors[u]!;
+            for (let k = 0; k < tfs.length; k++) {
+                if (toolF > 0 && tfs[k]! >= toolF) continue;
+                const tr = toolRows[u]![k]!;
+                for (let j = 0; j < tr.length; j++) if (workDone[tr[j]!]!) { toolF = tfs[k]!; break; }
             }
-            if ((toolOn || workFactor[u]! > 0) && workTicks > 0) {
-                workTicks = Math.max(1, Math.round(workTicks * (toolOn ? toolFactor[u]! : 1) * (workFactor[u]! > 0 ? workFactor[u]! : 1)));
+            if ((toolF > 0 || workFactor[u]! > 0) && workTicks > 0) {
+                workTicks = Math.max(1, Math.round(workTicks * (toolF > 0 ? toolF : 1) * (workFactor[u]! > 0 ? workFactor[u]! : 1)));
             }
 
             const qpDelta = qpGain[u]!;

@@ -42,17 +42,17 @@
 // Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>]
 //          [--measure] [--trace <dir>]...
 //        bun tools/ironman-stage-review.ts --shared [--accounts HaggisIron,IronKilt] [--root <checkout>] [--trace <dir>]...
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { constants as zlibConstants, gunzipSync } from 'node:zlib';
-import { mainCheckout } from '../packages/core/src/heavy-admission';
+import { constants as zlibConstants, createGunzip, gunzipSync } from 'node:zlib';
+import { freeGB, mainCheckout } from '../packages/core/src/heavy-admission';
 import { parseLedgers } from '../scripts/measure/route-chain';
 import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
 import { parseStageLog } from './ironman-stage-audit';
 import { PROTECTED_IRONMAN_ACCOUNTS } from '../packages/core/src/ironman-ground-gate';
 import { listStageLogFiles } from '../scripts/ironman-live-run/stage-logs';
-import { measureReport, measureSpan, opcodeName, rowSpans, sharedReport, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
+import { measureReport, measureSpan, opcodeName, rowSpans, sharedReport, stateFolder, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
 
@@ -131,6 +131,50 @@ export function readRecordLines(bytes: Uint8Array): { lines: any[]; complete: bo
         try { lines.push(JSON.parse(l)); } catch { break; }
     }
     return { lines, complete: lines.some(l => l.k === 'end') };
+}
+
+/**
+ * Calls `fn` with each line of a tick record in order. It reads the gzip file in chunks and holds one partial line, never
+ * the whole text: a chain segment's record can hold hundreds of MB of JSON. A record still being written ends at its last
+ * whole line, as in readRecordLines.
+ */
+export async function forEachRecordLine(file: string, fn: (line: any) => void): Promise<{ complete: boolean }> {
+    const decoder = new TextDecoder();
+    let rest = '', complete = false, stopped = false;
+    const take = (text: string, last: boolean) => {
+        const parts = (rest + text).split('\n');
+        rest = last ? '' : parts.pop()!;
+        for (const l of parts) {
+            if (!l) continue;
+            let line: any;
+            try { line = JSON.parse(l); } catch { stopped = true; return; }
+            if (line?.k === 'end') complete = true;
+            fn(line);
+        }
+    };
+    const input = createReadStream(file);
+    try {
+        for await (const chunk of input.pipe(createGunzip({ finishFlush: zlibConstants.Z_SYNC_FLUSH }))) {
+            take(decoder.decode(chunk as Uint8Array, { stream: true }), false);
+            if (stopped) break;
+        }
+    } catch {
+        // A record still being written has no gzip end: its whole lines are read.
+    } finally {
+        input.destroy();
+    }
+    if (!stopped) take(decoder.decode(), true);
+    return { complete };
+}
+
+/** The free memory under which a measure refuses to start: live runs stop below 4.5 GB, and a measure can use several. */
+export const MEASURE_FREE_GB = 8;
+
+/** The refusal of a measure when free memory is under MEASURE_FREE_GB, or null. */
+export function measureMemoryRefusal(free = freeGB()): string | null {
+    return free < MEASURE_FREE_GB
+        ? `MEASURE refused: ${free.toFixed(1)} GB of memory is free, and a measure starts only with ${MEASURE_FREE_GB} GB free (live runs stop below 4.5 GB). Stop other heavy jobs and run it again.`
+        : null;
 }
 
 const commandName = (a: any): string => String(a?.type ?? 'unknown');
@@ -352,6 +396,11 @@ async function main(argv: string[]): Promise<void> {
     for (let t = value('--trace'); t; t = value('--trace')) traceDirs.push(resolve(t));
     const measure = argv.includes('--measure');
     const measured: MeasureAttempt[] = [];
+    const refusal = measure || argv.includes('--shared') ? measureMemoryRefusal() : null;
+    if (refusal) {
+        console.error(refusal);
+        process.exit(2);
+    }
     if (argv.includes('--shared')) return shared(root, traceDirs, accountsArg?.split(','));
     const row = argv.find(a => !a.startsWith('--'));
     if (!row) throw Error('Usage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>]');
@@ -404,7 +453,11 @@ async function main(argv: string[]): Promise<void> {
             const toMs = Date.parse(r?.finishedAt ?? '') || Date.parse(a.startedAt) + 24 * 3600_000;
             const files = recordsIn(join(root, '.practice', 'ticks'), account, Date.parse(a.startedAt), toMs);
             if (!files.length) console.log('  TICK_RECORD none started in this attempt (live records need TICK_RECORD=1; tick-record.ts keeps 3 days)');
-            if (measure && files.length) measured.push({ label: `live ${account} attempt ${n + 1}`, kind: 'live', spans: files.flatMap(f => recordRowSpans(f, row, relative(root, f), account, true)) });
+            if (measure && files.length) {
+                const spans: Span[] = [];
+                for (const f of files) spans.push(...await recordRowSpans(f, row, relative(root, f), account, true));
+                measured.push({ label: `live ${account} attempt ${n + 1}`, kind: 'live', spans });
+            }
             for (const f of files) {
                 let v: RecordView;
                 try { const { lines, complete } = readRecordLines(readFileSync(f)); v = recordView(relative(root, f).replace(/\\/g, '/'), lines, complete); } catch (e) { console.log(`  TICK_RECORD ${f}: unreadable (${String(e)})`); continue; }
@@ -439,7 +492,7 @@ async function main(argv: string[]): Promise<void> {
         for (const line of packetReport(resolve(packetsDir), row)) console.log(line);
     }
     if (measure) {
-        measured.push(...benchAttempts([...traceDirs, ...tracedRuns(join(root, '.practice', 'route-runs'))], row, root));
+        measured.push(...await benchAttempts([...traceDirs, ...tracedRuns(join(root, '.practice', 'route-runs'))], row, root));
         if (!measured.length) console.log(`MEASURE none: no tick record of ${row} (live: TICK_RECORD=1; bench: a route-chain run with --trace from this tool's commit on)`);
         else measureReport(row, measured, console.log, await pathSteps());
     }
@@ -464,24 +517,48 @@ async function pathSteps(): Promise<PathSteps | undefined> {
 }
 
 /** The spans of `row` in a record. A record with no row mark is one stage process: all of it is the row when `whole`. */
-export function recordRowSpans(file: string, row: string, source: string, account: string, whole: boolean): Span[] {
-    return recordSpansByRow(file, source, account, whole ? row : null, row).get(row) ?? [];
+export async function recordRowSpans(file: string, row: string, source: string, account: string, whole: boolean): Promise<Span[]> {
+    return (await recordSpansByRow(file, source, account, whole ? row : null, row)).get(row) ?? [];
 }
 
-/** The measured spans of a record by row: its row marks, or all of it as `wholeRow` when it has none; only `only` when set. */
-export function recordSpansByRow(file: string, source: string, account: string, wholeRow: string | null, only?: string): Map<string, Span[]> {
-    const { lines } = readRecordLines(readFileSync(file));
-    const meta = lines.find(l => l.k === 'meta') ?? {};
-    const end = lines.find(l => l.k === 'end');
-    const spans = rowSpans(lines);
+/**
+ * The measured spans of a record by row: its row marks, or all of it as `wholeRow` when it has none; only `only` when set.
+ * It streams the record twice. The first pass keeps only the meta, end and row marks, so a record with no wanted row costs
+ * no more. The second keeps one running state, the snapshots of the wanted ticks and the lines inside the wanted spans.
+ */
+export async function recordSpansByRow(file: string, source: string, account: string, wholeRow: string | null, only?: string): Promise<Map<string, Span[]>> {
+    let meta: any = {}, end: any, first = Infinity, last = 0;
+    const marks: any[] = [];
+    await forEachRecordLine(file, l => {
+        if (l.k === 'meta') meta = l;
+        else if (l.k === 'end') end = l;
+        else if (l.k === 'm') marks.push(l);
+        if (typeof l.t === 'number') {
+            last = Math.max(last, l.t);
+            if (l.k === 's' || l.k === 'p') first = Math.min(first, l.t);
+        }
+    });
+    // rowSpans reads only these: the meta, the end, the marks, the first state tick and the last tick of any line.
+    const spans = rowSpans([meta, ...(end ? [end] : []), ...marks, ...(Number.isFinite(first) ? [{ k: 's', t: first }] : []), { k: 'last', t: last }]);
     const marked = spans.some(s => s.row !== null);
-    const startedAt = Number(meta.startedAt ?? 0);
+    const wanted = spans.map(s => ({ s, row: s.row ?? (marked ? null : wholeRow) })).filter((w): w is { s: typeof w.s; row: string } => !!w.row && (only === undefined || w.row === only));
     const out = new Map<string, Span[]>();
-    for (const s of spans) {
-        const row = s.row ?? (marked ? null : wholeRow);
-        if (!row || (only !== undefined && row !== only)) continue;
-        out.set(row, [...(out.get(row) ?? []), measureSpanOf(lines, s, row)]);
-    }
+    if (!wanted.length) return out;
+    const inSpan = (t: number) => wanted.some(w => t >= w.s.from && t <= w.s.to);
+    const folder = stateFolder(inSpan);
+    const lines: any[] = [];
+    const sent = new Set<number>();
+    await forEachRecordLine(file, l => {
+        folder.add(l);
+        if (l.k === 's' || l.k === 'p') return;
+        if (l.k === 'r') { if (sent.has(l.i)) lines.push(l); return; }
+        if (typeof l.t === 'number' && inSpan(l.t)) {
+            lines.push(l);
+            if (l.k === 'a') sent.add(l.i);
+        }
+    });
+    const startedAt = Number(meta.startedAt ?? 0);
+    for (const { s, row } of wanted) out.set(row, [...(out.get(row) ?? []), measureSpanOf(lines, s, row)]);
     return out;
 
     function measureSpanOf(lines: any[], s: ReturnType<typeof rowSpans>[number], row: string): Span {
@@ -489,7 +566,7 @@ export function recordSpansByRow(file: string, source: string, account: string, 
         source: source.replace(/\\/g, '/'), account: String(meta.account ?? account), row, file, login: s.login, startedAt, ...(s.steps ? { steps: s.steps } : {}),
         // The last write of the file is the wall time the session ended; ticks never give a wall time.
         ...(end ? { endedAt: statSync(file).mtimeMs } : {}),
-        });
+        }, folder.states);
     }
 }
 
@@ -507,13 +584,17 @@ export function tracedRuns(runsDir: string): string[] {
     return [...new Set(out)];
 }
 
-/** One bench attempt per bench account (a seed of a run): the spans of `row` in its tick records under each folder. */
-export function benchAttempts(seedDirs: readonly string[], row: string, root: string): MeasureAttempt[] {
+/**
+ * One bench attempt per bench account (a seed of a run): the spans of `row` in its tick records under each folder. It
+ * reads one record at a time and keeps only the row's ticks (recordSpansByRow).
+ */
+export async function benchAttempts(seedDirs: readonly string[], row: string, root: string): Promise<MeasureAttempt[]> {
     const out: MeasureAttempt[] = [];
     for (const dir of seedDirs) {
         if (!existsSync(dir)) continue;
         const files = (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).map(f => join(dir, f)).sort();
-        const spans = files.flatMap(f => recordRowSpans(f, row, relative(root, f), '?', false));
+        const spans: Span[] = [];
+        for (const f of files) spans.push(...await recordRowSpans(f, row, relative(root, f), '?', false));
         if (!spans.length) continue;
         // A partner is the main account's name with a suffix (ironman-plan-route.ts PARTNER_SUFFIXES).
         const names = new Set(spans.map(s => s.account));
@@ -606,7 +687,7 @@ async function shared(root: string, traceDirs: readonly string[], accounts?: rea
             const over = stageSpans.filter(r => r.account.toLowerCase() === m[1] && r.from <= end && r.to > start);
             const name = over[0]?.account ?? m[1]!;
             const rows = [...new Set(over.map(r => stageRowId(r.stage)))];
-            const byRow = recordSpansByRow(file, relative(root, file), name, rows.length === 1 ? rows[0]! : null);
+            const byRow = await recordSpansByRow(file, relative(root, file), name, rows.length === 1 ? rows[0]! : null);
             if (!byRow.size) console.log(`SHARED live record ${relative(root, file).replace(/\\/g, '/')} not added: no row marks, and it spans ${rows.length ? `${rows.length} rows (${rows.join(', ')})` : 'no stage of the logs'}`);
             for (const [row, spans] of byRow) {
                 const k = `${name}\t${row}`;
@@ -624,7 +705,7 @@ async function shared(root: string, traceDirs: readonly string[], accounts?: rea
         if (!existsSync(dir)) continue;
         const byRow = new Map<string, Span[]>();
         for (const f of (readdirSync(dir, { recursive: true }) as string[]).filter(f => f.endsWith('.ticks.ndjson.gz')).sort()) {
-            for (const [row, spans] of recordSpansByRow(join(dir, f), relative(root, join(dir, f)), '?', null)) byRow.set(row, [...(byRow.get(row) ?? []), ...spans]);
+            for (const [row, spans] of await recordSpansByRow(join(dir, f), relative(root, join(dir, f)), '?', null)) byRow.set(row, [...(byRow.get(row) ?? []), ...spans]);
         }
         const names = new Set([...byRow.values()].flat().map(s => s.account));
         const partner = (a: string) => [...names].some(n => n !== a && a.startsWith(n));

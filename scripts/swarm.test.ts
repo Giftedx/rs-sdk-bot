@@ -248,6 +248,46 @@ test('revision changes preserve failure, stop, unknown and fresh manual-session 
     expect(startable(['Ore'],false,new Map([['Ore',{at:100,reason:'done'}]]),()=>Infinity,()=>90,'new').start).toEqual([]);
 });
 
+test('an end of a different job does not hold a static job of the account', () => {
+    // A brain chain job stopped by a stop file, then a static live-runner job replaced it (same worker release).
+    const brain=missionSignature({account:'MoreHaggis',script:'scripts/chain.ts',enabled:true,repeat:true,env:{BRAIN_ACTIVITY_ID:'gather:foraging-flax',ROUNDS:'1'},args:[
+        'scripts/aio-logistics.ts RECOVERY_TARGET_HUB=varrock_west -- walk-to 3185 3436 0 --or=2619,3332,0 --or-bank',
+        'scripts/aio-skiller.ts DEMAND_ID=goal:supply_chain:1779 BATCH_UNITS=28 -- foraging flax']});
+    expect(brain).toBe('["scripts/chain.ts",false,["morehaggis"],[["BRAIN_ACTIVITY_ID","gather:foraging-flax"],["ROUNDS","1"]],false,["scripts/aio-logistics.ts RECOVERY_TARGET_HUB=varrock_west -- walk-to 3185 3436 0 --or=2619,3332,0 --or-bank","scripts/aio-skiller.ts DEMAND_ID=goal:supply_chain:1779 BATCH_UNITS=28 -- foraging flax"]]');
+    const live={account:'MoreHaggis',script:'scripts/ironman-live-run/live-runner.ts',enabled:true,repeat:false,args:['--account','MoreHaggis','--alt','Mightyrod','--plan','optimized','--resume','--ready-only']};
+    const liveSig=missionSignature(live),rel='c60ceb';
+    const ended=new Map([['MoreHaggis',{at:100,reason:'stopped after 1 runs',revision:brain,release:rel}]]);
+    expect(startable(['MoreHaggis'],false,ended,()=>Infinity,undefined,liveSig,()=>false,()=>false,rel).start).toEqual(['MoreHaggis']);
+    // The owner stop file still holds it.
+    expect(startable(['MoreHaggis'],false,ended,()=>Infinity,undefined,liveSig,()=>true,()=>false,rel).blocked.MoreHaggis).toBe('paused: stop file');
+    // A fresh status of a session the swarm did not start still holds it.
+    expect(startable(['MoreHaggis'],false,ended,()=>1,()=>200,liveSig,()=>false,()=>false,rel).blocked.MoreHaggis).toContain('external');
+    // A stop of the static job itself still holds it.
+    const own=new Map([['MoreHaggis',{at:200,reason:'stopped after 1 runs',revision:liveSig,release:rel}]]);
+    expect(startable(['MoreHaggis'],false,own,()=>Infinity,undefined,liveSig,()=>false,()=>false,rel).blocked.MoreHaggis).toBe('ended: stopped after 1 runs');
+    // A death of the other job still holds it.
+    const died=new Map([['MoreHaggis',{at:100,reason:'died',revision:brain,release:rel}]]);
+    expect(startable(['MoreHaggis'],false,died,()=>Infinity,undefined,liveSig,()=>false,()=>false,rel).blocked.MoreHaggis).toBe('ended: died');
+});
+
+test('a brain job end does not hold a static job of the same script; a static job edit still holds', () => {
+    const job={account:'Rod',script:'scripts/aio-skiller.ts',enabled:true,repeat:false,args:['fishing','shrimp']};
+    const brain=missionSignature({...job,env:{BRAIN_ACTIVITY_ID:'gather:fishing-shrimp'}});
+    const staticSig=missionSignature(job),edited=missionSignature({...job,env:{TARGET_LEVEL:'20'}});
+    for(const reason of ['stopped after 1 runs','blocked after 2 runs','gave-up after 3 runs','exit 1']) {
+        const fromBrain=new Map([['Rod',{at:100,reason,revision:brain}]]);
+        expect(startable(['Rod'],false,fromBrain,()=>Infinity,undefined,staticSig,()=>false,()=>false).start).toEqual(['Rod']);
+        // The same script under another static revision: held, as before.
+        const fromStatic=new Map([['Rod',{at:100,reason,revision:staticSig}]]);
+        expect(startable(['Rod'],false,fromStatic,()=>Infinity,undefined,edited,()=>false,()=>false).blocked.Rod).toBe(`ended: ${reason}`);
+    }
+    expect(startable(['Rod'],false,new Map([['Rod',{at:100,reason:'died',revision:brain}]]),()=>Infinity,undefined,staticSig,()=>false,()=>false).start).toEqual([]);
+    // Brain-managed accounts keep their own rule: a new brain revision runs after a non-death end.
+    const brainNext=missionSignature({...job,env:{BRAIN_ACTIVITY_ID:'gather:fishing-trout'}});
+    expect(startable(['Rod'],false,new Map([['Rod',{at:100,reason:'died',revision:brain}]]),()=>Infinity,undefined,brainNext,()=>false,()=>true).start).toEqual([]);
+    expect(startable(['Rod'],false,new Map([['Rod',{at:100,reason:'stopped after 1 runs',revision:brain}]]),()=>Infinity,undefined,brainNext,()=>false,()=>true).start).toEqual(['Rod']);
+});
+
 test('changed active missions defer by account even across host key or account case changes', () => {
     const active={accounts:['Ore','Bars'],revision:'old'};
     expect(overlappingRun([active],['ore'])).toBe(active);
@@ -1415,4 +1455,16 @@ test('a drain run is an Ironman run only when its job runs the Ironman live runn
     expect(ironmanJobAccount({ script: 'scripts/ironman-live-run/live-runner.ts', args: ['--account', 'IronKilt', '--resume'] })).toBe('IronKilt');
     expect(ironmanJobAccount({ script: 'scripts\\ironman-live-run\\live-runner.ts', account: 'HaggisIron' })).toBe('HaggisIron');
     expect(ironmanJobAccount({ script: 'scripts/aio-logistics.ts', account: 'Trader' })).toBeNull();
+});
+
+test('a protected Iron Man account starts only its live-runner job (MoreHaggis got a Fleet Brain walk job)', () => {
+    const pick = (script: string) => holdCandidates({ start: ['MoreHaggis', 'Packhorse'], blocked: {} }, script, []);
+    const walk = pick('scripts/aio-logistics.ts');
+    expect(walk.start).toEqual(['Packhorse']);
+    expect(walk.blocked.MoreHaggis).toBe('refused: Iron Man account MoreHaggis runs only the Iron Man live-runner');
+    for (const name of ['HaggisIron', 'IronKilt']) {
+        expect(holdCandidates({ start: [name], blocked: {} }, 'scripts/fleet-trade.ts', []).start).toEqual([]);
+    }
+    expect(pick('scripts/ironman-live-run/live-runner.ts').start).toEqual(['MoreHaggis', 'Packhorse']);
+    expect(pick('.\\scripts\\ironman-live-run\\live-runner.ts').start).toEqual(['MoreHaggis', 'Packhorse']);
 });

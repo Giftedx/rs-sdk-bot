@@ -99,6 +99,7 @@ import {
     type EndRecord,
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
+import { isProtectedIronmanName } from '../../core/src/ironman-accounts';
 import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
 
 export {
@@ -1853,7 +1854,10 @@ export function holdCandidates(selection: { start: string[]; blocked: Record<str
     const start: string[] = [], blocked = { ...selection.blocked };
     for (const a of selection.start) {
         const h = openHold(holds, a, script);
-        if (h) blocked[a] = `held: failed ${h.script} (${h.reason} at ${h.at}) needs same-script qualification`;
+        // A protected Iron Man account runs only its live-runner job: any other job (a Fleet Brain job, a trade, a
+        // walk) starts nothing. The login gate (ironman-accounts.ts) refuses such a login as well.
+        if (isProtectedIronmanName(a) && !isLiveIronmanScript(script)) blocked[a] = `refused: Iron Man account ${a} runs only the Iron Man live-runner`;
+        else if (h) blocked[a] = `held: failed ${h.script} (${h.reason} at ${h.at}) needs same-script qualification`;
         else start.push(a);
     }
     return { start, blocked };

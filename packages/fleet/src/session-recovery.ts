@@ -39,6 +39,7 @@ import {
     verifyNativeRecoveryProof,
     type ControlledRecoveryRequest,
 } from '../../core/src/session-recovery-permit';
+import { PROTECTED_IRONMAN_ACCOUNTS } from '../../core/src/ironman-accounts';
 import { RESERVED_ACCOUNTS } from '../../core/src/specialist-boards';
 import { swarmWroteStop } from '../../core/src/stop-text';
 import { cachedLaunchRevision, cachedReleaseFor } from '../../core/src/worker-release';
@@ -58,7 +59,8 @@ export { LIVE_SERVER };
 export const MAX_RECOVERY_ATTEMPTS = 2;
 export const RECOVERY_BUDGET_COOLDOWN_MS = 30 * 60_000;
 export const MAX_CONCURRENT_RECOVERIES = 3;
-export const NEVER_RECOVERED: readonly string[] = [...RESERVED_ACCOUNTS, 'afknight'];
+// An Iron Man run account takes its dropped session back through its own live-runner job (swarm live repair).
+export const NEVER_RECOVERED: readonly string[] = [...RESERVED_ACCOUNTS, 'afknight', ...PROTECTED_IRONMAN_ACCOUNTS];
 const NEVER_RECOVERED_SET = new Set<string>(NEVER_RECOVERED);
 export { RECOVERABLE_END } from '../../core/src/session-mission';
 import { RECOVERABLE_END } from '../../core/src/session-mission';

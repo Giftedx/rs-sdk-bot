@@ -24,6 +24,7 @@ import {
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
+    LEGENDS_RUNE_WALL,
     legendsSummonPrayer,
     type LegendsSummon,
     guildLawTarget,
@@ -1565,7 +1566,9 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     if ((bank[LEGENDS_ITEMS.law] ?? 0) < 2) {
         // An empty Magic Guild shelf goes to Lundail, with the cosmic runes on the same trip: bots on a busy world buy
         // each guild restock (magic_guild.inv stock16=lawrune,1000,300). An empty Lundail shelf goes to the ice dungeon camp.
-        await acquireCosmicRunes(q, bank, miss.needCosmic, 2 - (bank[LEGENDS_ITEMS.law] ?? 0));
+        // The trip buys the quest's whole law budget (LEGENDS_LAWS), not only the 2 wall laws: the router keeps the
+        // wall laws (LEGENDS_RUNE_WALL), so only the laws above them pay for a teleport on the way to the wall.
+        await acquireCosmicRunes(q, bank, miss.needCosmic, guildLawTarget(bank[LEGENDS_ITEMS.law] ?? 0, false));
         bank = await openBankChecked(q, 'post lundail bank', undefined, LAW_TRAVEL_RESERVE);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -1608,6 +1611,8 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('A', bank));
+    // From this kit to the cave wall, a router teleport spends only the runes above the wall's.
+    q.keepForQuest?.(LEGENDS_RUNE_WALL);
     await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
 }
 
@@ -1782,8 +1787,10 @@ async function talkChoiceUntil(
 }
 
 export async function leaveKaramjaForAltar(q: QuestPrepHandle): Promise<void> {
+    // The cast spends only laws and airs above the quest keep (the wall laws before the cave wall).
+    const kept = (id: number) => q.keptForQuest?.()?.get(id) ?? 0;
     if (z(q) < 2900 || z(q) > 3050 || x(q) < 2750 || x(q) > 2950 ||
-        q.cnt(LEGENDS_ITEMS.law) < 1 || q.cnt(LEGENDS_ITEMS.air) < 5 ||
+        q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law) < 1 || q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air) < 5 ||
         (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) < 45) return;
     await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'legends altar recharge' });
     await q.waitUntil(() => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5, 8);

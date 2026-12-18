@@ -263,8 +263,22 @@ quest sweep fights in melee when Strength is at least Magic or Magic is below 35
 (`npc_combat_melee.rs2`). Each bench starts at the lowest state the rows' gates allow: Attack and Strength 83
 (Waterfall), Prayer 47 (Restless Ghost), no runes, no potions, no food. **Evidence:** hosted run 47454391820, seeds 7, 8, 9: `extra:ironman-tree-melee` 628/704/651 quest ticks, prayer 47 to 42-43;
 `extra:ironman-arena-melee` 628/754/667, prayer 47 to 36-40; `extra:ironman-grandtree-melee` (Attack 92, Hitpoints 37)
-2,291-2,459, prayer 47 to 41-42. No run drank a potion or ate. **Gap:** a better shop weapon (a mithril scimitar at
-Zeke's) is not priced.
+2,291-2,459, prayer 47 to 41-42. No run drank a potion or ate. **Gap:** a shop weapon bought after Fight Arena's
+1,000 coins (a mithril scimitar at Zeke's) is not priced; the buy before it is priced in the next claim.
+
+**Claim:** no weapon buy before Fight Arena pays in the MoreHaggis order; the best one, an iron scimitar from Zeke's,
+costs +10,014 board ticks. **Conditions:** `next` order, realistic mode, Fight Arena at row 6 with 205 coins after
+Doric (Waterfall keeps 75, Fight Arena 5); the sweep wields the best owned melee weapon (`fireMeleeWeapon`,
+`sweep-plan.ts`). No shop on the walk sells a better weapon within those coins: by the sweep's score
+((strength + 64) x (attack + 64) / attack rate) the bronze sword is 1,173, Gaius's bronze 2h sword 772, Flynn's iron
+mace 1,037; the iron sword (1,243, Varrock, 91 coins) and the iron scimitar (1,351, Al Kharid, 112 coins) are off it.
+**Evidence:** hosted run 50253644113, seeds 7, 8, 9, from journal stage 3 at Attack and Strength 83, Hitpoints 10,
+Prayer 43: `extra:arena-melee-weapon-bronze-sword` 697/775/737, `extra:arena-melee-weapon-iron-sword` 674/787/737,
+`extra:arena-melee-weapon-iron-scimitar` 678/757/640 ticks (scimitar mean -44.7). The walk Doric -> Zeke -> Taverley
+is 519 ticks longer than Doric -> Taverley for an account with no quests (`planTrip` tiles at 0.53 ticks a tile). The
+board sum with Waterfall +519 ticks and 122 coins and Fight Arena -45 is 2,169,831 against 2,159,817. **Gap:** the
+detour is a planner estimate, not a measured walk; Tree Gnome Village's gain is not measured, and a free fight there
+(-200 ticks) still leaves +5,814.
 
 **Claim:** with no law rune, The Grand Tree walks its stage 100 Varrock Teleport from the Karamja shipyard, which costs
 a 60-coin boat fare and Hitpoints 37. **Conditions:** `teleportWalkFare` (`sweep-plan.ts`); the walker's danger rule

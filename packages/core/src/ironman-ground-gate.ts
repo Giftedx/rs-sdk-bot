@@ -7,6 +7,7 @@
 // the loot guard approved for that exact item and tile is being sent. A session with no loot guard, a stopped guard,
 // a raw packet writer or a new code path sends nothing to the ground: the gate refuses, it never allows by default.
 import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import { isProtectedIronmanName, PROTECTED_IRONMAN_ACCOUNTS } from './ironman-accounts';
 import { ironmanGroundRules } from './ironman-ground';
 
 /** Client packet opcodes that act on a ground item. */
@@ -20,12 +21,9 @@ export const GROUND_ITEM_OPCODES: ReadonlySet<number> = new Set([
     ClientProt.OPOBJU,
 ]);
 
-/**
- * The Iron Man run accounts: the official run and the unofficial runs that rehearse it. A session of one of these
- * accounts gets the gate in every process, whatever the environment: the protection follows the account, not the tool
- * that logs it in.
- */
-export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['morehaggis', 'haggisiron', 'ironkilt']);
+// A session of a protected Iron Man account (ironman-accounts.ts) gets the gate in every process, whatever the
+// environment.
+export { isProtectedIronmanName, PROTECTED_IRONMAN_ACCOUNTS };
 
 /**
  * The party room (rs-sdk party_room_zones.dbrow: 0_42_54_41_4 to 0_42_54_58_20, both floors). Its balloons and Party
@@ -38,10 +36,6 @@ export function inPartyRoom(x: number, z: number): boolean {
     return x >= PARTY_ROOM_AREA.minX && x <= PARTY_ROOM_AREA.maxX && z >= PARTY_ROOM_AREA.minZ && z <= PARTY_ROOM_AREA.maxZ;
 }
 
-/** True for a protected Iron Man account by its name alone, whatever the environment of the process. */
-export function isProtectedIronmanName(account: string | undefined): boolean {
-    return !!account && PROTECTED_IRONMAN_ACCOUNTS.has(account.trim().toLowerCase());
-}
 
 /**
  * Why a fleet order between these accounts must not run, or null. A protected Iron Man account never gives or takes

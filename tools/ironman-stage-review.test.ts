@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import {
-    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, packetCommand, packetReport, packetSum, readRecordLines, segmentRowPieces, recordsIn, recordView,
+    hostedPracticeRows, ledgerView, localBenchRows, logAttempts, logCauses, logLineCauses, measureMemoryRefusal, packetCommand, packetReport, packetSum, readRecordLines, recordRowSpans,
+    segmentRowPieces, recordsIn, recordView,
 } from './ironman-stage-review';
+import { measureSpan, rowSpans } from './ironman-row-measure';
 
 const head = (stage: string, account: string, at: string) => `=== [${at}] START ${stage} account=${account} release=aaaaaaaaaaaa freeGB=9 ===`;
 const ledger = (ticks: number, idle: number, bot: string, longest: string) =>
@@ -184,4 +186,70 @@ test('packets of a route-chain segment are cut to the ticks of each row, over it
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
+});
+
+/** A tick record of `n` ticks: row `big` from the start and row `small` over the last `small` ticks; a walk every 5 ticks. */
+function bigRecord(n: number, small: number): string {
+    const lines: string[] = [JSON.stringify({ k: 'meta', v: 1, account: 'Mem', startedAt: 1 }), JSON.stringify({ k: 'm', t: 0, row: 'big' })];
+    const npcs = Array.from({ length: 12 }, (_, i) => ({ index: i, id: 100 + i, name: 'Guard', x: 3200 + i, z: 3200, distance: i }));
+    for (let t = 1; t <= n; t++) {
+        if (t === n - small) lines.push(JSON.stringify({ k: 'm', t, row: 'small' }));
+        lines.push(JSON.stringify({ k: 's', t, d: {
+            player: { worldX: 3200 + (t % 7), worldZ: 3200, level: 0, animId: -1, runEnergy: 100, combat: { inCombat: false } },
+            nearbyNpcs: npcs.map(x => ({ ...x, x: x.x + (t % 3) })), skills: [{ name: 'Mining', experience: t }],
+        } }));
+        if (t % 5 === 0) lines.push(JSON.stringify({ k: 'a', t, i: t, a: { type: 'walkTo', x: 3201, z: 3200 } }), JSON.stringify({ k: 'r', t, i: t, r: { success: true } }));
+    }
+    lines.push(JSON.stringify({ k: 'end', t: n, reason: 'done', ticks: n }));
+    return lines.join('\n') + '\n';
+}
+
+describe('streamed record spans', () => {
+    test('give the same span as the whole record, also for a record still being written', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'stream-spans-'));
+        try {
+            const text = bigRecord(400, 60);
+            const file = join(dir, 'a.ticks.ndjson.gz');
+            writeFileSync(file, gzipSync(text));
+            const lines = readRecordLines(gzipSync(text)).lines;
+            const info = { source: 'a', account: 'Mem', row: 'small', file, login: false, startedAt: 1, endedAt: 0 };
+            const whole = rowSpans(lines).filter(s => s.row === 'small').map(s => measureSpan(lines, s.from, s.to, info));
+            const streamed = (await recordRowSpans(file, 'small', 'a', 'Mem', false)).map(s => ({ ...s, endedAt: 0 }));
+            expect(streamed.map(s => [s.from, s.to, s.ticks.length, s.commands.length])).toEqual([[340, 400, 60, 12]]);
+            expect(streamed.map(s => ({ ticks: s.ticks, commands: s.commands }))).toEqual(whole.map(s => ({ ticks: s.ticks, commands: s.commands })));
+            // No gzip end: the whole lines are read.
+            const full = gzipSync(text);
+            writeFileSync(file, full.subarray(0, full.length - 8));
+            expect((await recordRowSpans(file, 'small', 'a', 'Mem', false))[0]?.ticks.length).toBe(60);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('hold a small heap while they read a large record: one state and the wanted span, not its text or lines', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'stream-heap-'));
+        try {
+            const text = bigRecord(30_000, 200);
+            expect(text.length).toBeGreaterThan(25 * 2 ** 20);
+            const file = join(dir, 'big.ticks.ndjson.gz');
+            writeFileSync(file, gzipSync(text));
+            Bun.gc(true);
+            const base = process.memoryUsage().heapUsed;
+            let peak = base;
+            const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().heapUsed); }, 1);
+            const spans = await recordRowSpans(file, 'small', 'big', 'Mem', false);
+            peak = Math.max(peak, process.memoryUsage().heapUsed);
+            clearInterval(timer);
+            expect(spans[0]?.ticks.length).toBe(200);
+            // The whole-file read of this record grows the heap by about 89 MB; the stream by about 1 MB.
+            expect((peak - base) / 2 ** 20).toBeLessThan(16);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 20_000);
+});
+
+test('a measure refuses to start under 8 GB of free memory', () => {
+    expect(measureMemoryRefusal(7.9)).toStartWith('MEASURE refused: 7.9 GB of memory is free');
+    expect(measureMemoryRefusal(8.2)).toBeNull();
 });

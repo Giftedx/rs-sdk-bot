@@ -50,15 +50,61 @@ export function witchXAfter(x: number, dir: 1 | -1, k: number): number {
     u = (((u + k) % period) + period) % period;
     return WITCH_X0 + (u <= span ? u : period - u);
 }
-// The witch x positions to check for a tile the bot reaches `k` ticks from now: with her direction, her predicted x
-// from `k - 1` to `k + 2` ticks (the walk input lands a tick late, and a corridor turn can cost a tick); without it,
-// every x she can reach either way.
-export function witchWindow(x: number | undefined, dir: 1 | -1 | 0, k: number): [number, number] {
+// The witch x positions a tile must be safe from `k` ticks from now. With her direction: her x at k, as her patrol
+// gives it (a walk command lands the tick after the bot sends it: 25 of 25 walks of route chain 50255275659 seed 9
+// t798-869). Without it: every x she can reach either way by k + 1. Not seen: her whole row.
+export function witchRange(x: number | undefined, dir: 1 | -1 | 0, k: number): [number, number] {
     if (x === undefined) return [WITCH_X0, WITCH_X1];
     if (dir === 0) return [Math.max(WITCH_X0, x - k - 1), Math.min(WITCH_X1, x + k + 1)];
-    let lo = WITCH_X1, hi = WITCH_X0;
-    for (let t = Math.max(0, k - 1); t <= k + 2; t++) { const w = witchXAfter(x, dir, t); lo = Math.min(lo, w); hi = Math.max(hi, w); }
-    return [lo, hi];
+    const w = witchXAfter(x, dir, k);
+    return [w, w];
+}
+
+// Exposure (witch.rs2:4-8): within 3 tiles of the witch, not on her row, and no cover: a hedge on the tile toward her row
+// (a hedge or hedge corner for a player north of her, a hedge only for a player south of her). Her timer (timer=1) runs
+// before she and the players move, so her check in a tick sees the tiles of the tick before. Line of sight is not
+// modelled (conservative).
+export function witchExposed(t: Tile, wx: number): boolean {
+    const [tx, tz] = t;
+    if (Math.max(Math.abs(tx - wx), Math.abs(tz - ROW)) > 3 || tz === ROW) return false;
+    return !(tz > ROW ? COVER_N.has(`${tx},${tz - 1}`) : COVER_S.has(`${tx},${tz + 1}`));
+}
+
+/**
+ * The earliest way along `path` from index `at` to its last tile: the path index for each tick from now (the first is
+ * `at`). The player moves 0, 1 or 2 tiles a tick (2 with run) and is never on a tile that the witch catches at any x of
+ * `range(k)` at tick k. It goes behind her and waits on cover only as long as her walk needs. Null when no way ends
+ * within `maxK` ticks.
+ */
+export function planSneak(path: readonly Tile[], at: number, range: (k: number) => [number, number], maxK = 120): number[] | null {
+    const last = path.length - 1;
+    const safe = (i: number, k: number) => {
+        const [lo, hi] = range(k);
+        for (let wx = lo; wx <= hi; wx++) if (witchExposed(path[i]!, wx)) return false;
+        return true;
+    };
+    const from: Map<number, number>[] = [new Map([[at, -1]])];
+    for (let k = 0; k < maxK; k++) {
+        const now = from[k]!;
+        if (now.has(last)) {
+            const out = [last];
+            for (let j = k; j > 0; j--) out.unshift(from[j]!.get(out[0]!)!);
+            return out;
+        }
+        const next = new Map<number, number>();
+        for (const i of now.keys()) for (let n = Math.min(last, i + 2); n >= i; n--) if (!next.has(n) && safe(n, k + 1)) next.set(n, i);
+        if (!next.size) return null;
+        from.push(next);
+    }
+    return null;
+}
+
+/** The path index to walk to now: along the plan while it runs 2 tiles a tick, then one last step of 1 tile. */
+export function sneakTarget(plan: readonly number[]): number {
+    let k = 0;
+    while (k + 1 < plan.length && plan[k + 1]! - plan[k]! === 2) k++;
+    if (k + 1 < plan.length && plan[k + 1]! - plan[k]! === 1) k++;
+    return plan[k]!;
 }
 
 export interface QuestBallOptions {
@@ -115,18 +161,9 @@ try {
     offCatch = q.s.onTick(() => {
         if (inGarden && q.near(2929, 3456, 1) && q.lvl() === 0) { caught++; inGarden = false; console.log(`WARN caught at ${q.T()}`); }
     });
-    // Exposure (witch.rs2:4-8): within 3 tiles of the witch, not on her row, and no cover: a hedge on the tile toward
-    // her row (a hedge or hedge corner for a player north of her, a hedge only for a player south of her). Line of
-    // sight is not modelled (conservative).
-    const exposed = (t: Tile, wx: number): boolean => {
-        const [tx, tz] = t;
-        if (Math.max(Math.abs(tx - wx), Math.abs(tz - ROW)) > 3 || tz === ROW) return false;
-        return !(tz > ROW ? COVER_N.has(`${tx},${tz - 1}`) : COVER_S.has(`${tx},${tz + 1}`));
-    };
-    const hidden = (t: Tile): boolean => { for (let ax = WITCH_X0; ax <= WITCH_X1; ax++) if (exposed(t, ax)) return false; return true; };
-    // Walks `path` (tile by tile, the bot already on path[0]) in hops between hidden tiles. A hop goes only when no tile
-    // of it is exposed to any witch position she can reach by then (she walks 1 tile a tick, the bot runs 2). The bot
-    // waits on a hidden tile. The client routes each hop along the 1-tile corridor.
+    // Walks `path` (tile by tile, the bot already on path[0]) on the earliest way that the witch's predicted walk allows
+    // (planSneak), planned again each tick from her last seen x and direction. The client routes each walk along the
+    // 1-tile corridor.
     let waited = 0;
     let wLast: number | undefined, wSeen = 0, wDir: 1 | -1 | 0 = 0;
     offWitch = q.s.onTick(() => {
@@ -152,15 +189,10 @@ try {
             }
             if (at >= path.length - 1) break;
             const drift = wLast === undefined ? 99 : q.T() - wSeen;
-            let go = -1;
-            for (let j = at + 1; j < path.length; j++) {
-                const t = path[j]!;
-                const [wlo, whi] = witchWindow(wLast, wDir, drift + Math.ceil((j - at) / 2));
-                const ok = (() => { for (let ax = wlo; ax <= whi; ax++) if (exposed(t, ax)) return false; return true; })();
-                if (!ok) break;
-                if (hidden(t) || j === path.length - 1) go = j;
-            }
-            if (go > sentIdx) {
+            const plan = planSneak(path, at, k => witchRange(wLast, wDir, drift + k));
+            const go = plan ? sneakTarget(plan) : at;
+            // A new target, or a stop on this tile while a walk runs on.
+            if (go !== sentIdx && (go > at || sentIdx > at)) {
                 sentIdx = go;
                 stuck = 0;
                 const [gx, gz] = path[sentIdx]!;

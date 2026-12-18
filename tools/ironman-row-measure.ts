@@ -17,6 +17,9 @@
 //   bot wait  the last command had its effect and the bot sent nothing: the phase `wait` (waits online)
 //   respawn   a bot wait for the target of the next command (an npc, a loc or a ground item) that was not in view and
 //             appears: the phase `wait`, a wait on the world that code cannot cut
+//   script    a bot wait inside a server script that holds the player (p_delay, then a teleport or forcemove, such as
+//             the cutscenes of quest_arena): the phase `wait`, which code cannot cut. See serverScripts. A practice
+//             record holds player.delayed (patches/rs-sdk.md 15): an idle tick after a delayed state is a script wait.
 //   rest      the last command was refused, or had no effect for longer than a server delay: the command's phase
 // Waits offline are the wall time between the sessions of an attempt: they cost no board ticks.
 //
@@ -34,7 +37,7 @@ import { join } from 'node:path';
 
 export type Phase = 'travel' | 'bank' | 'shop' | 'dialogue' | 'combat' | 'action' | 'wait';
 export const PHASES: readonly Phase[] = ['travel', 'bank', 'shop', 'dialogue', 'combat', 'action', 'wait'];
-export type IdleKind = 'timer' | 'botWait' | 'rest' | 'respawn';
+export type IdleKind = 'timer' | 'botWait' | 'rest' | 'respawn' | 'script' | 'rule';
 
 /** The server rule of the action delay of each skill (vendor/rs-sdk/server/content/scripts/...). */
 export const TIMER_RULES: Record<string, string> = {
@@ -62,6 +65,10 @@ interface Snap {
     messages: string[];
     /** The locs within LOC_NEAR tiles (id@x,z), the npc indexes in view, and the ground items in view (id@x,z). */
     near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
+    /** The tiles of the npcs in view that a quest rule checks (RULE_NPCS). */
+    ruleNpcs: { name: string; x: number; z: number }[];
+    /** player.delayed: the engine refuses a command next tick (a server script holds the player). Only the practice server sends it. */
+    delayed?: boolean;
 }
 
 /** The target of a command: an npc index, a loc or a ground item (the command's own fields). */
@@ -76,6 +83,12 @@ export interface Tick {
     skill?: string;
     /** A tick whose only effect is the world's: a loc next to the player changed, or a server message came. */
     world?: 'loc' | 'message';
+    /** A timer tick of the action delay that the last action set (engineGaps). */
+    engine?: boolean;
+    /** The quest rule of a `rule` tick (ruleWaits). */
+    rule?: string;
+    /** The state of the tick before said player.delayed: the engine refused any command in this tick. */
+    held?: boolean;
 }
 
 export interface Span {
@@ -131,21 +144,35 @@ function snapOf(s: any, prev: Snap | null): Snap {
         locs: new Set(locs.map(l => objKey(l.id, l.x, l.z))),
         npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
         items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
+        ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z) })),
+        ...(typeof p.delayed === 'boolean' ? { delayed: p.delayed } : {}),
+    };
+}
+
+/**
+ * Rebuilds the state of a record from its delta lines, one line at a time, and keeps the snapshot of a published tick
+ * only when `keep(t)`. A streamed record (ironman-stage-review.ts forEachRecordLine) keeps one state, not its lines.
+ */
+export function stateFolder(keep: (t: number) => boolean = () => true): { add(line: any): void; states: Map<number, Snap> } {
+    const states = new Map<number, Snap>();
+    let state: Record<string, unknown> = {};
+    let last: Snap | null = null;
+    return {
+        states,
+        add(l: any): void {
+            if (l.k !== 's' && l.k !== 'p') return;
+            state = { ...state, ...(l.d ?? {}) };
+            for (const k of l.x ?? []) delete state[k];
+            if (l.k === 's' && typeof l.t === 'number' && keep(l.t)) { last = snapOf(state, last); states.set(l.t, last); }
+        },
     };
 }
 
 /** The state of every published tick of a record, rebuilt from its delta lines. */
 function snaps(lines: readonly any[]): Map<number, Snap> {
-    const out = new Map<number, Snap>();
-    let state: Record<string, unknown> = {};
-    let last: Snap | null = null;
-    for (const l of lines) {
-        if (l.k !== 's' && l.k !== 'p') continue;
-        state = { ...state, ...(l.d ?? {}) };
-        for (const k of l.x ?? []) delete state[k];
-        if (l.k === 's' && typeof l.t === 'number') { last = snapOf(state, last); out.set(l.t, last); }
-    }
-    return out;
+    const folder = stateFolder();
+    for (const l of lines) folder.add(l);
+    return folder.states;
 }
 
 export interface RowSpan { row: string | null; from: number; to: number; login: boolean; steps?: { step: string; from: number }[] }
@@ -205,12 +232,16 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
         const world = phase ? undefined : prev && !moved && !jump && s.near !== prev.near ? 'loc' as const
             : messages.some(m => !FAIL_MESSAGE.test(m)) ? 'message' as const : undefined;
         ticks.push({ t, phase: phase ?? 'wait', ...(phase || world ? {} : { idle: 'botWait' as IdleKind }), ...(world ? { world } : {}), jump, moved, x: s.x, z: s.z, level: s.level,
-            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages });
+            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages,
+            ...(prev?.delayed ? { held: true } : {}) });
         prev = s;
     }
     worldPhases(ticks);
     classifyIdle(ticks, commands);
     respawnWaits(ticks, commands, states);
+    serverScripts(ticks, commands);
+    engineGaps(ticks, commands);
+    ruleWaits(ticks, commands, states);
     loopTicks(ticks);
     return { ...info, from, to, ticks, commands, packets };
 }
@@ -246,6 +277,173 @@ export function respawnWaits(ticks: Tick[], commands: readonly Command[], states
                 ticks[n]!.idle = 'respawn';
             }
         }
+        j = e;
+    }
+}
+
+/** Commands that neither move the player nor act on the world: a prayer flick goes on through a cutscene. */
+const NO_ACT = new Set(['togglePrayer']);
+
+/**
+ * Bot waits inside a server script. A move (a step or a jump) is the server's when the bot sent no command since the
+ * player last stood still: a teleport or forcemove of a script that holds the player with p_delay (quest_arena
+ * jeremy_servil.rs2 ogre_attack_justin, hengrad.rs2). A stretch of bot waits with no command in it is a wait on the
+ * script (idle `script`) when the server moves the player at its end, or when it starts right after a server move and
+ * the effect at its end came with no command.
+ */
+export function serverScripts(ticks: Tick[], commands: readonly Command[]): void {
+    // A server that sends player.delayed says it outright: no command could run in a held tick.
+    for (const k of ticks) if (k.held && (k.idle === 'botWait' || k.idle === 'rest')) k.idle = 'script';
+    const acts = commands.filter(c => !NO_ACT.has(c.type));
+    const sent = (from: number, to: number) => acts.some(c => c.t >= from && c.t < to);
+    const moves = (k: Tick) => k.moved > 0 || k.jump;
+    const server = new Set<number>();
+    let still: number | null = null;
+    for (const k of ticks) {
+        if (!moves(k)) { still = k.t; continue; }
+        if (still !== null && !sent(still, k.t)) server.add(k.t);
+    }
+    for (let j = 0; j < ticks.length; j++) {
+        if (ticks[j]!.idle !== 'botWait') continue;
+        let e = j;
+        while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
+        // The effect at the end of the stretch: past any timer ticks (a prayer flick starts one with no effect).
+        let a = e + 1;
+        while (a < ticks.length && ticks[a]!.idle === 'timer') a++;
+        const first = ticks[j]!, after = ticks[a], before = ticks[j - 1];
+        const quiet = after && !sent(first.t - 1, after.t);
+        if (quiet && (server.has(after.t) || (before && server.has(before.t)))) for (let n = j; n <= e; n++) ticks[n]!.idle = 'script';
+        j = e;
+    }
+}
+
+// Quest rules that refuse an op, or catch the player, while an npc stands near (vendor/rs-sdk/server/content/scripts/
+// quests/). The quest workers keep their own copy of these tiles; ruleWaits reads them from the record's npc tiles.
+// Distances are square (|dx| and |dz|), as in the engine's npc and hunt iterators.
+type Tile = { x: number; z: number };
+const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+// The Knight's Sword: the search of Sir Vyvin's cupboard (2984,3336, level 2) refuses while he stands within 1 tile of
+// the player (quest_squire.rs2:212 npc_find(coord, sir_vyvin, 1, 0)). Only these two tiles south of it reach it
+// (scripts/generated/quest-squire.ts CUPBOARD_STANDS).
+const VYVIN_NAME = 'Sir Vyvin';
+const VYVIN_CUPBOARD_STANDS: readonly Tile[] = [{ x: 2984, z: 3335 }, { x: 2985, z: 3335 }];
+const vyvinBlocksCupboard = (v: Tile) => VYVIN_CUPBOARD_STANDS.every(t => cheb(t, v) <= 1);
+const inVyvinRoom = (t: Tile, level: number) => level === 2 && t.x >= 2981 && t.x <= 2985 && t.z >= 3334 && t.z <= 3336;
+
+// Witch's House: Nora T. Hagg walks her row z 3463, 1 tile a tick, with timer=1. Her check (witch.rs2:1-8) catches a
+// player within 3 tiles, off her row, in line of sight and with no hedge on the tile toward her row (a hedge or hedge
+// corner for a player north of her, a hedge only south of her). Hedge tiles from maps/m45_54.jm2 (as in
+// scripts/generated/quest-ball.ts COVER_N and COVER_S). Line of sight is not modelled.
+const WITCH_NAME = 'Nora T. Hagg';
+const WITCH_ROW = 3463;
+const WITCH_COVER_S = new Set([2903, 2907, 2908, 2909, 2915, 2916, 2917, 2923, 2924, 2925, 2929, 2930, 2931].map(x => `${x},3461`));
+const WITCH_COVER_N = new Set([2902, 2903, 2904, 2905, 2906, 2907, 2908, 2909, 2911, 2912, 2913, 2914, 2919, 2920, 2921, 2926, 2927, 2928, 2932].map(x => `${x},3465`));
+const witchCatches = (t: Tile, wx: number) => cheb(t, { x: wx, z: WITCH_ROW }) <= 3 && t.z !== WITCH_ROW
+    && !(t.z > WITCH_ROW ? WITCH_COVER_N.has(`${t.x},${t.z - 1}`) : WITCH_COVER_S.has(`${t.x},${t.z + 1}`));
+// The walkable tiles round her pen (scripts/generated/quest-ball.ts): x 2901 (z 3460-3465), z 3460 (x 2901-2933), x 2933
+// (z 3460-3466), z 3466 (x 2912-2933).
+const gardenCorridor = (t: Tile) => (t.x === 2901 && t.z >= 3460 && t.z <= 3465) || (t.z === 3460 && t.x >= 2901 && t.x <= 2933)
+    || (t.x === 2933 && t.z >= 3460 && t.z <= 3466) || (t.z === 3466 && t.x >= 2912 && t.x <= 2933);
+const inWitchGarden = (t: Tile, level: number) => level === 0 && t.x >= 2900 && t.x <= 2934 && t.z >= 3459 && t.z <= 3467;
+
+/** The npcs whose tiles a quest rule checks. */
+const RULE_NPCS: ReadonlySet<string> = new Set([VYVIN_NAME, WITCH_NAME]);
+export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both cupboard stands';
+export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
+
+/** The tiles of a step from `a` to `b` (at most 2 apart, the run of one tick): the tile between them, if any, and `b`. */
+export function stepsBetween(a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    if (Math.max(Math.abs(dx), Math.abs(dz)) < 2) {
+        // A diagonal step at a corridor corner goes round it: the hedge rows block the diagonal (2901,3461 -> 2902,3460 is
+        // 2 steps through 2901,3460).
+        const corner = dx && dz ? [{ x: a.x, z: b.z }, { x: b.x, z: a.z }].find(gardenCorridor) : undefined;
+        return corner ? [corner, b] : [b];
+    }
+    return [{ x: a.x + Math.sign(dx), z: a.z + Math.sign(dz) }, b];
+}
+
+/**
+ * The earliest tick at which a player who starts on `path[0]` at tick `from` stands on the last tile of `path`. The
+ * player moves 0, 1 or 2 tiles of the path a tick and is never on a tile that `caught(tile, t)` names at tick t.
+ */
+export function earliestArrival(path: readonly { x: number; z: number }[], from: number, until: number, caught: (tile: { x: number; z: number }, t: number) => boolean): number {
+    const last = path.length - 1;
+    let reach = new Set([0]);
+    for (let t = from; t < until; t++) {
+        if (reach.has(last)) return t;
+        const next = new Set<number>();
+        for (const s of reach) for (let n = s; n <= Math.min(last, s + 2); n++) if (!caught(path[n]!, t + 1)) next.add(n);
+        reach = next;
+    }
+    return until;
+}
+
+/**
+ * Bot waits that a quest rule forces (idle `rule`): at that tick the server refuses the op, or catches the player. The
+ * npc's tile in the state of the tick shows the rule, not a claim of the bot.
+ * - Sir Vyvin's cupboard (quest_squire.rs2:212): a tick in his room in which he stands within 1 tile of both stand tiles.
+ * - The witch's garden (witch.rs2:1-8; her check at tick T uses the player and witch tiles of the state of T-1): a walk
+ *   through the garden, its ticks moves and bot waits after a walkTo only. On the same path, with the witch at her recorded tiles, the
+ *   player could arrive at its end no sooner than earliestArrival. Its bot waits above that cut are rule waits. A tick
+ *   with the witch out of view counts as no catch.
+ */
+export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: ReadonlyMap<number, Snap>): void {
+    const npc = (t: number, name: string) => states.get(t)?.ruleNpcs.find(n => n.name === name);
+    for (const k of ticks) {
+        if (k.idle !== 'botWait' || !inVyvinRoom(k, k.level)) continue;
+        const v = npc(k.t, VYVIN_NAME);
+        if (v && vyvinBlocksCupboard(v)) Object.assign(k, { idle: 'rule' as IdleKind, rule: VYVIN_RULE });
+    }
+    // The command before a tick moves it: a walk only after a walkTo. A loc op moves the player at the server's pace (the
+    // back door 2862 at 2901,3465 takes the player through 1 tile a tick).
+    const acts = commands.filter(c => !NO_ACT.has(c.type));
+    const walked = (t: number) => acts.filter(c => c.t < t).at(-1)?.type === 'walkTo';
+    const walk = (k: Tick) => !k.jump && inWitchGarden(k, k.level) && walked(k.t) && (k.idle === 'botWait' || (k.moved > 0 && k.moved <= 2 && !k.idle));
+    for (let j = 0; j < ticks.length; j++) {
+        if (!walk(ticks[j]!)) continue;
+        let e = j;
+        while (e + 1 < ticks.length && walk(ticks[e + 1]!) && ticks[e + 1]!.t === ticks[e]!.t + 1) e++;
+        const seg = ticks.slice(j, e + 1);
+        j = e;
+        const waits = seg.filter(k => k.idle === 'botWait');
+        const caughtAt = (tile: { x: number; z: number }, t: number) => { const w = npc(t, WITCH_NAME); return !!w && witchCatches(tile, w.x); };
+        // No witch in view, or a real tile that the model calls caught (it has no line of sight): no rule wait.
+        if (!waits.length || !seg.some(k => npc(k.t, WITCH_NAME)) || seg.some(k => caughtAt(k, k.t))) continue;
+        const path = [{ x: seg[0]!.x, z: seg[0]!.z }];
+        for (const k of seg.slice(1)) if (k.moved) path.push(...stepsBetween(path.at(-1)!, k));
+        const end = seg.at(-1)!.t;
+        const cut = end - earliestArrival(path, seg[0]!.t, end, caughtAt);
+        for (const k of waits.slice(0, Math.max(0, waits.length - cut))) Object.assign(k, { idle: 'rule' as IdleKind, rule: WITCH_RULE });
+    }
+}
+
+/** The ticks after an action in which the next action cannot start: firemaking.rs2:62 sets %action_delay to +4. */
+export const ACTION_DELAY_TICKS = 4;
+
+const INTERACTION = /^(interact|useItemOn(Loc|Npc|GroundItem)$|pickupItem$)/;
+
+/**
+ * Bot waits of 1-2 ticks inside the action delay (idle `timer`, `engine`). A skill action sets %action_delay
+ * (firemaking.rs2:62 map_clock + 4 on a lit fire, woodcut.rs2:59, mining.rs2:77), and the next action of any skill waits
+ * for it, so a bot that sends sooner gains no tick. The stretch follows an action tick, and the next action tick comes
+ * within ACTION_DELAY_TICKS of it. Also the tick between the arrival at a loc and the first action of the interaction
+ * that walked there: an op runs the tick after arrival.
+ */
+export function engineGaps(ticks: Tick[], commands: readonly Command[]): void {
+    for (let j = 1; j < ticks.length; j++) {
+        if (ticks[j]!.idle !== 'botWait') continue;
+        let e = j;
+        while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
+        const before = ticks[j - 1]!, first = ticks[j]!;
+        const len = e - j + 1;
+        const next = ticks.slice(e + 1, e + 1 + ACTION_DELAY_TICKS).find(k => k.phase === 'action' && !k.idle);
+        const inDelay = len <= 2 && before.phase === 'action' && !before.jump && !!next && next.t - before.t <= ACTION_DELAY_TICKS;
+        const last = commands.filter(c => c.t < first.t && !NO_ACT.has(c.type)).at(-1);
+        const arrival = len === 1 && before.moved > 0 && !before.jump && ticks[e + 1]?.phase === 'action' && !!last && INTERACTION.test(last.type)
+            && !commands.some(c => c.t === first.t && c.type === 'walkTo');
+        if (inDelay || arrival) for (let n = j; n <= e; n++) Object.assign(ticks[n]!, { idle: 'timer' as IdleKind, phase: 'action' as Phase, engine: true });
         j = e;
     }
 }
@@ -323,6 +521,10 @@ export interface PhaseStat {
     timer: number; botWait: number; rest: number;
     /** Bot waits for the target of the next command to respawn (respawnWaits). */
     respawn: number;
+    /** Bot waits inside a server script that holds the player (serverScripts). */
+    script: number;
+    /** Bot waits that a quest rule forces (ruleWaits), by rule. */
+    rule: number; ruleBy: Map<string, number>;
     floor: number | null; floorRule: string; timerRules: Set<string>;
     /** Timer ticks by the skill of the effect that ended them (a chance roll that failed, or a delay longer than the least seen). */
     timerBy: Map<string, number>;
@@ -350,7 +552,7 @@ export function walkFloor(level: number, a: { x: number; z: number }, b: { x: nu
 /** Ticks, commands, packets, idle split and rule floor of each phase of the spans of one attempt. */
 export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase, PhaseStat> {
     const out = new Map<Phase, PhaseStat>(PHASES.map(p => [p, {
-        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, floor: 0, floorRule: '', timerRules: new Set(), timerBy: new Map(),
+        ticks: 0, commands: 0, packets: 0, ops: new Map(), timer: 0, botWait: 0, rest: 0, respawn: 0, script: 0, rule: 0, ruleBy: new Map(), floor: 0, floorRule: '', timerRules: new Set(), timerBy: new Map(),
         refused: new Map(), messages: new Map(), players: 0, walkTicks: 0, jumps: 0, noRun: 0, skills: new Map(), toward: new Map(),
     }]));
     // A stretch is a run of rewards of one skill at most MAX_TIMER_TICKS apart: n rewards take (n - 1) x k + 1 ticks.
@@ -367,7 +569,8 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
         for (const k of span.ticks) {
             const st = out.get(k.phase)!;
             st.ticks++; st.players += k.players;
-            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++;
+            if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++; else if (k.idle === 'script') st.script++;
+            else if (k.idle === 'rule') { st.rule++; bump(st.ruleBy, k.rule ?? 'rule'); }
             for (const m of k.messages) bump(st.messages, m.slice(0, 70));
             if (k.page) pages++;
             if (k.jump) st.jumps++;
@@ -396,6 +599,11 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
         for (let j = 0; j < span.ticks.length; j++) {
             const k = span.ticks[j]!;
             if (k.idle !== 'timer') continue;
+            if (k.engine) {
+                out.get(k.phase)!.timerRules.add('the action delay of the last action: skill_firemaking/scripts/firemaking.rs2:62 %action_delay = calc(map_clock + 4)');
+                bump(out.get(k.phase)!.timerBy, 'action delay');
+                continue;
+            }
             const end = span.ticks.slice(j + 1).find(n => !n.idle);
             const rule = end?.xpSkill ? TIMER_RULES[end.xpSkill] ?? `${end.xpSkill}: no rule tabled, the gap seen` : end?.jump ? 'teleport, ladder or stair delay seen' : 'effect seen with no new command';
             out.get(k.phase)!.timerRules.add(rule);
@@ -484,12 +692,17 @@ function uncutCause(p: Phase, st: PhaseStat, uncut: number): string {
     if (!uncut) return '';
     if (p === 'combat') return `combat hit rolls ${uncut} t`;
     if (p === 'travel') return `walks above the path floor ${uncut} t`;
-    const timer = Math.min(st.timer, uncut), respawn = Math.min(st.respawn, uncut - timer);
+    const timer = Math.min(st.timer, uncut), respawn = Math.min(st.respawn, uncut - timer), script = Math.min(st.script, uncut - timer - respawn);
+    const rule = Math.min(st.rule, uncut - timer - respawn - script);
     // A timer that ends in a skill's effect is that skill's chance roll; one with no new command is a server delay.
-    const skills = [...st.timerBy].filter(([k]) => k !== 'no new command').sort((a, b) => b[1] - a[1]).map(([k]) => k);
-    const parts = timer ? [`${skills.length ? `${skills.join(', ')} chance timers` : 'server delays'} ${timer} t`] : [];
+    const skills = [...st.timerBy].filter(([k]) => k !== 'no new command' && k !== 'action delay').sort((a, b) => b[1] - a[1]).map(([k]) => k);
+    const delay = Math.min(st.timerBy.get('action delay') ?? 0, timer), chance = timer - delay;
+    const parts = chance ? [`${skills.length ? `${skills.join(', ')} chance timers` : 'server delays'} ${chance} t`] : [];
+    if (delay) parts.push(`action delays ${delay} t`);
     if (respawn) parts.push(`respawn waits ${respawn} t`);
-    if (uncut > timer + respawn) parts.push(`${uncut - timer - respawn} t with no named cause`);
+    if (script) parts.push(`server script waits ${script} t`);
+    if (rule) parts.push(`quest rule waits ${rule} t (${top(st.ruleBy, 2)})`);
+    if (uncut > timer + respawn + script + rule) parts.push(`${uncut - timer - respawn - script - rule} t with no named cause`);
     return parts.join(', ');
 }
 
@@ -505,6 +718,8 @@ export function phaseWaste(stats: ReadonlyMap<Phase, PhaseStat>, best: ReadonlyM
             st.rest ? `${st.rest} t of commands with no effect` : '',
             st.botWait ? `${st.botWait} t the bot sent nothing` : '',
             st.respawn ? `${st.respawn} t waiting for a respawn` : '',
+            st.script ? `${st.script} t inside a server script` : '',
+            st.rule ? `${st.rule} t a quest rule forces (${top(st.ruleBy, 2)})` : '',
             // Travel counts its timers (teleport, ladder and stair delays) in its floor.
             p !== 'travel' && st.timer ? `${st.timer} t of server timers (a chance roll that failed, or a delay longer than the least seen)` : '',
             p === 'travel' && st.walkTicks ? `${st.walkTicks} walk ticks` : '',
@@ -667,7 +882,7 @@ export function measureReport(row: string, attempts: readonly Attempt[], log: (l
         const phases = phaseWaste(stats, best);
         for (const w of phases) {
             const st = stats.get(w.p)!;
-            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, respawn ${st.respawn}, rest ${st.rest}; ${w.floorLabel}`);
+            log(`  PHASE ${w.p}: ${st.ticks} t, ${st.commands} command(s); idle timer ${st.timer}, bot wait ${st.botWait}, respawn ${st.respawn}, script ${st.script}, rule ${st.rule}, rest ${st.rest}; ${w.floorLabel}`);
             if (st.timer) log(`    timer rule: ${[...st.timerRules].join('; ')}`);
             if (st.toward.size) log(`    toward: ${top(st.toward, 8)}`);
             if (st.skills.size) log(`    by skill: ${[...st.skills].sort((x, y) => y[1].ticks - x[1].ticks).map(([k, v]) => `${k} ${v.ticks} t (${v.rewards} reward(s))`).join(', ')}`);
