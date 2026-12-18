@@ -510,6 +510,22 @@ export function digOpalKitNeeds(
     return need;
 }
 
+// The Knight's Sword gives Thurgo a redberry pie (2325). The sweep stages the uncooked pie (2321) in its place, and
+// quest-squire.ts cooks it at the Port Sarim range on its walk to Thurgo: Wydin, the only redberry seller (port_sarim.inv,
+// 1 in stock, 1 more each 100 ticks), stands beside that range, so a burn there (21% at Cooking 30,
+// cooking_generic_redberry_pie) costs a short walk to his shop. A burn at the Varrock range with no spare redberry took
+// the sweep's replan back to Port Sarim and Varrock: 495 ticks on route chain 50267156882 seeds 8 and 9, and a second
+// burn failed the row. An owned cooked pie stays the need.
+export const SQUIRE_PIE = 2325, SQUIRE_RAW_PIE = 2321;
+export function squirePieNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+    const need = new Map(base);
+    const pies = need.get(SQUIRE_PIE) ?? 0;
+    if (pies === 0 || countItems(pack, SQUIRE_PIE) + countItems(bank, SQUIRE_PIE) >= pies) return need;
+    need.delete(SQUIRE_PIE);
+    need.set(SQUIRE_RAW_PIE, (need.get(SQUIRE_RAW_PIE) ?? 0) + pies);
+    return need;
+}
+
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
 export function crestAntipoisonNeeds(
     base: ReadonlyMap<number, number>,

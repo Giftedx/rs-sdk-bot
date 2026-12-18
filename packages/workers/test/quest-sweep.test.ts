@@ -2043,6 +2043,20 @@ test('The Dig Site packs an owned pair of leather gloves and boots for the level
  expect(upcomingQuestNeeds('dig',[],kit).get(1061)).toBe(1);
 });
 
+test("The Knight's Sword stages the uncooked redberry pie, unless a cooked one is owned",async()=>{
+ // A burn at the Varrock range with no spare redberry took a 495-tick replan (route chain 50267156882 seeds 8 and 9).
+ const {squirePieNeeds}=await import('../src/quest/sweep-plan');
+ const base=needs(presetFor('squire'),false,'squire');
+ expect(base.get(2325)).toBe(1);
+ const raw=squirePieNeeds(base,[],[]);
+ expect(raw.has(2325)).toBe(false);
+ expect(raw.get(2321)).toBe(1);
+ expect(squirePieNeeds(base,[{id:2325,count:1}],[])).toEqual(base);
+ expect(squirePieNeeds(base,[],[{id:2325,count:1}])).toEqual(base);
+ const noPie=new Map(base);noPie.delete(2325);
+ expect(squirePieNeeds(noPie,[],[])).toEqual(noPie);
+});
+
 test('Scorpion stages an owned antipoison or one shop bottle and confirms each poison cure before the next sting',async()=>{
  const {scorpionAntipoisonNeeds,shopPlan}=await import('../src/quest/sweep');
  const {watchScorpionPoison}=await import('../../../scripts/generated/quest-scorpion');
