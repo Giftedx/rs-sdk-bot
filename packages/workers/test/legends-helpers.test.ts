@@ -9,6 +9,7 @@ import {
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
+    kharaziLandingWait,
     guildLawTarget,
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
@@ -977,4 +978,14 @@ describe('ICE_DUNGEON_CAMP', () => {
         expect(ICE_DUNGEON_CAMP.npc.test('Ice giant')).toBe(true);
         expect(ICE_DUNGEON_CAMP.npc.test('Ice spider')).toBe(false);
     });
+});
+
+test('a chop that crossed waits a tick before the next click, as the landing holds the player', () => {
+    // Live HaggisIron plan-61, tick 155: the first plant moved the player 2816,2936 -> 2816,2938 (north, dir 1). The
+    // click on the next plant in that tick was dropped (opRejectedCount rose at tick 156) and the retry came at tick 169.
+    expect(kharaziLandingWait(2936, 2938, 1)).toBe(1);
+    expect(kharaziLandingWait(2940, 2938, -1)).toBe(1);
+    // No crossing: the plant went but the player stayed, or the chop moved nothing. No wait.
+    expect(kharaziLandingWait(2936, 2936, 1)).toBe(0);
+    expect(kharaziLandingWait(2938, 2940, -1)).toBe(0);
 });

@@ -26,6 +26,7 @@ import {
     type LegendsSummon,
     createTrainingPicker,
     decideKharaziBeltStep,
+    kharaziLandingWait,
     quietBullroarerSpot,
     watchGujuoMeditation,
     legendsGateLanding,
@@ -294,6 +295,8 @@ try {
                 moved = (z() - z0) * dir >= 1 || !jungleAt(l.x, l.z);
             }
             if (!moved) await q.fail(`${label}: chop ${l.x},${l.z}`);
+            const settle = kharaziLandingWait(z0, z(), dir);
+            if (settle) await q.waitTicks(settle);
         }
         await q.fail(`${label}: too many steps`);
     };
