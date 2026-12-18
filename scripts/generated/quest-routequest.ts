@@ -8,8 +8,8 @@
 // Server truth: quests/quest_routequest/scripts/routequest_vanstorm.rs2, routequest_morton.rs2, routequest_hollow.rs2,
 // routequest_myreque.rs2, route_cutscene.rs2; quests/quest_druidspirit/scripts/quest_druidspirit.rs2 (the pouch).
 // A started journal runs this script again (packages/workers/src/quest/resume.ts routequestJournalStage) with
-// RQ_FROM=<stage>: it skips each step whose stage is reached. The hideout is reached only through the Hollows, so a
-// resume from 20 to 96 takes Cyreg's boat and crosses the bridge again. Benches: extra:sweep-routequest-resume-*.
+// RQ_FROM=<stage>: it skips each step whose stage is reached. A resume from 20 to 51 takes Cyreg's boat and crosses the
+// bridge again; from 52 to 96 it walks through Mort Myre to the door. Benches: extra:sweep-routequest-resume-*.
 import { openQuest } from './quest-lib';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
 
@@ -138,43 +138,51 @@ try {
             console.log(`POUCH ${pouch()} at ${q.T()}`);
             q.milestone('pouch');
         }
-        await q.walk('to cyreg', [{ x: CYREG.x - 1, z: CYREG.z, tol: 2 }]);
-        console.log(`POUCH ${pouch()} at ${q.T()}`);
-        // 3. Cyreg: "Well, I guess they'll just die without weapons.", "Resourceful enough to get their own steel weapons?",
-        // "If you don't tell me, their deaths are on your head!", "What kind of a man are you to say that you don't care?"
-        // (15); the pouch and the planks, "Give wooden planks to Cyreg." (20, routequest_morton.rs2:57-221).
-        if (FROM < 20) {
-            await talkChat('cyreg', /^cyreg paddlehorn$/i, [/they'll just die without weapons/i, /resourceful enough/i, /deaths are on your head/i, /what kind of a man are you/i, /give wooden planks/i],
-                () => q.cnt(ITEM.plank) <= 3, CYREG, 160);
-            q.milestone(20);
+        // Cyreg's boat sets %routequest to 25 whatever the stage (routequest_morton.rs2:54): a resume past Curpile that
+        // took it met the door's combination (stage below 55, routequest_hollow.rs2:2-6). From 52 the tree has set the
+        // stage, so a resume walks through Mort Myre to Curpile's tile, south of the door (the walker plans through doors
+        // and from the north side Open does nothing).
+        if (FROM < 52) {
+            await q.walk('to cyreg', [{ x: CYREG.x - 1, z: CYREG.z, tol: 2 }]);
+            console.log(`POUCH ${pouch()} at ${q.T()}`);
+            // 3. Cyreg: "Well, I guess they'll just die without weapons.", "Resourceful enough to get their own steel weapons?",
+            // "If you don't tell me, their deaths are on your head!", "What kind of a man are you to say that you don't care?"
+            // (15); the pouch and the planks, "Give wooden planks to Cyreg." (20, routequest_morton.rs2:57-221).
+            if (FROM < 20) {
+                await talkChat('cyreg', /^cyreg paddlehorn$/i, [/they'll just die without weapons/i, /resourceful enough/i, /deaths are on your head/i, /what kind of a man are you/i, /give wooden planks/i],
+                    () => q.cnt(ITEM.plank) <= 3, CYREG, 160);
+                q.milestone(20);
+            }
+            // 4. The boat, "Yes, I'll pay ten gold." (25, routequest_morton.rs2:1-55): 13 ticks to the Hollows.
+            await q.step('boat', () => { const b = q.findLoc(l => l.id === BOAT.id && l.distance <= 8) ?? BOAT; return q.opLoc(b, q.opIndex(b, /board/i)); }, () => q.dialogOpen(), 15, 4);
+            await chat([/yes, i'll pay ten gold/i], () => z() > 3370 && z() < 3400 && x() < 3510, 40);
+            await chat([], () => !q.dialogOpen(), 10);
+            if (FROM < 25) q.milestone(25);
+            // 5. The tree up to the rope bridge; the three broken rungs repaired (1 plank, 10 nails, a hammer each,
+            // routequest_hollow.rs2:126-185); the tree down at the north end (52, routequest_hollow.rs2:48-97).
+            await q.walk('to tree', [{ x: TREE_S.x, z: TREE_S.z - 1, tol: 1 }]);
+            await q.climb('tree up', () => q.locAt(TREE_S.x, TREE_S.z) ?? TREE_S, /climb up/i, () => z() >= 3427, 4);
+            // A rung that is fixed (%bridgerung1-3, routequest_hollow.rs2:99-124) is crossed with op1: Repair on it only says
+            // "You have already fixed this part of the bridge." All three are fixed from 52.
+            const fixedMsg = () => q.msgCount(/already fixed this part of the bridge/i);
+            let cross = false;
+            for (let i = 0; i < 12 && z() < 3430; i++) {
+                await q.guard('rungs');
+                const z0 = z(), f0 = fixedMsg();
+                const r = q.findLoc(l => l.x === 3502 && l.z === z0 + 1 && (l.id === 5002 || l.id === 5003));
+                if (!r && i === 0) console.log(`WARN rung locs: ${q.locs().filter((l: any) => l.distance <= 3).map((l: any) => `${l.id}@${l.x},${l.z} ${(l.optionsWithIndex ?? []).map((o: any) => o.text).join('/')}`).join('; ')}`);
+                // swamp_bridge1 Repair is op5; the broken rung (5003) has Repair as op1.
+                await q.opLoc(r ?? { id: 5002, x: 3502, z: z0 + 1 }, r ? (cross ? 1 : q.opIndex(r, /repair/i)) : (i % 2 === 0 ? 5 : 1));
+                await q.waitUntil(() => z() > z0 || fixedMsg() > f0, 8);
+                await chat([], () => !q.dialogOpen(), 4);
+                cross = z() === z0 && fixedMsg() > f0;
+            }
+            if (z() < 3430) await q.fail('rungs');
+            await q.climb('tree down', () => q.locAt(TREE_N.x, TREE_N.z) ?? TREE_N, /climb down/i, () => z() >= 3432, 4);
+            q.milestone(52);
+        } else {
+            await q.walk('to curpile', [{ x: CURPILE.x, z: CURPILE.z, tol: 1 }]);
         }
-        // 4. The boat, "Yes, I'll pay ten gold." (25, routequest_morton.rs2:1-55): 13 ticks to the Hollows.
-        await q.step('boat', () => { const b = q.findLoc(l => l.id === BOAT.id && l.distance <= 8) ?? BOAT; return q.opLoc(b, q.opIndex(b, /board/i)); }, () => q.dialogOpen(), 15, 4);
-        await chat([/yes, i'll pay ten gold/i], () => z() > 3370 && z() < 3400 && x() < 3510, 40);
-        await chat([], () => !q.dialogOpen(), 10);
-        if (FROM < 25) q.milestone(25);
-        // 5. The tree up to the rope bridge; the three broken rungs repaired (1 plank, 10 nails, a hammer each,
-        // routequest_hollow.rs2:126-185); the tree down at the north end (52, routequest_hollow.rs2:48-97).
-        await q.walk('to tree', [{ x: TREE_S.x, z: TREE_S.z - 1, tol: 1 }]);
-        await q.climb('tree up', () => q.locAt(TREE_S.x, TREE_S.z) ?? TREE_S, /climb up/i, () => z() >= 3427, 4);
-        // A rung that is fixed (%bridgerung1-3, routequest_hollow.rs2:99-124) is crossed with op1: Repair on it only says
-        // "You have already fixed this part of the bridge." All three are fixed from 52.
-        const fixedMsg = () => q.msgCount(/already fixed this part of the bridge/i);
-        let cross = FROM >= 52;
-        for (let i = 0; i < 12 && z() < 3430; i++) {
-            await q.guard('rungs');
-            const z0 = z(), f0 = fixedMsg();
-            const r = q.findLoc(l => l.x === 3502 && l.z === z0 + 1 && (l.id === 5002 || l.id === 5003));
-            if (!r && i === 0) console.log(`WARN rung locs: ${q.locs().filter((l: any) => l.distance <= 3).map((l: any) => `${l.id}@${l.x},${l.z} ${(l.optionsWithIndex ?? []).map((o: any) => o.text).join('/')}`).join('; ')}`);
-            // swamp_bridge1 Repair is op5; the broken rung (5003) has Repair as op1.
-            await q.opLoc(r ?? { id: 5002, x: 3502, z: z0 + 1 }, r ? (cross ? 1 : q.opIndex(r, /repair/i)) : (i % 2 === 0 ? 5 : 1));
-            await q.waitUntil(() => z() > z0 || fixedMsg() > f0, 8);
-            await chat([], () => !q.dialogOpen(), 4);
-            cross = FROM >= 52 || (z() === z0 && fixedMsg() > f0);
-        }
-        if (z() < 3430) await q.fail('rungs');
-        await q.climb('tree down', () => q.locAt(TREE_N.x, TREE_N.z) ?? TREE_N, /climb down/i, () => z() >= 3432, 4);
-        if (FROM < 52) q.milestone(52);
         // 6. Curpile: "I've come to help the Myreque, I've brought weapons.", three of his six questions (55).
         const answer = (opts: string[]): number | undefined => {
             const page = [q.s.sdk.getDialog()?.text ?? '', ...((q.s.sdk.getDialog() as any)?.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ');
@@ -186,10 +194,6 @@ try {
             q.milestone(55);
         }
         // 7. The door (60), the stalagmite to the members' room (routequest_hollow.rs2:1-29, routequest_myreque.rs2:118-136).
-        // The walker plans through doors (masked), so from the tree it went round to 3508,3448, north of the door, where
-        // Open does nothing (hosted runs 50353068780, 50353696529, 50354385947). A resume past Curpile walks to his tile
-        // south of the door first, as the talk does.
-        if (FROM >= 55) await q.walk('to curpile', [{ x: CURPILE.x, z: CURPILE.z, tol: 1 }]);
         await q.walk('to door', [{ x: 3509, z: 3446, tol: 1 }]);
         await q.climb('door', () => q.findLoc(l => (l.id === 5060 || l.id === 5061) && l.distance <= 4) ?? DOOR, /open|enter/i, () => z() > 9000, 4);
         if (FROM < 60) q.milestone(60);
