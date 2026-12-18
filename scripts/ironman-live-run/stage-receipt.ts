@@ -33,6 +33,8 @@ export interface StageDef {
     altRole?: 'arrav';
     /** With needsAlt: the partner's pre-stage, a script and its flags. The runner runs it with the partner's name first. */
     altPrep?: string;
+    /** With altPrep: the env the stage gets when its pre-stage passed (owner-hold.ts prestageStageEnv). */
+    altPrepEnv?: Readonly<Record<string, string>>;
     isLoop?: boolean;
     extraEnv?: Record<string, string>;
     outputs: StageOutputs;

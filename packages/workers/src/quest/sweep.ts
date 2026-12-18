@@ -121,6 +121,7 @@ import {
     leaveToManorTrip,
     nearestBanks,
     jungleChainNeeds,
+    withJungleChainBread,
     needs,
     pickInstead,
     plan,
@@ -1477,7 +1478,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 });
             }
             wornKit = wornKitPlan(quest, castStaff(rows(), true), pack(), rows(), s.sdk.getEquipment(), fireKit(rows()));
-            need = wornKit.need;
+            need = withJungleChainBread(wornKit.need, quest, process.env.QUEST_CHAIN_NEXT, baseLevel('Hitpoints'), pack(), rows());
             const p = plan(need, pack(), rows());
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);

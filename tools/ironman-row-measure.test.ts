@@ -3,14 +3,14 @@ import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, mea
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
-type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; named?: [string, number, number][]; delayed?: boolean; greegree?: boolean };
+type S = { x?: number; z?: number; level?: number; mining?: number; bank?: boolean; dialog?: string; comps?: string[]; pageId?: string; waiting?: boolean; anim?: number; inv?: number; locs?: [number, number, number][]; npcs?: number[]; msgs?: string[]; named?: [string, number, number][]; delayed?: boolean; greegree?: boolean };
 /** Record lines with a full state on each tick (a delta line may hold every key). */
 function record(states: S[], extra: any[] = []): any[] {
     const lines: any[] = [{ k: 'meta', v: 1, account: 'Fixture', row: 'r' }];
     states.forEach((s, i) => lines.push({ k: 's', t: i + 1, d: {
         player: { worldX: s.x ?? 3200, worldZ: s.z ?? 3200, level: s.level ?? 0, animId: s.anim ?? -1, runEnergy: 100, combat: { inCombat: false }, ...(s.delayed !== undefined ? { delayed: s.delayed } : {}) },
         skills: [{ name: 'Mining', experience: s.mining ?? 0 }], inventory: [{ slot: 0, id: 440, count: s.inv ?? 0 }],
-        bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog ? { isOpen: true, text: s.dialog, options: [] } : { isOpen: false },
+        bank: { isOpen: !!s.bank }, shop: { isOpen: false }, dialog: s.dialog !== undefined ? { isOpen: true, text: s.dialog, options: s.comps ? [{ text: 'Click here to continue' }] : [], ...(s.comps ? { allComponents: s.comps.map(text => ({ text })) } : {}), ...(s.pageId ? { pageId: s.pageId } : {}), isWaiting: !!s.waiting } : { isOpen: false },
         equipment: s.greegree ? [{ slot: 3, id: 4031 }] : [], nearbyPlayers: [], gameMessages: (s.msgs ?? []).map(text => ({ tick: i + 1, text })),
         nearbyLocs: (s.locs ?? []).map(([id, x, z]) => ({ id, x, z })), nearbyNpcs: [...(s.npcs ?? []).map(index => ({ index })), ...(s.named ?? []).map(([name, x, z], j) => ({ index: 900 + j, name, x, z }))],
     } }));
@@ -73,6 +73,33 @@ test('dialogue pages set its floor, the bank has no rule floor, and packets go t
     expect(stats.get('dialogue')!.floor).toBe(2);
     expect(stats.get('dialogue')!.ops.get(166)).toBe(1);
     expect(stats.get('bank')!.floor).toBeNull();
+});
+
+test('each ~mesbox page counts in the dialogue floor, also a page that repeats the line before it', () => {
+    // merlins-crystal, route chain 50291468678 seed 8 t33095-33099: the crate ride's mesbox pages have an empty dialog
+    // text and one "Click here to continue" option; their lines are components, and "And wait..." shows twice.
+    const page = (comps: string[], pageId: string): S => ({ dialog: '', comps, pageId });
+    const states: S[] = [{},
+        page(['You climb inside the crate and wait.', 'Click here to continue'], 'p:2165'),
+        page(['You wait.', 'Click here to continue'], 'p:2168'),
+        page(['And wait...', 'Click here to continue'], 'p:2171'),
+        page(['And wait...', 'Click here to continue'], 'p:2173'),
+        { ...page(['And wait...', 'Click here to continue'], 'p:2174'), waiting: true }, // clicked: the same page
+        page(['You hear voices outside the crate.', '@dbl@Is this your crate, Arhein?', 'Click here to continue'], 'p:2175'),
+        page(['You hear voices outside the crate.', '@dbl@Is this your crate, Arhein?', 'Click here to continue'], 'p:2175'), // not clicked yet
+        {}];
+    const lines = record(states, [2, 3, 4, 5, 7, 8].flatMap((t, i) => [{ k: 'a', t, i, a: { type: 'clickDialogOption', optionIndex: 0 } }, { k: 'r', t, i, r: { success: true } }]));
+    const span = measureSpan(lines, 1, 9, info);
+    expect(span.ticks.filter(k => k.page).map(k => k.t)).toEqual([2, 3, 4, 5, 7]);
+    expect(phaseStats([span]).get('dialogue')!.floor).toBe(5);
+});
+
+test('a page on an XP tick (a level-up) is an action tick and stays out of the dialogue floor', () => {
+    const states: S[] = [{}, { mining: 35, inv: 1, dialog: 'Congratulations, you just advanced a Mining level.' }, { mining: 35, inv: 1, dialog: 'b' }, { mining: 35, inv: 1 }];
+    const span = measureSpan(record(states, [{ k: 'a', t: 2, i: 0, a: { type: 'clickDialogOption' } }, { k: 'r', t: 2, i: 0, r: { success: true } }]), 1, 4, info);
+    expect(span.ticks.filter(k => k.page).map(k => `${k.t}:${k.phase}`)).toEqual(['2:action', '3:dialogue']);
+    const stats = phaseStats([span]);
+    expect([stats.get('dialogue')!.ticks, stats.get('dialogue')!.floor]).toEqual([1, 1]);
 });
 
 test('row spans cut a carried session at its row marks; a record that a later step opens is no login', () => {
@@ -191,6 +218,25 @@ test('a door op, a server message and a respawn are effects of the world, not bo
     expect([at(7).world, at(7).idle, at(8).idle, at(9).idle, at(10).idle]).toEqual([undefined, 'respawn', 'respawn', 'respawn', 'botWait']);
     const st = phaseStats([span]).get('wait')!;
     expect([st.botWait, st.respawn]).toEqual([2, 3]);
+});
+
+// Route chain 50278698592 seed 8, tourist-trap t4977-4998: every chicken of the pen was dead. The bot stood until one
+// respawned, walked toward it, and attacked it 2 ticks later.
+test('a respawn wait that a walk toward the new target ends is a wait on the world', () => {
+    const states: S[] = [
+        { x: 3200 }, { x: 3201 }, { x: 3201 }, { x: 3201 }, { x: 3201 }, // t2 arrive; t3-5 no chicken
+        ...[3201, 3202, 3203, 3203].map(x => ({ x, named: [['Chicken', 3205, 3200]] as [string, number, number][] })), // t6 one respawns 4 tiles off
+    ];
+    const cmd = (t: number, i: number, a: any) => [{ k: 'a', t, i, a }, { k: 'r', t, i, r: { success: true } }];
+    // In the other run the chicken is first seen 12 tiles off, after the walk: the walk brought it into view.
+    const far = states.map((s, i) => (i === 5 ? { x: 3201 } : s.named ? { ...s, named: [['Chicken', 3214, 3200]] as [string, number, number][] } : s));
+    const lines = (later: boolean) => record(later ? far : states, [
+        ...cmd(1, 0, { type: 'walkTo', x: 3201, z: 3200 }),
+        ...cmd(6, 1, { type: 'walkTo', x: 3203, z: 3200 }), ...cmd(8, 2, { type: 'interactNpc', npcIndex: 900, optionIndex: 2 }),
+    ]);
+    const idle = (later: boolean) => measureSpan(lines(later), 1, 9, info).ticks.filter(k => k.t >= 3 && k.t <= 6).map(k => k.idle);
+    expect(idle(false)).toEqual(['respawn', 'respawn', 'respawn', 'botWait']);
+    expect(idle(true)).toEqual(['botWait', 'botWait', 'botWait', 'botWait']);
 });
 
 test('bot waits inside a server script are not bot waits; an idle that the bot ends is', () => {

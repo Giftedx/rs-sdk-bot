@@ -26,6 +26,7 @@ import {
     type LegendsSummon,
     createTrainingPicker,
     decideKharaziBeltStep,
+    KHARAZI_JUNGLE_RECLICK_TICKS,
     quietBullroarerSpot,
     watchGujuoMeditation,
     legendsGateLanding,
@@ -284,13 +285,14 @@ try {
             const l = step.loc;
             if (attackers().length) await fightOff(label);
             let moved = false;
-            for (let k = 0; k < 8 && !moved; k++) {
+            // The click repeats each KHARAZI_JUNGLE_RECLICK_TICKS, within the same 112-tick limit for one plant.
+            for (let k = 0; k * KHARAZI_JUNGLE_RECLICK_TICKS < 112 && !moved; k++) {
                 if (open()) await shut();
                 const m = mark();
                 await q.opLoc(l, 1);
-                await q.waitUntil(() => (z() - z0) * dir >= 1 || seen(/blocked off|need an axe|need a machete|lost in this jungle/i, m) || !jungleAt(l.x, l.z), 14);
+                await q.waitUntil(() => (z() - z0) * dir >= 1 || seen(/blocked off|need an axe|need a machete|lost in this jungle/i, m) || !jungleAt(l.x, l.z), KHARAZI_JUNGLE_RECLICK_TICKS);
                 if (seen(/need an axe|need a machete|lost in this jungle/i, m)) await q.fail(`${label}: axe, machete or notes missing`);
-                if (seen(/blocked off/i, m)) { await q.waitTicks(4 + 2 * k); continue; }
+                if (seen(/blocked off/i, m)) { await q.waitTicks(Math.min(4 + 2 * k, 18)); continue; }
                 moved = (z() - z0) * dir >= 1 || !jungleAt(l.x, l.z);
             }
             if (!moved) await q.fail(`${label}: chop ${l.x},${l.z}`);

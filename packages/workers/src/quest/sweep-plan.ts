@@ -9,7 +9,7 @@ import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
-import { questFoodDefinitions } from '../../../core/src/sustain';
+import { foodTotalHeal, questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { knownBankRecords } from '../../../core/src/trip';
 import { rsPathLength, type Account, type Leg, type PathLength, type Tile, type Transport, type World } from '../../../core/src/world';
@@ -575,8 +575,10 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // killed an 18-hitpoint account. The sweep stages the meals that cover the cost beyond half the base hitpoints, and
 // fails at the bank when the bank and the pack hold fewer. Dragon Slayer: Elvarg's breath gets past the anti-dragon shield
 // (10 at most, elvarg.rs2 elvarg_max_hit) and the maze's Melzar casts; a strict Hitpoints-99 account with no food took
-// 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157).
-export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130, hauntedmine: 155 };
+// 55 at seed 9 and died at seeds 7 and 8 after 101 (hosted run 47518800157). Shilo Village (zombiequeen) has no fight
+// that costs much, but its agility falls do: route chain 50291468678 seed 7 fell 6 times (69 Hitpoints) and stopped at 30
+// of 99 with no food. Its entry is the worst run plus 20.
+export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130, hauntedmine: 155, zombiequeen: 89 };
 export const MEAL_HEAL = 12;
 
 // Leave room for Oziach's key and the maze drops. Collect the rest beside Ned
@@ -2368,6 +2370,33 @@ export function jungleChainNeeds(quest: string, next?: string) {
     if (quest !== 'junglepotion' || next?.split(',')[0]?.trim() !== 'zombiequeen') return undefined;
     const preset = presetFor('zombiequeen');
     return { kit: needs(preset, false, 'zombiequeen'), food: needs(preset, true, 'zombiequeen') };
+}
+
+export const BREAD = 2309;
+/**
+ * The need of a Jungle Potion sweep chained to Shilo Village (jungleChainNeeds), with bread for the Shilo falls. The
+ * zombiequeen entry of QUEST_FIGHT_DAMAGE needs food that heals its damage less half the base Hitpoints. Bread fills the
+ * heal that the meals in the pack and the bank do not give. The sweep buys it on its route (the Ardougne bakery or
+ * Jiminua, both stock 10), and the zombiequeen sweep eats it from the pack. Route chain 50291468678 seed 7 held 2 bread.
+ * Bench: extra:jungle-shilo-bread.
+ */
+export function withJungleChainBread(
+    need: ReadonlyMap<number, number>,
+    quest: string,
+    next: string | undefined,
+    maxHp: number,
+    pack: readonly Item[],
+    bank: readonly Item[],
+    heal: (id: number) => number = (id) => foodTotalHeal(id) ?? 0,
+): Map<number, number> {
+    const out = new Map(need);
+    if (!jungleChainNeeds(quest, next)) return out;
+    let left = (QUEST_FIGHT_DAMAGE.zombiequeen ?? 0) - Math.floor(maxHp / 2);
+    for (const id of MEALS) left -= heal(id) * Math.max(0, countItems(pack, id) + countItems(bank, id) - (need.get(id) ?? 0));
+    if (left <= 0) return out;
+    const bread = countItems(pack, BREAD) + countItems(bank, BREAD) + Math.ceil(left / Math.max(1, heal(BREAD)));
+    out.set(BREAD, Math.max(out.get(BREAD) ?? 0, bread));
+    return out;
 }
 
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family

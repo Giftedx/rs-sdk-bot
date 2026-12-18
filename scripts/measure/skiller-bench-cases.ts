@@ -744,6 +744,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:stall-cakes-tuck-15', script: 'scripts/route/stall-cakes.ts', preset: 'fresh_lumbridge', scriptArgs: ['15'], timeoutMs: 600_000,
       output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(1[5-9]|[2-9]\d)/m.test(s),
       presetConfig: { position: { x: 2662, z: 3305, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 } } },
+    // The Tai Bwo Wannai Agility potion step from live HaggisIron's logout state (plan-66): inside the Ardougne chaos druid
+    // tower with 2 Toadflax and 1 Vial of water, 4 empty vials in the bank. It leaves the tower, fills a banked empty vial
+    // at an East Ardougne sink and brews, with no druid fight.
+    { key: 'extra:tbwt-agility-potion-resume', script: 'scripts/route/tbwt-agility-potion.ts', preset: 'fresh_lumbridge', scriptArgs: [], timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      pass: s => ok(s) && /^RESULT ok tbwt-agility-potion .*"potion4":1/m.test(s) && /\[TBWT_POT\] vial fill empty=1 vials=2\/2/.test(s) && !/ardy druid tower/.test(s),
+      presetConfig: { position: { x: 2563, z: 3357, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Prayer: 99, Magic: 99, Herblore: 87, Agility: 99, Thieving: 99 },
+        varps: { 80: 4 },
+        equipment: [{ id: 1151, count: 1, slot: 0 }, { id: 1359, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [{ id: 995, count: 340 }, ...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 2998, count: 1 }, { id: 2998, count: 1 },
+          { id: 227, count: 1 }, { id: 205, count: 1 }, { id: 203, count: 1 }, { id: 213, count: 1 }],
+        bank: [{ id: 995, count: 26396 }, { id: 229, count: 4 }, { id: 385, count: 3 }] } },
     skiller('thieving', 'stalls', 'fresh_lumbridge', ['stealing_bakery_stall', '1', '300'], { presetConfig: { position: { x: 2657, z: 3311, level: 0 }, skills: { Thieving: 5 } } }),
     skiller('thieving', 'blood-chest', 'fresh_lumbridge', ['2500', 'MAX_LOOTS=2', 'CAP=2500'], { timeoutMs: 900_000, presetConfig: { position: { x: 2584, z: 3337, level: 0 }, skills: { Thieving: 99, Attack: 72, Hitpoints: 56, Agility: 60 }, inventory: [{ id: 1895, count: 1 }, { id: 1895, count: 1 }, { id: 1895, count: 1 }, { id: 995, count: 40 }], bank: [{ id: 995, count: 1000 }, { id: 314, count: 7 }] } }),
     skiller('foraging', 'wool', 'fresh_lumbridge', ['CAP=2200', 'MAX_TRIPS=3'], { presetConfig: { position: { x: 3207, z: 3218, level: 2 }, inventory: [{ id: 1735, count: 1 }] } }),
@@ -1547,6 +1560,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['shop-buy', 'catherby_arrows', '1500', 'ITEMS=^Iron.arrow$', 'STOCK_TARGET=200', 'STOP_AT_TARGET=1', 'BANK_PACK=1', 'BANK_AT=0', 'NO_BUY_TICKS=25', 'FLOAT=2000', 'COIN_RESERVE=0', 'MAX_SPEND=2000'],
       presetConfig: { position: { x: 2809, z: 3441, level: 0 }, bank: [{ id: 884, count: 45 }, { id: 995, count: 15571 }] },
       pass: s => ok(s) && /boughtTotal=155 bankedTotal=155 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
+    // A coins-only stackable buy twice (shop-buy.ts statusBankStock): the first buys 50 iron arrows and banks them; the
+    // second has the same target and coins in the pack, so it skips its first bank visit (STOP_AT_TARGET takes it only
+    // with a finite MAX_ITEMS, as the thread and rune pickaxe steps set it). It must read the 50 banked
+    // arrows from the status row and buy none.
+    { key: 'extra:shop-buy-banked-arrows', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: [0, 1].map(() => 'scripts/aio-market.ts shop-buy catherby_arrows 600 ITEMS=^Iron.arrow$ STOCK_TARGET=50 STOP_AT_TARGET=1 MAX_ITEMS=50 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=1000 COIN_RESERVE=0 MAX_SPEND=1000'),
+      presetConfig: { position: { x: 2809, z: 3441, level: 0 }, inventory: [{ id: 995, count: 3000 }] },
+      pass: s => /ok=2 failed=0/.test(s) && /boughtTotal=50 bankedTotal=50 [\s\S]*boughtTotal=0 /.test(s) },
     // The same step from where a Watch Tower run stops beside Toban (2576,3029): the route leaves the plateau by
     // tobanladderdown (TOBAN_PLATEAU_TRAVEL), with the 250 coins the strict account holds there.
     { key: 'extra:watchtower-dragon-bone-from-toban', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',

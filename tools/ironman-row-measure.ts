@@ -62,9 +62,12 @@ export const MAX_TIMER_TICKS = 8;
 interface Snap {
     x: number; z: number; level: number; anim: number; run: number; players: number;
     xp: Map<string, number>; inv: string; bank: boolean; shop: boolean; dialog: string | null; combat: boolean;
+    /** The page that waits for the bot: its text, options, component texts and client page id; null while closed or
+     * after a continue click (isWaiting). */
+    page: string | null;
     messages: string[];
-    /** The locs within LOC_NEAR tiles (id@x,z), the npc indexes in view, and the ground items in view (id@x,z). */
-    near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
+    /** The locs within LOC_NEAR tiles (id@x,z), the npcs in view (index to tile), and the ground items in view (id@x,z). */
+    near: string; locs: Set<string>; npcs: Map<number, { x: number; z: number }>; items: Set<string>;
     /** The tiles of the npcs in view that a quest rule checks (RULE_NPCS). */
     ruleNpcs: { name: string; x: number; z: number }[];
     /** A greegree is worn: the Monkey's Aunt ignores a monkey (quest_mm.rs2:1168-1172). */
@@ -139,12 +142,18 @@ function snapOf(s: any, prev: Snap | null): Snap {
         xp, inv: JSON.stringify(((s.inventory ?? []) as any[]).map(i => [i.slot, i.id, i.count])),
         bank: !!s.bank?.isOpen, shop: !!s.shop?.isOpen,
         dialog: s.dialog?.isOpen ? JSON.stringify([s.dialog.text ?? '', (s.dialog.options ?? []).map((o: any) => o?.text ?? o)]) : null,
+        // A ~mesbox page (chat.rs2 mesbox_page) shows its lines in components: the dialog text is empty and the option
+        // is "Click here to continue" on each page, and two pages can repeat a line ("And wait...", quest_arthur.rs2:15-16),
+        // so the client page id tells them apart.
+        page: s.dialog?.isOpen && !s.dialog.isWaiting
+            ? JSON.stringify([s.dialog.text ?? '', (s.dialog.options ?? []).map((o: any) => o?.text ?? o), ((s.dialog.allComponents ?? []) as any[]).map(c => c?.text ?? '').filter(Boolean), s.dialog.pageId ?? null])
+            : null,
         combat: !!p.combat?.inCombat,
         // Server messages only: a message with a sender is another player's chat.
         messages: msgs.filter(m => !m?.sender).map(m => `${m?.tick ?? ''}:${String(m?.text ?? '')}`),
         near: locs.filter(l => Math.max(Math.abs(l.x - px), Math.abs(l.z - pz)) <= LOC_NEAR).map(l => objKey(l.id, l.x, l.z)).sort().join(' '),
         locs: new Set(locs.map(l => objKey(l.id, l.x, l.z))),
-        npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
+        npcs: new Map(((s.nearbyNpcs ?? []) as any[]).filter(n => typeof n?.index === 'number').map(n => [n.index as number, { x: Number(n.x), z: Number(n.z) }])),
         items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
         ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z) })),
         greegree: ((s.equipment ?? []) as any[]).some(e => GREEGREES.has(e?.id)),
@@ -235,7 +244,7 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
         const world = phase ? undefined : prev && !moved && !jump && s.near !== prev.near ? 'loc' as const
             : messages.some(m => !FAIL_MESSAGE.test(m)) ? 'message' as const : undefined;
         ticks.push({ t, phase: phase ?? 'wait', ...(phase || world ? {} : { idle: 'botWait' as IdleKind }), ...(world ? { world } : {}), jump, moved, x: s.x, z: s.z, level: s.level,
-            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages,
+            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.page && s.page !== prev?.page, messages,
             ...(prev?.delayed ? { held: true } : {}) });
         prev = s;
     }
@@ -263,20 +272,47 @@ export function worldPhases(ticks: Tick[]): void {
 /**
  * Bot waits for a respawn: a stretch of bot waits that the next command ends, when the command's target (an npc, a loc
  * or a ground item) was not in view at the start of the stretch and is in view when the command goes out. The ticks
- * until the target appears are waits on the world (idle `respawn`), which code cannot cut.
+ * until the target appears are waits on the world (idle `respawn`), which code cannot cut. A walk toward the target can
+ * end the stretch first (the kill sweep walks to a new chicken, then attacks it): the target is then that of the first
+ * other command within APPROACH_TICKS of the walk. The target must be in view when the walk goes out, or first show
+ * within SPAWN_NEAR tiles of the tile the bot stood on, inside the view range: either way it was absent, and the walk
+ * did not bring it into view.
  */
+export const APPROACH_TICKS = 8;
+const tileOfKey = (key: string): { x: number; z: number } | undefined => {
+    const m = /@(-?\d+),(-?\d+)/.exec(key);
+    return m ? { x: Number(m[1]), z: Number(m[2]) } : undefined;
+};
+export const SPAWN_NEAR = 8;
 export function respawnWaits(ticks: Tick[], commands: readonly Command[], states: ReadonlyMap<number, Snap>): void {
     for (let j = 0; j < ticks.length; j++) {
         if (ticks[j]!.idle !== 'botWait') continue;
         let e = j;
         while (e + 1 < ticks.length && ticks[e + 1]!.idle === 'botWait') e++;
         const first = ticks[j]!, last = ticks[e]!;
-        const c = commands.find(x => x.t >= first.t && x.t <= last.t + 1);
-        const start = states.get(first.t), sent = c && states.get(c.t);
-        if (c?.target && start && sent && !inView(start, c.target) && inView(sent, c.target)) {
+        const end = commands.find(x => x.t >= first.t && x.t <= last.t + 1);
+        const approach = end && !end.target && end.type === 'walkTo' ? commands.find(x => x.t >= end.t && x.t <= end.t + APPROACH_TICKS && x.type !== 'walkTo') : undefined;
+        const c = approach?.target ? approach : end;
+        const target = c?.target, start = states.get(first.t);
+        if (!c || !target || !start || inView(start, target)) { j = e; continue; }
+        let absent: boolean;
+        if (c === approach) {
+            // The first state that shows the target, and the target's tile there (an npc's tile, or the tile of id@x,z).
+            let at: { x: number; z: number } | undefined;
+            for (let t = first.t; t <= c.t && !at; t++) {
+                const s = states.get(t);
+                if (s && inView(s, target)) at = target.npc !== undefined ? s.npcs.get(target.npc) : tileOfKey(target.loc ?? target.item ?? '');
+            }
+            const walkSent = states.get(end!.t);
+            absent = (!!walkSent && inView(walkSent, target)) || (!!at && Number.isFinite(at.x) && Math.max(Math.abs(at.x - start.x), Math.abs(at.z - start.z)) <= SPAWN_NEAR);
+        } else {
+            const sent = states.get(c.t);
+            absent = !!sent && inView(sent, target);
+        }
+        if (absent) {
             for (let n = j; n <= e; n++) {
                 const s = states.get(ticks[n]!.t);
-                if (s && inView(s, c.target)) break;
+                if (s && inView(s, target)) break;
                 ticks[n]!.idle = 'respawn';
             }
         }
@@ -596,7 +632,8 @@ export function phaseStats(spans: readonly Span[], path?: PathSteps): Map<Phase,
             if (k.idle === 'timer') st.timer++; else if (k.idle === 'botWait') st.botWait++; else if (k.idle === 'rest') st.rest++; else if (k.idle === 'respawn') st.respawn++; else if (k.idle === 'script') st.script++;
             else if (k.idle === 'rule') { st.rule++; bump(st.ruleBy, k.rule ?? 'rule'); }
             for (const m of k.messages) bump(st.messages, m.slice(0, 70));
-            if (k.page) pages++;
+            // The dialogue floor counts the pages of dialogue ticks: a page on an XP tick (a level-up) is an action tick.
+            if (k.page && k.phase === 'dialogue') pages++;
             if (k.jump) st.jumps++;
             if (k.phase === 'travel' && k.moved > 0 && k.run <= 0) st.noRun++;
             if (k.phase === 'action') {

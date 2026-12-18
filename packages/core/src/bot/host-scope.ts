@@ -14,6 +14,8 @@ export interface HostedScope {
     log(line: string): void;
     finish(sessions: Session[], ok: boolean, detail: FinishDetail): Promise<never>;
     openBot(name: string, opts?: object): Promise<Session>;
+    /** True when `name` already has a session that the host's openBot gives back with no login (a plan row's pooled session). */
+    isOnline?(name: string): boolean;
     exit(code?: number): never;
 }
 
@@ -27,6 +29,11 @@ export function bindHostedScope(log: ContextLog, scope: HostedScope): void {
 export function currentHostedScope(): HostedScope | undefined {
     const log = executionContext.getStore()?.log;
     return log ? scopes.get(log) : undefined;
+}
+
+/** True when the hosted scope holds a session of `name` online, so openBot(name) costs no login. */
+export function accountOnline(name: string): boolean {
+    return currentHostedScope()?.isOnline?.(name) === true;
 }
 
 type ConsoleLevel = 'log' | 'info' | 'warn' | 'error';

@@ -14,7 +14,7 @@ import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { ROUTE_PREWARM_BUDGET_MS, canShareLiveSession, ensureLiveRouteServiceAndPrewarm, installLiveStepArgvGetter, liveStageEnv, releaseCheckEnv, restoreInProcessEnv, raiseLivePriority, runnerFailureResult, stageOverrunLine, stageTickCounter } from './live-runner';
 import { analyzeLiveStatus, shouldAbortForAnomalies } from './live-watch';
 import {
-    liveHold, livePair, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageVerdict, stageAlt,
+    liveHold, livePair, PARTNER_KIT_MISSING, PARTNER_PRESTAGE_LOOKAHEAD, partnerPrestages, prestageStageEnv, prestageVerdict, stageAlt,
 } from './owner-hold';
 import {
     adoptStopRoute,
@@ -151,9 +151,21 @@ describe('Ironman live owner hold', () => {
         expect(partnerPrestages(stages, at, 'Mightyrod', 'Kiltlifter')).toEqual(want);
         expect(partnerPrestages(stages, at - PARTNER_PRESTAGE_LOOKAHEAD - 1, 'Mightyrod', 'Kiltlifter')).toEqual([]);
         expect(partnerPrestages(stages, at + 1, 'Mightyrod', 'Kiltlifter')).toEqual([]);
-        // The Arrav row has a partner but no pre-stage.
+        // The Arrav row stages its own partner, the --arrav-alt, with the Phoenix part.
         const arrav = stages.findIndex(s => s.altRole === 'arrav');
-        expect(partnerPrestages(stages, arrav, 'Mightyrod', 'Kiltlifter')).toEqual([]);
+        expect(partnerPrestages(stages, arrav, 'Mightyrod', 'Kiltlifter')).toEqual([
+            { stageId: stages[arrav]!.id, alt: 'Kiltlifter', argv: ['scripts/generated/quest-arrav.ts', 'Kiltlifter', '--prepare-helper'] },
+        ]);
+    });
+
+    test('a passed Arrav pre-stage keeps the main logged in into the pair quest; a failed one does not', () => {
+        const arrav = planStages().find(s => s.altRole === 'arrav')!;
+        expect(arrav.altPrepEnv).toEqual({ ARRAV_HELPER_READY: '1' });
+        expect(prestageStageEnv(arrav, 0, 'RESULT ok qp=0 phoenix-ready half=1 key=1')).toEqual({ ARRAV_HELPER_READY: '1' });
+        expect(prestageStageEnv(arrav, 1, 'RESULT fail helper needs 20 coins for Baraek (held=0)')).toEqual({});
+        expect(prestageStageEnv(arrav, -1, 'spawn failed')).toEqual({});
+        const hero = planStages().find(s => s.args?.[1] === 'heroes-quest')!;
+        expect(prestageStageEnv(hero, 0, 'RESULT ok hero-helper staged at=2780,3198')).toEqual({});
     });
 
     test('a pre-stage stops the run only when the partner lacks its kit', () => {
