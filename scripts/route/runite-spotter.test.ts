@@ -25,3 +25,33 @@ test('every spot site has a row in the planned order that runs its worker', asyn
     const sites = new Set(planStages().flatMap(st => stepsOf(stageRow(st.id)).map(siteOfStep)).filter(Boolean));
     expect([...sites].map(String).sort()).toEqual(Object.keys(SITE_WATCH).sort());
 });
+
+test('AHEAD reads the served account own planned order', async () => {
+    const { plannedOrder } = await import('./runite-spotter');
+    const { PLAN_ACCOUNT_ENV, planStages, usePlanAccount } = await import('../ironman-live-run/plan-stages');
+    const { stageRow } = await import('../ironman-live-run/stage-receipt');
+    const before = process.env[PLAN_ACCOUNT_ENV];
+    const rows = (o: { row: string }[]) => o.map(r => r.row);
+    try {
+        // Live: the spotter read the default order (family-crest 16 rows before qp-morytania-chain), while HaggisIron
+        // ran its own order (family-crest 1 row after it), so the spotter never went ahead.
+        const haggis = rows(await plannedOrder('HaggisIron'));
+        const kilt = rows(await plannedOrder('IronKilt'));
+        expect(haggis).not.toEqual(kilt);
+        // The same order as the live runner of the account (live-runner.ts usePlanAccount, then planStages).
+        usePlanAccount('HaggisIron');
+        expect(haggis).toEqual(planStages().map(st => stageRow(st.id)));
+    } finally {
+        if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV]; else process.env[PLAN_ACCOUNT_ENV] = before;
+    }
+});
+
+test('the logged-out AHEAD wait prints a line before the supervisor stall limit', async () => {
+    const { AHEAD_WAIT_LINE_MS, aheadWaitLine } = await import('./runite-spotter');
+    const { STALL_MS } = await import('../../packages/practice/src/supervise');
+    expect(AHEAD_WAIT_LINE_MS).toBeLessThan(STALL_MS);
+    const last = { at: 'qp-troll-chain', ms: 0 };
+    expect(aheadWaitLine(last, 'qp-troll-chain', AHEAD_WAIT_LINE_MS - 1)).toBe(false);
+    expect(aheadWaitLine(last, 'qp-troll-chain', AHEAD_WAIT_LINE_MS)).toBe(true);
+    expect(aheadWaitLine(last, 'qp-morytania-chain', 1)).toBe(true);
+});

@@ -30,10 +30,13 @@ export const WATCH_ONLY_TARGET_OPCODES: ReadonlySet<number> = new Set([
     ClientProt.OPLOC1, ClientProt.OPLOC2, ClientProt.OPLOC3, ClientProt.OPLOC4, ClientProt.OPLOC5,
 ]);
 
-/** SDK actions a spotter may send. interactNpc, talkToNpc and interactLoc also pass an op text check. */
+/**
+ * SDK actions a spotter may send. interactNpc, talkToNpc and interactLoc also pass an op text check. togglePrayer is a
+ * prayer button (a component click): the prayer guard protects the spotter on its walk and takes nothing from a site.
+ */
 export const WATCH_ONLY_ACTIONS: ReadonlySet<string> = new Set([
     'none', 'wait', 'walkTo', 'setTab', 'closeModal', 'closeShop', 'clickDialogOption', 'clickComponent',
-    'scanNearbyLocs', 'scanGroundItems', 'interactNpc', 'talkToNpc', 'interactLoc',
+    'scanNearbyLocs', 'scanGroundItems', 'interactNpc', 'talkToNpc', 'interactLoc', 'togglePrayer',
 ]);
 
 /** NPC ops that open a dialog or a shop view, or pay a fare. Attack and pickpocket are not on it. */
