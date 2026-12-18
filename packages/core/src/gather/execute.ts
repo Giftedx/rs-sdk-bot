@@ -723,6 +723,16 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             await waitUntil(s, () => worn().includes(item.id), { timeoutTicks: 5 });
         }
     }
+    // A melee kill wields its weapon from the pack. Bare hands at Strength 99 took about 3.5 hits (13.7 ticks) for each
+    // Goblin Village goblin (route chain 50221659778 seed 7: 53 fights in 724 ticks, nothing worn).
+    if (g.kit === undefined && g.weapon !== undefined) {
+        const worn = () => s.sdk.getEquipment().some((i: any) => i.id === g.weapon);
+        const item = worn() ? undefined : (st()?.inventory ?? []).find((i: any) => i.id === g.weapon);
+        if (item) {
+            await s.bot.equipItem(item);
+            await waitUntil(s, worn, { timeoutTicks: 5 });
+        }
+    }
     // A magic kill wields the staff from the pack and casts the strongest strike the pack's runes allow at the target
     // every five ticks (the cast rate, player_magic.rs2) until it dies or drops; without the runes the fight is not taken.
     let spell: MagicKit | null = null;

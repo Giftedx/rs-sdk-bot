@@ -9,7 +9,8 @@ import { countById } from '../inventory-count';
 // a respawn, and never costs a relog (gatherItems, sweep-plan.ts spareBuys).
 export type Item = { id: number; count: number; spare?: number };
 export type Tile = { x: number; z: number; level: number };
-export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic'; spare?: number };
+// `weapon`: the melee weapon that a melee kill (no `kit`) wields from the pack before its fights.
+export type Gather = { id: number; count: number; how: 'spawn' | 'milk' | 'loc' | 'kill' | 'pick' | 'npc' | 'combine' | 'identify' | 'use' | 'mine' | 'chop' | 'burn'; kit?: 'ranged' | 'magic'; spare?: number; weapon?: number };
 export type NpcSource = { npc: number; name: string; tile: Tile; needs: Item[]; coins: number; yields: number; choices: RegExp[] };
 
 export const count = (rows: readonly Item[], id: number) => countById(rows, id);
