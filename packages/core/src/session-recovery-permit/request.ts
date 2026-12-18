@@ -15,6 +15,7 @@ export function recoveryLifecycleRoot(server: string, base: string, account?: st
     return existsSync(sim) || !existsSync(legacy) ? sim : legacy;
 }
 import type { ProcessStarts } from '../session-takeover';
+import { isProtectedIronmanName } from '../ironman-accounts';
 import { RESERVED_ACCOUNTS } from '../specialist-boards';
 
 export const RECOVERY_SCHEMA = 'session-recovery/1';
@@ -107,7 +108,7 @@ export function assertRecoveryNotStopped(account: string, base: string, present:
 
 export function validateRecoveryRequest(r: any): asserts r is RecoveryRequest {
     if (!r || r.schema !== RECOVERY_SCHEMA || !/^[A-Za-z0-9_ -]{1,12}$/.test(r.account ?? '')
-        || RESERVED_ACCOUNTS.includes(r.account.toLowerCase())
+        || RESERVED_ACCOUNTS.includes(r.account.toLowerCase()) || isProtectedIronmanName(r.account)
         || typeof r.server !== 'string' || !/^[A-Za-z0-9.:[\]-]{1,253}$/.test(r.server)
         || !/^[a-zA-Z0-9-]{1,100}$/.test(r.runId ?? '') || !/^[a-zA-Z0-9-]{1,100}$/.test(r.nonce ?? '')
         || !Number.isFinite(r.endedAt) || r.endedAt < 0 || !/^[a-f0-9]{64}$/.test(r.source ?? '')) throw Error('invalid or protected session recovery request');

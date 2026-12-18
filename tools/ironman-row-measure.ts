@@ -18,7 +18,8 @@
 //   respawn   a bot wait for the target of the next command (an npc, a loc or a ground item) that was not in view and
 //             appears: the phase `wait`, a wait on the world that code cannot cut
 //   script    a bot wait inside a server script that holds the player (p_delay, then a teleport or forcemove, such as
-//             the cutscenes of quest_arena): the phase `wait`, which code cannot cut. See serverScripts.
+//             the cutscenes of quest_arena): the phase `wait`, which code cannot cut. See serverScripts. A practice
+//             record holds player.delayed (patches/rs-sdk.md 15): an idle tick after a delayed state is a script wait.
 //   rest      the last command was refused, or had no effect for longer than a server delay: the command's phase
 // Waits offline are the wall time between the sessions of an attempt: they cost no board ticks.
 //
@@ -66,6 +67,8 @@ interface Snap {
     near: string; locs: Set<string>; npcs: Set<number>; items: Set<string>;
     /** The tiles of the npcs in view that a quest rule checks (RULE_NPCS). */
     ruleNpcs: { name: string; x: number; z: number }[];
+    /** player.delayed: the engine refuses a command next tick (a server script holds the player). Only the practice server sends it. */
+    delayed?: boolean;
 }
 
 /** The target of a command: an npc index, a loc or a ground item (the command's own fields). */
@@ -84,6 +87,8 @@ export interface Tick {
     engine?: boolean;
     /** The quest rule of a `rule` tick (ruleWaits). */
     rule?: string;
+    /** The state of the tick before said player.delayed: the engine refused any command in this tick. */
+    held?: boolean;
 }
 
 export interface Span {
@@ -140,6 +145,7 @@ function snapOf(s: any, prev: Snap | null): Snap {
         npcs: new Set(((s.nearbyNpcs ?? []) as any[]).map(n => n.index).filter((i: unknown) => typeof i === 'number')),
         items: new Set(((s.groundItems ?? []) as any[]).map(i => objKey(i.id, i.x, i.z))),
         ruleNpcs: ((s.nearbyNpcs ?? []) as any[]).filter(n => RULE_NPCS.has(n?.name)).map(n => ({ name: String(n.name), x: Number(n.x), z: Number(n.z) })),
+        ...(typeof p.delayed === 'boolean' ? { delayed: p.delayed } : {}),
     };
 }
 
@@ -226,7 +232,8 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
         const world = phase ? undefined : prev && !moved && !jump && s.near !== prev.near ? 'loc' as const
             : messages.some(m => !FAIL_MESSAGE.test(m)) ? 'message' as const : undefined;
         ticks.push({ t, phase: phase ?? 'wait', ...(phase || world ? {} : { idle: 'botWait' as IdleKind }), ...(world ? { world } : {}), jump, moved, x: s.x, z: s.z, level: s.level,
-            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages });
+            run: s.run, players: s.players, ...(xpSkill ? { xpSkill } : {}), page: !!s.dialog && s.dialog !== prev?.dialog, messages,
+            ...(prev?.delayed ? { held: true } : {}) });
         prev = s;
     }
     worldPhases(ticks);
@@ -285,6 +292,8 @@ const NO_ACT = new Set(['togglePrayer']);
  * the effect at its end came with no command.
  */
 export function serverScripts(ticks: Tick[], commands: readonly Command[]): void {
+    // A server that sends player.delayed says it outright: no command could run in a held tick.
+    for (const k of ticks) if (k.held && (k.idle === 'botWait' || k.idle === 'rest')) k.idle = 'script';
     const acts = commands.filter(c => !NO_ACT.has(c.type));
     const sent = (from: number, to: number) => acts.some(c => c.t >= from && c.t < to);
     const moves = (k: Tick) => k.moved > 0 || k.jump;

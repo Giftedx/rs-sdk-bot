@@ -105,3 +105,46 @@ test('a cast on the first legs that the pack cannot pay is replanned to the goal
     }
     expect(g.calls).toContain(`walk ${seersBank.x},${seersBank.z}`);
 });
+
+// Live: the IronHaggis site spotter walked from the Heroes' Guild basement to Shilo Village by a plan that stopped at
+// Catherby bank for 5 air runes; its watch-only gate refused the withdraw, and "walk to shilo-gems: bank stop at
+// 2947,3368: withdraw outcome unknown 556:0/5" ended the walk at the bank.
+test('a bank stop that takes nothing goes on by a route for the pack, not failed', async () => {
+    const { goTo } = await import('../src/walk');
+    const g = bankOpenGame(edgeBank);
+    const asked: { from: Tile; to: Tile }[] = [];
+    const world: any = { route: (a: Tile, b: Tile) => { asked.push({ from: a, to: b }); return { ok: true, cost: 30, legs: [{ kind: 'walk', to: b }] }; } };
+    const lines: string[] = [], log = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+    try {
+        const r = await goTo(g as any, world, seersBank, { skills: { magic: 88 }, varps: {}, items: [] }, {
+            noHarmCheck: true,
+            legTimeoutTicks: 20,
+            precomputedPlan: {
+                from: edgeBank,
+                to: seersBank,
+                plan: { cost: 40, legs: [], bank: { at: edgeBank, coins: 0, items: { airrune: 5 }, then: [{ kind: 'travel', travel: camelot, to: camelot.to } as any, { kind: 'walk', to: seersBank }] } },
+            },
+        });
+        expect(r.ok).toBe(true);
+    } finally {
+        console.log = log;
+        g.stop();
+    }
+    expect(asked).toEqual([{ from: edgeBank, to: seersBank }]);
+    expect(g.calls).toContain(`walk ${seersBank.x},${seersBank.z}`);
+    const replan = lines.find(l => l.startsWith('WALK_REPLAN_BANK_STOP '));
+    expect(replan).toBeDefined();
+    expect(JSON.parse(replan!.slice('WALK_REPLAN_BANK_STOP '.length))).toMatchObject({ from: edgeBank, to: seersBank, ok: true });
+});
+
+test('a watch-only session plans no bank stop', async () => {
+    const { canBankStop } = await import('../src/walk');
+    const { installWatchOnlyGate } = await import('../src/watch-only-gate');
+    const bot = { openBank: async () => ({ success: true }) };
+    const client: Record<string, unknown> = { executeBotAction: () => ({ success: true }), writeOpcode: () => {} };
+    expect(canBankStop({ name: 'Spotter', bot, client })).toBe(true);
+    expect(canBankStop({ bot, client })).toBe(false);
+    installWatchOnlyGate(client, { account: 'Spotter', locOp: () => null });
+    expect(canBankStop({ name: 'Spotter', bot, client })).toBe(false);
+});

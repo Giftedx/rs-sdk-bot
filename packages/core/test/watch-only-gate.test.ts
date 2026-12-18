@@ -37,6 +37,8 @@ test('the spotter may walk, talk, open a shop and open a door', () => {
     expect(watchOnlyRefusal({ type: 'interactNpc', npcIndex: 0, optionIndex: 3 }, r)).toBeNull();
     expect(watchOnlyRefusal({ type: 'interactLoc', x: 10, z: 10, locId: 1530, optionIndex: 1 }, r)).toBeNull();
     expect(watchOnlyRefusal({ type: 'closeShop' }, r)).toBeNull();
+    // Live: the prayer guard of the IronHaggis spotter was refused 9 times on its walk to shilo-gems.
+    expect(watchOnlyRefusal({ type: 'togglePrayer' }, r)).toBeNull();
 });
 
 test('the spotter never buys, sells, drops, takes, attacks, steals, mines or trades', () => {

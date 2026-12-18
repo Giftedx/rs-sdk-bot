@@ -37,6 +37,24 @@
    "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: 12 ores mined on the walk to Doric; the Draynor bank stop is on the walk line; quest step 6 t; the excess is mining roll luck"
   },
+  "waterfall": {
+   "reviews": [
+    "#2622",
+    "#2648",
+    "#2651",
+    "#2662"
+   ],
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 19/16/16 t, server script holds 20/22/20 t)",
+   "method": "KEEP: travel is the stop order of the row (Draynor spawns, the Earth rune spawn at 3195,3515, Almera, the Gnome dungeon, Glarial's tomb); every waste left is 1-3 t; the Earth rune relog costs 6 a board against about 100 t online; the Hadley can't-reach is cut by #2648"
+  },
+  "fight-arena": {
+   "reviews": [
+    "#2622",
+    "#2662"
+   ],
+   "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 5/6/5 t, server script holds 40/41/41 t)",
+   "method": "KEEP: quest sweep arena, 714/896/816 t; melee with the best owned weapon (bronze sword) under Protect from Melee, which sets the ogre, scorpion, Bouncer and Khazard melee damage to 0 (npc_combat_melee.rs2:44-45); prayer from the East Ardougne church altar on the walk past, no detour. Uncuttable: combat 307-485 t (hit rolls), server script holds 40-41 t, travel 26-27 t over the path floor. Open lever, being measured: a better melee weapon bought within the 130 coins held here"
+  },
   "tree-gnome-village": {
    "reviews": [
     "#2622",
@@ -74,6 +92,64 @@
    ],
    "practice": "hosted route chain 50247772723 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP after #2636 (meat tour, -72 to -105 t)"
+  },
+  "thieve-knights": {
+   "reviews": [
+    "#2622",
+    "#2650"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP + #2650: Ardougne knights with shop bread, 14.6-16.0 coins a tick against 12.6-14.3 before; stun relogs priced in research/thieving-ladder.md"
+  },
+  "wc-3t-draynor": {
+   "reviews": [
+    "#2622",
+    "#2659"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: 3-tick woodcutting at Draynor with burn, 7445-7627 t; 3675 t is Woodcutting chance timers and action delays; steel axe at Bob's is 61 t of shop (measured); the rune axe comes later in the order and moving this row after it costs +47,163 board-ticks (#2659)"
+  },
+  "fletch-10-unlock": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: Lumbridge tree and shafts to Fletching 10, 610-616 t; 382 t of it is the walk; then strict-wool 161-167 t"
+  },
+  "mine-zoo-iron": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: zoo iron to Mining 99, 2286-2300 t, 1% spread; Mining action 2020-2033 t"
+  },
+  "cook-catherby": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: Shilo cooking to 99, 1992-2018 t, Cooking action 1537-1561 t; bucket buy 30 t"
+  },
+  "fm-willows": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: skip, Firemaking is already 99 at this row, 1 t"
+  },
+  "wc-36-unlock": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: skip, Woodcutting is already 99 at this row, 1 t"
+  },
+  "flax-bowstrings": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
+   "method": "KEEP: pick flax and spin, 2701-2718 t; Crafting chance timers 696 t, travel 16 t over its floor"
   }
  }
 }

@@ -652,11 +652,19 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
                     }
                     const refusal = deps.messages?.().find(m => !d.messages.has(messageKey(m)) && /\b(?:door|gate).{0,32}\blocked\b|\b(?:cannot|can't) open\b/i.test(m.text));
                     if (refusal) return failedDoor(d.loc, refusal.text, p);
+                    // "I can't reach that!" answers an open that the client sent with no route (ActionExecutor "unrouted -
+                    // ap-range attempt"), the tick after a door the bot just passed: the witch's back door (2862) shuts its
+                    // tile for 3 ticks, and the walk's open of the front door (2861) waited 6 ticks for no effect (route
+                    // chain 50247987017, witchs-house, every seed). Send it again from where the bot stands, up to 3 opens;
+                    // past that the no-effect rule below decides.
+                    const unreachable = deps.messages?.().some(m => !d.messages.has(messageKey(m)) && /\bcan'?t reach that\b/i.test(m.text));
                     // Open may first walk to the door, then wait for a delayed server
                     // action. Count unchanged ticks, not distance or accepted dispatches.
                     // A paid crossing tries twice, once when the pack is short (a quest that waives the fare is the only
                     // way through then): its dialogue said why it did not open.
-                    if (d.acked && still >= 6 && ticks - d.sentAt >= 6) {
+                    if (unreachable && d.acked && ticks - d.sentAt >= 2 && (doorAttempts.get(doorKey(d.loc)) ?? 0) < 3) {
+                        door = null; log('door unreachable, open again');
+                    } else if (d.acked && still >= 6 && ticks - d.sentAt >= 6) {
                         const limit = d.fare ? ((deps.coins?.() ?? Infinity) < d.fare.coins ? 1 : 2) : 3;
                         if ((doorAttempts.get(doorKey(d.loc)) ?? 0) >= limit) return failedDoor(d.loc, d.fare ? 'fare crossing did not move the bot' : 'no open effect observed', p);
                         door = null;

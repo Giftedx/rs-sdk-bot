@@ -122,7 +122,7 @@ test('actual SDK skills-array Proxy is copied into an independent snapshot',asyn
  f.state.skills[0].level=1;expect((r.before!.skills[0] as any).level).toBe(99);
 });
 test('protected identities and owner/stop refusals happen before any connection intent',async()=>{
- for(const account of ['Haggis','rocksolid','POLEVAULTER'])expect(()=>validateRecoveryRequest({...fixture().request,account})).toThrow('protected');
+ for(const account of ['Haggis','rocksolid','POLEVAULTER','MoreHaggis','HaggisIron','IronKilt'])expect(()=>validateRecoveryRequest({...fixture().request,account})).toThrow('protected');
  // A recycled specialist (it has logged in) is a normal fleet account.
  expect(()=>validateRecoveryRequest({...fixture().request,account:'shaftshooter'})).not.toThrow('protected');
  const f=fixture();f.deps.guard=()=>{throw Error('another owner or stop');};
