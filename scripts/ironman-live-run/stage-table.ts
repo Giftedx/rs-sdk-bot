@@ -1,5 +1,5 @@
 // The per-stage tick table of a strict Ironman live run: logged-in ticks, XP and board-ticks for each stage, from
-// every output form of the run in .practice/ironman-live-run/logs: the runner's stage logs (plan-*.log, a
+// every output form of the run in .practice/ironman-live-run/logs: the runner's stage logs (<account>/plan-*.log and the shared plan-*.log of earlier runs, a
 // `=== [time] START <stage> ... ===` header for each attempt) and the outputs of manual and resume runs
 // (manual-*.out, resume-*.out, finish-*.out), which have no header; there each PLAN_ROW_START line starts a stage, and
 // a file with none counts for its own name. A LEDGER line closes each logged-in session (packages/core/src/ledger.ts
@@ -11,8 +11,9 @@
 // last STAGE_RECEIPT before the stage: 19 skills open below 99, Overall open until all 19 are 99, Quest Points open
 // below MAX_QP. The ticks that take a board to 99 count for that board.
 // Usage: bun scripts/ironman-live-run/stage-table.ts [--account IronHaggis] [--logs <dir>]
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { listStageLogFiles } from './stage-logs';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { MAX_QP } from '../../packages/planner/src/haggis/model';
 
@@ -42,8 +43,8 @@ const ledgerNumber = (line: string, key: string): number => {
     return m ? Number(m[1]) : 0;
 };
 
-/** The stage name a log file gives itself: `plan-23-smith-iron-furnace.log` -> `plan-23-smith-iron-furnace`. */
-export const fileStage = (file: string): string => file.replace(/\.(?:log|out)$/, '');
+/** The stage name a log file gives itself: `plan-23-smith-iron-furnace.log` (or `<account>/plan-23-...`) -> `plan-23-smith-iron-furnace`. */
+export const fileStage = (file: string): string => file.replace(/^.*[\\/]/, '').replace(/\.(?:log|out)$/, '');
 
 /** One stage's stretch of a log file: a runner attempt (header block) or, in an output, the lines of one stage. */
 export interface StageSegment {
@@ -246,13 +247,13 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
     return [...rows.values()].filter(r => r.sessions > 0);
 }
 
-/** The log and output files of a live-run logs folder (the .err files hold no LEDGER lines). */
-export function readStageFiles(dir: string): { file: string; text: string }[] {
-    if (!existsSync(dir)) return [];
-    return readdirSync(dir)
-        .filter(f => /\.(?:log|out)$/.test(f))
-        .sort()
-        .map(file => ({ file, text: readFileSync(join(dir, file), 'utf8') }));
+/**
+ * The log and output files of a live-run logs folder (the .err files hold no LEDGER lines): the shared files of earlier
+ * runs and each account folder's stage logs (stage-logs.ts), named `<account>/<file>`. `accounts` limits the folders.
+ */
+export function readStageFiles(dir: string, accounts?: readonly string[]): { file: string; text: string }[] {
+    return listStageLogFiles(dir, { match: f => /\.(?:log|out)$/.test(f), ...(accounts ? { accounts } : {}) })
+        .map(f => ({ file: f.name, text: readFileSync(f.path, 'utf8') }));
 }
 
 export function formatStageTable(rows: readonly StageRow[]): string {
@@ -274,5 +275,5 @@ if (import.meta.main) {
     };
     const dir = argValue('--logs') ?? resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run', 'logs');
     const account = argValue('--account');
-    console.log(formatStageTable(stageTable(readStageFiles(dir), account ? { account } : {})));
+    console.log(formatStageTable(stageTable(readStageFiles(dir, account ? [account] : undefined), account ? { account } : {})));
 }

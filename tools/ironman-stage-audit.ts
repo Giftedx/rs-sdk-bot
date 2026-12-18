@@ -8,7 +8,7 @@
 // Writes .practice/live/ironman-stage-audit/<account>.json, which tools/now.ts shows on its alerts line.
 // Static imports stay light: tools/now.ts imports readStageAudits and stageAuditAlert from this file.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { countById } from '../packages/core/src/inventory-count';
 
 export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench' | 'deadxp';
@@ -314,7 +314,11 @@ export function kitFindings(
 export interface LedgerSum { ticks: number; idle: number; move: number; standStill: number; idleBy: Record<string, number> }
 /** A session tick in a stage log line: `[LIVE_HEALTH] tick=N` (live-runner.ts) or a receipt's `"tick":N` (DEPOSIT_RECEIPT). */
 const TICK_SAMPLE = /\[LIVE_HEALTH\] tick=(\d+)|^[A-Z_]+ \{.*?"tick":(\d+)/;
-export interface StageLive { stage: string; row: string; ticks: number; logins: number; attempts: number; ledger: LedgerSum | null }
+export interface StageLive {
+    stage: string; row: string; ticks: number; logins: number; attempts: number; ledger: LedgerSum | null;
+    /** The stage log the evidence names, below the checkout; the shared `logs/<stage>.log` when not set. */
+    log?: string;
+}
 
 /**
  * The live run of one stage for one account, from its stage log (live-runner.ts): the sections that start
@@ -400,12 +404,12 @@ export function tickFindings(lives: readonly StageLive[], planned: (row: string)
         const topIdle = Object.entries(idleBy).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k}:${v}`).join(',');
         const counters = `logins ${logins} in ${attempts} attempt${attempts === 1 ? '' : 's'}; ledger ${lt} t: idle ${pct('idle')}, move ${pct('move')}, standing still ${pct('standStill')}${topIdle ? `, idle by ${topIdle}` : ''}`;
         if (!p) {
-            out.push({ check: 'ticks', severity: 'info', stage: stages, text: `live ${ticks} t; the planner gives the row no ticks (${counters})`, evidence: `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
+            out.push({ check: 'ticks', severity: 'info', stage: stages, text: `live ${ticks} t; the planner gives the row no ticks (${counters})`, evidence: list[0]!.log ?? `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
             continue;
         }
         const ratio = ticks / p;
         if (ratio <= factor) continue;
-        out.push({ check: 'ticks', severity: 'waste', stage: stages, text: `live ${ticks} t against planned ${p} t (${ratio.toFixed(1)}x, ${ticks - p} t over); ${counters}`, evidence: `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
+        out.push({ check: 'ticks', severity: 'waste', stage: stages, text: `live ${ticks} t against planned ${p} t (${ratio.toFixed(1)}x, ${ticks - p} t over); ${counters}`, evidence: list[0]!.log ?? `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
     }
     return out;
 }
@@ -726,13 +730,15 @@ async function main(argv: readonly string[]) {
 
     // Live ticks of the passed stages.
     const { parseLedgers } = await import('../scripts/measure/route-chain');
-    const logDir = join(root, '.practice', 'ironman-live-run', 'logs');
+    // The account's own stage log and the shared log of the runs before per-account logs (stage-logs.ts), oldest first.
+    const { stageLogsFor } = await import('../scripts/ironman-live-run/stage-logs');
+    const liveDir = join(root, '.practice', 'ironman-live-run');
     const lives: StageLive[] = [];
     for (const id of passed) {
-        const file = join(logDir, `${id}.log`);
-        if (!existsSync(file)) continue;
-        const live = parseStageLog(id, readFileSync(file, 'utf8'), account, { ledgers: parseLedgers });
-        if (live) lives.push(live);
+        const files = stageLogsFor(liveDir, account, id);
+        if (!files.length) continue;
+        const live = parseStageLog(id, files.map(f => readFileSync(f, 'utf8')).join('\n'), account, { ledgers: parseLedgers });
+        if (live) lives.push({ ...live, log: relative(root, files.at(-1)!).replace(/\\/g, '/') });
     }
 
     // Bench cases that the planner rows name (ironman-boards.json source and evidence text).

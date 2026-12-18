@@ -57,7 +57,7 @@ Hiscore time counts logged-in ticks only (`vendor/rs-sdk/server/engine/src/engin
 | **21-board sum** | **3,317,040** | **6,828,055** | | | |
 
 ### Where the IrnBru live run lost ticks
-The run's `LEDGER ticks=` lines (`.practice/ironman-live-run/logs/<stage>.log`, equal to `telemetry.jsonl`) against the planner's rows for the same work (`research/quest-strict.md`):
+The run's `LEDGER ticks=` lines (`.practice/ironman-live-run/logs/<account>/<stage>.log`, or the shared `logs/<stage>.log` of the runs before per-account logs, equal to `telemetry.jsonl`) against the planner's rows for the same work (`research/quest-strict.md`):
 
 | Part | Plan ticks | Live ticks | Live / plan |
 |---|---:|---:|---:|

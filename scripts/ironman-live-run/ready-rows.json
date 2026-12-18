@@ -1,0 +1,4 @@
+{
+ "about": "Plan rows that an Iron Man run with live-runner.ts --ready-only may play (scripts/ironman-live-run/ready-gate.ts). Each row: reviews (merged review PRs, \"#<number>\") and practice (the passing practice run). Only the coordinating session adds rows.",
+ "rows": {}
+}

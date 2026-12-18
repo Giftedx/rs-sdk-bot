@@ -48,7 +48,10 @@ if (import.meta.main) {
             env: { ...process.env, ROUTE_SERVICE: process.env.ROUTE_SERVICE || '1' },
         });
         const code = await proc.exited;
-        log(`runner exit ${code}; next=${nextStage() ?? 'none'}`);
+        const next = nextStage();
+        log(`runner exit ${code}; next=${next ?? 'none'}`);
+        // A clean exit with the same next stage is a stop the runner chose (--ready-only, ready-gate.ts): the next run stops there too.
+        if (code === 0 && next === stage) { log(`runner stopped before ${stage} with no failure; ending`); break; }
         if (code === 0) continue;
         if (code !== EXIT_TRANSIENT) { log(`${stage} failed during play (exit ${code}); ending for a practice repair`); break; }
         await Bun.sleep(30_000);

@@ -224,6 +224,18 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
             { bot: 'IronHaggis', from, to, ms: 15164 },
             { bot: 'IrnBru', from: other, to, ms: 9000 },
         ]);
+        // live-runner.ts writes each account's stage logs to its own folder (stage-logs.ts); the shared logs stay readable.
+        const third = { x: 3100, z: 3100, level: 0 };
+        mkdirSync(join(stages, 'IronKilt'), { recursive: true });
+        writeFileSync(join(stages, 'IronKilt', 'plan-53-regicide.log'), [
+            '=== [2026-12-12T10:00:00.000Z] START plan-53-regicide account=IronKilt release=bbbbbbbbbbbb freeGB=14 ===',
+            `WALK_PLAN_SLOW ${JSON.stringify({ from: third, to, ms: 12000 })}`,
+        ].join('\n'));
+        expect(collectPrewarmWalks({ logsDir: [stages], hours: 24, minMs: 5000 })).toEqual([
+            { bot: 'IronHaggis', from, to, ms: 15164 },
+            { bot: 'IronKilt', from: third, to, ms: 12000 },
+            { bot: 'IrnBru', from: other, to, ms: 9000 },
+        ]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

@@ -6,7 +6,7 @@ import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, ty
 import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -31,6 +31,8 @@ import {
     EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevision, stateFileFor,
     type StageDef, type StageReceipt,
 } from './stage-receipt';
+import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
+import { READY_ONLY_FLAG, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
 export const ROUTE_PREWARM_BUDGET_MS = 300_000;
@@ -38,7 +40,8 @@ export const ROUTE_PREWARM_BUDGET_MS = 300_000;
 export const PREWARM_NEXT_ROWS = 5;
 const ROOT = resolve(import.meta.dir, '..', '..');
 const LIVE_DIR = join(ROOT, '.practice', 'ironman-live-run');
-const LOGS_DIR = join(LIVE_DIR, 'logs');
+// Each account's stage logs go to their own folder (stage-logs.ts); the prewarm also reads the shared logs of earlier runs.
+const LOGS_DIR = stageLogsRoot(LIVE_DIR);
 const RECEIPTS_DIR = join(LIVE_DIR, 'receipts');
 const DISCREPANCIES_PATH = join(LIVE_DIR, 'discrepancies-live.jsonl');
 const TELEMETRY_PATH = join(LIVE_DIR, 'telemetry.jsonl');
@@ -80,10 +83,10 @@ export function releaseCheckEnv(
     return { ...base, WORKER_RELEASE: release, WORKER_ENTRY: undefined };
 }
 
-function hasAnyLogFile(dir: string): boolean {
-    if (!existsSync(dir)) return false;
+// A log in the folder or in one of its account folders (stage-logs.ts).
+export function hasAnyLogFile(dir: string): boolean {
     try {
-        return readdirSync(dir).some(f => f.endsWith('.log') && !f.startsWith('host-'));
+        return listStageLogFiles(dir, { match: f => f.endsWith('.log') && !f.startsWith('host-') }).length > 0;
     } catch {
         return false;
     }
@@ -641,7 +644,8 @@ async function main(): Promise<void> {
     usePlanAccount(account);
     const stages = stageTable(stagePlan);
     if (args.includes('--help') || args.includes('-h')) {
-        console.log(`Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state] [${RETRY_REPEAT_FLAG} <stage id>]`);
+        console.log(`Usage: bun scripts/ironman-live-run/live-runner.ts [--account IrnBru] [--alt Mightyrod] [--plan optimized] [--stage <id> | --from <id> --to <id> | --resume] [--accept-legacy-state] [${RETRY_REPEAT_FLAG} <stage id>] [${READY_ONLY_FLAG}]`);
+        console.log(`${READY_ONLY_FLAG}: stop, logged out, before the first stage whose plan row is not in scripts/ironman-live-run/ready-rows.json`);
         console.log('Stages:', stages.map(s => s.id).join(', '));
         return;
     }
@@ -651,12 +655,26 @@ async function main(): Promise<void> {
     const altOf = (stage: StageDef) => stageAlt(stage, alt, arravAlt);
     const hold = liveHold(account);
     if (hold) throw Error(hold);
-    mkdirSync(LOGS_DIR, { recursive: true });
+    mkdirSync(stageLogDir(LIVE_DIR, account), { recursive: true });
     const state = loadState(account, alt, args.includes('--accept-legacy-state'));
     state.account = account;
     state.alt = alt;
-    const plan = selectStages(args, state, stages);
+    let plan = selectStages(args, state, stages);
     if (plan.length === 0) return;
+    // --ready-only: the run plays only the stages before the first whose row is not in ready-rows.json (ready-gate.ts).
+    // The cut is made before any login, so the last ready stage logs out as a run end does; a stop with no ready stage
+    // left ends here, before the route prewarm and the login.
+    let readyStop: ReturnType<typeof readyCut>['stop'] = null;
+    if (args.includes(READY_ONLY_FLAG)) {
+        const cut = readyCut(plan, loadReadyRows());
+        plan = cut.run;
+        readyStop = cut.stop;
+        if (plan.length === 0) {
+            for (const line of readyStopLines(readyStop!, 0)) console.log(line);
+            return;
+        }
+        if (readyStop) console.log(`[live-runner] ${READY_ONLY_FLAG}: ${plan.length} ready stage(s), then a stop before ${readyStop.stage} (row ${readyStop.row})`);
+    }
     // The server's Iron Man status, read before the run and after each stage. A run that loses it stops at once.
     const ironServer = accountServer(account);
     const ironmanNow = async (when: string): Promise<IronmanStatus | null> => {
@@ -744,7 +762,7 @@ async function main(): Promise<void> {
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);
-                appendFileSync(join(LOGS_DIR, `${stage.id}.log`), `${repeatBlock}\n`);
+                appendFileSync(stageLogPath(LIVE_DIR, account, stage.id), `${repeatBlock}\n`);
                 throw new StageFailure(`Stopped before ${stage.id}: ${repeatBlock}`, false);
             }
 
@@ -796,7 +814,7 @@ async function main(): Promise<void> {
                 if (prestages.has(pre.stageId) || liveHold(account, pre.alt)) continue;
                 const target = plan.find(s => s.id === pre.stageId)!;
                 const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
-                    join(LOGS_DIR, `${pre.stageId}.partner-prestage.log`));
+                    stageLogPath(LIVE_DIR, account, pre.stageId, '.partner-prestage.log'));
                 prestages.set(pre.stageId, run);
                 void run.finally(() => prestagesDone.add(pre.stageId)).catch(() => {});
             }
@@ -822,7 +840,7 @@ async function main(): Promise<void> {
             // The release check and session settlement can both wait across an owner pause.
             const launchHold = liveHold(account, altOf(stage));
             if (launchHold) throw new Error(`Aborted before ${stage.id}: ${launchHold}`);
-            const logPath = join(LOGS_DIR, `${stage.id}.log`);
+            const logPath = stageLogPath(LIVE_DIR, account, stage.id);
             const startMs = Date.now();
             appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
 
@@ -993,6 +1011,10 @@ async function main(): Promise<void> {
         await settleCarried(true, 'live-runner complete');
     }
 
+    if (readyStop) {
+        for (const line of readyStopLines(readyStop, plan.length)) console.log(line);
+        return;
+    }
     console.log('\n[live-runner] ALL REQUESTED STAGES COMPLETED SUCCESSFULLY.');
 }
 
