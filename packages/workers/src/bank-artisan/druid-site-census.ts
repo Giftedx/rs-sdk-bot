@@ -1,6 +1,6 @@
 import type { RosterRow } from '../../../core/src/roster-feed';
 import { playersIn, readWorldRoster } from '../../../core/src/site-census';
-import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
+import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { censusTicksPerHerb, CONTEST_SITES, DRUID_SPAWNS, type ContestSite, type SiteCensus } from './druid-site-contest';
 
 // The players at each chaos druid spawn group, read from the public world feed (`/worldfeed` roster rows: slot, name,
@@ -90,7 +90,7 @@ export async function liveDruidSiteCensus<S extends ContestSite>(
     read: () => Promise<RosterRow[]> = () => readWorldRoster(),
     log: (line: string) => void = l => console.log(l),
 ): Promise<{ order: S[]; others?: SiteCensus['others'] }> {
-    if (sites.length < 2 || server !== LIVE_SERVER) return { order: [...sites] };
+    if (sites.length < 2 || !isLiveWorld(server)) return { order: [...sites] };
     try {
         const census = censusDruidSites(await read(), new Set([account.toLowerCase()]));
         const order = orderSitesByCensus(sites, census);

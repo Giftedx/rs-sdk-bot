@@ -8,6 +8,11 @@ export const LIVE_TICK_MS = 400;
 const GAME_DIAL_HOST = 'rs-sdk.maxbittker.com';
 const LIVE_URL = new RegExp(`^(https:|wss:)//${LIVE_SERVER.replace(/\./g, '\\.')}(?=[/?#]|$)`);
 
+// The live world has two names: LIVE_SERVER and the host that gameDialAddress dials for it. Live HaggisIron's bot.env
+// names the dial host.
+export const isLiveWorld = (server: unknown): server is string =>
+    typeof server === 'string' && gameDialAddress(server) === gameDialAddress(LIVE_SERVER);
+
 // Network addresses only: callers retain their configured server/base in ownership and saved evidence.
 export function gameDialAddress(address:string):string {
     if(address===LIVE_SERVER)return GAME_DIAL_HOST;

@@ -9,7 +9,7 @@ import { loadOwners } from './fleet';
 import type { SpotRecord } from './gather';
 import { RosterFeed, type RosterRow } from './roster-feed';
 import { holdForSpot, isSpotSite, readSpotRecord, spotSitePath, type SpotHoldResult } from './spot-hold';
-import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from './websocket-proxy';
+import { gameDialAddress, installGameWebSocketProxy, isLiveWorld, LIVE_SERVER } from './websocket-proxy';
 
 export type { RosterRow };
 
@@ -40,9 +40,10 @@ export function parseSiteToken(result: string): ResourceSite | null {
     return m && isSite(m[1]!) ? m[1]! : null;
 }
 
-/** The site whose census gates a rerun's login: a live-server RESULT line with a known site token. */
+/** The site whose census gates a rerun's login: a live-world RESULT line (either name, isLiveWorld) with a known site
+ * token. */
 export const gateSiteOf = (result: string, server: string | undefined): ResourceSite | null =>
-    server === LIVE_SERVER ? parseSiteToken(result) : null;
+    isLiveWorld(server) ? parseSiteToken(result) : null;
 
 /** The names of the players in `box`, in name order. `exclude` holds lower-case names that do not count (own accounts). */
 export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: ReadonlySet<string> = new Set()): string[] {
@@ -163,7 +164,8 @@ export async function gateRerunLogin(o: {
     if (!site) return null;
     const now = o.now ?? Date.now;
     const exclude = censusExclude({
-        site, account: o.account, owned: o.owned(o.server!),
+        // Own accounts under either name of the live world.
+        site, account: o.account, owned: new Set([...o.owned(o.server!), ...o.owned(LIVE_SERVER)]),
         ...(o.sides ? { sides: o.sides } : {}),
         ...(o.readSpot ? { spotter: () => o.readSpot!(now())?.by } : {}),
     });
