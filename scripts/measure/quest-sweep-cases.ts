@@ -333,6 +333,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_waterfall!, position: { x: 3092, z: 3243, level: 0 }, inventory: [], skills: { Hitpoints: 40, Defence: 40 },
         bank: [{ id: 556, count: 6 }, { id: 557, count: 4 }, { id: 555, count: 6 }, { id: 379, count: 12 }] },
       pass: (s: string) => ok(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"gathers":\[\{"id":1059/m.test(s) } as BenchCase)),
+    // Live MoreHaggis plan-05-waterfall: logged out at the barrel landing (2527,3413) at %waterfall_quest 5 with the
+    // ledge kit and the key, Hitpoints 10, no food, and 6 of 47 prayer points after three shadow spider drains. The
+    // sweep reads stage 5 and goes on in place; 'low' prays at the East Ardougne altar before the raft, 'full' does not.
+    ...(['low', 'full'] as const).map(points => ({ key: `extra:waterfall-ledge-resume-${points}-prayer`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_waterfall_falls', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'waterfall', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { ...PRESETS.quest_waterfall_falls!, position: { x: 2527, z: 3413, level: 0 }, skills: { Prayer: 47 },
+        inventory: [295, 296, 298, 954].map(id => ({ id, count: 1 })).concat([556, 557, 555].map(id => ({ id, count: 6 }))),
+        ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
+        && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
     { key: 'extra:scorpion-with-barcrawl', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', scriptArgs: ['scorpion', 'CAP=4000'], pass: ok, timeoutMs: 900_000,
       presetConfig: (() => {
         const p = PRESETS.quest_scorpion!, extra = new Map([[995, 268], [563, 3], [556, 11], [555, 1], [554, 1]]);

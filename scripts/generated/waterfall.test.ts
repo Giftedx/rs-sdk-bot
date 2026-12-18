@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing, tombBanned } from './waterfall';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER } from './waterfall';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 
@@ -170,4 +172,36 @@ test("Glarial's tombstone refuses weapons, tools, armour, arrows and runes; ques
     for (const name of ["Glarial's pebble", "Glarial's amulet", 'Rope', 'Lobster', 'Shears', 'Bowl', 'Coins', 'Ghostspeak amulet', 'Book on baxtorian', undefined]) {
         expect(tombBanned(name)).toBe(false);
     }
+});
+
+// Live MoreHaggis plan-05-waterfall: PRAYER_GUARD points [47,6], spider drains 46 -> 23 -> 12 -> 6 on the crate trip,
+// then "RESULT fail insufficient prayer before the giant room at=2527,3413,0".
+test('each shadow spider attack takes half the prayer, and a low resume prays before the raft', () => {
+    expect(prayerAfterSpiders(46, 3)).toBe(6);
+    expect(prayerAfterSpiders(47, 2)).toBe(12);
+    expect(prayerAfterSpiders(1, 4)).toBe(1);
+    expect(prayerAfterSpiders(12, 1)).toBeLessThan(WATERFALL_CROSS_PRAYER);
+    expect(waterfallEntryNeedsAltar(6)).toBe(true);
+    expect(waterfallEntryNeedsAltar(28)).toBe(true);
+    expect(waterfallEntryNeedsAltar(29)).toBe(false);
+    expect(waterfallEntryNeedsAltar(47)).toBe(false);
+});
+
+test('a stage 5 resume needs the ledge kit in the pack or worn', () => {
+    const kit = [{ id: 295, count: 1 }, { id: 296, count: 1 }, { id: 954, count: 1 }, { id: 556, count: 6 }, { id: 557, count: 6 }, { id: 555, count: 6 }];
+    expect(waterfallLedgeMissing(kit)).toEqual([]);
+    expect(waterfallLedgeMissing(kit.filter(i => i.id !== 296))).toEqual(['urn(296)x1']);
+    expect(waterfallLedgeMissing(kit.map(i => i.id === 557 ? { ...i, count: 5 } : i))).toEqual(['earth(557)x6']);
+});
+
+test('the crossing restores prayer at the altar at both door checks, and a stage 5 resume enters by the ledge', () => {
+    const src = readFileSync(join(import.meta.dir, 'waterfall.ts'), 'utf8');
+    expect(src).not.toContain('insufficient prayer before the giant room');
+    const loop = src.slice(src.indexOf("await dash('double door'"), src.indexOf('crossing = true;', src.indexOf("await dash('double door'")));
+    expect(loop.match(/restoreAndReturn\(\)/g)?.length).toBe(2);
+    expect(loop.indexOf("'open double door'")).toBeLessThan(loop.lastIndexOf('restoreAndReturn()'));
+    const entry = src.slice(src.indexOf('if (fromLedge) {'), src.indexOf('if (!resume) {'));
+    expect(entry).toContain('waterfallLedgeMissing');
+    expect(entry.indexOf("rechargeAtAltar('resume')")).toBeLessThan(entry.indexOf('await enterFalls()'));
+    expect(src).toContain("const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;");
 });

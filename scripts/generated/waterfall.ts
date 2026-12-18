@@ -86,6 +86,31 @@ export function waterfallPreRaftMissing(inv: readonly { id: number; count?: numb
     return WATERFALL_PRE_RAFT_REQS.filter(req => (counts.get(req.id) ?? 0) < req.count).map(req => req.label);
 }
 
+// A stage 5 resume outside the falls (quest-sweep QUEST_RESUME.waterfall inPlace) goes back in by the ledge door with
+// the pre-raft kit, Glarial's amulet (pack or worn, quest_waterfall.rs2:264) and the urn.
+export function waterfallLedgeMissing(held: readonly { id: number; count?: number }[]): string[] {
+    const missing = waterfallPreRaftMissing(held);
+    for (const [id, label] of [[ITEM.amulet, 'amulet(295)x1'], [ITEM.urn, 'urn(296)x1']] as const) {
+        if (!held.some(i => i.id === id)) missing.push(label);
+    }
+    return missing;
+}
+
+// The prayer points that the crossing keeps in reserve: below this the fire giant room is not entered.
+export const WATERFALL_CROSS_PRAYER = 8;
+// Each shadow spider attack takes half the prayer points, hit or miss (shadow_spider.rs2 shadow_spider_drain:
+// stat_sub(prayer, divide(stat(prayer), 2))). The live MoreHaggis run met three on the crate trip: 46 -> 23 -> 12 -> 6.
+export function prayerAfterSpiders(points: number, attacks: number): number {
+    let p = Math.max(0, points);
+    for (let i = 0; i < attacks; i++) p -= Math.floor(p / 2);
+    return p;
+}
+// A resume outside the falls prays at the East Ardougne altar before the raft when two spider attacks on the way to the
+// double door would leave less than the reserve: a trip back out from the door costs the ledge exit and a second entry.
+export function waterfallEntryNeedsAltar(points: number): boolean {
+    return prayerAfterSpiders(points, 2) < WATERFALL_CROSS_PRAYER;
+}
+
 const WF_BANK = { x: 2654, z: 3283 };
 const RUNE_DROP_TILE = { x: 2557, z: 3444 };
 const DROP_RUNES = [556, 557, 555];
@@ -621,7 +646,10 @@ try {
         console.log(`WATERFALL_PREP ${JSON.stringify({ food: FOOD, slots: inv().length, storedKnife: initialAssets.get(946) ?? 0, storedShafts: initialAssets.get(52) ?? 0 })}`);
         await walk('Ardougne to Almera', [[2522,3494,2]]);
     }
-    const resume = inFalls();
+    // A sweep resume at journal stage 5 can stand outside the falls (the live MoreHaggis run left by the ledge exit to
+    // 2527,3413 with 6 prayer points): it skips steps 1-5 and goes back in by the ledge door.
+    const fromLedge = !inFalls() && (s as { questFrom?: number }).questFrom === 5;
+    const resume = inFalls() || fromLedge;
     const onIsland = () => inBox(2510, 3476, 2514, 3481);
     // Off the island: rope on the rock, rope on the dead tree to the ledge, then the barrel washes the bot to 2527,3413.
     const onTreeIsland = () => inBox(2512, 3465, 2513, 3475);
@@ -644,7 +672,7 @@ try {
         await ropeAcross('trip 2');
         await step('ledge door', () => opLoc(LOC.ledgeDoor), inFalls, 12, 3);
     };
-    if (resume) console.log(`MILESTONE resume-falls ${T()}`);
+    if (resume && !fromLedge) console.log(`MILESTONE resume-falls ${T()}`);
     const PFM = 14;
     const pfmOn = () => !!st()?.prayers?.activePrayers?.[PFM];
     const canPfm = () => (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 4;
@@ -654,6 +682,21 @@ try {
         if (on && !canPfm()) return;
         await step(`pfm ${on ? 'on' : 'off'}`, () => s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
+    const prayerPoints = (): number => st()?.prayers?.prayerPoints ?? 0;
+    // The East Ardougne altar (loc 409) gives back the prayer that the shadow spiders took.
+    const rechargeAtAltar = async (why: string): Promise<void> => {
+        if ((s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43) await fail('cannot restore crossing kit');
+        await walk('East Ardougne altar', [[2617,3308,1]]);
+        await step('restore crossing prayer', () => opLoc({id:409,x:2617,z:3309}), () => prayerPoints() >= 43, 8, 2);
+        console.log(`WATERFALL_RECHARGE points=${prayerPoints()} tick=${T()} why=${why}`);
+    };
+    if (fromLedge) {
+        const missing = waterfallLedgeMissing([...inv(), ...s.sdk.getEquipment()]);
+        if (missing.length > 0) await fail(`Waterfall stage 5 resume missing ${missing.join(', ')}`);
+        console.log(`MILESTONE resume-ledge ${T()} points=${prayerPoints()}`);
+        if (waterfallEntryNeedsAltar(prayerPoints())) await rechargeAtAltar('resume');
+        await enterFalls();
+    }
     if (!resume) {
         if (!MIGHTY) {
             const missing = waterfallPreRaftMissing(inv());
@@ -901,29 +944,35 @@ try {
         giantCover = undefined;
         await step('return barrel', () => opLoc(LOC.barrel), () => near(2527,3413,4), 15, 4);
     };
-    const reserveLow = () => process.env.IRONMAN_LIVE_STAGE === '1' && (!canPfm() || (st()?.prayers?.prayerPoints ?? 0) < 8);
+    const reserveLow = () => process.env.IRONMAN_LIVE_STAGE === '1' && (!canPfm() || prayerPoints() < WATERFALL_CROSS_PRAYER);
     const approachDoor: [number, number] = [DOUBLE_DOOR.x, DOUBLE_DOOR.z - 1];
-    await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
-    if (reserveLow()) {
-        // Keep the key and return directly to the door, skipping the spider-lined crate trip.
+    // The spiders can take the reserve before the door opens or while it opens (live MoreHaggis: 12 points at the
+    // door, 6 after it opened, then a stop at the second check). Each time: out by the ledge exit, the altar, and back
+    // in with the key straight to the door, which skips the spider-lined crate trip. At most twice.
+    let recharges = 0;
+    const restoreAndReturn = async (): Promise<void> => {
         await leaveHall();
-        if (!has(ITEM.baxKey) || !has(ITEM.rope) || (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) < 43) await fail('cannot restore crossing kit');
-        await walk('East Ardougne altar', [[2617,3308,1]]);
-        await step('restore crossing prayer', () => opLoc({id:409,x:2617,z:3309}),
-            () => (st()?.prayers?.prayerPoints ?? 0) >= 43, 8, 2);
-        console.log(`WATERFALL_RECHARGE points=${st()?.prayers?.prayerPoints} tick=${T()}`);
+        if (recharges >= 2) await fail('insufficient prayer after altar');
+        if (!has(ITEM.baxKey) || !has(ITEM.rope)) await fail('cannot restore crossing kit');
+        recharges++;
+        await rechargeAtAltar('door');
         await enterFalls();
         await dash('return with key', [approachDoor]);
+    };
+    await dash('double door', near(2589,9887,3) ? [[2584,9876], approachDoor] : [approachDoor]);
+    for (;;) {
         if (reserveLow()) {
-            await leaveHall();
-            await fail('insufficient prayer after altar');
+            await restoreAndReturn();
+            continue;
         }
+        await step('open double door', async () => {
+            const d = findLoc(l => (l.id === 1516 || l.id === 1519) && l.z === DOUBLE_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
+            if (d) await opLoc({ id: d.id, x: d.x, z: d.z }, opIndex(d, /^open$/i));
+        }, () => !doorShut(), 6, 4);
+        await topUp('top up', FOOD.crossAt);
+        if (!reserveLow()) break;
+        await restoreAndReturn();
     }
-    await step('open double door', async () => {
-        const d = findLoc(l => (l.id === 1516 || l.id === 1519) && l.z === DOUBLE_DOOR.z && Math.abs(l.x - 2564.5) <= 1);
-        if (d) await opLoc({ id: d.id, x: d.x, z: d.z }, opIndex(d, /^open$/i));
-    }, () => !doorShut(), 6, 4);
-    await topUp('top up', FOOD.crossAt);
     crossing = true;
     // Shield: in single-way combat no NPC attacks a player that another NPC attacked in the last 8 ticks
     // (npc_check_notcombat, npc_combat.rs2:382-391). The run from here to the 1-wide corridor (2568,9891) takes about
@@ -932,11 +981,7 @@ try {
     const giantIdx = () => new Set(giants().map(g => g.index));
     const shieldHit = (): boolean => (st()?.combatEvents ?? []).some((e: any) => e.type === 'damage_taken' && e.sourceType === 'npc'
         && !giantIdx().has(e.sourceIndex) && e.tick >= s.tick() - 1);
-    if (reserveLow()) {
-        await leaveHall();
-        await fail('insufficient prayer before the giant room');
-    }
-    const usePfm = (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && (st()?.prayers?.prayerPoints ?? 0) >= 8;
+    const usePfm = (s.sdk.getSkill('Prayer')?.baseLevel ?? 1) >= 43 && prayerPoints() >= WATERFALL_CROSS_PRAYER;
     // A giant can still target the player through the puzzle door. Keep the
     // guard focused on melee through both crossings until the falls exit.
     if (usePfm) {

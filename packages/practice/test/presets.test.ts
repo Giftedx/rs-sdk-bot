@@ -3,6 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { applyPreset, type SaveConfig } from '../src/presets';
+import { presetCurrentLevels } from '../src/presets/apply';
+import { createSaveData } from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { parsePracticeSave } from '../../../scripts/measure/fleet-player-save';
 
 const roots: string[] = [];
@@ -61,4 +63,17 @@ test('a generator that reports another save path is rejected before preset post-
     const { root, generator } = freshSdkRoot();
     writeFileSync(generator, "export async function generateSave() { return 'engine/data/players/main/presetfresh.sav'; }\n");
     await expect(applyPreset('PresetFresh', preset, { root })).rejects.toThrow('generateSave wrote an unexpected path');
+});
+
+// A Waterfall stage 5 fixture starts as live MoreHaggis logged out: Prayer 47 with 6 points left.
+test('a preset sets current levels below the base and keeps the save CRC', () => {
+    const data = createSaveData({ skills: { Prayer: 47, Attack: 40 } } as never);
+    const save = parsePracticeSave(presetCurrentLevels(data, { Prayer: 6, hitpoints: 4 }));
+    expect(save.skills[5]!.level).toBe(6);
+    expect(save.skills[3]!.level).toBe(4);
+    expect(save.skills[0]!.level).toBe(40);
+    expect(save.skills[5]!.xp).toBe(parsePracticeSave(data).skills[5]!.xp);
+    expect(() => presetCurrentLevels(data, { Prayer: 48 })).toThrow(/outside 0-47/);
+    expect(() => presetCurrentLevels(data, { Hitpoints: 0 })).toThrow(/outside/);
+    expect(() => presetCurrentLevels(data, { Sailing: 1 })).toThrow(/unknown skill/);
 });

@@ -1046,6 +1046,15 @@ export function upassResumeInPlace(stage: number, here: { x: number; z: number; 
     return block === undefined ? undefined : UPASS_STAGES.indexOf(block);
 }
 
+// The kit that takes a Waterfall account at stage 5 back into the falls and through steps 6-10: Glarial's amulet (the
+// ledge door, quest_waterfall.rs2:264), the urn of ashes (the chalice), a rope (the rock and the dead tree) and 6 each
+// of air, earth and water runes (waterfall_pillars.rs2: one of each on each of six pillars). Pack and worn.
+const WATERFALL_AMULET = 295, WATERFALL_URN = 296;
+const WATERFALL_LEDGE_KIT: readonly (readonly [number, number])[] = [[WATERFALL_AMULET, 1], [WATERFALL_URN, 1], [954, 1], [556, 6], [557, 6], [555, 6]];
+export function waterfallLedgeKit(held: (id: number) => number): boolean {
+    return WATERFALL_LEDGE_KIT.every(([id, n]) => held(id) >= n);
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // quest-scorpion.ts goes on after the Seer (FROM 2): the three catches have no stage check
     // (quest_scorpcatcher.rs2:14-39), so journal stages 2 and 3 both go on there. With the Barcrawl card in the pack the
@@ -1056,16 +1065,25 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         from: (stage) => (stage >= 2 ? 2 : undefined),
         start: (_stage, held, here) => (held(BARCRAWL_CARD) > 0 && here ? here : SCORPION_OUTPOST_WEST),
     },
+    // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
+    // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The
+    // live MoreHaggis run left the falls at 2527,3413 at stage 5, and its next login failed with "waterfall stage
+    // unobserved within deadline" because this reader knew stages 3 and 10 only.
     waterfall: {
         key: 'waterfall', title: /Waterfall Quest/i, complete: 10,
         stage: body => {
             const text = journalText(body);
             if (/QUEST COMPLETE!/i.test(text)) return 10;
-            if (/I have managed to enter the tomb of Glarial/i.test(text)) return undefined;
+            if (/worked out how to raise the floor/i.test(text)) return 8;
+            if (/I found a Chalice within Baxtorian Falls/i.test(text)) return 6;
+            if (/used it to enter Baxtorian Falls/i.test(text)) return 5;
+            if (/I have managed to enter the tomb of Glarial/i.test(text)) return 4;
             return /Glarial's pebble was hidden in a cave under the Tree Gnome Village/i.test(text) ? 3 : undefined;
         },
-        from: stage => stage === 3 ? 3 : undefined,
+        from: stage => stage === 3 || stage === 5 ? stage : undefined,
         start: (_stage, _held, here) => here,
+        held: stage => stage === 5 ? [WATERFALL_AMULET, WATERFALL_URN] : [],
+        inPlace: (stage, _here, held) => stage === 5 && waterfallLedgeKit(held) ? 5 : undefined,
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
