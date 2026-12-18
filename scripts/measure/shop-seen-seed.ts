@@ -1,8 +1,11 @@
 // Writes practice shop-seen opens of one shop shelf before a bench step, as a live record would hold them: `opens` opens
 // a minute apart, the last one `ageHours` before now, with the item stocked (count 1) on every `stockedEvery`-th open
-// and 0 on the others. A practice world keeps its shelves stocked, so only the record makes the shelf camped.
+// and 0 on the others. A practice world keeps its shelves stocked, so only the record makes the shelf camped. The step
+// replaces the shop's practice record, so an earlier case on the same runner leaves nothing in it.
 // Usage: bun scripts/measure/shop-seen-seed.ts <bot> <shop slug> <itemId> <opens> <stockedEvery> <ageHours>
-import { appendShopSeen } from '../../packages/core/src/shop-seen';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { appendShopSeen, shopSeenDir } from '../../packages/core/src/shop-seen';
 
 const [bot, shop, itemArg, opensArg, everyArg, ageArg] = process.argv.slice(2);
 if (!bot || !shop || !itemArg || !opensArg || !everyArg || !ageArg) {
@@ -10,6 +13,7 @@ if (!bot || !shop || !itemArg || !opensArg || !everyArg || !ageArg) {
     process.exit(2);
 }
 const itemId = Number(itemArg), opens = Number(opensArg), every = Number(everyArg), last = Date.now() - Number(ageArg) * 3_600_000;
+rmSync(join(shopSeenDir('localhost:8888'), `${shop}.jsonl`), { force: true });
 let stocked = 0;
 for (let i = 0; i < opens; i++) {
     const count = every > 0 && i % every === 0 ? 1 : 0;
