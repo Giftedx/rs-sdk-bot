@@ -900,6 +900,22 @@ const BURNT_JOGRE_BONES = 3127;
 const LOG_IDS = new Set([1511, 1513, 1515, 1517, 1519, 1521, 2862, 3438, 3440, 3442, 3444, 3446, 3448]);
 
 /**
+ * Attaches the loot guard to a session that carries the Iron Man ground gate (inprocess/connect.ts) and has no guard.
+ * Without a guard, a gated session can take no pile, the drop of its own kill included (canSessionLootGroundItem).
+ * The stage runner attaches the guard to its own sessions (scripts/ironman-live-run/run-module.ts). A script in its own
+ * process, such as a partner pre-stage (live-runner.ts runPartnerPrestage), gets it here. Returns true when it
+ * attached one.
+ */
+export function guardGatedSession(
+    s: Parameters<typeof attachOwnKillLootGuard>[0],
+    opts: AttachOwnKillLootGuardOptions = {},
+): boolean {
+    if (!hasIronmanGroundGate(s.client) || ownKillLootGuardOf(s)) return false;
+    attachOwnKillLootGuard(s, opts);
+    return true;
+}
+
+/**
  * Enforces strict `OwnKillLootGuard` at the session action boundary (`client.executeBotAction` / `direct`):
  * observes ticks, records engaged NPCs / fired ammo / self-dropped or burned tiles, and blocks `pickupItem`
  * and `spellOnGroundItem` actions for ground items that are neither allowlisted spawns nor own-kill/self drops.

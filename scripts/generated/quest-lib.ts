@@ -31,6 +31,7 @@ import { GIANT_BOWS, GIANT_ARROWS, selectGiantArrows } from '../../packages/core
 import { readOpponents, wornWeaponStyle, type CombatStyle } from '../../packages/core/src/opponent';
 import { ThreatBook, classifyThreat, PROTECT_LEVELS, type Member, type Sighting, type ThreatClass } from '../../packages/core/src/pvp-threat';
 import { objPack } from '../../packages/core/src/obj-pack';
+import { guardGatedSession } from '../../packages/core/src/loot';
 import { countById } from '../../packages/core/src/inventory-count';
 import { watchQuestOverflow } from '../../packages/workers/src/quest/overflow-pickup';
 import { writeOpObjU, type OpObjUClient } from '../../packages/core/src/op-obj-u';
@@ -696,6 +697,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     // A quest session has no eat guard (packages/core/src/eat-guard.ts): a fish can be a quest item here. Only the
     // quest sustain below eats, with the reserve rules of the quest. The hold has no release.
     holdSessionEater(s.sdk);
+    // A gated Iron Man session outside the stage runner (a partner pre-stage) takes no pile without the loot guard: the
+    // mmtha0205 plan-19 pre-stage killed Jonny the Beard three times and never saw his intelligence report.
+    if (guardGatedSession(s)) console.log(`OWN_KILL_LOOT_GUARD ${JSON.stringify({ account: s.name, attached: 'openQuest' })}`);
     // quest-sweep's handoff waits for this before another bot in the same process may hand over its session.
     if (s === offered) handoff.QUEST_SESSION_TAKEN?.();
     const ready = () => {

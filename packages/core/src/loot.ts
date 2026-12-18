@@ -23,6 +23,7 @@ export {
     canFitGroundItem,
     canSessionLootGroundItem,
     createOwnKillLootGuard,
+    guardGatedSession,
     isAllowlistedGroundSpawn,
     isOwnKillLootBlockedResult,
     otherTargetedNpcIndices,
