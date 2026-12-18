@@ -1,6 +1,6 @@
 // The RUNES_HELD rune lines of a Lundail visit, shared by lundail-laws.ts and the Regicide float of regicide-prep.ts.
 // They live apart from both scripts so that neither imports the other's module for them.
-import { LUNDAIL_SLASH } from './legends-prep';
+import { canSlashLundail } from './legends-prep';
 
 // Lundail's runes other than the law (mage_arena.inv magearena_runeshop), by name on the shop.
 export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
@@ -26,6 +26,6 @@ export function lundailHeldShort(
     bank: Readonly<Record<number, number>>,
     held: Readonly<Record<number, number>>,
 ): { id: number; pattern: RegExp; short: number }[] {
-    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
+    if (!canSlashLundail(bank)) return [];
     return Object.entries(held).map(([id, n]) => ({ id: Number(id), pattern: LUNDAIL_RUNES[Number(id)]!, short: n - (bank[Number(id)] ?? 0) })).filter((r) => r.short > 0);
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { fireMeleeWeapon } from '../src/quest/sweep-plan';
 import { prepMeleeTier, type QuestPrepHandle } from '../src/quest/prep-utils';
+import { canSlashLundail, lundailSlashSource } from '../src/quest/legends-prep';
 
 const lv = (n: number) => () => n;
 const own = (...ids: number[]) => ids.map((id) => ({ id, count: 1 }));
@@ -24,5 +25,15 @@ describe('prep melee weapon by the shared rule', () => {
         // At Attack 35 the rune scimitar (Attack 40) is out of reach. The adamant sword (1287) beats the mithril scimitar.
         expect(prepMeleeTier(q, { 1287: 1, 1329: 1, 1333: 1 })).toEqual([1287]);
         expect(prepMeleeTier(q, {})).toEqual([]);
+        // A pickaxe is the mining tool, never the prep's weapon, even with no other weapon owned.
+        expect(prepMeleeTier(q, { 1271: 1 })).toEqual([]);
+    });
+
+    test('the adamant sword slashes the Lundail webs, the dragon mace does not', () => {
+        expect(canSlashLundail({ 1287: 1 })).toBe(true);
+        expect(lundailSlashSource({ 1287: 1 }, [])).toEqual({ id: 1287, worn: false });
+        expect(canSlashLundail({ 1434: 1 })).toBe(false);
+        expect(canSlashLundail({ 946: 1 })).toBe(true);
+        expect(lundailSlashSource({ 946: 1 }, [1434])).toEqual({ id: 946, worn: false });
     });
 });

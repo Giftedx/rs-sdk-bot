@@ -1,4 +1,5 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
+import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -450,18 +451,24 @@ async function acquireLockpickAndMagicGuild(
 }
 
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
-// The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
-export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
-// The slash weapon for the Lundail trip: the first of LUNDAIL_SLASH that the player wears or banks, the worn one when it
-// is both. The trip wields it, and the quest's fights after it use it. HaggisIron plan-61 (live) wore its Mithril scimitar
-// (attackrate 4) and had just banked its rune axe (attackrate 5): taking the banked axe made every later swing a tick
-// slower, 1630 fight ticks at 5 ticks a swing.
-export function lundailSlashSource(bank: Readonly<Record<number, number>>, worn: readonly number[]): { id: number; worn: boolean } | undefined {
-    for (const id of LUNDAIL_SLASH) {
-        if (worn.includes(id)) return { id, worn: true };
-        if ((bank[id] ?? 0) > 0) return { id, worn: false };
-    }
-    return undefined;
+// The way in slashes three webs, so the trip needs a knife or a weapon that slashes (slashesWeb) in the bank.
+const LUNDAIL_KNIFE = 946;
+export function canSlashLundail(bank: Readonly<Record<number, number>>): boolean {
+    return Object.entries(bank).some(([id, n]) => n > 0 && (Number(id) === LUNDAIL_KNIFE || slashesWeb(Number(id))));
+}
+// The slash weapon for the Lundail trip: the best weapon that slashes, worn or banked, by the sweep's rule
+// (fireMeleeWeapon), else a banked knife. The trip wields it, and the quest's fights after it use it. HaggisIron plan-61
+// (live) wore its Mithril scimitar (attackrate 4) and had just banked its rune axe (attackrate 5): taking the banked axe
+// made every later swing a tick slower, 1630 fight ticks at 5 ticks a swing. fireMeleeWeapon scores per attack tick.
+export function lundailSlashSource(
+    bank: Readonly<Record<number, number>>,
+    worn: readonly number[],
+    level: (skill: string) => number = () => 99,
+): { id: number; worn: boolean } | undefined {
+    const owned = [...worn.map((id) => ({ id, count: 1 })), ...Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }))];
+    const id = fireMeleeWeapon(owned, level, { oneHanded: true, slash: true });
+    if (id !== undefined) return { id, worn: worn.includes(id) };
+    return (bank[LUNDAIL_KNIFE] ?? 0) > 0 ? { id: LUNDAIL_KNIFE, worn: false } : undefined;
 }
 // The laws the Lundail trip carries for an Ardougne Teleport to the lever: 2 when the bank holds 2 laws and 2 waters.
 export function lundailTravelLaws(bank: Readonly<Record<number, number>>): number {
@@ -495,7 +502,7 @@ export async function acquireCosmicRunes(
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
     if (needCosmic <= 0 && needLaw <= 0 && extraShort.length === 0) return;
-    const slash = lundailSlashSource(bank, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number'));
+    const slash = lundailSlashSource(bank, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number'), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
     if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
     const slashId = slash!.id;
     const wantFood: Array<{ id: number; amount: number }> = [];

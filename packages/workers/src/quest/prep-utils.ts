@@ -9,6 +9,7 @@ import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
 import { fireMeleeWeapon } from './sweep-plan';
+import { MINING_PICKAXES_DESC } from '../gather/tools';
 
 export interface QuestPrepHandle {
     s: Session;
@@ -179,15 +180,16 @@ export async function unequipAll(q: QuestPrepHandle): Promise<void> {
 /**
  * A prep's melee weapon tier: the best melee weapon that the account owns (bank counts, pack, worn) and can wield, by
  * the sweep's rule (sweep-plan fireMeleeWeapon). One-handed, so the prep's shield still fits. With `slash`, only a
- * weapon that slashes a web. Empty when the account owns none.
+ * weapon that slashes a web. Never a pickaxe: the preps withdraw it as the mining tool. Empty when the account owns none.
  */
 export function prepMeleeTier(q: QuestPrepHandle, bank: Readonly<Record<number, number>>, opts: { slash?: boolean } = {}): number[] {
+    const tools = new Set<number>(MINING_PICKAXES_DESC);
     const owned = [
         ...Object.entries(bank).map(([id, count]) => ({ id: Number(id), count })),
         ...q.inv().map((i) => ({ id: i.id, count: i.count ?? 1 })),
         ...(q.st()?.equipment ?? []).filter((e: any) => typeof e?.id === 'number').map((e: any) => ({ id: e.id as number, count: 1 })),
     ];
-    const id = fireMeleeWeapon(owned, (skill) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1, { oneHanded: true, slash: opts.slash });
+    const id = fireMeleeWeapon(owned.filter((i) => !tools.has(i.id)), (skill) => q.s.sdk.getSkill?.(skill)?.baseLevel ?? 1, { oneHanded: true, slash: opts.slash });
     return id === undefined ? [] : [id];
 }
 

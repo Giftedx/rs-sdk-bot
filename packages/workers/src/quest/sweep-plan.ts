@@ -209,6 +209,12 @@ export function fireMeleeWeapon(
     return best?.id;
 }
 
+/** Whether the item is a weapon that slashes a web (Gear.slashes, from param slashattack_anim; slash_checker.rs2). */
+export function slashesWeb(id: number): boolean {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    return gearById.get(id)?.slashes === true;
+}
+
 // The melee kills of a gather plan (how 'kill', no kit) wield the best melee weapon that the account owns
 // (fireMeleeWeapon). Bare hands at Strength 99 took about 3.5 hits for each Goblin Village goblin (route chain
 // 50221659778 seed 7: 53 fights in 724 ticks, nothing worn). Sets `weapon` on each melee kill and returns the weapon

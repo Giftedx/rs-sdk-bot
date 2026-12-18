@@ -26,7 +26,7 @@ import {
     type QuestPrepHandle,
     prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { LUNDAIL_SLASH, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { fillPlannedWait } from '../../packages/workers/src/wait-filler';
 import { openQuest } from '../generated/quest-lib';
@@ -99,7 +99,8 @@ async function climbLadder(q: QuestPrepHandle, label: string, dir: 'down' | 'up'
 // the Ardougne Teleport to the lever spends (legends-prep.ts lundailTravelLaws), so the coins cover those too.
 export function lundailLawTrip(bank: Readonly<Record<number, number>>, want: number): number {
     const short = want - (bank[REGICIDE_PREP_ITEMS.law] ?? 0);
-    if (short <= 0 || !LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return 0;
+    // Any banked weapon that slashes opens the Lundail trip (bench extra:regicide-prep-lundail-sword: the adamant sword).
+    if (short <= 0 || !canSlashLundail(bank)) return 0;
     // A law rune's value is 40; a shop sells at up to about twice its value, and the trip keeps a margin.
     return (bank[REGICIDE_PREP_ITEMS.coins] ?? 0) >= (short + lundailTravelLaws(bank)) * 100 ? short : 0;
 }

@@ -325,6 +325,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
 
         if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
+            // The bat fight's weapon (bench extra:watchtower-prep-bat-sword: the adamant sword over the mithril scimitar).
             const wep = prepMeleeTier(q, bank).find((id) => (bank[id] ?? 0) > 0);
             await withdrawIdsChecked(q, [
                 ...(wep ? [{ id: wep, amount: 1 }] : []),

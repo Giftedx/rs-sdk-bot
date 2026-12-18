@@ -12,7 +12,7 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { LUNDAIL_SLASH, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes } from '../../packages/workers/src/quest/legends-prep';
 import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, lundailAlchCasts, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
@@ -32,7 +32,7 @@ export function lundailRunesShort(
     presets: Readonly<Record<string, { inventory: readonly { id: number; count: number }[] }>>,
     keys: readonly string[] = LUNDAIL_FOR_PRESETS,
 ): { id: number; pattern: RegExp; short: number }[] {
-    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
+    if (!canSlashLundail(bank)) return [];
     return [...lundailPresetRunes(presets, keys)].map(([id, n]) => ({ id, pattern: LUNDAIL_RUNES[id]!, short: n - (bank[id] ?? 0) })).filter((r) => r.short > 0);
 }
 
@@ -43,7 +43,7 @@ export function lundailNaturesShort(
     magicXp: number,
     toLevel: number | undefined,
 ): { id: number; pattern: RegExp; short: number }[] {
-    if (toLevel === undefined || !LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
+    if (toLevel === undefined || !canSlashLundail(bank)) return [];
     const short = lundailAlchCasts(magicXp, toLevel) - (bank[NATURE] ?? 0);
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
 }
@@ -82,7 +82,7 @@ export function lundailSuperheatShort(
     total: number,
     leave: number,
 ): { id: number; pattern: RegExp; short: number; leave: number }[] {
-    if (!LUNDAIL_SLASH.some((id) => (bank[id] ?? 0) > 0)) return [];
+    if (!canSlashLundail(bank)) return [];
     const short = total - (bank[NATURE] ?? 0);
     return short >= LUNDAIL_TOPUP_MIN ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short, leave }] : [];
 }
