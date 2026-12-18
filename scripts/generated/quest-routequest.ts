@@ -186,6 +186,9 @@ try {
             q.milestone(55);
         }
         // 7. The door (60), the stalagmite to the members' room (routequest_hollow.rs2:1-29, routequest_myreque.rs2:118-136).
+        // From the tree the walker can reach the north side of the door, where Open does nothing (hosted run
+        // 50353068780: 3 retries at 3508,3448). A resume past Curpile walks his corridor first, as the talk does.
+        if (FROM >= 55) await q.walk('to curpile corridor', [{ x: CURPILE.x, z: CURPILE.z + 2, tol: 1 }]);
         await q.walk('to door', [{ x: 3509, z: 3446, tol: 1 }]);
         await q.climb('door', () => q.findLoc(l => (l.id === 5060 || l.id === 5061) && l.distance <= 4) ?? DOOR, /open|enter/i, () => z() > 9000, 4);
         if (FROM < 60) q.milestone(60);
