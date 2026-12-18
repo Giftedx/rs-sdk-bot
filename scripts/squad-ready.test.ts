@@ -153,6 +153,13 @@ describe('pickKit', () => {
 });
 
 describe('stagingPlan', () => {
+    test('a protected Iron Man account neither gives nor takes: its need stays a gap', () => {
+        const a = full('A', { pack: without(KIT_PACK, 175) }), iron = full('IronKilt', { pack: without(KIT_PACK, 175) });
+        const ironDonor = account('HaggisIron', { bank: [it(175, 5)] });
+        const plan = stagingPlan([a, iron], [a, iron, ironDonor], gear, rule, NOW);
+        expect(plan.moves).toEqual([]);
+        expect(plan.gaps.map(g => g.account)).toEqual(['A', 'IronKilt']);
+    });
     test('the nearest donor with a spare piece in its bank fills a need', () => {
         const a = full('A', { pack: without(KIT_PACK, 175) });
         const far = account('Far', { pos: { x: 2655, z: 3283, level: 0 }, bank: [it(175, 2)] }), near = account('Near', { pos: { x: 3185, z: 3436, level: 0 }, bank: [it(175, 1)] });

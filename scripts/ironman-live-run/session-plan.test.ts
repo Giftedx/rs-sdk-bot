@@ -35,6 +35,17 @@ test('a step holds when the release moved since its stage loaded, and the superv
     expect(isWorkerReleaseHold(`RESULT fail script threw: Error: ${stepReleaseHold(a, b)}`)).toBe(true);
 });
 
+test('a step pinned to its stage release goes on after a pull, and holds only when a data file changed', () => {
+    const a = 'a'.repeat(64), b = 'b'.repeat(64);
+    // A pinned process imports the pinned code: a pull with no data change holds no step.
+    expect(stepReleaseHold(a, b, [])).toBeNull();
+    // A data file of the release (read from disk, not pinned) changed: the step holds as an unpinned one does.
+    expect(stepReleaseHold(a, b, ['knowledge/items.json'])).toBe(STEP_RELEASE_HOLD);
+    // No pin of the stage's release: any move holds.
+    expect(stepReleaseHold(a, b, null)).toBe(STEP_RELEASE_HOLD);
+    expect(stepReleaseHold(a, a, ['knowledge/items.json'])).toBeNull();
+});
+
 test('a quest session keeps its login into a stage with no quest only when its eat guard can be restored', () => {
     const slug = planStageForRow('sea-slug')!;
     const combat = planStageForRow('ranged-30-unlock')!;
@@ -89,7 +100,18 @@ test('the runner records its loaded release, and a stage step compares against i
     const runner = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
     expect(runner).toContain('const startRelease = await loadedRelease;\n    setLoadedRelease(startRelease);');
     const row = readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8');
-    expect(row).toContain('const stageRelease = loadedRelease() ?? await cachedReleaseForAsync([], ROOT);');
+    expect(row).toContain('const stageRelease = loadedRelease() ?? activePin()?.release ?? await cachedReleaseForAsync([], ROOT);');
+    // The runner pins the loaded release before the static tables and the route prewarm import anything more.
+    const main = runner.slice(runner.indexOf('async function main(): Promise<void> {'));
+    expect(main.indexOf('await pinLoadedRelease(startRelease)')).toBeGreaterThan(main.indexOf('setLoadedRelease(startRelease)'));
+    expect(main.indexOf('await warmStaticBotTables()')).toBeGreaterThan(main.indexOf('await pinLoadedRelease(startRelease)'));
+    // A pinned row with no data drift does not wait for the checkout release: practice seed 7 after a pull stood
+    // 1151 to 1412 ticks at (3222,3222) under --fast-sim while that check took about 1.4 s.
+    const hold = row.slice(row.indexOf('const holdIfReleaseMoved = async () => {'));
+    const goOn = hold.indexOf('if (drift && !drift.length) {');
+    expect(goOn).toBeGreaterThan(0);
+    expect(hold.indexOf('void cachedReleaseForAsync([], ROOT)')).toBeGreaterThan(goOn);
+    expect(hold.indexOf('const release = await cachedReleaseForAsync([], ROOT);')).toBeGreaterThan(hold.indexOf('void cachedReleaseForAsync([], ROOT)'));
 });
 
 test('a missing export holds for the release before the step fails', () => {

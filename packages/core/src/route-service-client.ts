@@ -14,7 +14,8 @@ const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 export const SERVICE_FILE = join(repoRoot, '.practice', 'cache', 'route-service.json');
 const ROUTE_WORKER_ENTRY = 'packages/core/src/route-worker.ts';
 const REV_MEMO_TTL_MS = 5_000;
-const EXTRA_STRIPPED_ENV = new Set(['BUN_JSC_forceRAMSize', 'RS_HOST_POOL', 'HOST_POOL']);
+// RELEASE_PIN: the shared service runs the checkout, not the release of the live run that started it (release-pin-load.ts).
+const EXTRA_STRIPPED_ENV = new Set(['BUN_JSC_forceRAMSize', 'RS_HOST_POOL', 'HOST_POOL', 'RELEASE_PIN']);
 
 export type ServiceInfo = { pid: number; port: number; rev: string; dataKey: string; workers: number; started: number };
 

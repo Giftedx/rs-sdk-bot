@@ -139,7 +139,7 @@ describe('trades on an Iron Man stage', () => {
     test('the exempt ids are the server\'s partner-quest items', async () => {
         const { loadItems } = await import('../../knowledge/src/runtime-catalog');
         const byId = new Map((loadItems() as readonly { id: number; debugname: string }[]).map(i => [i.id, i.debugname]));
-        expect([...IRONMAN_TRADE_ITEMS].map(id => byId.get(id)).sort()).toEqual(
+        expect([...new Set([...IRONMAN_TRADE_ITEMS].map(id => byId.get(id)?.replace(/^cert_/, '')))].sort()).toEqual(
             ['arravcertificate', 'arravshield1', 'arravshield2', 'grip_keys', 'misc_key', 'petecandlestick', 'phoenixkey2'],
         );
     });

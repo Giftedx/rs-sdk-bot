@@ -60,7 +60,7 @@ import { savedProcessAlive, type ProcessStarts } from '../../core/src/session-ta
 import { isActiveSpecialist, RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { renameRetry } from '../../core/src/status';
 import { ownedAccounts } from '../../core/src/tradeguard';
-import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, cachedReleaseForAsync, workerEntries } from '../../core/src/worker-release';
+import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, cachedReleaseForAsync, ironmanJobAccount, workerEntries } from '../../core/src/worker-release';
 import { trimBrainResult, type BrainStatusSnapshot, type BrainWorkerRequest, type BrainWorkerResponse, type RetainedBrainResult } from './brain-worker-protocol';
 import { DRAIN_STOP_MS, DRAIN_STOP_TEXT, drainedFiles, pendingUpdateReader, type PendingUpdate } from './live-update/pending';
 import {
@@ -1725,13 +1725,16 @@ export function resolvedOrphanEnds(
 // swarm's, so they are left as they are.
 // `trade` comes from the job's script. An aio-logistics job can run a brain mission instead of a trade; the live
 // update reads the run's own work entry and lists such a run in the mark's `others`, so a listed run is drained.
-export type DrainRun = { accounts: readonly string[]; host: boolean; standing: boolean; trade: boolean; drained: readonly string[] };
+// `ironman`: a job of the Ironman live runner is not drained. It holds no update (its sessions name no work entry), it
+// runs its pinned release through a pull (packages/core/src/release-pin-load.ts) and takes the new one at its next stage
+// edge, so a drain stop would only end a plan row.
+export type DrainRun = { accounts: readonly string[]; host: boolean; standing: boolean; trade: boolean; drained: readonly string[]; ironman?: boolean };
 export function drainStopAccounts(pending: PendingUpdate | null, now: number, runs: readonly DrainRun[], busy: readonly string[]): string[] {
     if (!pending || now - (pending.since ?? pending.at) < DRAIN_STOP_MS) return [];
     const skip = new Set(busy.map(b => b.toLowerCase())), nonTrade = new Set((pending.others ?? []).map(o => o.toLowerCase())), out: string[] = [];
     for (const r of runs) {
         const trade = r.trade && !r.accounts.some(a => nonTrade.has(a.toLowerCase()));
-        if (r.host || r.standing || trade || !r.drained.length) continue;
+        if (r.host || r.standing || r.ironman || trade || !r.drained.length) continue;
         if (r.accounts.some(a => PROTECTED_ACCOUNTS.includes(a.toLowerCase()) || skip.has(a.toLowerCase()))) continue;
         out.push(...r.accounts);
     }
@@ -3210,6 +3213,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 return {
                     accounts: run.accounts, host: !!run.host, standing: !!p?.job.standing,
                     trade: !!p && /(?:^|\/)aio-logistics\.ts$/.test(p.job.script), drained: p ? updateDrainOf(pendingUpdate, p.job) : [],
+                    ironman: !!p && ironmanJobAccount(p.job) !== null,
                 };
             });
             const busyRecovery = [...recoveryDispatch.activeList.map(r => r.account), ...inheritedRecoveries.map(r => r.account)];

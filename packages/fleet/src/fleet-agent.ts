@@ -21,6 +21,7 @@ import { drainedFiles, readPendingUpdate } from './live-update/pending';
 import { clearSwarmStop, SWARM_STOP, swarmWroteStop, writeSwarmStop } from './swarm-stop';
 import { brainBusyAccounts, buildOrderPicker, readAgentJobs, swarmBusy } from './trade-plan';
 import { tradePreflight } from './trade-preflight';
+import { ironmanOrderRefusal } from '../../core/src/ironman-ground-gate';
 import { queueWorkerOutcome, tradeNoRouteOutcome } from './worker-outcome-inbox';
 import { askWorkersToLogOut } from './worker-stop';
 
@@ -455,6 +456,8 @@ export function planTradePass(o: {
     };
     const own = new Map<string, Omit<TradeWait, 'account' | 'order'>>();
     for (const t of due) {
+        const iron = ironmanOrderRefusal(t.order);
+        if (iron) { own.set(t.account.toLowerCase(), { kind: 'held', why: iron }); continue; }
         const drainHold = o.drain ? tradeDrainHold(t.order, t.account, drained, o.drain.target, o.runningOrders, o.receipts, o.drain.others) : null;
         const stopHeld = o.halt || t.busy || drainHold ? undefined : o.stopHeld?.(t.account);
         const claimHeld = o.halt || t.busy || drainHold || stopHeld ? undefined : claimWait(t.order, t.account);

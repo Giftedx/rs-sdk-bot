@@ -274,3 +274,14 @@ test('shouldGateAgentSyncOnInfra does not let bot remote_git_claim timeouts star
     expect(shouldGateAgentSyncOnInfra({ allowed: false, waitMs: 30_000, openUntil: 1000, kind: 'proxy', consecutiveFailures: 2, reason: 'proxy' })).toBe(true);
     expect(shouldGateAgentSyncOnInfra({ allowed: false, waitMs: 30_000, openUntil: 1000, kind: 'server_drain', consecutiveFailures: 1, reason: 'server_drain' })).toBe(true);
 });
+
+test('an order that names a protected Iron Man account holds both parties, and nothing starts', () => {
+    const iron = order('1795638493244-haggisiron-knightstick-0000000000000001', 'HaggisIron', 'Knightstick', MK.start);
+    const ironOwners = new Map([...owners, ['haggisiron', { side: 'local', server: 's' }]]);
+    const p = pass({ orders: [iron], owners: ironOwners });
+    expect(starts(p)).toEqual([]);
+    expect(waits(p)).toEqual({
+        HaggisIron: 'held: Iron Man account HaggisIron never trades by fleet order',
+        Knightstick: 'held: Iron Man account HaggisIron never trades by fleet order',
+    });
+});

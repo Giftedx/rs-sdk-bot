@@ -43,6 +43,7 @@ import { kitItems } from '../packages/planner/src/pk-kits';
 import { kitFrom } from '../packages/workers/src/pvp/wild-rules';
 import { SQUAD_OPTS, SQUAD_POST, squadEscapeSpell, squadStartFood } from '../packages/workers/src/pvp/squad';
 import { sumCounts } from '../packages/core/src/inventory-count';
+import { isProtectedIronmanName } from '../packages/core/src/ironman-ground-gate';
 
 const require = createRequire(import.meta.url);
 const getShopProfiles = () => (require('../packages/workers/src/market/shop-buy') as typeof import('../packages/workers/src/market/shop-buy')).PROFILES;
@@ -747,6 +748,8 @@ export function stagingPlan(candidates: readonly Account[], fleet: readonly Acco
     const spare = new Map<string, Map<number, Item>>();
     for (const a of fleet) {
         // No donor with an old bank read, and none that cannot walk to a meeting.
+        // No protected Iron Man account: a trade ends its status.
+        if (isProtectedIronmanName(a.name)) continue;
         if (a.bankAt === null || (now - a.bankAt) / 3_600_000 > rule.maxDonorBankAgeHours || inWestArdougne(a.pos) || wildernessLevel(a.pos.x, a.pos.z) > 0) continue;
         const pick = byName.get(a.name.toLowerCase()), stock = new Map<number, Item>();
         for (const i of pick ? [...holdings(a).values()].filter(i => gear.has(i.id) && gear.get(i.id)!.slot !== 'quiver') : a.bank) stock.set(i.id, { id: i.id, name: i.name, count: (stock.get(i.id)?.count ?? 0) + i.count });
@@ -763,7 +766,8 @@ export function stagingPlan(candidates: readonly Account[], fleet: readonly Acco
         const me = candidates.find(a => a.name === pick.account)!;
         for (const need of pick.needs.filter(n => n.blocking === blocking)) {
             let left = need.count;
-            const donors = fleet.filter(d => d.name !== me.name && spare.has(d.name)).map(d => ({ d, rows: [...spare.get(d.name)!.values()].filter(i => i.count > 0 && need.accept(i)) }))
+            // A protected Iron Man account takes nothing by trade: each of its needs stays a gap.
+            const donors = fleet.filter(d => d.name !== me.name && spare.has(d.name) && !isProtectedIronmanName(me.name)).map(d => ({ d, rows: [...spare.get(d.name)!.values()].filter(i => i.count > 0 && need.accept(i)) }))
                 .filter(x => x.rows.length);
             const total = (rows: readonly Item[]) => sumCounts(rows), covers = (rows: readonly Item[]) => total(rows) >= need.count;
             donors.sort((x, y) => Number(covers(y.rows)) - Number(covers(x.rows)) || (covers(x.rows) ? cheb(x.d.pos, me.pos) - cheb(y.d.pos, me.pos) : total(y.rows) - total(x.rows)));
