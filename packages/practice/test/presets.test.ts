@@ -2,8 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { applyPreset, type SaveConfig } from '../src/presets';
-import { presetCurrentLevels } from '../src/presets/apply';
+import { applyPreset, presetCurrentLevels, type SaveConfig } from '../src/presets';
 import { createSaveData } from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { parsePracticeSave } from '../../../scripts/measure/fleet-player-save';
 
