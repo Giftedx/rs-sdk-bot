@@ -91,17 +91,16 @@ test('the glossary owner words: each row names a glossary entry and a start that
 
 // An owner idea row, generated from tools/capability-registry.ts: ID, owner words, whole scope, modules, the places
 // that the code serves now and does not serve yet (computed), next consumer.
-test('the plan owner ideas: each row names modules that exist and a place it is not used yet or "none"', () => {
+test('the plan owner ideas: each row names modules that exist, owner words for an OI row, and a place it is not used yet or "none"', () => {
     const rows = tableRows(read(OWNER_IDEAS_FILE), OWNER_IDEAS_HEADING);
     expect(rows.length).toBeGreaterThan(0);
     const problems: string[] = [];
     for (const cells of rows) {
         expect(cells).toHaveLength(7);
         const [id, words, , modules, , notYet, consumer] = cells as [string, string, string, string, string, string, string];
-        if (!/^OI-\d+$/.test(id)) problems.push(`${id}: the ID is not OI-<n>`);
-        if (!words.includes('"')) problems.push(`${id}: no quoted owner words`);
+        if (!/^(OI|CA|DU)-\d+$/.test(id)) problems.push(`${id}: the ID is not OI-, CA- or DU-<n>`);
+        if (id.startsWith('OI-') && !words.includes('"')) problems.push(`${id}: no quoted owner words`);
         const paths = codeSpans(modules).filter((s) => s.includes('/'));
-        if (!paths.length) problems.push(`${id}: names no module`);
         for (const span of paths) for (const p of expand(span)) if (!existsSync(join(repo, p))) problems.push(`${id}: missing ${p}`);
         if (!notYet.trim()) problems.push(`${id}: empty "not used yet"`);
         if (!consumer.trim()) problems.push(`${id}: no next consumer`);

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { brief } from './brief';
 import { CAPABILITIES, type Capability } from './capability-registry';
 import {
-    entryStatus, ideaLines, parallelCopies, planBlocks, PLAN_FILE, referencesIn, regeneratePlan, REPO, repoReader, search, searchDocs, sourceFiles, stem, terms,
+    duplicateBodies, entryStatus, functionBodies, generatedBlocks, ideaLines, parallelCopies, referencesIn, regeneratePlan, REPO, repoReader, search, searchDocs, sourceFiles, stem, terms,
 } from './capabilities';
 
 const read = repoReader();
@@ -18,11 +18,12 @@ test('each registry entry names paths that exist, a unique ID, owner words or a 
     const problems: string[] = [];
     const ids = new Set<string>();
     for (const e of CAPABILITIES) {
-        if (!/^(OI|CA)-\d+$/.test(e.id)) problems.push(`${e.id}: the ID is not OI-<n> or CA-<n>`);
+        if (!/^(OI|CA|PC|SP|UF|DU)-\d+$/.test(e.id)) problems.push(`${e.id}: the ID is not OI-, CA-, PC-, SP-, UF- or DU-<n>`);
         if (ids.has(e.id)) problems.push(`${e.id}: duplicate ID`);
         ids.add(e.id);
         if (e.id.startsWith('OI-') && (e.owner === 'code audit' || !e.owner.length)) problems.push(`${e.id}: an owner idea quotes the owner`);
-        if (e.id.startsWith('CA-') && (e.owner !== 'code audit' || !e.source || !e.copies)) problems.push(`${e.id}: a code audit entry names its source and its copies`);
+        if (e.id.startsWith('PC-') && (e.owner !== 'code audit' || !e.source || !e.copies)) problems.push(`${e.id}: a parallel copies entry names its source and its copies`);
+        if (/^(CA|SP|UF|DU)-/.test(e.id) && !e.source) problems.push(`${e.id}: a code audit entry names its source`);
         if (e.id.startsWith('OI-') && !e.places.length) problems.push(`${e.id}: an owner idea lists its whole scope as places`);
         const paths = [...e.modules, ...e.places.flatMap(p => p.files), ...(e.copies?.members.map(m => m.path) ?? [])];
         for (const p of paths) if (read(p) === null) problems.push(`${e.id}: missing ${p}`);
@@ -34,9 +35,11 @@ test('each registry entry names paths that exist, a unique ID, owner words or a 
     expect(problems).toEqual([]);
 });
 
-test('the generated tables of the plan are current (bun tools/capabilities.ts --write)', () => {
-    const plan = read(PLAN_FILE)!.replace(/\r\n/g, '\n');
-    expect(regeneratePlan(plan, planBlocks(read, files))).toBe(plan);
+test('the generated tables of the plan and the owner ideas view are current (bun tools/capabilities.ts --write)', () => {
+    for (const [file, blocks] of Object.entries(generatedBlocks(read, files))) {
+        const text = read(file)!.replace(/\r\n/g, '\n');
+        expect(regeneratePlan(text, blocks, file)).toBe(text);
+    }
 });
 
 // Real owner phrasings from the transcripts (.practice/owner-ideas-audit/why-fixes-failed.md, C1 and C2): each found
@@ -47,9 +50,10 @@ test.each<[string, string[], string | null]>([
     ['contested', ['OI-1'], 'packages/core/src/gather/respawn-race.ts'],
     ['rival', ['OI-1'], 'packages/core/src/rival-feed.ts'],
     ['wait offline', ['OI-1'], 'packages/core/src/wait-offline.ts'],
-    ['all respawns and stock', ['OI-1', 'OI-2'], null],
-    ['blind-act', ['OI-2'], 'packages/core/src/gather/respawn-race.ts'],
-    ['reinventing the wheel', ['OI-3'], null],
+    ['all respawns and stock', ['OI-1'], null],
+    ['blind-act', ['OI-1'], 'packages/core/src/gather/respawn-race.ts'],
+    ['reinventing the wheel', ['OI-23'], null],
+    ['merge on green', ['OI-2'], null],
 ])('the owner phrase "%s" finds its entries and code', (phrase, ids, file) => {
     const r = search(phrase, docs, { ownerWords: 5, taskMap: 5, files: 12 });
     const found = r.entries.map(h => h.doc.key);
@@ -116,5 +120,20 @@ test('the brief of an owner phrase carries the entry, its places not served yet,
     expect(text).toContain('Not served yet');
     expect(text).toContain('packages/workers/src/combat/npc-spot.ts');
     expect(text).toContain('Cheapest check: bun test');
-    expect(brief('CA-8')).toContain('Parallel copies');
+    expect(brief('PC-8')).toContain('Parallel copies');
+});
+
+test('the duplicate body scan finds a function copied into another file, identical or near', () => {
+    const long = Array.from({ length: 12 }, (_, i) => `    const v${i} = input * ${i} + offset;`).join('\n');
+    const files: Record<string, string> = {
+        'packages/core/src/a.ts': `export function shared(input: number, offset: number): { n: number } {\n${long}\n    return { n: v1 };\n}\n`,
+        'tools/b.ts': `function shared(input: number, offset: number) {\n${long}\n    return { n: v1 };\n}\n`,
+        'tools/c.ts': `// a comment\nfunction near(input: number, offset: number) {\n${long}\n    return { n: v2 };\n}\n`,
+        'tools/d.ts': `function near(input: number, offset: number) {\n${long}\n    return { n: v3 };\n}\n`,
+        'scripts/generated/e.ts': `function shared(input: number, offset: number) {\n${long}\n}\n`,
+    };
+    expect(functionBodies(files['packages/core/src/a.ts']!).map(f => f.name)).toEqual(['shared']);
+    const found = duplicateBodies(Object.keys(files), f => files[f] ?? null);
+    expect(found.identical).toEqual(['shared: packages/core/src/a.ts, tools/b.ts']);
+    expect(found.near).toEqual(['near: tools/c.ts, tools/d.ts', 'shared: packages/core/src/a.ts, tools/b.ts']);
 });

@@ -36,7 +36,7 @@ The owner asks in plain words. Each row maps those words to the glossary term an
 | "merge when green", "release both", "make it live" | Live update, Worker release | `bun packages/fleet/src/live-update.ts --dry` |
 | "standing rules", "you know what I will approve" | Standing rule | `AGENTS.md` |
 | "stop it", "pause it", "turn it off" | Owner stop file | `packages/fleet/src/swarm-stop.ts` |
-| "chat vapor", "open requests", "is everything done" | Owner request | `research/owner-requests.md` |
+| "chat vapor", "open requests", "is everything done" | Owner request | `bun tools/brief.ts "<owner words>"`, `research/owner-requests.md` |
 | "kit", "cheapest kit", "army kits" | PK kit | `bun tools/gear.ts kit <kit>` |
 | "gear it", "loadout", "smartest weapon", "attack styles" | Loadout | `scripts/gear-reconcile.ts` |
 | "BiS", "best in slot", "best gear" | Best-in-slot | `bun tools/gear.ts best <slot>` |
@@ -341,9 +341,9 @@ _Avoid_: standing order, standing job (for a rule)
 _Source_: [AGENTS.md](AGENTS.md#project-working-guide), [Scoreboards](docs/plans/joined-plan.md#scoreboards)
 
 **Owner request**:
-One numbered owner ask, with its status, evidence and next action. An ask that the chat named and no work closed (chat vapor) gets a row here.
+One owner ask. It is an entry of the capability registry (`tools/capability-registry.ts`, OI-<n>) with the owner's words, the whole scope as places and the places that the code does not serve yet. The hosted dashboard appends a new ask as a numbered inbox row of `research/owner-requests.md`, and an agent loads it into the registry. An ask that the chat named and no work closed (chat vapor) gets an entry.
 _Avoid_: todo, chat vapor (as a file name)
-_Source_: `research/owner-requests.md`
+_Source_: `tools/capability-registry.ts`, `tools/capability-owner-ideas.ts`, `research/owner-requests.md`
 
 **Status check**:
 `bun tools/now.ts`: free memory, stop files, controllers, heavy jobs, Fleet Brain chains, alerts and the checkouts against `origin/master`. For one live Ironman account, read the status file with `scripts/ironman-live-run/live-watch.ts` and the stage table with `scripts/ironman-live-run/stage-table.ts`. The dashboard shows the same status files.
@@ -433,7 +433,7 @@ _Avoid_: lost Iron Man
 _Source_: `packages/core/src/ironman-status.ts`
 
 **Tick waste**:
-The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. Three reports read it. `scripts/ironman-live-run/stage-table.ts` reads Ironman live logs, `tools/route-ledger.ts` reads hosted practice route runs, and `tools/tick-waste.ts` reads swarm logs.
+The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. The design is one count, `summarize` in `packages/core/src/ledger.ts`, that every report calls. The three reports sum the line with their own code, and that is debt: `scripts/ironman-live-run/stage-table.ts` (Ironman live logs), `tools/route-ledger.ts` (hosted practice route runs) and `tools/tick-waste.ts` (swarm logs). The PC-12 ratchet of `tools/check-architecture.ts` counts the copies, and the count can only go down.
 _Avoid_: lag, downtime
 _Source_: `packages/core/src/ledger.ts`, `tools/tick-waste.ts`, `tools/route-ledger.ts`
 
@@ -463,9 +463,9 @@ _Avoid_: log out thing, reconnect (for a relog)
 _Source_: `vendor/rs-sdk/server/engine/src/util/Playtime.ts`, `packages/planner/src/haggis/model.ts`, `packages/workers/src/gather/thieving.ts`, `packages/core/src/bot/relog.ts`
 
 **Respawn spotter**:
-An account that stands near a contested spawn and records when each rock or NPC goes and comes back. A runner reads the record and waits logged out until just before the respawn. Two spotters exist: one for runite rocks and one for NPCs. `respawnTicks` in the mining rotation holds the rock rates.
+An account that stands near a contested spawn and records when each rock or NPC goes and comes back. A runner reads the record and waits logged out until just before the respawn. One primitive is the spotter: `respawnSpotter` in `packages/core/src/gather/respawn-race.ts`. The rock spotter (`rockSpotter`, `packages/workers/src/gather/runite-spot.ts`) and the NPC spotter (`npcSpotter`, `packages/workers/src/combat/npc-spot.ts`) that keep their own loop are debt that the PC-8 ratchet of `tools/check-architecture.ts` counts. `respawnTicks` in the mining rotation holds the rock rates. The whole scope is the OI-1 entry of the capability registry (`bun tools/brief.ts OI-1`).
 _Avoid_: watcher, sniper
-_Source_: `packages/workers/src/gather/runite-spot.ts`, `packages/workers/src/combat/npc-spot.ts`, `packages/core/src/wait-offline.ts`
+_Source_: `packages/core/src/gather/respawn-race.ts`, `packages/workers/src/gather/runite-spot.ts`, `packages/workers/src/combat/npc-spot.ts`, `packages/core/src/wait-offline.ts`
 
 **Alt**:
 The partner account that a plan row with `needsAlt` uses for a quest that needs two players, such as Shield of Arrav (`altRole: 'arrav'`). `stageAlt` picks it from the `--alt` and `--arrav-alt` flags of the live runner. No code moves the alt into place before its stage.
@@ -520,7 +520,7 @@ _Avoid_: shopping list, requirements (for the bill)
 _Source_: `packages/planner/src/supply-bill.ts`, `packages/planner/src/supply-route.ts`
 
 **Shop stock**:
-The live count of an item on a shop shelf. Three stores keep it. `shop-shelf.ts` holds the last count per item and shop, `shop-seen.ts` holds each shop open and the chance that a shop has an item, and `shop-memory.ts` holds the cooldown of a drained shop.
+The live count of an item on a shop shelf. One store owns it: `packages/core/src/shop-shelf.ts`, the last count per item and shop. The two other stores are debt that the PC-13 ratchet of `tools/check-architecture.ts` counts: `shop-seen.ts` holds each shop open and the chance that a shop has an item, and `shop-memory.ts` holds the cooldown of a drained shop. CA-5 of the capability registry names the one buyer that reads the store.
 _Avoid_: shop cache
 _Source_: `packages/core/src/shop-shelf.ts`, `packages/core/src/shop-seen.ts`, `packages/core/src/shop-memory.ts`
 

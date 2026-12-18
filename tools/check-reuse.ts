@@ -4,14 +4,17 @@
 //   new: <new path> differs from <existing path>: <reason>
 // A failure prints the 5 nearest existing modules (by name, exports and header comment) and the matching entries.
 // The added files come from the diff against the merge base, so a PR that adds no module passes.
-// Usage: bun tools/check-reuse.ts [--base <ref>] [--body-file <path>]
+// It also holds a ratchet: the bench cases and the tools that no other file names (tools/capabilities.ts unnamedItems)
+// are listed in tools/unnamed-baseline.json, and a case or tool that is not on the list fails. A listed item that
+// gains a name is a note; bun tools/check-reuse.ts --write-unnamed-baseline rewrites the list.
+// Usage: bun tools/check-reuse.ts [--base <ref>] [--body-file <path>] [--write-unnamed-baseline]
 //   In a pull_request run the base is the first parent of the merge commit, and the body is read live from the
 //   GitHub API (PR_NUMBER, GITHUB_REPOSITORY, GH_TOKEN), so a body edit and a rerun of the job pass.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
-import { readFileSync } from 'node:fs';
-import { posix } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { CAPABILITIES } from './capability-registry';
-import { fileDoc, headerComment, rank, referencesIn, registryPaths, REPO, repoReader, search, searchDocs, sourceFiles, terms, type Reader } from './capabilities';
+import { corpusFiles, fileDoc, headerComment, rank, referencesIn, registryPaths, REPO, repoReader, search, searchDocs, sourceFiles, terms, unnamedItems, type Reader, type Unnamed } from './capabilities';
 
 export const REUSE_SCOPES: readonly RegExp[] = [/^packages\/[^/]+\/src\//, /^scripts\/route\//, /^scripts\/ironman-live-run\//, /^tools\//];
 
@@ -120,26 +123,59 @@ export function prBody(argv: readonly string[], env: NodeJS.ProcessEnv = process
     return null;
 }
 
+export const UNNAMED_BASELINE_FILE = 'tools/unnamed-baseline.json';
+
+// The bench case keys (the AIO bench and the fishing cases) and the unnamed cases and tools of the repo.
+export async function scanUnnamed(root = REPO): Promise<Unnamed> {
+    const { benchCases } = await import('../scripts/measure/aio-bench-cases');
+    const { FISHING_BENCH_CASES } = await import('../scripts/measure/fishing-bench-cases');
+    const keys = [...benchCases(), ...FISHING_BENCH_CASES].map(c => c.key);
+    return unnamedItems(keys, corpusFiles(root), repoReader(root));
+}
+
+// New unnamed items fail; listed items that gained a name are notes.
+export function unnamedRatchet(found: Unnamed, baseline: Unnamed): { errors: string[]; notes: string[] } {
+    const errors: string[] = [], notes: string[] = [];
+    for (const kind of ['cases', 'tools'] as const) {
+        const known = new Set(baseline[kind]), now = new Set(found[kind]);
+        for (const x of found[kind]) if (!known.has(x)) errors.push(kind === 'cases'
+            ? `bench case ${x} is named by no file: name it where it runs (a CI job, a bench pattern, a doc row) or delete it`
+            : `tool ${x} is named by no other file: call it from the code, a workflow or a doc, or delete it`);
+        for (const x of baseline[kind]) if (!now.has(x)) notes.push(`${x} is named now: bun tools/check-reuse.ts --write-unnamed-baseline drops it from ${UNNAMED_BASELINE_FILE}`);
+    }
+    return { errors, notes };
+}
+
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Usage: bun tools/check-reuse.ts [--base <ref>] [--body-file <path>]');
+        console.log('Usage: bun tools/check-reuse.ts [--base <ref>] [--body-file <path>] [--write-unnamed-baseline]');
         process.exit(0);
     }
+    const found = await scanUnnamed();
+    if (argv.includes('--write-unnamed-baseline')) {
+        writeFileSync(join(REPO, UNNAMED_BASELINE_FILE), `${JSON.stringify(found, null, 1)}\n`);
+        console.log(`check-reuse: wrote ${UNNAMED_BASELINE_FILE} (${found.cases.length} cases, ${found.tools.length} tools)`);
+        process.exit(0);
+    }
+    const ratchet = unnamedRatchet(found, JSON.parse(readFileSync(join(REPO, UNNAMED_BASELINE_FILE), 'utf8')) as Unnamed);
+    for (const n of ratchet.notes) console.log(`check-reuse: note ${n}`);
+    for (const e of ratchet.errors) console.error(`check-reuse: FAIL ${e}`);
+    console.log(`check-reuse: ${found.cases.length} bench cases and ${found.tools.length} tools named by no file (${UNNAMED_BASELINE_FILE})`);
     const base = resolveBase(argv);
     const added = addedFiles(base);
     const scoped = added.filter(inReuseScope);
     if (!scoped.length) {
-        console.log(`check-reuse: ok (${added.length} added files, no new module in scope; base ${base.slice(0, 10)})`);
-        process.exit(0);
+        console.log(`check-reuse: ${ratchet.errors.length ? 'FAIL' : 'ok'} (${added.length} added files, no new module in scope; base ${base.slice(0, 10)})`);
+        process.exit(ratchet.errors.length ? 1 : 0);
     }
     const read = repoReader();
     const verdicts = judge(added, registryPaths(), parseBody(prBody(argv) ?? ''), read);
     const failed = verdicts.filter(v => !v.ok);
     for (const v of verdicts.filter(v => v.ok)) console.log(`check-reuse: ok ${v.file} (${v.by})`);
     if (!failed.length) {
-        console.log(`check-reuse: ok (${scoped.length} new modules, each joins the registry or the PR body names why)`);
-        process.exit(0);
+        console.log(`check-reuse: ${ratchet.errors.length ? 'FAIL' : 'ok'} (${scoped.length} new modules, each joins the registry or the PR body names why)`);
+        process.exit(ratchet.errors.length ? 1 : 0);
     }
     const files = sourceFiles();
     const docs = searchDocs(REPO, read, files);

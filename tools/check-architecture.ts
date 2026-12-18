@@ -1,8 +1,8 @@
 // Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, slow-banking regressions in route scripts and workers, imports of scripts/*.ts shims, and a new copy of a known parallel job.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { CAPABILITIES } from './capability-registry';
-import { parallelCopies, repoReader, sourceFiles } from './capabilities';
+import { duplicateBodies, parallelCopies, repoReader, sourceFiles } from './capabilities';
 
 export const GUARD_DISABLE_ALLOWLIST: ReadonlySet<string> = new Set([
     'scripts/combat-quest-specialists.ts',
@@ -121,12 +121,14 @@ export const WORKER_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
     'packages/workers/src/shared/specialist-common.ts': 2,
 };
 
-// The copies of each job that the code audit found done in more than one place (CA-<n> entries of
+// The copies of each job that the code audit found done in more than one place (PC-<n> entries of
 // tools/capability-registry.ts, counted by tools/capabilities.ts parallelCopies). A cap can only go down: a new copy
 // fails, and a removed copy fails until its cap is lowered to the new count.
 export const PARALLEL_COPIES_RATCHET: Readonly<Record<string, number>> = {
-    'CA-1': 3, 'CA-2': 12, 'CA-3': 7, 'CA-4': 2, 'CA-5': 2, 'CA-6': 3, 'CA-7': 2, 'CA-8': 3,
-    'CA-9': 2, 'CA-10': 2, 'CA-11': 2, 'CA-12': 3, 'CA-13': 3, 'CA-14': 2, 'CA-15': 3, 'CA-16': 2,
+    'PC-1': 3, 'PC-2': 12, 'PC-3': 7, 'PC-4': 2, 'PC-5': 2, 'PC-6': 3, 'PC-7': 2, 'PC-8': 3,
+    'PC-9': 2, 'PC-10': 2, 'PC-11': 2, 'PC-12': 3, 'PC-13': 3, 'PC-14': 2, 'PC-15': 3, 'PC-16': 2,
+    'PC-17': 9, 'PC-18': 6, 'PC-19': 7, 'PC-20': 3, 'PC-21': 1, 'PC-22': 5, 'PC-23': 6, 'PC-24': 12,
+    'PC-25': 9, 'PC-26': 5, 'PC-27': 6, 'PC-28': 7, 'PC-29': 8, 'PC-30': 12,
 };
 
 // The ratchet errors of the parallel copies under rootDir.
@@ -139,6 +141,26 @@ export function parallelCopyErrors(rootDir: string, caps: Readonly<Record<string
         const where = parallelCopies(e, files, read);
         if (where.length > cap) errors.push(`${e.id} ${e.title}: ${where.length} copies exceed ratchet cap ${cap} (${where.join(', ')}); extend ${e.modules[0]} instead of adding a copy`);
         else if (where.length < cap) errors.push(`${e.id} ${e.title}: ${where.length} copies, below ratchet cap ${cap}; lower its cap in PARALLEL_COPIES_RATCHET to ${where.length}`);
+    }
+    return errors;
+}
+
+// The function names whose body is copied in another file (tools/capabilities.ts duplicateBodies): `identical` for the
+// same text, `near` for 85% of the same words. The lists can only shrink: a new copy fails, and a name that is no
+// longer copied fails until it leaves the list. Rewrite with bun tools/check-architecture.ts --write-dup-baseline
+// only after a merge of copies.
+export const DUP_BODY_BASELINE_FILE = 'tools/duplicate-bodies.json';
+export interface DupBaseline { identical: string[]; near: string[] }
+
+export function duplicateBodyErrors(rootDir: string, baseline?: DupBaseline): string[] {
+    const base = baseline ?? (JSON.parse(readFileSync(join(rootDir, DUP_BODY_BASELINE_FILE), 'utf8')) as DupBaseline);
+    const found = duplicateBodies(sourceFiles(rootDir), repoReader(rootDir));
+    const errors: string[] = [];
+    for (const kind of ['identical', 'near'] as const) {
+        const known = new Set(base[kind]);
+        const now = new Map(found[kind].map(l => [l.slice(0, l.indexOf(':')), l]));
+        for (const [name, line] of now) if (!known.has(name)) errors.push(`duplicate function body (${kind}) ${line}: call the existing function instead of copying it`);
+        for (const name of known) if (!now.has(name)) errors.push(`duplicate function body (${kind}) ${name} is no longer copied: remove it from ${DUP_BODY_BASELINE_FILE}`);
     }
     return errors;
 }
@@ -315,10 +337,21 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
     // 7. Ratchet on the copies of known parallel jobs.
     errors.push(...parallelCopyErrors(rootDir));
 
+    // 8. Ratchet on duplicate function bodies (a fixture root with no baseline file skips it).
+    if (existsSync(join(rootDir, DUP_BODY_BASELINE_FILE))) errors.push(...duplicateBodyErrors(rootDir));
+
     return errors;
 }
 
 if (import.meta.main) {
+    if (process.argv.includes('--write-dup-baseline')) {
+        const root = resolve(import.meta.dir, '..');
+        const found = duplicateBodies(sourceFiles(root), repoReader(root));
+        const names = (l: string[]) => l.map(x => x.slice(0, x.indexOf(':')));
+        writeFileSync(join(root, DUP_BODY_BASELINE_FILE), `${JSON.stringify({ identical: names(found.identical), near: names(found.near) }, null, 1)}\n`);
+        console.log(`check-architecture: wrote ${DUP_BODY_BASELINE_FILE} (${found.identical.length} identical, ${found.near.length} near)`);
+        process.exit(0);
+    }
     const errors = checkArchitecture();
     if (errors.length) {
         for (const e of errors) console.error(`ARCH_FAIL ${e}`);

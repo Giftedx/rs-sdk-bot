@@ -59,6 +59,24 @@ Ask only for a decision that changes the result. Do not add design docs, approva
 
 On Windows every background subprocess uses `windowsHide:true`. Run only the services a job needs. Check ownership before stopping a process. A process started with `&` inside a shell call, or the inner script of a stopped background task, can keep running after the call ends: start background work only through the harness background option, and after you stop one, list processes by command line and stop the leftover that your session started. Stop a scratch preview or dev server right after its check; a scratch proxy of the dashboard `/events` stream that never closes its upstream reader grows by gigabytes and takes the PC under its free-memory floor.
 
+## Owner rules
+
+The owner gave these rules to agents in sessions; each holds for every agent (Claude Code, Codex, cloud sessions and subagents). The ID names the entry in [owner-requests.md](research/owner-requests.md#owner-ideas) with the owner's words.
+
+- Action or close each item named in passing; do not end on a list of open items. Before you say "done", check each owner message of the session against the result (OI-8).
+- Review each finished Iron Man stage unasked against the whole checklist: item sources, the run's own kills and pickups, kit, bench parity, luck below 5%, idle and online waits, contested resources and faster methods (OI-4, OI-20).
+- Never settle: cut the ticks, actions and packets of each stage, then of the next (OI-21). Bench each rival method against ours and take the wins; do not reject a method that was not measured (OI-17).
+- Build an owner idea for its whole scope, not for the first place, and record it in the capability registry in the same change (OI-55).
+- Keep working on useful tasks while the owner is away. Wake on events, not timers, and check the subscription usage before you add recurring model work (OI-63, OI-226).
+- Confirm each finding of a review, an audit or a subagent in the code before you act on it (OI-72).
+- A deploy never breaks a running bot or a live row: a running worker keeps its release until its row ends (OI-144).
+- Cover the whole game: for a new variant, generalize the worker for every variant from server data; never retarget it to one variant (OI-24).
+- Gold is replaceable: spend coins on useful kits, gear and supplies without asking (OI-48). Price every acquisition and upgrade in ticks (OI-96).
+- Play like a pro: research the methods of elite players and speedrunners, check them in the code, and apply them; move by the shortest path to the closest bank (OI-36, OI-166).
+- Run working scripts live with thin checks, not with large proofs (OI-192). Prove a faster method on helper accounts before you spend a fresh specialist clock (OI-125).
+- Random events are off on the live server; keep them off in practice (`RANDOM_EVENTS=0`), and keep the workers able to handle one (OI-155).
+- The planner always produces the best possible plan: measure its failures before you change it (OI-229).
+
 ## Several agents
 
 Several agents work at once: local sessions on this PC (Claude Code, Codex, Antigravity) and cloud sessions (Codex, Claude Code). Each takes work from its lane in [the plan](docs/plans/joined-plan.md) (or coordinates via `gh pr list` and `bun tools/now.ts` when unassigned).

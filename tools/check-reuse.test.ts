@@ -3,8 +3,8 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { repoReader, sourceFiles } from './capabilities';
-import { inReuseScope, judge, nearestModules, parseBody } from './check-reuse';
+import { repoReader, sourceFiles, unnamedItems, type Reader } from './capabilities';
+import { inReuseScope, judge, nearestModules, parseBody, unnamedRatchet } from './check-reuse';
 
 test('the scope is new non-test modules under packages/*/src, scripts/route, scripts/ironman-live-run and tools', () => {
     expect(inReuseScope('packages/core/src/x.ts')).toBe(true);
@@ -84,4 +84,31 @@ test('nearestModules ranks a would-be fourth spotter next to the spotters that e
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('a bench case is named by its key, its extra name, a family prefix or a bench pattern; a tool by its path or import', () => {
+    const files: Record<string, string> = {
+        'scripts/measure/skiller-bench-cases.ts': "key: 'skiller:cooking:wine', key: 'extra:lonely-case', key: 'extra:solo'",
+        'docs/a.md': 'Run `bun run bench skiller:cooking` and extra:clone-run1 on seed 7.',
+        'tools/hosted-bench.ts': "const pattern = '^extra:pat-(one|two)$';",
+        'tools/caller.ts': "import { x } from './called';",
+        'tools/called.ts': 'export const x = 1;',
+        'tools/lonely.ts': '// names tools/lonely.ts only in itself',
+        'scripts/measure/by-name.ts': '',
+        'docs/b.md': 'by-name.ts measures it.',
+    };
+    const read: Reader = f => files[f] ?? null;
+    const keys = ['skiller:cooking:wine', 'skiller:cooking:food', 'extra:clone-run1-dagger', 'extra:pat-one', 'extra:pat-three', 'extra:lonely-case', 'extra:solo'];
+    const found = unnamedItems(keys, Object.keys(files), read);
+    expect(found.cases).toEqual(['extra:pat-three', 'extra:lonely-case', 'extra:solo']);
+    // called.ts (import) and by-name.ts (file name) have a name; the other tools of the fixture have none.
+    expect(found.tools).toEqual(['scripts/measure/skiller-bench-cases.ts', 'tools/hosted-bench.ts', 'tools/caller.ts', 'tools/lonely.ts']);
+});
+
+test('the unnamed ratchet fails a new unnamed item and notes a listed item that gained a name', () => {
+    const r = unnamedRatchet({ cases: ['extra:new', 'extra:old'], tools: [] }, { cases: ['extra:old'], tools: ['tools/gone.ts'] });
+    expect(r.errors).toHaveLength(1);
+    expect(r.errors[0]).toContain('extra:new');
+    expect(r.notes).toHaveLength(1);
+    expect(r.notes[0]).toContain('tools/gone.ts');
 });

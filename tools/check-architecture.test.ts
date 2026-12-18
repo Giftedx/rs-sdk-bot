@@ -106,9 +106,9 @@ test('check-architecture holds the parallel copies at their caps: a new copy fai
         mkdirSync(join(dir, 'packages/workers/src/pvp'), { recursive: true });
         writeFileSync(join(dir, 'packages/workers/src/pvp/one.ts'), 'export function isMulti(x: number) { return x > 0; }\n');
         writeFileSync(join(dir, 'packages/workers/src/pvp/two.ts'), 'export const inMulti = (x: number) => x > 0;\n');
-        const errs = parallelCopyErrors(dir, { ...PARALLEL_COPIES_RATCHET, 'CA-1': 1 });
-        expect(errs.some(e => e.startsWith('CA-1 ') && e.includes('2 copies exceed ratchet cap 1'))).toBe(true);
-        expect(errs.some(e => e.startsWith('CA-2 ') && e.includes('lower its cap'))).toBe(true);
+        const errs = parallelCopyErrors(dir, { ...PARALLEL_COPIES_RATCHET, 'PC-1': 1 });
+        expect(errs.some(e => e.startsWith('PC-1 ') && e.includes('2 copies exceed ratchet cap 1'))).toBe(true);
+        expect(errs.some(e => e.startsWith('PC-2 ') && e.includes('lower its cap'))).toBe(true);
         expect(parallelCopyErrors(dir, {}).every(e => e.includes('no cap in PARALLEL_COPIES_RATCHET'))).toBe(true);
     } finally {
         rmSync(dir, { recursive: true, force: true });
