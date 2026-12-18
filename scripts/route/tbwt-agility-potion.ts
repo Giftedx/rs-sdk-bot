@@ -1,5 +1,6 @@
 // Strict Agility potion(4) (3032) maker for Tai Bwo Wannai Trio (planner row qp-mid-skilling).
-// Earns 6 Brimhaven Agility Arena tickets -> buys 2x Toadflax (2998) -> gathers 2x Vial of water (227) from Ardougne
+// Earns 6 Brimhaven Agility Arena tickets -> buys 2x Toadflax (2998) -> gets 2x Vial of water (227): owned empty vials
+// (229) filled at the nearest sink, then the nearest seller (Jiminua before the boat leaves Karamja), then the Ardougne
 // Chaos Druid Tower (Thieving >= 46) or Taverley Chaos Druids -> collects 2x Swamp toad (2150) at Gnome Stronghold ->
 // brews 2x Agility potion(3) (3034) and decants them into Agility potion(4) (3032) -> banks at Ardougne North Bank.
 // Usage: bun scripts/route/tbwt-agility-potion.ts <account>
@@ -17,8 +18,11 @@ import { goTo } from '../../packages/core/src/walk';
 import { BRIMHAVEN_ARENA, inBrimhavenArena, inBrimhavenPit } from '../../packages/workers/src/agility/courses';
 import { createTaverleyTravel, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { countById } from '../../packages/core/src/inventory-count';
+import { buyFromShops, sellerBuy } from '../../packages/workers/src/quest/sweep-travel';
+import { gatherItems } from '../../packages/core/src/gather/execute';
 
 export const VIAL_WATER = 227;
+export const VIAL_EMPTY = 229;
 export const COINS = 995;
 export const SWAMP_TOAD = 2150;
 export const TOADS_LEGS = 2152;
@@ -32,7 +36,6 @@ export const AGILITY_POT_2 = 3036;
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const ARDY_NORTH_BANK = { x: 2616, z: 3332, level: 0 } as const;
-const ARDY_AEMAD = { x: 2613, z: 3294, level: 0 } as const;
 const ARDY_PORT = { x: 2683, z: 3275, level: 0 } as const;
 const BRIMHAVEN_PORT = { x: 2772, z: 3234, level: 0 } as const;
 const GNOME_GATE_SOUTH = { x: 2461, z: 3381, level: 0 } as const;
@@ -224,7 +227,7 @@ async function ensureMainland(s: Session) {
     }
 }
 
-async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () => boolean) {
+async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () => boolean, beforeSail?: () => Promise<void>) {
     const pEnter = s.sdk.getState()!.player!;
     if (pEnter.worldX < 2740) {
         await charterShip(
@@ -654,6 +657,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
     }
     if (held(s, TOADFLAX) < wantToadflax) throw Error(`only traded ${held(s, TOADFLAX)}/${wantToadflax} Toadflax`);
 
+    await beforeSail?.();
     await charterShip(
         s,
         /^customs officer$/i,
@@ -703,44 +707,6 @@ async function dropUnbankables(s: Session) {
         const n0 = held(s, 2875);
         await s.direct({ type: 'dropItem', slot: toad.slot, reason: 'SDK' });
         await waitUntil(s, () => held(s, 2875) < n0, { timeoutTicks: 4 });
-    }
-}
-
-async function buyArdyAemadVials(s: Session, wantVials: number): Promise<void> {
-    if (held(s, VIAL_WATER) >= wantVials) return;
-    await walkToTile(s, ARDY_AEMAD, 'Aemad Adventuring Supplies', 2);
-    for (let attempt = 0; attempt < 4 && !s.sdk.getState()?.shop?.isOpen; attempt++) {
-        await closeUi(s);
-        const keeper = (s.sdk.getState()?.nearbyNpcs ?? [])
-            .filter(n => /^(aemad|kortan)$/i.test(n.name))
-            .sort((a, b) => a.distance - b.distance)[0];
-        if (!keeper) {
-            await waitTicks(s, 2);
-            continue;
-        }
-        const tradeOp = keeper.optionsWithIndex?.find(o => /^trade$/i.test(o.text))?.opIndex;
-        if (tradeOp !== undefined) {
-            await s.direct({ type: 'interactNpc', npcIndex: keeper.index, optionIndex: tradeOp, reason: 'SDK' });
-        } else {
-            await s.bot.openShop(/^(aemad|kortan)$/i).catch(() => {});
-        }
-        await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen || !!s.sdk.getState()?.dialog?.isOpen, { timeoutTicks: 8 });
-    }
-    if (!s.sdk.getState()?.shop?.isOpen) return;
-    try {
-        const shopItems = s.sdk.getState()?.shop?.shopItems ?? [];
-        const match = shopItems.find(si => si.id === VIAL_WATER || /^vial of water$/i.test(si.name ?? ''));
-        const need = Math.max(0, wantVials - held(s, VIAL_WATER));
-        if (match && match.count > 0 && need > 0) {
-            const before = held(s, VIAL_WATER);
-            await s.bot.buyFromShop(/^vial of water$/i, Math.min(need, match.count));
-            await waitUntil(s, () => held(s, VIAL_WATER) >= before + Math.min(need, match.count), { timeoutTicks: 6 });
-        }
-    } finally {
-        if (s.sdk.getState()?.shop?.isOpen) {
-            await s.bot.closeShop().catch(() => {});
-            await waitUntil(s, () => !s.sdk.getState()?.shop?.isOpen, { timeoutTicks: 6 });
-        }
     }
 }
 
@@ -834,21 +800,30 @@ async function gatherArdyDruidsVials(s: Session, wantVials: number, stop: () => 
         meleeProtect.release();
     }
 
-    if ((s.sdk.getState()?.player?.worldX ?? 9999) <= 2564) {
-        await s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
-        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2564 && (s.sdk.getState()?.player?.worldZ ?? 0) === 3356, { timeoutTicks: 6 });
-        for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 0) < 2565; i++) {
-            const door = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name)) && l.x === 2565 && l.z === 3356);
-            if (door) {
-                const openOpt = door.optionsWithIndex?.find(opt => /^open$/i.test(opt.text))?.opIndex ?? 1;
-                await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOpt);
-            } else {
-                await s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
-            }
-            await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2565, { timeoutTicks: 5 });
+    await leaveArdyDruidTower(s);
+}
+
+// The tower room is x 2560-2564, z 3354-3359 behind the locked door at 2565,3356. Live HaggisIron logged out inside it,
+// so a retry of the step starts there and leaves by the door before its first walk.
+const inArdyDruidTower = (p: { worldX: number; worldZ: number; level: number }) =>
+    p.level === 0 && p.worldX >= 2560 && p.worldX <= 2564 && p.worldZ >= 3354 && p.worldZ <= 3359;
+
+async function leaveArdyDruidTower(s: Session) {
+    const p = s.sdk.getState()?.player;
+    if (!p || !inArdyDruidTower(p)) return;
+    await s.direct({ type: 'walkTo', x: 2564, z: 3356, running: true, reason: 'SDK' });
+    await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2564 && (s.sdk.getState()?.player?.worldZ ?? 0) === 3356, { timeoutTicks: 6 });
+    for (let i = 0; i < 16 && (s.sdk.getState()?.player?.worldX ?? 0) < 2565; i++) {
+        const door = s.sdk.getState()?.nearbyLocs.find(l => (l.id === 2554 || l.id === 1532 || /door/i.test(l.name)) && l.x === 2565 && l.z === 3356);
+        if (door) {
+            const openOpt = door.optionsWithIndex?.find(opt => /^open$/i.test(opt.text))?.opIndex ?? 1;
+            await s.sdk.sendInteractLoc(door.x, door.z, door.id, openOpt);
+        } else {
+            await s.direct({ type: 'walkTo', x: 2566, z: 3356, running: true, reason: 'SDK' });
         }
-        if ((s.sdk.getState()?.player?.worldX ?? 0) < 2565) throw Error('Ardy druid tower exit door stayed shut');
+        await waitUntil(s, () => (s.sdk.getState()?.player?.worldX ?? 0) >= 2565, { timeoutTicks: 5 });
     }
+    if ((s.sdk.getState()?.player?.worldX ?? 0) < 2565) throw Error('Ardy druid tower exit door stayed shut');
 }
 
 export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; stop?: () => boolean } = {}) {
@@ -861,6 +836,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     }
 
     await dropUnbankables(s);
+    await leaveArdyDruidTower(s);
     await ensureMainland(s);
     const p0 = s.sdk.getState()!.player!;
     const initBank = [DRAYNOR_BANK, FALADOR_WEST_BANK, ARDY_NORTH_BANK]
@@ -882,7 +858,8 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     console.log(`[TBWT_POT] initBank=${initBank.x},${initBank.z} vials=${owned(s, VIAL_WATER)}/${wantVials} unf=${totalUnf} pot3=${total3}`);
 
     const useArdyTower = (s.sdk.getSkill('Thieving')?.baseLevel ?? 1) >= 46;
-    if (!useArdyTower && owned(s, VIAL_WATER) < wantVials) {
+    // An owned empty vial fills at the nearest sink or fountain (USE_SOURCES 227): no druid trip for it.
+    if (!useArdyTower && owned(s, VIAL_WATER) + owned(s, VIAL_EMPTY) < wantVials) {
         await depositPack(s, i => i.id === 2528 || i.id === 2875);
         const wornWep = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         const bankItems = s.sdk.getState()?.bank?.items ?? [];
@@ -931,7 +908,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         }
     }
 
-    if (!useArdyTower && owned(s, VIAL_WATER) + owned(s, TOADFLAX_UNF) + owned(s, AGILITY_POT_3) < 2) {
+    if (!useArdyTower && owned(s, VIAL_WATER) + owned(s, VIAL_EMPTY) + owned(s, TOADFLAX_UNF) + owned(s, AGILITY_POT_3) < 2) {
         throw Error(`insufficient Vials of water (227): ${owned(s, VIAL_WATER)}/${wantVials}`);
     }
 
@@ -951,6 +928,7 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     if (coinRow) await takeUpTo(COINS, Math.min(600, coinRow.count));
     if (held(s, COINS) < 260) throw Error(`need >= 260 coins for Brimhaven + boat, have ${held(s, COINS)}`);
     await takeUpTo(VIAL_WATER, 2);
+    await takeUpTo(VIAL_EMPTY, wantVials - held(s, VIAL_WATER));
     await takeUpTo(TOADFLAX_UNF, 2);
     await takeUpTo(TOADFLAX, 2);
     await takeUpTo(TOADS_LEGS, 2);
@@ -970,15 +948,29 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
         const invWep = s.sdk.getInventory().find(i => i.id === wep.id);
         if (invWep) await s.bot.equipItem(invWep);
     }
+    // Live HaggisIron plan-66 held 4 empty vials in the bank and farmed chaos druids for a 10/128 drop instead.
+    const fillVials = Math.min(held(s, VIAL_EMPTY), wantVials - held(s, VIAL_WATER));
+    if (fillVials > 0) {
+        const why = await gatherItems(s, await getWorld(), [{ id: VIAL_WATER, count: fillVials, how: 'use' }]);
+        console.log(`[TBWT_POT] vial fill empty=${fillVials} vials=${held(s, VIAL_WATER)}/${wantVials}${why ? ` ${why}` : ''}`);
+    }
 
     const wantToadflaxTotal = Math.max(0, 2 - held(s, TOADFLAX_UNF) - held(s, AGILITY_POT_3));
     console.log(`[TBWT_POT] need toadflax=${wantToadflaxTotal} vialsNeeded=${Math.max(0, wantVials - held(s, VIAL_WATER))} legsNeeded=${Math.max(0, 2 - held(s, AGILITY_POT_3))} coins=${held(s, COINS)}`);
+    // Every vial of water seller, nearest first (sellerBuy): Jiminua from Brimhaven, before the boat leaves Karamja.
+    const buyVials = async (where: string) => {
+        const p = s.sdk.getState()!.player!;
+        const b = sellerBuy(VIAL_WATER, wantVials - held(s, VIAL_WATER), { x: p.worldX, z: p.worldZ, level: p.level });
+        if (!b) return;
+        const why = await buyFromShops(s, await getWorld(), [b]);
+        console.log(`[TBWT_POT] vial buy ${where} from=${b.npc} vials=${held(s, VIAL_WATER)}/${wantVials}${why ? ` ${why}` : ''}`);
+    };
     if (held(s, TOADFLAX) < wantToadflaxTotal) {
-        await earnBrimhavenToadflax(s, wantToadflaxTotal, stop);
+        await earnBrimhavenToadflax(s, wantToadflaxTotal, stop, () => buyVials('karamja'));
     }
 
     if (held(s, VIAL_WATER) < wantVials) {
-        await buyArdyAemadVials(s, wantVials);
+        await buyVials('mainland');
     }
     if (useArdyTower && held(s, VIAL_WATER) < wantVials) {
         console.log(`[TBWT_POT] ardy druid tower vials=${held(s, VIAL_WATER)}/${wantVials}`);
