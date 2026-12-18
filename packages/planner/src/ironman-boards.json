@@ -192,8 +192,8 @@
       "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late. Combat 13: Shield of Arrav walks past the Varrock muggers (npc mugger, huntmode cowardly, vislevel 6), which hunt an account at combat 12 or less (Npc.ts check_nottoostrong: combat > 2 x vislevel). As the first row (combat 3, 10 Hitpoints) it fled from Mugger#175 at 3229,3389 at seeds 8 and 9 and stalled at seed 7 (practice route chain 50225894880).",
       "coins": {
         "gain": 600,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600. The row's shop step buys 3 thread (plan-stages.ts, varrock_fancy_dress; thread cost 1): 3 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10.",
-        "cost": 3
+        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600. The row's shop step buys 3 thread with 3 leather gloves and 3 leather boots for the Dig Site opal (plan-stages.ts threadAndDigKitOrder, varrock_fancy_dress; thread cost 1, gloves and boots 6): 39 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10.",
+        "cost": 39
       },
       "strict": {
         "segment": "ironman-plan-stages 33-qp-free-early",

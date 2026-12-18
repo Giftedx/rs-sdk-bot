@@ -14,8 +14,10 @@ import { PLAN_CANDIDATE_ROWS, PLAN_ROWS, START_ROW, type RowStep } from './plan-
 const rows = new Map(loadIronmanActivities().map(a => [a.id, a]));
 const itemCost = new Map<string, number>();
 const itemCostById = new Map<number, number>();
+const itemIdsByName = new Map<string, number[]>();
 for (const it of ITEMS as Array<{ id: number; name?: string; cost?: number }>) {
     if (it.name && !itemCost.has(it.name.toLowerCase())) itemCost.set(it.name.toLowerCase(), it.cost ?? 0);
+    if (it.name) itemIdsByName.set(it.name.toLowerCase(), [...(itemIdsByName.get(it.name.toLowerCase()) ?? []), it.id]);
     itemCostById.set(it.id, it.cost ?? 0);
 }
 
@@ -41,7 +43,7 @@ const arg = (text: string, key: string) => text.match(new RegExp(`(?:^| )${key}=
 
 /** The least coins a shop step spends from a full shelf at the base price, or null for a step that buys by XP
  *  (NATURES_TOTAL, NATURES_TO_LEVEL: the row's coins.shelf prices those). `shelfIds` names the row's shelves. */
-function stepSpend(step: RowStep, shelfIds: readonly string[]): { coins: number; what: string[] } | null {
+function stepSpend(step: RowStep, shelfIds: readonly string[]): { coins: number; what: string[]; ids?: number[] } | null {
     const t = step.text;
     const lundail = t.match(/scripts\/route\/lundail-laws\.ts (\d+)/);
     if (lundail) {
@@ -64,12 +66,20 @@ function stepSpend(step: RowStep, shelfIds: readonly string[]): { coins: number;
     const pattern = arg(t, 'ITEMS');
     const count = Number(arg(t, 'STOCK_TARGET'));
     if (!pattern || !Number.isFinite(count)) throw new Error(`shop step with no ITEMS or STOCK_TARGET: ${t}`);
-    const name = pattern.replace(/^\^|\$$/g, '').replace(/\./g, ' ').toLowerCase();
-    const cost = itemCost.get(name);
-    if (cost === undefined) throw new Error(`no item named ${name} (${t})`);
-    // A shelf of the row's coins.shelf prices this item: no fixed cost.
-    if (shelfIds.some(s => s.endsWith(name.replace(/ /g, '-')))) return { coins: 0, what: [] };
-    return { coins: shelfCostSpan(cost, 0, count, 10), what: [`${count} ${name}`] };
+    // ITEMS is a name pattern (aio-market.ts): every item it names is bought to STOCK_TARGET.
+    const re = new RegExp(pattern, 'i');
+    const names = [...itemCost.keys()].filter(n => re.test(n));
+    if (names.length === 0) throw new Error(`no item matches ${pattern} (${t})`);
+    let coins = 0;
+    const what: string[] = [];
+    const ids = names.flatMap(n => itemIdsByName.get(n) ?? []);
+    for (const name of names) {
+        // A shelf of the row's coins.shelf prices this item: no fixed cost.
+        if (shelfIds.some(s => s.endsWith(name.replace(/ /g, '-')))) continue;
+        coins += shelfCostSpan(itemCost.get(name)!, 0, count, 10);
+        what.push(`${count} ${name}`);
+    }
+    return { coins, what, ids };
 }
 
 /** Every stage need of `rowId` that its planner row does not gate. */
@@ -104,9 +114,13 @@ function unmodelledNeeds(rowId: string): string[] {
     const shelfIds = coinShelves(a).map(s => s.id);
     let need = 0;
     const what: string[] = [];
+    const bought = new Set<number>();
     for (const s of spec.steps) {
+        // A buy step skipped once an earlier step of the row has bought its items is that step's fallback.
+        if (s.skipIfOwnedIds?.length && s.skipIfOwnedIds.every(id => bought.has(id))) continue;
         const spend = stepSpend(s, shelfIds);
         if (!spend) continue;
+        for (const id of spend.ids ?? []) bought.add(id);
         need += spend.coins;
         what.push(...spend.what);
     }
