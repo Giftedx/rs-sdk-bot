@@ -524,6 +524,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
+    // The Ironman `next` order reaches Dragon Slayer with the fish rows' cooked fish banked and no stall cakes
+    // (plan-stages.ts dragon-slayer skips stall-cakes then). The live stage repacks fish at Draynor and kills Elvarg.
+    { key: 'extra:sweep-dragon-fish-bank', script: 'scripts/aio-quester.ts', preset: 'quest_dragon', scriptArgs: ['sweep', 'dragon', 'IRONMAN_LIVE_STAGE=1'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => i.id !== 379), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 },
+          { id: 329, count: 193 }, { id: 333, count: 318 }] },
+      pass: (s: string) => ok(s) && /^DRAGON_SAIL .*"id":329/m.test(s) && /^MILESTONE 16 /m.test(s) && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) },
     ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
       ['resume-s10-spawn', [{ id: 590, count: 1 }], /^QUEST_SWEEP_GATHER .*"item":33,"how":"spawn"/m, /^QUEST_SWEEP_LIGHT /m]] as const).map(([mode, banked, has, hasNot]) =>
       ({ key: `extra:sweep-ikov-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
