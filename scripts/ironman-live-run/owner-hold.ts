@@ -110,6 +110,11 @@ export function prestageVerdict(code: number, text: string): { block: boolean; r
     return { block: false, reason: 'partner staged' };
 }
 
+/** The env a stage gets from its finished pre-stage: its altPrepEnv only when the pre-stage passed. */
+export function prestageStageEnv(stage: { altPrepEnv?: Readonly<Record<string, string>> }, code: number, text: string): Record<string, string> {
+    return code === 0 && !prestageVerdict(code, text).block ? { ...stage.altPrepEnv } : {};
+}
+
 // Read on each launch and stage boundary. A controller may pause a run during prewarm or retry.
 export function liveHold(account: string, alt?: string,
     readConfig: () => string = () => readFileSync(config, 'utf8'),

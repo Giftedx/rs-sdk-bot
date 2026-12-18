@@ -12,7 +12,7 @@
 // Every skill roll here (Thieving lock 20/250, Smithing 61/245, Fletching 61/254, Agility 100/250) can fail at 99 with
 // a small chance; the bot repeats the action.
 // TT_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { openQuest, type PlanToken } from './quest-lib';
+import { killSettled, openQuest, type PlanToken } from './quest-lib';
 import { nextPickMatcher, touristTrapPicks } from '../../packages/workers/src/quest/tourist-trap-picks';
 
 const ITEM = {
@@ -385,10 +385,13 @@ try {
                     await q.waitUntil(() => q.cnt(ITEM.feather) > before, 6);
                     continue;
                 }
-                const ch = q.npc(/^chicken$/i);
-                if (!ch) { await q.waitTicks(2); continue; }
+                // A chicken at 0 hitpoints is dying: the attack goes to a live one while its body vanishes (killSettled).
+                const ch = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^chicken$/i.test(n.name) && n.hp !== 0)
+                    .sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (!ch) { await q.waitTicks(1); continue; }
+                const sentAt = q.T();
                 await q.attack(ch);
-                await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === ch.index) || (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.feather && g.distance <= 6), 10);
+                await q.waitUntil(() => killSettled(q.st(), ch.index, sentAt, q.T()), 10);
             }
         };
         await fletchDart();

@@ -427,6 +427,15 @@ export let talkEarly = 0;
 // True on the state before a plan's last batch reaches the server: a plan sent on state `sentAt` with `drain` batches
 // reaches it in ticks sentAt + 1 to sentAt + drain.
 export const planLastBatchNext = (tick: number, sentAt: number, drain: number): boolean => drain > 1 && tick === sentAt + drain - 1;
+// A kill for a drop needs no more ticks once the target shows 0 hitpoints: its drop lands when it vanishes, about 3 ticks
+// later, and the next attack can go first. It also ends when the target has left view, or when the player is out of
+// combat 2 ticks after the attack went out: the attack did not land. Route chain 50284592498 seed 8 waited 2 ticks a
+// kill for the body to vanish, and 10 ticks for an attack that did not land, at the Lumbridge chickens (Tourist Trap).
+export const killSettled = (st: any, index: number, sentAt: number, tick: number): boolean => {
+    const n = (st?.nearbyNpcs ?? []).find((m: any) => m?.index === index);
+    if (!n || n.hp === 0) return true;
+    return tick >= sentAt + 2 && st?.player?.combat?.inCombat === false;
+};
 let burstNote = false;
 const noteBursts = (): void => { if (!burstNote) { burstNote = true; process.on('exit', () => console.log(`NOTE bursts=${bursts} recorded=${recorded} Q_BURST=1`)); } };
 if (BURST) noteBursts();
@@ -1073,7 +1082,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             const left = () => Math.max(1, ticks - (s.tick() - sentAt));
             overflow.arm(ticks + 5);
             for (let quick = 0; ; quick++) {
-                const refused = refusal();
+                const refused = refusal(), unreached0 = msgCount(/can't reach that/i);
                 await send();
                 await waitUntil(s, () => until() || (fast && refused()) || message(), { timeoutTicks: left() });
                 for (let pages = 0; pages < 4 && !until() && message() && s.tick() - sentAt < ticks; pages++) {
@@ -1082,6 +1091,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
                     if (!until()) await waitUntil(s, () => until() || message(), { timeoutTicks: left() });
                 }
                 if (!fast || until() || !refused() || quick >= 4 || s.tick() - sentAt >= ticks) break;
+                // "I can't reach that!" ends the op: no effect follows, so the step sends again at once. Route chain
+                // 50278693727 seed 7 lost 2 ticks here at Ana's mine cart in each Tourist Trap run.
+                if (msgCount(/can't reach that/i) > unreached0) continue;
                 await waitUntil(s, until, { timeoutTicks: 2 });
                 if (until()) break;
             }
