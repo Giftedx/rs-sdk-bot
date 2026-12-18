@@ -47,6 +47,14 @@
    "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 19/16/16 t, server script holds 20/22/20 t)",
    "method": "KEEP: travel is the stop order of the row (Draynor spawns, the Earth rune spawn at 3195,3515, Almera, the Gnome dungeon, Glarial's tomb); every waste left is 1-3 t; the Earth rune relog costs 6 a board against about 100 t online; the Hadley can't-reach is cut by #2648"
   },
+  "dig-site": {
+   "reviews": [
+    "#2622",
+    "#2718"
+   ],
+   "practice": "hosted route chain 50296236556 (#2718 head 03f0a908a0, plan_account=MoreHaggis, --to dig-site, seeds 7/8/9): READY_ROW code pass on 3/3 seeds (wait bot wait 19/19/19 t); board cost 2283/2288/2822 t",
+   "method": "KEEP: bank-all at Al Kharid, then aio-quester sweep dig; the opal by panning (opalByDig=false on 3/3 seeds), the talisman by level-3 digs; travel 1577-1587 t over 1492-1497 t floors, 4 jumps; action 383-794 t over 188-362 t floors, the pan and dig chance rolls; planner 2446 t"
+  },
   "fight-arena": {
    "reviews": [
     "#2622",
