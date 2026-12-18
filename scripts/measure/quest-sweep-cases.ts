@@ -370,6 +370,23 @@ export function buildQuestSweepCases(): BenchCase[] {
         ...(points === 'low' ? { current: { Prayer: 6 } } : {}) },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":5,.*"inPlace":true/m.test(s) && /^RESULT ok attackXp=.* milestones=[\d,]*\b10\b/m.test(s)
         && (points === 'low') === /^WATERFALL_RECHARGE .*why=resume/m.test(s) } as BenchCase)),
+    // In Search of the Myreque from a started journal (resume.ts routequestJournalStage), %routequest is varp 387,
+    // %routequestmulti 388 (bits 20-22 the fixed bridge rungs, quest_routequest.varbit), %routequest_myreque_bits 389.
+    // Each case starts at the Canifis inn: from 20 to 96 the bot takes Cyreg's boat back to the Hollows. -25-one-rung:
+    // one rung fixed, so Repair on it says "already fixed" and the bot crosses it. -52-rungs: all three fixed, then
+    // Curpile. -65-two: Sani and Harold met, so their second lines. -70: the cutscene again. -85: the exit route.
+    // -97: the stranger only. Before the reader, the sweep refused any started In Search of the Myreque.
+    ...([
+        ['25-one-rung', 25, 1 << 20, 0],
+        ['52-rungs', 52, 7 << 20, 0],
+        ['65-two', 65, 7 << 20, 3],
+        ['70', 70, 7 << 20, 31],
+        ['85', 85, 7 << 20, 31],
+        ['97', 97, 7 << 20, 31],
+    ] as const).map(([name, stage, multi, bits]) => ({ key: `extra:sweep-routequest-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_routequest!, varps: { ...PRESETS.quest_routequest!.varps, 387: stage, 388: multi, 389: bits } },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
     // Monk's Friend from a started journal (resume.ts drunkmonkJournalStage): at 10 the den trip for the blanket, at 50
     // Cedric's cart (he took the water). Before the reader, the sweep refused any started Monk's Friend.
     ...([10, 50] as const).map(stage => ({ key: `extra:sweep-drunkmonk-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_drunkmonk',

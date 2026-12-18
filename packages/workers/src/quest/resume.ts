@@ -749,6 +749,45 @@ export function trollloveHeld(stage: number): readonly number[] {
     return [];
 }
 
+// In Search of the Myreque: %routequest (varp 387), quests/quest_routequest/configs/quest_routequest.constant (Vanstrom
+// 5, Cyreg 10 and 15, the planks 20, the Hollows 25, the guard 52, the questions 55, the hideout 60, Veliaf 65, the
+// cutscene 70, the ambush 80, the hellhound 85, the exit route 90, the wall 95, the ladder 97, the stranger 100) and
+// quest.constant:70 (complete 105). routequest_journal.rs2 adds a line for each stage reached, so the reader tests the
+// highest stage first. The journal shows 100 as 97: the stranger's talk queues the completion. At 65 it shows the five
+// members (%routequest_myreque_bits, varp 389) only once all are met: the reader gives that state as 66.
+export const ROUTEQUEST_MET = 66;
+export function routequestJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 105;
+    const stages: Array<[number, RegExp]> = [
+        [97, /I climbed out of the basement of the Inn to find myself/i],
+        [95, /I should try to find a way up to the surface/i],
+        [90, /he says I can get into the basement of the Inn through a secret wall/i],
+        [85, /I killed the hell hound and saved the rest of the Myreque/i],
+        [80, /I have to try and kill the hell hound/i],
+        [70, /I tried talking to Veliaf but he was still busy/i],
+        [ROUTEQUEST_MET, /I've introduced myself to all the members now/i],
+        [65, /he's asked me to introduce myself to the other members/i],
+        [60, /I need to look for the members of the Myreque now/i],
+        [55, /I need to find the entrance to the Myreque's hideout/i],
+        [52, /asked me to answer some questions before he'll let me/i],
+        [25, /I borrowed the boat and travelled to the 'Hollows'/i],
+        [20, /The boatman won't take me to the Myreque but I can use his boat/i],
+        [15, /I've persuaded the boatman to help me find the Myreque/i],
+        [10, /The boatman won't take me to the Myreque's hideout/i],
+        [5, /Vanstrom Klause asked me to take some weapons/i],
+        [0, /I can start this quest by talking to a stranger/i],
+    ];
+    return stages.find(([, re]) => re.test(text))?.[0];
+}
+
+// The blessed sickle fills the druid pouch for Cyreg (20); the planks, the steel nails and the hammer repair the bridge
+// rungs (52, routequest_hollow.rs2:126-185); the six steel weapons go to Veliaf (70). The pouch stays: it keeps the
+// ghasts off the food on the walk through Mort Myre to Cyreg's boat, the only way back to the Hollows.
+export function routequestSpent(stage: number): readonly number[] {
+    return [...(stage >= 20 ? [2963] : []), ...(stage >= 52 ? [960, 1539, 2347] : []), ...(stage >= 70 ? [1295, 1281, 1207, 1424, 1339] : [])];
+}
+
 // The Grand Tree: %grandtree, varp 150 (quest_grandtree.constant: 10 started, 20 Hazelmere, 30 told Narnode, 40 Glough,
 // 50 prisoner found, 60 Charlie, 70 journal found, 80 out of prison, 90 lumber order, 100 Charlie's clue, 110 invasion
 // plans, 120 twigs, 130 trapdoor open, 140 demon dead, 150 searching the roots; quest.constant complete 160). The lines
@@ -1363,6 +1402,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // staged pack holds the full counts, and the items talk waits for an empty grain stack (quest-eadgar.ts items).
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     trolllove: { key: 'troll_love', title: /Troll Romance/i, stage: trollloveJournalStage, complete: 45, from: trollloveFrom, spent: trollloveSpent, held: trollloveHeld },
+    routequest: { key: 'routequest', title: /In Search of the Myreque/i, stage: routequestJournalStage, complete: 105, spent: routequestSpent },
     // The blanket that the account took from the den before a stop at 10.
     drunkmonk: {
         key: 'drunkmonk', title: /Monk's Friend/i, stage: drunkmonkJournalStage, complete: 80, spent: drunkmonkSpent,
