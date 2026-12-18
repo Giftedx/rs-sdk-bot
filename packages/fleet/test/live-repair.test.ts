@@ -283,3 +283,37 @@ describe('a failed live Ironman stage holds across release changes until a new r
         expect(start(paused, ARGS).start).toEqual(['HaggisIron']);
     });
 });
+
+// Live MoreHaggis: `RESULT ok ready-stop before plan-17-tourist-trap ... logged out`, then `SUPERVISE end done after 1
+// runs` (.practice/swarm-logs/MoreHaggis.log line 2559). #2713 added the row, and the job did not start again.
+describe('a ready stop starts again only when the ready list holds its row', async () => {
+    const { startable } = await import('../src/swarm-stop');
+    const { missionSignature } = await import('../../core/src/session-mission');
+    const ARGS = ['--account', 'MoreHaggis', '--alt', 'Mightyrod', '--plan', 'optimized', '--resume', '--ready-only'];
+    const SIG = missionSignature({ script: 'scripts/ironman-live-run/live-runner.ts', account: 'MoreHaggis', args: ARGS });
+    const STOP = { stage: 'plan-17-tourist-trap', row: 'tourist-trap' };
+    const ended = (reason = 'done after 1 runs', readyStop: typeof STOP | null = STOP) =>
+        new Map([['MoreHaggis', { at: 1, reason, revision: SIG, release: '51d252caf9f6', ...(readyStop ? { readyStop } : {}) }]]);
+    const start = (end: ReturnType<typeof ended>, ready: (row: string) => boolean, release = '51d252caf9f6') =>
+        startable(['MoreHaggis'], false, end, () => Infinity, undefined, SIG, undefined, undefined, release, undefined, undefined, ready);
+
+    test('the row is not ready: the account waits offline, and a deploy does not change that', () => {
+        for (const release of ['51d252caf9f6', '0fa1eb30a6aa']) {
+            const r = start(ended(), () => false, release);
+            expect(r.start).toEqual([]);
+            expect(r.blocked.MoreHaggis).toBe('waiting offline: ready stop before plan-17-tourist-trap: row tourist-trap is not in the ready list');
+        }
+    });
+
+    test('the ready list holds the row: the job starts with the same args', () => {
+        const asked: string[] = [];
+        expect(start(ended(), row => (asked.push(row), row === 'tourist-trap')).start).toEqual(['MoreHaggis']);
+        expect(asked).toContain('tourist-trap');
+    });
+
+    test('a done end with no ready stop, and a stop file, stay as they are', () => {
+        expect(start(ended('done after 1 runs', null), () => true).blocked.MoreHaggis).toBe('ended: done after 1 runs');
+        const stopped = startable(['MoreHaggis'], false, ended(), () => Infinity, undefined, SIG, () => true, undefined, '51d252caf9f6', undefined, undefined, () => true);
+        expect(stopped.blocked.MoreHaggis).toBe('paused: stop file');
+    });
+});
