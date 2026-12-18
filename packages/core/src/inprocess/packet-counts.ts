@@ -11,6 +11,37 @@ export interface PacketCounts {
     stop(tick: number): void;
 }
 
+/** The opcodes the client encodes, for the tick record (tick-record.ts `n` lines). */
+export interface OpcodeTap {
+    /** The opcodes encoded since the last call, in send order. */
+    take(): number[];
+    restore(): void;
+}
+
+// A count of the client's own packet framing on any server, live included: one number per encoded packet, read once a
+// tick, about 60 bytes a tick at most in the record. It sends nothing and changes no packet. Movement writes directly
+// to the outbound packet, bypassing LiteClient.writeOpcode, so the tap wraps p1Enc as practicePacketCounts does.
+export function opcodeTap(client: ClientLike): OpcodeTap | undefined {
+    const out = transportParts(client).conn?.out as { p1Enc?: (opcode: number) => void } | undefined;
+    const encode = out?.p1Enc;
+    if (!out || typeof encode !== 'function') return;
+    const own = Object.hasOwn(out, 'p1Enc');
+    let ops: number[] = [];
+    const wrapped = function (this: unknown, opcode: number) {
+        ops.push(opcode);
+        return encode.call(this, opcode);
+    };
+    out.p1Enc = wrapped;
+    return {
+        take() { const taken = ops; ops = []; return taken; },
+        restore() {
+            if (out.p1Enc !== wrapped) return;
+            if (own) out.p1Enc = encode;
+            else delete out.p1Enc;
+        },
+    };
+}
+
 // BENCH_PACKET_COUNTS=1 with lockstep profiling. A fresh file per actor session beside its .ack.
 // A drain closes the preceding tick's output interval and measures the incoming batch before publication.
 // Counts describe client framing and socket calls only. Missing end, split or merged ticks need review.

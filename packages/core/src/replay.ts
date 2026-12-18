@@ -113,7 +113,7 @@ export async function replayRecord(lines: any[], run: () => Promise<unknown>, op
 
     const differ = (d: ReplayDifference) => { if (!result.difference) { result.difference = d; result.status = 'differ'; } };
     const compare: TickRecorder = {
-        publish() {}, result() {}, end() {},
+        publish() {}, result() {}, end() {}, packets() {}, mark() {},
         stats: () => ({ ticks: 0, rawBytes: 0, cpuMs: 0, cut: false }),
         action(tick, index, action, direct) {
             if (result.difference) return;
