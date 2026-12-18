@@ -560,7 +560,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2351), { id: 440, count: 16 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| RESULT ok mode=iron .*"made":2,"banked":2/m.test(s)
         && /^ {2}\| QUEST_SWEEP_WITHDRAW \{"id":2351,"count":2,/m.test(s) && /^ {2}\| QUEST_SWEEP_BANK_DONE /m.test(s) && /^ {2}\| MILESTONE 100 /m.test(s) && !/missing 2351/.test(s) },
-    { key: 'extra:sweep-arena-resume-s3', script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
+    // Observatory Quest from a started journal (resume.ts itgronigenJournalStage), %itgronigen is varp 112. At 2 with
+    // the bar and the glass; at 4 with the keep key in the bank (no chest: from the ladder to the keep gate); at 5 with
+    // the glass and the mould in the bank (no cavern trip before the lens). Before the reader, the sweep refused any
+    // started Observatory Quest.
+    ...([
+        ['2', 2, [2349, 1775], []],
+        ['4-key', 4, [], [601]],
+        ['5', 5, [], [1775, 602]],
+    ] as const).map(([name, stage, items, bank]) => ({ key: `extra:sweep-itgronigen-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_itgronigen',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'itgronigen', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_itgronigen!, varps: { ...PRESETS.quest_itgronigen!.varps, 112: stage },
+        inventory: (PRESETS.quest_itgronigen!.inventory ?? []).filter(i => ![960, 2349, 1775].includes(i.id) || (items as readonly number[]).includes(i.id)),
+        bank: bank.map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    { key: 'extra:sweep-arena-resume-s3',script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_arena!.varps, 17: 3 },
         equipment: [...(PRESETS.quest_arena!.equipment ?? []), { id: 74, count: 1, slot: 0 }, { id: 75, count: 1, slot: 4 }],
         bank: [...(PRESETS.quest_arena!.inventory ?? []), { id: 995, count: PRESETS.quest_arena!.coins ?? 0 }] },

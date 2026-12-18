@@ -85,6 +85,33 @@ export function squireJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Observatory Quest: %itgronigen (varp 112, quest_itgronigen.constant: 1 started, 2 planks, 3 bronze bar, 4 molten
+// glass, 5 lens mould, 6 lens; quest.constant complete 7). The lines of itgronigen_journal.rs2 that each stage adds,
+// from the highest down: stages 1-4 list the items given so far, 5 asks for the lens, 6 sends the player to the
+// observatory.
+export function itgronigenJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 7;
+    if (/has gone ahead to the Observatory\. He wants me to meet him/i.test(text)) return 6;
+    if (/Fine by me!/i.test(text)) return 5;
+    if (/1 lens mould/i.test(text)) return 4;
+    if (/1 molten glass/i.test(text)) return 3;
+    if (/1 bronze bar/i.test(text)) return 2;
+    if (/3 wooden planks/i.test(text)) return 1;
+    if (/I can start this quest by talking to the professor/i.test(text)) return 0;
+    return undefined;
+}
+const ITGRONIGEN_PLANK = 960, ITGRONIGEN_BRONZE = 2349, ITGRONIGEN_GLASS = 1775;
+const ITGRONIGEN_KEY = 601, ITGRONIGEN_MOULD = 602, ITGRONIGEN_LENS = 603;
+// The professor takes the planks at 1, the bar at 2 and the glass at 3; at 4 he keeps the mould and gives the glass
+// back, and at 5 he takes the lens (observatory_professor.rs2). A keep key or a mould from an earlier try saves the
+// cavern trip at 4; the glass and the mould (or the lens) are the lens at 5.
+export const itgronigenSpent = (stage: number): readonly number[] =>
+    stage >= 4 && stage !== 5 ? [ITGRONIGEN_PLANK, ITGRONIGEN_BRONZE, ITGRONIGEN_GLASS]
+        : stage >= 2 ? [ITGRONIGEN_PLANK, ...(stage >= 3 ? [ITGRONIGEN_BRONZE] : [])] : [];
+export const itgronigenHeld = (stage: number): readonly number[] =>
+    stage === 4 ? [ITGRONIGEN_KEY, ITGRONIGEN_MOULD] : stage === 5 ? [ITGRONIGEN_GLASS, ITGRONIGEN_MOULD, ITGRONIGEN_LENS] : [];
+
 // Druidic Ritual: %druidquest (varp 80), quests/quest_druid/configs/quest_druid.constant and quest.constant:19
 // (complete 4). Each branch of druid_journal.rs2, from the highest stage down: the struck lines of earlier stages come
 // back at later stages, so each test names the line that only its own stage shows.
@@ -1169,6 +1196,9 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
+    itgronigen: {
+        key: 'itgronigen', title: /Observatory Quest/i, stage: itgronigenJournalStage, complete: 7, spent: itgronigenSpent, held: itgronigenHeld,
+    },
     druid: {
         key: 'druid', title: /Druidic Ritual/i, stage: druidJournalStage, complete: 4,
         spent: (stage) => (stage >= 3 ? DRUID_RAW_MEATS : []),
