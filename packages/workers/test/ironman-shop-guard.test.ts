@@ -2,8 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { shopUnitPrice } from '../src/market/shop-price';
+import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
+import { installIronmanLossGate, SHOP_SHELF_INV } from '../../core/src/ironman-loss-gate';
+import { loadItems } from '../../knowledge/src/runtime-catalog';
+import { shopRules, shopUnitPrice } from '../src/market/shop-price';
 import {
+    attachIronmanShopGuard,
     judgeIronmanShopBuy,
     overstockAdvantage,
     readIronmanShopSaving,
@@ -67,4 +71,27 @@ describe('Iron Man shop buys', () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+});
+
+test('the shop guard approves its buy at the loss gate, and the gate refuses a buy the guard never saw', () => {
+    const at = { worldX: 3212, worldZ: 3247, level: 0 };
+    const [stocked] = [...shopRules(/./, { x: at.worldX, z: at.worldZ })[0]!.stock];
+    const id = (loadItems() as readonly { id: number; debugname: string }[]).find(i => i.debugname === stocked![0])!.id;
+    const written: number[] = [];
+    const payload: number[] = [];
+    const client: any = {
+        writeOpcode(op: number) { written.push(op); },
+        out: { p2(v: number) { payload.push(v); } },
+        executeBotAction(a: any) {
+            this.writeOpcode(ClientProt.INV_BUTTON2); this.out.p2(id); this.out.p2(a.slot); this.out.p2(SHOP_SHELF_INV);
+            return { success: true };
+        },
+    };
+    installIronmanLossGate(client, { account: 'LossGateShopTest', log: () => {} });
+    const shelf = [{ slot: 0, id, count: stocked![1] }];
+    attachIronmanShopGuard({ sdk: { getState: () => ({ player: at, shop: { shopItems: shelf } }) } as any, client }, { account: 'LossGateShopTest', log: () => {} });
+    expect(client.executeBotAction({ type: 'shopBuy', slot: 0, amount: 1 })).toEqual({ success: true });
+    expect(() => client.writeOpcode(ClientProt.INV_BUTTON2) ?? client.out.p2(id) ?? client.out.p2(0) ?? client.out.p2(SHOP_SHELF_INV)).toThrow('IRONMAN_LOSS_GATE');
+    expect(written).toEqual([ClientProt.INV_BUTTON2]);
+    expect(payload).toEqual([id, 0, SHOP_SHELF_INV]);
 });

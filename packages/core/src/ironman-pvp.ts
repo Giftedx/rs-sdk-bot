@@ -20,13 +20,21 @@ export function retaliateClick(
     return turnedOff && !enabled ? { componentId: RETALIATE_ON, turnedOff: false } : null;
 }
 
+const guarded = new WeakSet<object>();
+
+/**
+ * One guard per session: the login attaches it to each session of a protected account (inprocess/connect.ts), and a
+ * second attach (the live runner's) returns a function that does nothing.
+ */
 export function attachIronmanRetaliateGuard(
     s: Pick<Session, 'sdk' | 'tick' | 'onTick' | 'direct'>,
     log: (line: string) => void = line => console.log(line),
 ): () => void {
+    if (guarded.has(s)) return () => {};
+    guarded.add(s);
     let turnedOff = false;
     let lastClick = -Infinity;
-    return s.onTick(() => {
+    const off = s.onTick(() => {
         const st = s.sdk.getState() as any;
         const p = st?.player;
         const click = retaliateClick(p ? { x: p.worldX, z: p.worldZ } : undefined, st?.autoRetaliateEnabled, turnedOff);
@@ -36,4 +44,8 @@ export function attachIronmanRetaliateGuard(
         log(`IRONMAN_RETALIATE ${click.componentId === RETALIATE_OFF ? 'off' : 'on'} at=${p.worldX},${p.worldZ}`);
         void s.direct({ type: 'clickComponent', componentId: click.componentId, reason: 'Iron Man: no PvP XP' }).catch(() => undefined);
     });
+    return () => {
+        off();
+        guarded.delete(s);
+    };
 }
