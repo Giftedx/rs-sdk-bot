@@ -9,6 +9,7 @@ import {
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
+    KHARAZI_JUNGLE_RECLICK_TICKS,
     guildLawTarget,
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
@@ -977,4 +978,27 @@ describe('ICE_DUNGEON_CAMP', () => {
         expect(ICE_DUNGEON_CAMP.npc.test('Ice giant')).toBe(true);
         expect(ICE_DUNGEON_CAMP.npc.test('Ice spider')).toBe(false);
     });
+});
+
+// The roll ticks of one jungle bush that the bot clicks at tick 0 and again every `every` ticks, by the timing rules of
+// quest_legends/scripts/jungle_tree.rs2: a click with %action_delay passed sets it 3 ticks on; the chop loop sets it 4
+// ticks on after a roll and rolls when it is due.
+function jungleRolls(every: number, rolls: number): number[] {
+    const out: number[] = [];
+    let delay = -1, chopFrom = Infinity;
+    for (let t = 0; out.length < rolls && t < 500; t++) {
+        if (t % every === 0) {
+            if (delay < t) { delay = t + 3; chopFrom = t + 1; } else chopFrom = t;
+        }
+        if (t < chopFrom) continue;
+        if (delay < t) delay = t + 4;
+        if (delay === t) out.push(t);
+    }
+    return out;
+}
+
+test('a click on a Kharazi jungle plant every KHARAZI_JUNGLE_RECLICK_TICKS makes its rolls 4 ticks apart', () => {
+    // Hosted run 50285529406 clicked every 14 ticks: the plant at 2816,2939 rolled at 977, 982 and 987 (5 apart).
+    expect(jungleRolls(14, 4)).toEqual([3, 8, 13, 17]);
+    expect(jungleRolls(KHARAZI_JUNGLE_RECLICK_TICKS, 4)).toEqual([3, 7, 11, 15]);
 });
