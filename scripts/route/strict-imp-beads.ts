@@ -17,6 +17,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { canFitGroundItem, canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { lootItemKey, selectCombatLootCandidate } from '../../packages/workers/src/combat/melee-gather';
 import { RESPAWN_MARGIN_TICKS, offlineRerunsLeft, offlineRespawnAsk } from '../../packages/core/src/wait-offline';
+import { logoutQuiet } from '../../packages/core/src/logout';
 
 const BEADS = [1470, 1472, 1474, 1476];
 const IMP = 708;
@@ -57,10 +58,11 @@ export const IMP_OFFLINE_ALIVE = Number(process.env.STRICT_IMP_OFFLINE_ALIVE ?? 
  * empty when at most `alive` spawns (default IMP_OFFLINE_ALIVE) have no kill that is not back yet, or when
  * IMP_EMPTY_WALKS walks since the last kill found no free imp. The hunt leaves only when the first imp is due back
  * later than a rerun costs, and then waits for the last one: logged-out ticks are free, and each rerun of the runner's
- * few then finds a full camp.
+ * few then finds a full camp. While the combat logout lock holds (`locked`, logout.ts LOGOUT_QUIET_TICKS after an imp's
+ * hit), a logout would stand idle, so the hunt goes on.
  */
-export function impOfflineAsk(o: { tick: number; deaths: readonly number[]; spawns: number; emptyWalks: number; rerunsLeft: number; alive?: number }): string | null {
-    if (o.rerunsLeft <= 0) return null;
+export function impOfflineAsk(o: { tick: number; deaths: readonly number[]; spawns: number; emptyWalks: number; rerunsLeft: number; alive?: number; locked?: boolean }): string | null {
+    if (o.rerunsLeft <= 0 || o.locked) return null;
     const pending = o.deaths.filter(d => o.tick - d < IMP_RESPAWN_TICKS);
     if (!pending.length || (pending.length < o.spawns - (o.alive ?? IMP_OFFLINE_ALIVE) && o.emptyWalks < IMP_EMPTY_WALKS)) return null;
     const back = (d: number) => d + IMP_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS - o.tick;
@@ -183,7 +185,9 @@ if (import.meta.main) {
                     await waitTicks(s, 1);
                     continue;
                 }
-                offline = impOfflineAsk({ tick: s.tick(), deaths, spawns: pool.length, emptyWalks, rerunsLeft });
+                const me = st()?.player;
+                const locked = !logoutQuiet(st()?.tick ?? s.tick(), me?.combat?.lastDamageTick ?? -1, !!me?.combat?.inCombat);
+                offline = impOfflineAsk({ tick: s.tick(), deaths, spawns: pool.length, emptyWalks, rerunsLeft, locked });
                 if (offline) {
                     console.log(`STRICT_IMP_OFFLINE ${JSON.stringify({ tick: s.tick() - t0, kills, pending: deaths.filter(d => s.tick() - d < IMP_RESPAWN_TICKS).length, spawns: pool.length, alive: IMP_OFFLINE_ALIVE, emptyWalks, rerunsLeft, ask: offline })}`);
                     break;

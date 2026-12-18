@@ -22,6 +22,8 @@ test('an empty imp camp waits logged out for its last respawn while the runner h
     // No kill this run (a rerun that found no imp yet), no reruns left, or no runner: hunt on logged in.
     expect(impOfflineAsk({ ...base, deaths: [], emptyWalks: 9 })).toBeNull();
     expect(impOfflineAsk({ ...base, deaths: all, rerunsLeft: 0 })).toBeNull();
+    // The combat logout lock holds: a logout now would stand idle, so the hunt goes on.
+    expect(impOfflineAsk({ ...base, deaths: all, locked: true })).toBeNull();
 });
 
 test('the Ardougne Attack finish heads for the ship only with both fares', () => {
