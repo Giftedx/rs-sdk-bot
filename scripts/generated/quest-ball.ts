@@ -51,8 +51,8 @@ export function witchXAfter(x: number, dir: 1 | -1, k: number): number {
     return WITCH_X0 + (u <= span ? u : period - u);
 }
 // The witch x positions a tile must be safe from `k` ticks from now. With her direction: her x at k, as her patrol
-// gives it (a walk command lands the tick after the bot sends it: 25 of 25 walks of route chain 50255275659 seed 9
-// t798-869). Without it: every x she can reach either way by k + 1. Not seen: her whole row.
+// gives it. Without it: every x she can reach either way by k + 1. Not seen: her whole row. A walk that lands late is
+// the `late` margin of planSneak.
 export function witchRange(x: number | undefined, dir: 1 | -1 | 0, k: number): [number, number] {
     if (x === undefined) return [WITCH_X0, WITCH_X1];
     if (dir === 0) return [Math.max(WITCH_X0, x - k - 1), Math.min(WITCH_X1, x + k + 1)];
@@ -74,15 +74,17 @@ export function witchExposed(t: Tile, wx: number): boolean {
  * The earliest way along `path` from index `at` to its last tile: the path index for each tick from now (the first is
  * `at`). The player moves 0, 1 or 2 tiles a tick (2 with run) and is never on a tile that the witch catches at any x of
  * `range(k)` at tick k. It goes behind her and waits on cover only as long as her walk needs. Null when no way ends
- * within `maxK` ticks.
+ * within `maxK` ticks. With `late` = 1, each tile is also safe at the tick after its own: a walk that lands a tick late
+ * keeps the player on each tile one tick longer.
  */
-export function planSneak(path: readonly Tile[], at: number, range: (k: number) => [number, number], maxK = 120): number[] | null {
+export function planSneak(path: readonly Tile[], at: number, range: (k: number) => [number, number], maxK = 120, late = 0): number[] | null {
     const last = path.length - 1;
     const safe = (i: number, k: number) => {
         const [lo, hi] = range(k);
         for (let wx = lo; wx <= hi; wx++) if (witchExposed(path[i]!, wx)) return false;
         return true;
     };
+    const safeLate = (i: number, k: number) => { for (let d = 0; d <= late; d++) if (!safe(i, k + d)) return false; return true; };
     const from: Map<number, number>[] = [new Map([[at, -1]])];
     for (let k = 0; k < maxK; k++) {
         const now = from[k]!;
@@ -92,12 +94,17 @@ export function planSneak(path: readonly Tile[], at: number, range: (k: number) 
             return out;
         }
         const next = new Map<number, number>();
-        for (const i of now.keys()) for (let n = Math.min(last, i + 2); n >= i; n--) if (!next.has(n) && safe(n, k + 1)) next.set(n, i);
+        for (const i of now.keys()) for (let n = Math.min(last, i + 2); n >= i; n--) if (!next.has(n) && safeLate(n, k + 1)) next.set(n, i);
         if (!next.size) return null;
         from.push(next);
     }
     return null;
 }
+
+// Live walks land a tick late: of 321 walks from a stop with no command, interface or fight just before, in the
+// HaggisIron and IronKilt live tick records, 309 moved on the next tick and 12 later. Practice lockstep showed 0 of 25.
+// The sneak plans for a walk one tick late, on live and practice alike.
+export const SNEAK_LATE_TICKS = 1;
 
 /** The path index to walk to now: along the plan while it runs 2 tiles a tick, then one last step of 1 tile. */
 export function sneakTarget(plan: readonly number[]): number {
@@ -189,7 +196,7 @@ try {
             }
             if (at >= path.length - 1) break;
             const drift = wLast === undefined ? 99 : q.T() - wSeen;
-            const plan = planSneak(path, at, k => witchRange(wLast, wDir, drift + k));
+            const plan = planSneak(path, at, k => witchRange(wLast, wDir, drift + k), 120, SNEAK_LATE_TICKS);
             const go = plan ? sneakTarget(plan) : at;
             // A new target, or a stop on this tile while a walk runs on.
             if (go !== sentIdx && (go > at || sentIdx > at)) {

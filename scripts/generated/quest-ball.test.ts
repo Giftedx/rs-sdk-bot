@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { planSneak, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
 
 test('the witch walks 1 tile a tick and turns at each end of her row with no stop', () => {
     // Route chain 50237482484 seed 7: 2929 at tick 8360 going east, 2930 at 8361, 2929 at 8362, 2917 at 8374.
@@ -68,4 +68,26 @@ test('the sneak crosses the south corridor ahead of the witch when her walk allo
     expect(plan.filter((i, k) => seen[k] !== undefined && witchExposed(path[i]!, seen[k]!))).toEqual([]);
     // 2910 at t805, 2912 at t806, then 2913 and the hedge at 2915 before she is within 3 tiles.
     expect(plan.slice(0, 5).map(i => path[i]![0])).toEqual([2908, 2910, 2912, 2913, 2915]);
+});
+
+test('with the late margin, a walk that lands a tick late still keeps every tile safe (route chain 50255275659 seed 9, t804)', () => {
+    // The 'to fountain' path from 2908,3460 with the witch on 2920 going west, as in the test above.
+    const path: [number, number][] = [];
+    const run = (x0: number, z0: number, x1: number, z1: number) => {
+        const n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
+        for (let i = path.length ? 1 : 0; i <= n; i++) path.push([x0 + Math.sign(x1 - x0) * i, z0 + Math.sign(z1 - z0) * i]);
+    };
+    run(2901, 3465, 2901, 3460); run(2901, 3460, 2933, 3460); run(2933, 3460, 2933, 3466); run(2933, 3466, 2912, 3466);
+    path.push([2912, 3467]);
+    const at = path.findIndex(([x, z]) => x === 2908 && z === 3460);
+    const range = (k: number) => witchRange(2920, -1, k);
+    // Tiles the witch on her true walk catches: on time, and with the first walk a tick late (each tile a tick later).
+    const caught = (plan: number[], shift: number) => [...Array(shift).fill(plan[0]!), ...plan]
+        .filter((i, k) => witchExposed(path[i]!, witchXAfter(2920, -1, k))).length;
+    const tight = planSneak(path, at, range)!;
+    expect([caught(tight, 0), caught(tight, 1)]).toEqual([0, 1]);
+    const late = planSneak(path, at, range, 120, SNEAK_LATE_TICKS)!;
+    expect([caught(late, 0), caught(late, 1)]).toEqual([0, 0]);
+    // It waits on the hedge at 2909 for her to pass: 11 ticks more than the plan without the margin.
+    expect([tight.length - 1, late.length - 1]).toEqual([36, 47]);
 });
