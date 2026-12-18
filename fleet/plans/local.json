@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797566110487,
+ "at": 1797575896966,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -41,12 +41,13 @@
    "account": "IronHaggis",
    "script": "scripts/route/runite-spotter.ts",
    "args": [
+    "AHEAD=3",
     "FOR=HaggisIron",
-    "HOURS=12"
+    "HOURS=24"
    ],
    "enabled": true,
    "repeat": false,
-   "goal": "Runite spotter for HaggisIron rune-axe row: stands at the Heroes' Guild runite rocks, mines nothing, writes .practice/live/runite-spot.json; ends when HaggisIron owns a rune axe",
+   "goal": "Spotter ahead of HaggisIron (owner idea OI-1): logged out until a spot-site row is 3 rows ahead, then watch-only there until HaggisIron passes it; first pilot is family-crest at the Shilo gem rocks",
    "role": "rehearsal"
   },
   {
