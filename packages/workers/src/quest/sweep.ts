@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
 import { depositBatchFast, hasFastBankDirect, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
+import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -107,6 +107,7 @@ import {
     carryGathers,
     behindKharidToll,
     buysAtStart,
+    stageTour,
     lessBought,
     jailerBowKit,
     keepsItem,
@@ -1955,7 +1956,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
-            if (buyOrder.early.length) {
+            // The early buys and the gathers as one tour (stageTour), when no quest-specific fetch runs between them.
+            const tourStart = here();
+            const tour = buyOrder.early.length && gather.gathers.length && !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion'
+                ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), toolIds)
+                : null;
+            const joint = tour && tour.steps.length > 2 ? tour : null;
+            if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
+            if (buyOrder.early.length && !joint) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);
                 if (why) return fail(why);
             }
@@ -1971,7 +1979,34 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (gather.gathers.length) {
                 const iron = process.env.IRONMAN_LIVE_STAGE === '1';
                 const gatherOpts = { destination: prepEnd, offlineRespawn: iron, offlineTravel: iron };
-                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
+                let why: string | null = null;
+                if (joint) {
+                    // Each run of gathers ends toward the next stop. A gather that fails leaves the later gathers to the
+                    // replan below, after the later buys are made.
+                    const stopAt = (k: number): Tile => {
+                        const next = joint.steps[k + 1];
+                        if (!next) return prepEnd;
+                        return 'buys' in next ? next.buys[0]!.tile : gatherTourTiles(next.gathers[0]!, [here(), prepEnd], skill)?.[0] ?? prepEnd;
+                    };
+                    for (let k = 0; k < joint.steps.length; k++) {
+                        const step = joint.steps[k]!;
+                        if ('buys' in step) {
+                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, need, stopAt(k));
+                            if (unbought) return fail(unbought);
+                            continue;
+                        }
+                        why = await gatherItems(s, world, step.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { ...gatherOpts, destination: stopAt(k) });
+                        if (!why) continue;
+                        const rest = joint.steps.slice(k + 1).flatMap((x) => ('buys' in x ? x.buys : []));
+                        if (rest.length && !parseWaitOffline(why) && !why.startsWith('route-service timeout')) {
+                            const unbought = await buyFromShops(s, world, rest, false, undefined, need, prepEnd);
+                            if (unbought) return fail(unbought);
+                        }
+                        break;
+                    }
+                } else {
+                    why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
+                }
                 if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
