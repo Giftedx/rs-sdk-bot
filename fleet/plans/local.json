@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797609185583,
+ "at": 1797609806055,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -136,25 +136,6 @@
    "repeat": false,
    "goal": "Unofficial Iron Man multi-hiscore speedrun (status lost: ground_pickup) via scripts/ironman-live-run/live-runner.ts --account HaggisIron --plan optimized, by official Iron Man rules",
    "role": "rehearsal"
-  },
-  {
-   "account": "mmtha0205",
-   "script": "scripts/aio-skiller.ts",
-   "args": [
-    "foraging",
-    "flax"
-   ],
-   "env": {
-    "DEMAND_ID": "goal:supply_chain:1779",
-    "BATCH_UNITS": "28"
-   },
-   "enabled": true,
-   "repeat": false,
-   "goal": "goal:supply_chain:1779",
-   "role": "army",
-   "resources": [
-    "seers-flax"
-   ]
   }
  ],
  "army": [
@@ -179,6 +160,7 @@
   "irnbru",
   "knightrider",
   "mineyourbiz",
+  "mmtha0205",
   "mmthv2350",
   "moneyshot",
   "oreelse",
