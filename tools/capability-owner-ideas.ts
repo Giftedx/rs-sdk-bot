@@ -5,7 +5,7 @@
 // source, and the plan and research/owner-requests.md render it (bun tools/capabilities.ts --write).
 // OI-23 is the core entry of tools/capability-registry.ts, which joins the audit row.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
-import type { Capability } from './capability-registry';
+import type { Capability } from './capability-types';
 
 export const OWNER_IDEAS: readonly Capability[] = [
     {

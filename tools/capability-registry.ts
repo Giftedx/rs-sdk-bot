@@ -1,5 +1,6 @@
-// The capability registry: one entry for each method that the owner gave (OI-<n>) and for each job that a code audit
-// found done in more than one place (CA-<n>). An entry holds the owner's words, the whole scope as data (the places:
+// The capability registry: one entry for each method that the owner gave (OI-<n>, most of them in
+// tools/capability-owner-ideas.ts) and for each finding of the code audits (tools/capability-audit.ts): owner-word rows
+// CA-<n>, single-place methods SP-<n>, unused findings UF-<n>, duties with no controller DU-<n> and parallel copies PC-<n>. An entry holds the owner's words, the whole scope as data (the places:
 // stage rows, workers, need kinds, accounts and tools), the modules that implement it, the cheapest check and the next
 // consumer. tools/capabilities.ts computes from the code which places each entry serves, the files that use it and
 // the copies of a parallel job. Nothing here says "served": a place is served when its files use a module.
@@ -10,49 +11,8 @@
 import { AUDIT_CAPABILITIES } from './capability-audit';
 import { OWNER_IDEAS } from './capability-owner-ideas';
 
-export interface OwnerQuote {
-    words: string;
-    source: string;
-}
-
-export interface ScopePlace {
-    place: string;
-    kind: 'stage-row' | 'worker' | 'need-kind' | 'account' | 'tool';
-    // The code that handles the place. The place is served when every file uses a module of `via` (default: the
-    // entry's modules), or holds `match` when the place is a config or document line.
-    files: readonly string[];
-    via?: readonly string[];
-    match?: string;
-}
-
-// A job done in more than one place. A copy is a member file that exists (and holds `symbol` when one is given), or
-// another file under packages/, scripts/ or tools/ whose text holds `detect`. The cap of each entry is in
-// PARALLEL_COPIES_RATCHET of tools/check-architecture.ts and can only go down.
-export interface ParallelCopies {
-    job: string;
-    members: readonly { path: string; symbol?: string }[];
-    detect?: string;
-}
-
-export interface Capability {
-    id: string;
-    title: string;
-    owner: readonly OwnerQuote[] | 'code audit';
-    source?: string;
-    words: readonly string[];
-    scope: string;
-    modules: readonly string[];
-    places: readonly ScopePlace[];
-    check: string;
-    next: string;
-    copies?: ParallelCopies;
-    // The rank of the item in the code audit's list (Iron Man tick gain first). bun tools/now.ts shows low ranks first.
-    rank?: number;
-    // The harm score of the owner-ideas audit (owner repeats, days and places not served). bun tools/now.ts shows high harm first.
-    harm?: number;
-    // The audit's text of what serves the idea now, for an entry whose places are text.
-    served?: string;
-}
+export type { Capability, OwnerQuote, ParallelCopies, ScopePlace } from './capability-types';
+import type { Capability } from './capability-types';
 
 const BLIND_ACT_MODULES = ['packages/core/src/gather/respawn-race.ts', 'packages/core/src/shop-stock-wait.ts', 'packages/workers/src/combat/npc-spot.ts'] as const;
 
@@ -146,7 +106,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         ],
         words: ['reuse', 'duplicate', 'reinvent', 'forgotten', 'parallel copies', 'look before you build', 'capability', 'owner ideas', 'brief'],
         scope: 'Every pull request and every agent brief, from every agent: new code joins a registry entry or says why it differs, a known parallel copy cannot grow, and each brief carries the matching entries.',
-        modules: ['tools/capabilities.ts', 'tools/capability-registry.ts', 'tools/capability-audit.ts', 'tools/capability-owner-ideas.ts', 'tools/check-reuse.ts', 'tools/brief.ts'],
+        modules: ['tools/capabilities.ts', 'tools/capability-registry.ts', 'tools/capability-audit.ts', 'tools/capability-owner-ideas.ts', 'tools/capability-types.ts', 'tools/check-reuse.ts', 'tools/brief.ts'],
         places: [
             { place: 'The CI check of each added module', kind: 'tool', files: ['.github/workflows/ci.yml'], match: 'tools/check-reuse\\.ts' },
             { place: 'The parallel copies ratchet', kind: 'tool', files: ['tools/check-architecture.ts'] },

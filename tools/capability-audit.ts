@@ -5,7 +5,7 @@
 // tools/capability-registry.ts joins them into CAPABILITIES. A place with no files is a place that the finding names
 // and that no code serves yet.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
-import type { Capability } from './capability-registry';
+import type { Capability } from './capability-types';
 
 const AUDIT = 'code audit, .practice/owner-ideas-audit/code-single-place.md';
 const FINDINGS = 'code audit, .practice/owner-ideas-audit/code-audit-data/unused-findings.md';

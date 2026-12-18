@@ -12,7 +12,7 @@ import { CAPABILITIES, SYNONYM_GROUPS, type Capability, type ScopePlace } from '
 
 export const REPO = resolve(import.meta.dir, '..');
 // The registry and this file hold the patterns as text, so the copy count skips them.
-export const REGISTRY_FILES = ['tools/capability-registry.ts', 'tools/capability-audit.ts', 'tools/capability-owner-ideas.ts', 'tools/capabilities.ts'] as const;
+export const REGISTRY_FILES = ['tools/capability-registry.ts', 'tools/capability-types.ts', 'tools/capability-audit.ts', 'tools/capability-owner-ideas.ts', 'tools/capabilities.ts'] as const;
 export type Reader = (rel: string) => string | null;
 
 // A reader of repository files by their posix path, with a cache. A missing file reads as null, a folder as ''.
