@@ -531,7 +531,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:dragon-slayer-row-fish-bank', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_dragon',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'dragon-slayer'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
-        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => i.id !== 379), { id: 995, count: PRESETS.quest_dragon!.coins ?? 0 }, { id: 1542, count: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => i.id !== 379), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
           { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) },
     ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
