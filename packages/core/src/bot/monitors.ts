@@ -33,6 +33,9 @@ export function setSessionLog(s: Session, log: (line: string) => void): void { s
 export function attachLedger(s: Session, led: ReturnType<typeof startLedger>): void { ledgers.set(s, led); }
 // The session ledger's idle ticks by reason so far, or undefined for a session with no ledger. A worker reads it at the
 // start and end of a leg and reports the difference (ledger.ts idleByDelta).
+// The session's ledger. A stage runner keeps it to read the stage's own ticks after the session settled (ledger.ts
+// stageLedgerLine).
+export function ledgerOf(s: Session): ReturnType<typeof startLedger> | undefined { return ledgers.get(s); }
 export function ledgerIdleByOf(s: Session): Record<string, number> | undefined { return ledgers.get(s)?.idleBy?.(); }
 export const settling = new WeakSet<Session>();
 export const settlements = new WeakMap<Session, Promise<boolean>>();
