@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
+import { bestSeen, codeCheck, commandTarget, earliestArrival, measureReport, measureSpan, phaseStats, phaseWaste, readyCheckLine, rowSpans, sharedReport, stepsBetween, walkFloor, type Attempt, type Phase, type PhaseStat } from './ironman-row-measure';
 
 const info = { source: 'fixture', account: 'Fixture', row: 'r', file: 'f', login: true, startedAt: 0 };
 
@@ -288,4 +288,12 @@ test('ticks after a state with player.delayed are server script waits; with no d
     const kinds = (delayed: boolean) => measureSpan(record(states(delayed), extra), 0, 15, info).ticks.filter(k => k.t >= 2 && k.t <= 14).map(k => k.idle);
     expect(kinds(true)).toEqual(['botWait', ...Array(11).fill('script'), 'botWait']);
     expect(kinds(false)).toEqual(Array(13).fill('botWait'));
+});
+
+test('a diagonal step at a witch garden corner goes round it (route chain 50256421439 seed 7, t793-794)', () => {
+    // The hedge blocks the diagonal: 2901,3461 -> 2902,3460 walks through 2901,3460.
+    expect(stepsBetween({ x: 2901, z: 3461 }, { x: 2902, z: 3460 })).toEqual([{ x: 2901, z: 3460 }, { x: 2902, z: 3460 }]);
+    // Off the corridor a diagonal step stays 1 tile.
+    expect(stepsBetween({ x: 2950, z: 3400 }, { x: 2951, z: 3401 })).toEqual([{ x: 2951, z: 3401 }]);
+    expect(stepsBetween({ x: 2904, z: 3460 }, { x: 2906, z: 3460 })).toEqual([{ x: 2905, z: 3460 }, { x: 2906, z: 3460 }]);
 });

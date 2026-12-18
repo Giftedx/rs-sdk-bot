@@ -241,7 +241,7 @@ export function measureSpan(lines: readonly any[], from: number, to: number, inf
     respawnWaits(ticks, commands, states);
     serverScripts(ticks, commands);
     engineGaps(ticks, commands);
-    ruleWaits(ticks, states);
+    ruleWaits(ticks, commands, states);
     loopTicks(ticks);
     return { ...info, from, to, ticks, commands, packets };
 }
@@ -341,6 +341,10 @@ const WITCH_COVER_S = new Set([2903, 2907, 2908, 2909, 2915, 2916, 2917, 2923, 2
 const WITCH_COVER_N = new Set([2902, 2903, 2904, 2905, 2906, 2907, 2908, 2909, 2911, 2912, 2913, 2914, 2919, 2920, 2921, 2926, 2927, 2928, 2932].map(x => `${x},3465`));
 const witchCatches = (t: Tile, wx: number) => cheb(t, { x: wx, z: WITCH_ROW }) <= 3 && t.z !== WITCH_ROW
     && !(t.z > WITCH_ROW ? WITCH_COVER_N.has(`${t.x},${t.z - 1}`) : WITCH_COVER_S.has(`${t.x},${t.z + 1}`));
+// The walkable tiles round her pen (scripts/generated/quest-ball.ts): x 2901 (z 3460-3465), z 3460 (x 2901-2933), x 2933
+// (z 3460-3466), z 3466 (x 2912-2933).
+const gardenCorridor = (t: Tile) => (t.x === 2901 && t.z >= 3460 && t.z <= 3465) || (t.z === 3460 && t.x >= 2901 && t.x <= 2933)
+    || (t.x === 2933 && t.z >= 3460 && t.z <= 3466) || (t.z === 3466 && t.x >= 2912 && t.x <= 2933);
 const inWitchGarden = (t: Tile, level: number) => level === 0 && t.x >= 2900 && t.x <= 2934 && t.z >= 3459 && t.z <= 3467;
 
 /** The npcs whose tiles a quest rule checks. */
@@ -349,9 +353,14 @@ export const VYVIN_RULE = 'quest_squire.rs2:212 Sir Vyvin within 1 tile of both 
 export const WITCH_RULE = 'witch.rs2:1-8 the witch catches a player who leaves cover sooner';
 
 /** The tiles of a step from `a` to `b` (at most 2 apart, the run of one tick): the tile between them, if any, and `b`. */
-function stepsBetween(a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] {
+export function stepsBetween(a: { x: number; z: number }, b: { x: number; z: number }): { x: number; z: number }[] {
     const dx = b.x - a.x, dz = b.z - a.z;
-    if (Math.max(Math.abs(dx), Math.abs(dz)) < 2) return [b];
+    if (Math.max(Math.abs(dx), Math.abs(dz)) < 2) {
+        // A diagonal step at a corridor corner goes round it: the hedge rows block the diagonal (2901,3461 -> 2902,3460 is
+        // 2 steps through 2901,3460).
+        const corner = dx && dz ? [{ x: a.x, z: b.z }, { x: b.x, z: a.z }].find(gardenCorridor) : undefined;
+        return corner ? [corner, b] : [b];
+    }
     return [{ x: a.x + Math.sign(dx), z: a.z + Math.sign(dz) }, b];
 }
 
@@ -376,18 +385,22 @@ export function earliestArrival(path: readonly { x: number; z: number }[], from:
  * npc's tile in the state of the tick shows the rule, not a claim of the bot.
  * - Sir Vyvin's cupboard (quest_squire.rs2:212): a tick in his room in which he stands within 1 tile of both stand tiles.
  * - The witch's garden (witch.rs2:1-8; her check at tick T uses the player and witch tiles of the state of T-1): a walk
- *   through the garden, its ticks moves and bot waits only. On the same path, with the witch at her recorded tiles, the
+ *   through the garden, its ticks moves and bot waits after a walkTo only. On the same path, with the witch at her recorded tiles, the
  *   player could arrive at its end no sooner than earliestArrival. Its bot waits above that cut are rule waits. A tick
  *   with the witch out of view counts as no catch.
  */
-export function ruleWaits(ticks: Tick[], states: ReadonlyMap<number, Snap>): void {
+export function ruleWaits(ticks: Tick[], commands: readonly Command[], states: ReadonlyMap<number, Snap>): void {
     const npc = (t: number, name: string) => states.get(t)?.ruleNpcs.find(n => n.name === name);
     for (const k of ticks) {
         if (k.idle !== 'botWait' || !inVyvinRoom(k, k.level)) continue;
         const v = npc(k.t, VYVIN_NAME);
         if (v && vyvinBlocksCupboard(v)) Object.assign(k, { idle: 'rule' as IdleKind, rule: VYVIN_RULE });
     }
-    const walk = (k: Tick) => !k.jump && inWitchGarden(k, k.level) && (k.idle === 'botWait' || (k.moved > 0 && k.moved <= 2 && !k.idle));
+    // The command before a tick moves it: a walk only after a walkTo. A loc op moves the player at the server's pace (the
+    // back door 2862 at 2901,3465 takes the player through 1 tile a tick).
+    const acts = commands.filter(c => !NO_ACT.has(c.type));
+    const walked = (t: number) => acts.filter(c => c.t < t).at(-1)?.type === 'walkTo';
+    const walk = (k: Tick) => !k.jump && inWitchGarden(k, k.level) && walked(k.t) && (k.idle === 'botWait' || (k.moved > 0 && k.moved <= 2 && !k.idle));
     for (let j = 0; j < ticks.length; j++) {
         if (!walk(ticks[j]!)) continue;
         let e = j;
