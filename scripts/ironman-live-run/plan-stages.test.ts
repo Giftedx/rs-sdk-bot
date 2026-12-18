@@ -139,6 +139,19 @@ describe('the optimized-order stage plan', () => {
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
     });
 
+    test('dragon-slayer steals no cakes when the fish rows banked 22 fish that heal 9 or more', () => {
+        const spec = PLAN_ROWS['dragon-slayer'] as { steps: RowStep[] };
+        const cakes = spec.steps.find(s => parseStep(s.text).script === 'scripts/route/stall-cakes.ts')!;
+        const bank = (items: { id: number; count: number }[]) => parseStatusView({ name: 'Solo', bank: items.map(i => ({ ...i, name: String(i.id) })) }, 'Solo');
+        // Live HaggisIron after cook-catherby: 193 salmon (329) and 318 trout (333).
+        expect(stepDecision(cakes, bank([{ id: 329, count: 193 }, { id: 333, count: 318 }])).run).toBe(false);
+        expect(stepDecision(cakes, bank([{ id: 329, count: 21 }])).run).toBe(true);
+        expect(stepDecision(cakes, bank([{ id: 329, count: 12 }, { id: 379, count: 10 }])).run).toBe(false);
+        // Trout heals 7: a full repack of trout is below the sailing floor, so the cakes still come.
+        expect(stepDecision(cakes, bank([{ id: 333, count: 318 }])).run).toBe(true);
+        expect(stepDecision(cakes, view()).run).toBe(true);
+    });
+
     test('smith-superheat-shop-99 buys Zaff\'s staff of fire and Lundail natures, and its bench case plays its steps', () => {
         const plan = planSmithFurnaceLoop({ xpNow: SUPERHEAT_SHOP_FROM_XP, barsHave: 0, oresHave: 0, reserveIronBars: 119, superheat: true, ironArrowTarget: IRON_ARROW_GOAL });
         expect(SUPERHEAT_SHOP_NATURES).toBe(plan.ironBarsToSmelt);

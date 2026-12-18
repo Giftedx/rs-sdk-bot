@@ -360,6 +360,14 @@ test('Draynor repacks instant meals before cakes, leaves two slots and handles n
  expect(dragonSailingMeals(bank,26)).toEqual([]);
 });
 
+test('Draynor fills the slots no gnome meal or cake takes with the best cooked fish', async () => {
+ const {dragonSailingMeals}=await import('../src/quest/sweep-plan');
+ // The fish rows bank salmon (329) and trout (333) before Dragon Slayer in the next order.
+ expect(dragonSailingMeals([{id:333,count:318},{id:329,count:193}],4)).toEqual([{id:329,amount:22}]);
+ expect(dragonSailingMeals([{id:333,count:318},{id:329,count:10}],4)).toEqual([{id:329,amount:10},{id:333,amount:12}]);
+ expect(dragonSailingMeals([{id:1891,count:15},{id:329,count:193}],4)).toEqual([{id:1891,amount:15},{id:329,amount:7}]);
+});
+
 test('Dragon Slayer reserves the extra cakes for Draynor and leaves the early quest slots open', async () => {
  const {dragonCakeDeposit,DRAGON_CAKES,DRAGON_CAKE_RESERVE}=await import('../src/quest/sweep-plan');
  const pack=Array.from({length:DRAGON_CAKES},()=>({id:1891,count:1}));
