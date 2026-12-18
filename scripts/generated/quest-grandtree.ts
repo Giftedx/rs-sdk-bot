@@ -7,8 +7,11 @@
 // then a Daconia rock from one of 15 roots and Narnode queues the completion (160).
 // Combat: the black demon (157 HP, melee only, quest_grandtree.npc:190-216) under Protect from Melee, Fire Bolt; a pack
 // with no cast runes (a melee account, fireMelee) hits it in melee (quest-lib fireBlow).
-// GT_FROM=<varp stage> starts later (debug presets quest_grandtree_s<stage>).
+// The sweep's resume (packages/workers/src/quest/resume.ts grandtreeJournalStage) or GT_FROM=<varp stage> starts later,
+// from the start tile or in place: the prison cell at 70, Karamja at 80-90, the roots at 140-150 (grandtreeAway).
+// Benches: extra:sweep-grandtree-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
+import { grandtreeAway } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -61,7 +64,8 @@ g.QUEST_SCRIPT_ID = 'quest-grandtree';
 const q = await openQuest({ session: opts.session, stop: opts.stop, cap: opts.cap ?? 6000, eatAt: opts.eatAt ?? 6, food: opts.food ?? [ITEM.food], burst: opts.burst ?? true, ...(opts.keepAlive === undefined ? {} : { keepAlive: opts.keepAlive }) });
 let offDone: (() => void) | undefined, offWalk: (() => void) | undefined;
 try {
-    const FROM = Number(process.env.GT_FROM ?? 0);
+    const FROM = q.stageFrom('GT_FROM');
+    const away = (): ReturnType<typeof grandtreeAway> => { const p = q.pos(); return p ? grandtreeAway({ x: p.worldX, z: p.worldZ, level: q.lvl() }) : undefined; };
     let questDone = false;
     const questMsg0 = q.msgCount(/quest complete|completed the\s+grand tree/i);
     offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+grand tree/i) > questMsg0) questDone = true; });
@@ -238,6 +242,9 @@ try {
         await ms(10);
     }
 
+    // A resume at 10 with no bark: Narnode gives another one (check_narnode_items, king_narnode.rs2).
+    if (FROM === 10 && !q.has(ITEM.bark)) await narnode('narnode bark', [], () => q.has(ITEM.bark) && !q.dialogOpen());
+
     // 20. Hazelmere (island east of Yanille, l1): he takes the bark and writes the scroll.
     if (FROM < 20) {
         await walk('to gate', [{ x: GATE.x + 2, z: GATE.z + 3, tol: 1 }]);
@@ -281,8 +288,11 @@ try {
     // "None of the above." twice, "A man came to me with the King's seal.", "I gave the man Daconia rocks.",
     // "And Daconia rocks will kill the tree!" (king_narnode.rs2:175-187, 324-413).
     if (FROM < 30) {
-        await villageIn();
-        await spiritTree('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, false);
+        // A resume at 20 starts inside the stronghold (north of its gate): Narnode is a walk away.
+        if (z() <= GATE.z) {
+            await villageIn();
+            await spiritTree('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, false);
+        }
         await narnode('narnode 2', [/i think so/i, /^none of the above/i, /king's seal/i, /gave the man daconia/i, /daconia rocks will kill/i], () => q.sawText(/meet me back here once you've told him|i'll be back soon/i) && !q.dialogOpen());
         await ms(30);
     }
@@ -346,7 +356,25 @@ try {
     }
 
     // 80. Glough calls the guards; the jail, Charlie, Narnode lets the player out (l3, 2465,3496).
-    if (FROM < 80) {
+    // A stop in the prison cell at 70: the login adds Charlie beside it (login.rs2, grandtree_spawn_charlie), and his talk
+    // brings Narnode, who opens the door and sets 80 (charlie.rs2 charlie_shouldnt_tell, king_narnode.rs2:420-427).
+    if (FROM < 80 && away() === 'jail') {
+        const released = () => q.sawText(/sorry again traveller/i) && !q.dialogOpen();
+        for (let i = 0; i < 3 && !released(); i++) {
+            await q.guard('charlie in prison');
+            if (i > 0) q.stats.retries++;
+            await q.waitUntil(() => !!q.npc(/^charlie/i), 5);
+            const c = q.npc(/^charlie/i);
+            if (!c) continue;
+            await q.talkTo(c);
+            await q.waitUntil(() => q.dialogOpen(), 15);
+            await q.converse([], released, 80);
+        }
+        if (!q.sawText(/sorry again traveller/i)) await q.fail('jail: no release');
+        await ms(80);
+    } else if (FROM < 80) {
+        // A resume at 70 starts on the ground: Glough is in his tree house (l1).
+        if (level() === 0) await gloughUp();
         // Multi-phase burst across if_close + p_delay gaps (glough.rs2:34-68, charlie.rs2:58-83, king_narnode.rs2:420-427).
         await talkOnce('glough 2', /^glough/i, [], () => level() === 3, 60, [R(5), R(1)]);
         await q.waitUntil(() => q.dialogOpen() || q.sawText(/sorry again traveller/i), 15);
@@ -372,8 +400,12 @@ try {
 
     // 90. The glider to Karamja, the shipyard gate (Glough sent me; Ka, Lu, Min), the foreman (3 answers).
     if (FROM < 90) {
-        await treeTo(3);
-        await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
+        // A resume at 80 on Karamja goes on from there (resume.ts grandtreeInPlace).
+        const flown = away() === 'karamja';
+        if (!flown) {
+            await treeTo(3);
+            await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
+        }
         // A jogre hit the bot for 6 (10 -> 4 HP) on the landing tile in a test run: the prayer goes on before the flight.
         const karamjaPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         try {
@@ -381,13 +413,15 @@ try {
             await setPfm(true);
             // Burst pre-takeoff (8 tokens -> p_teleport(CRASH) + p_delay(4)), wait for post-crash page L101 so p_delay(4)
             // finishes cleanly, then walk immediately to skip all 9 post-crash chatter pages (gnome_glider.rs2:87-110).
-            await talkOnce('pilot', /^gnome pilot/i, [/take me to karamja/i], () => q.near(CRASH.x, CRASH.z, 10), 80, [['R', 'R', 'R', 'R', 'R', 2461, 'R', 'R']]);
-            await q.waitUntil(() => q.dialogOpen(), 8);
-            if (!pfmOn() && q.dialogOpen()) await (q.s.sdk as any).sendCloseModal?.();
+            if (!flown) {
+                await talkOnce('pilot', /^gnome pilot/i, [/take me to karamja/i], () => q.near(CRASH.x, CRASH.z, 10), 80, [['R', 'R', 'R', 'R', 'R', 2461, 'R', 'R']]);
+                await q.waitUntil(() => q.dialogOpen(), 8);
+                if (!pfmOn() && q.dialogOpen()) await (q.s.sdk as any).sendCloseModal?.();
+            }
             q.milestone('karamja');
             // Jogres and jungle spiders stand by the way to the gate (research/route-danger.ts): melee, so the prayer is on.
             await keepPrayer();
-            await usePrayerWalk('to shipyard gate', [{ x: SHIP_GATE.x - 2, z: SHIP_GATE.z, tol: 1 }]);
+            if ((q.pos()?.worldX ?? 0) < SHIP_GATE.x) await usePrayerWalk('to shipyard gate', [{ x: SHIP_GATE.x - 2, z: SHIP_GATE.z, tol: 1 }]);
             for (let i = 0; i < 3 && (q.pos()?.worldX ?? 0) < SHIP_GATE.x; i++) {
                 await q.guard('shipyard gate');
                 const g = q.findLoc(l => /gate/i.test(l.name) && near3(l, SHIP_GATE, 1));
@@ -410,7 +444,9 @@ try {
 
     // 100. Varrock Teleport, the young spirit tree, the village tree to the stronghold (inside the gate); Charlie.
     if (FROM < 100) {
-        if (q.canCast('magic:varrock_teleport')) {
+        if (away() !== 'karamja') {
+            // A resume at 90 from the start tile is in the stronghold already.
+        } else if (q.canCast('magic:varrock_teleport')) {
             await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
             await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
             await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
@@ -482,11 +518,23 @@ try {
         await ms(120);
     }
 
-    // 130. Up Glough's tree (Agility 25) to l2; twig T, U, Z, O on the pillars from west to east (zero p_delay, quest_grandtree.rs2:35-49).
-    if (FROM < 130) {
+    // Up Glough's tree (Agility 25) to l2, where the pillars and the trapdoor are.
+    const gloughTop = async (): Promise<void> => {
+        if (level() === 2) return;
+        if (level() > 1 || z() > 6400) await q.fail(`glough tree from level ${level()} z ${z()}`);
         await gloughUp();
         await walk('to climb tree', [{ x: CLIMBTREE.x - 1, z: CLIMBTREE.z, tol: 1 }]);
         await ladder('glough tree up', CLIMBTREE, 'up', 2);
+    };
+    const TWIGS = [ITEM.twigT, ITEM.twigU, ITEM.twigZ, ITEM.twigO];
+    // A resume at 120 with a twig lost: Narnode gives a new set (king_narnode.rs2 grandtree_given_twigs).
+    if (FROM === 120 && !TWIGS.every(id => q.has(id))) {
+        await narnode('narnode twigs', [], () => TWIGS.every(id => q.has(id)) && !q.dialogOpen());
+    }
+
+    // 130. Twig T, U, Z, O on the pillars from west to east (zero p_delay, quest_grandtree.rs2:35-49).
+    if (FROM < 130) {
+        await gloughTop();
         for (const [twig, x] of PILLARS) {
             await q.step(`twig ${twig}`, () => {
                 const p = q.findLoc(l => /pillar/i.test(l.name) && l.x === x && l.z === 3467);
@@ -500,6 +548,7 @@ try {
 
     // 140. The trapdoor, Glough's cutscene (5 'R', glough.rs2:103-110), the black demon under Protect from Melee with Fire Bolt.
     if (FROM < 140) {
+        await gloughTop();
         await walk('to trapdoor', [{ x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }]);
         // The prayer goes on before the trapdoor: a toggle sent during Glough's cutscene (p_delay) did not take.
         await keepPrayer();
@@ -542,6 +591,13 @@ try {
 
     // 150. Narnode in the roots; then the roots, searched in a tour from him, until the Daconia rock.
     // Bats hunt in the roots (bat huntrange 2, melee): the prayer stays on, and the walker then plans no way round them.
+    if (z() < 6400) {
+        // A resume at 140 or 150 from the start tile: Glough's trapdoor opens from 130 on (quest_grandtree.rs2
+        // grandtree_trapdoorclosed) and puts the player at 2491,9864 with no demon.
+        await gloughTop();
+        await walk('to trapdoor', [{ x: TRAPDOOR.x, z: TRAPDOOR.z + 1, tol: 1 }]);
+        await q.step('trapdoor', () => { const t = locNear(/trapdoor/i, TRAPDOOR, 1); return t ? q.opLoc(t, q.opIndex(t, /open|climb/i)) : q.waitTicks(1); }, () => z() > 6400, 10, 4);
+    }
     await setPfm(true);
     if (FROM < 150) {
         await walk('to narnode under', [{ x: NARNODE_UNDER.x, z: NARNODE_UNDER.z - 2, tol: 2 }]);

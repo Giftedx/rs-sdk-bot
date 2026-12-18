@@ -675,6 +675,51 @@ export function trollloveHeld(stage: number): readonly number[] {
     return [];
 }
 
+// The Grand Tree: %grandtree, varp 150 (quest_grandtree.constant: 10 started, 20 Hazelmere, 30 told Narnode, 40 Glough,
+// 50 prisoner found, 60 Charlie, 70 journal found, 80 out of prison, 90 lumber order, 100 Charlie's clue, 110 invasion
+// plans, 120 twigs, 130 trapdoor open, 140 demon dead, 150 searching the roots; quest.constant complete 160). The lines
+// of grandtree_journal.rs2 that only each stage shows, from the highest down (lower stages repeat older lines struck out).
+export function grandtreeJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 160;
+    if (/King Narnode has seen the light\. I (?:need to find|have found) a Daconia/i.test(text)) return 150;
+    if (/He should be in these caves somewhere/i.test(text)) return 140;
+    if (/I should investigate what's behind the trap door/i.test(text)) return 130;
+    if (/isn't convinced but gave me some twigs/i.test(text)) return 120;
+    if (/I should talk to the King and see what he says/i.test(text)) return 110;
+    if (/has suggested I ask Anita for the keys/i.test(text)) return 100;
+    if (/I have an invoice that the foreman had/i.test(text)) return 90;
+    if (/has told me to use the glider/i.test(text)) return 80;
+    if (/I found Glough's journal in his tree house/i.test(text)) return 70;
+    if (/I spoke to Charlie and agreed to search Glough's house/i.test(text)) return 60;
+    if (/said I can speak to Charlie, the prisoner/i.test(text)) return 50;
+    if (/he blames it on humans\. Maybe I should have a chat/i.test(text)) return 40;
+    if (/The King wants me to tell Glough about the Daconia rocks/i.test(text)) return 30;
+    if (/gave me a message that I need to translate/i.test(text)) return 20;
+    if (/He has asked me to take a sample of bark/i.test(text)) return 10;
+    if (/I can start this quest at the Grand Tree/i.test(text)) return 0;
+    return undefined;
+}
+// Quest items that a later talk checks: Hazelmere takes the bark at 10 (hazelmere.rs2), Narnode the invasion plans at
+// 110 and the Daconia rock at 150 (king_narnode.rs2); the twigs go on the pillars at 120. The journal, the scroll and
+// the lumber order are only read: no talk checks them.
+export const grandtreeHeld = (stage: number): readonly number[] =>
+    stage === 10 ? [783] : stage === 110 ? [794] : stage === 120 ? [789, 790, 791, 792] : stage === 150 ? [793] : [];
+// The places a stop leaves the account where no walk reaches a bank: the prison cell at the top of the Grand Tree
+// (^grandtree_jail_coord 2464,3496,3: login.rs2 spawns Charlie there, and his talk lets the player out), Karamja after
+// the glider (the shipyard), and the roots under the tree (Glough's trapdoor is the way in from 130 on).
+export function grandtreeAway(here: { x: number; z: number; level: number }): 'jail' | 'karamja' | 'roots' | undefined {
+    if (here.level === 3 && here.x >= 2462 && here.x <= 2464 && here.z >= 3494 && here.z <= 3498) return 'jail';
+    if (here.level === 0 && here.x >= 2880 && here.x <= 3010 && here.z >= 3000 && here.z <= 3090) return 'karamja';
+    if (here.level === 0 && here.x >= 2430 && here.x <= 2500 && here.z >= 9850 && here.z <= 9910) return 'roots';
+    return undefined;
+}
+export function grandtreeInPlace(stage: number, here: { x: number; z: number; level: number }): number | undefined {
+    const away = grandtreeAway(here);
+    return (away === 'jail' && stage === 70) || (away === 'karamja' && (stage === 80 || stage === 90))
+        || (away === 'roots' && (stage === 140 || stage === 150)) ? stage : undefined;
+}
+
 // Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account is in the contest:
 // Morris's gate opens Bonzo's "calling it quits" choice from inside (quest_fishingcompo.rs2:22-29), which the sweep's
 // walk to the start tile does not answer, so those stages refuse.
@@ -1242,6 +1287,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: tbwtSpent,
         held: tbwtHeld,
         start: tbwtStart,
+    },
+    grandtree: {
+        key: 'grandtree', title: /The Grand Tree/i, stage: grandtreeJournalStage, complete: 160, held: grandtreeHeld,
+        inPlace: (stage, here) => grandtreeInPlace(stage, here),
     },
     viking: {
         key: 'viking',
