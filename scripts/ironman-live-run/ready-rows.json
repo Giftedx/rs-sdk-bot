@@ -210,6 +210,14 @@
    ],
    "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: steel-nails.ts 12 (6 steel bars to 12 nails, mithril axe, 463 t), then aio-quester sweep dragon, Elvarg by melee; travel 2077 t at its 2121 t floor; 3091/3156/3085 t"
+  },
+  "qp-free-early": {
+   "reviews": [
+    "#2622",
+    "#2692"
+   ],
+   "practice": "hosted route chain 50292224676 (#2692 head 3db50bc7b6, plan_account=MoreHaggis, --to qp-free-early, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 545/537/541 t (master 551-576 t); arrav step 291/290/289 t",
+   "method": "KEEP: bank-all at the Varrock West bank (134-135 t), Shield of Arrav with the owned partner (289-291 t), then thread and leather gloves and boots from the Varrock shops (113-119 t). The plan row keeps the main online after bank-all, so the main starts Arrav at once while the partner logs in and kills the weaponsmaster (#2692). Above the path floor: dialogue +41-49 t, travel +24-28 t, wait +15 t (13 t with no command)"
   }
  }
 }
