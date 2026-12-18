@@ -28,6 +28,7 @@ import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-kara
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
+import { TBWT_LATE } from '../../packages/workers/src/quest/resume';
 
 /**
  * Keeps our active combat target while it lives; else picks the nearest reachable, uncontested, living NPC matching
@@ -380,6 +381,10 @@ try {
 
     // 0. Pack: the karambwanji later need 21 free slots, so only the kit stays.
     const FROM = q.stageFrom('TBWT_FROM');
+    // A resume at a late step (resume.ts TBWT_LATE): Tamayu, Tiadeche's request and Lubufu are done, so steps 1-8 do
+    // not run. Live HaggisIron plan-66 stopped at the Cairn Isle climb on the way to Tinsay.
+    const late = FROM >= TBWT_LATE.tinsayIntro ? FROM : 0;
+    const tia = /^tiadeche$/i;
     let m = 0;
     // A bench of the Cairn Isle crossing alone (aio-bench case extra:tbwt-cairn-climb): the rocks west, Tinsay, and back.
     if (process.env.TBWT_UNTIL === 'cairn') {
@@ -855,7 +860,6 @@ try {
     q.milestone('karambwanji');
 
     // 6. Tiadeche (north of the stepping stones): the intro, the loaded vessel, "No" -> he asks for a manual.
-    const tia = /^tiadeche$/i;
     await stonesNorth();
     await q.walk('to tiadeche', [{ ...T.tiadeche, tol: 3 }]);
     m = mark();
@@ -901,27 +905,60 @@ try {
         await dropIds('karambwanji', [ITEM.kji]);
         q.milestone('lubufu');
     }
+    }
+    if (FROM < 4 || late) {
+    // A late resume: the quest items that the steps left need, from the bank (resume.ts tbwtHeld). A lost banana rum is
+    // made again from a picked banana (the knife: resume.ts tbwtLateTools); the others have no second source here.
+    if (late) {
+        const want: [boolean, string][] = [
+            [late <= TBWT_LATE.tinsaySandwich && !q.has(ITEM.sandwich), 'seaweed sandwich'],
+            [late <= TBWT_LATE.tinsayBones && !q.has(ITEM.marinade) && !q.has(ITEM.jogrePaste), 'marinated or pasted jogre bones'],
+            [late <= TBWT_LATE.tinsayManual && !q.has(ITEM.vessel), 'karambwan vessel'],
+            [late === TBWT_LATE.tiadecheManual && !q.has(ITEM.manual), 'crafting manual'],
+        ];
+        const lost = want.filter(([miss]) => miss).map(([, name]) => name);
+        console.log(`TBWT_LATE ${JSON.stringify({ from: late, lost })}`);
+        if (lost.length) await q.fail(`late resume ${late}: no ${lost.join(', ')}`);
+        if (late <= TBWT_LATE.tinsayRum && !q.has(ITEM.bananaRum)) await buyRumAndSlice();
+    }
 
     // 9. Village fire: marinate the pasted burnt bones.
-    await stonesSouth();
-    await q.walk('to fire 2', [{ ...T.fire, tol: 2 }]);
-    await q.step('marinate', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
-    await q.converse([], () => !q.dialogOpen(), 4);
+    if (late <= TBWT_LATE.tinsayBones && !q.has(ITEM.marinade)) {
+        await stonesSouth();
+        await q.walk('to fire 2', [{ ...T.fire, tol: 2 }]);
+        await q.step('marinate', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
+        await q.converse([], () => !q.dialogOpen(), 4);
+    }
 
     // 10. Tinsay: the intro, banana rum, the sandwich, the bones (his part done), then the vessel for the manual.
     const tin = /^tinsay$/i;
-    await toCairn(T.tinsay);
-    m = mark();
-    await q.talk('tinsay intro', tin, [], () => seen(/i need banana in karamjan rum/i, m) && !q.dialogOpen(), T.tinsay, 60);
-    m = mark();
-    await give('tinsay rum', ITEM.bananaRum, tin, T.tinsay, [], () => !q.has(ITEM.bananaRum) && seen(/seaweed in monkey skin sandwich/i, m), 60);
-    m = mark();
-    await give('tinsay sandwich', ITEM.sandwich, tin, T.tinsay, [], () => !q.has(ITEM.sandwich) && seen(/marinated in karambwanji/i, m), 80);
-    m = mark();
-    await give('tinsay bones', ITEM.marinade, tin, T.tinsay, [], () => !q.has(ITEM.marinade) && seen(/meet you in the village once you have helped/i, m), 60);
-    await give('tinsay manual', ITEM.vessel, tin, T.tinsay, [], () => q.has(ITEM.manual), 40);
-    q.milestone('tinsay');
-    await fromCairn();
+    if (late <= TBWT_LATE.tinsayManual) {
+        await stonesSouth();
+        await toCairn(T.tinsay);
+        if (late <= TBWT_LATE.tinsayIntro) {
+            m = mark();
+            // tbwt_tinsay.rs2 shuts the dialog for p_delay(4) after "Tinsay pauses", then asks for the rum. The talk ends a
+            // dialog that is shut for 3 ticks, and a second talk got his "Have you found my banana" question (practice
+            // extra:tbwt-late-tinsay-resume): the talk ends at the pause, and converse waits for the rum line.
+            await q.talk('tinsay intro', tin, [], () => seen(/i need banana in karamjan rum|tinsay pauses and then mutters/i, m) && !q.dialogOpen(), T.tinsay, 60);
+            await q.converse([], () => seen(/i need banana in karamjan rum/i, m) && !q.dialogOpen(), 16);
+        }
+        if (late <= TBWT_LATE.tinsayRum) {
+            m = mark();
+            await give('tinsay rum', ITEM.bananaRum, tin, T.tinsay, [], () => !q.has(ITEM.bananaRum) && seen(/seaweed in monkey skin sandwich/i, m), 60);
+        }
+        if (late <= TBWT_LATE.tinsaySandwich) {
+            m = mark();
+            await give('tinsay sandwich', ITEM.sandwich, tin, T.tinsay, [], () => !q.has(ITEM.sandwich) && seen(/marinated in karambwanji/i, m), 80);
+        }
+        if (late <= TBWT_LATE.tinsayBones) {
+            m = mark();
+            await give('tinsay bones', ITEM.marinade, tin, T.tinsay, [], () => !q.has(ITEM.marinade) && seen(/meet you in the village once you have helped/i, m), 60);
+        }
+        await give('tinsay manual', ITEM.vessel, tin, T.tinsay, [], () => q.has(ITEM.manual), 40);
+        q.milestone('tinsay');
+        await fromCairn();
+    }
 
     // 11. Tiadeche: the manual completes the last brother (%tbwt_main 4).
     await stonesNorth();
