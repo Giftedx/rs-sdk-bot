@@ -998,8 +998,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Biohazard stopped after the chemist (%biohazard 12, varp 68), which the sweep refused: "Biohazard journal stage 12
     // has no resume from the start tile". boys: the errand boys hold the vials (%bioerrand 69 = 126, every given and
     // correct bit, quest_biohazard.constant:14-19), the sample and the touch paper in the pack at Rimmington. vials: the
-    // pack holds the three vials. elena: the boys hold the vials, the sample is lost, at the East Ardougne north bank; the
-    // sweep stages in Elena's house, she replaces the sample and the vials, and each boy keeps his own vial.
+    // pack holds the three vials. elena: the boys hold the vials, the sample is lost, at the East Ardougne north bank
+    // with 3 sharks banked (the sweep stages 3 meals for the fight); the sweep stages in Elena's house, she replaces the
+    // sample and the vials, and each boy keeps his own vial.
     ...([
       ['boys', { 69: 126 }, [418, 419], { x: 2933, z: 3216, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
       ['vials', {}, [415, 416, 417, 418, 419], { x: 2933, z: 3216, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
@@ -1007,7 +1008,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ] as const).map(([name, bits, add, position, resumed]) => ({
       key: `extra:sweep-biohazard-resume-12-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['sweep', 'biohazard'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_biohazard!, position, varps: { ...PRESETS.quest_biohazard!.varps, 68: 12, ...bits },
-        inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))] },
+        inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))], ...(name === 'elena' ? { bank: [{ id: 385, count: 3 }] } : {}) },
       pass: (s: string) => ok(s) && resumed.test(s) && /^MILESTONE vials /m.test(s) && /^MILESTONE 14 /m.test(s)
         && (name === 'elena') === /^MILESTONE sarim /m.test(s) } as BenchCase)),
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
