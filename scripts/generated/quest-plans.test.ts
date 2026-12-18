@@ -173,7 +173,8 @@ describe('talk-plans.json integrity', () => {
         // Both tick eaters hold while a loc op is pending.
         expect(src.match(/if \(mealBusy\(\) \|\| locOpPending\) return;/g)?.length).toBe(2);
         // locOp: no meal in flight before the op; the hold ends with the op's wait, also on a throw.
-        expect(src).toMatch(/await mealFree\(\);\s+const sentAt = q\.T\(\);\s+locOpPending = true;\s+try \{\s+await q\.opLoc/);
+        // The hold starts before mealFree, so a quest meal cannot keep the op waiting (route chain 50293320617 seed 7).
+        expect(src).toMatch(/locOpPending = true;\s+let sentAt = q\.T\(\);\s+try \{\s+await mealFree\(\);\s+sentAt = q\.T\(\);\s+await q\.opLoc/);
         const cleared = src.slice(src.indexOf('if (mealSentSince(sentAt) && !q.dialogOpen() && cleared < 4) {'));
         expect(cleared.slice(0, cleared.indexOf('continue;'))).not.toContain('waitTicks(1)');
         // sprintLoc: an op goes out only with no meal in flight, and the hold covers the whole sprint.

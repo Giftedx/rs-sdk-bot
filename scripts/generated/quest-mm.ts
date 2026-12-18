@@ -1202,10 +1202,13 @@ try {
             if (i > 0) console.log(`NOTE ${label} try ${i} npcs=${(q.st()?.nearbyNpcs ?? []).filter((k: any) => k.distance <= 6).map((k: any) => `${k.name}@${k.x},${k.z}`).join(' ')}`);
             const l = q.findLoc(k => k.x === at.x && k.z === at.z && re.test(k.name)) ?? q.findLoc(k => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 2 && re.test(k.name) && (k.optionsWithIndex ?? []).some((o: any) => op.test(o.text)));
             if (!l) { console.log(`WARN ${label}: no loc at ${at.x},${at.z} near=${q.locs().filter((k: any) => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 4).map((k: any) => `${k.name}@${k.x},${k.z}[${(k.optionsWithIndex ?? []).map((o: any) => o.text).join("/")}]`).join(" ")}`); await walkStop(`${label} approach`, [{ x: at.x, z: at.z, tol: 3 }], inCell); if (inCell()) throw new Jailed(label); continue; }
-            await mealFree();
-            const sentAt = q.T();
+            // The quest's meal handlers hold from here: a banana each time mealBusy() ends (3 t) kept the op 4 t behind
+            // the last meal until mealFree timed out (route chain 50293320617 seed 7, bananas t=27323/27326/27329).
             locOpPending = true;
+            let sentAt = q.T();
             try {
+                await mealFree();
+                sentAt = q.T();
                 await q.opLoc(l, q.opIndex(l, op));
                 await q.waitUntil(() => q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt), 15);
             } finally {
