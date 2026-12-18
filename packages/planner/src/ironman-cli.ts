@@ -9,9 +9,14 @@
 // or --status <file>) gives the skill XP, coins and law runes after the kept rows. --from-new searches from a new account
 // that played the kept rows; --write-account refuses that start without --from-new, because a new account's XP and coins
 // can differ from the live account's and give it a worse order.
+// Ranks: MoreHaggis, the official Iron Man, is listed only on the Iron Man boards, so with no snapshot path the ranks
+// come from the swarm's Iron Man snapshot (ironman-hiscores.json beside the all-players hiscores.json), with a second
+// table on the all-players boards, where HaggisIron and IronKilt are listed. --all-players ranks on those boards only.
+// The objective, the 21-board tick sum, reads no snapshot; the ranks are only its tie-break.
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { defaultHiscoresPath, type Mode } from './haggis';
+import { basename, dirname, join, resolve } from 'node:path';
+import { defaultHiscoresPath, LIVE_HISCORES_FILE, type Mode } from './haggis';
+import { IRONMAN_HISCORES_FILE } from './ironman-hiscores';
 import { RELOG_PENALTY_TICKS, type BoardId } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
@@ -39,6 +44,22 @@ export function parseCliMode(args: readonly string[]): Mode {
     throw new Error(`Invalid --mode=${modeArg}; expected "floor" or "realistic"`);
 }
 
+/** The snapshot the ranks come from (`main`), which boards it holds, and the all-players snapshot of the second table. */
+export function cliSnapshotPaths(args: readonly string[], allPlayersDefault: string, exists: (path: string) => boolean = existsSync):
+    { main: string; board: 'Iron Man' | 'all players'; allPlayers: string | null } {
+    const snapArg = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--account' && args[i - 1] !== '--keep' && args[i - 1] !== '--status');
+    const boardOf = (path: string) => basename(path) === IRONMAN_HISCORES_FILE ? 'Iron Man' as const : 'all players' as const;
+    // The all-players snapshot the swarm writes beside an Iron Man one (the same refresh, specialist-launch/).
+    const beside = (iron: string) => { const all = join(dirname(iron), basename(LIVE_HISCORES_FILE)); return exists(all) ? all : null; };
+    if (snapArg) {
+        const main = resolve(snapArg);
+        return { main, board: boardOf(snapArg), allPlayers: boardOf(snapArg) === 'Iron Man' && !args.includes('--all-players') ? beside(main) : null };
+    }
+    const iron = join(dirname(allPlayersDefault), IRONMAN_HISCORES_FILE);
+    if (args.includes('--all-players') || !exists(iron)) return { main: allPlayersDefault, board: 'all players', allPlayers: null };
+    return { main: iron, board: 'Iron Man', allPlayers: beside(iron) };
+}
+
 function summarize(name: string, r: IronmanScheduleResult) {
     return {
         name,
@@ -60,8 +81,8 @@ function summarize(name: string, r: IronmanScheduleResult) {
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const mode = parseCliMode(args);
-    const snapArg = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--account' && args[i - 1] !== '--keep' && args[i - 1] !== '--status');
-    const snapPath = snapArg ? resolve(snapArg) : defaultHiscoresPath();
+    const paths = cliSnapshotPaths(args, defaultHiscoresPath());
+    const snapPath = paths.main;
 
     const withCandidates = args.includes('--candidates');
     if (withCandidates && args.includes('--write-seed')) {
@@ -104,10 +125,16 @@ if (import.meta.main) {
         writeIronmanAccountOrder(account, optimized.order.map(s => s.id));
     }
     const levers = rankOptimizationLevers(optimized, 15);
+    // The same order ranked on the all-players boards: finishes do not depend on the snapshot, only the ranks.
+    const allPlayers = paths.allPlayers === null ? null : (() => {
+        const snap = loadFullHiscoreBoards(paths.allPlayers!);
+        return { path: paths.allPlayers!, takenAt: snap.takenAt, result: simulateIronmanSchedule(optimized.order.map(s => s.id), activities, snap, mode, live) };
+    })();
 
     if (args.includes('--json')) {
         console.log(JSON.stringify({
             snapshot: snapPath,
+            rankBoards: paths.board,
             takenAt: snapshot.takenAt,
             mode,
             guide: summarize('guide-static', guide),
@@ -122,6 +149,11 @@ if (import.meta.main) {
                 top1: b.projection.leaderTicks,
                 top21: b.projection.top21Ticks,
             })),
+            allPlayers: allPlayers && {
+                snapshot: allPlayers.path,
+                takenAt: allPlayers.takenAt,
+                boards: allPlayers.result.boards.map(b => ({ id: b.id, optimizedFinish: b.finish, optimizedRank: b.projection.rank, top1: b.projection.leaderTicks, top21: b.projection.top21Ticks })),
+            },
             order: optimized.order,
             audit: { guide: auditBoardRules(guide), optimized: auditBoardRules(optimized) },
             levers,
@@ -130,7 +162,7 @@ if (import.meta.main) {
     }
 
     console.log(`# Strict Solo Ironman Multi-Board Optimizer (${mode} mode)`);
-    console.log(`Snapshot: ${snapPath} (taken ${snapshot.takenAt})`);
+    console.log(`Ranks on the ${paths.board} boards: ${snapPath} (taken ${snapshot.takenAt})`);
     console.log('');
     console.log('| Metric | Guide Static | Multi-Board Optimized | Delta |');
     console.log('|---|---:|---:|---:|');
@@ -152,7 +184,7 @@ if (import.meta.main) {
     console.log(`| Unmeasured Steps (ESTIMATE / CODE-READ) | ${ga.unmeasured.length} | ${oa.unmeasured.length} | - |`);
     console.log(`| Steps Without a Strict Chain Run | ${ga.notStrict.length} | ${oa.notStrict.length} | - |`);
     console.log('');
-    console.log('## All 21 Clocked Hiscore Boards');
+    console.log(`## All 21 Clocked Hiscore Boards (${paths.board})`);
     console.log('');
     console.log('| Board | #1 | #10 | #21 | Guide Finish (Rank) | Optimized Finish (Rank) | Delta |');
     console.log('|---|---:|---:|---:|---|---|---:|');
@@ -160,6 +192,18 @@ if (import.meta.main) {
         const ob = optimized.boards[i]!;
         const gb = guide.boards[i]!;
         console.log(`| ${ob.label} | ${fmt(ob.projection.leaderTicks)} | ${fmt(ob.projection.top10Ticks)} | ${fmt(ob.projection.top21Ticks)} | ${fmt(gb.finish)} (${rankStr(gb.projection)}) | **${fmt(ob.finish)} (${rankStr(ob.projection)})** | ${signedDelta(gb.finish, ob.finish)} |`);
+    }
+
+    if (allPlayers) {
+        console.log('');
+        console.log('## All-Players Boards (HaggisIron and IronKilt; MoreHaggis is not listed there)');
+        console.log(`Snapshot: ${allPlayers.path} (taken ${allPlayers.takenAt})`);
+        console.log('');
+        console.log('| Board | #1 | #10 | #21 | Optimized Finish (Rank) |');
+        console.log('|---|---:|---:|---:|---|');
+        for (const b of allPlayers.result.boards) {
+            console.log(`| ${b.label} | ${fmt(b.projection.leaderTicks)} | ${fmt(b.projection.top10Ticks)} | ${fmt(b.projection.top21Ticks)} | ${fmt(b.finish)} (${rankStr(b.projection)}) |`);
+        }
     }
 
     if (args.includes('--order')) {
