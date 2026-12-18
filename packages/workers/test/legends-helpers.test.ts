@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
+    legendsJournalEntry,
+    legendsJournalStage,
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     legendsSummonPrayer,
@@ -1007,4 +1011,48 @@ test('a click on a Kharazi jungle plant every KHARAZI_JUNGLE_RECLICK_TICKS makes
     // Hosted run 50285529406 clicked every 14 ticks: the plant at 2816,2939 rolled at 977, 982 and 987 (5 apart).
     expect(jungleRolls(14, 4)).toEqual([3, 8, 13, 17]);
     expect(jungleRolls(KHARAZI_JUNGLE_RECLICK_TICKS, 4)).toEqual([3, 7, 11, 15]);
+});
+
+describe('Legends journal', () => {
+    // The string literals of legends_journal.rs2 as the client receives them: colour tags and | line breaks included.
+    const JOURNAL = [...readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/quests/quest_legends/scripts/legends_journal.rs2'), 'utf8')
+        .matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(m => m[1]!);
+    const page = (parts: string[]) => parts.map(p => {
+        const hit = JOURNAL.find(l => l.includes(p));
+        if (hit === undefined) throw Error(`no literal with ${p}`);
+        return hit;
+    }).join('');
+    // The lines that each stage adds, in journal order (the if blocks of legends_journal.rs2).
+    const A = ['@str@Radimus Erkle asked me to map', '@str@I have mapped the Kharazi', "which I used to attract 'Gujuo'"];
+    const B = [...A, '@str@I agreed to help Gujuo by freeing', '@str@The Shaman Ungadulu is trapped', '@str@Ungadulu acted strange', '@str@I used sacred water on flames', '@str@I used the book of binding on Ungadulu and'];
+    const C = [...B, '@str@I used the book of binding to force'];
+    const C14 = [...C, '@str@Ungadulu studies supernatural', '@str@I used sacred water to germinate'];
+    const D = [...C14, '@str@Gujuo said the sacred water source is in the Viyeldi caves.|@str@I had to'];
+    const D22 = [...D, '@str@The spirit Echnid Zeikin gave me a dagger'];
+    const D32 = [...D22, '@str@I made a Yommi tree totem pole by growing', '@str@I used the totem pole on an evil totem pole'];
+    const cases: Array<[number, string[]]> = [
+        [5, [...A, 'who is being held in some @dre@caves']],
+        [11, [...B, 'I need to release @dre@Ungadulu']],
+        [12, [...C, 'from @dre@Ungadulu@dbl@ now that I have released him']],
+        [13, [...C, 'I have some @dre@germinated Yommi tree seeds']],
+        [14, [...C14, 'I need to get some more @dre@sacred water']],
+        [19, [...D, '@str@A strange spirit seems to be guarding', 'I need to find a way to get some']],
+        [20, [...D, '@str@The spirit gave me a dagger', 'once I had @dre@killed Viyeldi', 'I need to find a way to get some']],
+        [30, [...D22, '@str@I collected some sacred water in order to', "I've got a @dre@Yommi tree totem pole"]],
+        [32, [...D32, 'and the @dre@Viyeldi fighters@dbl@ in order to replace']],
+        [35, [...D32, '@str@I fought Nezikchened and finally', 'I need to replace the @dre@evil totem pole']],
+        [45, [...D32, '@str@I fought Nezikchened and finally', '@str@I replaced the evil totem', '@str@Gujuo gave me a fine gilded']],
+    ];
+    test('each journal names its stage', () => {
+        for (const [stage, parts] of cases) expect([stage, legendsJournalStage(page(parts))]).toEqual([stage, stage]);
+        expect(legendsJournalStage('The Legends Quest')).toBeUndefined();
+    });
+    test('a stage where a segment begins starts it; another stage has no entry', () => {
+        expect(legendsJournalEntry(5)).toEqual({ from: 'B' });
+        expect(legendsJournalEntry(11)).toEqual({ from: 'B', env: 'LEG_B2' });
+        expect(legendsJournalEntry(14)).toEqual({ from: 'C', env: 'LEG_C2' });
+        expect(legendsJournalEntry(30)).toEqual({ from: 'D', env: 'LEG_D2' });
+        expect(legendsJournalEntry(45)).toEqual({ from: 'E' });
+        for (const stage of [0, 3, 8, 13, 19, 32, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
+    });
 });
