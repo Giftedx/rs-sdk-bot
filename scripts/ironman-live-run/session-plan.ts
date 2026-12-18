@@ -72,9 +72,13 @@ export const STEP_RELEASE_HOLD = 'no worker progress: release source changed; li
  * process, which keeps every module it loaded. A step that loads a module of a newer release beside the old ones it
  * holds can fail on a missing export: live HaggisIron plan-12 threw "Export named 'sellerShelf' not found" when a
  * deploy landed during its offline wait and the rerun loaded the new sweep-travel.ts beside the old shop-index.ts.
+ * A process pinned to the stage's release (packages/core/src/release-pin-load.ts) imports every module from the pin, so
+ * a pull holds none of its steps: `drift` is then the list of release files that stay on disk and changed (data files),
+ * and only a change there holds the step. `drift` is null for a process with no pin of the stage's release.
  */
-export function stepReleaseHold(stageRelease: string, release: string): string | null {
-    return releaseMovedSinceStart(release, stageRelease) ? STEP_RELEASE_HOLD : null;
+export function stepReleaseHold(stageRelease: string, release: string, drift: readonly string[] | null = null): string | null {
+    if (!releaseMovedSinceStart(release, stageRelease)) return null;
+    return drift !== null && drift.length === 0 ? null : STEP_RELEASE_HOLD;
 }
 
 export const stepSpawnsChild = (text: string) => text.trimStart().split(/\s+/, 1)[0] === 'scripts/route/retry-safe-stop.ts';
