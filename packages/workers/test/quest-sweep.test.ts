@@ -3947,6 +3947,19 @@ test('a melee kill gather wields the best melee weapon owned, unless the account
  expect(armMeleeKills([{id:1957,count:2,how:'pick'}],[{id:1329,count:1}],[],maxed)).toBeUndefined();
 });
 
+test('a bare quest takes off the weapon that its kill gather wielded', async () => {
+ const {bareAfterGathers}=await import('../src/quest/sweep-plan');
+ // MoreHaggis order, plan-17-tourist-trap seeds 7 and 9: the sweep went bare, the feather kills wielded the bronze
+ // sword (1277), and the camp guards jailed the player on the walk to the slave ("Oi You with the weapon").
+ const desertKit=[{id:1833},{id:1835},{id:1837}];
+ expect(bareAfterGathers('desertrescue',1277,[{id:1277,count:1},{id:1833,count:1}],desertKit)).toEqual([1277]);
+ // Not worn any more, no kill weapon, a quest that is not bare, or a weapon that the quest kit wears: nothing comes off.
+ expect(bareAfterGathers('desertrescue',1277,[{id:1833,count:1}],desertKit)).toEqual([]);
+ expect(bareAfterGathers('desertrescue',undefined,[{id:1277,count:1}],desertKit)).toEqual([]);
+ expect(bareAfterGathers('goblin',1277,[{id:1277,count:1}],[])).toEqual([]);
+ expect(bareAfterGathers('desertrescue',1277,[{id:1277,count:1}],[{id:1277}])).toEqual([]);
+});
+
 test('the staging tour puts each buy where the gather tour passes it, keeps gather inputs first, and keeps the split tour when it is shorter',async()=>{
  const {stageTour}=await import('../src/quest/sweep');
  const t=(x:number,z:number)=>({x,z,level:0});
