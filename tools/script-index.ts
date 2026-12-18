@@ -9,6 +9,7 @@ import {dirname,join,relative,resolve} from 'node:path';
 import {aioCatalog,AIO_CATEGORIES,type AioCategory} from '../scripts/aio';
 import {listGeneratedQuestScripts} from '../scripts/aio-quester';
 import {SCRIPT_DESCRIPTIONS} from './script-descriptions';
+import {entryById,entryStatus,expand,OWNER_WORDS_FILE,OWNER_WORDS_HEADING,rank,search,tableRows,TASK_MAP_FILE,TASK_MAP_HEADING,terms,type SearchDoc} from './capabilities';
 
 const repo = resolve(import.meta.dir, '..');
 
@@ -323,38 +324,18 @@ export function sourceCounts(lines: readonly ScriptLine[]): Record<DescriptionSo
  return counts;
 }
 
-// The rows of a Markdown table under a heading: the cells of each row, without the header and separator rows.
-export function tableRows(markdown: string, heading: string): string[][] {
- const lines = markdown.split(/\r?\n/);
- const start = lines.findIndex(l => /^#+\s/.test(l) && l.replace(/^#+\s*/, '').trim() === heading);
- if (start < 0) return [];
- const rows: string[][] = [];
- for (let i = start + 1; i < lines.length && !/^#+\s/.test(lines[i]!); i++) {
-  const l = lines[i]!.trim();
-  if (!l.startsWith('|')) { if (rows.length) break; continue; }
-  if (/^\|[\s:|-]+\|$/.test(l)) continue;
-  rows.push(l.slice(1, -1).split('|').map(c => c.trim()));
- }
- return rows.slice(1);
-}
+// The table readers, the search and the registry live in tools/capabilities.ts; these names stay for their callers.
+export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
 
-// The task map: the capability table of the script contract.
-export const TASK_MAP_FILE = 'docs/script-contract.md';
-export const TASK_MAP_HEADING = 'Choose and reuse';
-
-// The owner words table: the owner's plain words, the repo term for each and where to start.
-export const OWNER_WORDS_FILE = 'GLOSSARY.md';
-export const OWNER_WORDS_HEADING = 'Owner words';
-
-// The owner ideas table: each idea the owner gave, its whole scope, the code that serves it and where it is not used yet.
+// The owner ideas table: generated from tools/capability-registry.ts by bun tools/capabilities.ts --write.
 export const OWNER_IDEAS_FILE = 'docs/plans/joined-plan.md';
 export const OWNER_IDEAS_HEADING = 'Owner ideas';
 
-// The rows of the table under the heading (the task map by default) that hold every word (any case), as Markdown table lines.
+// The rows of the table under the heading (the task map by default) that hold a query word, a plural or stem of it,
+// or a synonym (tools/capability-registry.ts SYNONYM_GROUPS), as Markdown table lines, the rows with most words first.
 export function capabilityRows(markdown: string, words: readonly string[], heading = TASK_MAP_HEADING): string[] {
- return tableRows(markdown, heading)
-  .filter(cells => words.every(w => cells.join(' ').toLowerCase().includes(w.toLowerCase())))
-  .map(cells => `| ${cells.join(' | ')} |`);
+ const docs: SearchDoc[] = tableRows(markdown, heading).map((cells, i) => ({kind: 'task-map', key: String(i), text: `| ${cells.join(' | ')} |`}));
+ return rank(docs, terms(words.join(' '))).map(h => h.doc.text);
 }
 
 if (import.meta.main) {
@@ -364,17 +345,23 @@ if (import.meta.main) {
   process.exit(0);
  }
  if (args[0] === '--capability') {
-  const words = args.slice(1);
-  const owner = capabilityRows(readFileSync(join(repo, OWNER_WORDS_FILE), 'utf8'), words, OWNER_WORDS_HEADING);
-  console.log(`# owner words rows in ${OWNER_WORDS_FILE} (${OWNER_WORDS_HEADING}): ${owner.length}`);
-  for (const r of owner) console.log(r);
-  const ideas = capabilityRows(readFileSync(join(repo, OWNER_IDEAS_FILE), 'utf8'), words, OWNER_IDEAS_HEADING);
-  console.log(`# owner ideas rows in ${OWNER_IDEAS_FILE} (${OWNER_IDEAS_HEADING}): ${ideas.length}`);
-  for (const r of ideas) console.log(r);
-  const rows = capabilityRows(readFileSync(join(repo, TASK_MAP_FILE), 'utf8'), words);
-  console.log(`# task map rows in ${TASK_MAP_FILE} (${TASK_MAP_HEADING}): ${rows.length}`);
-  for (const r of rows) console.log(r);
-  const scripts = scriptIndex().filter(l => words.every(w => `${l.group} ${l.path} ${l.description}`.toLowerCase().includes(w.toLowerCase())));
+  const query = args.slice(1).join(' ');
+  const r = search(query);
+  console.log(`# capability registry entries (tools/capability-registry.ts): ${r.entries.length}; the whole block: bun tools/brief.ts "${query}"`);
+  for (const h of r.entries) {
+   const e = entryById(h.doc.key)!;
+   const st = entryStatus(e);
+   const places = e.places.length ? ` places served ${st.served.length}, not served ${st.unserved.length}: ${st.unserved.map(u => u.place.place).join('; ') || 'none'}` : '';
+   console.log(`${e.id} ${e.title}: modules ${e.modules.join(', ')};${places}`);
+  }
+  console.log(`# owner words rows in ${OWNER_WORDS_FILE} (${OWNER_WORDS_HEADING}): ${r.ownerWords.length}`);
+  for (const h of r.ownerWords) console.log(h.doc.text);
+  console.log(`# task map rows in ${TASK_MAP_FILE} (${TASK_MAP_HEADING}): ${r.taskMap.length}`);
+  for (const h of r.taskMap) console.log(h.doc.text);
+  console.log(`# nearest source files (name, exports, header comment): ${r.files.length}`);
+  for (const h of r.files) console.log(h.doc.key);
+  const q = terms(query);
+  const scripts = scriptIndex().filter(l => { const t = new Set(terms(`${l.group} ${l.path} ${l.description}`)); return q.some(w => [...expand(w)].some(s => t.has(s))); });
   console.log(formatScriptIndex(scripts));
   process.exit(0);
  }

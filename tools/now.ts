@@ -1,8 +1,8 @@
 // Prints the state of this PC and the fleet on one screen. A session reads it first, so that it starts from the
 // facts: free memory, the heavy jobs, stop files, the controllers, the swarm, Fleet Brain, alerts, the
 // board, the fleet sides, the open pull requests, the live Ironman runs (tools/ironman-now.ts), the game progress of
-// the last 24 h (tools/progress.ts), the fast-fail loops of the main checkout's results (tools/fail-loops.ts), and this
-// checkout and the main checkout against origin/master.
+// the last 24 h (tools/progress.ts), the fast-fail loops of the main checkout's results (tools/fail-loops.ts), this
+// checkout and the main checkout against origin/master, and the owner ideas with places not served (tools/capabilities.ts).
 // It reads the local dashboard (http://127.0.0.1:<DASH_PORT>/api/state) for the fleet. It reads by itself what must
 // be fresh or what the dashboard does not hold: the process list, the stop files, the git state and the SDK patch.
 // It changes nothing.
@@ -19,6 +19,7 @@ import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
 import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
+import {ideaLines,repoReader} from './capabilities';
 
 type BrainChain = { account: string; goal?: string; step?: string };
 type Bot={name:string;job?:{enabled?:boolean;state?:string}|null};
@@ -499,4 +500,7 @@ if(import.meta.main){
         }
     }catch{/* unreadable runs print as not known */}
     for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironman,ironmanBoards,audits},Date.now()))console.log(line);
+    // The capability registry entries with places their code does not serve yet (tools/capability-registry.ts), at
+    // most 5 lines, so a summary that drops the chat still shows the open scope at the next run.
+    try{for(const line of ideaLines(repoReader(here),5))console.log(line);}catch{/* an unreadable registry hides only these lines */}
 }

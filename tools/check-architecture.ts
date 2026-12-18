@@ -1,6 +1,8 @@
-// Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, slow-banking regressions in route scripts and workers, and imports of scripts/*.ts shims.
+// Fast CI architectural invariant gate: blocks guard bypasses, duplicate window logic, orphan route scripts, slow-banking regressions in route scripts and workers, imports of scripts/*.ts shims, and a new copy of a known parallel job.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { CAPABILITIES } from './capability-registry';
+import { parallelCopies, repoReader, sourceFiles } from './capabilities';
 
 export const GUARD_DISABLE_ALLOWLIST: ReadonlySet<string> = new Set([
     'scripts/combat-quest-specialists.ts',
@@ -118,6 +120,28 @@ export const WORKER_SLOW_BANK_RATCHET: Readonly<Record<string, number>> = {
     'packages/workers/src/shared/bank-staging.ts': 4,
     'packages/workers/src/shared/specialist-common.ts': 2,
 };
+
+// The copies of each job that the code audit found done in more than one place (CA-<n> entries of
+// tools/capability-registry.ts, counted by tools/capabilities.ts parallelCopies). A cap can only go down: a new copy
+// fails, and a removed copy fails until its cap is lowered to the new count.
+export const PARALLEL_COPIES_RATCHET: Readonly<Record<string, number>> = {
+    'CA-1': 3, 'CA-2': 12, 'CA-3': 7, 'CA-4': 2, 'CA-5': 2, 'CA-6': 3, 'CA-7': 2, 'CA-8': 3,
+    'CA-9': 2, 'CA-10': 2, 'CA-11': 2, 'CA-12': 3, 'CA-13': 3, 'CA-14': 2, 'CA-15': 3, 'CA-16': 2,
+};
+
+// The ratchet errors of the parallel copies under rootDir.
+export function parallelCopyErrors(rootDir: string, caps: Readonly<Record<string, number>> = PARALLEL_COPIES_RATCHET): string[] {
+    const errors: string[] = [];
+    const read = repoReader(rootDir), files = sourceFiles(rootDir);
+    for (const e of CAPABILITIES.filter(c => c.copies)) {
+        const cap = caps[e.id];
+        if (cap === undefined) { errors.push(`${e.id}: no cap in PARALLEL_COPIES_RATCHET`); continue; }
+        const where = parallelCopies(e, files, read);
+        if (where.length > cap) errors.push(`${e.id} ${e.title}: ${where.length} copies exceed ratchet cap ${cap} (${where.join(', ')}); extend ${e.modules[0]} instead of adding a copy`);
+        else if (where.length < cap) errors.push(`${e.id} ${e.title}: ${where.length} copies, below ratchet cap ${cap}; lower its cap in PARALLEL_COPIES_RATCHET to ${where.length}`);
+    }
+    return errors;
+}
 
 // scripts/*.ts files that only re-export a package module. Code imports the package module. The files stay because
 // process command lines (swarm, fleet-agent, cloud-side, fleet-sync, pk, pk-squad), OUTSIDE_CATALOG and practice
@@ -287,6 +311,9 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..')): str
             errors.push(`${rel}: slow bot bank/eat count ${count} exceeds ratchet cap ${cap}; use openBankFast/depositFast/withdrawFast from packages/core/src/bank-fast.ts`);
         }
     }
+
+    // 7. Ratchet on the copies of known parallel jobs.
+    errors.push(...parallelCopyErrors(rootDir));
 
     return errors;
 }

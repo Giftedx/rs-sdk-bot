@@ -902,6 +902,15 @@ jobs:
         if: matrix.role == 'checks'
       - run: bun tools/check-architecture.ts
         if: matrix.role == 'checks'
+      # A module that the PR adds joins tools/capability-registry.ts, or the PR body names why it is new. The body is
+      # read live from the API, so an edit of the body and a rerun of this job pass.
+      - run: bun tools/check-reuse.ts
+        if: matrix.role == 'checks' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Verify feedback-loop budget declarations and ratchet
         if: matrix.role == 'checks'
         env:
