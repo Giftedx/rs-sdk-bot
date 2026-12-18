@@ -12,6 +12,7 @@ import {
     fromBank,
     depositAllExcept,
     equipFirstOwned,
+    prepMeleeTier,
     openBankChecked,
     unequipAll,
     withdrawIdsChecked,
@@ -51,7 +52,6 @@ const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
 const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 } as const;
 const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
 const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
-const MELEE_WEPS = [4587, 1305, 1434, 1377, 1333, 1303, 1289, 1329, 35, 2402] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
 
 export function buildHeroPrepPackRequests(bank: Record<number, number>): Array<{ id: number; amount: number }> {
@@ -347,7 +347,8 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             bank = await openBankChecked(q, 'falador druid prep bank', FALADOR_WEST_BANK);
             await depositAllExcept(q, new Set());
             bank = bankCounts(q.s);
-            const wep = MELEE_WEPS.find(id => (bank[id] ?? 0) > 0);
+            const melee = prepMeleeTier(q, bank);
+            const wep = melee.find(id => (bank[id] ?? 0) > 0);
             const hasVialWater = (bank[HERO_PREP_ITEMS.vialWater] ?? 0) > 0;
             const ignoreIds = hasVialWater
                 ? [...DRUID_IGNORE_NON_HARRA_IDS, HERO_PREP_ITEMS.vialWater]
@@ -356,7 +357,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 if (wep && (bank[wep] ?? 0) > 0) {
                     await withdrawIdsChecked(q, [{ id: wep, amount: 1 }]);
                     await closeBankChecked(q);
-                    await equipFirstOwned(q, MELEE_WEPS);
+                    await equipFirstOwned(q, melee);
                 } else {
                     await closeBankChecked(q);
                 }

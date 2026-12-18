@@ -34,6 +34,7 @@
   "members": true,
   "tradeable": false,
   "cost": 200,
+  "slashes": true,
   "src": "scripts/quests/quest_arthur/configs/quest_arthur.obj:32"
  },
  {
@@ -272,6 +273,7 @@
   "members": true,
   "tradeable": false,
   "cost": 3,
+  "slashes": true,
   "src": "scripts/quests/quest_sheepherder/configs/quest_sheepherder.obj:1"
  },
  {
@@ -754,6 +756,7 @@
   "members": false,
   "tradeable": true,
   "cost": 0,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:338"
  },
  {
@@ -784,6 +787,7 @@
   "members": false,
   "tradeable": true,
   "cost": 0,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:368"
  },
  {
@@ -814,6 +818,7 @@
   "members": false,
   "tradeable": true,
   "cost": 0,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:398"
  },
  {
@@ -844,6 +849,7 @@
   "members": false,
   "tradeable": true,
   "cost": 10,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:426"
  },
  {
@@ -874,6 +880,7 @@
   "members": false,
   "tradeable": true,
   "cost": 18,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:456"
  },
  {
@@ -904,6 +911,7 @@
   "members": false,
   "tradeable": true,
   "cost": 43,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:486"
  },
  {
@@ -934,6 +942,7 @@
   "members": false,
   "tradeable": true,
   "cost": 427,
+  "slashes": true,
   "src": "scripts/macro events/configs/antimacro.obj:516"
  },
  {
@@ -1944,6 +1953,7 @@
   "members": false,
   "tradeable": false,
   "cost": 200,
+  "slashes": true,
   "src": "scripts/quests/quest_squire/configs/quest_squire.obj:12"
  },
  {
@@ -2035,6 +2045,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
+  "slashes": true,
   "src": "scripts/quests/quest_legends/configs/quest_legends.obj:519"
  },
  {
@@ -2065,6 +2076,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
+  "slashes": true,
   "src": "scripts/quests/quest_legends/configs/quest_legends.obj:547"
  },
  {
@@ -4993,6 +5005,7 @@
   "members": true,
   "tradeable": true,
   "cost": 40,
+  "slashes": true,
   "src": "scripts/_unpack/225/all.obj:191"
  },
  {
@@ -8212,6 +8225,7 @@
   "members": false,
   "tradeable": true,
   "cost": 35,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:1"
  },
  {
@@ -8242,6 +8256,7 @@
   "members": false,
   "tradeable": true,
   "cost": 10,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:39"
  },
  {
@@ -8275,6 +8290,7 @@
   "members": false,
   "tradeable": true,
   "cost": 125,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:76"
  },
  {
@@ -8308,6 +8324,7 @@
   "members": false,
   "tradeable": true,
   "cost": 325,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:106"
  },
  {
@@ -8341,6 +8358,7 @@
   "members": false,
   "tradeable": true,
   "cost": 800,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:143"
  },
  {
@@ -8374,6 +8392,7 @@
   "members": false,
   "tradeable": true,
   "cost": 8000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:180"
  },
  {
@@ -8412,6 +8431,7 @@
   "members": true,
   "tradeable": true,
   "cost": 30000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:217"
  },
  {
@@ -8445,6 +8465,7 @@
   "members": false,
   "tradeable": true,
   "cost": 240,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:251"
  },
  {
@@ -8478,6 +8499,7 @@
   "members": true,
   "tradeable": true,
   "cost": 35,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:289"
  },
  {
@@ -8511,6 +8533,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:330"
  },
  {
@@ -8544,6 +8567,7 @@
   "members": true,
   "tradeable": true,
   "cost": 125,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:371"
  },
  {
@@ -8577,6 +8601,7 @@
   "members": true,
   "tradeable": true,
   "cost": 325,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:404"
  },
  {
@@ -8610,6 +8635,7 @@
   "members": true,
   "tradeable": true,
   "cost": 800,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:445"
  },
  {
@@ -8643,6 +8669,7 @@
   "members": true,
   "tradeable": true,
   "cost": 8000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:486"
  },
  {
@@ -8681,6 +8708,7 @@
   "members": true,
   "tradeable": true,
   "cost": 24000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:527"
  },
  {
@@ -8714,6 +8742,7 @@
   "members": true,
   "tradeable": true,
   "cost": 240,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:560"
  },
  {
@@ -8744,6 +8773,7 @@
   "members": true,
   "tradeable": true,
   "cost": 565,
+  "slashes": true,
   "staffOnly": true,
   "src": "scripts/skill_combat/configs/melee/daggers.obj:601"
  },
@@ -8780,6 +8810,7 @@
   "members": true,
   "tradeable": true,
   "cost": 26,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:1"
  },
  {
@@ -8815,6 +8846,7 @@
   "members": true,
   "tradeable": true,
   "cost": 91,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:51"
  },
  {
@@ -8850,6 +8882,7 @@
   "members": true,
   "tradeable": true,
   "cost": 325,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:99"
  },
  {
@@ -8885,6 +8918,7 @@
   "members": true,
   "tradeable": true,
   "cost": 845,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:149"
  },
  {
@@ -8920,6 +8954,7 @@
   "members": true,
   "tradeable": true,
   "cost": 2080,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:199"
  },
  {
@@ -8955,6 +8990,7 @@
   "members": true,
   "tradeable": true,
   "cost": 20800,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:249"
  },
  {
@@ -8994,6 +9030,7 @@
   "members": true,
   "tradeable": true,
   "cost": 62400,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:299"
  },
  {
@@ -9029,6 +9066,7 @@
   "members": true,
   "tradeable": true,
   "cost": 26,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:352"
  },
  {
@@ -9064,6 +9102,7 @@
   "members": true,
   "tradeable": true,
   "cost": 91,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:400"
  },
  {
@@ -9099,6 +9138,7 @@
   "members": true,
   "tradeable": true,
   "cost": 325,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:449"
  },
  {
@@ -9134,6 +9174,7 @@
   "members": true,
   "tradeable": true,
   "cost": 845,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:498"
  },
  {
@@ -9169,6 +9210,7 @@
   "members": true,
   "tradeable": true,
   "cost": 2080,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:547"
  },
  {
@@ -9204,6 +9246,7 @@
   "members": true,
   "tradeable": true,
   "cost": 20800,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:596"
  },
  {
@@ -9243,6 +9286,7 @@
   "members": true,
   "tradeable": true,
   "cost": 62400,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:645"
  },
  {
@@ -9477,6 +9521,7 @@
   "members": false,
   "tradeable": true,
   "cost": 26,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:1"
  },
  {
@@ -9510,6 +9555,7 @@
   "members": false,
   "tradeable": true,
   "cost": 91,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:30"
  },
  {
@@ -9543,6 +9589,7 @@
   "members": false,
   "tradeable": true,
   "cost": 325,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:60"
  },
  {
@@ -9576,6 +9623,7 @@
   "members": false,
   "tradeable": true,
   "cost": 624,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:88"
  },
  {
@@ -9609,6 +9657,7 @@
   "members": false,
   "tradeable": true,
   "cost": 845,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:117"
  },
  {
@@ -9642,6 +9691,7 @@
   "members": false,
   "tradeable": true,
   "cost": 2080,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:146"
  },
  {
@@ -9675,6 +9725,7 @@
   "members": false,
   "tradeable": true,
   "cost": 20800,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/swords.obj:175"
  },
  {
@@ -9708,6 +9759,7 @@
   "members": false,
   "tradeable": true,
   "cost": 40,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:1"
  },
  {
@@ -9741,6 +9793,7 @@
   "members": false,
   "tradeable": true,
   "cost": 140,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:33"
  },
  {
@@ -9774,6 +9827,7 @@
   "members": false,
   "tradeable": true,
   "cost": 500,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:65"
  },
  {
@@ -9807,6 +9861,7 @@
   "members": false,
   "tradeable": true,
   "cost": 960,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:95"
  },
  {
@@ -9840,6 +9895,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1300,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:127"
  },
  {
@@ -9873,6 +9929,7 @@
   "members": false,
   "tradeable": true,
   "cost": 3200,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:159"
  },
  {
@@ -9906,6 +9963,7 @@
   "members": false,
   "tradeable": true,
   "cost": 32000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:191"
  },
  {
@@ -9944,6 +10002,7 @@
   "members": true,
   "tradeable": true,
   "cost": 100000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/longswords.obj:223"
  },
  {
@@ -9979,6 +10038,7 @@
   "members": false,
   "tradeable": true,
   "cost": 80,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:1"
  },
  {
@@ -10014,6 +10074,7 @@
   "members": false,
   "tradeable": true,
   "cost": 280,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:34"
  },
  {
@@ -10049,6 +10110,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:67"
  },
  {
@@ -10084,6 +10146,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1920,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:98"
  },
  {
@@ -10119,6 +10182,7 @@
   "members": false,
   "tradeable": true,
   "cost": 2600,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:131"
  },
  {
@@ -10154,6 +10218,7 @@
   "members": false,
   "tradeable": true,
   "cost": 6400,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:164"
  },
  {
@@ -10189,6 +10254,7 @@
   "members": false,
   "tradeable": true,
   "cost": 64000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/2hswords.obj:197"
  },
  {
@@ -10222,6 +10288,7 @@
   "members": false,
   "tradeable": true,
   "cost": 32,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:1"
  },
  {
@@ -10255,6 +10322,7 @@
   "members": false,
   "tradeable": true,
   "cost": 112,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:30"
  },
  {
@@ -10288,6 +10356,7 @@
   "members": false,
   "tradeable": true,
   "cost": 400,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:60"
  },
  {
@@ -10321,6 +10390,7 @@
   "members": false,
   "tradeable": true,
   "cost": 768,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:87"
  },
  {
@@ -10354,6 +10424,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1040,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:117"
  },
  {
@@ -10387,6 +10458,7 @@
   "members": false,
   "tradeable": true,
   "cost": 2560,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:146"
  },
  {
@@ -10420,6 +10492,7 @@
   "members": false,
   "tradeable": true,
   "cost": 25600,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/scimitars.obj:175"
  },
  {
@@ -10685,6 +10758,7 @@
   "members": false,
   "tradeable": true,
   "cost": 56,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:1"
  },
  {
@@ -10716,6 +10790,7 @@
   "members": false,
   "tradeable": true,
   "cost": 16,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:35"
  },
  {
@@ -10750,6 +10825,7 @@
   "members": false,
   "tradeable": true,
   "cost": 200,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:68"
  },
  {
@@ -10784,6 +10860,7 @@
   "members": false,
   "tradeable": true,
   "cost": 520,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:99"
  },
  {
@@ -10818,6 +10895,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1280,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:132"
  },
  {
@@ -10852,6 +10930,7 @@
   "members": false,
   "tradeable": true,
   "cost": 12800,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:165"
  },
  {
@@ -10886,6 +10965,7 @@
   "members": false,
   "tradeable": true,
   "cost": 384,
+  "slashes": true,
   "src": "scripts/skill_woodcutting/configs/axes/axes.obj:198"
  },
  {
@@ -10919,6 +10999,7 @@
   "members": false,
   "tradeable": true,
   "cost": 182,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:1"
  },
  {
@@ -10952,6 +11033,7 @@
   "members": false,
   "tradeable": true,
   "cost": 650,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:31"
  },
  {
@@ -10985,6 +11067,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1248,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:59"
  },
  {
@@ -11018,6 +11101,7 @@
   "members": false,
   "tradeable": true,
   "cost": 1690,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:89"
  },
  {
@@ -11051,6 +11135,7 @@
   "members": false,
   "tradeable": true,
   "cost": 4160,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:119"
  },
  {
@@ -11084,6 +11169,7 @@
   "members": false,
   "tradeable": true,
   "cost": 41600,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:149"
  },
  {
@@ -11117,6 +11203,7 @@
   "members": false,
   "tradeable": true,
   "cost": 52,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:179"
  },
  {
@@ -11155,6 +11242,7 @@
   "members": true,
   "tradeable": true,
   "cost": 200000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/battleaxes.obj:209"
  },
  {
@@ -11732,6 +11820,7 @@
   "members": false,
   "tradeable": false,
   "cost": 1,
+  "slashes": true,
   "src": "scripts/_unpack/225/all.obj:704"
  },
  {
@@ -13401,6 +13490,7 @@
   "members": false,
   "tradeable": false,
   "cost": 1,
+  "slashes": true,
   "src": "scripts/quests/quest_demon/configs/demon.obj:44"
  },
  {
@@ -17328,6 +17418,7 @@
   "members": true,
   "tradeable": false,
   "cost": 350,
+  "slashes": true,
   "src": "scripts/quests/quest_priestperil/configs/priestperil.obj:142"
  },
  {
@@ -17358,6 +17449,7 @@
   "members": true,
   "tradeable": true,
   "cost": 175,
+  "slashes": true,
   "src": "scripts/skill_crafting/configs/jewellery/silver.obj:29"
  },
  {
@@ -17388,6 +17480,7 @@
   "members": true,
   "tradeable": false,
   "cost": 250,
+  "slashes": true,
   "src": "scripts/quests/quest_druidspirit/configs/quest_druidspirit.obj:52"
  },
  {
@@ -18261,6 +18354,7 @@
   "members": true,
   "tradeable": true,
   "cost": 15,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:1"
  },
  {
@@ -18296,6 +18390,7 @@
   "members": true,
   "tradeable": true,
   "cost": 50,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:41"
  },
  {
@@ -18331,6 +18426,7 @@
   "members": true,
   "tradeable": true,
   "cost": 175,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:73"
  },
  {
@@ -18366,6 +18462,7 @@
   "members": true,
   "tradeable": true,
   "cost": 360,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:113"
  },
  {
@@ -18401,6 +18498,7 @@
   "members": true,
   "tradeable": true,
   "cost": 475,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:153"
  },
  {
@@ -18436,6 +18534,7 @@
   "members": true,
   "tradeable": true,
   "cost": 1200,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:193"
  },
  {
@@ -18475,6 +18574,7 @@
   "members": true,
   "tradeable": true,
   "cost": 12000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/claws.obj:233"
  },
  {
@@ -18665,6 +18765,7 @@
   "members": true,
   "tradeable": false,
   "cost": 26,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:697"
  },
  {
@@ -18700,6 +18801,7 @@
   "members": true,
   "tradeable": false,
   "cost": 91,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:748"
  },
  {
@@ -18735,6 +18837,7 @@
   "members": true,
   "tradeable": false,
   "cost": 325,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:799"
  },
  {
@@ -18770,6 +18873,7 @@
   "members": true,
   "tradeable": false,
   "cost": 845,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:850"
  },
  {
@@ -18805,6 +18909,7 @@
   "members": true,
   "tradeable": false,
   "cost": 2080,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:901"
  },
  {
@@ -18840,6 +18945,7 @@
   "members": true,
   "tradeable": false,
   "cost": 20800,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:952"
  },
  {
@@ -18879,6 +18985,7 @@
   "members": true,
   "tradeable": false,
   "cost": 62400,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/spears.obj:1003"
  },
  {
@@ -18945,6 +19052,7 @@
   "members": true,
   "tradeable": true,
   "cost": 80,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:1"
  },
  {
@@ -18982,6 +19090,7 @@
   "members": true,
   "tradeable": true,
   "cost": 280,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:41"
  },
  {
@@ -19019,6 +19128,7 @@
   "members": true,
   "tradeable": true,
   "cost": 1000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:81"
  },
  {
@@ -19056,6 +19166,7 @@
   "members": true,
   "tradeable": true,
   "cost": 1920,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:119"
  },
  {
@@ -19093,6 +19204,7 @@
   "members": true,
   "tradeable": true,
   "cost": 2600,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:159"
  },
  {
@@ -19130,6 +19242,7 @@
   "members": true,
   "tradeable": true,
   "cost": 6400,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:199"
  },
  {
@@ -19167,6 +19280,7 @@
   "members": true,
   "tradeable": true,
   "cost": 64000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:239"
  },
  {
@@ -19209,6 +19323,7 @@
   "members": true,
   "tradeable": true,
   "cost": 250000,
+  "slashes": true,
   "src": "scripts/skill_combat/configs/melee/polearms.obj:279"
  },
  {
@@ -20449,6 +20564,7 @@
   "members": true,
   "tradeable": false,
   "cost": 5000,
+  "slashes": true,
   "src": "scripts/quests/quest_viking/configs/viking.obj:1066"
  },
  {
@@ -21599,6 +21715,7 @@
   "members": true,
   "tradeable": true,
   "cost": 15,
+  "slashes": true,
   "src": "scripts/_unpack/289/all.obj:82"
  },
  {
@@ -21989,6 +22106,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
+  "slashes": true,
   "src": "scripts/_unpack/289/all.obj:133"
  },
  {
@@ -22021,6 +22139,7 @@
   "members": true,
   "tradeable": false,
   "cost": 1,
+  "slashes": true,
   "src": "scripts/_unpack/289/all.obj:169"
  },
  {
@@ -22115,6 +22234,7 @@
   "members": true,
   "tradeable": false,
   "cost": 960,
+  "slashes": true,
   "src": "scripts/_unpack/289/all.obj:495"
  },
  {

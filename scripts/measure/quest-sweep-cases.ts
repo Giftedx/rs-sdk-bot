@@ -112,6 +112,13 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
           { id: 1759, count: 4 }, { id: 1333, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
       pass: s => ok(s) && /^REGICIDE_PREP_LUNDAIL .*"laws":([5-9]|\d{2,}),/m.test(s) },
+    // The same prep with the adamant sword as the only slash weapon: it slashes the Lundail webs (canSlashLundail), so
+    // the laws come from Lundail, not from Taverley druid kills.
+    { key: 'extra:regicide-prep-lundail-sword', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
+          { id: 1759, count: 4 }, { id: 1287, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: ok },
     // Regicide prep after Underground Pass with no summons: every other item is banked, so the prep goes to the messenger
     // wait at once (live IronKilt plan-59 run 2). The login after Underground Pass starts the messenger timer (400-1200
     // ticks); the watcher or the declared wait takes the summons.
@@ -469,6 +476,22 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: 995, count: 1000 }, { id: 1333, count: 1 }, { id: 1540, count: 1 }, { id: 1275, count: 1 },
           { id: 954, count: 2 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 },
           { id: 199, count: 1 }, { id: 227, count: 1 }, { id: 530, count: 1 }, { id: 233, count: 1 },
+          { id: 36, count: 1 }, { id: 590, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 1891, count: 1 })),
+        ] } },
+    // The Watch Tower prep with no bat bones banked, so it kills a giant bat at the coal trucks, and both the adamant
+    // sword and the mithril scimitar banked: the prep's weapon pick (prep-utils prepMeleeTier) decides the fight.
+    { key: 'extra:watchtower-prep-bat-sword', script: 'scripts/aio-quester.ts', preset: 'quest_itwatchtower', scriptArgs: ['watchtower-prep', 'CAP=2400'],
+      pass: s => {
+        if (!ok(s)) return false;
+        const m = s.match(/^RESULT ok\b.*\bat=(\d+),(\d+),0\b/m);
+        return !!m && Math.max(Math.abs(Number(m[1]) - 2549), Math.abs(Number(m[2]) - 3120)) <= 4;
+      }, timeoutMs: 600_000,
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 87, Mining: 64, Herblore: 91, Thieving: 99, Agility: 82, Prayer: 81 },
+        inventory: [],
+        bank: [
+          { id: 995, count: 1000 }, { id: 1287, count: 1 }, { id: 1329, count: 1 }, { id: 1540, count: 1 }, { id: 1275, count: 1 },
+          { id: 954, count: 2 }, { id: 536, count: 1 }, { id: 2357, count: 1 }, { id: 560, count: 1 },
+          { id: 199, count: 1 }, { id: 227, count: 1 }, { id: 233, count: 1 },
           { id: 36, count: 1 }, { id: 590, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 1891, count: 1 })),
         ] } },
     { key: 'quester:mode:clue', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['clue', '3511', '60'], pass: ok,

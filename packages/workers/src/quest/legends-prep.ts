@@ -1,4 +1,5 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
+import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
@@ -39,7 +40,7 @@ import {
     closeBankChecked,
     fromBank,
     depositAllExcept,
-    equipFirstOwned,
+    equipFirstOwned, prepMeleeTier,
     openBankChecked,
     pickupGroundItem,
     unequipAll,
@@ -82,7 +83,6 @@ const SHILO_CART = { id: 2216, x: 2877, z: 2951 };
 const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
-const MELEE_WEPS = [1305, 1434, 1377, 3204, 1333, 1303, 1289, 1329, 1359] as const;
 const HELMS = [3751, 1163, 1151, 1147, 1153] as const;
 const AMULETS = [1712, 1731, 1725, 1727, 1704] as const;
 const BODIES = [1127, 1113, 1125, 1115] as const;
@@ -319,13 +319,15 @@ async function mineRockUntil(
 
 async function equipBestCombatGear(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
     const pick = (ids: readonly number[]) => ids.find((id) => (bank[id] ?? 0) > 0 || q.has(id));
-    const toWithdraw = [pick(MELEE_WEPS), pick(HELMS), pick(AMULETS), pick(BODIES), pick(LEGS), pick(SHIELDS)]
+    // The weapon slashes the Yanille Dungeon web when no knife is held (slash_checker.rs2).
+    const melee = prepMeleeTier(q, bank, { slash: true });
+    const toWithdraw = [pick(melee), pick(HELMS), pick(AMULETS), pick(BODIES), pick(LEGS), pick(SHIELDS)]
         .filter((id): id is number => id !== undefined && !q.has(id) && !(q.st()?.equipment ?? []).some((e: any) => e?.id === id));
     if (toWithdraw.length) {
         await withdrawIdsChecked(q, toWithdraw.map((id) => ({ id, amount: 1 })));
     }
     await closeBankChecked(q);
-    for (const tier of [MELEE_WEPS, HELMS, AMULETS, BODIES, LEGS, SHIELDS]) {
+    for (const tier of [melee, HELMS, AMULETS, BODIES, LEGS, SHIELDS]) {
         await equipFirstOwned(q, tier);
     }
 }
@@ -456,18 +458,24 @@ async function acquireLockpickAndMagicGuild(
 }
 
 // Lundail (Mage Arena cellar) sells cosmic and law runes (mage_arena.inv stock9=lawrune,250,300); one trip buys both.
-// The way in slashes three webs, so the trip needs one of LUNDAIL_SLASH in the bank (a knife or a slash weapon).
-export const LUNDAIL_SLASH = [4587, 1333, 1303, 1329, 1359, 946] as const;
-// The slash weapon for the Lundail trip: the first of LUNDAIL_SLASH that the player wears or banks, the worn one when it
-// is both. The trip wields it, and the quest's fights after it use it. HaggisIron plan-61 (live) wore its Mithril scimitar
-// (attackrate 4) and had just banked its rune axe (attackrate 5): taking the banked axe made every later swing a tick
-// slower, 1630 fight ticks at 5 ticks a swing.
-export function lundailSlashSource(bank: Readonly<Record<number, number>>, worn: readonly number[]): { id: number; worn: boolean } | undefined {
-    for (const id of LUNDAIL_SLASH) {
-        if (worn.includes(id)) return { id, worn: true };
-        if ((bank[id] ?? 0) > 0) return { id, worn: false };
-    }
-    return undefined;
+// The way in slashes three webs, so the trip needs a knife or a weapon that slashes (slashesWeb) in the bank.
+const LUNDAIL_KNIFE = 946;
+export function canSlashLundail(bank: Readonly<Record<number, number>>): boolean {
+    return Object.entries(bank).some(([id, n]) => n > 0 && (Number(id) === LUNDAIL_KNIFE || slashesWeb(Number(id))));
+}
+// The slash weapon for the Lundail trip: the best weapon that slashes, worn or banked, by the sweep's rule
+// (fireMeleeWeapon), else a banked knife. The trip wields it, and the quest's fights after it use it. HaggisIron plan-61
+// (live) wore its Mithril scimitar (attackrate 4) and had just banked its rune axe (attackrate 5): taking the banked axe
+// made every later swing a tick slower, 1630 fight ticks at 5 ticks a swing. fireMeleeWeapon scores per attack tick.
+export function lundailSlashSource(
+    bank: Readonly<Record<number, number>>,
+    worn: readonly number[],
+    level: (skill: string) => number = () => 99,
+): { id: number; worn: boolean } | undefined {
+    const owned = [...worn.map((id) => ({ id, count: 1 })), ...Object.entries(bank).map(([id, count]) => ({ id: Number(id), count }))];
+    const id = fireMeleeWeapon(owned, level, { oneHanded: true, slash: true });
+    if (id !== undefined) return { id, worn: worn.includes(id) };
+    return (bank[LUNDAIL_KNIFE] ?? 0) > 0 ? { id: LUNDAIL_KNIFE, worn: false } : undefined;
 }
 // The laws the Lundail trip carries for an Ardougne Teleport to the lever: 2 when the bank holds 2 laws and 2 waters.
 export function lundailTravelLaws(bank: Readonly<Record<number, number>>): number {
@@ -501,7 +509,7 @@ export async function acquireCosmicRunes(
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
     if (needCosmic <= 0 && needLaw <= 0 && extraShort.length === 0) return;
-    const slash = lundailSlashSource(bank, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number'));
+    const slash = lundailSlashSource(bank, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number'), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
     if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
     const slashId = slash!.id;
     const wantFood: Array<{ id: number; amount: number }> = [];
@@ -1790,7 +1798,7 @@ export async function soloRestockE(q: QuestPrepHandle): Promise<void> {
     bank = bankCounts(q.s);
     await withdrawIdsChecked(q, shiloSwapLoadout('E', bank));
     await closeBankChecked(q);
-    await equipFirstOwned(q, MELEE_WEPS);
+    await equipFirstOwned(q, prepMeleeTier(q, bank, { slash: true }));
     if (!summonPrayer(q, 'final').covered) {
         await rechargeAtAltar(q);
         return;

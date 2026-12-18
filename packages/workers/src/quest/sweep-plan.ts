@@ -187,19 +187,32 @@ export type WornKit = readonly { id: number; required: boolean }[];
 // each, knowledge/gear.json). Undefined when it owns none.
 let gearById: Map<number, Gear> | undefined;
 const MELEE_SKIP = /bow|dart|knife|javelin|thrown|\b(?:staff|battlestaff|flowers)\b/i;
-export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) => number): number | undefined {
+// oneHanded skips a weapon that also takes the shield slot; slash keeps only a weapon that slashes a web (Gear.slashes).
+export function fireMeleeWeapon(
+    owned: readonly Item[],
+    level: (skill: string) => number,
+    opts: { oneHanded?: boolean; slash?: boolean } = {},
+): number | undefined {
     gearById ??= new Map(loadGear().map((g) => [g.id, g]));
     const levels = { attack: level('Attack'), strength: level('Strength'), defence: level('Defence'), ranged: level('Ranged'), magic: level('Magic') };
     let best: { id: number; score: number } | undefined;
     for (const { id, count } of owned) {
         const g = gearById.get(id);
         if (!g || count <= 0 || g.slot !== 'righthand' || g.staffOnly || MELEE_SKIP.test(g.name) || g.bonuses.rangeAttack > 0) continue;
+        if (opts.oneHanded && g.covers.includes('lefthand')) continue;
+        if (opts.slash && !g.slashes) continue;
         if (!canWear(g, levels, null)) continue;
         const attack = Math.max(g.bonuses.stabAttack, g.bonuses.slashAttack, g.bonuses.crushAttack);
         const score = ((g.bonuses.strength + 64) * (attack + 64)) / (g.attackRate ?? 4);
         if (!best || score > best.score) best = { id, score };
     }
     return best?.id;
+}
+
+/** Whether the item is a weapon that slashes a web (Gear.slashes, from param slashattack_anim; slash_checker.rs2). */
+export function slashesWeb(id: number): boolean {
+    gearById ??= new Map(loadGear().map((g) => [g.id, g]));
+    return gearById.get(id)?.slashes === true;
 }
 
 // The melee kills of a gather plan (how 'kill', no kit) wield the best melee weapon that the account owns
