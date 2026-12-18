@@ -188,7 +188,8 @@ const FROM = q.stageName('VK_FROM', STAGES);
 const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 try {
     // A started journal before the Draugen: the trials already done are skipped (the sweep's resume of stages 0-3,
-    // packages/workers/src/quest/resume.ts viking; benches extra:sweep-viking-resume-start, -chain and -east2).
+    // packages/workers/src/quest/resume.ts viking; benches extra:sweep-viking-resume-start,
+    // extra:sweep-viking-resume-chain and extra:sweep-viking-resume-east2).
     const started = questFlags((q.s as any).client)?.find(f => f.name === 'The Fremennik Trials')?.state === 'started';
     const trials: VikingTrials = started && STAGES.indexOf(FROM) < STAGES.indexOf('draugen')
         ? await readQuestJournalStage(q as never, 'viking', /The Fremennik Trials/i, vikingTrials)
