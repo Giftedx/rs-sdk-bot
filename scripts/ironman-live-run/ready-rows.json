@@ -91,6 +91,34 @@
    ],
    "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2108/2139/2114 ticks",
    "note": "review B: no fix needed; live 1448/1473"
+  },
+  "dorics-quest": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 526/607/566 ticks",
+   "note": "review A: no fix needed; review probes 526/535/522"
+  },
+  "waterfall": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2092/2089/2088 ticks",
+   "note": "review A: no fix needed; one planned offline wait for the single Earth rune spawn (102 ticks online against 6 per open board offline)"
+  },
+  "fight-arena": {
+   "reviews": [
+    "#2622"
+   ],
+   "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 845/776/715 ticks",
+   "note": "review A: no fix needed; the live route-service timeout path changed in #2574"
+  },
+  "knights-sword": {
+   "reviews": [
+    "#2625"
+   ],
+   "practice": "review A probes on the #2625 branch: s7 1989 -> 1465, s8 1968 -> 2006 (pie burned), s9 2029 -> 1469 ticks",
+   "note": "redberry spares taken only when on hand: no restock wait, no relog"
   }
  }
 }
