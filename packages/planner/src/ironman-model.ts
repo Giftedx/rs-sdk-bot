@@ -31,7 +31,10 @@ import {
     UNLOCK_WEIGHT_PER_QP,
     UNRANKED_PENALTY,
     XP_LEVELS,
+    START_COINS,
+    calibratedWork,
     canExecuteStep,
+    combatLevel,
     checkpointsOf,
     coinShelves,
     createStartingXp,
@@ -100,7 +103,7 @@ function smithScore(
 ): number {
     const demand = stepDemandAndGain(a, xp, mode, spare, trainXp, trained);
     const { rawWork, setup, gained } = demand;
-    let effectiveTicks = rawWork + setup;
+    let effectiveTicks = calibratedWork(a, mode, rawWork + setup, id => spare.done.has(id));
     if (a.inside && setup === 0 && prevId === a.inside) effectiveTicks = 0;
     effectiveTicks += stepRelogs(a, mode, demand.trainXp) * RELOG_PENALTY_TICKS;
 
@@ -124,7 +127,7 @@ function buildGreedySmithOrder(activities: readonly IronmanActivity[], mode: Mod
     const spare = spareState(new Map(activities.map(a => [a.id, a])), done);
     const xp = createStartingXp();
     let qp = 0;
-    let coins = 0;
+    let coins = START_COINS;
     let farmRate = 0;
     const coinState = newCoinState();
     let prevId: string | undefined;
@@ -162,7 +165,7 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
     const done = new Set<string>();
     const spare = spareState(byId, done);
     const xp = createStartingXp();
-    let qp = 0, coins = 0, farmRate = 0;
+    let qp = 0, coins = START_COINS, farmRate = 0;
     // The same coin bookkeeping as buildGreedySmithOrder: shelf and back-priced rows cost what stepCoins says at
     // their place, so a purchase waits until the coins are there instead of making the seed infeasible.
     const coinState = newCoinState();
@@ -563,6 +566,8 @@ function compileFastSim(
     const endPlaceIdx = new Int32Array(N);
     const qpGain = new Float64Array(N);
     const minQp = new Float64Array(N);
+    // Activity.minCombat (combatLevel), 0 with none.
+    const minCombatLvl = new Float64Array(N);
     const minLvlSkills: Int32Array[] = new Array(N);
     const minLvlXp: Float64Array[] = new Array(N);
     const fixedRawWork = new Float64Array(N);
@@ -571,6 +576,8 @@ function compileFastSim(
     const trainTargetXp = new Float64Array(N);
     const trainXpPerTick = new Float64Array(N);
     const setupTicks = new Float64Array(N);
+    // Activity.calibration (calibratedWork): the mode's factor on the work ticks, 0 with none.
+    const workFactor = new Float64Array(N);
     const trainSideSkills: Int32Array[] = new Array(N);
     const trainSideMults: Float64Array[] = new Array(N);
     const trainSlot = new Int32Array(N);
@@ -588,6 +595,9 @@ function compileFastSim(
     const fixedXpSkills: Int32Array[] = new Array(N);
     const fixedXpAmts: Float64Array[] = new Array(N);
     const insideHostIdx = new Int32Array(N);
+    // Activity.tool (calibratedWork): the mode's factor, 0 with none, and the indexes of the rows that make the tool.
+    const toolFactor = new Float64Array(N);
+    const toolRows: Int32Array[] = new Array(N);
     insideHostIdx.fill(-1);
     const deadTicksRaw = new Float64Array(N);
     const deadMaxShare = new Uint8Array(N);
@@ -635,10 +645,14 @@ function compileFastSim(
         endPlaceIdx[i] = a.endPlace ? placeToIdx.get(a.endPlace)! : placeIdx[i]!;
         qpGain[i] = a.qp ?? 0;
         minQp[i] = a.minQp ?? 0;
+        minCombatLvl[i] = a.minCombat ?? 0;
         const mls = skillEntries(a.minLevel);
         minLvlSkills[i] = Int32Array.from(mls.map(([sk]) => skillToIdx.get(sk)!));
         minLvlXp[i] = Float64Array.from(mls.map(([, lvl]) => (lvl > 99 ? Number.POSITIVE_INFINITY : lvl <= 1 ? Number.NEGATIVE_INFINITY : XP_LEVELS[lvl]!)));
         fixedRawWork[i] = a.ticks?.[mode] ?? 0;
+        workFactor[i] = a.calibration?.factor[mode] ?? 0;
+        toolFactor[i] = a.tool?.factor[mode] ?? 0;
+        toolRows[i] = Int32Array.from((a.tool?.rows ?? []).map(r => idToIdx.get(r)!));
         isLump[i] = a.lump ? 1 : 0;
         lawGain[i] = a.lawRunes?.count ?? 0;
         lawFloat[i] = a.lawRunes?.float ? 1 : 0;
@@ -931,7 +945,7 @@ function compileFastSim(
             workSold.fill(-1);
             workShelfAt.fill(-1);
             workTrained.fill(-1);
-            qp = 0; laws = 0; coins = 0; farmRate = 0; farmPlace = -1;
+            qp = 0; laws = 0; coins = START_COINS; farmRate = 0; farmPlace = -1;
             qpFinish = -1; t = 0; currentPlace = -1; walkLevel = 0;
             totalTravel = 0; totalAbsorbed = 0; travelLegs = 0; idleTicks = 0;
             prevIdIdx = -1; prevWorkTicks = 0; prevStart = 0; prevHostDead = 0;
@@ -1092,6 +1106,7 @@ function compileFastSim(
             for (let m = 0; m < mlSkills.length; m++) {
                 if (workXp[mlSkills[m]!]! < mlXp[m]!) return false;
             }
+            if (minCombatLvl[u]! > 0 && combatLevel(sk => workXp[skillToIdx.get(sk)!]!) < minCombatLvl[u]!) return false;
 
             // recordCoins
             if (need > 0) {
@@ -1190,6 +1205,15 @@ function compileFastSim(
             }
             idleTicks += prevHostDead - absorbed;
             workTicks += setup;
+            const actionTicks = workTicks;
+            let toolOn = false;
+            if (toolFactor[u]! > 0) {
+                const tr = toolRows[u]!;
+                for (let j = 0; j < tr.length; j++) if (workDone[tr[j]!]!) { toolOn = true; break; }
+            }
+            if ((toolOn || workFactor[u]! > 0) && workTicks > 0) {
+                workTicks = Math.max(1, Math.round(workTicks * (toolOn ? toolFactor[u]! : 1) * (workFactor[u]! > 0 ? workFactor[u]! : 1)));
+            }
 
             const qpDelta = qpGain[u]!;
             const hasForeground = workTicks > 0 || qpDelta > 0;
@@ -1254,7 +1278,7 @@ function compileFastSim(
             qp += qpDelta;
             if (qpBefore < MAX_QP && qp >= MAX_QP && qpFinish < 0) qpFinish = end;
 
-            coins += coinGain + coinPerTick[u]! * workTicks;
+            coins += coinGain + coinPerTick[u]! * actionTicks;
             if (coinFarm[u]!) { farmRate = coinFarmRate[u]!; farmPlace = actPlace; }
             laws = lawFloat[u]! ? Math.max(laws, lawGain[u]!) : laws + lawGain[u]!;
             workDone[u] = 1;

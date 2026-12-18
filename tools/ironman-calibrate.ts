@@ -1,0 +1,147 @@
+// Per-row work calibration of the Ironman planner (ironman-boards.json `calibration`) from a hosted route chain log.
+// The log holds ROUTE_CHAIN_ROW lines (scripts/measure/route-chain.ts) of the ironman-plan-stages chain at each seed.
+// A chain row runs from the receipt of the row before it to its own receipt, so its ticks hold the walk in from the row
+// before. The tool simulates the chain's own order without any calibration, takes the plan's travel (and coin farm)
+// ticks of each chain row away from the measured row ticks, and divides the rest by the plan's work ticks there:
+// realistic by the mean seed, floor by the least. Relogs stay in each row's `relogs`: they are not playtime.
+//
+// Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <GitHub Actions run>] [--write]
+// The run id defaults to the digits of a `run-<id>` folder in the log path. --write stores the calibration of every
+// chain row in packages/planner/src/ironman-boards.json; the other rows keep theirs.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { defaultHiscoresPath } from '../packages/planner/src/haggis/boards';
+import type { Mode } from '../packages/planner/src/haggis/model';
+import {
+    IRONMAN_BOARDS_FILE, loadFullHiscoreBoards, loadIronmanSeeds, simulateIronmanSchedule, validateIronmanActivities,
+    type IronmanActivity, type PlacedIronmanStep, type WorkCalibration,
+} from '../packages/planner/src/ironman-schedule';
+
+export type ChainRow = { seed: number; row: string; ticks: number; logins: number; cached: boolean };
+
+/** The ROUTE_CHAIN_ROW lines of a log, by seed in log order. */
+export function parseChainRows(log: string): Map<number, ChainRow[]> {
+    const bySeed = new Map<number, ChainRow[]>();
+    for (const m of log.matchAll(/ROUTE_CHAIN_ROW (\{[^\r\n]*\})/g)) {
+        const j = JSON.parse(m[1]!) as { seed: number; row: string; ticks: number; logins?: number; cached?: boolean };
+        const list = bySeed.get(j.seed) ?? [];
+        list.push({ seed: j.seed, row: j.row, ticks: j.ticks, logins: j.logins ?? 0, cached: j.cached === true });
+        bySeed.set(j.seed, list);
+    }
+    return bySeed;
+}
+
+type Pair = { floor: number; realistic: number };
+const MODES: readonly Mode[] = ['floor', 'realistic'];
+const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
+
+/**
+ * The calibration of one row: `ticks` at each seed less the plan's travel (and coin farm) ticks at the row's chain
+ * place, over the plan's work ticks there. Null with the reason when the plan has no work there or a seed's work is not
+ * positive.
+ */
+export function calibrateRow(
+    ticks: readonly number[], travel: Pair, planWork: Pair, run: string, seeds: readonly number[],
+): { calibration: WorkCalibration } | { skip: string } {
+    if (planWork.floor <= 0 || planWork.realistic <= 0) return { skip: `plan work ${planWork.floor}/${planWork.realistic}` };
+    const work = (m: Mode) => ticks.map(t => t - travel[m]);
+    if (MODES.some(m => work(m).some(w => w <= 0))) return { skip: `measured ${ticks.join('/')} is not above the plan travel ${travel.realistic}` };
+    const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+    return {
+        calibration: {
+            factor: { floor: round4(Math.min(...work('floor')) / planWork.floor), realistic: round4(mean(work('realistic')) / planWork.realistic) },
+            run,
+            seeds: [...seeds],
+            ticks: [...ticks],
+            travel: { ...travel },
+            planWork: { ...planWork },
+        },
+    };
+}
+
+export type RowResult = {
+    id: string;
+    before?: WorkCalibration;
+    after?: WorkCalibration;
+    skip?: string;
+    planRealistic: number;
+    travelRealistic: number;
+};
+
+/**
+ * The calibration of each chain row. `rows` by seed; the chain order is the first seed's activity rows, and the rest of
+ * the plan follows in `restOrder`. The order is simulated in each mode with no calibration on any row.
+ */
+export function chainCalibrations(
+    activities: readonly IronmanActivity[],
+    rows: ReadonlyMap<number, readonly ChainRow[]>,
+    restOrder: readonly string[],
+    run: string,
+    simulate: (order: string[], acts: IronmanActivity[], mode: Mode) => PlacedIronmanStep[],
+): RowResult[] {
+    const ids = new Set(activities.map(a => a.id));
+    const seeds = [...rows.keys()].sort((a, b) => a - b);
+    if (seeds.length === 0) throw new Error('No ROUTE_CHAIN_ROW lines');
+    const chain = rows.get(seeds[0]!)!.map(r => r.row).filter(r => ids.has(r));
+    for (const s of seeds) {
+        const order = rows.get(s)!.map(r => r.row).filter(r => ids.has(r));
+        if (order.join(',') !== chain.join(',')) throw new Error(`Seed ${s} ran rows ${order.join(',')}, seed ${seeds[0]} ${chain.join(',')}`);
+    }
+    const inChain = new Set(chain);
+    const order = [...chain, ...restOrder.filter(id => !inChain.has(id) && ids.has(id))];
+    for (const id of ids) if (!order.includes(id)) order.push(id);
+    const bare = activities.map(({ calibration: _, ...a }) => a);
+    const placed = Object.fromEntries(MODES.map(m => [m, new Map(simulate(order, bare, m).map(s => [s.id, s]))])) as Record<Mode, Map<string, PlacedIronmanStep>>;
+    const byId = new Map(activities.map(a => [a.id, a]));
+    return chain.map(id => {
+        const step = (m: Mode) => placed[m].get(id)!;
+        const base = { id, before: byId.get(id)!.calibration, planRealistic: step('realistic').workTicks, travelRealistic: step('realistic').travelTicks };
+        const seedRows = seeds.map(s => rows.get(s)!.find(r => r.row === id)!);
+        if (seedRows.some(r => r.cached)) return { ...base, skip: 'a cached segment' };
+        // A coin farm runs inside the row's ticks; the plan keeps it apart from the work.
+        const pair = (f: (s: PlacedIronmanStep) => number): Pair => ({ floor: f(step('floor')), realistic: f(step('realistic')) });
+        const r = calibrateRow(seedRows.map(x => x.ticks), pair(s => s.travelTicks + s.coinFarmTicks), pair(s => s.workTicks), run, seeds);
+        return 'skip' in r ? { ...base, skip: r.skip } : { ...base, after: r.calibration };
+    });
+}
+
+if (import.meta.main) {
+    const args = process.argv.slice(2);
+    const logArg = args.includes('--run') ? args[args.indexOf('--run') + 1] : undefined;
+    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write]');
+    const logPath = resolve(logArg);
+    const run = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1]! : /run-(\d+)/.exec(logPath)?.[1];
+    if (!run || !/^\d+$/.test(run)) throw new Error('No run id: give --run-id <GitHub Actions run>');
+    const raw = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE, 'utf8')) as { activities: IronmanActivity[] };
+    const activities = raw.activities;
+    validateIronmanActivities(activities, IRONMAN_BOARDS_FILE);
+    const snapshot = loadFullHiscoreBoards(defaultHiscoresPath());
+    const rows = parseChainRows(readFileSync(logPath, 'utf8'));
+    const results = chainCalibrations(activities, rows, loadIronmanSeeds('realistic')[0] ?? [], run,
+        (order, acts, mode) => simulateIronmanSchedule(order, acts, snapshot, mode).order);
+    const fmtF = (c?: WorkCalibration) => (c ? `${c.factor.floor}/${c.factor.realistic}` : '-');
+    console.log(`Route chain run ${run}, seeds ${[...rows.keys()].sort((a, b) => a - b).join('/')}: ${results.length} chain rows`);
+    console.log('| Row | Plan work | Plan travel | Measured row ticks | Factor before | Factor after (floor/realistic) | Work after | Change |');
+    console.log('|---|---:|---:|---|---:|---:|---:|---:|');
+    for (const r of results) {
+        const work = r.after ? Math.round(r.planRealistic * r.after.factor.realistic) : r.planRealistic;
+        console.log(`| ${r.id} | ${r.planRealistic} | ${r.travelRealistic} | ${r.after?.ticks.join('/') ?? r.skip} | ${fmtF(r.before)} | ${fmtF(r.after)} | ${work} | ${work - r.planRealistic} |`);
+    }
+    const chain = new Set(results.map(r => r.id));
+    const others = activities.filter(a => !chain.has(a.id));
+    console.log(`\nRows not in run ${run} (${others.length}), unmeasured since:`);
+    for (const a of others) {
+        const since = a.calibration ? `calibration run ${a.calibration.run}` : a.strict ? `strict run ${a.strict.run}` : (/\b(\d{11})\b/.exec(a.source)?.[1] ? `source run ${/\b(\d{11})\b/.exec(a.source)![1]}` : 'no run named');
+        console.log(`- ${a.id}: ${since}`);
+    }
+    if (args.includes('--write')) {
+        const byId = new Map(results.filter(r => r.after).map(r => [r.id, r.after!]));
+        for (const a of activities) {
+            const c = byId.get(a.id);
+            if (c) a.calibration = c;
+        }
+        validateIronmanActivities(activities, IRONMAN_BOARDS_FILE);
+        writeFileSync(IRONMAN_BOARDS_FILE, JSON.stringify(raw, null, 2) + '\n');
+        console.log(`\nWrote ${byId.size} calibrations to ${join('packages', 'planner', 'src', 'ironman-boards.json')}`);
+    }
+}

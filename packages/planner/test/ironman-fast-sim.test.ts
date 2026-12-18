@@ -143,9 +143,9 @@ test('candidate rows: shop-rune Magic buys from Magic Guild shelves, the Lundail
     const bolt = all.find(a => a.id === 'magic-firebolt-shop-99')!;
     expect(stepCoins(bolt, xp, sold).cost).toBe(1500 + shelfCostSpan(15, 0, Math.ceil(gain / 767.8)) + shelfCostSpan(4, 0, Math.ceil(gain / 255.93)));
     // High Alchemy (a main row with a stage) buys Lundail's whole nature shelf (250 at shop_delta 30) and the staff of
-    // fire: 406,250 XP at most.
+    // fire: 406,250 XP at most. The fixed coins.cost is the stage's 45 laws and held runes (plan-row-needs.test.ts).
     const alch = main.find(a => a.id === 'magic-alch-lundail')!;
-    expect(stepCoins(alch, xp, sold)).toMatchObject({ cost: shelfCostSpan(20, 0, 250, 30) + 1500, need: 250 * 1625 });
+    expect(stepCoins(alch, xp, sold)).toMatchObject({ cost: alch.coins!.cost! + shelfCostSpan(20, 0, 250, 30) + 1500, need: 250 * 1625 });
     xp.magic = XP_LEVELS[99]!;
     expect(stepCoins(bolt, xp, sold)).toEqual({ cost: 0, gain: 0, units: 0, need: 0, gives: {} });
 
