@@ -203,6 +203,24 @@
    "practice": "hosted route chain 50261125121 (master 5def38aeb4, plan_account=MoreHaggis, seeds 7/8/9), measure #2674: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP: aio-quester sweep grandtree; the Black demon by melee under prayer, no casts and no potions, the glider to Karamja and back; travel 1274 t over a 1103 t floor, 34 jumps; 1898/1950/2014 t; the King Narnode talk retry of #2666"
   },
+  "merlins-crystal": {
+   "reviews": [
+    "#2622",
+    "#2204"
+   ],
+   "practice": "hosted route chains 50291468678 (seeds 8/9) and 50295897585 (seed 10), master e2b4a878f1, plan_account=MoreHaggis, --to holy-grail: READY_ROW code pass on 3/3 seeds; board cost 1169/1068/1395 t",
+   "method": "KEEP: aio-quester sweep merlin; Sir Mordred by melee, 119-128 t; travel 862/771/1094 t over 822/735/986 t floors (seed 10 added a bank and a shop stop); dialogue 123-129 t over a 51-page floor, 64-70 t of it with no named cause; planner 1049 t"
+  },
+  "holy-grail": {
+   "reviews": [
+    "#2622",
+    "#2293",
+    "#2295",
+    "#2301"
+   ],
+   "practice": "hosted route chains 50291468678 (seeds 8/9) and 50295897585 (seed 10), master e2b4a878f1, plan_account=MoreHaggis, --to holy-grail: READY_ROW code pass on 3/3 seeds; board cost 1358/1317/1339 t",
+   "method": "KEEP: aio-quester sweep grail; the Titan by melee, 149-184 t; travel 1018-1024 t over 966-971 t floors, 20 jumps, the direct Musa Point and Port Sarim sailings of #2295; 43 t of server script waits; planner 1349 t"
+  },
   "dragon-slayer": {
    "reviews": [
     "#2622",
