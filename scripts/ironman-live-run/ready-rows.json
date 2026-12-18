@@ -8,6 +8,14 @@
    "practice": "hosted route chain 50221659778 (master c07337324d, seeds 7/8/9, 0 gate refusals): 2/2/2 ticks",
    "method": "KEEP: login and kit check only, 2 ticks a seed; no method choice"
   },
+  "ranged-30-unlock": {
+   "reviews": [
+    "#2622",
+    "#2057"
+   ],
+   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 774/790/725 t",
+   "method": "KEEP: Ranged 1-30 on the Lumbridge chickens (RANGED_SITE=chickens, #2057), 725-790 t against the planner's 1056 t. Above the path floor: travel 15-18 t, dialogue 9-10 t, respawn waits 0-12 t. No rival site was measured on this chain."
+  },
   "restless-ghost": {
    "reviews": [
     "#2622"
