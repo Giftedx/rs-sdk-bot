@@ -457,7 +457,9 @@ try {
     };
     // Sends, then waits up to `ticks` for `ok`; retries. An eat clears the pending interaction, so a landed eat
     // after the send ends the wait early and the send repeats without using a try (2 ticks later, after a re-check,
-    // so an action that already ran is not sent twice). A stray dialog page is clicked through between tries.
+    // so an action that already ran is not sent twice). "I can't reach that!" ends the wait the same way: an op sent in
+    // the last tick of a walk gets it, and the same send from where the walk stops works (the trace showed the Hadley
+    // stairs wait the whole 20 ticks for it). A stray dialog page is clicked through between tries.
     const outOfView = Symbol('out of view');
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
         let resends = 0;
@@ -467,10 +469,12 @@ try {
             await topUp(label);
             if (ok()) return;
             const sentAt = s.tick();
+            const unreached0 = msgCount(/can't reach that/i);
+            const unreached = () => msgCount(/can't reach that/i) > unreached0;
             const sent = await send();
-            await waitUntil(s, () => ok() || died || lastEat > sentAt, { timeoutTicks: sent === outOfView ? 1 : ticks });
+            await waitUntil(s, () => ok() || died || lastEat > sentAt || unreached(), { timeoutTicks: sent === outOfView ? 1 : ticks });
             if (ok()) return;
-            if (lastEat > sentAt && !died && resends < 15) {
+            if ((lastEat > sentAt || unreached()) && !died && resends < 15) {
                 resends++;
                 i--;
                 await waitTicks(s, 2);
