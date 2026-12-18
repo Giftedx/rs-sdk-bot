@@ -779,28 +779,81 @@ export function itwatchtowerFrom(stage: number): number | undefined {
 }
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
-// completed_all_brothers 4) and quest.constant:64 (complete 6). Brother/Lubufu subsections print "<Name>:" once that
-// track advances beyond unknown (tbwt_journal.rs2:92-235). Stage -1 marks started mid-brother/Lubufu progress so
-// tbwtFrom refuses it cleanly without guessing sub-track state (values >= complete 6 would report complete).
+// completed_all_brothers 4). Each brother and Lubufu prints its own lines once its track leaves unknown
+// (tbwt_journal.rs2:92-235). The script gives Tamayu, Tiadeche (who asks for the manual) and Lubufu their parts before
+// Tinsay (quest-tbwt.ts steps 4-8), so a run that stops later leaves a journal with all three done. Those journals
+// name the script's late steps (TBWT_LATE), which the script takes as its FROM value. Any other brother progress is -1,
+// which tbwtFrom refuses. The quest's end is TBWT_COMPLETE, above every late step.
+export const TBWT_LATE = {
+    // Marinate the bones, then Tinsay from his intro: the rum, the sandwich, the bones and the vessel for the manual.
+    tinsayIntro: 40,
+    // Tinsay asked for the rum, and his talk no longer gives the intro (tbwt_tinsay.rs2 tbwt_tinsay_have_you_found).
+    tinsayRum: 41,
+    // Tinsay took the rum: the sandwich, the bones and the vessel.
+    tinsaySandwich: 42,
+    // Tinsay took the sandwich: the bones and the vessel.
+    tinsayBones: 43,
+    // Tinsay is done: the vessel for the manual.
+    tinsayManual: 44,
+    // The account holds the manual: Tiadeche.
+    tiadecheManual: 45,
+} as const;
+export const TBWT_COMPLETE = 100;
 export function tbwtJournalStage(body: string): number | undefined {
     const text = journalText(body);
-    if (/QUEST COMPLETE!/i.test(text)) return 6;
+    if (/QUEST COMPLETE!/i.test(text)) return TBWT_COMPLETE;
     if (/I must speak with Timfraku/i.test(text)) return 4;
     if (/I need to convince them to return to the village/i.test(text)) {
-        return /\b(?:Tiadeche|Tinsay|Tamayu|Lubufu):/i.test(text) ? -1 : 3;
+        if (!/\b(?:Tiadeche|Tinsay|Tamayu|Lubufu):/i.test(text)) return 3;
+        const tamayuDone = /Tamayu has slain the Shaikahan/i.test(text);
+        const manualAsked = /retrieve crafting instructions for Tiadeche/i.test(text);
+        const manualHeld = /retrieved crafting instructions for Tiadeche/i.test(text);
+        if (!tamayuDone || !(manualAsked || manualHeld)) return -1;
+        if (manualHeld) return TBWT_LATE.tiadecheManual;
+        if (/I have given him a burnt Jogre bones marinated in/i.test(text)) return TBWT_LATE.tinsayManual;
+        if (/I have given him a seaweed in monkey skin sandwich/i.test(text)) return TBWT_LATE.tinsayBones;
+        if (/I have given him sliced banana in Karamja rum/i.test(text)) return TBWT_LATE.tinsaySandwich;
+        return /He requires banana in Karamja rum/i.test(text) ? TBWT_LATE.tinsayRum : TBWT_LATE.tinsayIntro;
     }
     if (/To start this quest I must deliver the news to Timfraku|I can start this quest by speaking to Timfraku/i.test(text)) return 0;
     return undefined;
 }
 
 export function tbwtFrom(stage: number): number | undefined {
-    return stage === 0 || stage === 3 || stage === 4 ? stage : undefined;
+    return stage === 0 || stage === 3 || stage === 4 || (stage >= TBWT_LATE.tinsayIntro && stage <= TBWT_LATE.tiadecheManual) ? stage : undefined;
 }
 
 const TBWT_STAGE4_SPENT = [233, 3032, 303, 401, 554, 556, 558];
+// The preset kit that the late steps no longer use: all of it but the glory (1712, the teleport to Karamja before
+// Timfraku) and, before Tinsay takes the rum, the sliced banana (3162) that a lost rum is made again from.
+const TBWT_LATE_SPENT = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 554, 561, 556, 558];
 
 export function tbwtSpent(stage: number): readonly number[] {
+    if (stage >= TBWT_LATE.tinsayIntro) return stage <= TBWT_LATE.tinsayRum ? TBWT_LATE_SPENT : [...TBWT_LATE_SPENT, 3162];
     return stage >= 4 ? TBWT_STAGE4_SPENT : [];
+}
+
+// The tools that the sweep takes for a late step, or undefined before the late steps (the jogre and hobgoblin kit of
+// the full run). Only the steps before Tinsay takes the rum can need one: the knife (946) that slices a banana for a banana rum that the customs
+// officer took (live HaggisIron plan-66: "The customs officer confiscates your rum." on the boat from Karamja).
+export function tbwtLateTools(from: number, held: (id: number) => number): readonly number[] | undefined {
+    if (from < TBWT_LATE.tinsayIntro) return undefined;
+    return from <= TBWT_LATE.tinsayRum && held(3164) === 0 && held(3162) === 0 ? [946] : [];
+}
+
+// The quest items that the late steps give, from the bank when the pack does not hold them: banana rum (3164), the
+// seaweed sandwich (3168), the marinated bones (3130) or the pasted bones (3128) that the village fire marinates, the
+// karambwan vessel (3157) that Tinsay trades for the manual (3161).
+export function tbwtHeld(stage: number): readonly number[] {
+    switch (stage) {
+        case TBWT_LATE.tinsayIntro:
+        case TBWT_LATE.tinsayRum: return [3164, 3168, 3130, 3128, 3157];
+        case TBWT_LATE.tinsaySandwich: return [3168, 3130, 3128, 3157];
+        case TBWT_LATE.tinsayBones: return [3130, 3128, 3157];
+        case TBWT_LATE.tinsayManual: return [3157];
+        case TBWT_LATE.tiadecheManual: return [3161];
+        default: return [];
+    }
 }
 
 // At stage 3 the script gets the jogre bones on Karamja, then a non-bronze spear from the Crafting Guild peninsula
@@ -1156,9 +1209,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'tbwt',
         title: /Tai Bwo Wannai Trio/i,
         stage: tbwtJournalStage,
-        complete: 6,
+        complete: TBWT_COMPLETE,
         from: tbwtFrom,
         spent: tbwtSpent,
+        held: tbwtHeld,
         start: tbwtStart,
     },
     viking: {

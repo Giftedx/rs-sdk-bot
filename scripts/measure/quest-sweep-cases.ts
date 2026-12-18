@@ -446,6 +446,17 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:tbwt-cairn-climb', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=cairn'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2797, z: 2981, level: 0 } },
       pass: s => ok(s) && /^TBWT_CAIRN \{.*"there":true,"back":true/m.test(s) },
+    // Live HaggisIron plan-66 retry 4: Tamayu, Lubufu and Tiadeche's request done, Tinsay not met (%tbwt_main 3,
+    // %tbwt_tiadeche 4, %tbwt_tamayu 4, %tbwt_lubufu 31). The sandwich, the marinated bones and the vessel are banked;
+    // the customs officer took the banana rum on the boat from Karamja, and no knife is owned. The account stood at
+    // 2808,3193 after the potion row, and the sweep refused journal stage -1. The sweep goes on at Tinsay's intro (40).
+    { key: 'extra:tbwt-late-tinsay-resume', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2808, z: 3193, level: 0 }, coins: 370,
+        varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 321: 4, 323: 4, 324: 31 },
+        inventory: [227, 227, 385, 385, 385, 385].map(id => ({ id, count: 1 })),
+        bank: [{ id: 3168, count: 1 }, { id: 3130, count: 1 }, { id: 3157, count: 1 }, { id: 1963, count: 1 }, { id: 995, count: 25_000 }] },
+      pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":40,/m.test(s) && /^TBWT_LATE \{"from":40,"lost":\[\]\}/m.test(s) },
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },

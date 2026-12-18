@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, tbwtFrom, tbwtJournalStage, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, dragonFrom, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -681,13 +681,13 @@ describe('tbwt resume', () => {
             expect(tbwtJournalStage(`I need to find the three sons of Timfraku: I need to convince them to return to the village. ${brother} Nothing of interest.`)).toBe(-1);
         }
         expect(tbwtJournalStage('I have found the three sons of Timfraku: I have convinced them to return to the village. I must speak with Timfraku.')).toBe(4);
-        expect(tbwtJournalStage('As a reward Timfraku gave me a stack of gold coins. QUEST COMPLETE!')).toBe(6);
+        expect(tbwtJournalStage('As a reward Timfraku gave me a stack of gold coins. QUEST COMPLETE!')).toBe(TBWT_COMPLETE);
         expect(tbwtJournalStage('Tai Bwo Wannai Trio')).toBeUndefined();
     });
 
     test('maps valid start tiles, stage 4 spent items, and sweep entry decisions', () => {
         expect([0, 3, 4].map(tbwtFrom)).toEqual([0, 3, 4]);
-        expect([-1, 6].map(tbwtFrom)).toEqual([undefined, undefined]);
+        expect([-1, 6, TBWT_COMPLETE].map(tbwtFrom)).toEqual([undefined, undefined, undefined]);
         expect(tbwtSpent(3)).toEqual([]);
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
@@ -699,13 +699,75 @@ describe('tbwt resume', () => {
         expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', -1)).toEqual({
             kind: 'refuse', reason: 'refused: Tai Bwo Wannai Trio journal stage -1 has no resume from the start tile',
         });
-        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 6)).toEqual({
-            kind: 'refuse', reason: 'refused: Tai Bwo Wannai Trio journal stage 6 is complete',
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', TBWT_COMPLETE)).toEqual({
+            kind: 'refuse', reason: 'refused: Tai Bwo Wannai Trio journal stage 100 is complete',
         });
+    });
+
+    // The journal lines of tbwt_journal.rs2 after the run that live HaggisIron plan-66 stopped at the Cairn Isle climb:
+    // Tamayu slain, Lubufu's apprentice, Tiadeche asking for the manual, Tinsay not met.
+    const MAIN = 'I have found the three sons of Timfraku: Tamayu Tinsay Tiadeche I need to convince them to return to the village.';
+    const TIADECHE_ASKS = 'Tiadeche: He has successfully caught a Karambwan. I must take a Karambwan vessel to Tinsay and retrieve crafting instructions for Tiadeche.';
+    const TIADECHE_HOLDS = 'Tiadeche: He has successfully caught a Karambwan. I have taken a Karambwan vessel to Tinsay and have retrieved crafting instructions for Tiadeche.';
+    const TAMAYU_DONE = "Tamayu: He will only return to the village once he has slain Shaikahan. He appears to be having difficulty in the hunt. I have increased his agility to match the Shaikahan's. I have give him a stronger and Karambwan poisoned spear. Tamayu has slain the Shaikahan!";
+    const LUBUFU = "Lubufu: Lubufu is a crochety old fisherman just south of Brimhaven. I have given Lubufu 20 Karambwanji. Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer. I have betrayed the secret of the Karambwan to Tiadeche!";
+    const RUM = 'I have given him sliced banana in Karamja rum.';
+    const SANDWICH = 'I have given him a seaweed in monkey skin sandwich.';
+    const BONES = 'I have given him a burnt Jogre bones marinated in Karambwanji paste.';
+    const tinsay = (...lines: string[]) => `Tinsay: ${lines.join(' ')}`;
+
+    test('reads the late steps once Tamayu is done and Tiadeche wants the manual', () => {
+        const late = (...parts: string[]) => tbwtJournalStage([MAIN, ...parts].join(' '));
+        expect(late(TIADECHE_ASKS, TAMAYU_DONE, LUBUFU)).toBe(TBWT_LATE.tinsayIntro);
+        expect(late(TIADECHE_ASKS, tinsay('Nothing of interest.'), TAMAYU_DONE, LUBUFU)).toBe(TBWT_LATE.tinsayIntro);
+        expect(late(TIADECHE_ASKS, tinsay('He requires banana in Karamja rum to repair the tribal statue'), TAMAYU_DONE)).toBe(TBWT_LATE.tinsayRum);
+        expect(late(TIADECHE_ASKS, tinsay(RUM), TAMAYU_DONE)).toBe(TBWT_LATE.tinsaySandwich);
+        expect(late(TIADECHE_ASKS, tinsay(RUM, 'He requires a seaweed in monkey skin sandwich to repair the tribal statue with.'), TAMAYU_DONE)).toBe(TBWT_LATE.tinsaySandwich);
+        expect(late(TIADECHE_ASKS, tinsay(RUM, SANDWICH), TAMAYU_DONE)).toBe(TBWT_LATE.tinsayBones);
+        expect(late(TIADECHE_ASKS, tinsay(RUM, SANDWICH, 'He requires burnt Jogre bones marinated in Karambwanji to ... repair the tribal statue with?'), TAMAYU_DONE)).toBe(TBWT_LATE.tinsayBones);
+        expect(late(TIADECHE_ASKS, tinsay(RUM, SANDWICH, BONES), TAMAYU_DONE)).toBe(TBWT_LATE.tinsayManual);
+        expect(late(TIADECHE_HOLDS, tinsay(RUM, SANDWICH, BONES), TAMAYU_DONE)).toBe(TBWT_LATE.tiadecheManual);
+        // Earlier brother progress has no late step: the script cannot skip a part it has not done.
+        expect(late(TIADECHE_ASKS, 'Tamayu: He will only return to the village once he has slain Shaikahan.')).toBe(-1);
+        expect(late(TAMAYU_DONE, LUBUFU)).toBe(-1);
+        expect(late('Tiadeche: He will only return to the village once he has caught a Karambwan.', TAMAYU_DONE)).toBe(-1);
+    });
+
+    test('resumes each late step with its kit and quest items', () => {
+        for (const stage of Object.values(TBWT_LATE)) {
+            const start = resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', stage);
+            expect(start.kind === 'resume' && start.from).toBe(stage);
+            // The glory takes the account to Karamja before Timfraku; the late steps use no other preset item.
+            expect(tbwtSpent(stage)).not.toContain(1712);
+            expect(tbwtSpent(stage)).toContain(3032);
+        }
+        expect(tbwtSpent(TBWT_LATE.tinsayIntro)).not.toContain(3162);
+        expect(tbwtSpent(TBWT_LATE.tinsayRum)).not.toContain(3162);
+        expect(tbwtSpent(TBWT_LATE.tinsaySandwich)).toContain(3162);
+        expect(tbwtHeld(TBWT_LATE.tinsayIntro)).toEqual([3164, 3168, 3130, 3128, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3130, 3128, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3157]);
+        expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161]);
+        expect(tbwtHeld(3)).toEqual([]);
+    });
+
+    test('takes a knife only when a step before the rum must slice a banana for a lost rum', () => {
+        const held = (items: Record<number, number>) => (id: number) => items[id] ?? 0;
+        expect(tbwtLateTools(3, held({}))).toBeUndefined();
+        expect(tbwtLateTools(TBWT_LATE.tinsayIntro, held({ 1963: 1 }))).toEqual([946]);
+        expect(tbwtLateTools(TBWT_LATE.tinsayRum, held({}))).toEqual([946]);
+        expect(tbwtLateTools(TBWT_LATE.tinsayRum, held({ 3164: 1 }))).toEqual([]);
+        expect(tbwtLateTools(TBWT_LATE.tinsayRum, held({ 3162: 1 }))).toEqual([]);
+        expect(tbwtLateTools(TBWT_LATE.tinsaySandwich, held({}))).toEqual([]);
     });
 
     test('matches the server journal button and title', () => {
         const src = readFileSync(join(REPO_ROOT, TBWT_JOURNAL), 'utf8');
+        // The late-step lines, as the server writes them (journalText drops the colour tags).
+        for (const line of ['Tamayu has slain the Shaikahan!', 'retrieve @dre@crafting instructions@dbl@ for @dre@Tiadeche', 'retrieved crafting instructions for Tiadeche',
+            'I have given him sliced banana in Karamja rum.', 'I have given him a seaweed in monkey skin sandwich.', 'I have given him a burnt Jogre bones marinated in']) {
+            expect(src).toContain(line);
+        }
         expect(src).toContain('[if_button,questlist:tbwt]');
         expect(src).toContain('~quest_journal("Tai Bwo Wannai Trio", $text);');
     });

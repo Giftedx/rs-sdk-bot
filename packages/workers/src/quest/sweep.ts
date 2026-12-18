@@ -25,7 +25,7 @@ import { QUEST_NAMES } from './chain';
 import { BARCRAWL_CARD, readBarcrawlCard } from './barcrawl';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1612,7 +1612,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const weapon = fireMeleeWeapon(owned, skill);
                 if (weapon !== undefined) gather.tools.push({ id: weapon, count: 1 });
             }
-            if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
+            const tbwtLate = quest === 'tbwt' ? tbwtLateTools((s as { questFrom?: number }).questFrom ?? 0, (id) => countItems(owned, id)) : undefined;
+            if (tbwtLate) gather.tools.push(...tbwtLate.map((id) => ({ id, count: 1 })));
+            else if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
                 if (countItems(owned, 3162) === 0) gather.tools.push({ id: 946, count: 1 });
                 if (countItems(owned, 3127) === 0) gather.tools.push({ id: 590, count: 1 });
                 if (countItems(owned, 3125) === 0 || countItems(owned, 1239) === 0) {
