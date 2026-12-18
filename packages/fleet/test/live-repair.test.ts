@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
-    LIVE_REPAIR_MAX_ATTEMPTS, classifyLiveEnd, isLiveIronmanScript, liveProgressLine, liveRepairBackoffMs, liveRepairLogout, liveRepairLogoutOf, liveRepairStep,
+    LIVE_REPAIR_MAX_ATTEMPTS, classifyLiveEnd, isLiveIronmanScript, liveProgressLine, liveRepairBackoffMs, liveRepairLogout, liveRepairLogoutOf, liveRepairStep, liveStopFile,
     type LiveRepair,
 } from '../src/live-repair';
 
@@ -27,8 +27,8 @@ describe('a live Ironman end that clears by itself is retried', () => {
 describe('a live Ironman end that needs a person holds, with its reason', () => {
     test.each([
         ['died', 'died after 1 runs', 'RESULT fail login: Error: connect ECONNREFUSED', undefined],
-        ['owner-hold', GAVE_UP, undefined, '[live-runner] Aborted before plan-16-dig-site: stop file present at F:\\x\\.practice\\stop-IronKilt'],
         ['owner-hold', GAVE_UP, 'RESULT ok held before plan-05-fight-arena', undefined],
+        ['owner-hold', GAVE_UP, undefined, '[live-runner] stop file present at F:\\x\\.practice\\stop-ironman-chain'],
         ['repeat-failure', 'blocked after 1 runs', 'RESULT fail REPEAT_FAILURE plan-45-ranged-dragons: the same failure 2 times in a row with no progress: x', undefined],
         ['stage-failure', GAVE_UP, 'RESULT fail Error: PLAN_ROW_STEP_FAILED plan-16-dig-site: scripts/aio-quester.ts sweep dig: RESULT fail quest-sweep dig bought 0 of 1 Vial', undefined],
         ['unknown', GAVE_UP, 'RESULT fail script threw: SyntaxError: Export named \'sellerShelf\' not found', undefined],
@@ -45,6 +45,38 @@ describe('a live Ironman end that needs a person holds, with its reason', () => 
         for (const result of [undefined, 'RESULT ok wait-offline logout (plan-31-flax-bowstrings)', 'RESULT fail login: Error: fleet account claim held by swarm']) {
             expect(classifyLiveEnd({ reason: GAVE_UP, result, runnerLine })).toMatchObject({ kind: 'partner-recovery', retry: false });
         }
+    });
+
+    // Live MoreHaggis: partner mmtha0205's stop file stopped the run before plan-19, and the end held after the file
+    // was removed. An account stop file seen before a stage retries once no stop file of the main or a partner is left.
+    test('an account stop file before a stage retries; the repair step holds while it or a partner stop file is present', () => {
+        for (const runnerLine of [
+            '[live-runner] stop file present at F:\\x\\.practice\\stop-mmtha0205',
+            '[live-runner] Aborted before plan-16-dig-site: stop file present at F:\\x\\.practice\\stop-IronKilt',
+        ]) {
+            const r = classifyLiveEnd({ reason: GAVE_UP, runnerLine });
+            expect(r).toMatchObject({ kind: 'owner-hold', retry: true });
+            const step = { repair: r, attempts: 0, endedAt: 0, now: 10 * 60_000, logout: 'confirmed' as const };
+            expect(liveRepairStep({ ...step, stopFile: true })).toEqual({ act: 'hold', why: 'stop file present' });
+            expect(liveRepairStep({ ...step, stopFile: false })).toEqual({ act: 'retry', attempt: 1 });
+        }
+        const partners = new Map([['mmtha0205', ['MoreHaggis']], ['mightyrod', ['MoreHaggis', 'HaggisIron']]]);
+        const stops = new Set<string>(['mmtha0205']);
+        const stopped = (n: string) => stops.has(n.toLowerCase());
+        expect(liveStopFile('MoreHaggis', partners, stopped)).toBe(true);
+        expect(liveStopFile('HaggisIron', partners, stopped)).toBe(false);
+        stops.clear();
+        expect(liveStopFile('MoreHaggis', partners, stopped)).toBe(false);
+        stops.add('morehaggis');
+        expect(liveStopFile('MoreHaggis', partners, stopped)).toBe(true);
+    });
+
+    test('a stop file seen inside a failed stage still holds for a repair mark', () => {
+        const r = classifyLiveEnd({
+            reason: GAVE_UP, result: 'RESULT fail stop file',
+            runnerLine: '[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-69-herb-druids: scripts/route/herb-druids.ts 99: RESULT fail stop file',
+        });
+        expect(r).toMatchObject({ kind: 'owner-hold', retry: false });
     });
 
     test('an owner stop wins over a login refusal in the same run', () => {
