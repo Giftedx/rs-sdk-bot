@@ -8,8 +8,7 @@ import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../c
 import { isShopItemDrained } from '../../../core/src/shop-memory';
 import { siteToken, type ResourceSite } from '../../../core/src/site-census';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
-import { eatBeforeWalk } from '../../../core/src/walk/harm';
-import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
 import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
 import { classifyDruidRefusal, druidRefusalStep, messageCursor } from '../bank-artisan/druid-loop-steps';
