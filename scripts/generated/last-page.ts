@@ -3,7 +3,9 @@
 // show a page or pause: no proc call, no jump, no p_pausebutton or p_delay, and no loop around it. A proc's page is the
 // last only when every call of the proc is the last thing its own script does. The continue click on such a page ends
 // the script in the same server cycle (ResumePauseButtonHandler runs it), so the script's protect is free for the next
-// command in that cycle. quest-lib.ts uses this to send that command behind the click (TALK_EARLY).
+// command in that cycle. quest-lib.ts uses this to send that command behind the click (TALK_EARLY). A script that gives
+// XP or queues a script has no last page: a level-up runs [advancestat] (levelup.rs2) after it ends and shows its own
+// page, so a command sent behind the click is refused (route chain 50304550294 seed 8, the Shilo bone key).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -14,6 +16,9 @@ const PAGE_CALL = /~(\.?mesbox|objbox|doubleobjbox2?|\.?chatnpc(?:noturn|range|_
 const MAY_PAUSE = /~|@|\bp_pausebutton\b|\bp_delay\b|\bp_countdialog\b|\bif_openchat\b|\bif_openmain\b|\bwhile\b/;
 // A literal shorter than this, wildcards left out, matches too many pages to trust.
 export const MIN_LITERAL_CHARS = 12;
+// A statement anywhere in a script that can show a page after the script ends.
+const QUEUES_PAGE = /\bstat_advance\b|\b(?:weak|strong|long)?queue\b/;
+const queuesPage = (b: Block): boolean => b.lines.some(l => QUEUES_PAGE.test(l));
 
 export interface Block { header: string; kind: string; name: string; lines: string[] }
 
@@ -89,7 +94,7 @@ export function lastPages(blocks: readonly Block[]): Map<string, boolean> {
             calls++;
             const tail = l.slice(l.search(call));
             const rest = tail.slice(tail.indexOf(');') + 2);
-            if (MAY_PAUSE.test(rest) || !endsBlock(b.lines, i) || (b.kind === 'proc' && !procEnds(b.name, depth + 1))) ok = false;
+            if (MAY_PAUSE.test(rest) || queuesPage(b) || !endsBlock(b.lines, i) || (b.kind === 'proc' && !procEnds(b.name, depth + 1))) ok = false;
         });
         const ends = ok && calls > 0;
         memo.set(key, ends);
@@ -100,7 +105,7 @@ export function lastPages(blocks: readonly Block[]): Map<string, boolean> {
         if (!PAGE_CALL.test(l)) return;
         const lit = pageLiteral(l);
         if (lit === undefined) return;
-        const last = endsBlock(b.lines, i) && (b.kind !== 'proc' || procEnds(b.name, 0));
+        const last = !queuesPage(b) && endsBlock(b.lines, i) && (b.kind !== 'proc' || procEnds(b.name, 0));
         out.set(lit, (out.get(lit) ?? true) && last);
     });
     return out;

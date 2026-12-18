@@ -37,6 +37,12 @@ while ($page < 2) {
     $page = calc($page + 1);
 }
 
+[opheldu,boneshard]
+stat_advance(crafting, 30);
+inv_add(inv, bonekey, 1);
+~mesbox("You successfully make a key out of the bone shard.");
+return;
+
 [opheld2,bones]
 ~mesbox("You find a herb in the jungle.");
 ~mesbox("Another page follows this one.");
@@ -55,6 +61,8 @@ test('a page is the last when nothing after it in its script can show a page or 
     // The guard's page has a page after it in a branch; the player's page ends the script.
     expect(last.get('Halt! Who goes there, stranger?')).toBe(false);
     expect(last.get('Just a friend of the king, sir.')).toBe(true);
+    // An XP drop can level up: levelup.rs2 shows its page after the script ends.
+    expect(last.get('You successfully make a key out of the bone shard.')).toBe(false);
     // A page in a loop shows again.
     expect(last.get('You read a page of the old book.')).toBe(false);
 });
