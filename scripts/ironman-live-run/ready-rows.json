@@ -53,7 +53,7 @@
     "#2662"
    ],
    "practice": "hosted route chain 50250737461 (claude/measure-delayed, practice records with player.delayed, plan_account=MoreHaggis, seeds 7/8/9), measure #2662+#2665: READY_ROW code pass on 3/3 seeds (bot waits 5/6/5 t, server script holds 40/41/41 t)",
-   "method": "KEEP: quest sweep arena, 714/896/816 t; melee with the best owned weapon (bronze sword) under Protect from Melee, which sets the ogre, scorpion, Bouncer and Khazard melee damage to 0 (npc_combat_melee.rs2:44-45); prayer from the East Ardougne church altar on the walk past, no detour. Uncuttable: combat 307-485 t (hit rolls), server script holds 40-41 t, travel 26-27 t over the path floor. Open lever, being measured: a better melee weapon bought within the 130 coins held here"
+   "method": "KEEP: quest sweep arena, 714/896/816 t; melee with the best owned weapon (bronze sword) under Protect from Melee, which sets the ogre, scorpion, Bouncer and Khazard melee damage to 0 (npc_combat_melee.rs2:44-45); prayer from the East Ardougne church altar on the walk past, no detour. Uncuttable: combat 307-485 t (hit rolls), server script holds 40-41 t, travel 26-27 t over the path floor. A bought weapon loses: an iron scimitar from Al Kharid saves 45 arena ticks (bench seeds 7/8/9, hosted run 50253644113) but its detour costs about 519 t, +10,014 board-ticks in the 21-board sum; no shop on the walk sells a better weapon within the coins held"
   },
   "tree-gnome-village": {
    "reviews": [
