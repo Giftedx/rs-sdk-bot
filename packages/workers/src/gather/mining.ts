@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { resolve } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, serverFromEnv, sessionDied, settle } from '../../../core/src/bot';
-import { depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, pickNearestDirectBankerNpc, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, directLocRouted, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, leaveBank, pickNearestDirectBankerNpc, pickNearestDirectBankLoc, tryOpenBankerNpc, validateBankRouteJob } from '../../../core/src/bank-trip';
 import { bankCargo } from '../../../core/src/cargo';
 import { depositAllFast, depositFast, withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
@@ -4433,6 +4433,9 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     while (banked < opts.targetOres && !over()) {
         const tripStart = s.tick();
         if (!near(site.center, 6)) await walkToTile(site.center, 2);
+        // A trip's bank leaves with no wait (leaveBank): the walk above closes it. With no walk the bank still reads
+        // open, and the knife, the pickaxe and the rocks below need it closed.
+        await bankShut(s);
         if (held(KNIFE) > 0 && held(NORMAL_LOGS) === 0 && isSurfaceWalk) {
             for (let tries = 0; tries < 8 && held(NORMAL_LOGS) === 0 && !over(); tries++) {
                 await closeBlockingUi();
@@ -4453,7 +4456,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         if (goal < 1) {
             await openSiteBank();
             banked += await depositMined(true);
-            await s.bot.closeBank().catch(() => undefined);
+            await leaveBank(s);
             continue;
         }
         const mineStart = s.tick();
@@ -4487,7 +4490,8 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         legTicks.bank += leg.bank;
         console.log(mineTripLine(leg));
         if (banked < opts.targetOres && !over()) {
-            await s.bot.closeBank().catch(() => undefined);
+            // The next trip walks to the rocks first (smith-iron-furnace seed 7: 65 trips sent the walk a tick after the close).
+            await leaveBank(s);
         }
     }
     await s.bot.closeBank().catch(() => undefined);

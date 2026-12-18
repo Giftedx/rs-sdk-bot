@@ -9,6 +9,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     closeBankChecked,
+    fromBank,
     depositAllExcept,
     equipFirstOwned,
     openBankChecked,
@@ -293,25 +294,25 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) },
             ...coinPlan.sell,
         ]);
-        await closeBankChecked(q);
         if (needBody || coinPlan.sell.length) {
-            await q.travel('to horvik', { x: 3229, z: 3438, tol: 2 });
+            await fromBank(q, () => q.travel('to horvik', { x: 3229, z: 3438, tol: 2 }));
             await sellArmourToHorvik(q, coinPlan.estimatedCost);
             if (needBody) await buyFromNpcShop(q, /^horvik$/i, [{ id: HERO_PREP_ITEMS.blackBody, pattern: /^black platebody$/i, wantTotal: 1 }]);
         }
         if (needTinder) {
-            await q.travel('to varrock general store', { x: VARROCK_GEN_STORE.x, z: VARROCK_GEN_STORE.z, tol: 2 });
+            await fromBank(q, () => q.travel('to varrock general store', { x: VARROCK_GEN_STORE.x, z: VARROCK_GEN_STORE.z, tol: 2 }));
             await buyFromNpcShop(q, /shop keeper|shop assistant/i, [{ id: HERO_PREP_ITEMS.tinderbox, pattern: /^tinderbox$/i, wantTotal: 1 }]);
             needTinder = false;
         }
         if (needTeleRunes) {
-            await q.travel('to aubury runes', { x: AUBURY_RUNE_SHOP.x, z: AUBURY_RUNE_SHOP.z, tol: 2 });
+            await fromBank(q, () => q.travel('to aubury runes', { x: AUBURY_RUNE_SHOP.x, z: AUBURY_RUNE_SHOP.z, tol: 2 }));
             await buyFromNpcShop(q, /^aubury$/i, [
                 ...(needAirRunes ? [{ id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, wantTotal: 50 }] : []),
                 ...(needWaterRunes ? [{ id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, wantTotal: 15 }] : []),
                 ...(needFireRunes ? [{ id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, wantTotal: 15 }] : []),
             ]);
         }
+        await closeBankChecked(q);
         if (needHelm || needLegs) {
             await buyValaineBlackArmour(q, needHelm, needLegs);
         }
@@ -449,24 +450,23 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
             ...(axe ? [{ id: axe, amount: 1 }] : []),
         ]);
-        await closeBankChecked(q);
         if (needPick) {
-            await q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 });
+            await fromBank(q, () => q.travel('to bob pickaxe', { x: 3230, z: 3203, tol: 2 }));
             await buyFromNpcShop(q, /^bob$/i, [{ id: HERO_PREP_ITEMS.pickaxe, pattern: /^bronze pickaxe$/i, wantTotal: 1 }]);
         }
         if (needRod || needBait) {
-            await q.travel('to gerrant', { x: 3013, z: 3225, tol: 2 });
+            await fromBank(q, () => q.travel('to gerrant', { x: 3013, z: 3225, tol: 2 }));
             await buyFromNpcShop(q, /^gerrant$/i, [
                 ...(needRod ? [{ id: HERO_PREP_ITEMS.rod, pattern: /^fishing rod$/i, wantTotal: 1 }] : []),
                 ...(needBait ? [{ id: HERO_PREP_ITEMS.bait, pattern: /^fishing bait$/i, wantTotal: 25 }] : []),
             ]);
         }
         if (needTinder) {
-            await q.travel('to falador general store', { x: 2958, z: 3388, tol: 2 });
+            await fromBank(q, () => q.travel('to falador general store', { x: 2958, z: 3388, tol: 2 }));
             await buyFromNpcShop(q, /shop keeper|shop assistant/i, [{ id: HERO_PREP_ITEMS.tinderbox, pattern: /^tinderbox$/i, wantTotal: 1 }]);
         }
         if (needLogs) {
-            await q.travel('to falador trees', { x: 2963, z: 3399, tol: 3 });
+            await fromBank(q, () => q.travel('to falador trees', { x: 2963, z: 3399, tol: 3 }));
             for (let k = 0; k < 6 && !q.has(HERO_PREP_ITEMS.logs); k++) {
                 await q.guard('chop logs');
                 const tree = q.findLoc((l: any) => /^tree$/i.test(l.name ?? '') && l.reachable !== false);
@@ -474,6 +474,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                 await q.waitUntil(() => q.has(HERO_PREP_ITEMS.logs), 16);
             }
         }
+        await closeBankChecked(q);
         bank = await openBankChecked(q, 'post supplies bank', FALADOR_WEST_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);

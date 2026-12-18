@@ -7,6 +7,7 @@
 // Every Agility and Thieving roll here is stat_random(skill, >=100, >=260) on 256, so at level 99 none fails.
 // Server truth: quests/quest_upass/scripts/*.rs2, areas/area_ardougne_east/scripts/king_lathas.rs2:74-110.
 // UP_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
+import { walkFromBank } from '../../packages/core/src/bank-trip';
 import { openQuest } from './quest-lib';
 import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
@@ -234,13 +235,11 @@ try {
                         await q.waitTicks(1);
                     }
                 }
-                await q.s.bot.closeBank();
-                await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
             }
         }
         // The West Ardougne doors (ardougnewalldoor 2048/2049 at 2557-2558,3299-3300) open after Biohazard
         // (areas/area_ardougne_west/scripts/doors.rs2:24-40).
-        await q.walk('to city doors', [{ x: 2559, z: 3300, tol: 1 }]);
+        await walkFromBank(q.s, () => q.walk('to city doors', [{ x: 2559, z: 3300, tol: 1 }]));
         await q.step('city doors', () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
         await q.walk('to koftik', [{ x: KOFTIK1.x + 1, z: KOFTIK1.z, tol: 3 }]);
         // 2. Koftik: "I'll take my chances." sets 1 (koftik.rs2:34-57). At 1 he says only "you'll have to go in alone"

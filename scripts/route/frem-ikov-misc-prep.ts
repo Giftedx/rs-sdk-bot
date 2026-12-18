@@ -2,7 +2,7 @@
 // Miscellania), and 20 limpwurt roots + Fletching 65 Yew shortbow (Temple of Ikov).
 // Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
-import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
@@ -372,9 +372,7 @@ async function prepSharks(s: Session, deadlineTick: number) {
         const w = await s.bot.withdrawItem(plateRow, sellCount);
         if (!w.success) break;
         await waitUntil(s, () => held(s, IRON_PLATEBODY) > 0, { timeoutTicks: 4 });
-        await s.bot.closeBank();
-
-        await walk(s, ARHEIN_SHOP, 'Arhein store');
+        await walkFromBank(s, () => walk(s, ARHEIN_SHOP, 'Arhein store'));
         await openShopNpc(s, /^arhein$/i, 'Arhein');
         while (held(s, IRON_PLATEBODY) > 0 && needCoins()) {
             const plate = inv(s).find(i => i.id === IRON_PLATEBODY);
@@ -391,7 +389,7 @@ async function prepSharks(s: Session, deadlineTick: number) {
         await depositPack(s, i => i.id === COINS || i.id === HARPOON || i.id === TINDERBOX || i.id === LIT_CANDLE);
         bankedCoins = banked(s, COINS);
     }
-    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
+    await leaveBank(s);
 
     // Candle Maker is 10 tiles from Arhein; light candle here to skip a later Seers <-> Catherby trip in prepIkov.
     if (needCandle && held(s, LIT_CANDLE) === 0 && held(s, COINS) >= 10) {
@@ -404,6 +402,7 @@ async function prepSharks(s: Session, deadlineTick: number) {
             await waitUntil(s, () => held(s, LIT_CANDLE) > 0, { timeoutTicks: 6 });
         }
     }
+    await bankShut(s);
 
     if (!hasShark) {
         if (held(s, HARPOON) === 0) {
@@ -439,12 +438,13 @@ async function prepMisc(s: Session, deadlineTick: number) {
     if (mouldRow && held(s, RING_MOULD) === 0) await s.bot.withdrawItem(mouldRow, 1);
     const barRow = s.sdk.getState()!.bank!.items.find((i: any) => i.id === GOLD_BAR);
     if (barRow && held(s, GOLD_BAR) === 0) await s.bot.withdrawItem(barRow, 1);
-    await s.bot.closeBank();
+    await leaveBank(s);
 
     if (held(s, RING_MOULD) === 0) {
         await walk(s, DOMMIK_SHOP, 'Dommik crafting shop');
         await buyFromShopNpc(s, /^dommik$/i, RING_MOULD, 1, 'ring mould');
     }
+    await bankShut(s);
     if (held(s, GOLD_BAR) === 0 && held(s, GOLD_ORE) === 0) {
         await walk(s, AL_KHARID_GOLD, 'Al Kharid gold rock');
         for (let i = 0; i < 12 && held(s, GOLD_ORE) === 0 && s.tick() < deadlineTick; i++) {
@@ -617,9 +617,7 @@ async function ensureLitCandle(s: Session): Promise<number> {
     if (held(s, TINDERBOX) === 0 && banked(s, TINDERBOX) > 0) {
         await withdrawOneOf(s, [TINDERBOX], 'tinderbox');
     }
-    await s.bot.closeBank();
-
-    await walk(s, CANDLE_MAKER, 'Catherby candle maker');
+    await walkFromBank(s, () => walk(s, CANDLE_MAKER, 'Catherby candle maker'));
     await buyFromShopNpc(s, /^candle maker$/i, UNLIT_CANDLE, 1, 'unlit candle');
     if (held(s, TINDERBOX) > 0) {
         const tbox = inv(s).find(i => i.id === TINDERBOX)!;
@@ -927,9 +925,8 @@ async function maybeBuyAdamantSword(s: Session, canTeleportFromCurrentBank = fal
             await s.bot.withdrawItem(coinRow, 2150 - held(s, COINS));
             await waitUntil(s, () => held(s, COINS) >= 2150, { timeoutTicks: 4 });
         }
-        await s.bot.closeBank();
     }
-    await walk(s, VARROCK_SWORDSHOP, 'Varrock sword shop');
+    await walkFromBank(s, () => walk(s, VARROCK_SWORDSHOP, 'Varrock sword shop'));
     await buyFromShopNpc(s, /^shop/i, ADAMANT_SWORD, 1, 'adamant sword');
     if (held(s, ADAMANT_SWORD) > 0 && !equipped(s, ADAMANT_SWORD)) {
         await equipBatchFastOrBot(s as any, [ADAMANT_SWORD], { timeoutTicks: 6 });

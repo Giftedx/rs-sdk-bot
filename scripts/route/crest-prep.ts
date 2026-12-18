@@ -10,6 +10,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     closeBankChecked,
+    fromBank,
     depositAllExcept,
     openBankChecked,
     withdrawIdsChecked,
@@ -182,9 +183,7 @@ async function topUpCoinsAtFaladorStore(
         }
         if (!toSell.length) break;
         await withdrawIdsChecked(q, toSell);
-        await closeBankChecked(q);
-
-        await q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 });
+        await fromBank(q, () => q.travel('to falador general store', { x: FALADOR_GENERAL_STORE.x, z: FALADOR_GENERAL_STORE.z, tol: 2 }));
         for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
             await q.guard('open falador general store');
             await q.s.bot.openShop(/^shop\s*(?:keeper|assistant)$/i).catch(() => undefined);
@@ -890,11 +889,9 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         }
     }
     await withdrawIdsChecked(q, reqs);
-    await closeBankChecked(q);
-
     // Buy missing jewellery moulds from Dommik in Al Kharid while passing through for the glider.
     if ((haveRingMould < 1 || haveNeckMould < 1) && (q.pos()?.worldX ?? 0) >= 2950) {
-        await q.travel('to al kharid dommik', { x: DOMMIK_CRAFTING.x, z: DOMMIK_CRAFTING.z, tol: 2 });
+        await fromBank(q, () => q.travel('to al kharid dommik', { x: DOMMIK_CRAFTING.x, z: DOMMIK_CRAFTING.z, tol: 2 }));
         await buyFromNpcShop(q, /^dommik$/i, [
             ...(haveRingMould < 1 ? [{ id: CREST_PREP_ITEMS.ringMould, pattern: /^ring mould$/i, wantTotal: 1 }] : []),
             ...(haveNeckMould < 1 ? [{ id: CREST_PREP_ITEMS.neckMould, pattern: /^necklace mould$/i, wantTotal: 1 }] : []),
@@ -902,9 +899,10 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     }
 
     if ((needMineRuby || (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby))) && !q.has(CREST_PREP_ITEMS.chisel)) {
-        await q.travel('to catherby arhein chisel', { x: 2803, z: 3430, tol: 2 });
+        await fromBank(q, () => q.travel('to catherby arhein chisel', { x: 2803, z: 3430, tol: 2 }));
         await buyFromNpcShop(q, /^arhein$/i, [{ id: CREST_PREP_ITEMS.chisel, pattern: /^chisel$/i, wantTotal: 1 }]);
     }
+    await closeBankChecked(q);
     if (needCutRubies > 0 && q.has(CREST_PREP_ITEMS.uncutRuby)) {
         for (let i = 0; i < 6 && q.has(CREST_PREP_ITEMS.uncutRuby) && q.cnt(CREST_PREP_ITEMS.ruby) < needCutRubies; i++) {
             await q.guard('cut ruby');

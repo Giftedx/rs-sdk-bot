@@ -8,6 +8,7 @@ import {
     buyFromNpcShop,
     buyVialsOfWaterWithFallback,
     closeBankChecked,
+    fromBank,
     depositAllExcept,
     equipFirstOwned,
     findNearestNpc,
@@ -242,18 +243,18 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             const extraCoins = Math.min(2000 - q.cnt(WATCHTOWER_PREP_ITEMS.coins), (bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) - q.cnt(WATCHTOWER_PREP_ITEMS.coins));
             if (extraCoins > 0) await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: extraCoins }]);
         }
-        await closeBankChecked(q);
         if (miss.needRopes > 0 || miss.needPickaxe) {
-            await q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 });
+            await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
             await buyFromNpcShop(q, /^(aemad|kortan)$/i, [
                 ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
                 ...(miss.needPickaxe ? [{ id: 1265, pattern: /bronze pickaxe/i, wantTotal: 1 }] : []),
             ]);
         }
         if (miss.foodCount < 10) {
-            await q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 });
+            await fromBank(q, () => q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 }));
             await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
         }
+        await closeBankChecked(q);
     } else {
         if (miss.hasGrimyGuam) {
             await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.grimyGuam, amount: 1 }]);
@@ -284,9 +285,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         const needAemad = miss.needVialWater || miss.needRopes > 0 || miss.needPickaxe;
         if (needAemad || miss.foodCount < 10) {
             await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
-            await closeBankChecked(q);
             if (needAemad) {
-                await q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 });
+                await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
                 await buyFromNpcShop(q, /^(aemad|kortan)$/i, [
                     ...(miss.needVialWater ? [{ id: WATCHTOWER_PREP_ITEMS.vialWater, pattern: /^vial of water$/i, wantTotal: 1 }] : []),
                     ...(miss.needRopes > 0 ? [{ id: WATCHTOWER_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: miss.needRopes }] : []),
@@ -297,11 +297,12 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                 }
             }
             if (miss.foodCount < 10) {
-                await q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 });
+                await fromBank(q, () => q.travel('to ardy baker', { x: 2655, z: 3311, tol: 2 }));
                 await buyFromNpcShop(q, /^baker$/i, [
                     { id: 1891, pattern: /^cake$/i, wantTotal: 8 },
                 ]);
             }
+            await closeBankChecked(q);
             bank = await openBankChecked(q, 'post ardy shops bank', { x: 2655, z: 3283 });
             await depositAllExcept(q, new Set());
             bank = bankCounts(q.s);
@@ -349,8 +350,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         if ((bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0) {
             const pickId = PICK_TIERS.find((id) => (bank[id] ?? 0) > 0) ?? 1265;
             await withdrawIdsChecked(q, [{ id: pickId, amount: 1 }]);
-            await closeBankChecked(q);
-            await q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 });
+            await fromBank(q, () => q.travel('to al kharid gold wt', { x: 3294, z: 3287, tol: 3 }));
             while (!q.has(WATCHTOWER_PREP_ITEMS.goldOre)) {
                 const rock = q.findLoc((l: any) => (l.id === 2098 || l.id === 2099) && l.reachable !== false);
                 if (rock) await q.opLoc(rock, 1);

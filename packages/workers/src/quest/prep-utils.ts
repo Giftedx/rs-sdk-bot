@@ -1,5 +1,5 @@
 // Shared banking, shopping, equipment, and ground-pickup helpers for strict quest preparation.
-import { ensureBankOpen, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
+import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint } from '../../../core/src/bank-trip';
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -126,6 +126,9 @@ export async function openBankChecked(q: QuestPrepHandle, label: string, targetB
     await q.waitUntil(() => Boolean(q.st()?.bank?.isOpen) && Array.isArray(q.st()?.bank?.items), 8);
     return bankCounts(q.s);
 }
+
+/** Leave the open bank and walk in the same tick (bank-trip.ts walkFromBank). closeBankChecked waits a tick first. */
+export const fromBank = <T>(q: QuestPrepHandle, walk: () => Promise<T>): Promise<T> => walkFromBank(q.s, walk);
 
 export async function closeBankChecked(q: QuestPrepHandle): Promise<void> {
     for (let i = 0; i < 6 && q.st()?.bank?.isOpen; i++) {

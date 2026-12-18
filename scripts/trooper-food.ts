@@ -7,6 +7,7 @@
 // It banks what it made.
 import type {Session} from '../packages/core/src/inprocess';
 import {waitUntil} from '../packages/core/src/ticks';
+import {bankShut,leaveBank} from '../packages/core/src/bank-trip';
 import {stealAtBakerTuck} from '../packages/workers/src/gather/baker-tuck';
 import {TROOPER_SITE} from '../packages/workers/src/combat';
 import { countById } from '../packages/core/src/inventory-count';
@@ -73,8 +74,9 @@ export async function stageTrooperFood(s:Session,o:{walk:(x:number,z:number,tol:
         const take=Math.min(28,left,bankCount(RAW_BEEF));if(take<1)break;
         const row=(state()?.bank?.items??[]).find(i=>i.id===RAW_BEEF);
         if(!row||!(await s.bot.withdrawItem(row,take,{asNote:false})).success||!await waitUntil(s,()=>held(RAW_BEEF)===take,{timeoutTicks:20}))throw new Error('trooper food: raw beef withdraw failed');
-        await s.bot.closeBank();left-=take;trips++;
+        await leaveBank(s);left-=take;trips++;
         if(!await o.walk(TROOPER_COOK_TILE.x,TROOPER_COOK_TILE.z,1)||!near(TROOPER_COOK_TILE.x,TROOPER_COOK_TILE.z,1))throw new Error('trooper food: walk to the range failed');
+        await bankShut(s);
         let progress=s.tick(),last=held(RAW_BEEF);const meat=held(COOKED_MEAT),waste=held(BURNT_MEAT);
         while(held(RAW_BEEF)>0){
             stopped();

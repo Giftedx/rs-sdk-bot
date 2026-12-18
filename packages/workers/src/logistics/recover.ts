@@ -1,5 +1,6 @@
 // Prayer altar restoration, antipoison cure, amulet of glory recharge, and trapped account recovery.
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { walkFromBank } from '../../../core/src/bank-trip';
 import { join, resolve } from 'node:path';
 import { BOARD_PLANK_IDS, DISEMBARK_PLANK_IDS, disembark, pickDisembarkPlank, type BoatSession } from '../../../core/src/boat';
 import { accountOf, getWorld, sessionDied } from '../../../core/src/bot';
@@ -235,8 +236,7 @@ export async function runChargeGlory(
             }
         }
         if (totalUnchargedInv() < 1) break;
-        await closeBank();
-        await walkTo(HEROES_FOUNTAIN_STAND, 'Fountain of Heroes');
+        await walkFromBank(s, () => walkTo(HEROES_FOUNTAIN_STAND, 'Fountain of Heroes'));
         if (!opts.walk && (pos()?.worldX !== HEROES_FOUNTAIN_STAND.x || pos()?.worldZ !== HEROES_FOUNTAIN_STAND.z)) {
             await walkPath(await sessionWalker(s), [{ ...HEROES_FOUNTAIN_STAND, tol: 0 }], { maxTicks: 30, stop: stopped });
         }

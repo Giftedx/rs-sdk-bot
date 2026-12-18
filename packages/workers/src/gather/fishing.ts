@@ -16,7 +16,7 @@ import {
     settle,
 } from '../../../core/src/bot';
 import { depositAllFast, depositFast, openBankFast, withdrawFast, withdrawManyFast } from '../../../core/src/bank-fast';
-import { tryOpenBankerNpc } from '../../../core/src/bank-trip';
+import { bankShut, leaveBank, tryOpenBankerNpc, walkFromBank } from '../../../core/src/bank-trip';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
@@ -3822,7 +3822,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                 const netInBank = s.sdk.findBankItem(/^small fishing net$/i);
                 if (netInBank) await withdrawFast(s, netInBank, 1);
             }
-            await s.bot.closeBank();
+            await leaveBank(s);
         }
         if (FINITE && countItems(s, /^small fishing net$/i) === 0) end(false, 'finite food requires owned small fishing net');
         if (countItems(s, /^small fishing net$/i) === 0) {
@@ -3836,6 +3836,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             }
             await go(SARIM_TO_BANK, 'back to Draynor');
         }
+        await bankShut(s);
         if (countItems(s, /^small fishing net$/i) === 0) end(false, 'no small fishing net');
         let stall = 0;
         let activeNet: { index: number; x: number; z: number } | undefined;
@@ -4005,7 +4006,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
             if (o.success) {
                 await withdrawFast(s, ROD, 1);
                 await fundFishingTool(s, FINITE ? 5 : 25, !FINITE);
-                await s.bot.closeBank();
+                await leaveBank(s);
             }
             if (slotOf(ROD) === undefined && (countItems(s, /^coins$/i) >= 5 || countItems(s, /^raw (shrimps|anchovies)$/i) > 0)) {
                 console.log('MILESTONE buying fly fishing rod at Port Sarim');
@@ -4019,6 +4020,7 @@ export async function runFishcook(s: Session, cfg: NormalizedGatherConfig, stop:
                 }
                 await go(SARIM_TO_BANK, 'back to Draynor');
             }
+            await bankShut(s);
         }
         if (slotOf(ROD) === undefined) end(false, 'no fly fishing rod');
         const KEEP_FLY = TICK3 ? /^(fly fishing rod|feather|coins|knife|logs)$/i : /^(fly fishing rod|feather|coins)$/i;
@@ -4756,8 +4758,7 @@ export async function runShiloFlyFishing(
             await travel(SHILO_FISH_BANK, 'shilo bank');
             await openShiloBank(SHILO_FISH_BANK);
         } else if (!inShilo()) {
-            await closeBank();
-            await travel(SHILO_FISH_BANK, 'shilo bank');
+            await walkFromBank(s, () => travel(SHILO_FISH_BANK, 'shilo bank'));
             await openShiloBank(SHILO_FISH_BANK);
         }
 
@@ -5213,9 +5214,7 @@ export async function runBankedKarambwanFishing(
                     throw Error('next acquisition: raw karambwanji 3150 required for karambwan');
                 }
             }
-            await closeBank();
-
-            await travel(fishSpot, `${method} fishing spot`);
+            await walkFromBank(s, () => travel(fishSpot, `${method} fishing spot`));
             // Measure freeSpace after travel because ferry fare coins may occupy one pack slot.
             const tripAmount =
                 method === 'karambwanji'
