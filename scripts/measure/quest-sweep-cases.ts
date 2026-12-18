@@ -111,6 +111,20 @@ function legendsPrepCases(): BenchCase[] {
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
     prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
+    // Prince Ali Rescue from a started journal (resume.ts princeJournalStage), %princequest is varp 273 and
+    // %prince_keystatus 274. -20-made: Osman made the key, so Leela gives it and no Keli or Osman. -20-print: Keli's
+    // print banked, so Ned, Aggie, Osman and Leela. -40: Joe drunk with the key and the disguise banked, so the rope, the
+    // prince and Hassan. -100: Hassan only. Before the reader, the sweep refused any started Prince Ali Rescue.
+    ...([
+        ['20-made', 20, 20, 1, []],
+        ['20-print', 20, 20, 0, [2423]],
+        ['40', 40, 40, 2, [2418, 2419, 2424]],
+        ['100', 100, 100, 2, []],
+    ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_prince!, varps: { ...PRESETS.quest_prince!.varps, 273: stage, 274: keystatus },
+        bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${from},`, 'm').test(s) } as BenchCase)),
     // Regicide prep with every item but the 5 law runes: the laws come from Lundail (the Ardougne lever and the Mage Arena
     // cellar), not from Taverley druid kills.
     { key: 'extra:regicide-prep-lundail', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 900_000,
