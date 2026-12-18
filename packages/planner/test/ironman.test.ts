@@ -431,7 +431,9 @@ test('calibrated ironman-boards.json skill rates match the strict route chain se
     expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.96, realistic: 15.29, evidence: 'MEASURED' });
     expect(strictRate('herb-druids', [357018, 358010, 351362])).toBe(15.29);
     expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 699, realistic: 972, evidence: 'MEASURED' });
-    expect(byId.get('herb-druids')?.coins).toBeUndefined();
+    // The goutweed trip runes (plan-stages.ts GOUTWEED_RUNES_STEP) after Eadgar's Ruse (qp-troll-chain).
+    expect(byId.get('herb-druids')?.coins?.cost).toBe(5000);
+    expect(byId.get('herb-druids')?.requires).toContain('qp-troll-chain');
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     // magic-curse-99 splashes every Curse on runes it crafts from essence it mines: Magic 93 to 99 in the strict chain.
