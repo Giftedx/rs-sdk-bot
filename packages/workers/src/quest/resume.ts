@@ -1228,6 +1228,48 @@ export function upassJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// Elemental Workshop: %elemental_workshop_bits (varp 299) holds bits, not a stage (quest_elemental_workshop.constant:
+// book read 1, key cut 2, water flowing 5, bellows fixed 6, furnace lit 7, workshop entered 13; quest.constant complete
+// bit 20). elemental_workshop_journal.rs2 shows read, cut and entered, and once entered one line each for the water,
+// the bellows, the furnace and a bar held in the inventory. The stage is 0, 1, 2, or ELEMENTAL_INSIDE plus the flags
+// below. The valves, the air lever and the boxes are not shown: the script reads them from the game messages.
+export const ELEMENTAL_INSIDE = 100;
+export const ELEMENTAL_WATER = 1;
+export const ELEMENTAL_BELLOWS = 2;
+export const ELEMENTAL_FURNACE = 4;
+export const ELEMENTAL_BAR = 8;
+export const ELEMENTAL_COMPLETE = 200;
+export function elementalJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return ELEMENTAL_COMPLETE;
+    if (/I have found a secret door in the Seers Village smithy/i.test(text)) {
+        return ELEMENTAL_INSIDE
+            + (/I managed to get the waterwheel in the northern water area going/i.test(text) ? ELEMENTAL_WATER : 0)
+            + (/The bellows in the eastern air area are now fixed/i.test(text) ? ELEMENTAL_BELLOWS : 0)
+            + (/I lit the furnace with lava taken from the trough/i.test(text) ? ELEMENTAL_FURNACE : 0)
+            + (/I have made a bar from the elemental ore/i.test(text) ? ELEMENTAL_BAR : 0);
+    }
+    if (/Cutting open the spine of the book with a blade/i.test(text)) return 2;
+    if (/I have found a battered book in a house in Seers Village/i.test(text)) return 1;
+    if (/I can start this quest by reading a book found in Seers village/i.test(text)) return 0;
+    return undefined;
+}
+const elementalFlag = (stage: number, flag: number) => stage >= ELEMENTAL_INSIDE && ((stage - ELEMENTAL_INSIDE) & flag) !== 0;
+// The bellows take the leather and a thread (the needle stays unused); the bar took the ore and the 4 coal, so the
+// pickaxe is not needed either (quest_elemental_workshop.rs2 elemental_workshop_fix_bellows, the furnace).
+export function elementalSpent(stage: number): readonly number[] {
+    return [
+        ...(elementalFlag(stage, ELEMENTAL_BELLOWS) ? [1741, 1734, 1733] : []),
+        ...(elementalFlag(stage, ELEMENTAL_BAR) ? [1275, 453] : []),
+    ];
+}
+// The book (the workbench needs it) and the key (the odd wall needs it) from the bank; inside, the ore, the bar and a
+// full lava bowl too. A lost book or key comes again from the bookcase and the knife (both check the inventory only).
+export function elementalHeld(stage: number): readonly number[] {
+    if (stage >= ELEMENTAL_INSIDE) return [2886, 2887, 2892, 2893, ...(elementalFlag(stage, ELEMENTAL_FURNACE) ? [] : [2889])];
+    return stage >= 2 ? [2886, 2887] : stage === 1 ? [2886] : [];
+}
+
 // Clock Tower: %cogquest (varp 10) bits 0-3, quests/quest_cog/configs/quest_cog.constant (complete 8, quest.constant).
 // Stages 1-4 show the same lines in cog_journal.rs2 with one struck "successfully placed" line for each cog on its spindle,
 // so the stage is 1 + the struck lines, the same as the varp (+1 for each cog). 5 = all four placed.
@@ -1427,6 +1469,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
+    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld },
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },
 };
 

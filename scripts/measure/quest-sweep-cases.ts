@@ -1333,6 +1333,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_viking_draugen!, position: { x: 2725, z: 3493, level: 0 }, inventory: [], bank: [{ id: 995, count: 5000 }, ...(PRESETS.quest_viking_draugen!.inventory ?? []).filter(i => i.id !== 995)] } },
     { key: 'extra:sweep-horror-gather-varrock', script: 'scripts/aio-quester.ts', preset: 'quest_horror', scriptArgs: ['sweep', 'horror', ...STRICT_SWEEP_CASE_ENV], pass: ok, timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_horror!, position: { x: 3254, z: 3420, level: 0 }, inventory: (PRESETS.quest_horror!.inventory ?? []).filter(i => ![960, 1939, 1783, 401, 1781, 1775].includes(i.id)) } },
+    // Elemental Workshop from a started journal (resume.ts elementalJournalStage), %elemental_workshop_bits is varp 299
+    // (bit n = 1 << n). Each case banks the book and the key. -2: the key cut (bits 1, 2). -100-valve: inside with one
+    // valve turned (bits 1, 2, 3, 13; the journal shows no valve), so the lever resets the gates first. -107-air: water,
+    // bellows and furnace done with the air blowing (bits 1, 2, 5, 6, 7, 9, 13) and the ore banked: the air lever is
+    // pulled twice and no elemental is fought. Before the reader, the sweep refused any started Elemental Workshop.
+    ...([
+        ['2', 2, 6, [] as number[], []],
+        ['100-valve', 100, 8206, [], []],
+        ['107-air', 107, 8934, [1741, 1734, 1733], [2892]],
+    ] as const).map(([name, stage, bits, spent, bank]) => ({ key: `extra:sweep-elemental-resume-${name}`, script: 'scripts/aio-quester.ts',
+      preset: 'quest_elemental', timeoutMs: 600_000, scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_elemental!, varps: { ...PRESETS.quest_elemental!.varps, 299: bits },
+        inventory: (PRESETS.quest_elemental!.inventory ?? []).filter(i => !(spent as readonly number[]).includes(i.id)),
+        bank: [2886, 2887, ...bank].map(id => ({ id, count: 1 })) },
+      pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
     // The Tourist Trap sweep from the Shantay Pass with no hammer (IronHaggis stage 13): the nearest hammer spawns
     // (2989,3061 and 2963,3058) have no route, and the gather takes the hammer at 2975,3368,1. The live stage ran with
     // QUEST_SWEEP_STRICT_SOURCES=1 and 645 coins.
