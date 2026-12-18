@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
+import { approveShopBuy, clearShopApproval } from '../../../core/src/ironman-loss-gate';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { shopRules, shopUnitPrice } from './shop-price';
 import type { ShopRule } from './types';
@@ -130,6 +131,13 @@ export function attachIronmanShopGuard(
             if (verdict.saving > 0) {
                 const total = writeIronmanShopSaving(opts.account, spent + verdict.saving, opts.root);
                 log(`IRONMAN_SHOP_SAVING ${JSON.stringify({ inv: verdict.inv, saving: verdict.saving, total })}`);
+            }
+            // The loss gate on a protected account lets out one shelf INV_BUTTON for exactly this item and slot.
+            approveShopBuy(client, { slot: a.slot, id: item!.id });
+            try {
+                return orig.call(this, action);
+            } finally {
+                clearShopApproval(client);
             }
         }
         return orig.call(this, action);

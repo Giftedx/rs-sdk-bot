@@ -70,6 +70,32 @@ export async function takeBead(s: Session, bead: NonNullable<ReturnType<typeof n
     if (!held()) skipped.set(key, s.tick() + 12);
 }
 
+/**
+ * The attack on an imp as one interaction packet. The server paths to the imp and follows it when it walks or
+ * teleports (imp.rs2 npc_imp_teleport). bot.attack first walks to the tile where the imp stood and only then attacks.
+ */
+export function impAttackAction(imp: { index: number; optionsWithIndex?: readonly { text: string; opIndex: number }[] }) {
+    const op = (imp.optionsWithIndex ?? []).find(o => /^attack$/i.test(o.text));
+    return op ? { type: 'interactNpc' as const, npcIndex: imp.index, optionIndex: op.opIndex, reason: 'SDK' as const } : undefined;
+}
+
+/** An imp at 0 hitpoints is dead: npc_death.rs2 plays its death animation and removes it some ticks later. */
+export const impDown = (imp: { hp: number | null; maxHp: number | null }) => imp.hp === 0 && (imp.maxHp ?? 0) > 0;
+
+// The ticks a dead imp can stay in the scene before its removal (npc_death.rs2: arrive delay, animation, delay 1).
+export const IMP_DEATH_TICKS = 8;
+
+/** Removes and counts the dead imps that left the scene, or that stayed past IMP_DEATH_TICKS. */
+export function settleDeaths(dying: Map<number, number>, seen: ReadonlySet<number>, tick: number): number {
+    let n = 0;
+    for (const [index, at] of dying) {
+        if (seen.has(index) && tick - at < IMP_DEATH_TICKS) continue;
+        dying.delete(index);
+        n++;
+    }
+    return n;
+}
+
 if (import.meta.main) {
     const [account] = process.argv.slice(2);
     if (!account) { console.log('RESULT fail usage: bun scripts/route/strict-imp-beads.ts <account>'); process.exit(2); }
@@ -119,6 +145,12 @@ if (import.meta.main) {
         let kills = 0, fights = 0, walks = 0, stop = 0, justKilled = false;
         const skipNpc = new Map<number, number>();
         const skipGround = new Map<string, number>();
+        // The imps seen at 0 hitpoints. The hunt goes to its next imp at once; each counts as a kill when it leaves the
+        // scene, and its drop lies on the tile (the bead check below takes it).
+        const dying = new Map<number, number>();
+        const offDying = s.onTick(() => {
+            if (dying.size) kills += settleDeaths(dying, new Set((st()?.nearbyNpcs ?? []).map((n: any) => n.index)), s.tick());
+        });
         const lyingBead = () => nextBead(s, need(), skipGround);
         const freeImp = () => (st()?.nearbyNpcs ?? [])
             .filter((n: any) => n.id === IMP && !n.inCombat && n.reachable !== false && n.distance <= SEE && (skipNpc.get(n.index) ?? 0) <= s.tick())
@@ -178,7 +210,10 @@ if (import.meta.main) {
                 continue;
             }
             justKilled = false;
-            const r: any = await s.bot.attack(imp);
+            const action = impAttackAction(imp);
+            const r: any = action
+                ? { success: ((await s.direct(action).catch(() => undefined)) as { success?: boolean } | undefined)?.success !== false }
+                : await s.bot.attack(imp);
             if (!r?.success) {
                 skipNpc.set(imp.index, s.tick() + 12);
                 if (r?.reason !== 'cant_reach') await waitTicks(s, 1);
@@ -190,8 +225,14 @@ if (import.meta.main) {
             for (let ft = 0; ft < 45; ft++) {
                 await waitTicks(s, 1);
                 const cur = (st()?.nearbyNpcs ?? []).find((n: any) => n.index === imp.index);
+                // An imp that leaves the scene alive (a walk or a teleport out of sight) is no kill.
                 if (!cur) {
-                    kills++;
+                    justKilled = true;
+                    break;
+                }
+                if (impDown(cur)) {
+                    dying.set(imp.index, s.tick());
+                    skipNpc.set(imp.index, s.tick() + 12);
                     justKilled = true;
                     break;
                 }
@@ -202,6 +243,7 @@ if (import.meta.main) {
                 }
             }
         }
+        offDying();
         const have = BEADS.map(held);
         const skills = COMBAT.map((k, i) => `${k}=${s.sdk.getSkill(k)?.baseLevel ?? '?'}(+${Math.round((s.sdk.getSkill(k)?.experience ?? 0) - xp0[i]!)}xp)`).join(',');
         // A cap that ends the kills short of STRICT_IMP_ATTACK fails the step, so the runner stops before the hand-in.

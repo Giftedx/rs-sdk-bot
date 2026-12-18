@@ -45,11 +45,8 @@ export type SettlementOptions = {
 
 // Opens an in-process session for a bot created by packages/practice (reads its bot.env),
 // waits until it is in game, and prints `START x z level` for the proving harness.
-// The bot's server from its bot.env SERVER line; empty or missing means our local practice server.
-export function serverFromEnv(env: string): string {
-    const v = env.match(/^SERVER=(.*)$/m)?.[1]?.trim();
-    return v ? v : 'localhost:8888';
-}
+// The bot's server from its bot.env SERVER line (bot-env-server.ts, a leaf module that session-admission.ts reads too).
+export { serverFromEnv } from '../bot-env-server';
 
 // rs-sdk's bot.env template defaults to the public demo server, so a practice bot whose --local rewrite failed
 // would silently log in there. Anything but our local server needs DEMO_OK=1, set on purpose by the caller.

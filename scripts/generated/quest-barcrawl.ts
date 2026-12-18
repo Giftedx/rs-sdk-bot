@@ -135,8 +135,12 @@ export async function runBarcrawl(q: Quest): Promise<{ done: boolean; signed: nu
             await q.guard(label);
             const g = q.findLoc(l => l.id === GNOME_GATE.id || (/gate/i.test(l.name) && Math.abs(l.x - GNOME_GATE.x) <= 3 && Math.abs(l.z - GNOME_GATE.z) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /open/i.test(o.text))));
             if (!g) { await q.waitTicks(1); continue; }
+            // A click in the last tick of the approach walk gets "I can't reach that!"; the next click from where the
+            // walk stops opens the gate. The trace showed the wait run its 10 ticks first.
+            const unreached0 = q.msgCount(/can't reach that/i);
             await q.opLoc(g, 1);
-            await q.waitUntil(() => through() || q.dialogOpen(), 10);
+            await q.waitUntil(() => through() || q.dialogOpen() || q.msgCount(/can't reach that/i) > unreached0, 10);
+            if (!through() && !q.dialogOpen() && q.msgCount(/can't reach that/i) > unreached0) { await q.waitTicks(1); continue; }
             if (q.dialogOpen()) await q.converse([/a bit busy/i], () => !q.dialogOpen(), 20);
             await q.waitUntil(through, 6);
         }

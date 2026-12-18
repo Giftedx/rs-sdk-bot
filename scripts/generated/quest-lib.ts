@@ -1028,14 +1028,32 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
             // `resend: false` in openQuest keeps one send for each try: ikov, tree and grandtree are slower with it.
             const fast = opts.resend !== false;
             const rejected = () => (s.sdk.getState() as any)?.opFeedback?.opRejectedCount ?? 0;
+            // An op sent in the last tick of a walk can get "I can't reach that!" and no opFeedback count. The same send
+            // from the tile where the walk stops works: the trace showed the step wait its bound, 11 to 19 ticks, then
+            // the resend land (Tourist Trap: Ana in the mine cart).
+            const unreached = () => msgCount(/can't reach that/i);
             const until = () => ok() || stats.died || retreating || !!sustain.failure();
+            // A message page holds the server script until it is clicked: the Witch's House pot gives its key only
+            // after "You find a key hidden under the flower pot." (quest_ball.rs2:7-8). The step clicks it when it
+            // opens; the trace showed the click 10 ticks late, at the end of the try, then a second send.
+            const message = () => {
+                const d: any = s.sdk.getDialog();
+                return !!d?.isOpen && !d.isWaiting && isContinueOnlyOptions(d.options ?? []);
+            };
             const sentAt = s.tick();
+            const left = () => Math.max(1, ticks - (s.tick() - sentAt));
             overflow.arm(ticks + 5);
             for (let quick = 0; ; quick++) {
-                const r0 = rejected();
+                const r0 = rejected(), u0 = unreached();
+                const refused = () => rejected() > r0 || unreached() > u0;
                 await send();
-                await waitUntil(s, () => until() || (fast && rejected() > r0), { timeoutTicks: Math.max(1, ticks - (s.tick() - sentAt)) });
-                if (!fast || until() || rejected() <= r0 || quick >= 4 || s.tick() - sentAt >= ticks) break;
+                await waitUntil(s, () => until() || (fast && refused()) || message(), { timeoutTicks: left() });
+                for (let pages = 0; pages < 4 && !until() && message() && s.tick() - sentAt < ticks; pages++) {
+                    await s.sdk.sendClickDialog(0);
+                    await waitUntil(s, () => until() || !message(), { timeoutTicks: Math.min(2, left()) });
+                    if (!until()) await waitUntil(s, () => until() || message(), { timeoutTicks: left() });
+                }
+                if (!fast || until() || !refused() || quick >= 4 || s.tick() - sentAt >= ticks) break;
                 await waitUntil(s, until, { timeoutTicks: 2 });
                 if (until()) break;
             }

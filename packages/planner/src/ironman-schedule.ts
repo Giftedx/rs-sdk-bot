@@ -109,6 +109,9 @@ export interface IronmanActivity {
     requires?: string[];
     minLevel?: Partial<Record<Skill, number>>;
     minQp?: number;
+    /** The least combat level (combatLevel) the step runs at: an aggressive NPC on its path that attacks weaker
+     *  accounts stops hunting above twice its vislevel (Npc.ts huntAll, check_nottoostrong). */
+    minCombat?: number;
     ticks?: Range;
     train?: { skill: Skill; toLevel: number; xpPerTick: Range; side?: Partial<Record<Skill, number>> };
     xp?: Partial<Record<Skill, number>>;
@@ -123,6 +126,14 @@ export interface IronmanActivity {
     /** A strict solo route chain from a new account (scripts/measure/route-chain.ts) that ran this step at three seeds
      *  with no trade, helper or preset kit. MEASURED alone can be a bench from a kit preset. */
     strict?: StrictProof;
+    /** The measured work of the step from a route chain log (tools/ironman-calibrate.ts). The simulation multiplies the
+     *  step's work ticks (its `ticks`, train work, spare use and setup) by `factor` in each mode, so the step's travel
+     *  and work at its chain place add up to the measured row ticks. Relogs stay `relogs`. */
+    calibration?: WorkCalibration;
+    /** A tool another row makes that speeds this row's work (the Dragon Slayer mithril axe for wc-3t-draynor). Once
+     *  any of `rows` is done, the step's work ticks are multiplied by `factor`, before `calibration`. A calibration
+     *  measured with the tool held divides it out: its plan work is the simulation's, with the tool. */
+    tool?: { rows: string[]; factor: { floor: number; realistic: number }; source: string };
     /** Relogs the step makes (a stun relog for each pickpocket fail). Each charges RELOG_PENALTY_TICKS on every open
      *  board, so the step pays them before its work (stepRelogs). `count`: a fixed number; `xpPerRelog`: one for each
      *  this much `train` XP. A coin farm at the step relogs at its rate per work tick (farmRelogTicks). */
@@ -275,6 +286,35 @@ export interface StrictProof {
     ticks: [number, number, number];
     /** Ticks of the segment's walk in from the row before, which the plan charges as travel, not as the row's ticks. */
     travel?: number;
+}
+
+/**
+ * A route chain row's measured work. A chain row runs from the receipt of the row before it to its own receipt
+ * (scripts/measure/route-chain.ts sessionRowTicks), so its ticks hold the walk in from the row before: the plan
+ * charges that walk as `travelTicks` and the rest as work. At each seed the work is the row ticks less the plan's travel
+ * at the row's chain place; `factor` is the mean seed work (realistic) or the least (floor) over the plan's work there.
+ */
+export interface WorkCalibration {
+    factor: { floor: number; realistic: number };
+    /** The hosted GitHub Actions run of the route chain. */
+    run: string;
+    seeds: number[];
+    /** The row's logged-in ticks at each seed (ROUTE_CHAIN_ROW). */
+    ticks: number[];
+    /** The plan's travel and uncalibrated work ticks at the row's chain place, in each mode. */
+    travel: { floor: number; realistic: number };
+    planWork: { floor: number; realistic: number };
+}
+
+/** The work ticks of a step after its tool and its calibration: `work` x the tool factor (once `done` holds a tool
+ *  row) x the calibration factor of the mode, at least 1 tick when `work` > 0. */
+export function calibratedWork(
+    a: Pick<IronmanActivity, 'calibration' | 'tool'>, mode: Mode, work: number, done: (id: string) => boolean = () => false,
+): number {
+    const t = a.tool && a.tool.rows.some(done) ? a.tool.factor[mode] : undefined;
+    const f = a.calibration?.factor[mode];
+    if (work <= 0 || (t === undefined && f === undefined)) return work;
+    return Math.max(1, Math.round(work * (t ?? 1) * (f ?? 1)));
 }
 
 export interface HiscoreEntry {
@@ -432,6 +472,20 @@ function fastLevelForXp(xp: number): number {
     return lo;
 }
 
+/** The combat level of an account with `xpOf` XP in each skill (Player.ts getCombatLevel). */
+export function combatLevel(xpOf: (s: Skill) => number): number {
+    const lv = (s: Skill) => fastLevelForXp(xpOf(s));
+    const base = 0.25 * (lv('defence') + lv('hitpoints') + Math.floor(lv('prayer') / 2));
+    const melee = 0.325 * (lv('attack') + lv('strength'));
+    const range = 0.325 * (Math.floor(lv('ranged') / 2) + lv('ranged'));
+    const magic = 0.325 * (Math.floor(lv('magic') / 2) + lv('magic'));
+    return Math.floor(base + Math.max(melee, range, magic));
+}
+
+// A new account holds 25 coins: the tutorial banks them (tutorial.rs2 inv_add(bank, coins, 25)); HaggisIron held
+// 205 after its first Doric's Quest reward of 180.
+export const START_COINS = 25;
+
 // Fresh characters spawn with Hitpoints 10 (XP_LEVELS[10]), matching server player initialization.
 export const STARTING_XP: Readonly<Record<Skill, number>> = { ...(Object.fromEntries(SKILLS.map(s => [s, 0])) as Record<Skill, number>), hitpoints: XP_LEVELS[10]! };
 const NO_SKILL_FINISH: Readonly<Record<Skill, number | null>> = Object.fromEntries(SKILLS.map(s => [s, null])) as Record<Skill, number | null>;
@@ -504,6 +558,26 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
                 throw new Error(`Activity ${a.id} has an invalid strict proof ${JSON.stringify(a.strict)}`);
             }
         }
+        if (a.minCombat !== undefined && !(Number.isInteger(a.minCombat) && a.minCombat >= 3 && a.minCombat <= 126)) {
+            throw new Error(`Activity ${a.id} has out-of-range minCombat=${a.minCombat}`);
+        }
+        if (a.calibration) {
+            const c = a.calibration;
+            const pair = (r: { floor: number; realistic: number } | undefined, positive: boolean) =>
+                !!r && [r.floor, r.realistic].every(v => Number.isFinite(v) && (positive ? v > 0 : v >= 0));
+            if (!pair(c.factor, true) || !pair(c.travel, false) || !pair(c.planWork, true) || !/^\d+$/.test(c.run)
+                || !Array.isArray(c.seeds) || c.seeds.length === 0 || !Array.isArray(c.ticks) || c.ticks.length !== c.seeds.length
+                || [...c.seeds, ...c.ticks].some(v => !Number.isInteger(v) || v < 0)) {
+                throw new Error(`Activity ${a.id} has an invalid calibration ${JSON.stringify(c)}`);
+            }
+        }
+        if (a.tool) {
+            const t = a.tool;
+            if (!Array.isArray(t.rows) || t.rows.length === 0 || t.rows.some(r => typeof r !== 'string' || r === a.id) || !t.source
+                || ![t.factor?.floor, t.factor?.realistic].every(v => Number.isFinite(v) && v! > 0)) {
+                throw new Error(`Activity ${a.id} has an invalid tool ${JSON.stringify(t)}`);
+            }
+        }
         if (a.coins) {
             const { cost = 0, gain = 0, perTick = 0, farmPerTick = 0, source } = a.coins;
             if (![cost, gain, perTick, farmPerTick].every(n => Number.isFinite(n) && n >= 0) || !source) {
@@ -565,6 +639,9 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
         }
         if (a.inside && !ids.has(a.inside)) {
             throw new Error(`Activity ${a.id} references unknown host ${a.inside}`);
+        }
+        for (const r of a.tool?.rows ?? []) {
+            if (!ids.has(r)) throw new Error(`Activity ${a.id} references unknown tool row ${r}`);
         }
     }
     if (totalQp !== MAX_QP) {
@@ -850,6 +927,10 @@ export function canExecuteStep(
             return { ok: false, reason: `${a.id} requires ${sk} ${needLvl} (have ${haveLvl})` };
         }
     }
+    if (a.minCombat !== undefined) {
+        const have = combatLevel(sk => xp[sk]);
+        if (have < a.minCombat) return { ok: false, reason: `${a.id} requires combat ${a.minCombat} (have ${have})` };
+    }
     // The coin cost is checked last: a missing quest, QP or level gate is the cause to report first.
     if (cost > coins && farmRate <= 0) {
         return { ok: false, reason: `${a.id} requires ${cost} coins (have ${Math.floor(coins)})` };
@@ -949,7 +1030,8 @@ function unlockedBy(
         const level = (Object.entries(p.minLevel ?? {}) as [Skill, number][])
             .some(([sk, lvl]) => fastLevelForXp(xpBefore[sk]) < lvl && fastLevelForXp(xpAfter[sk]) >= lvl);
         const quest = p.minQp !== undefined && qpBefore < p.minQp && qpAfter >= p.minQp;
-        if (edge || level || quest) out.push(p.id);
+        const combat = p.minCombat !== undefined && combatLevel(sk => xpBefore[sk]) < p.minCombat && combatLevel(sk => xpAfter[sk]) >= p.minCombat;
+        if (edge || level || quest || combat) out.push(p.id);
     }
     return out;
 }
@@ -1102,7 +1184,7 @@ export function trySimulate(
 
     let qp = s0 ? s0.qp : 0;
     let laws = s0 ? s0.laws : 0;
-    let coins = s0 ? s0.coins : 0;
+    let coins = s0 ? s0.coins : START_COINS;
     const coinState: CoinState = s0 ? { sold: new Map(s0.sold), trained: new Map(s0.trained), restockAt: new Map(s0.restockAt) } : newCoinState();
     const farm: { rate: number; place?: string } = s0 ? { rate: s0.farmRate, place: s0.farmPlace } : { rate: 0 };
     // The farm step relogs as it farms. Only a farm step sets farm.rate, so its rate names it.
@@ -1202,6 +1284,9 @@ export function trySimulate(
         }
         idleTicks += prevHostDead - absorbed;
         workTicks += setup;
+        // Coins per tick follow the step's actions (its uncalibrated ticks); the clock follows the measured work.
+        const actionTicks = workTicks;
+        workTicks = calibratedWork(a, mode, workTicks, id => done.has(id));
 
         const hasForeground = workTicks > 0 || (a.qp ?? 0) > 0;
         const needsMove = a.place && currentPlace && a.place !== currentPlace && hasForeground;
@@ -1276,7 +1361,7 @@ export function trySimulate(
             ? unlockedBy(a, all.filter(p => !done.has(p.id)), xpBefore, xp, qpBefore, qp)
             : [];
 
-        coins += stepCoin.gain + (a.coins?.perTick ?? 0) * workTicks;
+        coins += stepCoin.gain + (a.coins?.perTick ?? 0) * actionTicks;
         if (a.coins?.farm && farmRateOf(a.coins) > 0) { farm.rate = farmRateOf(a.coins); farm.place = a.place; }
         laws = lawsAfter(laws, a);
         done.add(id);

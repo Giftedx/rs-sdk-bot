@@ -6,6 +6,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -524,6 +525,25 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^DS_FROM 3$/m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":22,/m.test(s)
         && /^QUEST_SWEEP_HELD .*"banked":\[1542\]/m.test(s) && /^MILESTONE 4 /m.test(s) && /^MILESTONE 16 /m.test(s)
         && /^RESULT ok\b.*\bquestMsg=true\b/m.test(s) && !/^MILESTONE [123] /m.test(s) },
+    // The Ironman `next` order reaches Dragon Slayer with the fish rows' cooked fish banked and no stall cakes
+    // (plan-stages.ts dragon-slayer skips stall-cakes then). The row's live stage repacks fish at Draynor and kills
+    // Elvarg. run-module.ts attaches the loot guard that approves the rat's red key, as on a live stage. The 12 nails and
+    // the mithril axe leave the row's steel-nails step no work.
+    { key: 'extra:dragon-slayer-row-fish-bank', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_dragon',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'dragon-slayer'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 3185, z: 3436, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => i.id !== 379), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
+          { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) },
+    // The same row from the Ardougne market, where route chain 50221659778 seed 7 left the account after holy-grail, with
+    // the 3 planks, the mind bomb, the unfired bowl, the lobster pot and the silk not owned: the dragon sweep stages 3 shop
+    // buys (Catherby, Burthorpe, Varrock) and 6 gathers (planks north of Ardougne, clay, bucket, water, soft clay, bowl).
+    { key: 'extra:dragon-slayer-row-stage-ardougne', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_dragon',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'dragon-slayer'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2669, z: 3310, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => ![379, 960, 1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
+          { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_SWEEP_BANK_DONE \{[^\r\n]*"buys":\[[0-9]/m.test(s) },
     ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
       ['resume-s10-spawn', [{ id: 590, count: 1 }], /^QUEST_SWEEP_GATHER .*"item":33,"how":"spawn"/m, /^QUEST_SWEEP_LIGHT /m]] as const).map(([mode, banked, has, hasNot]) =>
       ({ key: `extra:sweep-ikov-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
@@ -716,6 +736,27 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/m.test(s),
     }) as BenchCase),
+    // Digsite from the Al Kharid bank with no opal, as on the live row: with no kit the tray pans for the opal (3 in 40
+    // an uncut opal, half crushed at Crafting 1); with leather gloves and boots banked the sweep packs them and the opal
+    // comes from level-1 digs (1 in 12). The pass needs the quest done; MILESTONE 5 (exam 3 passed) gives the opal's ticks.
+    ...([['pan', []], ['kit', [{ id: 1059, count: 1 }, { id: 1061, count: 1 }]]] as const).map(([mode, kit]) => ({
+      key: `extra:dig-sweep-kharid-opal-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
+        bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => i.id !== 1609), ...kit, { id: 995, count: 2000 }] },
+      pass: (s: string) => /^RESULT ok qp=2\b/m.test(s) && /^MILESTONE 5 /m.test(s) && new RegExp(`^PANS .* opalByDig=${mode === 'kit'} `, 'm').test(s),
+    }) as BenchCase),
+    // qp-free-early's dig kit buy (plan-stages.ts DIG_OPAL_KIT_ORDER) at the thread shop, from the Varrock west bank.
+    { key: 'extra:qp-free-early-dig-kit-buy', script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [DIG_OPAL_KIT_ORDER.text],
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /boughtTotal=2 /.test(s) },
+    // qp-free-early's thread buy alone, and with the dig kit in the same visit (plan-stages.ts threadAndDigKitOrder),
+    // from the same bank: the difference is the kit's cost on the row.
+    ...([['thread-buy', threadOrder(CURSE_KIT_THREAD + 1), 3], ['thread-dig-kit-buy', threadAndDigKitOrder(CURSE_KIT_THREAD + 1), 9]] as const).map(([tag, step, bought]) => ({
+      key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [step.text],
+      presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && new RegExp(`boughtTotal=${bought} `).test(s) }) as BenchCase),
     // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
     // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
     // ticks plus the staged ticks against the sweep alone are the weapon's path cost.
@@ -896,6 +937,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE trade') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
+    // Witch's Potion from the Falador West bank with no eye of newt. On the way to Hetty, Betty is a detour of 0 tiles
+    // and Jatix 118, so with no record the sweep buys at Betty. shop-seen-seed.ts writes a camped record for Betty's eye
+    // of newt (2 of 30 opens stocked, the last 13 hours before the run): 14 expected misses at 12 ticks each put Jatix
+    // first. The practice shelf is stocked: the case proves the choice, not a live tick saving.
+    ...([['camped', 'scripts/measure/shop-seen-seed.ts bettys-magic-emporium 221 30 15 13', 'Jatix'], ['no-record', 'scripts/measure/shop-seen-seed.ts bettys-magic-emporium 221 0 15 13', 'Betty']] as const).map(([variant, seed, npc]) =>
+      ({ key: `extra:sweep-hetty-newt-${variant}`, script: 'scripts/chain.ts', preset: 'quest_hetty', timeoutMs: 300_000,
+        scriptArgs: [seed, 'scripts/aio-quester.ts sweep hetty'],
+        presetConfig: { ...PRESETS.quest_hetty!, position: { x: 2947, z: 3368, level: 0 }, coins: 1000, inventory: PRESETS.quest_hetty!.inventory!.filter(i => i.id !== 221) },
+        pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s)
+          && new RegExp(`^ {2}\\| QUEST_SWEEP_BUY \\{"item":221,[^\\r\\n]*"npc":"${npc}",[^\\r\\n]*"after":1,`, 'm').test(s) } as BenchCase)),
     { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
       // qp-troll-chain uses sweep('death') with the stage shop setting.
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
@@ -1059,6 +1110,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     // 128, goblin.rs2 goblin_village_drop_table), not the nearer Lumbridge ones (5 of 128).
     { key: 'extra:sweep-gobdip-draynor', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
+      pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
+    // The same with nothing worn and the rune scimitar banked, as the route chain account wore nothing at qp-early-xp
+    // (route chain 50221659778 seed 7: 53 fights in 724 ticks for 3 goblin mail).
+    { key: 'extra:sweep-gobdip-draynor-banked-weapon', script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', scriptArgs: ['sweep', 'gobdip'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 3092, z: 3243, level: 0 }, equipment: [], bank: [{ id: 1333, count: 1 }],
+        inventory: (PRESETS.quest_gobdip!.inventory ?? []).filter(i => i.id !== 288) },
       pass: s => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,"at":\{"x":29[4-6]\d,"z":3[45]\d\d,/m.test(s) },
   ];
 }

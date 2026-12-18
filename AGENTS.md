@@ -59,10 +59,29 @@ Ask only for a decision that changes the result. Do not add design docs, approva
 
 On Windows every background subprocess uses `windowsHide:true`. Run only the services a job needs. Check ownership before stopping a process. A process started with `&` inside a shell call, or the inner script of a stopped background task, can keep running after the call ends: start background work only through the harness background option, and after you stop one, list processes by command line and stop the leftover that your session started. Stop a scratch preview or dev server right after its check; a scratch proxy of the dashboard `/events` stream that never closes its upstream reader grows by gigabytes and takes the PC under its free-memory floor.
 
+## Owner rules
+
+The owner gave these rules to agents in sessions; each holds for every agent (Claude Code, Codex, cloud sessions and subagents). The ID names the entry in [owner-requests.md](research/owner-requests.md#owner-ideas) with the owner's words.
+
+- Action or close each item named in passing; do not end on a list of open items. Before you say "done", check each owner message of the session against the result (OI-8).
+- Review each finished Iron Man stage unasked against the whole checklist: item sources, the run's own kills and pickups, kit, bench parity, luck below 5%, idle and online waits, contested resources and faster methods (OI-4, OI-20).
+- Never settle: cut the ticks, actions and packets of each stage, then of the next (OI-21). Bench each rival method against ours and take the wins; do not reject a method that was not measured (OI-17).
+- Build an owner idea for its whole scope, not for the first place, and record it in the capability registry in the same change (OI-55).
+- Keep working on useful tasks while the owner is away. Wake on events, not timers, and check the subscription usage before you add recurring model work (OI-63, OI-226).
+- Confirm each finding of a review, an audit or a subagent in the code before you act on it (OI-72).
+- A deploy never breaks a running bot or a live row: a running worker keeps its release until its row ends (OI-144).
+- Cover the whole game: for a new variant, generalize the worker for every variant from server data; never retarget it to one variant (OI-24).
+- Gold is replaceable: spend coins on useful kits, gear and supplies without asking (OI-48). Price every acquisition and upgrade in ticks (OI-96).
+- Play like a pro: research the methods of elite players and speedrunners, check them in the code, and apply them; move by the shortest path to the closest bank (OI-36, OI-166).
+- Run working scripts live with thin checks, not with large proofs (OI-192). Prove a faster method on helper accounts before you spend a fresh specialist clock (OI-125).
+- Random events are off on the live server; keep them off in practice (`RANDOM_EVENTS=0`), and keep the workers able to handle one (OI-155).
+- The planner always produces the best possible plan: measure its failures before you change it (OI-229).
+
 ## Several agents
 
 Several agents work at once: local sessions on this PC (Claude Code, Codex, Antigravity) and cloud sessions (Codex, Claude Code). Each takes work from its lane in [the plan](docs/plans/joined-plan.md) (or coordinates via `gh pr list` and `bun tools/now.ts` when unassigned).
 
+- Every subagent and session brief carries the block of `bun tools/brief.ts "<owner words>"`: the [capability registry](tools/capability-registry.ts) entries that match, with the places they serve and do not serve yet, their modules and the cheapest check. Pass the block, not the rule to look. CI (`tools/check-reuse.ts`) fails a PR that adds a module that no entry names, unless its body has a `reuse: <path> extended` or `new: <path> differs from <path>: <reason>` line.
 - One change, one branch `<agent>/<topic>`, one PR to `master`. Check `gh pr list` for file ownership before editing. Open a ready PR at the first push with proof in its body; never leave finished work in draft.
 - Stage named paths only (`git add <path>...` or `--pathspec-from-file`). Never `git add -A`, `git add .`, `git add --all` or `git commit -a`: a shared checkout holds other agents' edits and setup changes such as the `vendor/rs-sdk` working patch.
 - Run `gh pr view <n> --json state,mergedAt` before a report names a PR's state and before more pushes to its branch. A squash-merged PR still accepts pushes; for a merged PR, start a new branch from `origin/master`.
@@ -78,7 +97,7 @@ Several agents work at once: local sessions on this PC (Claude Code, Codex, Anti
 
 Most of the game has a script, a bench case and a measured route. Before changing a script, bench case, route or tool, check the sources below and reuse unchanged task results (document-only changes skip gameplay checks):
 
-1. Map the owner's words to the repo's terms first: the [Owner words](GLOSSARY.md#owner-words) table, or `bun tools/script-index.ts --capability <word ...>`, which prints its rows and the task map rows.
+1. Map the owner's words to the repo's terms first: `bun tools/brief.ts "<owner words>"` (or `bun tools/script-index.ts --capability <word ...>` in short) ranks the [capability registry](tools/capability-registry.ts) entries, the [Owner words](GLOSSARY.md#owner-words) rows, the task map rows and the header comments of the source files; plurals, stems and synonyms count. If an entry covers the task, extend its modules to a place in its "Not used yet" cell of the [Owner ideas](docs/plans/joined-plan.md#owner-ideas). If the owner gives a new idea, add its entry in the same change.
    `bun tools/script-index.ts <word ...>` and `rg -l -i <game word> scripts packages` for NPC, item, place and skill names.
    For a capability (entry point, home files, coupled state, cheapest check), read the task map in [Choose and reuse](docs/script-contract.md#choose-and-reuse) or run `bun tools/script-index.ts --capability <word>`.
 2. `bun scripts/aio.ts --list` and `scripts/aio-quester.ts` for routes and quest mappings (including rs-stun-toolkit ports). The canonical Ironman Route is `ironman-plan-stages` (`scripts/ironman-live-run/plan-stages.ts` -> `scripts/measure/route-cases.ts`).

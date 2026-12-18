@@ -284,8 +284,11 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
     const here = () => { const p = st()?.player; return p ? { x: p.worldX, z: p.worldZ, level: p.level } : null; };
     // An NPC that moves the player a few tiles on one floor (the Shantay Guard: 3303,3118 to 3304,3115) ends on its
     // landing, as a short location passage does: within 8 tiles of it the player already stands, on the wrong side.
+    // Each such NPC script teleports the player onto the exact landing tile, so only that tile counts. The toll gate
+    // edge from 3267,3229 lands on 3268,3227: the player's own step to 3267,3228 is one tile from it, still west of
+    // the gate (border_gate.rs2 enter_through_border_gate_toll).
     const shortNpc = run.how === 'npc' && !!t.from && t.from.level === t.to.level && cheb(t.from, { worldX: t.to.x, worldZ: t.to.z }) <= 8;
-    const reach = shortNpc ? Math.max(0, Math.min(1, cheb(t.to, { worldX: t.from!.x, worldZ: t.from!.z }) - 1)) : 8;
+    const reach = shortNpc ? 0 : 8;
     const arrived = () => { const p = st()?.player; return !!p && [t.to, ...(t.lands ?? [])].some(e => p.level === e.level && cheb(e, p) <= reach); };
     // A paid edge that fails says why: the walk after it retries the edge (legs.ts), and a route that then goes round
     // it costs far more ticks. The line names the dialogue text the account saw and the coins it held.

@@ -109,6 +109,9 @@ import {
     knightPickSafe,
     knightFoodNeed,
     knightShopBackoff,
+    knightPackDepositDue,
+    KNIGHT_FOOD_ROOM,
+    KEEP_FREE,
     knightStallDue,
     knightEmptyTrips,
     knightSuccessesLeft,
@@ -118,6 +121,7 @@ import {
     runGoldfarmStableSession,
     BAKER_LOCK_TICKS,
     bakerLocked,
+    bakerRefusedTrade,
 } from '../src/gather/thieving';
 import { normalizeGatherConfig } from '../src/gather/types';
 
@@ -128,6 +132,19 @@ test('a single loaf that covers the last coin picks keeps the baker available fo
     expect(knightShopBackoff(1, 5)).toBe(true);
     expect(knightShopBackoff(0, 0, 3)).toBe(true);
     expect(knightShopBackoff(2, 10, 12)).toBe(false);
+});
+
+test('a pack with quest items gets banked so the shop can sell a full food trip', () => {
+    // Route chain 50239380440 seed 8: 26 items held, one loaf bought a trip.
+    expect(knightPackDepositDue(26)).toBe(true);
+    expect(knightPackDepositDue(28 - KEEP_FREE - KNIGHT_FOOD_ROOM + 1)).toBe(true);
+    expect(knightPackDepositDue(28 - KEEP_FREE - KNIGHT_FOOD_ROOM)).toBe(false);
+    expect(knightPackDepositDue(1)).toBe(false);
+});
+
+test('the knight bank trip banks a crowded pack, not only a full one', () => {
+    const src = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
+    expect(src).toContain('if (knightPackDepositDue(inv().length)) {');
 });
 
 // --- Blood chest (formerly blood-chest.test.ts) ---
@@ -2941,4 +2958,24 @@ test('a baker lock counts the logged-in ticks of one session only, from the late
     // A steal inside the session starts the lock at the steal.
     expect(bakerLocked({ ...lock, lastSteal: 2000, clock: 2000 + BAKER_LOCK_TICKS - 1 })).toBe(true);
     expect(bakerLocked({ ...lock, stole: false })).toBe(false);
+});
+
+test('a baker who does not open his shop locks him from this login, so the knight thief steals instead of waiting offline', () => {
+    // SDK openShop text when the server's %marketthief_cake lock calls the guards (route chain 50231091788 seed 9).
+    expect(bakerRefusedTrade('Timed out waiting for shop to open')).toBe(true);
+    expect(bakerRefusedTrade('Shop keeper not found')).toBe(false);
+    expect(bakerRefusedTrade(undefined)).toBe(false);
+    // The refusal sets the lock with no steal of this session: it holds from the login for BAKER_LOCK_TICKS.
+    const locked = (clock: number) => bakerLocked({ stole: true, sessionStart: 100, lastSteal: -1_000_000, clock });
+    expect(locked(177)).toBe(true);
+    expect(locked(100 + 1519)).toBe(true);
+    expect(locked(100 + 1520)).toBe(false);
+});
+
+test('the knight shop trip marks the baker locked when he refuses to trade', () => {
+    const src = readFileSync(resolve(import.meta.dir, '../src/gather/thieving.ts'), 'utf8');
+    const trip = src.slice(src.indexOf('const shopTrip = async'), src.indexOf("console.log(`SHOP trip="));
+    expect(trip).toContain('if (bakerRefusedTrade(o.message) && !stole) {');
+    expect(trip).toContain('stole = true;');
+    expect(trip).toContain('writeSteal();');
 });

@@ -53,8 +53,10 @@ export { gatherPlan } from './gather/plan';
 export {
     GROUND_VIEW_TILES,
     OBJ_MAX_RESPAWN_TICKS,
+    dueTarget,
     measuredRespawn,
     nextDue,
+    respawnBound,
     objSpotter,
     objUp,
     raceObjTake,
@@ -69,4 +71,4 @@ export {
     type SpotRock,
     type SpotterOptions,
 } from './gather/respawn-race';
-export { climbDownToGround, gatherItems, gemToDrop, MINING_GEMS, gatherTourTiles, nextMineSite, noRouteLast, rankSourcesForTour, ranksByTour, tourCostToGo, useMenuChoice, seaweedForRange, nextVillagePack, killTarget, KILL_STALE_TICKS } from './gather/execute';
+export { climbDownToGround, gatherItems, gemToDrop, MINING_GEMS, gatherTourTiles, killTourOrder, KILL_ORDER_EXACT, nextMineSite, noRouteLast, rankSourcesForTour, ranksByTour, tourCost, tourCostToGo, useMenuChoice, seaweedForRange, nextVillagePack, killTarget, KILL_STALE_TICKS, spareOnHand } from './gather/execute';

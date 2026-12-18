@@ -115,8 +115,16 @@ export function liveRepairLogoutOf(account: string, o: {
     serverOf: (account: string) => string | null;
     fallback: string;
     read: (account: string, server: string) => { state: 'confirmed' | 'held' | 'none' | 'invalid'; reason?: string };
+    below?: (account: string, server: string) => { end: 'logged-out' | 'disconnected' } | null;
 }): LiveRepairLogout {
-    try { return liveRepairLogout(o.read(account, o.serverOf(account) ?? o.fallback)); } catch { return 'invalid'; }
+    try {
+        const server = o.serverOf(account) ?? o.fallback, logout = liveRepairLogout(o.read(account, server));
+        if (logout !== 'held' || !o.below) return logout;
+        // The newest attempts opened no game socket and their owners are gone (session-admission.ts
+        // sessionBelowDeadPreConnects): the account is as the session below them left it, and the swarm start admits it.
+        const below = o.below(account, server);
+        return below ? (below.end === 'disconnected' ? 'dropped' : 'confirmed') : logout;
+    } catch { return 'invalid'; }
 }
 
 /**

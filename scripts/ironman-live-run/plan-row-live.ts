@@ -29,6 +29,7 @@ import {
     botWrapper, hostedCallableSource,
 } from '../../packages/core/src/host-rewrite';
 import { hpFloorOf } from '../../packages/core/src/hp-floor';
+import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
 import { componentId } from '../../packages/core/src/logout';
@@ -41,6 +42,7 @@ import { lastResult } from '../../packages/core/src/run-child';
 import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
+import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { gateRerunLogin } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
@@ -86,6 +88,8 @@ export interface AccountView {
     packIds?: ReadonlySet<number>;
     /** The account's tile, for the boat fares of a coin quote. */
     pos?: { x: number; z: number; level: number };
+    /** The last observed bank alone, for observedAccountView: a session view with no bank read adds its own pack. */
+    bank?: { coins: number; items: ReadonlySet<string>; ids: ReadonlySet<number>; counts: ReadonlyMap<number, number> };
 }
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
@@ -128,7 +132,20 @@ export function parseStatusView(raw: unknown, account: string): AccountView | nu
     }
     const p = row.pos as { x?: unknown; z?: unknown; level?: unknown } | undefined;
     const pos = typeof p?.x === 'number' && typeof p.z === 'number' ? { x: p.x, z: p.z, level: typeof p.level === 'number' ? p.level : 0 } : undefined;
-    return { skills, completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}) };
+    let bank: AccountView['bank'];
+    if (Array.isArray(row.bank)) {
+        const b = { coins: 0, items: new Set<string>(), ids: new Set<number>(), counts: new Map<number, number>() };
+        for (const i of row.bank) {
+            const it = i as { id?: unknown; name?: unknown; count?: unknown };
+            const held = it.count === undefined || (typeof it.count === 'number' && it.count > 0);
+            if ((it.id === 995 || (typeof it.name === 'string' && it.name.toLowerCase() === COINS)) && typeof it.count === 'number') b.coins += it.count;
+            if (typeof it.name === 'string' && it.name.length > 0 && held) b.items.add(it.name.toLowerCase());
+            if (typeof it.id === 'number' && held) b.ids.add(it.id);
+            if (typeof it.id === 'number' && typeof it.count === 'number' && it.count > 0) b.counts.set(it.id, (b.counts.get(it.id) ?? 0) + it.count);
+        }
+        bank = b;
+    }
+    return { skills, completeQuests, startedQuests, coins, bankObserved: Array.isArray(row.bank), ownedItems, ownedIds, ownedCounts, ...(pos ? { pos } : {}), ...(Array.isArray(row.inventory) ? { packUsed: row.inventory.length, packIds: new Set(row.inventory.map((i: { id: number }) => i.id)) } : {}), ...(bank ? { bank } : {}) };
 }
 
 /** True when all target item names for a stage are already observed in inventory, bank, or equipment. */
@@ -193,11 +210,27 @@ export function legendsFourthPick(view: AccountView | null, minShortXp?: number)
  * bank-all while taking the latest skill XP and completed quests from the session. */
 export function observedAccountView(current: AccountView | null, status: AccountView | null): AccountView | null {
     if (!current || current.bankObserved || !status?.bankObserved) return current ?? status;
-    return {
+    const merged: AccountView = {
         ...status,
         skills: { ...status.skills, ...current.skills },
         completeQuests: new Set([...status.completeQuests, ...current.completeQuests]),
         ...(current.pos ? { pos: current.pos } : {}),
+    };
+    // The session's pack and worn items are newer than the status row's: a quest reward lands in the pack after the
+    // last status (practice chain 50228336110: Doric's 180 coins, then waterfall saw only the 25 banked). Keep the
+    // status row's bank and take the rest from the session, when the session read its pack.
+    const bank = status.bank;
+    if (!bank || current.packUsed === undefined) return merged;
+    const counts = new Map(current.ownedCounts ?? []);
+    for (const [id, n] of bank.counts) counts.set(id, (counts.get(id) ?? 0) + n);
+    return {
+        ...merged,
+        coins: current.coins + bank.coins,
+        ownedItems: new Set([...(current.ownedItems ?? []), ...bank.items]),
+        ownedIds: new Set([...(current.ownedIds ?? []), ...bank.ids]),
+        ownedCounts: counts,
+        packUsed: current.packUsed,
+        ...(current.packIds ? { packIds: current.packIds } : {}),
     };
 }
 
@@ -403,8 +436,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return Math.max(cost, staff + lundailShelfCost(NATURE_RUNE, Math.min(short, room)));
     }
     if (row === 'magic-alch-lundail' && view?.bankObserved) {
-        // The planner pays this row's staff and natures from its own coin balance (coins.shelf, no coins.cost), so the
-        // row's coin cost is 0 and no farm ran before it. HaggisIron reaches it with the rows before it farmed to their
+        // The planner pays this row's staff and natures from its own coin balance (coins.shelf), and its laws and held
+        // runes as coins.cost; with the bank observed, this sum replaces both. HaggisIron reaches it with the rows before it farmed to their
         // own cost: the staff buy would wait offline, and the natures it cannot buy move Magic XP to a Curse row at a
         // third of the XP a tick (ironman-boards.json: 311 against 107).
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
@@ -418,7 +451,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
         const laws = lawsShort ? lundailShelfCost(LAW_RUNE, lawsShort + (have(LAW_RUNE) >= 2 && have(555) >= 2 ? 2 : 0)) : 0;
-        return cost + staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
+        return staff + lundailShelfCost(NATURE_RUNE, natures) + presets + laws;
     }
     // A rerun of the Heroes' row after quest-hero.ts stopped part way holds the prep's buys (hero-prep.ts skips its
     // bank pass then): only the ship fares are left. plan-39-heroes-quest stopped in the mansion with 161 coins against
@@ -427,7 +460,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return HERO_RESUME_FARES;
     }
     if (row !== 'curse-kit') return cost;
-    const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor(cost * 102 / 100);
+    // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
+    const staff = view?.ownedItems?.has('staff of earth') ? 0 : Math.floor((cost - CURSE_KIT_THREAD) * 102 / 100);
     return staff + 3 * Math.max(0, CURSE_KIT_THREAD - (view?.ownedCounts?.get(1734) ?? 0));
 }
 
@@ -1057,9 +1091,10 @@ function installStepHost(): Map<string, StepHostInstance> {
     Bun.plugin({
         name: 'rs-plan-step-host',
         setup(build) {
+            // A step script of a pinned process comes from its release pin (release-pin-load.ts), not from the checkout.
             build.onLoad({ filter: SCRIPT_FN_LOAD_FILTER }, args => {
                 const [file] = args.path.split('?') as [string, string];
-                return { contents: hostedCallableSource(readFileSync(file, 'utf8'), dirname(file)), loader: 'js' };
+                return { contents: hostedCallableSource(pinnedSource(file), dirname(file)), loader: 'js' };
             });
             build.onLoad({ filter: BOT_LOAD_FILTER }, args => {
                 const id = new URLSearchParams(args.path.split('?')[1]).get(BOT_Q)!;
@@ -1440,15 +1475,29 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         emit(`PLAN_ROW_EAT_GUARD_RESTORED ${JSON.stringify({ stage: stage.id })}`);
     }
 
-    // The release this process loaded (session-plan.ts loadedRelease), or in a stage child process the release at its
-    // start. The runner checks it at each stage edge; each step and rerun checks it here, before it loads its script, and
-    // logs out and holds when it moved (session-plan.ts stepReleaseHold).
-    const stageRelease = loadedRelease() ?? await cachedReleaseForAsync([], ROOT);
+    // The release this process loaded (session-plan.ts loadedRelease), or in a stage child process the release of its
+    // pin, else the release at its start. The runner checks it at each stage edge; each step and rerun checks it here,
+    // before it loads its script. A process pinned to that release (release-pin-load.ts) imports the pinned code, so the
+    // row goes on after a pull; it logs out and holds only when a data file of the release changed, and a process with
+    // no pin holds on any move (session-plan.ts stepReleaseHold).
+    const stageRelease = loadedRelease() ?? activePin()?.release ?? await cachedReleaseForAsync([], ROOT);
+    let pinnedMove = '';
     const holdIfReleaseMoved = async () => {
+        const pin = activePin(), drift = pin?.release === stageRelease ? pin.drift() : null;
+        // A pinned row with no data drift goes on at once. The checkout release after a pull takes about 1.4 s to
+        // compute, and the bot stands online while a step waits, so the move is logged when that check ends.
+        if (drift && !drift.length) {
+            void cachedReleaseForAsync([], ROOT).then(release => {
+                if (release === stageRelease || pinnedMove === release) return;
+                pinnedMove = release;
+                emit(`PLAN_ROW_RELEASE_PINNED ${JSON.stringify({ stage: stage.id, pinned: stageRelease.slice(0, 12), checkout: release.slice(0, 12) })}`);
+            }, () => {});
+            return;
+        }
         const release = await cachedReleaseForAsync([], ROOT);
-        const hold = stepReleaseHold(stageRelease, release);
+        const hold = stepReleaseHold(stageRelease, release, drift);
         if (!hold) return;
-        emit(`PLAN_ROW_RELEASE_MOVED ${JSON.stringify({ stage: stage.id, from: stageRelease.slice(0, 12), to: release.slice(0, 12), online: Boolean(activeSession && !activeEnded) })}`);
+        emit(`PLAN_ROW_RELEASE_MOVED ${JSON.stringify({ stage: stage.id, from: stageRelease.slice(0, 12), to: release.slice(0, 12), online: Boolean(activeSession && !activeEnded), ...(drift?.length ? { drift: drift.slice(0, 5) } : {}) })}`);
         if (activeSession && !activeEnded) {
             await settleForOfflineWait(ctx, activeSession, stage.id);
             activeSession = null;
@@ -1549,6 +1598,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         return Math.min(xp, xpForLevel(trains.level), XP_99);
     });
     const runStep = async (text: string, step: RowStep | null = null) => {
+        markRecords(row, text.slice(0, 120));
         const execute = () => recoverTrip(() => runOnce(text), step?.trains);
         let result = await execute();
         // A worker that must wait for a restock or a respawn asks for the wait logged out (core/src/wait-offline.ts).
@@ -1594,6 +1644,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
 
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
+    // The tick records of this process cut here (tick-record.ts markRecords): a carried session plays several rows.
+    markRecords(row);
     // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
     const reserve = runeHolds(row, planStages().map(s => String(s.args?.[1] ?? '')));
     if (Object.keys(reserve).length) {

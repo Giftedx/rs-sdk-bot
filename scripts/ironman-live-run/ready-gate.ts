@@ -1,15 +1,19 @@
 // The ready gate of an Iron Man run (live-runner.ts --ready-only). A run with the flag plays only the stages of its
 // account's order before the first stage whose plan row is not in ready-rows.json, and stops there logged out. A row is
-// ready when its stage review is done: the fixes merged and deployed, and a practice run of the row passed. Only the
-// coordinating session writes rows to the file.
+// ready when its stage review is done: the fixes merged and deployed, a practice run of the row passed the code check
+// (tools/ironman-stage-review.ts --measure, READY_ROW), and the reviewer recorded why its method is the best measured
+// option. Only the coordinating session writes rows to the file.
 //
-// ready-rows.json: { "about": "...", "rows": { "<plan row id>": { "reviews": ["#<PR>", ...], "practice": "<proof>", "note"?: "..." } } }
+// ready-rows.json: { "about": "...", "rows": { "<plan row id>": { "reviews": ["#<PR>", ...], "practice": "<proof>", "method": "<evidence>", "note"?: "..." } } }
 //   reviews   the merged review PRs of the row (one or more, each "#<number>")
 //   practice  where the passing practice run is: a hosted run id and seed, or a bench case result
+//   method    the evidence that the method (tool, gear, site, order) is the best measured option for the ticks above the
+//             floor that code cannot cut: server chance timers, combat hit rolls
 // A stop at the gate is a normal end: the runner prints READY_STOP and RESULT ok, exits 0, and the swarm's supervisor
 // ends the job as done (packages/practice/src/supervise.ts), so no restart and no login follows.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { stageRowId } from '../../packages/core/src/tick-record';
 
 export const READY_ONLY_FLAG = '--ready-only';
 export const READY_ROWS_FILE = resolve(import.meta.dir, 'ready-rows.json');
@@ -17,6 +21,7 @@ export const READY_ROWS_FILE = resolve(import.meta.dir, 'ready-rows.json');
 export interface ReadyRow {
     reviews: string[];
     practice: string;
+    method: string;
     note?: string;
 }
 
@@ -35,8 +40,9 @@ export function parseReadyRows(text: string, file = 'ready-rows.json'): Map<stri
             throw Error(`${file}: row ${row}: "reviews" must list one or more review PRs as "#<number>"`);
         }
         if (typeof v.practice !== 'string' || !v.practice.trim()) throw Error(`${file}: row ${row}: "practice" must name the practice proof`);
+        if (typeof v.method !== 'string' || !v.method.trim()) throw Error(`${file}: row ${row}: "method" must name the evidence that the method is the best measured option`);
         if (v.note !== undefined && typeof v.note !== 'string') throw Error(`${file}: row ${row}: "note" must be text`);
-        out.set(row, { reviews: v.reviews, practice: v.practice, ...(v.note !== undefined ? { note: v.note } : {}) });
+        out.set(row, { reviews: v.reviews, practice: v.practice, method: v.method, ...(v.note !== undefined ? { note: v.note } : {}) });
     }
     return out;
 }
@@ -47,8 +53,7 @@ export function loadReadyRows(file = READY_ROWS_FILE): Map<string, ReadyRow> {
     return parseReadyRows(text, file);
 }
 
-/** The plan row of a stage id: plan-04-waterfall -> waterfall (plan-stages.ts names each stage plan-NN-<row>). */
-export const stageRowId = (stageId: string): string => stageId.replace(/^(?:plan|manual)-\d+[a-z]?-/, '');
+export { stageRowId };
 
 export interface ReadyStop { stage: string; row: string; index: number }
 

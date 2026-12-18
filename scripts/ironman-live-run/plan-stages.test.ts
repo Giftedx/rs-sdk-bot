@@ -46,6 +46,23 @@ describe('the optimized-order stage plan', () => {
         expect(parseStep(spec.steps[0]!.text).env.FISH_COOK_99).toBe('1');
         expect(stepDecision(spec.steps[0]!, view({ skills: { Fishing: XP_99 } })).run).toBe(true);
     });
+    test('qp-free-early buys the dig kit at the thread shop before dig-site, unless the account owns it', () => {
+        const steps = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
+        // The thread visit buys the kit too; the kit step alone runs only when the thread step was skipped.
+        const thread = steps.findIndex(s => s.text.includes('ITEMS=^(Thread|Leather.(gloves|boots))$'));
+        expect(thread).toBeGreaterThanOrEqual(0);
+        expect(steps[thread]!.text).toContain('STOCK_TARGET=3 ');
+        expect(steps[thread]!.text).toContain('MAX_ITEMS=9 ');
+        const kit = steps.find(s => /ITEMS=\^Leather\.\(gloves\|boots\)\$/.test(s.text))!;
+        expect(steps.indexOf(kit)).toBe(thread + 1);
+        const p = parseStep(kit.text);
+        expect(p.script).toBe('scripts/aio-market.ts');
+        expect(p.args).toEqual(expect.arrayContaining(['shop-buy', 'varrock_fancy_dress']));
+        const bank = (items: { id: number; count: number }[]) => parseStatusView({ name: 'Solo', bank: items.map(i => ({ ...i, name: String(i.id) })) }, 'Solo');
+        expect(stepDecision(kit, bank([{ id: 1059, count: 1 }, { id: 1061, count: 1 }])).run).toBe(false);
+        expect(stepDecision(kit, bank([{ id: 1059, count: 1 }])).run).toBe(true);
+        expect(stepDecision(kit, view()).run).toBe(true);
+    });
     test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
         let level = 41, open = true, held = 0, closes = 0;
         const session = {
@@ -137,6 +154,19 @@ describe('the optimized-order stage plan', () => {
         expect(Object.keys(PLAN_ROWS).filter(k => k !== START_ROW && !ids.has(k) && !PLAN_CANDIDATE_ROWS.has(k))).toEqual([]);
         for (const id of PLAN_CANDIDATE_ROWS) expect(ids.has(id)).toBe(false);
         for (const id of ids) expect(PLAN_ROWS[id]).toBeDefined();
+    });
+
+    test('dragon-slayer steals no cakes when the fish rows banked 22 fish that heal 9 or more', () => {
+        const spec = PLAN_ROWS['dragon-slayer'] as { steps: RowStep[] };
+        const cakes = spec.steps.find(s => parseStep(s.text).script === 'scripts/route/stall-cakes.ts')!;
+        const bank = (items: { id: number; count: number }[]) => parseStatusView({ name: 'Solo', bank: items.map(i => ({ ...i, name: String(i.id) })) }, 'Solo');
+        // Live HaggisIron after cook-catherby: 193 salmon (329) and 318 trout (333).
+        expect(stepDecision(cakes, bank([{ id: 329, count: 193 }, { id: 333, count: 318 }])).run).toBe(false);
+        expect(stepDecision(cakes, bank([{ id: 329, count: 21 }])).run).toBe(true);
+        expect(stepDecision(cakes, bank([{ id: 329, count: 12 }, { id: 379, count: 10 }])).run).toBe(false);
+        // Trout heals 7: a full repack of trout is below the sailing floor, so the cakes still come.
+        expect(stepDecision(cakes, bank([{ id: 333, count: 318 }])).run).toBe(true);
+        expect(stepDecision(cakes, view()).run).toBe(true);
     });
 
     test('smith-superheat-shop-99 buys Zaff\'s staff of fire and Lundail natures, and its bench case plays its steps', () => {
@@ -860,7 +890,6 @@ describe('the row runner rules', () => {
         const p = PROFILES.magic_guild!;
         expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
         expect(alchToLevel()).toBe(99);
-        expect(planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.coinCost).toBe(0);
         const magic = xpForLevel(66);
         const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic) / 1625));
         const v = parseStatusView({
@@ -874,7 +903,12 @@ describe('the row runner rules', () => {
         expect(presets).toBe(2577);
         const runes = presets + lundailShelfCost(564, REGICIDE_FLOAT_COSMICS);
         const laws = lundailShelfCost(563, ALCH_TRIP_LAWS);
-        const cost = purchaseCost('magic-alch-lundail', 0, v);
+        // The planner's fixed cost is the laws and held runes less the tutorial's (plan-row-needs.test.ts): a floor
+        // under the live price of a bank with none of them.
+        const fixed = planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.coinCost;
+        expect(fixed).toBeGreaterThan(0);
+        expect(fixed).toBeLessThanOrEqual(runes + laws);
+        const cost = purchaseCost('magic-alch-lundail', fixed, v);
         expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + runes + laws);
         expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
         v.ownedCounts!.set(1387, 1);
@@ -939,11 +973,14 @@ describe('the row runner rules', () => {
         expect(parseStatusView(raw, 'Solo')!.bankObserved).toBe(false);
         const v = parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 16 }] }, 'Solo')!;
         expect(v.bankObserved).toBe(true);
-        expect(purchaseCost('curse-kit', 1500, v)).toBe(price('zaff', 'Staff of earth', 1500) + 2 * price('varrock_fancy_dress', 'Thread', 1));
-        expect(coinFarmStep(purchaseCost('curse-kit', 1500, v), v)).toMatchObject({ short: 1520 });
+        // The planner's cost: the staff and the 2 thread at 1 coin each.
+        const kit = planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost;
+        expect(kit).toBe(1502);
+        expect(purchaseCost('curse-kit', kit, v)).toBe(price('zaff', 'Staff of earth', 1500) + 2 * price('varrock_fancy_dress', 'Thread', 1));
+        expect(coinFarmStep(purchaseCost('curse-kit', kit, v), v)).toMatchObject({ short: 1520 });
         v.ownedItems!.add('staff of earth');
         v.ownedCounts!.set(1734, 1);
-        expect(purchaseCost('curse-kit', 1500, v)).toBe(3);
+        expect(purchaseCost('curse-kit', kit, v)).toBe(3);
         expect(purchaseCost('rune-pickaxe', 32000, v)).toBe(32000);
     });
 
@@ -1005,6 +1042,21 @@ test('a closed bank retains the observed stock and live Prayer XP for Legends an
     expect(stepDecision(bury, observedAccountView(closed(1_106_262), stock)).run).toBe(false);
     expect(observedAccountView(stock, closed(0))).toBe(stock);
     expect(observedAccountView(null, stock)).toBe(stock);
+});
+
+test("a session with no bank read keeps the status row's bank and its own newer pack", async () => {
+    const { observedAccountView } = await import('./plan-row-live');
+    // Practice chain 50228336110: the status row held the 25 tutorial coins in the bank and an empty pack; Doric then
+    // paid 180 coins into the pack, and the waterfall row saw 25 and asked for a coin farm.
+    const status = parseStatusView({ name: 'Iron', inventory: [], bank: [{ id: 995, count: 25 }, { id: 536, count: 2 }] }, 'Iron');
+    const session = parseStatusView({ name: 'Iron', inventory: [{ id: 995, count: 180 }, { id: 954, count: 1 }], equipment: [{ id: 1351, count: 1 }] }, 'Iron');
+    const v = observedAccountView(session, status)!;
+    expect(v.coins).toBe(205);
+    expect([...v.ownedCounts!].sort((a, b) => a[0] - b[0])).toEqual([[536, 2], [954, 1], [995, 205], [1351, 1]]);
+    expect(v.packUsed).toBe(2);
+    // A session view with no pack list keeps the status row's pack.
+    const noPack = parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: 5 }] }, 'Iron');
+    expect(observedAccountView(noPack, status)!.coins).toBe(25);
 });
 
 test('pray-finish keeps a dragon bone only until Watch Tower is complete', async () => {

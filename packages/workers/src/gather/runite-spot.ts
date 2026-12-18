@@ -5,32 +5,49 @@
 // (scripts/route/rune-axe.ts) reads the record, waits logged out until just before the next respawn, logs in beside
 // that rock and mines on the respawn tick. A lost race moves it to the next rock due back. Live IronKilt plan-40 found
 // both rocks camped by five players. The spotter ends when the account it serves owns a rune axe (spotterEnd).
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { liveRoot } from '../../../core/src/practice-paths';
+import { mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
-import { measuredRespawn as measuredRespawnTicks, nextDue, respawnSpotter, type SpotRecord, type SpotRock } from '../../../core/src/gather';
+import {
+    dueTarget,
+    measuredRespawn as measuredRespawnTicks,
+    nextDue,
+    respawnBound as boundDue,
+    respawnSpotter,
+    type SpotRecord,
+    type SpotRock,
+} from '../../../core/src/gather';
+import {
+    SPOT_FRESH_MS as SITE_SPOT_FRESH_MS,
+    SPOT_LATE_TICKS,
+    SPOT_LOGIN_LEAD_TICKS,
+    SPOT_SITES,
+    readSpotRecord,
+    spotDonePath,
+    spotSitePath,
+    type SpotSiteKey,
+} from '../../../core/src/spot-hold';
 import { HEROES_RUNITE_ROCKS, RUNITE_ROCK_IDS, type RuniteRockLoc } from './mining';
 
-export const RUNITE_SPOT_PATH = join(liveRoot(), 'runite-spot.json');
+export const RUNITE_SPOT_PATH = spotSitePath('heroes-runite');
 /** The spotter that writes RUNITE_SPOT_PATH. */
 export const RUNITE_SPOTTER_SCRIPT = 'scripts/route/runite-spotter.ts';
 /** A file that ends the spotter. Only a file written after the spotter started ends it (spotterEnd). */
-export const SPOT_DONE_PATH = join(liveRoot(), 'runite-spot.done');
+export const SPOT_DONE_PATH = spotDonePath('heroes-runite');
 /** The rune axe: the spotter ends when the account it serves holds, wears or banks one. */
 export const SPOT_RUNE_AXE = 1359;
 /** How often the spotter reads the done file and the served account's status row. */
 export const SPOT_END_CHECK_MS = 5_000;
 /** The server's runite respawn delay (mine.dbrow runite_rock_table rock_respawnrate). */
-export const SPOT_RESPAWN_TICKS = 2400;
+export const SPOT_RESPAWN_TICKS: number = SPOT_SITES['heroes-runite'].respawnTicks;
 /** A record older than this means the spotter is gone. */
-export const SPOT_FRESH_MS = 20_000;
+export const SPOT_FRESH_MS = SITE_SPOT_FRESH_MS;
 /** Ticks before a respawn that the miner's logged-out wait ends: covers the login and the step to the rock. */
-export const SNIPE_LEAD_TICKS = 25;
+export const SNIPE_LEAD_TICKS = SPOT_LOGIN_LEAD_TICKS;
 /** The longest online wait for a respawn the spotter timed. */
 export const SNIPE_ONLINE_MAX_TICKS = 40;
 /** Ticks after a timed respawn that the miner still waits for the rock to show. */
-export const SNIPE_LATE_TICKS = 5;
+export const SNIPE_LATE_TICKS = SPOT_LATE_TICKS;
 
 /** One rock in a spot record (gather/respawn-race.ts SpotRock). */
 export type { SpotRock };
@@ -99,14 +116,7 @@ export function writeRuniteSpot(spot: RuniteSpot, path = RUNITE_SPOT_PATH): void
 
 /** The spotter's record, or null when it is missing or older than `freshMs`. */
 export function readRuniteSpot(nowMs: number, path = RUNITE_SPOT_PATH, freshMs = SPOT_FRESH_MS): RuniteSpot | null {
-    if (!existsSync(path)) return null;
-    try {
-        const spot = JSON.parse(readFileSync(path, 'utf8')) as RuniteSpot;
-        if (!Number.isFinite(spot.at) || nowMs - spot.at > freshMs || !Array.isArray(spot.rocks)) return null;
-        return spot;
-    } catch {
-        return null;
-    }
+    return readSpotRecord(path, nowMs, freshMs);
 }
 
 /**
@@ -133,14 +143,7 @@ export function nextSnipe(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_R
  * respawn). Null when no such rock is on record.
  */
 export function respawnBound(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_RESPAWN_TICKS): { x: number; z: number; dueTicks: number } | null {
-    const tickMs = spot.tickMs > 0 ? spot.tickMs : LIVE_TICK_MS;
-    let best: { x: number; z: number; dueTicks: number } | null = null;
-    for (const r of spot.rocks) {
-        if (r.up !== false || r.depletedAtMs !== undefined || r.downSinceMs === undefined) continue;
-        const due = Math.ceil((r.downSinceMs + (spot.respawnTicks ?? respawnTicks) * tickMs - nowMs) / tickMs);
-        if (!best || due < best.dueTicks) best = { x: r.x, z: r.z, dueTicks: due };
-    }
-    return best;
+    return boundDue(spot, nowMs, respawnTicks, LIVE_TICK_MS);
 }
 
 /**
@@ -149,10 +152,7 @@ export function respawnBound(spot: RuniteSpot, nowMs: number, respawnTicks = SPO
  * false for a bound. Null when the record has neither.
  */
 export function snipeTarget(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_RESPAWN_TICKS): { x: number; z: number; dueTicks: number; known: boolean } | null {
-    const known = nextSnipe(spot, nowMs, respawnTicks);
-    const bound = respawnBound(spot, nowMs, respawnTicks);
-    if (known && (!bound || known.dueTicks <= bound.dueTicks)) return { ...known, known: true };
-    return bound ? { ...bound, known: false } : null;
+    return dueTarget(spot, nowMs, respawnTicks, SNIPE_LATE_TICKS, LIVE_TICK_MS);
 }
 
 /** What the miner does with no minable rock and a fresh spotter record. */
@@ -209,10 +209,89 @@ export function spotterEnd(o: {
     nowMs: number;
     endAtMs: number;
     doneMtimeMs: number | null;
-    servedRow?: Parameters<typeof ownsRuneAxe>[0];
-}): 'hours' | 'done' | 'axe' | null {
+    servedRow?: SiteRow;
+    /** The site of the spotter: its served-done check (SITE_WATCH). Default: heroes-runite, the rune axe. */
+    site?: SpotSiteKey;
+}): 'hours' | 'done' | 'axe' | 'quest' | null {
     if (o.nowMs >= o.endAtMs) return 'hours';
     if (o.doneMtimeMs !== null && o.doneMtimeMs >= o.startedAtMs) return 'done';
-    if (ownsRuneAxe(o.servedRow)) return 'axe';
+    const watch = SITE_WATCH[o.site ?? 'heroes-runite'];
+    if (watch.servedDone(o.servedRow)) return watch.servedDoneText;
     return null;
+}
+
+// The 7 Shilo gem rock tiles (m44_46.jm2 loc 2111). A mined one turns into rocks2 (rocks.loc next_loc_stage_mining).
+export const SHILO_GEM_TILES = [[2820, 2998], [2821, 2998], [2821, 3000], [2823, 2999], [2823, 3002], [2825, 3001], [2825, 3003]] as const;
+export const SHILO_GEM_SPOT_ROCKS = SHILO_GEM_TILES.map(([x, z]) => ({ x, z, level: 0 }));
+export const SHILO_GEM_ROCK_ID = 2111;
+
+/** True for a gem rock up, false for rocks2 (mined), null when the tile is not in view. */
+export function shiloGemUp(locs: readonly { id: number; x: number; z: number; level: number; optionsWithIndex: readonly { text: string }[] }[], r: { x: number; z: number; level: number }): boolean | null {
+    const here = locs.filter(l => l.x === r.x && l.z === r.z && (l.level ?? 0) === r.level);
+    if (!here.length) return null;
+    return here.some(l => l.id === SHILO_GEM_ROCK_ID && (l.optionsWithIndex ?? []).some(o => /^mine$/i.test(o.text)));
+}
+
+/** True when a status row lists `quest` complete. */
+export function questDone(row: { quests?: unknown } | null | undefined, quest: string): boolean {
+    return !!row && Array.isArray(row.quests) && row.quests.some(q => (q as { name?: string; state?: string } | null)?.name === quest && (q as { state?: string }).state === 'complete');
+}
+
+type SiteRow = { inventory?: unknown; equipment?: unknown; bank?: unknown; quests?: unknown } | null | undefined;
+
+/**
+ * What the spotter (scripts/route/runite-spotter.ts SITE=<site>) watches at each site: the tile it stands on, in view
+ * of every unit; the unit tiles and how a frame shows one up; and when the account it serves needs it no more.
+ */
+export const SITE_WATCH: Record<SpotSiteKey, {
+    stand: { x: number; z: number; level: number };
+    rocks: readonly { x: number; z: number; level: number }[];
+    isUp: (locs: readonly RuniteRockLoc[], r: { x: number; z: number; level: number }) => boolean | null;
+    servedDone: (row: SiteRow) => boolean;
+    servedDoneText: 'axe' | 'quest';
+    /** The worker script of a plan row step that needs the site (scripts/ironman-live-run/plan-stages.ts PLAN_ROWS). */
+    stepScript: string;
+}> = {
+    // A tile in view of both rocks that blocks neither stand tile (SNIPE_STANDS).
+    'heroes-runite': { stand: { x: 2939, z: 9886, level: 0 }, rocks: HEROES_RUNITE_ROCKS, isUp: rockUp, servedDone: ownsRuneAxe, servedDoneText: 'axe', stepScript: 'scripts/route/rune-axe.ts' },
+    // The middle of the rocks: every rock is within 3 tiles (scripts/route/crest-prep.ts walks the miner to it too).
+    'shilo-gems': { stand: { x: 2823, z: 3001, level: 0 }, rocks: SHILO_GEM_SPOT_ROCKS, isUp: shiloGemUp, servedDone: row => questDone(row, 'Family Crest'), servedDoneText: 'quest', stepScript: 'scripts/route/crest-prep.ts' },
+};
+
+/** One row of the planned order: its name and the text of each step. */
+export type OrderRow = { readonly row: string; readonly steps: readonly string[] };
+
+/** The spot site that a step needs, or null: the step runs the site's worker script. */
+export function siteOfStep(step: string): SpotSiteKey | null {
+    const script = step.trim().split(/\s+/)[0] ?? '';
+    for (const [site, watch] of Object.entries(SITE_WATCH) as [SpotSiteKey, (typeof SITE_WATCH)[SpotSiteKey]][]) {
+        if (script === watch.stepScript) return site;
+    }
+    return null;
+}
+
+/**
+ * The next site that the served account needs: the first row at or after its current row in the planned order that runs
+ * a site's worker, `rowsAway` rows ahead, when that is within `ahead` rows. Null when no such row is near, or when the
+ * current row is not in the order: the spotter then waits logged out and does not guess.
+ */
+export function nextSpotStop(order: readonly OrderRow[], currentRow: string | null, ahead: number): { site: SpotSiteKey; row: string; rowsAway: number } | null {
+    if (!currentRow) return null;
+    const at = order.findIndex(r => r.row === currentRow);
+    if (at < 0) return null;
+    for (let i = at; i < order.length && i - at <= ahead; i++) {
+        for (const step of order[i]!.steps) {
+            const site = siteOfStep(step);
+            if (site) return { site, row: order[i]!.row, rowsAway: i - at };
+        }
+    }
+    return null;
+}
+
+/** True when the served account's current row is after `stopRow` in the order: the site's row is behind it. */
+export function rowPassed(order: readonly OrderRow[], currentRow: string | null, stopRow: string): boolean {
+    if (!currentRow) return false;
+    const at = order.findIndex(r => r.row === currentRow);
+    const stop = order.findIndex(r => r.row === stopRow);
+    return at >= 0 && stop >= 0 && at > stop;
 }

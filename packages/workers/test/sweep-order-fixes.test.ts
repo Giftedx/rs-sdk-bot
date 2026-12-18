@@ -27,15 +27,27 @@ test('Prince Ali carries enough for a full dialogue after two interrupted first 
     expect(countItems(presetFor('prince').inventory ?? [], 1917)).toBe(5);
 });
 
-test('a long walk follows its route plan when the plan is shorter than the bank-hub walk', () => {
+test('a long walk follows its route plan in place of the bank-hub walk', () => {
     // plan-11 QUEST_SWEEP_HOP: Varrock palace range -> Edgeville Bank -> Falador castle.
     const from = T(3221, 3496), to = T(2978, 3342);
     const hops = hopsTo(from, to);
     expect(hops.map((h) => `${h.x},${h.z}`)).toEqual(['3094,3491']);
     expect(hopRouteLength(from, to, hops)).toBe(276);
-    // A 260-tile plan is shorter than the 276-tile bank-hub walk; a 280-tile plan is not.
     expect(plannedWalkFirst(260, false, from, to, hops)).toBe(true);
-    expect(plannedWalkFirst(280, false, from, to, hops)).toBe(false);
+    // heroes-quest QUEST_SWEEP_SPELL cost 259, hopLength 239: the hub walk took 389 tiles (195 ticks) against the
+    // plan's 259. The Chebyshev hub length is a lower bound, so a plan longer than it still wins.
+    const varrock = T(3185, 3436), falador = T(2946, 3368);
+    const viaEdgeville = hopsTo(varrock, falador);
+    expect(viaEdgeville.map((h) => `${h.x},${h.z}`)).toEqual(['3094,3491']);
+    expect(hopRouteLength(varrock, falador, viaEdgeville)).toBe(239);
+    expect(plannedWalkFirst(259, false, varrock, falador, viaEdgeville)).toBe(true);
+    // rune-mysteries: Varrock -> Draynor Bank -> Wizards' Tower, cost 343 against hopLength 237; the hub walk took 549
+    // tiles.
+    const tower = T(3109, 3167), east = T(3253, 3398);
+    const viaDraynor = hopsTo(east, tower);
+    expect(viaDraynor.map((h) => `${h.x},${h.z}`)).toEqual(['3092,3243']);
+    expect(hopRouteLength(east, tower, viaDraynor)).toBe(237);
+    expect(plannedWalkFirst(343, false, east, tower, viaDraynor)).toBe(true);
     // Under MAX_HOP there are no hops, and the straight-line rule stands.
     const near = T(3100, 3400);
     expect(hopsTo(near, to)).toEqual([]);

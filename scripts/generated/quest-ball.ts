@@ -41,6 +41,26 @@ const PFM = 14;
 type Tile = [number, number];
 const ROW = 3463;                                          // the witch's patrol row (witches_house.npc patrol1-6)
 
+// The witch walks her row 1 tile a tick and turns at x 2904 and x 2930 with no stop (route chain 50237482484 seed 7:
+// x 2929 at tick 8360, 2930 at 8361, 2929 at 8362). From her x and direction, her x k ticks later is known.
+export function witchXAfter(x: number, dir: 1 | -1, k: number): number {
+    const span = WITCH_X1 - WITCH_X0, period = 2 * span;
+    // The position on a line that runs out and back: 0..span east, span..period west.
+    let u = dir > 0 ? x - WITCH_X0 : period - (x - WITCH_X0);
+    u = (((u + k) % period) + period) % period;
+    return WITCH_X0 + (u <= span ? u : period - u);
+}
+// The witch x positions to check for a tile the bot reaches `k` ticks from now: with her direction, her predicted x
+// from `k - 1` to `k + 2` ticks (the walk input lands a tick late, and a corridor turn can cost a tick); without it,
+// every x she can reach either way.
+export function witchWindow(x: number | undefined, dir: 1 | -1 | 0, k: number): [number, number] {
+    if (x === undefined) return [WITCH_X0, WITCH_X1];
+    if (dir === 0) return [Math.max(WITCH_X0, x - k - 1), Math.min(WITCH_X1, x + k + 1)];
+    let lo = WITCH_X1, hi = WITCH_X0;
+    for (let t = Math.max(0, k - 1); t <= k + 2; t++) { const w = witchXAfter(x, dir, t); lo = Math.min(lo, w); hi = Math.max(hi, w); }
+    return [lo, hi];
+}
+
 export interface QuestBallOptions {
     session?: Session;
     stop?: () => boolean;
@@ -108,8 +128,16 @@ try {
     // of it is exposed to any witch position she can reach by then (she walks 1 tile a tick, the bot runs 2). The bot
     // waits on a hidden tile. The client routes each hop along the 1-tile corridor.
     let waited = 0;
-    let wLast: number | undefined, wSeen = 0;
-    offWitch = q.s.onTick(() => { const w = witch(); if (w) { wLast = w.x; wSeen = q.T(); } });
+    let wLast: number | undefined, wSeen = 0, wDir: 1 | -1 | 0 = 0;
+    offWitch = q.s.onTick(() => {
+        const w = witch();
+        if (!w) return;
+        const now = q.T();
+        // A step of 1 tile in 1 tick gives her direction. A longer gap out of view can hide a turn.
+        if (wLast !== undefined && now - wSeen === 1 && Math.abs(w.x - wLast) === 1) wDir = w.x > wLast ? 1 : -1;
+        else if (wLast === undefined || now - wSeen > 1) wDir = 0;
+        wLast = w.x; wSeen = now;
+    });
     const sneak = async (label: string, path: Tile[]): Promise<void> => {
         let at = 0;
         let sentIdx = -1;
@@ -124,12 +152,11 @@ try {
             }
             if (at >= path.length - 1) break;
             const drift = wLast === undefined ? 99 : q.T() - wSeen;
-            const lo = wLast === undefined ? WITCH_X0 : wLast - drift, hi = wLast === undefined ? WITCH_X1 : wLast + drift;
             let go = -1;
             for (let j = at + 1; j < path.length; j++) {
-                const reach = Math.ceil((j - at) / 2) + 1;
                 const t = path[j]!;
-                const ok = (() => { for (let ax = Math.max(WITCH_X0, lo - reach); ax <= Math.min(WITCH_X1, hi + reach); ax++) if (exposed(t, ax)) return false; return true; })();
+                const [wlo, whi] = witchWindow(wLast, wDir, drift + Math.ceil((j - at) / 2));
+                const ok = (() => { for (let ax = wlo; ax <= whi; ax++) if (exposed(t, ax)) return false; return true; })();
                 if (!ok) break;
                 if (hidden(t) || j === path.length - 1) go = j;
             }

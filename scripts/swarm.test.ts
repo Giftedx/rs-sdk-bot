@@ -741,6 +741,41 @@ test('a dropped session of an enabled live Ironman job gets no orphan end, and i
     expect(swarmStartAdmission({ script: './scripts\\ironman-live-run\\live-runner.ts' })).toEqual({ dropped: true });
     expect(swarmStartAdmission({ script: 'scripts/quest-chain.ts' })).toEqual({ dropped: false });
 });
+// Live IronKilt: after the server dropped its session, a takeover login failed before any game socket. Its proof reads
+// "connect failed without an observed end", so the dropped-session rule above does not see it.
+test('dead pre-connect attempts above a settled session get no orphan end, and their orphan end clears', async () => {
+    const { orphanedSessionEnds, resolvedOrphanEnds } = await import('../packages/fleet/src/swarm');
+    const dropped = '1797566081194-0000024144-0000000001', failed = '1797574428902-0000022012-0000000001';
+    const proof = (a: string) => ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: failed, reason: 'connect failed without an observed end' });
+    const producer = () => ({ pid: 22012, createdAt: 1, updatedAt: 2 });
+    const retriesDropped = (a: string) => a === 'IronKilt';
+    const belowOf: Record<string, { attemptId: string; createdAt: number; end: 'logged-out' | 'disconnected'; endedAt: number }> = {
+        IronKilt: { attemptId: dropped, createdAt: 1, end: 'disconnected', endedAt: 2 },
+        // A logout below admits any start, so the account needs no retrying job.
+        Logged: { attemptId: dropped, createdAt: 1, end: 'logged-out', endedAt: 2 },
+        // A dropped session below admits only a live Ironman start.
+        Quester: { attemptId: dropped, createdAt: 1, end: 'disconnected', endedAt: 2 },
+    };
+    const settledBelow = (a: string) => belowOf[a] ?? null;
+    expect(orphanedSessionEnds(['IronKilt', 'Logged', 'Quester', 'Sent'], new Map(), [], proof, producer, () => false, () => null, retriesDropped, settledBelow))
+        .toEqual([['Quester', `exit orphaned: attempt ${failed} owner 22012 gone`], ['Sent', `exit orphaned: attempt ${failed} owner 22012 gone`]]);
+    // Without the rule (the master behaviour), IronKilt gets an end that holds its job.
+    expect(orphanedSessionEnds(['IronKilt'], new Map(), [], proof, producer, () => false, () => null, retriesDropped)).toHaveLength(1);
+    // An orphan end that names the failed attempt or the dropped one clears; an older attempt's end does not.
+    const at = 1_797_574_500_000;
+    const ended = new Map([
+        ['IronKilt', { at, reason: `exit orphaned: attempt ${failed} owner 22012 gone` }],
+        ['Logged', { at, reason: `exit orphaned: attempt ${dropped} owner 24144 gone` }],
+        ['Quester', { at, reason: `exit orphaned: attempt ${failed} owner 22012 gone` }],
+    ]);
+    expect(resolvedOrphanEnds(ended, [], proof, at + 1, retriesDropped, settledBelow)).toEqual([
+        { account: 'IronKilt', reason: `exit orphaned: attempt ${failed} owner 22012 gone`, confirmed: dropped, dropped: true },
+        { account: 'Logged', reason: `exit orphaned: attempt ${dropped} owner 24144 gone`, confirmed: dropped },
+    ]);
+    const older = new Map([['IronKilt', { at, reason: 'exit orphaned: attempt 1797500000000-0000000001-0000000001 owner 1 gone' }]]);
+    expect(resolvedOrphanEnds(older, [], proof, at + 1, retriesDropped, settledBelow)).toEqual([]);
+    expect(resolvedOrphanEnds(ended, ['ironkilt', 'logged'], proof, at + 1, retriesDropped, settledBelow)).toEqual([]);
+});
 test('a held session whose owner pid a later process holds gets an end record, from one read of the process table', async () => {
     const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
     const held = (a: string) => ({ state: 'held' as const, account: a, server: 's', domain: 'live' as const, attemptId: 'id-' + a, reason: 'session active or outcome unknown' });
@@ -1242,11 +1277,12 @@ test('a drain that waited DRAIN_STOP_MS asks only the swarm runs that hold it to
     const { drainStopAccounts } = await import('../packages/fleet/src/swarm');
     const { DRAIN_STOP_MS } = await import('../packages/core/src/live-update-pending');
     const now = 1_795_640_000_000, files = ['packages/core/src/gather.ts'];
-    const run = (accounts: string[], over: Partial<{ host: boolean; standing: boolean; trade: boolean; drained: string[] }> = {}) =>
+    const run = (accounts: string[], over: Partial<{ host: boolean; standing: boolean; trade: boolean; drained: string[]; ironman: boolean }> = {}) =>
         ({ accounts, host: false, standing: false, trade: false, drained: files, ...over });
+    // An Ironman live runner job runs its pinned release through the pull and moves at its own stage edge: no drain stop.
     const runs = [
         run(['MineYourBiz']), run(['Walker'], { drained: [] }), run(['Trader'], { trade: true }), run(['Standing'], { standing: true }),
-        run(['HostA', 'HostB'], { host: true }), run(['Recovering']), run(['haggis']),
+        run(['HostA', 'HostB'], { host: true }), run(['Recovering']), run(['haggis']), run(['IronKilt'], { ironman: true }),
     ];
     const mark = (since: number) => ({ at: now, target: 't', files, since });
     expect(drainStopAccounts(mark(now - DRAIN_STOP_MS), now, runs, ['recovering'])).toEqual(['MineYourBiz']);
@@ -1373,4 +1409,10 @@ test('host pool eligibility, selection, release pinning, and reduced attach admi
     expect(stats.pendingReserveMB).toBe(375);
     expect(stats.pendingReserveGB).toBe(0.375);
     expect(stats.pendingStartupUnits).toBe(1.5);
+});
+test('a drain run is an Ironman run only when its job runs the Ironman live runner', async () => {
+    const { ironmanJobAccount } = await import('../packages/core/src/worker-release');
+    expect(ironmanJobAccount({ script: 'scripts/ironman-live-run/live-runner.ts', args: ['--account', 'IronKilt', '--resume'] })).toBe('IronKilt');
+    expect(ironmanJobAccount({ script: 'scripts\\ironman-live-run\\live-runner.ts', account: 'HaggisIron' })).toBe('HaggisIron');
+    expect(ironmanJobAccount({ script: 'scripts/aio-logistics.ts', account: 'Trader' })).toBeNull();
 });

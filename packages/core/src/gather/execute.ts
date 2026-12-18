@@ -188,6 +188,68 @@ export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Til
     return all.map((t, i) => ({ t, i, c: cheb(here, t) + toGo(t) })).sort((a, b) => a.c - b.c || a.i - b.i).map(x => x.t);
 }
 
+// The shortest walk from `start` through one tile of each set, in list order, to the destination (Chebyshev tiles). A
+// null or empty set (a gather with no place of its own) adds nothing.
+export function tourCost(start: Tile, sets: readonly (readonly Tile[] | null)[], destination?: Tile): number {
+    let at: readonly Tile[] = [start], v = [0];
+    for (const set of sets) {
+        if (!set?.length) continue;
+        const from = at, cost = v;
+        v = set.map(t => { let m = Infinity; for (let j = 0; j < from.length; j++) m = Math.min(m, cost[j]! + cheb(from[j]!, t)); return m; });
+        at = set;
+    }
+    let best = Infinity;
+    for (let j = 0; j < at.length; j++) best = Math.min(best, v[j]! + (destination ? cheb(at[j]!, destination) : 0));
+    return best;
+}
+
+// The giant rat pen south-west of Falador (2925-2935, 3244-3256): the route graph finds no route to 2925,3256 from the
+// Falador bank, the cow fields, the 2999,3194 rats, the bears at 2965,3465 and 3159,3233 or the chickens at 3185,3277,
+// and none to 2928,3244 or 2934,3254 from the Falador bank. A gather walks there only after another rat site fails (the rat rule
+// in gatherItems), and a tour does not count it.
+const RAT_PEN = { x0: 2924, x1: 2936, z0: 3243, z1: 3257 };
+const inRatPen = (t: Tile) => t.level === 0 && t.x >= RAT_PEN.x0 && t.x <= RAT_PEN.x1 && t.z >= RAT_PEN.z0 && t.z <= RAT_PEN.z1;
+
+// A kill for a drop that comes every kill takes no input, and every step that uses its drop comes after the whole run of
+// such kills, so a run of them can go in any order. gatherItems takes, for each run of two to KILL_ORDER_EXACT kills,
+// the order with the shortest tour from the start through one source of every gather to the destination (tourCost over
+// the gathers' tour tiles, the rat pen left out). Of equal tours the one nearest the plan order wins (the first in
+// lexicographic order of plan indices). Every other gather keeps its place.
+// Druidic Ritual's four meats from the Falador bank to Taverley: the plan lists them by item id (cow, giant rat, bear,
+// chicken), and hosted route chain 50062386793 seed 7 walked them as 3027,3307, 2999,3194, 3159,3233, 3185,3277, then
+// 305 tiles to Taverley. Cow, giant rat, chicken, bear has a 458-tile tour against 543 in the plan order: the cows south
+// of Falador, the 2999,3194 rats, the chickens beside the cows, the Taverley bears. The route graph prices the walked
+// tour at 903 and this one at about 731.
+export const KILL_ORDER_EXACT = 6;
+const freeKill = (g: Gather) => g.how === 'kill' && !killSeries(g);
+export function killTourOrder(gathers: readonly Gather[], start: Tile, destination: Tile | undefined, sets: readonly (readonly Tile[] | null)[]): number[] {
+    let order = gathers.map((_, i) => i);
+    const open = sets.map(s => s && s.filter(t => !inRatPen(t)));
+    const cost = (o: readonly number[]) => tourCost(start, o.map(k => open[k] ?? null), destination);
+    for (let a = 0; a < gathers.length;) {
+        let b = a;
+        while (b < gathers.length && freeKill(gathers[b]!)) b++;
+        if (b - a < 2 || b - a > KILL_ORDER_EXACT) {
+            a = Math.max(b, a + 1);
+            continue;
+        }
+        const head = order.slice(0, a), tail = order.slice(b), run = order.slice(a, b);
+        let best = order, bestCost = Infinity;
+        const pick = (left: readonly number[], taken: number[]) => {
+            if (!left.length) {
+                const o = [...head, ...taken, ...tail], c = cost(o);
+                if (c < bestCost) { best = o; bestCost = c; }
+                return;
+            }
+            for (let j = 0; j < left.length; j++) pick([...left.slice(0, j), ...left.slice(j + 1)], [...taken, left[j]!]);
+        };
+        pick(run, []);
+        order = best;
+        a = b;
+    }
+    return order;
+}
+
 /**
  * The mine site to walk to when every rock in sight at `here` is bare: the first later source outside the bare cluster
  * and the clusters with no route, with its added walk to the destination (Chebyshev tiles at 2 a tick, as the tour
@@ -505,6 +567,9 @@ async function stepUse(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pro
             if (menu?.kind === 'dialog') { await s.sdk.sendClickDialog(menu.index); chosen = true; }
             else if (menu?.kind === 'interface') { await s.sdk.clickInterfaceOption(menu.option); chosen = true; }
             else if (src.choice && !chosen && (st()?.interface?.isOpen || (dlg?.options?.length ?? 0) > 1)) continue;
+            // The product is in the pack and no box is open: the next use goes now. A sink fill is 1 tick (water_sources.rs2
+            // fill_container_water), and the 4-tick floor below idled 3 ticks a bucket (route chain 50237482484, knights-sword).
+            else if (held(g.id) > before && !dlg?.isOpen && !st()?.interface?.isOpen) break;
             else if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0);
             else if (t >= 3) break;
         }
@@ -723,6 +788,16 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
             await waitUntil(s, () => worn().includes(item.id), { timeoutTicks: 5 });
         }
     }
+    // A melee kill wields its weapon from the pack. Bare hands at Strength 99 took about 3.5 hits (13.7 ticks) for each
+    // Goblin Village goblin (route chain 50221659778 seed 7: 53 fights in 724 ticks, nothing worn).
+    if (g.kit === undefined && g.weapon !== undefined) {
+        const worn = () => s.sdk.getEquipment().some((i: any) => i.id === g.weapon);
+        const item = worn() ? undefined : (st()?.inventory ?? []).find((i: any) => i.id === g.weapon);
+        if (item) {
+            await s.bot.equipItem(item);
+            await waitUntil(s, worn, { timeoutTicks: 5 });
+        }
+    }
     // A magic kill wields the staff from the pack and casts the strongest strike the pack's runes allow at the target
     // every five ticks (the cast rate, player_magic.rs2) until it dies or drops; without the runes the fight is not taken.
     let spell: MagicKit | null = null;
@@ -878,12 +953,27 @@ async function openDoorTo(ctx: GatherCtx, target: { x: number; z: number }, open
     await waitUntil(s, () => open() || !shut(), { timeoutTicks: 15 });
 }
 
+/**
+ * Whether a gather past its needed count can take a spare without more travel or waiting: a spawn decides by what is in
+ * view (stepSpawn), a use, combine or identify by its inputs in the pack. A kill, mine, chop, pick or NPC trade costs
+ * ticks for each unit, so it stops at the needed count.
+ */
+export function spareOnHand(g: Pick<Gather, 'id' | 'how'>, held: (id: number) => number): boolean {
+    if (g.how === 'spawn') return true;
+    if (g.how === 'use') return USE_SOURCES[g.id]!.uses.every(id => held(id) > 0);
+    if (g.how === 'combine') return COMBINE_SOURCES[g.id]!.every(id => held(id) > 0);
+    if (g.how === 'identify') return held(IDENTIFY_SOURCES[g.id]!.from) > 0;
+    return false;
+}
+
 const SPAWN_WAIT_TICKS = 100;
 const SPAWN_VIEW_TILES = 10;
-async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean): Promise<StepOutcome> {
+async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: boolean, onArrival: number, rotate: boolean, floor = Infinity): Promise<StepOutcome> {
     const { s, st, blockedGround, groundKey } = ctx;
     const candidate = (i: any) => i.id === g.id && canSessionLootGroundItem(s, i) && !blockedGround.has(groundKey(i));
     const available = () => (st()?.groundItems ?? []).some((i: any) => candidate(i) && i.distance <= SPAWN_VIEW_TILES);
+    // A spare is the one in view: no respawn wait online or offline for it.
+    if (ctx.held(g.id) >= floor && !available()) return 'break';
     if (rotate && ctx.held(g.id) > onArrival && !available()) return 'break';
     if (offlineRespawn && ctx.held(g.id) > onArrival && !available()) {
         const ask = offlineRespawnAsk({ waitTicks: SPAWN_WAIT_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
@@ -973,10 +1063,17 @@ export async function gatherItems(
     // Each gather's target is fixed before any runs: a bead taken during another colour's series counts toward its own.
     // Two gathers of one id (an onion asked for and two more for Aggie's dye) add up: each one's target is the start count
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
+    const start = here(), destination = opts.destination;
+    const plannedSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
+    const order = killTourOrder(planned, start, destination, plannedSets);
+    const gathers = order.map(k => planned[k]!), tourSets = order.map(k => plannedSets[k]!);
+    if (order.some((k, i) => k !== i)) console.log(`QUEST_SWEEP_GATHER_ORDER ${JSON.stringify({ from: start, to: destination ?? null, gathers: gathers.map(g => g.id) })}`);
     const targets = new Map<number, number>();
-    const goals = planned.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
-    const start = here(), destination = opts.destination, gathers = planned;
-    const tourSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel));
+    const goals = gathers.map(g => { const t = (targets.get(g.id) ?? held(g.id)) + g.count; targets.set(g.id, t); return t; });
+    // The count each gather must reach: its goal less the spares of its id so far (Item `spare`). A spare is taken
+    // only when on hand (spareOnHand), so a drained spawn or an empty pack ends the gather at this count.
+    const spares = new Map<number, number>();
+    const floors = gathers.map((g, i) => { const n = (spares.get(g.id) ?? 0) + (g.spare ?? 0); spares.set(g.id, n); return goals[i]! - n; });
     const blockedGround = new Set<string>();
     const groundKey = (item: { id: number; x: number; z: number }) => {
         const countOnTile = (st()?.groundItems ?? []).filter((i: any) => i.id === item.id && i.x === item.x && i.z === item.z).length;
@@ -987,7 +1084,7 @@ export async function gatherItems(
     const ctx: GatherCtx = { s, st, held, here, walk, gathers, targets, blockedGround, groundKey, spotters: new Map(), startPack };
 
     for (const [i, g] of gathers.entries()) {
-        const target = goals[i]!;
+        const target = goals[i]!, floor = floors[i]!;
         let sources = gatherSources(g, here(), skillLevel);
         // An upstairs shop buy (e.g. Magic Store owner on level 1) leaves here().level > 0; descend first when ground sources exist.
         if (!sources.length && here().level > 0) {
@@ -1002,10 +1099,9 @@ export async function gatherItems(
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
         if (toGo) sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), toGo);
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
-        // The enclosed rat spawns beat the southern site by distance but have no path
-        // from the cow fields. Keep them as fallbacks if the southern leg fails.
-        if (g.how === 'kill' && g.id === 2134 && gathers[i + 1]?.id === 2136 &&
-            sources[0] && sameCluster(sources[0], { x: 2935, z: 3248, level: 0 })) {
+        // The rat pen (RAT_PEN) beats the southern site by distance but has no route
+        // from the cow fields. Keep it as a fallback if the southern leg fails.
+        if (g.how === 'kill' && g.id === 2134 && sources[0] && inRatPen(sources[0])) {
             const south = sources.findIndex(t => t.x === 2999 && t.z === 3194 && t.level === 0);
             if (south > 0) sources.unshift(...sources.splice(south, 1));
         }
@@ -1033,7 +1129,8 @@ export async function gatherItems(
         let walks = 0;
         for (let k = 0; k < sources.length; k++) {
             const at = sources[k]!;
-            if (held(g.id) >= target || walks >= SOURCE_WALKS) break;
+            // No walk to a source for a spare alone.
+            if (held(g.id) >= target || held(g.id) >= floor || walks >= SOURCE_WALKS) break;
             if (bare.some(u => sameCluster(u, at))) continue;
             if (unreachable.some(u => sameCluster(u, at))) continue;
             walks++;
@@ -1068,6 +1165,7 @@ export async function gatherItems(
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
+                if (before >= floor && !spareOnHand(g, held)) break;
                 const coalNext = () => walks < SOURCE_WALKS
                     ? nextMineSite(sources.slice(k + 1), here(), [...unreachable, ...bare], toGo) : null;
                 const offline: CoalOffline | null = g.how === 'mine' && opts.offlineRespawn
@@ -1085,7 +1183,7 @@ export async function gatherItems(
                         : g.how === 'kill' ? await stepKill(ctx, g, tally)
                         : g.how === 'milk' ? await stepMilk(ctx, before)
                         : g.how === 'loc' ? await stepLoc(ctx, g)
-                        : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1);
+                        : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1, floor);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
                 if (outcome === 'unreachable') { unreachable.push(at); break; }
@@ -1102,8 +1200,8 @@ export async function gatherItems(
         }
         // The route search plans from the ground floor: come down from an upstairs source.
         await climbDownToGround(s, st, here);
-        console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target })}`);
-        if (held(g.id) < target) return `gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
+        console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target, ...(floor < target ? { floor } : {}) })}`);
+        if (held(g.id) < floor) return `gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
     }
     return null;
 }

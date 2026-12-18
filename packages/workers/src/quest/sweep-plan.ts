@@ -3,10 +3,10 @@ import { PASS_ORBS } from './upass-bow';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
-import { readShopSeenFor, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, stockChance } from '../../../core/src/shop-seen';
+import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, locsByDistance, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { questFoodDefinitions } from '../../../core/src/sustain';
@@ -200,6 +200,31 @@ export function fireMeleeWeapon(owned: readonly Item[], level: (skill: string) =
         if (!best || score > best.score) best = { id, score };
     }
     return best?.id;
+}
+
+// The melee kills of a gather plan (how 'kill', no kit) wield the best melee weapon that the account owns
+// (fireMeleeWeapon). Bare hands at Strength 99 took about 3.5 hits for each Goblin Village goblin (route chain
+// 50221659778 seed 7: 53 fights in 724 ticks, nothing worn). Sets `weapon` on each melee kill and returns the weapon
+// to take from the bank. Returns undefined when the plan has no melee kill, the account owns no melee weapon, or it
+// wears the best one.
+export function armMeleeKills(gathers: Gather[], owned: readonly Item[], worn: readonly Item[], level: (skill: string) => number): number | undefined {
+    const melee = gathers.filter((g) => g.how === 'kill' && g.kit === undefined);
+    if (!melee.length) return undefined;
+    const weapon = fireMeleeWeapon([...owned, ...worn], level);
+    if (weapon === undefined || countItems(worn, weapon) > 0) return undefined;
+    for (const g of melee) g.weapon = weapon;
+    return weapon;
+}
+
+/**
+ * The worn items that a bare quest (BARE) takes off after its gathers: the melee weapon that a kill gather wielded
+ * (armMeleeKills), unless the quest kit wears it. The Tourist Trap camp guards jail a player who holds a weapon in the
+ * right hand (quest_desertrescue.rs2 mercenary_search_equip): a weapon in the pack is safe.
+ */
+export function bareAfterGathers(quest: string, killWeapon: number | undefined, worn: readonly Item[], kit: readonly { id: number }[]): number[] {
+    if (!BARE.has(quest) || killWeapon === undefined) return [];
+    if (kit.some((k) => k.id === killWeapon) || countItems(worn, killWeapon) === 0) return [];
+    return [killWeapon];
 }
 
 export const IKOV_BOWS = [861, 859, 857, 855] as const;
@@ -466,6 +491,25 @@ export function scorpionAntipoisonNeeds(
     return need;
 }
 
+// The Dig Site's level-1 dig kit: leather gloves and leather boots, worn, let the trowel dig level-1 soil, which gives a
+// cut opal 1 dig in 12 (area_digsite.rs2 dig_level_1_site, level_1_dig_loot_table). quest-dig.ts then pans only for rock
+// sample 2. Without the kit it pans for the opal too: 3 in 40 a pan gives an uncut opal and a cut at Crafting 1 crushes
+// half (live HaggisIron panned 114 times, 1,066 ticks, 3 opals crushed). An owned pair goes in the pack; none is bought.
+export const DIG_OPAL_KIT = [1059, 1061] as const;
+export function digOpalKitNeeds(
+    base: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[],
+    worn: readonly Item[] = [],
+): Map<number, number> {
+    const need = new Map(base);
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id) + countItems(worn, id) > 0;
+    if (DIG_OPAL_KIT.every(owned)) {
+        for (const id of DIG_OPAL_KIT) if (countItems(worn, id) === 0) need.set(id, 1);
+    }
+    return need;
+}
+
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
 export function crestAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
@@ -538,10 +582,20 @@ export function elvargApproach(
     return { x: 2847, z: 9634 };
 }
 
+// Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
+// fish-3t-shilo and cook-catherby, which bank about 190 salmon and 320 trout (live receipts of plan-30-cook-catherby).
+// The Draynor repack fills the slots that no gnome meal or cake takes with them.
+export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
+// The fish that make the baker's stall cakes unnecessary: 22 fish that heal 9 or more fill the 22 slots the Draynor
+// repack has (live DRAGON_SAIL: 22 meals) to 99 + 198 = 297 effective Hitpoints, above the 260 sailing floor of
+// quest-dragon.ts. Live Elvarg and Melzar took 66 and 71 (PRAYER_GUARD taken, IronKilt and HaggisIron).
+export const DRAGON_STALL_SKIP_FISH = DRAGON_FISH.filter(id => id !== 333);
+export const DRAGON_STALL_SKIP_MIN = 22;
+
 export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
     const requests: { id: number; amount: number }[] = [];
     let free = 26 - occupied;
-    for (const id of [...DRAGON_GNOME_MEALS, 1891]) {
+    for (const id of [...DRAGON_GNOME_MEALS, 1891, ...DRAGON_FISH]) {
         const amount = Math.min(free, countItems(bank, id), id === 1891 ? DRAGON_CAKES : Infinity);
         if (amount > 0) {
             requests.push({ id, amount });
@@ -1016,14 +1070,28 @@ export function questPickupSlots(quest: string): number | undefined {
 }
 
 /**
+ * The quest inputs that leave the pack before the quest's first give (an `inv_add` of its folder). Tree Gnome Village
+ * hands the six logs to Montai at ^tree_given_logs_montai; its first give, the orb, comes at ^tree_retrieved_orb after
+ * the ballista (quest_tree.rs2:85), then the orbs (khazard_warlord.rs2:46) and the amulet (quest_tree.rs2:97).
+ */
+export const INPUTS_BEFORE_GIVES: Readonly<Record<string, readonly number[]>> = { tree: [1511] };
+
+/** Whether every input row of a bank pass leaves the pack before the quest's first give (INPUTS_BEFORE_GIVES). */
+export const inputsLeaveFirst = (quest: string, rows: readonly { id: number }[]): boolean =>
+    rows.length > 0 && rows.every((r) => INPUTS_BEFORE_GIVES[quest]?.includes(r.id) ?? false);
+
+/**
  * The work that a bank pass planned from the bank view has at the bank, or null when it has none: then the pass skips
  * the bank, and its shops and gathers start where the account stands. `pickupSlots` is set when every deposit only makes
  * room in the pack (depositPlan): the soft reserve of QUEST_PICKUP_SLOTS asks for them, and the quest needs fewer. A pass
  * with nothing to withdraw whose free slots hold the inputs and those pickup slots skips the bank (a Tree Gnome Village
  * pass walked 90 tiles to Ardougne North Bank to deposit 4 tools with 9 slots free, 6 inputs and 3 slots of gives).
+ * `inputsFirst` (inputsLeaveFirst) says every input leaves the pack before the first give: then the pass needs room for
+ * the larger of the two, not their sum.
  */
-export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number }): string | null {
-    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= pass.required + pass.pickupSlots;
+export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readonly Item[]; free: number; required: number; pickupSlots?: number; inputsFirst?: boolean }): string | null {
+    const room = pass.inputsFirst ? Math.max(pass.required, pass.pickupSlots ?? 0) : pass.required + (pass.pickupSlots ?? 0);
+    const roomOnly = pass.pickupSlots !== undefined && !pass.withdraw.length && pass.free >= room;
     if (pass.deposits.length && !roomOnly) return 'deposit';
     if (pass.withdraw.length) return 'withdraw';
     if (pass.free < pass.required) return 'capacity';
@@ -1107,12 +1175,14 @@ export function hopRouteLength(from: Tile, to: Tile, hops: readonly Tile[]): num
 /**
  * Whether a long surface walk follows its route plan (`planCost` tiles) in place of the ground walk. A plan with a
  * travel edge, or 20 tiles shorter than the straight line, wins. Past MAX_HOP the ground walk goes through bank hubs
- * (hopsTo), and a plan shorter than that hub route wins too. The hub walk Varrock palace -> Edgeville bank -> Falador
- * castle is 276 tiles against 243 straight (plan-11 QUEST_SWEEP_HOP); Druidic Ritual's is 307 against 271 (plan-24).
+ * (hopsTo), and the plan wins there too: it is the shortest walk on the same tiles, and the hub walk can only be
+ * longer. hopRouteLength is a Chebyshev lower bound of the hub walk, not its length: heroes-quest's hub walk Varrock
+ * west bank -> Edgeville bank -> Falador took 389 tiles against a 259-tile plan and a 239-tile bound, and
+ * rune-mysteries' Varrock -> Wizards' Tower hub walk took 549 tiles against a 343-tile plan and a 237-tile bound.
  */
 export function plannedWalkFirst(planCost: number, travel: boolean, from: Tile, to: Tile, hops: readonly Tile[]): boolean {
     if (travel || planCost + 20 < cheb(from, to)) return true;
-    return hops.length > 0 && planCost < hopRouteLength(from, to, hops);
+    return hops.length > 0;
 }
 
 export const UNDERGROUND = 6400;
@@ -1154,11 +1224,15 @@ export function questTravelItems(quest: string, at: Tile, start: Tile): Item[] {
     return (QUEST_TRAVEL_ITEMS[quest] ?? []).filter((g) => g.inside(start) && !g.inside(at)).map((g) => ({ id: g.id, count: 1 }));
 }
 
+// With `chance` (the live stock chance of each seller, sellerStockChance) the order is by shopVisitCost: the travel, then
+// a logged-out retry for each expected miss. A shelf that other players camp goes after a stocked one less than its
+// retry cost farther (Jatix's vial, 5 of 30 opens: 59 tiles). A seller with chance 0 goes last, by travel.
 export function sellersByTravel<S extends { tile: Tile }>(
     sellers: readonly S[],
     at: Tile,
     dest?: Tile,
     acct?: Pick<Account, 'skills'>,
+    chance?: (seller: S) => number,
 ): S[] {
     const magic = acct?.skills?.magic;
     const reachable = typeof magic === 'number' && magic < MAGIC_GUILD.magic && !inMagicGuild(at)
@@ -1172,7 +1246,9 @@ export function sellersByTravel<S extends { tile: Tile }>(
         (dest
             ? detour([at, dest], t) + SEA * Math.max(0, boats(at, t) + boats(t, dest) - boats(at, dest))
             : travelDistance(at, t) + SEA * boats(at, t));
-    return [...reachable].sort((a, b) => cost(a.tile) - cost(b.tile));
+    if (!chance) return [...reachable].sort((a, b) => cost(a.tile) - cost(b.tile));
+    const keyed = reachable.map((s) => ({ s, travel: cost(s.tile), reach: shopVisitCost({ chance: chance(s), travel: cost(s.tile) }) }));
+    return keyed.sort((a, b) => (a.reach === b.reach ? a.travel - b.travel : a.reach - b.reach)).map((k) => k.s);
 }
 
 export function nearestBank(at: Tile): Tile {
@@ -1223,6 +1299,21 @@ export const heckelDustNeed = (quest: string, missing: readonly Item[]) =>
     quest === 'elena' && missing.some((m) => m.id === 1975 && m.count === 1);
 export const groundShopNeeds = (quest: string, missing: readonly Item[]) =>
     missing.filter((m) => !(heckelDustNeed(quest, missing) && m.id === 1975));
+
+/**
+ * A buy whose count holds spares (the gather plan's `still` items with `spare`, packages/core/src/gather/sources.ts)
+ * needs only the rest: `atLeast` ends the buy at a drained shelf with no restock wait (sweep-travel.ts buyFromShops).
+ * The Knight's Sword pie plans 3 Redberries for 1 pie; Wydin keeps 1.
+ */
+export function spareBuys<B extends { id: number; count: number; atLeast?: number }>(buys: B[], still: readonly { id: number; count: number; spare?: number }[]): B[] {
+    const spare = new Map<number, number>();
+    for (const m of still) if (m.spare) spare.set(m.id, (spare.get(m.id) ?? 0) + m.spare);
+    for (const b of buys) {
+        const n = spare.get(b.id);
+        if (n) b.atLeast = Math.max(0, Math.min(b.atLeast ?? b.count, b.count - n));
+    }
+    return buys;
+}
 
 export const JIMINUA: Tile = { x: 2767, z: 3122, level: 0 };
 export const KARAMJA: Pt[] = [
@@ -1638,6 +1729,69 @@ export function buysAtStart(buys: readonly Buy[], start: Tile, gatherInputs: Rea
     return { early, late };
 }
 
+// A step of the staging tour: the buys at one place in the tour, or the run of gathers up to the next buys.
+export type StageStep = { buys: Buy[] } | { gathers: Gather[] };
+
+// The staging tour of the early buys and the gathers as one tour. The gathers keep the order gatherItems gives them from
+// `start` (killTourOrder over `sets`, their gatherTourTiles from start and end). A buy of a gather input (`gatherInputs`)
+// stays before every gather. Each other buy goes, in plan order, to the place in the tour where tourCost (Chebyshev
+// tiles from `start` through one tile of each stop to `end`) is least. The split tour is every buy first, then the
+// gathers. The joint tour is used only when tourCost prices it at least STAGE_TOUR_MIN_GAIN tiles under the split tour.
+// Route chain 50221659778 seed 7, Dragon Slayer from the Ardougne market: the split tour bought at Catherby, Burthorpe
+// and Varrock, walked from Varrock to the planks north of Ardougne (planned cost 550), then to the Rimmington clay
+// (planned cost 686): 1,487 ticks to stage.
+export const STAGE_TOUR_MIN_GAIN = 20;
+export function stageTour(
+    buys: readonly Buy[],
+    gathers: readonly Gather[],
+    start: Tile,
+    end: Tile,
+    sets: readonly (readonly Tile[] | null)[],
+    gatherInputs: ReadonlySet<number>,
+): { steps: StageStep[]; split: number; joint: number } {
+    const order = killTourOrder(gathers, start, end, sets);
+    type Stop = { buy: Buy } | { gather: number };
+    const tiles = (stops: readonly Stop[]) => stops.map((x) => ('buy' in x ? [x.buy.tile] : sets[order[x.gather]!] ?? null));
+    const cost = (stops: readonly Stop[]) => tourCost(start, tiles(stops), end);
+    const gatherStops: Stop[] = order.map((_, i) => ({ gather: i }));
+    const splitStops: Stop[] = [...buys.map((buy) => ({ buy })), ...gatherStops];
+    const free = buys.filter((b) => !gatherInputs.has(b.id));
+    const insert = (base: readonly Stop[], buy: Buy): { stops: Stop[]; cost: number } => {
+        let best: Stop[] = [...base, { buy }], bestCost = Infinity;
+        for (let p = 0; p <= base.length; p++) {
+            const tried = [...base.slice(0, p), { buy }, ...base.slice(p)], c = cost(tried);
+            if (c < bestCost) { best = tried; bestCost = c; }
+        }
+        return { stops: best, cost: bestCost };
+    };
+    let stops: Stop[] = [...buys.filter((b) => gatherInputs.has(b.id)).map((buy) => ({ buy })), ...gatherStops];
+    for (const buy of free) stops = insert(stops, buy).stops;
+    // Each buy taken out and put back at its best place, until no move shortens the tour (at most a pass for each buy).
+    for (let pass = 0; pass <= free.length; pass++) {
+        let moved = false;
+        for (const buy of free) {
+            const now = cost(stops), again = insert(stops.filter((x) => !('buy' in x && x.buy === buy)), buy);
+            if (again.cost < now) { stops = again.stops; moved = true; }
+        }
+        if (!moved) break;
+    }
+    const split = cost(splitStops), joint = cost(stops);
+    const chosen = split - joint >= STAGE_TOUR_MIN_GAIN ? stops : splitStops;
+    const steps: StageStep[] = [];
+    for (const x of chosen) {
+        const last = steps[steps.length - 1];
+        if ('buy' in x) {
+            if (last && 'buys' in last) last.buys.push(x.buy);
+            else steps.push({ buys: [x.buy] });
+        } else {
+            const g = gathers[order[x.gather]!]!;
+            if (last && 'gathers' in last) last.gathers.push(g);
+            else steps.push({ gathers: [g] });
+        }
+    }
+    return { steps, split, joint };
+}
+
 // The buys less the counts another buy pass bought. A gather replan buys every short item, the late buys among them,
 // and `buyFromShops` buys `count` more than the pack holds, so the late pass buys only what the replan left.
 export function lessBought(buys: readonly Buy[], bought: readonly { id: number; count: number }[]): Buy[] {
@@ -1823,7 +1977,9 @@ export const PROTECT_MELEE = { index: 14, level: 43 } as const;
 export const strictSources = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_STRICT_SOURCES === '1';
 // A shop whose open record shows the item often enough still wins: its distance becomes the reach past which the visit
 // pays (shopReach, from shouldLookInShop), and with no record that is Infinity. `chance` gives the stock chance at the
-// nearest seller (shopStockChance).
+// nearest seller (shopStockChance). A normal sweep with `live` (sellerStockChance at the nearest seller) prices a shop
+// with a live record by shopVisitCost, so a spawn wins over a shelf that other players camp when the spawn is nearer
+// than the shelf's expected retries; with too few opens the shop is its distance.
 // A seller at no detour (a shop the plan already visits, or one at the quest start: visitedShopSeller) is a source
 // unless the account's own open record shows the item out of stock. Its shop config stocks the item (sellersByDistance
 // lists only stock >= 1), and the shelves that read 0 live are in QUEST_SWEEP_EMPTY_SHOPS, which lists no seller at all.
@@ -1834,24 +1990,38 @@ export const gatherSeller = (
     env: Record<string, string | undefined> = process.env,
     chance: (id: number) => number = () => 0,
     knownEmpty: (id: number) => boolean = () => false,
+    live?: (id: number) => number,
 ) =>
     strictSources(env)
         ? (id: number) => {
               const detourTicks = seller(id);
               return detourTicks === 0 && !knownEmpty(id) ? 0 : shopReach({ chance: chance(id), detourTicks });
           }
-        : seller;
+        : live
+          ? (id: number) => {
+                // `live` (sellerStockChance) is 1 with too few opens on record: the plain distance.
+                const travel = seller(id), c = live(id);
+                return c >= 1 || !Number.isFinite(travel) ? travel : shopVisitCost({ chance: c, travel });
+            }
+          : seller;
 // Whether the account's recent opens of `title` (SHOP_SEEN_MIN_OPENS or more) never listed the item in stock.
 export function shopKnownEmpty(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
     if (!title) return false;
-    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance <= 0;
 }
 // The share of an account's recent opens of `title` that listed the item in stock; 0 under SHOP_SEEN_MIN_OPENS opens.
 export function shopStockChance(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): number {
     if (!title) return 0;
-    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS ? chance : 0;
+}
+// The live stock chance of `title` for the seller ranking (sellersByTravel): 1 with too few opens on record, as a shop
+// that no account has opened is taken at its config stock.
+export function sellerStockChance(account: string | undefined, title: string | undefined, id: number, now = Date.now(), base?: string): number {
+    if (!account || !title) return 1;
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
+    return opens >= SHOP_SEEN_MIN_OPENS ? chance : 1;
 }
 // A camped shelf: other players buy each restocked unit, so the world's record (SHOP_SEEN_MIN_OPENS or more opens in the
 // window) lists the item in stock on fewer than CAMPED_SHELF_CHANCE of the opens. Live shop-seen: Jatix's vial on 3 of
@@ -1859,7 +2029,7 @@ export function shopStockChance(account: string, title: string | undefined, id: 
 export const CAMPED_SHELF_CHANCE = 0.25;
 export function shelfCamped(account: string, title: string | undefined, id: number, now = Date.now(), base?: string): boolean {
     if (!title) return false;
-    const { chance, opens } = stockChance(readShopSeenFor(account, title, base), id, now - SHOP_SEEN_WINDOW_MS);
+    const { chance, opens } = recentStockChance(readShopSeenFor(account, title, base), id, now);
     return opens >= SHOP_SEEN_MIN_OPENS && chance < CAMPED_SHELF_CHANCE;
 }
 /**
@@ -2185,7 +2355,7 @@ export function jungleChainNeeds(quest: string, next?: string) {
 }
 
 // The items a quest's own sweep plans to hold: the preset's needs, with the antipoison that Scorpion Catcher and Family
-// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds).
+// Crest take in place of the preset's (scorpionAntipoisonNeeds, crestAntipoisonNeeds), and the owned dig kit (digOpalKitNeeds).
 export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: readonly Item[], hitpoints?: number): Map<number, number> {
     let preset: ReturnType<typeof presetFor>;
     try {
@@ -2196,6 +2366,7 @@ export function upcomingQuestNeeds(quest: string, pack: readonly Item[], bank: r
     const base = needs(preset, false, quest);
     if (quest === 'scorpion') return scorpionAntipoisonNeeds(base, pack, bank, hitpoints);
     if (quest === 'crest') return crestAntipoisonNeeds(base, pack, bank);
+    if (quest === 'dig') return digOpalKitNeeds(base, pack, bank);
     return base;
 }
 

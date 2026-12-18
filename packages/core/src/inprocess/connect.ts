@@ -4,7 +4,9 @@ import type { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { BotSDK } from '../../../../vendor/rs-sdk/sdk/index';
 import type { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync } from '../fleet-trade-claim';
 import { shareLocIndex } from '../loc-index-share';
-import { installIronmanGroundGate, isProtectedIronmanAccount } from '../ironman-ground-gate';
+import { installIronmanGroundGate, isProtectedIronmanAccount, PROTECTED_IRONMAN_ACCOUNTS } from '../ironman-ground-gate';
+import { ironmanGroundRules } from '../ironman-ground';
+import { installIronmanLossGate } from '../ironman-loss-gate';
 import { isLocalServer } from '../localserver';
 import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
@@ -170,6 +172,7 @@ export async function startInProcessSession(
     },
 ): Promise<Session> {
     const { startSession, sdk, Actions, cacheDir } = deps;
+    const ironmanByName = PROTECTED_IRONMAN_ACCOUNTS.has(opts.name.trim().toLowerCase());
     let endResolve!: (v: { reason: string }) => void;
     const ended = new Promise<{ reason: string }>(r => { endResolve = r; });
     // This bot counts from here until its login fails or its session ends.
@@ -243,15 +246,18 @@ export async function startInProcessSession(
             quiet: true,
             onClient: (client: ClientLike) => {
                 // Before the first packet: no ground packet of a protected Iron Man account leaves without the loot
-                // guard's approval, whichever tool opened the session (ironman-ground-gate.ts).
+                // guard's approval, and no trade, duel, Grand Exchange, PvP or shop packet that ends Iron Man status
+                // leaves at all, whichever tool opened the session (ironman-ground-gate.ts, ironman-loss-gate.ts).
+                // The loss gate follows the account name only: a stage's partner account plays in the same process.
                 if (isProtectedIronmanAccount(opts.name)) installIronmanGroundGate(client as unknown as Record<string, unknown>, { account: opts.name });
+                if (ironmanByName) installIronmanLossGate(client as unknown as Record<string, unknown>, { account: opts.name });
                 const extraTradePartners = (opts.allowTradePartners ?? []).map(n => n.trim().toLowerCase()).filter(Boolean);
                 const created = createShim(client, sdk, action => {
                     const a = action as any;
                     const trading = a.type === 'interactPlayer' && a.optionIndex === 4 || ['clickComponent', 'clickComponentWithOption'].includes(a.type) && [3420, 3546].includes(a.componentId);
                     if (!trading) return null;
                     const allowed = extraTradePartners.length ? new Set([...tradePartners(host), ...extraTradePartners]) : tradePartners(host);
-                    return tradeRefusal(a, sdk.getState(), allowed);
+                    return tradeRefusal(a, sdk.getState(), allowed, ironmanGroundRules() || ironmanByName);
                 }, practicePacketCounts(client, host, opts.name));
                 shim = created;
                 created.start();
@@ -312,6 +318,9 @@ export async function startInProcessSession(
     // no guard of its own still cannot fight on to a death. Only a local practice server can turn it off (hpFloorOff).
     const floorMod = await import('../hp-floor');
     if (!floorMod.hpFloorOff(process.env, isLocalServer(host), process.argv[1] ?? '')) floorMod.installHpFloor(result);
+    // A protected Iron Man account keeps auto-retaliate off in the Wilderness in every session: hitting back at a player
+    // is the one way to PvP combat XP and PvP loot that the loss gate cannot refuse as a packet (ironman-pvp.ts).
+    if (ironmanByName) (await import('../ironman-pvp')).attachIronmanRetaliateGuard(result);
     await trimHeadlessClientCaches();
     return result;
 }

@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core/src/bot';
 import { depositBatchFast, hasFastBankDirect, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
-import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
+import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, magicKit, rangedKit, arrowsFor, castsFor } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
 import { productionStopRequested } from '../../../core/src/production-life';
@@ -41,6 +41,8 @@ import {
     BOAT_FARES,
     jungleFare,
     BUILD_MEALS,
+    armMeleeKills,
+    bareAfterGathers,
     COINS,
     fireMeleeWeapon,
     fireQuestMelee,
@@ -77,6 +79,7 @@ import {
     bareWornDeposits,
     buildPack,
     catalogItem,
+    sellerStockChance,
     shelfCamped,
     shelfShortSinceSeen,
     coalesceItems,
@@ -91,6 +94,7 @@ import {
     fluffsKittenGiven,
     foodShort,
     groundShopNeeds,
+    spareBuys,
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
@@ -105,6 +109,7 @@ import {
     carryGathers,
     behindKharidToll,
     buysAtStart,
+    stageTour,
     lessBought,
     jailerBowKit,
     keepsItem,
@@ -142,6 +147,7 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     scorpionAntipoisonNeeds,
+    digOpalKitNeeds,
     scorpionShopBeforeBank,
     wydinBeforeBank,
     merlinBaker,
@@ -159,6 +165,7 @@ import {
     wornKitPlan,
     sweepBankView,
     bankPassWork,
+    inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
     type CastSwap,
@@ -1009,6 +1016,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];
@@ -1201,6 +1209,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         const seekGhostSkull = quest === 'priest' && ghostState() === 'started' && s.sdk.getEquipment().some((i) => i.id === 552);
         const skill = (name: string) => st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
         const tradeableId = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
+        // The melee weapon that a kill gather wields (armMeleeKills); a bare quest takes it off again (bareAfterGathers).
+        let gatherWeapon: number | undefined;
         const bare =
             (BARE.has(quest) || build.length > 0) &&
             (s.sdk.getEquipment().length > 0 ||
@@ -1412,6 +1422,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food);
             const lawBuyable = lawShopCanSupply(
                 baseLevel('Magic'),
@@ -1496,7 +1507,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const ranked = (d: string, at: Tile, count?: number) => {
                 if (empty.has(itemIdOf(d) ?? -1)) return [];
                 const id = itemIdOf(d);
-                const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s))
+                const stocked = (n: { title?: string }) => (id === undefined ? 1 : sellerStockChance(account, n.title, id));
+                const list = sellersByTravel(sellersByDistance(d, at), at, preset.position, accountOf(s), stocked)
                     .filter((n) => (vikingComplete || !VIKING_LOCKED_SHOPS.has(n.npcId)) && (watchtowerComplete || !WATCHTOWER_LOCKED_SHOPS.has(n.npcId)));
                 const short = (n: (typeof list)[number]) => count !== undefined && id !== undefined && shelfShortSinceSeen(account, n.title, id, count, n.restockTicks);
                 return [...list.filter((n) => !short(n)), ...list.filter(short)]
@@ -1512,6 +1524,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const stockAt = (id: number) => {
                 const it = catalogItem(id);
                 return it && id !== COINS ? shopStockChance(account, ranked(it.debugname, here())[0]?.title, id) : 0;
+            };
+            const liveAt = (id: number) => {
+                const it = catalogItem(id);
+                return it && id !== COINS ? sellerStockChance(account, ranked(it.debugname, here())[0]?.title, id) : 1;
             };
             const worn = (): Item[] => s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
             const owned = [...pack(), ...rows(), ...worn()];
@@ -1537,7 +1553,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             };
             const gatherWith = (magic: number, missing: readonly Item[] = p.missing) => {
                 const plan = (sell: (id: number) => number) => {
-                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt, knownEmpty), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
+                    const g = questGatherPlan(quest, missing, here(), gatherSeller(sell, process.env, stockAt, knownEmpty, liveAt), undefined, skill('Attack'), kit ? skill('Ranged') : 1, undefined, magic, skill('Strength'), skill);
                     const need257 = g.gathers.find((step) => step.id === 257 && step.how === 'identify');
                     if (need257) {
                         const owned257 = countItems(pack(), 257) + countItems(rows(), 257);
@@ -1567,6 +1583,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     gather = melee;
                 }
             }
+            const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
+            gatherWeapon = killWeapon;
+            if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
             const questArrows = kit && skill('Ranged') > skill('Attack') ? QUEST_ARROWS[quest] ?? 0 : 0;
             if (kit && (gather.gathers.some((g) => g.kit === 'ranged') || questArrows)) {
                 gather.tools.push(
@@ -1701,6 +1720,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
             }
+            // After the prestage merges, which can raise a count and its atLeast.
+            spareBuys(shop.buys, gather.still);
             for (const b of shop.buys) {
                 const swaps = castSwaps(quest, b.id, need.get(b.id) ?? b.count, baseLevel('Magic'), need);
                 if (!swaps.length) continue;
@@ -1816,7 +1837,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw = net.withdraw;
                 // A deposit that only makes room is no bank work when the pack holds the quest's own pickup slots (questPickupSlots).
                 const pickupSlots = planDeposits.length === roomDeposits ? questPickupSlots(quest) : undefined;
-                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots });
+                const work = bankPassWork({ deposits: net.deposits, withdraw: p.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots, inputsFirst: inputsLeaveFirst(quest, inputRows()) });
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {
@@ -1945,7 +1966,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (buyOrder.late.length) console.log(`QUEST_SWEEP_BUY_LAST ${JSON.stringify(buyOrder.late.map((b) => ({ id: b.id, npc: b.npc, tile: b.tile })))}`);
-            if (buyOrder.early.length) {
+            // The early buys and the gathers as one tour (stageTour), when no quest-specific fetch runs between them.
+            const tourStart = here();
+            const tour = buyOrder.early.length && gather.gathers.length && !heckelDust && !manorFood && !manorPoison && quest !== 'scorpion'
+                ? stageTour(buyOrder.early, gather.gathers, tourStart, prepEnd, gather.gathers.map((g) => gatherTourTiles(g, [tourStart, prepEnd], skill)), toolIds)
+                : null;
+            const joint = tour && tour.steps.length > 2 ? tour : null;
+            if (tour) console.log(`QUEST_SWEEP_STAGE_TOUR ${JSON.stringify({ split: tour.split, joint: tour.joint, used: !!joint, steps: tour.steps.map((x) => ('buys' in x ? { buys: x.buys.map((b) => b.id) } : { gathers: x.gathers.map((g) => g.id) })) })}`);
+            if (buyOrder.early.length && !joint) {
                 const why = await buyFromShops(s, world, buyOrder.early, quest === 'scorpion', undefined, need, prepEnd);
                 if (why) return fail(why);
             }
@@ -1961,7 +1989,34 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (gather.gathers.length) {
                 const iron = process.env.IRONMAN_LIVE_STAGE === '1';
                 const gatherOpts = { destination: prepEnd, offlineRespawn: iron, offlineTravel: iron };
-                let why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
+                let why: string | null = null;
+                if (joint) {
+                    // Each run of gathers ends toward the next stop. A gather that fails leaves the later gathers to the
+                    // replan below, after the later buys are made.
+                    const stopAt = (k: number): Tile => {
+                        const next = joint.steps[k + 1];
+                        if (!next) return prepEnd;
+                        return 'buys' in next ? next.buys[0]!.tile : gatherTourTiles(next.gathers[0]!, [here(), prepEnd], skill)?.[0] ?? prepEnd;
+                    };
+                    for (let k = 0; k < joint.steps.length; k++) {
+                        const step = joint.steps[k]!;
+                        if ('buys' in step) {
+                            const unbought = await buyFromShops(s, world, step.buys, false, undefined, need, stopAt(k));
+                            if (unbought) return fail(unbought);
+                            continue;
+                        }
+                        why = await gatherItems(s, world, step.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), { ...gatherOpts, destination: stopAt(k) });
+                        if (!why) continue;
+                        const rest = joint.steps.slice(k + 1).flatMap((x) => ('buys' in x ? x.buys : []));
+                        if (rest.length && !parseWaitOffline(why) && !why.startsWith('route-service timeout')) {
+                            const unbought = await buyFromShops(s, world, rest, false, undefined, need, prepEnd);
+                            if (unbought) return fail(unbought);
+                        }
+                        break;
+                    }
+                } else {
+                    why = await gatherItems(s, world, gather.gathers, (to) => walkFar(s, world, to, 100, { reserve: need }), gatherOpts);
+                }
                 if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
                 // One replan of the items still short, with melee kills: a pie that burns on its try and on its spare
                 // (about 1 in 23 at Cooking 30, pies.rs2 successchance) used up its ingredients, and they are gathered
@@ -1971,6 +2026,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     const again = short.length ? gatherWith(1, short) : undefined;
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
+                    if (again && reshop) spareBuys(reshop.buys, again.still);
                     console.log(`QUEST_SWEEP_GATHER_REPLAN ${JSON.stringify({ why, short, gathers: again?.gathers ?? [], buys: reshop?.buys.map((b) => ({ id: b.id, count: b.count })) ?? [], unsold: reshop?.unsold ?? [] })}`);
                     if (again && reshop && !reshop.unsold.length && reshop.coins <= countItems(pack(), COINS) && (again.gathers.length || reshop.buys.length)) {
                         const unbought = reshop.buys.length ? await buyFromShops(s, world, reshop.buys, false, undefined, need, prepEnd) : null;
@@ -2004,6 +2060,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         const worn = await wearQuestKit(s, wornKit.wear);
         if (worn) return fail(worn);
+        for (const id of bareAfterGathers(quest, gatherWeapon, s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), wornKit.wear)) {
+            const item = s.sdk.getEquipment().find((e) => e.id === id);
+            if (!item) continue;
+            await s.bot.unequipItem(item);
+            if (!(await waitUntil(s, () => !s.sdk.getEquipment().some((e) => e.id === id), { timeoutTicks: 8 }))) return fail(`kill weapon ${id} did not come off`);
+            console.log(`QUEST_SWEEP_BARE_AFTER_GATHER ${JSON.stringify({ quest, off: id })}`);
+        }
         if (retained()) return await returnSkull();
         const holds = [...pack(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
         const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id), here());

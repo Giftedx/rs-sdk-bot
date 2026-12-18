@@ -41,6 +41,31 @@
           380,
           384
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.6711,
+          "realistic": 0.6675
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          257,
+          257,
+          255
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 380,
+          "realistic": 384
+        }
       }
     },
     {
@@ -99,7 +124,32 @@
           529
         ]
       },
-      "source": "ironman-plan-stages 02-restless-ghost hosted lockstep run 48184926601 (530/529/529t, seeds 7/8/9) from a new account in plan order"
+      "source": "ironman-plan-stages 02-restless-ghost hosted lockstep run 48184926601 (530/529/529t, seeds 7/8/9) from a new account in plan order",
+      "calibration": {
+        "factor": {
+          "floor": 1.0132,
+          "realistic": 1.0208
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          540,
+          547,
+          536
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 529,
+          "realistic": 530
+        }
+      }
     },
     {
       "id": "rune-mysteries",
@@ -129,7 +179,7 @@
     {
       "id": "qp-free-early",
       "label": "Shield of Arrav and the Thread (Hero's Quest Gate)",
-      "guideOrder": 5,
+      "guideOrder": 14.5,
       "kind": "quest",
       "place": "varrock",
       "qp": 1,
@@ -139,10 +189,11 @@
         "realistic": 395
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late.",
+      "source": "ironman-plan-stages 33-qp-free-early on HaggisIron's order (plan_account HaggisIron, hosted chained run 50011059952): 586/589/586 ticks at seeds 7/8/9 from the flax-bowstrings end, with the bank walk to Varrock, less the planner's 194-tick walk in. Shield of Arrav 230/230/228t in route ironman-qp-free-early (hosted run 47456100719, seeds 7/8/9, research/quest-strict.md) plus the thread buy at the Varrock fancy dress shop. Shield of Arrav gives no XP (quest_blackarmgang); Hero's Quest needs it (quest_hero.rs2:2-4). The other five free quests give only QP and coins: row qp-free-late. Combat 13: Shield of Arrav walks past the Varrock muggers (npc mugger, huntmode cowardly, vislevel 6), which hunt an account at combat 12 or less (Npc.ts check_nottoostrong: combat > 2 x vislevel). As the first row (combat 3, 10 Hitpoints) it fled from Mugger#175 at 3229,3389 at seeds 8 and 9 and stalled at seed 7 (practice route chain 50225894880).",
       "coins": {
         "gain": 600,
-        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600"
+        "source": "server quest scripts inv_add(inv, coins, N): quest_blackarmgang 600. The row's shop step buys 3 thread with 3 leather gloves and 3 leather boots for the Dig Site opal (plan-stages.ts threadAndDigKitOrder, varrock_fancy_dress; thread cost 1, gloves and boots 6): 39 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10.",
+        "cost": 39
       },
       "strict": {
         "segment": "ironman-plan-stages 33-qp-free-early",
@@ -153,7 +204,33 @@
           586
         ],
         "travel": 194
-      }
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8954,
+          "realistic": 0.8911
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          472,
+          481,
+          487
+        ],
+        "travel": {
+          "floor": 121,
+          "realistic": 128
+        },
+        "planWork": {
+          "floor": 392,
+          "realistic": 395
+        }
+      },
+      "minCombat": 13
     },
     {
       "id": "qp-free-late",
@@ -245,6 +322,31 @@
       "coins": {
         "gain": 180,
         "source": "server quest scripts inv_add(inv, coins, N): quest_doric 180"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.4538,
+          "realistic": 0.4609
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          526,
+          607,
+          566
+        ],
+        "travel": {
+          "floor": 177,
+          "realistic": 187
+        },
+        "planWork": {
+          "floor": 769,
+          "realistic": 823
+        }
       }
     },
     {
@@ -272,12 +374,39 @@
           802,
           788
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9404,
+          "realistic": 0.9381
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          764,
+          741,
+          752
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 788,
+          "realistic": 802
+        }
       }
     },
     {
       "id": "imp-catcher",
       "label": "Imp Catcher hand-in at the Wizards' Tower",
-      "requires": ["knight-coins"],
+      "requires": [
+        "knight-coins"
+      ],
       "guideOrder": 17.7,
       "kind": "quest",
       "place": "ardougne",
@@ -304,12 +433,37 @@
           414
         ]
       },
-      "source": "ironman-plan-stages 09-imp-catcher hosted lockstep run 49149470696 (404/406/414t, seeds 7/8/9). Hand in the four banked beads after the knight trip."
+      "source": "ironman-plan-stages 09-imp-catcher hosted lockstep run 49149470696 (404/406/414t, seeds 7/8/9). Hand in the four banked beads after the knight trip.",
+      "calibration": {
+        "factor": {
+          "floor": 0.995,
+          "realistic": 0.975
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          402,
+          402,
+          407
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 404,
+          "realistic": 414
+        }
+      }
     },
     {
       "id": "plague-city",
       "label": "Plague City",
-      "guideOrder": 13,
+      "guideOrder": 14.6,
       "kind": "quest",
       "place": "ardougne",
       "qp": 1,
@@ -366,7 +520,36 @@
           2078
         ]
       },
-      "source": "ironman-plan-stages 04-waterfall hosted lockstep run 48184926601 (2063/2075/2078t, seeds 7/8/9): one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)"
+      "source": "ironman-plan-stages 04-waterfall hosted lockstep run 48184926601 (2063/2075/2078t, seeds 7/8/9): one rope from Ned, earth runes from the 3195,3515 spawn, the Port Sarim-Karamja-Brimhaven-Ardougne boats (White Wolf Mountain refuses a 10 HP account), Protect from Melee past the East Ardougne guard dogs, every tomb-banned item dropped at Glarial's tombstone. Earlier price: The kit bench (haggis-boards.json waterfall) takes 1003/1018/1039t. Prayer 43 for Protect from Melee in the dungeon (Master Guide Sweep 4 step 7; the live IrnBru run cleared it at Prayer 47, scripts/ironman-live-run/sweep4-live.ts runWaterfall)",
+      "calibration": {
+        "factor": {
+          "floor": 0.8696,
+          "realistic": 0.8579
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2092,
+          2089,
+          2088
+        ],
+        "travel": {
+          "floor": 294,
+          "realistic": 307
+        },
+        "planWork": {
+          "floor": 2063,
+          "realistic": 2078
+        }
+      },
+      "coins": {
+        "cost": 75,
+        "source": "The Port Sarim-Karamja-Brimhaven-Ardougne boats, 60 coins (research/quest-strict.md), and Ned's rope, 15 coins (ned.rs2). HaggisIron's receipts: 205 coins after plan-03-dorics-quest, 130 after plan-04-waterfall."
+      }
     },
     {
       "id": "fight-arena",
@@ -405,6 +588,31 @@
         "cost": 5,
         "gain": 1000,
         "source": "server quest scripts inv_add(inv, coins, N): quest_arena 1,000 (quest_arena.rs2:269). Cost: the Khali brew, 5 coins (khazard_barman.rs2:31-37); the fights are melee, so no runes"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9533,
+          "realistic": 0.8382
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          845,
+          776,
+          715
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 750,
+          "realistic": 929
+        }
       }
     },
     {
@@ -438,7 +646,32 @@
           1110
         ]
       },
-      "source": "ironman-plan-stages 06-tree-gnome-village hosted lockstep run 49149470696 (1173/1095/1110t, seeds 7/8/9). Fight the warlord in melee and finish at the village before the imp hunt."
+      "source": "ironman-plan-stages 06-tree-gnome-village hosted lockstep run 49149470696 (1173/1095/1110t, seeds 7/8/9). Fight the warlord in melee and finish at the village before the imp hunt.",
+      "calibration": {
+        "factor": {
+          "floor": 0.8886,
+          "realistic": 0.8463
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          993,
+          1012,
+          973
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1095,
+          "realistic": 1173
+        }
+      }
     },
     {
       "id": "qp-early-xp",
@@ -474,6 +707,31 @@
           3542
         ],
         "travel": 232
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.3341,
+          "realistic": 1.2595
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          4710,
+          5190,
+          4637
+        ],
+        "travel": {
+          "floor": 221,
+          "realistic": 232
+        },
+        "planWork": {
+          "floor": 3310,
+          "realistic": 3663
+        }
       }
     },
     {
@@ -552,6 +810,31 @@
           765,
           781
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9029,
+          "realistic": 0.8257
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          893,
+          904,
+          903
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 989,
+          "realistic": 1090
+        }
       }
     },
     {
@@ -588,6 +871,31 @@
           2166,
           2155
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.914,
+          "realistic": 0.9157
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1966,
+          1969,
+          2015
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 2151,
+          "realistic": 2166
+        }
       }
     },
     {
@@ -654,7 +962,32 @@
           386
         ]
       },
-      "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10"
+      "source": "ironman-board-order 15-fletch-10-unlock hosted lockstep run 47522800480 (587/760/703t, seeds 7/8/9) from a new account in plan order: the axe from the Draynor bank, the knife from its spawn south of Lumbridge castle, normal logs cut at Draynor and fletched into arrow shafts until Fletching 10",
+      "calibration": {
+        "factor": {
+          "floor": 0.7802,
+          "realistic": 0.604
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          657,
+          650,
+          636
+        ],
+        "travel": {
+          "floor": 178,
+          "realistic": 188
+        },
+        "planWork": {
+          "floor": 587,
+          "realistic": 761
+        }
+      }
     },
     {
       "id": "fletch-40-unlock",
@@ -729,6 +1062,31 @@
       "coins": {
         "cost": 1241,
         "source": "route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: -1,216 / -1,241 on seeds 7 / 9; HaggisIron's live receipt -1,216. The Shantay pass, 2 waterskins, the desert clothes and the food"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.6629,
+          "realistic": 0.7024
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1606,
+          1576,
+          2091
+        ],
+        "travel": {
+          "floor": 62,
+          "realistic": 65
+        },
+        "planWork": {
+          "floor": 2284,
+          "realistic": 2410
+        }
       }
     },
     {
@@ -760,6 +1118,31 @@
           895,
           844
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.6868,
+          "realistic": 0.6689
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          680,
+          712,
+          722
+        ],
+        "travel": {
+          "floor": 101,
+          "realistic": 106
+        },
+        "planWork": {
+          "floor": 843,
+          "realistic": 895
+        }
       }
     },
     {
@@ -791,6 +1174,31 @@
           396
         ],
         "travel": 160
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.1747,
+          "realistic": 0.1857
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          290,
+          258,
+          302
+        ],
+        "travel": {
+          "floor": 218,
+          "realistic": 228
+        },
+        "planWork": {
+          "floor": 229,
+          "realistic": 298
+        }
       }
     },
     {
@@ -821,6 +1229,31 @@
           756,
           765
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.5291,
+          "realistic": 0.5107
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          661,
+          658,
+          660
+        ],
+        "travel": {
+          "floor": 258,
+          "realistic": 269
+        },
+        "planWork": {
+          "floor": 756,
+          "realistic": 765
+        }
       }
     },
     {
@@ -922,6 +1355,31 @@
           1846,
           1951
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.0005,
+          "realistic": 0.9896
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1972,
+          1973,
+          1847
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1846,
+          "realistic": 1951
+        }
       }
     },
     {
@@ -1027,6 +1485,31 @@
           2610,
           2607
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.3835,
+          "realistic": 0.3331
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1039,
+          1058,
+          1051
+        ],
+        "travel": {
+          "floor": 172,
+          "realistic": 180
+        },
+        "planWork": {
+          "floor": 2261,
+          "realistic": 2610
+        }
       }
     },
     {
@@ -1062,6 +1545,31 @@
           2682,
           2746
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.4903,
+          "realistic": 0.4911
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1329,
+          1402,
+          1315
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 2682,
+          "realistic": 2746
+        }
       }
     },
     {
@@ -1121,6 +1629,31 @@
           667,
           685
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.1266,
+          "realistic": 1.1
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1030,
+          1050,
+          1088
+        ],
+        "travel": {
+          "floor": 176,
+          "realistic": 187
+        },
+        "planWork": {
+          "floor": 758,
+          "realistic": 790
+        }
       }
     },
     {
@@ -1295,12 +1828,37 @@
           3824,
           3839
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8179,
+          "realistic": 0.7998
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          3063,
+          3228,
+          3187
+        ],
+        "travel": {
+          "floor": 86,
+          "realistic": 89
+        },
+        "planWork": {
+          "floor": 3640,
+          "realistic": 3839
+        }
       }
     },
     {
       "id": "lundail-runes",
-      "label": "Lundail Trip for the Teleport Runes of the Later Quest Sweeps: 24 Law, 107 Air, 9 Fire, 7 Water, 3 Earth",
-      "guideOrder": 22.5,
+      "label": "Lundail Trip for the Teleport and Telekinetic Grab Runes: 126 Law, 209 Air, 9 Fire, 7 Water, 3 Earth",
+      "guideOrder": 31.95,
       "kind": "prep",
       "place": "ardougne",
       "qp": 0,
@@ -1315,11 +1873,11 @@
         "count": 24,
         "float": true,
         "evidence": "CODE-READ",
-        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to 24 (skipIfOwnedMin 24) and the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL): the planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
+        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to LUNDAIL_ROW_BUY (126, skipIfOwnedMin 126): the 24 of the teleport float and the 102 Telekinetic Grab casts that craft-flax uses up, with the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The float counts the 24 only. The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL), and the stage skips the trip below it (needsLevel Magic 45): minLevel holds the row to it. The planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
       },
       "coins": {
-        "cost": 2047,
-        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): 24 law 1,282, 83 air 701 (the account banks 24), 4 fire, 4 water. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
+        "cost": 17139,
+        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): plan-stages.ts LUNDAIL_ROW_BUY buys 126 laws (24 teleport float and 102 Telekinetic Grab casts of craft-flax) 14,440 coins, and holds 209 air, 9 fire, 7 water and 3 earth; less the tutorial's runes (tutorial.rs2: 25 air, 6 water, 4 earth) that is 184 air 2,659, 9 fire 36 and 1 water 4. 17,139 coins in all, shelfCostSpan from a full shelf. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 31-lundail-runes on HaggisIron's order (plan_account HaggisIron, hosted run 50009473118): 412/412/472 ticks at seeds 7/8/9 from the cook-catherby end to the Ardougne north bank, less the planner's 110-tick Catherby to Ardougne walk. lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet.",
@@ -1332,6 +1890,9 @@
           472
         ],
         "travel": 110
+      },
+      "minLevel": {
+        "magic": 45
       }
     },
     {
@@ -1369,6 +1930,31 @@
           4647,
           4616
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8579,
+          "realistic": 0.864
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          4096,
+          4129,
+          4246
+        ],
+        "travel": {
+          "floor": 136,
+          "realistic": 142
+        },
+        "planWork": {
+          "floor": 4616,
+          "realistic": 4647
+        }
       }
     },
     {
@@ -1495,6 +2081,31 @@
           2578,
           2513
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.809,
+          "realistic": 0.8682
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2466,
+          2181,
+          2692
+        ],
+        "travel": {
+          "floor": 148,
+          "realistic": 156
+        },
+        "planWork": {
+          "floor": 2513,
+          "realistic": 2638
+        }
       }
     },
     {
@@ -1526,6 +2137,10 @@
           2295,
           2282
         ]
+      },
+      "coins": {
+        "cost": 450,
+        "source": "The row's lundail-laws.ts 10 step buys 10 law runes at Lundail (law cost 40, shop delta 30): 450 coins with no law held, shelfCostSpan from a full shelf at the item cost (knowledge/items.json)."
       }
     },
     {
@@ -1746,7 +2361,14 @@
     {
       "id": "monkey-madness",
       "label": "Monkey Madness (Daero Option 1)",
-      "relogs": { "count": { "floor": 1, "realistic": 1 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)" },
+      "relogs": {
+        "count": {
+          "floor": 1,
+          "realistic": 1
+        },
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 19-monkey-madness: relogs=1 at each seed (one stun relog)"
+      },
       "guideOrder": 41,
       "kind": "quest",
       "place": "karamja",
@@ -1789,6 +2411,31 @@
         "cost": 3885,
         "gain": 10000,
         "source": "server quest scripts inv_add(inv, coins, N): quest_mm 10,000. Net +6,115 in HaggisIron's live receipt and +6,115 / +6,117 on seeds 7 / 9 of route run 50007666165 (ironman-plan-stages, HaggisIron order, chained) coins in the saves before and after the row: the gnome food for the atoll and the rest cost 3,885"
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9527,
+          "realistic": 0.8864
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          3935,
+          4007,
+          3948
+        ],
+        "travel": {
+          "floor": 86,
+          "realistic": 89
+        },
+        "planWork": {
+          "floor": 4040,
+          "realistic": 4371
+        }
       }
     },
     {
@@ -1923,8 +2570,8 @@
         "realistic": 246
       },
       "coins": {
-        "cost": 1500,
-        "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500."
+        "cost": 1502,
+        "source": "A staff of earth from Zaff (varrock.inv staffshop stock 2, restock 1,000 ticks; staves.obj 1,500), worn in place of the 3 earth runes a Curse. No rune is bought: other bot farms empty the rune shops. extra:zaff-staff-earth paid 1,500. The row also buys 2 thread (plan-stages.ts threadOrder; thread cost 1): 1,502 coins."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 57-curse-kit hosted lockstep run 48004685467 (275/278/276t, seeds 7/8/9); The staff of earth from Zaff, 43 ticks from the Varrock west bank and back at each seed (extra:zaff-staff-earth, hosted run 47431418378, aio-market shop-buy zaff); one air trip from Falador bank for Runecraft 5, which the water altar asks (air talisman from rune-mysteries; extra:air-supply-higher-altar run 47429402611, 186 ticks at each seed); its 3 essence from Aubury (5.46-5.59 ticks each, extra:essence-28-trip). A row of its own, so a Curse row pays it even when the Magic quests leave magic-66-curse no XP to train.",
@@ -2159,6 +2806,31 @@
           3367,
           3365
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9904,
+          "realistic": 0.9924
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2342,
+          2364,
+          2363
+        ],
+        "travel": {
+          "floor": 184,
+          "realistic": 193
+        },
+        "planWork": {
+          "floor": 2179,
+          "realistic": 2180
+        }
       }
     },
     {
@@ -2202,6 +2874,41 @@
           7215
         ],
         "travel": 190
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9876,
+          "realistic": 0.9857
+        },
+        "run": "50227560520",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          7506,
+          7389,
+          7588
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 7482,
+          "realistic": 7603
+        }
+      },
+      "tool": {
+        "rows": [
+          "dragon-slayer"
+        ],
+        "factor": {
+          "floor": 0.813,
+          "realistic": 0.8173
+        },
+        "source": "The mithril axe that dragon-slayer smiths (plan-stages.ts steel-nails.ts MITHRIL_AXE=1). Route chain 50221659778 ran the row after dragon-slayer with it (RESULT axe=mithril chopTicks=3979 walkTicks=21 shopTicks=0; 6,007/6,269/6,099 ticks at seeds 7/8/9, factor 0.8029/0.8056 on the plan work); route chain 50227560520 ran it at row 13 with no axe better than bronze, so the row bought a steel axe at Bob's (WC_TOOLS_FROM_BANK axe bronze; RESULT axe=steel chopTicks=5140 walkTicks=295 shopTicks=61; 7,506/7,389/7,588 ticks, factor 0.9876/0.9857), for 994,937 XP against 989,500. The tool factor is the ratio: 0.8029 / 0.9876 and 0.8056 / 0.9857."
       }
     },
     {
@@ -2242,7 +2949,14 @@
     {
       "id": "knight-coins",
       "label": "Ardougne Imp Catcher beads and knight coins for Monkey Madness",
-      "relogs": { "count": { "floor": 9, "realistic": 14 }, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean" },
+      "relogs": {
+        "count": {
+          "floor": 9,
+          "realistic": 14
+        },
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 07-knight-coins: relogs=13, 9, 21 (one stun relog for each fail); floor the best seed, realistic the mean"
+      },
       "guideOrder": 17.6,
       "kind": "prep",
       "place": "ardougne",
@@ -2280,12 +2994,41 @@
           1227,
           1128
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9583,
+          "realistic": 1.2433
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1081,
+          3572,
+          2020
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1128,
+          "realistic": 1789
+        }
       }
     },
     {
       "id": "thieve-knights",
       "label": "Loop C2 Early: 2-Tick East Ardougne Castle Knight -> Thieving 99 + Stun Dead Ticks",
-      "relogs": { "xpPerRelog": 14209, "evidence": "MEASURED", "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62" },
+      "relogs": {
+        "xpPerRelog": 14209,
+        "evidence": "MEASURED",
+        "source": "hosted route chain 49149470696 (ironman-plan-stages seeds 7/8/9) thieving RESULT of 08-thieve-knights: relogs=60, 58, 68 for 880,935 XP each (one stun relog for each fail); 880,935 / 62"
+      },
       "guideOrder": 31.9,
       "kind": "skill",
       "place": "ardougne",
@@ -2319,7 +3062,8 @@
         "perTick": 11.95,
         "farmPerTick": 20.38,
         "farm": true,
-        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here farmPerTick: the knight farm the row runner runs at Thieving 99 before a costly row (PLAN_ROW_FARM, scripts/aio-skiller.ts thieving knights TARGET_COINS): 21,700 coins in 1,059 ticks and 22,050 in 1,088 (RESULT ok ... coinsPerTick=20.49 / 20.27, plan-39-smith-iron-furnace of route run 50007666165 seeds 7 / 9), 20.38 pooled."
+        "source": "research/goldfarm.md: west Ardougne knight 2582,3297, 11.95 coins a tick over 5 live runs of 9,000 ticks (the accounts' Thieving level is not recorded there); later shortfalls are farmed here farmPerTick: the knight farm the row runner runs at Thieving 99 before a costly row (PLAN_ROW_FARM, scripts/aio-skiller.ts thieving knights TARGET_COINS): 21,700 coins in 1,059 ticks and 22,050 in 1,088 (RESULT ok ... coinsPerTick=20.49 / 20.27, plan-39-smith-iron-furnace of route run 50007666165 seeds 7 / 9), 20.38 pooled. The row's shop step buys 3 ropes (plan-stages.ts, adventurershop; rope cost 18): 54 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10.",
+        "cost": 54
       },
       "setupTicks": {
         "floor": 103,
@@ -2335,6 +3079,31 @@
           1433,
           1509
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.9411,
+          "realistic": 0.9699
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          1417,
+          1481,
+          1327
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 1410,
+          "realistic": 1452
+        }
       }
     },
     {
@@ -2548,6 +3317,31 @@
           2577,
           2580
         ]
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.0983,
+          "realistic": 1.0983
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2842,
+          2831,
+          2828
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 2575,
+          "realistic": 2580
+        }
       }
     },
     {
@@ -2580,6 +3374,16 @@
           4258,
           4416
         ]
+      },
+      "tool": {
+        "rows": [
+          "lundail-runes"
+        ],
+        "factor": {
+          "floor": 0.9117,
+          "realistic": 0.9117
+        },
+        "source": "The Telekinetic Grab runes that lundail-runes buys (plan-stages.ts TELEGRAB_GLASS, 102 laws and 102 air): the Entrana glass worker grabs the 2 water seaweed spawns a cycle (bank-artisan/crafting.ts entranaTelegrabRunes). Hosted run 50018078942 made 530 glass in 13,925 ticks with the runes against 15,274 without (plan-stages.ts note): 13,925 / 15,274. The row rate (run 48184926601) is the rate without them."
       }
     },
     {
@@ -2704,6 +3508,31 @@
           3287
         ],
         "travel": 132
+      },
+      "calibration": {
+        "factor": {
+          "floor": 0.8136,
+          "realistic": 0.8465
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2742,
+          3012,
+          2835
+        ],
+        "travel": {
+          "floor": 0,
+          "realistic": 0
+        },
+        "planWork": {
+          "floor": 3370,
+          "realistic": 3382
+        }
       }
     },
     {
@@ -2737,6 +3566,35 @@
           1923
         ],
         "travel": 454
+      },
+      "calibration": {
+        "factor": {
+          "floor": 1.2154,
+          "realistic": 1.1977
+        },
+        "run": "50221659778",
+        "seeds": [
+          7,
+          8,
+          9
+        ],
+        "ticks": [
+          2108,
+          2139,
+          2114
+        ],
+        "travel": {
+          "floor": 178,
+          "realistic": 186
+        },
+        "planWork": {
+          "floor": 1588,
+          "realistic": 1615
+        }
+      },
+      "coins": {
+        "cost": 20,
+        "source": "The row's shop step buys 10 buckets (plan-stages.ts, arheinstore; bucket cost 2): 20 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json), shop delta 10."
       }
     },
     {
@@ -2796,11 +3654,20 @@
             }
           ]
         },
-        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan counts over logged-in ticks only (restockTicks); the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. smith-superheat-shop-99 (alsoFrom) smiths the same platebodies: 92 for 567,812 Smithing XP from Smithing 87 (bench run 50037249148, RESULT platesSmithed 92), one each 6,172 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted."
+        "source": "A High Alchemy costs 1 nature and 5 fire runes (magic_spells.dbrow magic_spell_high_alch runesrequired); the worn staff of fire pays the fire runes. Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop stock7=naturerune,250,300; mage_arena.npc shop_sell_multiplier 1000, shop_delta 30): 250 nature runes, restock 1 each 300 world ticks, which the plan counts over logged-in ticks only (restockTicks); the k-th rune bought costs floor((1000 + min(30k, 5000)) x 20 / 1000) (shop.rs2 calc_shop_value; runes.obj naturerune cost 20). The live shelf read 250 nature runes (.practice/live/shop-seen/lundails-arena-side-rune-shop.jsonl, tick 523 of plan-51-legends-quest), against 0 on the Magic Guild nature shelf (research/smith-magic-strict.md 'Own runes'). The stock caps the row at 250 casts, 406,250 Magic XP; another Magic row trains the rest. The staff of fire from the Magic Guild store (magic_guild.inv staff_of_fire stock 2; staves.obj cost 1500), the shelf magic-firebolt-shop-99 also buys from, priced as one unit for any Magic XP. Back: 336 coins a cast (alchemy.rs2 0.6 x iron_platebody cost 560; 18,144 coins for 54 casts in the bench) for at most the platebodies smith-iron-furnace made: 96 platebodies for 487,188 Smithing XP in its strict route chain (run 48184926601), one each 5,075 XP. smith-superheat-shop-99 (alsoFrom) smiths the same platebodies: 92 for 567,812 Smithing XP from Smithing 87 (bench run 50037249148, RESULT platesSmithed 92), one each 6,172 XP. The live account banked 13 iron platebodies by the Magic stage (DEPOSIT_RECEIPT bankBefore 13, plan-66 log:641), so the back coins are an upper bound. A cast past the platebodies alchs a willow longbow of the Fletching rows (bows.obj cost 320, 192 coins back), not counted. Fixed cost: the row's lundail-laws.ts 45 step (RUNES_HELD 554:70,555:16,556:100,557:15,560:24,564:4) buys 45 laws and the held runes less the tutorial's (tutorial.rs2: 25 air, 6 water, 4 earth) at Lundail, shop delta 30: 5,209 coins, shelfCostSpan from a full shelf at the item cost (knowledge/items.json).",
+        "cost": 5209
       },
       "evidence": "MEASURED",
       "source": "High Alchemy option for Magic 66-99 on bought nature runes (research/smith-magic-strict.md 'Magic methods': 323.8 XP a tick against 107.47 for magic-curse-shop-99). The stage is scripts/ironman-live-run/plan-stages.ts magic-alch-lundail; no strict route chain proves it; the cast rate is a hosted bench and the Lundail trip one live run. The optimizer runs it only when it lowers the 21-board tick sum; when another Magic 99 row runs first, this row has no Magic XP left and costs nothing. Camelot Teleport on Lundail law runes (347 XP a tick for the casts, tools/measure/floor-teleport.ts) is not priced: no hosted bench at this volume.",
-      "strict": { "segment": "ironman-plan-stages 55-magic-alch-lundail", "run": "50004585234", "ticks": [1398, 1356, 1349] }
+      "strict": {
+        "segment": "ironman-plan-stages 55-magic-alch-lundail",
+        "run": "50004585234",
+        "ticks": [
+          1398,
+          1356,
+          1349
+        ]
+      }
     },
     {
       "id": "magic-curse-99",

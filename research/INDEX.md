@@ -26,7 +26,7 @@ Use the [current plan](../docs/plans/joined-plan.md) for priorities and the [loo
 | Which external work should we use? | [Project use map](project-use-map.md#find-and-port-a-solution) — exact source entry points, local consumers, saved commits and porting recipe; grouped inventory below; [ecosystem evidence](botting-ecosystem-2026-10-23.md), [local upstream review](community-and-upstream.md) | `bun tools/script-index.ts <word>` | `bun tools/check-doc-links.ts` |
 | How does the user catalogue map to our workers? | [55-row catalogue coverage](project-use-map.md#user-catalogue-coverage): existing consumers, registered checks, integration gaps and proof limits | — | `bun tools/check-doc-links.ts` |
 | How fast is an AIO route, and does a change make it faster? | [AIO bench findings](aio-bench.md) — the lockstep engine, the tick counts that repeat, the routes that pass, the quests that fail on a random roll, and the rival comparison; command in the [script contract](../docs/script-contract.md#the-aio-bench) | `bun run bench <case> --parallel 1` | `bun run bench --coverage` |
-| Measured waste and open owner requests | [learning-report](learning-report.md) (generated), [owner-requests](owner-requests.md) | `bun tools/learn.ts` | — |
+| Measured waste and open owner requests | [learning-report](learning-report.md) (generated), [owner-requests](owner-requests.md) (generated from the capability registry) | `bun tools/learn.ts` | — |
 
 Find narrower topics with `rg --files research`. Preserve paths cited by code and dashboards.
 
@@ -67,6 +67,6 @@ Update the existing topic with **claim; conditions; evidence; remaining gap**. R
 
 - `haggis-run` and `gap-closers` contain different dated model totals. Neither proves feasibility or impossibility; recompute against one pinned input set. Equipment tie/order acceptance is unresolved, not a proved outright win.
 - Run energy depends on `NODE_INFINITE_RUN`. The playbook now states this condition. Live configuration remains unverified.
-- The dashboard labels `owner-requests` as historical and separates file edits from verification. Its rows remain history; use the joined plan for current work.
+- `owner-requests` holds the dashboard's request inbox and the generated view of every owner idea of the capability registry (`bun tools/capabilities.ts --write`).
 
 Unsettled entries remain leads.

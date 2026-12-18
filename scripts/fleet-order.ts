@@ -16,6 +16,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { FLEET_DIR, loadOwners, mySide, type Owner } from '../packages/core/src/fleet';
 import type { FleetTradeClaim } from '../packages/core/src/fleet-trade-claim';
+import { ironmanOrderRefusal } from '../packages/core/src/ironman-ground-gate';
 import { BANK_MEETS, meetingTiles, orderLines, validOrder, type Order, type OrderLine } from '../packages/workers/src/logistics';
 
 export function orderMeet(text: string | undefined): Order['meet'] {
@@ -52,6 +53,8 @@ export function makeOrder(from: string, to: string, count: number, item: string,
         ...(extra ?? []).flatMap(l => l.itemId !== undefined ? (untradeableId(l.itemId) ? [`${l.item}#${l.itemId}`] : []) : untradeable(l.item) ? [l.item] : []),
     ];
     if (refused.length) throw Error(`not tradeable: ${refused.join(', ')}`);
+    const iron = ironmanOrderRefusal({ from, to });
+    if (iron) throw Error(iron);
     const a = owners.get(from.toLowerCase()), b = owners.get(to.toLowerCase());
     if (!a || !b) throw Error(`both accounts must be listed in fleet/owners.json: ${!a ? from : to}`);
     if (a.server !== b.server) throw Error('both accounts must use one server');

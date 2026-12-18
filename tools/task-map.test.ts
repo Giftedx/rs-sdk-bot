@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { capabilityRows, OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './script-index';
+import { capabilityRows, OWNER_IDEAS_FILE, OWNER_IDEAS_HEADING, OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './script-index';
 
 const repo = resolve(import.meta.dir, '..');
 const read = (rel: string) => readFileSync(join(repo, rel), 'utf8');
@@ -87,6 +87,25 @@ test('the glossary owner words: each row names a glossary entry and a start that
     }
     expect(problems).toEqual([]);
     expect(capabilityRows(glossary, ['wasted', 'ticks'], OWNER_WORDS_HEADING).length).toBeGreaterThan(0);
+});
+
+// An owner idea row, generated from tools/capability-registry.ts: ID, owner words, whole scope, modules, the places
+// that the code serves now and does not serve yet (computed), next consumer.
+test('the plan owner ideas: each row names modules that exist, owner words for an OI row, and a place it is not used yet or "none"', () => {
+    const rows = tableRows(read(OWNER_IDEAS_FILE), OWNER_IDEAS_HEADING);
+    expect(rows.length).toBeGreaterThan(0);
+    const problems: string[] = [];
+    for (const cells of rows) {
+        expect(cells).toHaveLength(7);
+        const [id, words, , modules, , notYet, consumer] = cells as [string, string, string, string, string, string, string];
+        if (!/^(OI|CA|DU)-\d+$/.test(id)) problems.push(`${id}: the ID is not OI-, CA- or DU-<n>`);
+        if (id.startsWith('OI-') && !words.includes('"')) problems.push(`${id}: no quoted owner words`);
+        const paths = codeSpans(modules).filter((s) => s.includes('/'));
+        for (const span of paths) for (const p of expand(span)) if (!existsSync(join(repo, p))) problems.push(`${id}: missing ${p}`);
+        if (!notYet.trim()) problems.push(`${id}: empty "not used yet"`);
+        if (!consumer.trim()) problems.push(`${id}: no next consumer`);
+    }
+    expect(problems).toEqual([]);
 });
 
 test('commandProblems flags a missing file, script and flag', () => {

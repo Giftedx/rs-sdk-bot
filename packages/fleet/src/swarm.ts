@@ -47,8 +47,8 @@ import { hasStopFile, lifecycleReadRoots, liveRoot, operatorCommandsDir, practic
 import { laterProcessHolds, PID_START_SLACK_MS, processInfoBatchAsync, processMatchesRecentAsync, processStartTimes, processStartTimesAsync } from '../../core/src/proc';
 import { ensureLiveProcessPriority } from '../../core/src/process-priority';
 import {
-    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, missionSignature as sharedMissionSignature, successfulEnd, withSessionAdmission,
-    type LiveAdmissionOptions,
+    BOOTSTRAP_STATUS_AGE_MS, DROPPED_SESSION_REASON, SessionAdmissionError, liveAccountServer, missionSignature as sharedMissionSignature,
+    sessionBelowDeadPreConnects, successfulEnd, withSessionAdmission, type LiveAdmissionOptions, type SessionBelowDeadPreConnects,
 } from '../../core/src/session-admission';
 import {
     listAttempts, readLogoutProof, verifyLegacyLogout,
@@ -60,7 +60,7 @@ import { savedProcessAlive, type ProcessStarts } from '../../core/src/session-ta
 import { isActiveSpecialist, RESERVED_ACCOUNTS, SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { renameRetry } from '../../core/src/status';
 import { ownedAccounts } from '../../core/src/tradeguard';
-import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, cachedReleaseForAsync, workerEntries } from '../../core/src/worker-release';
+import { assertWorkerRelease, cachedLaunchRevision, cachedReleaseFor, cachedReleaseForAsync, ironmanJobAccount, workerEntries } from '../../core/src/worker-release';
 import { trimBrainResult, type BrainStatusSnapshot, type BrainWorkerRequest, type BrainWorkerResponse, type RetainedBrainResult } from './brain-worker-protocol';
 import { DRAIN_STOP_MS, DRAIN_STOP_TEXT, drainedFiles, pendingUpdateReader, type PendingUpdate } from './live-update/pending';
 import {
@@ -100,7 +100,6 @@ import {
 } from './swarm-stop';
 import { askWorkersToLogOut } from './worker-stop';
 import { LIVE_REPAIR_MAX_ATTEMPTS, isLiveIronmanScript, liveProgressLine, liveRepairLogoutOf, liveRepairRecord, liveRepairSteps } from './live-repair';
-import { accountServer } from '../../core/src/ironman-status';
 
 export {
     clearAccountAutoStops,
@@ -1644,6 +1643,15 @@ const replaceablePriorEnd = (reason: string) =>
 const droppedRetry = (p: LogoutProof, account: string, retries: (a: string) => boolean): boolean =>
     p.state === 'held' && p.reason === DROPPED_SESSION_REASON && retries(account);
 
+// A held proof whose newest attempts opened no game socket and have dead owners (session-admission.ts
+// sessionBelowDeadPreConnects), above a logout or above a dropped session that the swarm retries. The swarm start admits
+// it as it admits that end, so the orphan scan treats it as that end. Returns the session below, or null.
+type SettledBelow = (a: string) => SessionBelowDeadPreConnects | null;
+function settledRetry(account: string, retries: (a: string) => boolean, settledBelow: SettledBelow): SessionBelowDeadPreConnects | null {
+    const below = settledBelow(account);
+    return below && (below.end === 'logged-out' || retries(account)) ? below : null;
+}
+
 /** The accounts of the enabled, non-standing live Ironman jobs, lower case: the swarm retries their dropped sessions. */
 export function droppedSessionRetries(planned: readonly ParsedJob[]): Set<string> {
     return new Set(planned.filter(p => p.job.enabled === true && !p.job.standing && isLiveIronmanScript(p.job.script))
@@ -1662,6 +1670,7 @@ export function orphanedSessionEnds(
     alive: (pid: number) => boolean,
     starts: (pids: readonly number[]) => ReadonlyMap<number, number> | null = () => null,
     retriesDropped: (a: string) => boolean = () => false,
+    settledBelow: SettledBelow = () => null,
 ): [string, string][] {
     const found: { end: [string, string]; pid: number; createdAt: number; answers: boolean }[] = [], seen = new Set<string>();
     for (const a of accounts) {
@@ -1670,7 +1679,7 @@ export function orphanedSessionEnds(
         seen.add(key);
         let p: LogoutProof;
         try { p = proof(a); } catch { continue; }
-        if (p.state !== 'held' || droppedRetry(p, a, retriesDropped)) continue;
+        if (p.state !== 'held' || droppedRetry(p, a, retriesDropped) || settledRetry(a, retriesDropped, settledBelow)) continue;
         const receipt = producer(a, p.attemptId);
         if (!receipt || !Number.isSafeInteger(receipt.pid) || receipt.pid < 1 || !Number.isFinite(receipt.createdAt) || !Number.isFinite(receipt.updatedAt)) continue;
         const prior = [...ended].find(([name]) => name.toLowerCase() === key);
@@ -1697,6 +1706,7 @@ export function resolvedOrphanEnds(
     proof: (a: string) => LogoutProof,
     now: number,
     retriesDropped: (a: string) => boolean = () => false,
+    settledBelow: SettledBelow = () => null,
 ): { account: string; reason: string; confirmed: string; dropped?: true }[] {
     const out: { account: string; reason: string; confirmed: string; dropped?: true }[] = [], busyKeys = new Set(busy.map(b => b.toLowerCase()));
     for (const [account, end] of ended) {
@@ -1706,6 +1716,12 @@ export function resolvedOrphanEnds(
         try { p = proof(account); } catch { continue; }
         if (p.state === 'held' && p.attemptId === named && droppedRetry(p, account, retriesDropped)) {
             out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
+            continue;
+        }
+        // The named attempt is the settled session or one of the dead pre-connect attempts above it.
+        const below = p.state === 'held' ? settledRetry(account, retriesDropped, settledBelow) : null;
+        if (below && named >= below.attemptId) {
+            out.push({ account, reason: end.reason, confirmed: below.attemptId, ...(below.end === 'disconnected' ? { dropped: true as const } : {}) });
             continue;
         }
         if (p.state !== 'confirmed' || !Number.isFinite(p.loggedOutAt) || now - p.loggedOutAt < ORPHAN_SETTLE_MS) continue;
@@ -1725,13 +1741,16 @@ export function resolvedOrphanEnds(
 // swarm's, so they are left as they are.
 // `trade` comes from the job's script. An aio-logistics job can run a brain mission instead of a trade; the live
 // update reads the run's own work entry and lists such a run in the mark's `others`, so a listed run is drained.
-export type DrainRun = { accounts: readonly string[]; host: boolean; standing: boolean; trade: boolean; drained: readonly string[] };
+// `ironman`: a job of the Ironman live runner is not drained. It holds no update (its sessions name no work entry), it
+// runs its pinned release through a pull (packages/core/src/release-pin-load.ts) and takes the new one at its next stage
+// edge, so a drain stop would only end a plan row.
+export type DrainRun = { accounts: readonly string[]; host: boolean; standing: boolean; trade: boolean; drained: readonly string[]; ironman?: boolean };
 export function drainStopAccounts(pending: PendingUpdate | null, now: number, runs: readonly DrainRun[], busy: readonly string[]): string[] {
     if (!pending || now - (pending.since ?? pending.at) < DRAIN_STOP_MS) return [];
     const skip = new Set(busy.map(b => b.toLowerCase())), nonTrade = new Set((pending.others ?? []).map(o => o.toLowerCase())), out: string[] = [];
     for (const r of runs) {
         const trade = r.trade && !r.accounts.some(a => nonTrade.has(a.toLowerCase()));
-        if (r.host || r.standing || trade || !r.drained.length) continue;
+        if (r.host || r.standing || r.ironman || trade || !r.drained.length) continue;
         if (r.accounts.some(a => PROTECTED_ACCOUNTS.includes(a.toLowerCase()) || skip.has(a.toLowerCase()))) continue;
         out.push(...r.accounts);
     }
@@ -1956,6 +1975,12 @@ export function observeSwarmInfraFault(breaker: InfraCircuitBreaker, errorOrText
     if (!kind) return false;
     breaker.recordFailure(errorOrText, kind);
     return true;
+}
+
+/** A failed swarm start. One account's admission refusal holds that account only (its row shows the refusal); it never
+ * opens the shared infra circuit, which holds every account's start. */
+export function observeSwarmStartFailure(breaker: InfraCircuitBreaker, error: unknown): boolean {
+    return error instanceof SessionAdmissionError ? false : observeSwarmInfraFault(breaker, error);
 }
 
 export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2), root = repoRoot): Promise<void> {
@@ -2290,7 +2315,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     if (gateHeld && !diedRun && !successfulEnd(own) && !/^stopped\b|^release-paused\b/i.test(own)
                         && lastResultLine !== undefined && isClaimHeldResult(lastResultLine)) {
                         try {
-                            if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') keepEnded = false;
+                            if (readLogoutProof(account, liveAccountServer(account, root), { base: root }).state !== 'held') keepEnded = false;
                         } catch { /* keep ended on unreadable proof */ }
                     }
                     const outcomeActId = chainOutcomeActivity(run.chainActivityIds, lastResultLine, run.activityId ?? run.outcomeActivityId);
@@ -2325,7 +2350,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                 });
                                 if (outcomeRes.outcome.kind === 'infra_fault' && !diedRun && !successfulEnd(own)) {
                                     try {
-                                        if (readLogoutProof(account, LIVE_SERVER, { base: root }).state !== 'held') {
+                                        if (readLogoutProof(account, liveAccountServer(account, root), { base: root }).state !== 'held') {
                                             keepEnded = false;
                                             if (syncPhaseComplete) {
                                                 clearTransientEnded(account, run.started, run.revision);
@@ -2939,19 +2964,24 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 if (r.released) leaseRefusals.delete(r.account); else leaseRefusals.set(r.account, r.reason);
             }
             const busy = [...runs.values()].flatMap(r => r.accounts).concat(inheritedRecoveries.map(r => r.account), activeRecoveryAccounts);
+            // Each account's receipts sit under the server of its login (session-admission.ts liveAccountServer).
+            const servers = new Map<string, string>();
+            const serverOf = (a: string) => servers.get(a) ?? servers.set(a, liveAccountServer(a, root)).get(a)!;
             const producer = (a: string, id: string) => {
-                const receipt = listAttempts(a, LIVE_SERVER, { base: root }).find(x => x.attemptId === id)?.receipt;
+                const receipt = listAttempts(a, serverOf(a), { base: root }).find(x => x.attemptId === id)?.receipt;
                 return receipt ? { pid: receipt.owner.pid, createdAt: receipt.createdAt, updatedAt: receipt.updatedAt } : undefined;
             };
             const accounts = planned.flatMap(p => p.accounts).concat(
                 lifecycleReadRoots(root).flatMap(lcRoot => lifecycleAccounts(join(lcRoot, 'live', LIVE_SERVER))),
             );
             const dropRetries = droppedSessionRetries(planned), retriesDropped = (a: string) => dropRetries.has(a.toLowerCase());
-            for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), producer, pidAlive, orphanStartsLookup, retriesDropped)) {
+            const proofOf = (a: string) => readLogoutProof(a, serverOf(a), { base: root });
+            const settledBelow = (a: string) => sessionBelowDeadPreConnects(a, serverOf(a), { base: root }, pidAlive, Date.now());
+            for (const [a, reason] of orphanedSessionEnds(accounts, ended, busy, proofOf, producer, pidAlive, orphanStartsLookup, retriesDropped, settledBelow)) {
                 ended.set(a, { at: Date.now(), reason });
                 console.log(`SWARM end ${a} ${reason}`);
             }
-            const resolved = resolvedOrphanEnds(ended, busy, a => readLogoutProof(a, LIVE_SERVER, { base: root }), Date.now(), retriesDropped);
+            const resolved = resolvedOrphanEnds(ended, busy, proofOf, Date.now(), retriesDropped, settledBelow);
             for (const r of resolved) {
                 ended.delete(r.account);
                 console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the server dropped' : 'logout confirmed for'} attempt ${r.confirmed}`);
@@ -3210,6 +3240,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 return {
                     accounts: run.accounts, host: !!run.host, standing: !!p?.job.standing,
                     trade: !!p && /(?:^|\/)aio-logistics\.ts$/.test(p.job.script), drained: p ? updateDrainOf(pendingUpdate, p.job) : [],
+                    ironman: !!p && ironmanJobAccount(p.job) !== null,
                 };
             });
             const busyRecovery = [...recoveryDispatch.activeList.map(r => r.account), ...inheritedRecoveries.map(r => r.account)];
@@ -3284,7 +3315,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         const s = statusHit(a)?.data;
                         if (!standingEndRetryable(end, job, jobSig, s?.result)) continue;
                         let settled = false;
-                        try { const lp = readLogoutProof(a, LIVE_SERVER, { base: root }); settled = lp.state === 'confirmed' && Date.now() - lp.loggedOutAt >= 120_000; } catch { /* ignore */ }
+                        try { const lp = readLogoutProof(a, liveAccountServer(a, root), { base: root }); settled = lp.state === 'confirmed' && Date.now() - lp.loggedOutAt >= 120_000; } catch { /* ignore */ }
                         if (!standingRetryDue(s, settled, Date.now())) continue;
                         ended.delete(key!);
                         endedByLower.delete(a.toLowerCase());
@@ -3297,7 +3328,10 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     const steps = liveRepairSteps({
                         accounts: p.accounts, end: a => endedByLower.get(a.toLowerCase())?.[1], now: Date.now(),
                         stopFile: a => stopFlagsPresent.has(a.toLowerCase()) || hasStopFile(a, root),
-                        logout: a => liveRepairLogoutOf(a, { serverOf: accountServer, fallback: LIVE_SERVER, read: (acc, server) => readLogoutProof(acc, server, { base: root }) }),
+                        logout: a => liveRepairLogoutOf(a, {
+                            serverOf: acc => liveAccountServer(acc, root), fallback: LIVE_SERVER, read: (acc, server) => readLogoutProof(acc, server, { base: root }),
+                            below: (acc, server) => sessionBelowDeadPreConnects(acc, server, { base: root }, pidAlive, Date.now()),
+                        }),
                     });
                     for (const { account: a, step } of steps) {
                         const hit = endedByLower.get(a.toLowerCase()), key = hit![0], end = hit![1];
@@ -3389,7 +3423,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                                 infraBreaker.recordSuccess('server_drain');
                                 for (const a of go) st[a] = 'starting';
                             } catch (e) {
-                                observeSwarmInfraFault(infraBreaker, e);
+                                observeSwarmStartFailure(infraBreaker, e);
                                 for (const a of go) st[a] = `paused: ${String(e)}`;
                             }
                         }

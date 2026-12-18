@@ -4,7 +4,7 @@ import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
 import { READY_ROWS_FILE, loadReadyRows, parseReadyRows, readyCut, readyStopLines, stageRowId } from './ready-gate';
 
-const ok = { reviews: ['#2630'], practice: 'hosted run 47615381221 seeds 7,8,9' };
+const ok = { reviews: ['#2630'], practice: 'hosted run 47615381221 seeds 7,8,9', method: 'bronze axe is the best axe owned at the row' };
 const plan = ['plan-00-start', 'plan-01-cooks-assistant', 'plan-02-waterfall', 'plan-03-fight-arena'].map(id => ({ id }));
 
 describe('ready gate', () => {
@@ -41,6 +41,8 @@ describe('ready gate', () => {
         expect(() => parseReadyRows(JSON.stringify({ rows: { waterfall: { practice: 'x' } } }))).toThrow(/reviews/);
         expect(() => parseReadyRows(JSON.stringify({ rows: { waterfall: { reviews: ['2630'], practice: 'x' } } }))).toThrow(/reviews/);
         expect(() => parseReadyRows(JSON.stringify({ rows: { waterfall: { reviews: ['#2630'], practice: ' ' } } }))).toThrow(/practice/);
+        expect(() => parseReadyRows(JSON.stringify({ rows: { waterfall: { reviews: ['#2630'], practice: 'x' } } }))).toThrow(/"method"/);
+        expect(() => parseReadyRows(JSON.stringify({ rows: { waterfall: { reviews: ['#2630'], practice: 'x', method: ' ' } } }))).toThrow(/"method"/);
         expect(() => parseReadyRows(JSON.stringify({ rows: { Waterfall: ok } }))).toThrow(/plan row id/);
     });
 

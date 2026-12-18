@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ironmanGroundRules } from './ironman-ground';
+import { IRONMAN_PARTNER_QUEST_ITEM_IDS } from './ironman-loss-gate';
 import { playerNameForms } from '../../../vendor/rs-sdk/sdk/action-quantity';
 import { writeAtomicFile } from './atomic-file';
 import { listedAccounts } from './fleet';
@@ -208,17 +209,9 @@ export function tradePartners(server: string): Set<string> {
 
 /**
  * The items a trade can hold without ending Iron Man status (rs-sdk `isPartnerQuestItem`): the Shield of Arrav and
- * Heroes' Quest hand-overs, which need another player. Noted forms count too.
+ * Heroes' Quest hand-overs, which need another player, and their noted forms. One home: ironman-loss-gate.ts.
  */
-export const IRONMAN_TRADE_ITEMS: ReadonlySet<number> = new Set([
-    759, // phoenixkey2: the weapon store key
-    763, // arravshield1
-    765, // arravshield2
-    769, // arravcertificate
-    1577, // petecandlestick
-    1586, // misc_key
-    1588, // grip_keys
-]);
+export const IRONMAN_TRADE_ITEMS: ReadonlySet<number> = IRONMAN_PARTNER_QUEST_ITEM_IDS;
 
 /** The refusal for accepting a trade on an Iron Man stage, or null when every offered item on both sides is exempt. */
 export function ironmanTradeRefusal(state: any, exempt: (id: number) => boolean = id => IRONMAN_TRADE_ITEMS.has(id)): string | null {

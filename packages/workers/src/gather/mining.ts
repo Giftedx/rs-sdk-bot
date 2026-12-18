@@ -1755,6 +1755,14 @@ const EXIT_PORTALS = [
 ];
 const RUNE_ESSENCE = 1436;
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
+// The collision data that s.sdk.findPath reads, loaded on first use.
+let sdkTileWalkable: ((level: number, x: number, z: number) => boolean) | undefined;
+export function essenceMineWalkable(x: number, z: number): boolean {
+    sdkTileWalkable ??= (require('../../../../vendor/rs-sdk/sdk/pathfinding') as {
+        isTileWalkable: (level: number, x: number, z: number) => boolean;
+    }).isTileWalkable;
+    return sdkTileWalkable(0, x, z);
+}
 
 const refusedPickWields = new WeakMap<Session, Set<number>>();
 export function essencePickWieldLevel(id: number): number | undefined {
@@ -1928,7 +1936,13 @@ export function findVarrockBankBooth(
 }
 
 // Follow the 5x5 rock perimeter toward its exit. Corners cost a step but cannot be mined from.
-export function essenceExitStep(rock: { x: number; z: number }, p: { worldX: number; worldZ: number }) {
+// Each rock has blocked tiles on its perimeter (NE: 2927,4847 and 2928,4847 in the SDK collision data), so the
+// shorter way round can be shut. With `walkable`, take the shorter way whose tiles are all open, else the other way.
+export function essenceExitStep(
+    rock: { x: number; z: number },
+    p: { worldX: number; worldZ: number },
+    walkable?: (x: number, z: number) => boolean,
+) {
     const i = ESSENCE_ROCKS.findIndex(r => r.x === rock.x && r.z === rock.z);
     const portal = EXIT_PORTALS[i];
     if (!portal || !isEssenceKnifeSideTile(rock, p)) return;
@@ -1949,10 +1963,25 @@ export function essenceExitStep(rock: { x: number; z: number }, p: { worldX: num
     });
     const start = ring.findIndex(t => t.x === p.worldX && t.z === p.worldZ);
     const end = ring.findIndex(t => t.x === aim.x && t.z === aim.z);
+    if (start < 0 || end < 0) return;
     const delta = (end - start + 36) % 24 - 12;
     if (!delta) return;
-    for (let n = Math.min(2, Math.abs(delta)); n > 0; n--) {
-        const dest = ring[(start + Math.sign(delta) * n + 24) % 24]!;
+    const routes = [
+        { sign: Math.sign(delta), length: Math.abs(delta) },
+        { sign: -Math.sign(delta), length: 24 - Math.abs(delta) },
+    ];
+    const open = (r: { sign: number; length: number }) => {
+        if (!walkable) return true;
+        for (let k = 1; k <= r.length; k++) {
+            const t = ring[(start + r.sign * k + 24) % 24]!;
+            if (!walkable(t.x, t.z)) return false;
+        }
+        return true;
+    };
+    const route = walkable ? routes.find(open) : routes[0];
+    if (!route) return;
+    for (let n = Math.min(2, route.length); n > 0; n--) {
+        const dest = ring[(start + route.sign * n + 24) % 24]!;
         if (isEssenceKnifeSideTile(rock, dest)) return dest;
     }
 }
@@ -1968,6 +1997,7 @@ export async function mineEssenceBatch(
         gain: (n: number) => void;
         skipInitialClick?: boolean;
         runeRock?: { x: number; z: number };
+        walkable?: (x: number, z: number) => boolean;
         knife?: {
             cut: () => KnifeAction[] | undefined;
             loc: { x: number; z: number; id: number; opIndex: number };
@@ -2068,7 +2098,7 @@ export async function mineEssenceBatch(
         }
         if (stride && o.runeRock && curPlayer && s.tick() === lastOutput + 1 && s.direct) {
             stride = false;
-            const dest = essenceExitStep(o.runeRock, curPlayer);
+            const dest = essenceExitStep(o.runeRock, curPlayer, o.walkable);
             if (!dest || !(curPlayer.runEnergy >= 2)) {
                 allowStep = false;
                 continue;
@@ -2994,6 +3024,7 @@ export async function runEssenceGatherer(
             },
             skipInitialClick: preClicked,
             runeRock: hasFastBank && hasBestPick() && typeof s.sdk.findPath === 'function' ? targetRock : undefined,
+            walkable: essenceMineWalkable,
             ...(useKnife && typeof s.direct === 'function'
                 ? {
                     knife: {

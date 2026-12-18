@@ -1647,6 +1647,12 @@ export const KNIGHT = /^knight of ardougne$/i;
 export const COINS_RE = /^coins$/i;
 export const RANGE = 16;
 export const KEEP_FREE = 2;
+// The knight farm keeps coins and food in the pack. Quest items that earlier rows leave there take the food slots: with
+// 26 items held, the baker's shop sells one loaf a trip, and the farm then waits offline for a "bakery depleted" while
+// the shop has 9 loaves (route chain 50239380440 seed 8, six waits, row failed). The bank trip therefore banks what
+// the farm does not use when fewer than KNIGHT_FOOD_ROOM slots are free. The quest rows take their items from the bank.
+export const KNIGHT_FOOD_ROOM = 10;
+export const knightPackDepositDue = (packLength: number) => 28 - packLength - KEEP_FREE < KNIGHT_FOOD_ROOM;
 export const DMG = 3;
 
 const COOKED_IDS = new Set([329, 333, 379, 330, 334, 380, 385, 386]);
@@ -1796,6 +1802,10 @@ export const knightShopBackoff = (bought: number, heldHeal: number, fillTo?: num
 export const BAKER_LOCK_TICKS = 1500 + 20;
 export const bakerLocked = (v: { stole: boolean; sessionStart: number; lastSteal: number; clock: number }) =>
     v.stole && v.clock - Math.max(v.sessionStart, v.lastSteal) < BAKER_LOCK_TICKS;
+// A baker who does not open his shop is the server's lock, which the steal record can miss: the record is kept for each
+// account name, and the steal can be on an earlier session (route chain 50231091788 seed 9: knight-coins stole 3 cakes,
+// and thieve-knights read "bakery depleted" and waited offline 5 times while the shop stayed shut).
+export const bakerRefusedTrade = (message: string | undefined) => /timed out waiting for shop to open/i.test(message ?? '');
 // A meal stolen and eaten during the same trip still replenished the thief.
 export const knightEmptyTrips = (prior: number, stolenOnTrip: number, foodGain: number) =>
     stolenOnTrip > 0 || foodGain > 0 ? 0 : prior + 1;
@@ -2987,7 +2997,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     if (!d.success) lastFail = `deposit notes:${d.message}`;
                 }
             }
-            if (28 - inv().length - KEEP_FREE <= 0) {
+            if (knightPackDepositDue(inv().length)) {
                 await depositPack(
                     s,
                     i => /^coins$/i.test(i.name) || FOOD_ORDER.some(re => re.test(i.name)) || (stunMuxEnabled && isStunMultiplexSupply(i, stunAlchIds)),
@@ -3367,6 +3377,12 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
             if (!o.success) {
                 lastFail = `shop:${o.message}`;
                 shopRetryAt = clock() + 100;
+                // The lock runs from this login (bakerLocked), so the stall feeds the thief, not an offline wait.
+                if (bakerRefusedTrade(o.message) && !stole) {
+                    stole = true;
+                    writeSteal();
+                    console.log(`BAKER_REFUSED lock from login t=${now()}`);
+                }
                 return;
             }
             let free = 28 - inv().length - 1;

@@ -13,7 +13,7 @@ function fixture(t: Travel, end: { x: number; z: number } | null) {
     const calls: any[] = [];
     const state: any = {
         player: { worldX: t.from!.x, worldZ: t.from!.z - 1, level: 0 },
-        nearbyNpcs: [{ index: 7, name: 'Shantay Guard', distance: 1 }],
+        nearbyNpcs: [{ index: 7, name: (t.run as { npc: string }).npc, distance: 1 }],
         nearbyLocs: [],
         dialog: { isOpen: false, isWaiting: false, options: [] },
     };
@@ -40,4 +40,16 @@ test('a short NPC passage arrives only on its landing', async () => {
     // The guard did not move the player: still north of the gate, 2 tiles from the landing.
     const stuck = fixture(shantay, null);
     expect(await stuck.run()).toMatchObject({ ok: false, reason: 'timeout' });
+});
+
+test('the toll gate passage from 3267,3229 is not done one tile short of its landing', async () => {
+    const toll = npcTravel(records.filter(r => r.id === 'borderguard1:al-kharid-east-of-the-toll-gate'))
+        .find(t => t.from!.x === 3267 && t.from!.z === 3229)!;
+    expect(toll.to).toMatchObject({ x: 3268, z: 3227, level: 0 });
+    // heroes-quest seeds 8 and 9: the player stepped to 3267,3228 (west of the gate, diagonal to the landing) during
+    // the talk. That is not a crossing: the walk after it went round the fence (101 ticks against a floor of 11).
+    const short = fixture(toll, { x: 3267, z: 3228 });
+    expect(await short.run()).toMatchObject({ ok: false, reason: 'timeout' });
+    const through = fixture(toll, { x: 3268, z: 3227 });
+    expect(await through.run()).toMatchObject({ ok: true });
 });
