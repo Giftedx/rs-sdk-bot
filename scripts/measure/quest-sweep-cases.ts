@@ -535,6 +535,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => i.id !== 379), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
           { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) },
+    // The same row from the Ardougne market, where route chain 50221659778 seed 7 left the account after holy-grail, with
+    // the 3 planks, the mind bomb, the unfired bowl, the lobster pot and the silk not owned: the dragon sweep stages 3 shop
+    // buys (Catherby, Burthorpe, Varrock) and 6 gathers (planks north of Ardougne, clay, bucket, water, soft clay, bowl).
+    { key: 'extra:dragon-slayer-row-stage-ardougne', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_dragon',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'dragon-slayer'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2669, z: 3310, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => ![379, 960, 1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
+          { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_SWEEP_BANK_DONE \{[^\r\n]*"buys":\[[0-9]/m.test(s) },
     ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
       ['resume-s10-spawn', [{ id: 590, count: 1 }], /^QUEST_SWEEP_GATHER .*"item":33,"how":"spawn"/m, /^QUEST_SWEEP_LIGHT /m]] as const).map(([mode, banked, has, hasNot]) =>
       ({ key: `extra:sweep-ikov-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
