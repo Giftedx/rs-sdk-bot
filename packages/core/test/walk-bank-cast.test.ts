@@ -1,0 +1,107 @@
+import { expect, test } from 'bun:test';
+import { planTrip, runesSpent } from '../src/trip';
+import { createWorld, type PathLength, type Tile } from '../src/world';
+import { loadTravel, travelAllowed } from '../src/travel';
+import { fakeGame } from './fakegame';
+
+// Live: HaggisIron at Rellekka (2629,3692) with 3 air, 1 fire and 1 law rune in the pack and air and law runes in the
+// bank, a woodcutting bank route to Seers bank (2727,3492). The plan cast Varrock Teleport to Edgeville bank, took 2 air
+// runes there for Camelot Teleport, and then had 2 air runes and no law rune: "Camelot teleport: cannot cast now (needs
+// 5 airrune, 1 lawrune)".
+const rellekka: Tile = { x: 2629, z: 3692, level: 0 }, seersBank: Tile = { x: 2727, z: 3492, level: 0 }, edgeBank: Tile = { x: 3094, z: 3491, level: 0 };
+const travels = loadTravel('');
+const varrock = travels.find(t => t.id === 'spell:varrock_teleport:to')!;
+const camelot = travels.find(t => t.id === 'spell:camelot_teleport:to')!;
+// Walks up to 150 tiles: Rellekka to Seers bank (200) needs a teleport, Varrock to Edgeville bank (about 120) does not.
+const pathLength: PathLength = (a, b, _bl, tol) => { const d = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)); return d <= 150 ? Math.max(0, d - tol) : null; };
+const pack = { skills: { magic: 88 }, varps: {}, items: ['airrune', 'firerune', 'lawrune'], counts: { airrune: 3, firerune: 1, lawrune: 1 }, coins: 60, packSlots: 6 };
+const stock = { coins: 4819, items: { airrune: 100, firerune: 100, lawrune: 28 } };
+
+test('a bank stop after a teleport takes the runes that the teleport spent', () => {
+    expect(varrock.to).toMatchObject({ x: 3213, z: 3424 });
+    expect(camelot.to).toMatchObject({ x: 2757, z: 3478 });
+    const w = createWorld({ transports: [], doors: [], travel: [varrock, camelot], pathLength });
+    const plan = planTrip(w, rellekka, seersBank, pack, stock, [edgeBank])!;
+    expect(plan).not.toBeNull();
+    expect(plan.legs.map(l => l.kind === 'travel' ? l.travel.id : l.kind)).toEqual(['spell:varrock_teleport:to', 'walk']);
+    expect(plan.bank?.at).toEqual(edgeBank);
+    expect(plan.bank?.then.map(l => l.kind === 'travel' ? l.travel.id : l.kind)).toEqual(['spell:camelot_teleport:to', 'walk']);
+    // The pack at the bank: the start pack less the Varrock runes, plus what the stop takes.
+    const spent = runesSpent(plan.legs);
+    expect(spent).toEqual({ firerune: 1, airrune: 3, lawrune: 1 });
+    const atBank: Record<string, number> = {};
+    for (const [i, n] of Object.entries(pack.counts)) atBank[i] = n - (spent[i] ?? 0);
+    for (const [i, n] of Object.entries(plan.bank!.items)) atBank[i] = (atBank[i] ?? 0) + n;
+    expect(plan.bank?.items).toEqual({ airrune: 5, lawrune: 1 });
+    expect(travelAllowed(camelot, { ...pack, counts: atBank })).toBe(true);
+});
+
+test('runesSpent counts no rune that a worn or held staff gives', () => {
+    const legs = [{ kind: 'travel', travel: camelot }, { kind: 'walk', to: seersBank }] as any;
+    expect(runesSpent(legs)).toEqual({ airrune: 5, lawrune: 1 });
+    expect(runesSpent(legs, ['staff_of_air'])).toEqual({ lawrune: 1 });
+    expect(runesSpent(legs, [], ['staff_of_air'])).toEqual({ lawrune: 1 });
+});
+
+// A bank shown open with nothing to take: the bank stop takes nothing and closes the bank.
+function bankOpenGame(at: Tile) {
+    const g = fakeGame({ x: at.x, z: at.z, level: at.level });
+    g.state.bank = { isOpen: true, items: [] };
+    (g as any).bankObservation = () => (g.state.bank?.isOpen ? { generation: 1, items: [] } : null);
+    (g.bot as any).closeBank = async () => { g.state.bank = { isOpen: false, items: [] }; return { success: true }; };
+    return g;
+}
+
+test('a cast after a bank stop that the pack cannot pay is replanned from the bank, not failed', async () => {
+    const { goTo } = await import('../src/walk');
+    const g = bankOpenGame(edgeBank);
+    const asked: { from: Tile; to: Tile; law: number }[] = [];
+    const world: any = {
+        route: (a: Tile, b: Tile, acct: { counts?: Record<string, number> }) => {
+            asked.push({ from: a, to: b, law: acct.counts?.lawrune ?? 0 });
+            return { ok: true, cost: 30, legs: [{ kind: 'walk', to: b }] };
+        },
+    };
+    const lines: string[] = [], log = console.log;
+    console.log = (...a: unknown[]) => { lines.push(a.join(' ')); };
+    try {
+        const r = await goTo(g as any, world, seersBank, { skills: { magic: 88 }, varps: {}, items: [] }, {
+            noHarmCheck: true,
+            legTimeoutTicks: 20,
+            precomputedPlan: {
+                from: edgeBank,
+                to: seersBank,
+                plan: { cost: 40, legs: [], bank: { at: edgeBank, coins: 0, items: {}, then: [{ kind: 'travel', travel: camelot, to: camelot.to } as any, { kind: 'walk', to: seersBank }] } },
+            },
+        });
+        expect(r.ok).toBe(true);
+    } finally {
+        console.log = log;
+        g.stop();
+    }
+    expect(asked).toEqual([{ from: edgeBank, to: seersBank, law: 0 }]);
+    expect(g.calls).toContain(`walk ${seersBank.x},${seersBank.z}`);
+    const replan = lines.find(l => l.startsWith('WALK_REPLAN_NO_SPELLS '));
+    expect(replan).toBeDefined();
+    expect(JSON.parse(replan!.slice('WALK_REPLAN_NO_SPELLS '.length))).toMatchObject({ part: 'after-bank', failed: 'Camelot teleport: cannot cast now (needs 5 airrune, 1 lawrune)', ok: true });
+});
+
+test('a cast on the first legs that the pack cannot pay is replanned to the goal', async () => {
+    const { goTo } = await import('../src/walk');
+    const g = fakeGame({ x: rellekka.x, z: rellekka.z, level: 0 });
+    const world: any = { route: (_a: Tile, b: Tile) => ({ ok: true, cost: 200, legs: [{ kind: 'walk', to: b }] }) };
+    const log = console.log;
+    console.log = () => {};
+    try {
+        const r = await goTo(g as any, world, seersBank, { skills: { magic: 88 }, varps: {}, items: [] }, {
+            noHarmCheck: true,
+            legTimeoutTicks: 20,
+            precomputedPlan: { from: rellekka, to: seersBank, plan: { cost: 40, legs: [{ kind: 'travel', travel: camelot, to: camelot.to } as any, { kind: 'walk', to: seersBank }] } },
+        });
+        expect(r.ok).toBe(true);
+    } finally {
+        console.log = log;
+        g.stop();
+    }
+    expect(g.calls).toContain(`walk ${seersBank.x},${seersBank.z}`);
+});
