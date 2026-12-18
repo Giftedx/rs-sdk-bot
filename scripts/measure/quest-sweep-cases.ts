@@ -1277,7 +1277,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         // %upass 2-4 in the upper cave (upass-resume.ts inUpassSwing, inUpassOrbs, upassArea2Step and the horn), which the
         // sweep refused: "Underground Pass journal stage 2 has no resume from the start tile or from x,z,0". swing:
         // between rockslides 4 and 5 (%upass 2). orbs: west of the portcullis (%upass 2). cages: between the two cage
-        // doors (%upass 3). unicorn: the horn held at the smashed cage, west of the boulder (%upass 4). Benches:
+        // doors (%upass 3). unicorn: the horn held north of the smashed cage, west of the boulder (%upass 4). Benches:
         // extra:sweep-upass-resume-swing, extra:sweep-upass-resume-orbs, extra:sweep-upass-resume-cages and
         // extra:sweep-upass-resume-unicorn.
         ...([
@@ -1285,7 +1285,7 @@ export function buildQuestSweepCases(): BenchCase[] {
             (s: string) => /^MILESTONE swing [\s\S]*^MILESTONE grid /m.test(s) && !/^MILESTONE 2 /m.test(s)],
           ['orbs', PRESETS.quest_upass_orbs!, { x: 2464, z: 9677, level: 0 }, 'orbs', (s: string) => /^MILESTONE orbs [\s\S]*^MILESTONE 3 /m.test(s) && !/^MILESTONE grid /m.test(s)],
           ['cages', PRESETS.quest_upass_area2!, { x: 2381, z: 9619, level: 0 }, 'area2', (s: string) => /^MILESTONE unicorn side [\s\S]*^MILESTONE 4 /m.test(s) && !/^LEDGE /m.test(s)],
-          ['unicorn', PRESETS.quest_upass_paladins!, { x: 2372, z: 9600, level: 0 }, 'paladins', (s: string) => /^MILESTONE badges [\s\S]*^MILESTONE 5 /m.test(s) && !/^MILESTONE 4 /m.test(s)],
+          ['unicorn', PRESETS.quest_upass_paladins!, { x: 2373, z: 9605, level: 0 }, 'paladins', (s: string) => /^MILESTONE badges [\s\S]*^MILESTONE 5 /m.test(s) && !/^MILESTONE 4 /m.test(s)],
         ] as const).map(([name, preset, position, block, steps]) => ({
           key: `extra:sweep-upass-resume-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], timeoutMs: 900_000,
           pass: (s: string) => resumed(s) && s.includes(`"from":${UPASS_STAGES.indexOf(block)},`) && steps(s),
