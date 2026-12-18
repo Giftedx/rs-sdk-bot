@@ -906,14 +906,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: s => ok(s) && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE trade') },
     { key: 'extra:direct-quest-cook', script: 'scripts/generated/quest-cook.ts', preset: 'quest_cook', scriptArgs: [], pass: s => ok(s) && s.includes('Cook flag=complete') },
     { key: 'extra:master-quest-cook', script: 'scripts/aio.ts', preset: 'quest_cook', scriptArgs: ['quester', 'sweep', 'cook'], pass: ok },
-    // Witch's Potion from Falador with no eye of newt: Jatix is 66 tiles off and Betty 121. shop-seen-seed.ts writes the
-    // record of the live Jatix vial shelf (5 of 30 opens stocked, the last 13 hours before the run) for Jatix's eye of
-    // newt: 5 expected misses at 12 ticks each put Jatix at 126, so the sweep buys at Betty. With no record it buys at
-    // Jatix. The practice shelf is stocked: the case proves the choice, not a live tick saving.
+    // Witch's Potion from Taverley with no eye of newt: Jatix and Betty are both on the way to Hetty (detour 0), and
+    // with no record the nearer Jatix goes first. shop-seen-seed.ts writes the record of the live Jatix vial shelf (5 of
+    // 30 opens stocked, the last 13 hours before the run) for Jatix's eye of newt: 5 expected misses at 12 ticks each
+    // put Betty first. The practice shelf is stocked: the case proves the choice, not a live tick saving.
     ...([['camped', 'scripts/measure/shop-seen-seed.ts jatixs-herblore-shop 221 30 6 13', 'Betty'], ['no-record', 'scripts/measure/shop-seen-seed.ts jatixs-herblore-shop 221 0 6 13', 'Jatix']] as const).map(([variant, seed, npc]) =>
       ({ key: `extra:sweep-hetty-newt-${variant}`, script: 'scripts/chain.ts', preset: 'quest_hetty', timeoutMs: 300_000,
         scriptArgs: [seed, 'scripts/aio-quester.ts sweep hetty'],
-        presetConfig: { ...PRESETS.quest_hetty!, position: { x: 2965, z: 3380, level: 0 }, coins: 1000, inventory: PRESETS.quest_hetty!.inventory!.filter(i => i.id !== 221) },
+        presetConfig: { ...PRESETS.quest_hetty!, position: { x: 2895, z: 3440, level: 0 }, coins: 1000, inventory: PRESETS.quest_hetty!.inventory!.filter(i => i.id !== 221) },
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s)
           && new RegExp(`^ {2}\\| QUEST_SWEEP_BUY \\{"item":221,[^\\r\\n]*"npc":"${npc}",[^\\r\\n]*"after":1,`, 'm').test(s) } as BenchCase)),
     { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
