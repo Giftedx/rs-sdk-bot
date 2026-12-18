@@ -209,7 +209,10 @@ export function rankAltarCandidates(
     const fixedEntryEsts = fixedTravels.map(ft => entryEst(ft.from));
 
     const ranked = pool.map(altar => {
-        let est = cheb(from, altar.stand) + (from.level === altar.stand.level ? 0 : 3);
+        // The direct walk is counted at its surface distance too. By its raw z, an altar from the Ardougne sewers
+        // (2632,9694) was nearer through any quest exit than by the sewer ladder: the Hazeel cult stairs ranked the
+        // Monastery (route cost 98) before East Ardougne Church (route cost 30).
+        let est = planeEst(from, altar.stand) + (from.level === altar.stand.level ? 0 : 3);
         let lb = planeLb(from, altar.stand);
         for (const t of anywhereTeles) {
             const c = t.cost + cheb(t.to, altar.stand) + (t.to.level === altar.stand.level ? 0 : 3);

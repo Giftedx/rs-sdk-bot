@@ -5,8 +5,9 @@
 // 2613,9485 opened loc_2559 (lock_inversed) at 2601,9482, went out to 2601,9481 and failed "stops 9 tiles short". On
 // practice the door is an invisible wall for 3 ticks after the pick (open_and_close_door), and the lockstep walk starts
 // inside them, so practice did not see it.
-// This blocks such doors in the SDK session for the start of the walk, and walkTo does not open a blocked door. It can
-// go when the pinned SDK holds Giftedx/rs-sdk PR 27, in which findDoorsAlongPath keeps only the doors a path needs.
+// This blocks such doors in the SDK session for the start of the walk, and walkTo does not open a blocked door. An SDK
+// version of the same filter (Giftedx/rs-sdk PR 27, closed) gave the same ticks on extra:door-pick-walk-yanille (hosted
+// runs 50192617885 and 50192619256: 13, 24, 13 on seeds 7, 8, 9), so the guard stays here.
 //
 // The paths come from the query that walkTo itself uses (sdk.sendFindPath): the account's door policy
 // (world/pathfinding.ts installDoorPolicy) shuts the doors that the account cannot open. A bare findLongPath opens every
