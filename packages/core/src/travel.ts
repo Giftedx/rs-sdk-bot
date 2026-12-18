@@ -333,8 +333,12 @@ export function passageStart(e: { from: Tile; to: Tile; side?: string[] }): Tile
 // - troll_stronghold_stairs, troll_stronghold_stairstop, troll_stronghold_exit and troll_stronghold_top_exit_*:
 //   quest_troll.rs2:116-118 and :201-220, the stairs between the Troll Stronghold's three floors and its ways out, none
 //   with a check. Troll Romance ends on floor 1 (route-chain 50032824594 s7: no route from 2840,10049,1).
+// - viking_warrior_ladder_down: viking_thorvald.rs2:441-442, the ladder down from Thorvald's balcony. The Koschei fight
+//   puts the player on the balcony (2667,3692,1; viking_thorvald.rs2:419), and the ladder is its one way down. The
+//   arena ladder up (viking_warrior_ladder_up) is a transports.json row (knowledge NAMED_TRANSPORT_FILES).
 export const UNGATED_QUEST_PASSAGES: ReadonlySet<string> = new Set(['gertrudefence', 'watchladderdown', 'crandor_rock_opening', 'enclavecave', 'troll_pass_entrance', 'troll_pass_exit', 'death_fullstyle',
-    'troll_stronghold_stairs', 'troll_stronghold_stairstop', 'troll_stronghold_exit', 'troll_stronghold_top_exit_left', 'troll_stronghold_top_exit_mid', 'troll_stronghold_top_exit_right']);
+    'troll_stronghold_stairs', 'troll_stronghold_stairstop', 'troll_stronghold_exit', 'troll_stronghold_top_exit_left', 'troll_stronghold_top_exit_mid', 'troll_stronghold_top_exit_right',
+    'viking_warrior_ladder_down']);
 // Quest climbs with an Agility roll and no quest check, and the damage of a fall: floor(hitpoints * 5 / 100) + 1
 // (quest_troll.rs2:38, :67, :157, :190). Each needs Agility 15 (:18, :46, :140, :164). A climb down
 // (troll_climbingrocks_top :29-30, troll_mountain_rockstop :147-148) moves before the roll, so a fall still lands below;

@@ -49,12 +49,16 @@ import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
-import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { HERO_RESUME_FARES, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
+import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
+import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
+import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
+import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -456,6 +460,53 @@ export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView
     if ((row && 'error' in row) || supplyFloor <= cost) return row;
     const all = coinFarmStep(supplyFloor, view);
     return all && 'error' in all ? row : all;
+}
+
+/** The sweep of a started quest that QUEST_RESUME can read the stage of, when the row's first step to run is part of it. */
+export function startedResumeSweep(steps: readonly RowStep[], view: AccountView | null): string | undefined {
+    if (!view?.startedQuests?.size) return undefined;
+    const first = steps.find(s => stepDecision(s, view).run);
+    const quest = first?.quest?.toLowerCase();
+    if (!quest || !view.startedQuests.has(quest)) return undefined;
+    const sweep = steps.map(s => s.quest?.toLowerCase() === quest ? sweepQuestName(s.text) : undefined).find(Boolean);
+    return sweep && QUEST_RESUME[sweep] ? sweep : undefined;
+}
+
+/**
+ * The coin floor of a started quest's sweep at its journal stage: the sweep does not stage the preset items that the
+ * quest takes before that stage (QUEST_RESUME spent, sweep.ts resume), so a stage that spent the coins (995) needs no
+ * preset coins. An unknown stage keeps the whole floor.
+ */
+export function resumedSweepFloor(quest: string, stage: number | undefined, floor: number, level: (skill: string) => number): number {
+    const spent = stage === undefined ? [] : QUEST_RESUME[quest]?.spent?.(stage) ?? [];
+    return spent.includes(995) ? Math.max(0, floor - questSweepNeeds(quest, level).coins) : floor;
+}
+
+/**
+ * The index of the first row step that the knight farm must precede, when the row's first steps to run resume a quest
+ * that the account has started: those steps run first. The farm walks to Ardougne, so a farm before them leaves the
+ * quest mid-way, and its price can be wrong in two ways. The floor counts the preset coins of a quest whose stage spent
+ * them (resumedSweepFloor), and the status bank can miss coins that the quest itself banked: Peer the Seer deposits
+ * the whole pack with no bank interface open (viking_peer.rs2:186-215). Live HaggisIron on Thorvald's balcony priced a
+ * 5,482-coin farm from both. The quest's own sweep must need no more coins than the view holds (`sweepFloor`);
+ * otherwise, and when the first step to run is not part of a started quest, the result is 0 and the farm runs first.
+ */
+export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | null, sweepFloor: (quest: string) => number): number {
+    if (!view?.startedQuests?.size) return 0;
+    let quest: string | undefined;
+    for (let i = 0; i < steps.length; i++) {
+        const step = steps[i]!;
+        if (!stepDecision(step, view).run) continue;
+        const name = step.quest?.toLowerCase();
+        if (quest === undefined) {
+            if (!name || !view.startedQuests.has(name)) return 0;
+            quest = name;
+        }
+        if (name !== quest) return i;
+        const sweep = sweepQuestName(step.text);
+        if (sweep && sweepFloor(sweep) > view.coins) return 0;
+    }
+    return quest === undefined ? 0 : steps.length;
 }
 
 // A new session may only have seen the pack. Verify a shortfall at the bank the quest sweep would use
@@ -1671,10 +1722,49 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const { cost, itemOnlySatisfied, supply, farm } = quote;
     if (supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...supply })}`);
     if (farm && 'error' in farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${farm.error}`);
-    if (farm) {
-        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost, supply: supply?.coins.floor ?? 0, short: farm.short, step: farm.text })}`);
-        await runStep(farm.text);
+    const runFarm = async (q: typeof quote) => {
+        if (!q.farm || 'error' in q.farm) return;
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: q.cost, supply: q.supply?.coins.floor ?? 0, short: q.farm.short, step: q.farm.text })}`);
+        await runStep(q.farm.text);
+    };
+    // A started quest's own steps run before the farm (resumeBeforeFarm); the farm is priced again before the next step.
+    // The quest's floor counts its preset coins until its journal stage shows them spent (resumedSweepFloor).
+    const startView = curView;
+    const resumeSweep = farm ? startedResumeSweep(info.spec.steps, startView) : undefined;
+    let resumeStage: number | undefined;
+    if (resumeSweep) {
+        const r = QUEST_RESUME[resumeSweep]!;
+        try {
+            abortIfFlagged();
+            if (!activeSession || activeEnded) {
+                activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+                activeEnded = false;
+                watchSessionEnd(activeSession);
+            }
+            const s = activeSession;
+            resumeStage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+        } catch (error) {
+            emit(`PLAN_ROW_RESUME_STAGE_UNREAD ${JSON.stringify({ stage: stage.id, quest: resumeSweep, error: (error as Error).message.slice(0, 120) })}`);
+        }
     }
+    const farmBefore = farm && startView
+        ? resumeBeforeFarm(info.spec.steps, startView, q => {
+            const floor = stageSupply([q], startView.skills, id => startView.ownedCounts?.get(id) ?? 0, startView.coins, undefined, startView.pos).coins.floor;
+            return q === resumeSweep ? resumedSweepFloor(q, resumeStage, floor, k => levelForXp(startView.skills[k] ?? 0)) : floor;
+        })
+        : 0;
+    if (resumeSweep) emit(`PLAN_ROW_RESUME_FIRST ${JSON.stringify({ stage: stage.id, quest: resumeSweep, journalStage: resumeStage ?? null, before: farmBefore ? info.spec.steps[farmBefore]?.text ?? 'row end' : null })}`);
+    let farmDeferred = !!farm && farmBefore > 0;
+    if (farmDeferred) emit(`PLAN_ROW_FARM_DEFER ${JSON.stringify({ stage: stage.id, short: farm && !('error' in farm) ? farm.short : 0, before: info.spec.steps[farmBefore]?.text ?? null })}`);
+    else await runFarm(quote);
+    const deferredFarm = async () => {
+        farmDeferred = false;
+        curView = observedView() ?? curView;
+        const q = price(curView);
+        if (q.supply) emit(`STAGE_SUPPLY ${JSON.stringify({ stage: stage.id, ...q.supply })}`);
+        if (q.farm && 'error' in q.farm) throw new Error(`PLAN_ROW_COINS ${stage.id}: ${q.farm.error}`);
+        await runFarm(q);
+    };
     let ran = 0, skipped = 0;
     if (itemOnlySatisfied) {
         const ownedReason = `items already owned: ${info.spec.items!.join(', ')}`;
@@ -1692,6 +1782,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why })}`);
                 continue;
             }
+            if (farmDeferred && i >= farmBefore) await deferredFarm();
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.
             errands ??= hostErrands(stage.id, stepView);
@@ -1733,6 +1824,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 emit(`PLAN_ROW_PROVISIONED ${JSON.stringify({ stage: stage.id, step: step.text, held })}`);
             }
         }
+        // The started quest's steps were the row's last: the farm still funds the batch (price above).
+        if (farmDeferred) await deferredFarm();
     }
     emit(`PLAN_ROW_DONE ${JSON.stringify({ stage: stage.id, ran, skipped })}`);
     // Reuse the active session from the final worker to emit STAGE_STATE right before logout. A row that skipped every

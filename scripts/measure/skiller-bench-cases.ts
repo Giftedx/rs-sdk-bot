@@ -1625,6 +1625,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         timeoutMs: 600_000,
         presetConfig: { position: { x: 2840, z: 10049, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Agility: 50 }, varps: { 317: 50 } },
     })),
+    // The Koschei fight of The Fremennik Trials ends on Thorvald's balcony (viking_thorvald.rs2:419); live HaggisIron had
+    // no route from 2667,3692,1. The arena (2671,10098,2) is where a session that ends during the fight logs in again.
+    // The ways out are viking_warrior_ladder_down and viking_warrior_ladder_up; the walk goes on to the Seers' bank.
+    ...([['balcony', 2667, 3692, 1], ['arena', 2671, 10098, 2]] as const).map(([from, x, z, level]) => ({
+        key: `extra:walk-off-thorvald-${from}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2727', '3492', '0'], pass: ok,
+        timeoutMs: 300_000,
+        presetConfig: { position: { x, z, level }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 } },
+    })),
     { key: 'extra:walk-out-of-paterdomus', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '3405', '3505', '0'], timeoutMs: 300_000,
       pass: s => ok(s) && /WALK_JOURNAL_REPLAN \{[^\n]*"priestperil":5\}[^\n]*"ok":true/.test(s),
       presetConfig: { position: { x: 3428, z: 9891, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 }, varps: { 302: 5 } } },
