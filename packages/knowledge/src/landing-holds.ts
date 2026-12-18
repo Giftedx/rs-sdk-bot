@@ -49,10 +49,11 @@ const TRIGGERS: ReadonlyArray<[string, string]> = [
     ['oploc1', '1'], ['oploc2', '2'], ['oploc3', '3'], ['oploc4', '4'], ['oploc5', '5'], ['oplocu', 'u'], ['oploct', 't'],
 ];
 
-export interface TriggerRead { holds: { delay: number; src: string; dialog: boolean }[]; free: number; dialogFree: number; freeSrc: string[]; unread: string | null }
+export interface TriggerRead { holds: { delay: number; src: string; dialog: boolean; at: string }[]; free: number; dialogFree: number; freeSrc: string[]; freeAt: string[]; unread: string | null }
 // A path's state: the src line of a move that no delay or pause has closed (m), whether a pause came before that move
 // (mp), whether the path has paused (d), the delay chain that closed the path's last move (h, `<n>|<mp>|<src>`), and
 // whether a later p_delay still adds to that chain (c: no pause since), and the count of moves on the path (n).
+// A move is the path's anchor: the event the bot sees, after which the hold counts.
 interface St { m: string | null; mp: boolean; d: boolean; h: string | null; c: boolean; n: number }
 type K = (p: St) => void;
 const stKey = (p: St) => `${p.mp ? 1 : 0}${p.d ? 1 : 0}${p.c ? 1 : 0}${p.n}${p.m ?? ''}|${p.h ?? ''}`;
@@ -74,12 +75,12 @@ const MOVE_RE = /\b(p_teleport|p_telejump|p_exactmove)\s*\(/, DELAY_RE = /\bp_de
 // What each script can do, through the procs, labels and queues it names (as movingScripts follows them). A call to a
 // proc that can neither move nor delay the player is read as its summary: the statement parser does not read while
 // loops, and text procs such as ~mesbox have one.
-export function scriptEffects(scripts: Map<string, Script>): Map<string, Effects> {
+export function scriptEffects(scripts: Map<string, Script>, anchorRe: RegExp = MOVE_RE): Map<string, Effects> {
     const out = new Map<string, Effects>();
     const callees = new Map<string, string[]>();
     for (const [k, s] of scripts) {
         const t = s.body.map(b => b.text).join('\n');
-        out.set(k, { move: MOVE_RE.test(t), delay: DELAY_RE.test(t), pause: PAUSE_RE.test(t) });
+        out.set(k, { move: anchorRe.test(t), delay: DELAY_RE.test(t), pause: PAUSE_RE.test(t) });
         const list: string[] = [];
         for (const m of t.matchAll(/~(\w+)/g)) list.push(`proc,${m[1]}`);
         for (const m of t.matchAll(/@(\w+)/g)) list.push(`label,${m[1]}`);
@@ -103,8 +104,8 @@ export function scriptEffects(scripts: Map<string, Script>): Map<string, Effects
 
 // The script with each while loop removed that cannot move, delay or pause the player: the statement parser does not
 // read while loops, and such a loop (text wrapping, a search of a table) does not change a hold.
-export function withoutQuietLoops(s: Script, effects: Map<string, Effects>): Script {
-    const loud = (t: string) => MOVE_RE.test(t) || DELAY_RE.test(t) || PAUSE_RE.test(t)
+export function withoutQuietLoops(s: Script, effects: Map<string, Effects>, anchorRe: RegExp = MOVE_RE): Script {
+    const loud = (t: string) => anchorRe.test(t) || DELAY_RE.test(t) || PAUSE_RE.test(t)
         || [...t.matchAll(/([~@])(\w+)/g)].some(m => { const f = effects.get(`${m[1] === '~' ? 'proc' : 'label'},${m[2]}`); return !f || f.move || f.delay || f.pause; });
     const body: Script['body'] = [];
     for (let i = 0; i < s.body.length; i++) {
@@ -122,15 +123,30 @@ export function withoutQuietLoops(s: Script, effects: Map<string, Effects>): Scr
     return body.length === s.body.length ? s : { ...s, body };
 }
 
-// Reads one trigger path by path: the holds that its moves end in, and the moves that end with no hold.
-export function readTrigger(scripts: Map<string, Script>, trigger: Script, effects: Map<string, Effects> = scriptEffects(scripts)): TriggerRead {
+type Call = Extract<Expr, { k: 'call' }>;
+// The event a hold counts from. `at` names the anchor of a call, or null for any other call. `must`: a proc that can
+// make the anchor is called to make it (a move), so its paths with no anchor go on only when none has one.
+export interface Anchor { re: RegExp; must: boolean; at(e: Call, s: Script): string | null }
+export const MOVE_ANCHOR: Anchor = { re: MOVE_RE, must: true, at: (e, s) => (MOVES.has(e.n) ? `${s.file}:${e.line}` : null) };
+// A game message (mes) with a text that the bot can match. A mes with a computed text is an anchor with no key.
+export const UNKEYED = '';
+export const MES_ANCHOR: Anchor = {
+    re: /\bmes\s*\(/, must: false,
+    at: e => (e.n !== 'mes' ? null : e.args.length === 1 && e.args[0]!.k === 'str' ? e.args[0]!.v : UNKEYED),
+};
+// A hold chain: `<n><SEP><dialog 0|1><SEP><delay src><SEP><anchor>`. A message text can hold any printable character.
+const SEP = '\u0001';
+
+// Reads one trigger path by path: the holds that its anchors (moves by default) end in, and the anchors that end with no hold.
+export function readTrigger(scripts: Map<string, Script>, trigger: Script, effects: Map<string, Effects> = scriptEffects(scripts), anchor: Anchor = MOVE_ANCHOR): TriggerRead {
     const ctx = { ast: new Map() } as unknown as Ctx;
-    const out: TriggerRead = { holds: [], free: 0, dialogFree: 0, freeSrc: [], unread: null };
+    const out: TriggerRead = { holds: [], free: 0, dialogFree: 0, freeSrc: [], freeAt: [], unread: null };
     // Each continuation runs once for each pending value: two branches that join run the rest of the script once.
     const once = (k: K): K => { const done = new Set<string>(); return p => { const key = stKey(p); if (done.has(key)) return; done.add(key); k(p); }; };
     const freed = (p: St, at: string) => {
         if (p.m === null) return;
         if (p.mp) out.dialogFree++; else out.free++;
+        if (!out.freeAt.includes(p.m)) out.freeAt.push(p.m);
         const v = `${p.m} -> ${at}`;
         if (!out.freeSrc.includes(v) && out.freeSrc.length < 8) out.freeSrc.push(v);
     };
@@ -139,13 +155,13 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
     let steps = 0;
     const stop = (why: string): never => { out.unread ??= why; throw new Stop(why); };
     const step = () => { if (++steps > MAX_STEPS) stop(`more than ${MAX_STEPS} steps`); };
-    const ast = (s: Script): Stmt[] => { try { return astOf(ctx, withoutQuietLoops(s, effects)); } catch (e) { return stop(`${s.type},${s.name}: ${String((e as Error).message ?? e)}`); } };
+    const ast = (s: Script): Stmt[] => { try { return astOf(ctx, withoutQuietLoops(s, effects, anchor.re)); } catch (e) { return stop(`${s.type},${s.name}: ${String((e as Error).message ?? e)}`); } };
     const endScript: K = p => {
         if (p.m !== null) return freed(p, 'end');
         if (p.h === null || seen.has(p.h)) return;
         seen.add(p.h);
-        const [n, mp, src] = p.h.split('|');
-        out.holds.push({ delay: Number(n), src: src!, dialog: mp === '1' });
+        const [n, mp, src, at] = p.h.split(SEP);
+        out.holds.push({ delay: Number(n), src: src!, dialog: mp === '1', at: at! });
     };
     // The number arguments of the procs and labels on the path, by parameter name: agility_exactmove runs
     // p_delay($movement_delay) with the delay its caller passes.
@@ -163,17 +179,18 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         const e = list[i]!;
         const next: K = once(q => calls(list, i + 1, q, s, depth, k, stack, env));
         if (!e.proc) {
-            if (MOVES.has(e.n)) return next({ m: `${s.file}:${e.line}`, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1 });
+            const at = anchor.at(e, s);
+            if (at !== null) return next({ m: at, mp: p.d, d: p.d, h: null, c: false, n: p.n + 1 });
             if (e.n === 'p_delay' && p.m !== null) {
                 const v = numOf(e.args[0], env);
                 if (v === undefined) return stop(`p_delay(${e.args[0]?.k}) at ${s.file}:${e.line}`);
-                return next({ m: null, mp: false, d: p.d, h: `${v}|${p.mp ? 1 : 0}|${s.file}:${e.line}`, c: true, n: p.n });
+                return next({ m: null, mp: false, d: p.d, h: [v, p.mp ? 1 : 0, `${s.file}:${e.line}`, p.m].join(SEP), c: true, n: p.n });
             }
             if (e.n === 'p_delay' && p.c && p.h !== null) {
                 const v = numOf(e.args[0], env);
                 if (v === undefined) return next({ ...p, c: false });
-                const [n, mp, src] = p.h.split('|');
-                return next({ ...p, h: `${Number(n) + v + 1}|${mp}|${src}` });
+                const [n, mp, src, at] = p.h.split(SEP);
+                return next({ ...p, h: [Number(n) + v + 1, mp, src, at].join(SEP) });
             }
             if (PAUSES.has(e.n)) return next(paused(p, `${s.file}:${e.line}`));
             return next(p);
@@ -187,7 +204,7 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
         // of 0 tiles. Its paths that do not move go on only when none of its paths moves.
         const back: St[] = [];
         body(proc, p, depth + 1, q => { back.push(q); }, stack, bind(proc, e.args, env));
-        const moved = back.filter(q => q.n > p.n);
+        const moved = anchor.must ? back.filter(q => q.n > p.n) : [];
         for (const q of moved.length ? moved : back) next(q);
         return;
     };
@@ -232,10 +249,55 @@ export function readTrigger(scripts: Map<string, Script>, trigger: Script, effec
     return out;
 }
 
+export interface MessageHold {
+    /** The n of the p_delay(n) chain after the message: the server accepts a click n + 1 ticks after the message tick. */
+    delay: number;
+    src: string; // a trigger that ends with the message and its delay
+    delaySrc: string;
+}
+
 export interface LandingHoldsOutput {
     note: string;
-    counts: { triggers: number; holds: number; free: number; unread: number };
+    counts: { triggers: number; holds: number; free: number; unread: number; messageTriggers: number; messages: number };
     holds: Record<string, LandingHold>;
+    messages: Record<string, MessageHold>;
+}
+
+// The op triggers of locs, held items, ground objs and NPCs: the scripts that a bot's click starts.
+const OP_TRIGGER = /^op(loc|held|obj|npc)([1-5]|u|t)$/;
+// A text this short ("Ok.") can come from a script that the bot did not start.
+const MIN_MESSAGE_CHARS = 12;
+
+// The holds that start at a game message. A loc or item script that prints its last message with mes and then runs
+// p_delay(n) leaves the player delayed for the message tick and n more: Shilo Village's dig prints "You might just be
+// able to crawl through it..." and runs p_delay(1) (quest_zombiequeen.rs2:444-446), and the candle that the bot used on
+// the fissure in the message tick was dropped (route chain 50304550294 seed 8, 13 ticks). The key is the message text
+// as the script writes it (`<...>` is a computed part). A text that ends any read path with no delay, or that a
+// computed message follows, gets no entry: the bot cannot tell which path printed it. Of several holds the longest wins.
+export function buildMessageHolds(scripts: Map<string, Script>): { triggers: number; messages: Record<string, MessageHold> } {
+    const effects = scriptEffects(scripts, MES_ANCHOR.re);
+    const best = new Map<string, MessageHold>(), free = new Set<string>();
+    let triggers = 0;
+    for (const [k, s] of scripts) {
+        if (!OP_TRIGGER.test(s.type)) continue;
+        const fx = effects.get(k);
+        // A trigger with a message and no delay is read too: its messages end with no hold.
+        if (!fx?.move) continue;
+        triggers++;
+        const r = readTrigger(scripts, s, effects, MES_ANCHOR);
+        if (r.unread) continue;
+        for (const t of r.freeAt) free.add(t);
+        for (const h of r.holds) {
+            const old = best.get(h.at);
+            if (!old || h.delay > old.delay) best.set(h.at, { delay: h.delay, src: `${s.file}:${s.line}`, delaySrc: h.src });
+        }
+    }
+    const messages: Record<string, MessageHold> = {};
+    for (const [t, h] of [...best].sort((a, b) => (a[0] < b[0] ? -1 : 1))) {
+        if (t === UNKEYED || free.has(t) || t.replace(/<[^>]*>/g, '').length < MIN_MESSAGE_CHARS) continue;
+        messages[t] = h;
+    }
+    return { triggers, messages };
 }
 
 // Builds the table from parsed scripts, loc configs and loc.pack. The key is `<loc id>:<op>`, the op 1-5, u (item on the
@@ -271,13 +333,16 @@ export function buildLandingHolds(scripts: Map<string, Script>, locConfigs: Map<
             holds[`${id}:${op}`] = h;
         }
     }
+    const msg = buildMessageHolds(scripts);
     return {
         note: 'Generated by packages/knowledge/src/landing-holds.ts. The ticks the server keeps the player delayed after a loc op '
             + 'moves it (p_teleport, p_telejump or p_exactmove, then p_delay(n)). Key: <loc id>:<op>. A click sent less than delay + 1 ticks after '
             + 'the landing tick is dropped (OpLocHandler.ts:14). delay/free: paths with no dialogue before the last move; '
-            + 'dialogDelay/dialogFree: paths with one. free: a path of that kind lands with no delay.',
-        counts: { triggers: cache.size, holds: Object.keys(holds).length, free, unread },
+            + 'dialogDelay/dialogFree: paths with one. free: a path of that kind lands with no delay. messages: the same hold after '
+            + 'a loc, item, obj or NPC op script prints its last game message (mes, then p_delay(n)). Key: the message text.',
+        counts: { triggers: cache.size, holds: Object.keys(holds).length, free, unread, messageTriggers: msg.triggers, messages: Object.keys(msg.messages).length },
         holds,
+        messages: msg.messages,
     };
 }
 
@@ -299,5 +364,6 @@ if (import.meta.main) {
     const out = buildLandingHolds(scripts, locConfigs, locPack);
     writeFileSync(join(knowledgeDir(), 'landing-holds.json'), JSON.stringify(out, null, 1) + '\n');
     console.log(`landing-holds: ${out.counts.holds} loc ops hold the player after a move (${out.counts.free} also move with no hold); `
-        + `${out.counts.triggers} moving triggers read, ${out.counts.unread} not read`);
+        + `${out.counts.triggers} moving triggers read, ${out.counts.unread} not read; ${out.counts.messages} messages hold the player `
+        + `(${out.counts.messageTriggers} op triggers read)`);
 }

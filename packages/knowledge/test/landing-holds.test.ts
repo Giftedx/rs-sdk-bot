@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildLandingHolds, readTrigger } from '../src/landing-holds';
+import { MES_ANCHOR, buildLandingHolds, buildMessageHolds, readTrigger, scriptEffects } from '../src/landing-holds';
 import { parseScripts } from '../src/shortcuts';
 import type { ConfigBlock } from '../src/config';
 
@@ -177,4 +177,31 @@ p_pausebutton;
 `), new Map([['border_gate_toll_left', { name: 'border_gate_toll_left', props: {}, propLines: {}, file: 'x.loc' } as unknown as ConfigBlock]]), new Map([[2882, 'border_gate_toll_left']]));
     expect(toll.holds['2882:1']).toMatchObject({ dialogDelay: 0 });
     expect(toll.holds['2882:1']?.delay).toBeUndefined();
+});
+
+test('a last game message and then p_delay(n) is a message hold of n; a text that ends a path with no delay gets none', () => {
+    // quest_zombiequeen.rs2:436-446: the dig prints four messages, each with a p_delay; the last one holds 1 tick.
+    const text = `
+[oplocu,mound]
+mes("You start digging...");
+p_delay(1);
+mes("You might just be able to crawl through it...");
+p_delay(1);
+anim(null, 0);
+[oploc1,sacks]
+mes("You search the sacks carefully...");
+p_delay(2);
+[oploc1,crate]
+mes("You search the sacks carefully...");
+[opheld1,bread]
+mes("You eat the bread loaf.");
+p_delay(0);
+mes("It heals some health.");
+`;
+    const s = scripts(text);
+    const r = readTrigger(s, s.get('oplocu,mound')!, scriptEffects(s, MES_ANCHOR.re), MES_ANCHOR);
+    expect(r.holds).toEqual([{ delay: 1, src: 'scripts/test.rs2:6', dialog: false, at: 'You might just be able to crawl through it...' }]);
+    const m = buildMessageHolds(s).messages;
+    expect(Object.keys(m).sort()).toEqual(['You might just be able to crawl through it...']);
+    expect(m['You might just be able to crawl through it...']!.delay).toBe(1);
 });
