@@ -127,6 +127,14 @@
    "practice": "hosted route chain 50247987017 (master 3e0329e45d, plan_account=MoreHaggis, seeds 7/8/9), measure #2660: READY_ROW code pass on 3/3 seeds",
    "method": "KEEP + #2650: Ardougne knights with shop bread, 14.6-16.0 coins a tick against 12.6-14.3 before; stun relogs priced in research/thieving-ladder.md"
   },
+  "craft-flax": {
+   "reviews": [
+    "#2622",
+    "#2580"
+   ],
+   "practice": "hosted route chain 50373523891 (master 672db38f92, plan_account=MoreHaggis, --to rune-axe, seeds 7/8/9): READY_ROW code pass on 3/3 seeds; board cost 8884/8883/8882 t",
+   "method": "KEEP: Crafting to 99 by glass on Entrana with Telekinetic Grab (aio-skiller crafting glass ENTRANA=1 TELEGRAB=1, #2580), 8882-8884 t against the planner's 9192 t. Above the path floor: travel 256-258 t; Crafting chance timers 998 t; server script waits 29-31 t. No rival Crafting method was measured on this chain."
+  },
   "wc-3t-draynor": {
    "reviews": [
     "#2622",
