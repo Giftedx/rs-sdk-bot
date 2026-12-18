@@ -322,6 +322,17 @@ function countRowsById(rows: readonly { id: number; count: number }[] | undefine
 }
 // Takes the whole route supply only after a current bank observation funds every line. Each withdrawal needs paired
 // bank debit and pack credit in a newer bank generation; an unresolved action is never sent again here.
+/**
+ * A withdrawal of n is done when the pack gained exactly n and the bank view, if the bank still reads open, shows the
+ * debit. A bank that reads closed after the withdrawal (the server closed it in the tick of the withdrawal, as after a
+ * leaveBank of the same tick) has no view to read: the exact pack gain is the proof. Route chain 03-thieve-knights, the
+ * elena walk from the Ardougne north bank: "withdraw outcome unknown 563:1/1" in 10 of 10 runs, the law in the pack.
+ */
+export function settledTake(after: BankObservation | null, beforeGeneration: number, gained: number, n: number, debited: () => boolean): boolean {
+    if (gained !== n) return false;
+    return !after || after.generation > beforeGeneration && debited();
+}
+
 export async function takeItems(s: BankSession, coins: number, want: Record<string, number>, waitTicks: (n: number) => Promise<unknown>, options:{stop?:()=>boolean;deadline?:number;keepOpen?:boolean}={}): Promise<BankTakeResult> {
     const held = (id: number) => countRowsById(s.sdk.getState()?.inventory, id);
     const list = [...(coins > 0 ? [[995, coins] as const] : []), ...Object.entries(want).map(([n, c]) => [itemIdOf(n), c] as const)];
@@ -329,14 +340,20 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
     if(!Number.isSafeInteger(coins)||coins<0||list.some(([,n])=>!Number.isSafeInteger(n)||n<1))return {ok:false,detail:'invalid bank route supply count'};
     const required=new Map<number,number>();for(const[id,n]of list as [number,number][])required.set(id,(required.get(id)??0)+n);
     const stopped=()=>options.stop?.()||executionContext.getStore()?.signal.aborted||options.deadline!==undefined&&performance.now()>=options.deadline;
-    const current=()=>bankOpenNow(s)?s.bankObservation?.()??null:null;
+    // In the tick that leaveBank closed the bank, the server still serves the withdrawals of that tick before it closes
+    // the bank: a withdrawal of 1, 5, 10 or all lands (route chain 03-thieve-knights, the elena walk: closeModal and
+    // bankWithdraw 1 at tick 38820, the law in the pack). A Withdraw-X needs an amount prompt that the close removes
+    // (bench extra:legends-wall-resume-laws: "Timeout waiting for count dialog"), so it waits for the next tick.
+    const allInstant=hasFastBankDirect(s)&&[...required.values()].every(isInstantBankAmount);
+    const inLeaveTick=allInstant&&bankLeftThisTick(s);
+    const current=()=>(inLeaveTick&&bankLeftThisTick(s)?!!s.sdk.getState()?.bank?.isOpen:bankOpenNow(s))?s.bankObservation?.()??null:null;
     const stored=(observation:BankObservation,id:number)=>countRowsById(observation.items,id);
     return withExecutionDeadline(Math.max(0,(options.deadline??performance.now()+30_000)-performance.now()),async()=>{
         let opening=false,dispatched=false,result:BankTakeResult;
         const perform=async():Promise<BankTakeResult>=>{
             if(stopped())return {ok:false,detail:'bank stop stopped'};
             // A bank left in this tick (leaveBank) reads open and closes at the end of the tick, with any bank opened in it.
-            if(bankLeftThisTick(s))await waitTicks(1);
+            if(bankLeftThisTick(s)&&!inLeaveTick)await waitTicks(1);
             const prior=s.bankObservation?.(),alreadyCurrent=current(),wasCurrent=!!alreadyCurrent,generation=prior?.generation??-1;
             opening=true;
             if(!wasCurrent){
@@ -381,7 +398,7 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
                 }),{timeoutTicks:5,requireObservation:true});
                 const after=current();
                 for(const r of snap){
-                    const ok=!!after&&after.generation>beforeGeneration&&held(r.id)===r.packBefore+r.n&&stored(after,r.id)===r.bankBefore-r.n;
+                    const ok=settledTake(after,beforeGeneration,held(r.id)-r.packBefore,r.n,()=>stored(after!,r.id)===r.bankBefore-r.n);
                     if(ok)continue;
                     // Only fall back to 10-tick withdrawItem when observation confirms zero debit and zero credit occurred.
                     const untouched=!!after&&held(r.id)===r.packBefore&&stored(after,r.id)===r.bankBefore;
@@ -410,7 +427,7 @@ export async function takeItems(s: BankSession, coins: number, want: Record<stri
                 const packBefore=held(id),bankBefore=stored(before,id),beforeGeneration=before.generation;
                 if(bankBefore<n)return {ok:false,detail:'bank stock changed before withdrawal '+id,shortfalls:{[id]:n-bankBefore}};
                 dispatched=true;try{await s.bot.withdrawItem(row,n);}catch{/* Reconcile a dispatch whose reply was lost. */}
-                const matched=()=>{const after=current();return !!after&&after.generation>beforeGeneration&&held(id)===packBefore+n&&stored(after,id)===bankBefore-n;};
+                const matched=()=>{const after=current();return settledTake(after,beforeGeneration,held(id)-packBefore,n,()=>stored(after!,id)===bankBefore-n);};
                 for(let i=0;i<5&&!matched()&&!stopped();i++)await waitTicks(1);
                 if(!matched())return {ok:false,detail:`withdraw outcome unknown ${id}:${held(id)-packBefore}/${n}`,unknown:true};
             }

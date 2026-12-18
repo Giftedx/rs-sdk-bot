@@ -630,7 +630,8 @@ export async function withdrawBatchFast(
    if (toggleInThisBatch && typeof st?.bank?.noteMode === 'boolean' && st.bank.noteMode !== wantNote) return false;
    const inv = st?.inventory;
    const obs = requireObs ? s.bankObservation?.() : null;
-   if (requireObs && (!obs || obs.generation <= genBefore)) return false;
+   // A bank that closed in the tick of the withdrawal gives no view: the pack is the proof (trip.ts settledTake).
+   if (requireObs && (obs ? obs.generation <= genBefore : !!st?.bank?.isOpen)) return false;
    for (const [id, plan] of plannedById) {
     if (countWithdrawnInv(inv, id, wantNote) < plan.before + plan.expectedMin) return false;
     if (obs && countById(obs.items, id) > plan.bankBefore - plan.expectedMin) return false;
