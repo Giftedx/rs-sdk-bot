@@ -909,10 +909,11 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const journal = flag();
             const refusal = scorpionEntryRefusal(journal, (s.client as any).var?.[76]);
             if (refusal) return fail(refusal);
-            // The server does not send %barcrawl (77). A cage that holds scorpion B shows it finished (barcrawl.ts).
+            // The server does not send %barcrawl (77), so the client holds 0 for it at every state. A cage that holds
+            // scorpion B shows it finished (barcrawl.ts) and comes first.
             const observed = (s.client as any).var?.[77];
             const cageB = barcrawlDoneByCage((id) => countItems(st()?.inventory ?? [], id));
-            const state = Number.isSafeInteger(observed) ? Number(observed) : cageB ? 2 : undefined;
+            const state = cageB ? 2 : Number.isSafeInteger(observed) ? Number(observed) : undefined;
             // A card in the pack: the Barcrawl is in progress, and the bars that the card names as signed cost no coins.
             const c = s.client as any;
             const signed = await readBarcrawlCard({
