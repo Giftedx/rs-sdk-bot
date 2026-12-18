@@ -295,7 +295,8 @@ test('the first short leg after login detours around Guard dogs from Ardougne ba
     const state = {
         player: { worldX: from.x, worldZ: from.z, level: 0, hp: 10, maxHp: 10, runEnergy: 100, runWeight: 0 },
         skills: ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Prayer'].map((name, i) => ({
-            name, level: [83, 83, 1, 10, 4][i], baseLevel: [83, 83, 1, 10, 47][i],
+            // Base Prayer 4: the prayer guard cannot pray Protect from Melee (43), so the Guard dogs' melee counts.
+            name, level: [83, 83, 1, 10, 4][i], baseLevel: [83, 83, 1, 10, 4][i],
         })),
         prayers: { prayerPoints: 4, activePrayers: [] }, inventory: [], equipment: [], nearbyLocs: [], nearbyNpcs: [],
     };
@@ -303,7 +304,7 @@ test('the first short leg after login detours around Guard dogs from Ardougne ba
         getState: () => state,
         findPath: (x: number, z: number) => pf.findLongPath(0, from.x, from.z, x, z, 500),
     };
-    const p = walkProfile({ skills: { attack: 83, strength: 83, defence: 1, hitpoints: 10, prayer: 47 }, counts: {} }, { energy: 100 });
+    const p = walkProfile({ skills: { attack: 83, strength: 83, defence: 1, hitpoints: 10, prayer: 4 }, counts: {} }, { energy: 100 });
     const reach = npcReach(grid, pf.getDoorAt);
     const bare = walkExposure(p, 0, cornerTiles(from, sdk.findPath(to.x, to.z)), { reach });
     expect(bare.zones.some(z => z.name === 'Guard dog')).toBe(true);
@@ -435,3 +436,24 @@ test('Death Plateau (troll & eadgar): stationary guards and rock-blocked thrower
     expect(walkVerdict(pTroll, walkExposure(pTroll, 0, upperTiles, { reach })).verdict).toBe('clear');
     expect(walkExposure(pEadgar, 0, upperTiles, { reach }).damage).toBe(0);
 }, 120_000);
+
+// qp-mid-skilling (master route chain 50253778071 seed 9): a Prayer 47 account with 72 points and no food, prayer off in
+// the state between the guard's flicks, was refused the White Wolf Mountain pass (WALK_DANGER refuse, Big Wolf).
+test('the walk profile counts the prayer guard\'s Protect from Melee, so melee wolves no longer close the pass', () => {
+    pf.initPathfinding();
+    const reach = npcReach(grid, pf.getDoorAt);
+    const tiles = cornerTiles(CATHERBY, pf.findLongPath(0, CATHERBY.x, CATHERBY.z, TAVERLEY.x, TAVERLEY.z, 500));
+    const acct = { ...SPIT, skills: { ...SPIT.skills, hitpoints: 48 }, baseSkills: { ...SPIT.skills }, combatLevel: 50 };
+    const off = { activePrayers: Array.from({ length: 15 }, () => false), prayerPoints: 72 };
+    const guarded = stateWalkProfile(acct, { runEnergy: 100, runWeight: 0, maxHp: 67 }, off);
+    expect(guarded.protectedMelee).toBe(true);
+    const e = walkExposure(guarded, 0, tiles, { reach });
+    expect(e.zones.some(z => z.name === 'Big Wolf')).toBe(false);
+    expect(walkVerdict(guarded, e).verdict).not.toBe('refuse');
+    // No points, or base Prayer under 43: no protection, and the pass stays refused without food.
+    expect(stateWalkProfile(acct, { maxHp: 67 }, { ...off, prayerPoints: 0 }).protectedMelee).toBeUndefined();
+    const low = { ...acct, skills: { ...acct.skills, prayer: 40 }, baseSkills: { ...acct.baseSkills, prayer: 40 } };
+    const bare = stateWalkProfile(low, { runEnergy: 100, runWeight: 0, maxHp: 67 }, off);
+    expect(bare.protectedMelee).toBeUndefined();
+    expect(walkVerdict(bare, walkExposure(bare, 0, tiles, { reach })).verdict).toBe('refuse');
+});

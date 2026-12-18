@@ -10,7 +10,7 @@
 // (knowledge npc-hunters.ts) and the multi-combat map (content maps/multiway.csv).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isThrowerTroll } from './threat';
+import { hasProtectMelee, isThrowerTroll } from './threat';
 import { npcAttackStyles } from '../../../knowledge/src/npc-attack-styles';
 import { npcHunters } from '../../../knowledge/src/npc-hunters';
 import { npcThreats } from '../../../knowledge/src/npc-threat';
@@ -400,6 +400,10 @@ export function walkProfile(
     };
 }
 // The profile of the player in an SDK state: run energy, weight (grams), active protection prayers and maximum Hitpoints.
+// The prayer guard prays Protect from Melee on hit ticks only, so one state seldom shows it on: melee counts as
+// protected when the guard can pray it (hasProtectMelee: guard on, base Prayer 43 or more) and points remain. Without
+// this, a Prayer 47 account with 72 points and no food was refused the White Wolf Mountain pass (Big Wolf, 32.5
+// expected damage, need 52 HP) and qp-mid-skilling failed (master route chain 50253778071 seed 9).
 export const stateWalkProfile = (
     acct: Pick<Account, 'skills' | 'baseSkills' | 'combatLevel' | 'counts'>,
     player: { runEnergy?: number; runWeight?: number; maxHp?: number } | null | undefined,
@@ -411,7 +415,7 @@ export const stateWalkProfile = (
         energy: player?.runEnergy,
         weightKg: (player?.runWeight ?? 0) / 1000,
         ...(player?.maxHp ? { maxHp: player.maxHp } : {}),
-        ...(pts && active?.[14] === true ? { protectedMelee: true } : {}),
+        ...(pts && (active?.[14] === true || hasProtectMelee(acct)) ? { protectedMelee: true } : {}),
         ...(pts && active?.[12] === true ? { protectedMagic: true } : {}),
         ...(pts && active?.[13] === true ? { protectedRanged: true } : {}),
     });
